@@ -129,7 +129,11 @@ export default function DailyReportPage() {
         })
     check()
     const timer = setInterval(check, 2 * 60_000)
-    return () => clearInterval(timer)
+    window.addEventListener("pnl-refreshed", check) // "Refresh all data now" in the sidebar
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("pnl-refreshed", check)
+    }
   }, [])
 
   useEffect(() => {

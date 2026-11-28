@@ -370,6 +370,29 @@ export function NavBar() {
   // undefined = not known yet; "cs" sees only the customer service pages
   const [role, setRole] = useState<string | null | undefined>(undefined)
   const loaded = useRef(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshMsg, setRefreshMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  // "Refresh now": runs the full data refresh (same as the hourly job), then tells open pages to reload
+  const refreshNow = async () => {
+    setRefreshing(true)
+    setRefreshMsg(null)
+    try {
+      const res = await fetch("/api/refresh-now", { method: "POST" })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || `Refresh failed (${res.status})`)
+      const { data } = await db.from("refresh_log").select("completed_at").order("completed_at", { ascending: false }).limit(1)
+      if (data?.[0]?.completed_at) setLastRefresh(data[0].completed_at)
+      setRefreshMsg({ ok: true, text: j.errors?.length ? `Done, with ${j.errors.length} warning(s)` : "All data refreshed" })
+      window.dispatchEvent(new Event("pnl-refreshed"))
+      // The Daily Report reloads its numbers in place; other pages reload so they show the new data
+      if (pathname !== "/daily-report") setTimeout(() => window.location.reload(), 1200)
+    } catch (e) {
+      setRefreshMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   // The menu is mounted on /login before anyone is logged in, so load once on the first page after it
   useEffect(() => {
@@ -593,6 +616,19 @@ export function NavBar() {
               </span>
             </div>
           )}
+          {(role === "owner" || role === "coach") && (
+            <button
+              onClick={refreshNow}
+              disabled={refreshing}
+              className="mt-2 w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition-colors hover:bg-[rgba(99,102,241,0.25)] disabled:opacity-60"
+              style={{ background: "rgba(99,102,241,0.15)", color: "#a5b4fc", border: "1px solid rgba(99,102,241,0.3)" }}
+              title="Fetch the latest Shopify, ads, COGS and sessions data now (same as the hourly refresh)"
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={refreshing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+              {refreshing ? "Refreshing… (up to 1 min)" : "Refresh all data now"}
+            </button>
+          )}
+          {refreshMsg && <div className="mt-1 text-[9px]" style={{ color: refreshMsg.ok ? "var(--green)" : "var(--red)" }}>{refreshMsg.text}</div>}
         </div>
         <form action="/api/auth/logout" method="post" className="mt-2">
           <button
