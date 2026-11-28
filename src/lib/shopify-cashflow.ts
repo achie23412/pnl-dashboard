@@ -1,0 +1,81 @@
+// Cashflow data straight from each store's Shopify app (no Windsor): orders with their payment
+// gateways, Shopify Payments payouts and balance transactions. Read-only. Server only.
+// Rows come back in the same shape as Windsor's "shopify" rows, so cashflow.ts uses them unchanged.
+// Payouts and balance transactions need the app scope read_shopify_payments_payouts; a store whose
+// app lacks it (or doesn't use Shopify Payments) is reported in `failed` and filled from Windsor.
+import { SHOPIFY_STORES } from "./constants"
+import { getShopifyToken } from "./shopify-sessions"
+
+const API = "2025-07"
+type Row = Record<string, unknown>
+export type ShopifyCashflowKind = "orders" | "payouts" | "balance"
+
+async function getAll(domain: string, token: string, path: string, key: string, stop?: (item: Row) => boolean): Promise<Row[]> {
+  const out: Row[] = []
+  let url: string | null = `https://${domain}/admin/api/${API}/${path}`
+  for (let page = 0; url && page < 40; page++) {
+    const res: Response = await fetch(url, { headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(15000) })
+    if (!res.ok) throw new Error(`${path.split("?")[0]} ${res.status}`)
+    const items = (((await res.json()) as Record<string, Row[]>)[key] || []) as Row[]
+    out.push(...items)
+    if (stop && items.some(stop)) break
+    const link: string = res.headers.get("link") || ""
+    const next: RegExpMatchArray | null = link.match(/<([^>]+)>;\s*rel="next"/)
+    url = next ? next[1] : null
+  }
+  return out
+}
+
+// One kind of rows for all stores. `failed` lists the account names (myshopify domains) that
+// couldn't be read, so the caller can take only those from Windsor.
+export async function shopifyCashflowRows(kind: ShopifyCashflowKind, from: string, to: string): Promise<{ rows: Row[]; failed: string[] }> {
+  const rows: Row[] = []
+  const failed: string[] = []
+  await Promise.all(
+    Object.values(SHOPIFY_STORES).map(async ({ domain, envKey }) => {
+      try {
+        const token = await getShopifyToken(domain, envKey)
+        if (!token) throw new Error("no token")
+        if (kind === "orders") {
+          const list = await getAll(domain, token, `orders.json?status=any&created_at_min=${from}T00:00:00&created_at_max=${to}T23:59:59&fields=id,created_at,total_price,payment_gateway_names&limit=250`, "orders")
+          for (const o of list) {
+            rows.push({
+              date: String(o.created_at || "").slice(0, 10), // store's own day (created_at carries the shop's offset)
+              account_name: domain,
+              order_id: o.id,
+              order_total_price: o.total_price,
+              order_payment_gateways: ((o.payment_gateway_names as string[]) || []).join(","),
+              order_refund_id: null,
+            })
+          }
+        } else if (kind === "payouts") {
+          const list = await getAll(domain, token, `shopify_payments/payouts.json?date_min=${from}&date_max=${to}&limit=250`, "payouts")
+          for (const p of list) {
+            rows.push({ account_name: domain, payout_id: p.id, payout_date: p.date, payout_amount: p.amount, payout_currency: p.currency, payout_status: String(p.status || "").toUpperCase() })
+          }
+        } else {
+          // Newest first; stop once a page reaches transactions older than `from`
+          const list = await getAll(domain, token, `shopify_payments/balance/transactions.json?limit=250`, "transactions", (t) => String(t.processed_at || "").slice(0, 10) < from)
+          for (const t of list) {
+            const date = String(t.processed_at || "").slice(0, 10)
+            if (date < from || date > to) continue
+            rows.push({
+              date,
+              account_name: domain,
+              // REST calls a payout to the bank "payout"; Windsor (GraphQL) calls it TRANSFER
+              balance_transaction_type: String(t.type || "").toLowerCase() === "payout" ? "TRANSFER" : String(t.type || "").toUpperCase(),
+              balance_transaction_net: t.net,
+              balance_transaction_fee: t.fee,
+              balance_transaction_currency: t.currency,
+              balance_transaction_payout_status: String(t.payout_status || "").toUpperCase(),
+            })
+          }
+        }
+      } catch (e) {
+        console.error(`Shopify cashflow ${kind} ${domain}:`, e instanceof Error ? e.message : String(e))
+        failed.push(domain)
+      }
+    }),
+  )
+  return { rows, failed }
+}

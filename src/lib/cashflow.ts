@@ -4,6 +4,18 @@
 //  - Supabase: ad spend, COGS, refunds (same numbers as the Main Hub).
 // Everything in EUR (ECB daily rates). Windsor history is limited to 30 days.
 import { fetchWindsor } from "@/lib/windsor"
+import { shopifyCashflowRows, type ShopifyCashflowKind } from "@/lib/shopify-cashflow"
+
+// Straight from each store's Shopify app; only stores Shopify couldn't answer for come from Windsor.
+type WRow = Awaited<ReturnType<typeof fetchWindsor>>[number]
+async function shopifyRows(kind: ShopifyCashflowKind, from: string, to: string, windsorFields: string[]): Promise<WRow[]> {
+  const direct = await shopifyCashflowRows(kind, from, to).catch(() => null)
+  if (direct && direct.failed.length === 0) return direct.rows as unknown as WRow[]
+  const w = await fetchWindsor("shopify", windsorFields, from, to, 1800).catch(() => [] as WRow[])
+  if (!direct) return w
+  const failed = new Set(direct.failed)
+  return [...(direct.rows as unknown as WRow[]), ...w.filter((r) => failed.has(String(r.account_name)))]
+}
 import { SHOPIFY_ACCOUNT_MAP } from "@/lib/constants"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { getServiceClient } from "@/lib/supabase"
@@ -92,9 +104,9 @@ export async function buildCashflow(): Promise<CashflowData> {
   const storeOf = (acc: string) => SHOPIFY_ACCOUNT_MAP[acc] || acc
 
   const [orders, payouts, btx, spend, cogs, refunds, rates] = await Promise.all([
-    fetchWindsor("shopify", ["date", "account_name", "order_id", "order_total_price", "order_payment_gateways", "order_refund_id"], from, to, 1800),
-    fetchWindsor("shopify", ["account_name", "payout_id", "payout_date", "payout_amount", "payout_currency", "payout_status"], from, to, 1800),
-    fetchWindsor("shopify", ["date", "account_name", "balance_transaction_type", "balance_transaction_net", "balance_transaction_fee", "balance_transaction_currency", "balance_transaction_payout_status"], from, to, 1800),
+    shopifyRows("orders", from, to, ["date", "account_name", "order_id", "order_total_price", "order_payment_gateways", "order_refund_id"]),
+    shopifyRows("payouts", from, to, ["account_name", "payout_id", "payout_date", "payout_amount", "payout_currency", "payout_status"]),
+    shopifyRows("balance", from, to, ["date", "account_name", "balance_transaction_type", "balance_transaction_net", "balance_transaction_fee", "balance_transaction_currency", "balance_transaction_payout_status"]),
     selectAll<{ date: string; store: string; spend: number }>(db, "daily_spend", "date,store,spend", (q) => q.gte("date", from)),
     selectAll<{ date: string; store: string; cogs: number }>(db, "daily_cogs", "date,store,cogs", (q) => q.gte("date", from)),
     selectAll<{ date: string; store: string; amount: number }>(db, "refunds", "date,store,amount", (q) => q.gte("date", from)),

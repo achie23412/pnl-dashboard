@@ -331,7 +331,7 @@ export default function GoogleScalingPage() {
     <PageShell
       title="Google Ads Scaling"
       breadcrumb="Home → Front End → Google Ads Scaling"
-      description="What to do today in each Google store's ad account, following the OAK Media × Ascend SOP: tracking, test campaign, PMax, scaling the budget, exclusions, winners and brand search. Data from Google Ads (via Windsor), Shopify and Merchant Center. This page changes nothing; you make every change in Google Ads yourself."
+      description="What to do today in each Google store's ad account, following the OAK Media × Ascend SOP: tracking, test campaign, PMax, scaling the budget, exclusions, winners and brand search. Data from Google Ads (read live through the Google Ads API), Shopify and Merchant Center. This page changes nothing; you make every change in Google Ads yourself."
       stats={s ? [
         { label: "Stage", value: s.stage || "—", sub: `SOP step ${s.stageStep} of 8` },
         { label: "Main budget", value: s.main?.budget != null ? `€${Math.round(s.main.budget)}/day` : "—", sub: s.main?.nextBudget ? `Next step: €${s.main.nextBudget}` : undefined },

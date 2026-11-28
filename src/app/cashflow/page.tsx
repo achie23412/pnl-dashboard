@@ -11,7 +11,7 @@ const eur = (n: number | null | undefined) =>
 const fmtDay = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
 
 function processorStatus(name: string, data: CashflowData): { connected: boolean; how: string } {
-  if (name === "Shopify Payments") return { connected: true, how: "Connected via Windsor (payouts, pending balance, fees)." }
+  if (name === "Shopify Payments") return { connected: true, how: "Read straight from each store's Shopify app (payouts, pending balance, fees); Windsor only as a fallback." }
   if (name === "Whop") {
     if (data.whop_balance?.available) return { connected: true, how: `Balance $${data.whop_balance.balance_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} · pending $${data.whop_balance.pending_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}` }
     if (data.whop_error) {

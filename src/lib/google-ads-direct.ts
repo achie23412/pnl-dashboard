@@ -171,3 +171,57 @@ export async function fetchGooglePerformanceDirect(dateFrom: string, dateTo: str
   }
   return out
 }
+
+// ---- Google Ads Scaling: campaign and product rows, in Windsor's google_ads row shape ----
+type AnyResult = Record<string, Record<string, unknown> | undefined>
+const n = (v: unknown) => Number(v) || 0
+
+// Per campaign per ad-account day: name, type, status, daily budget, spend, clicks, conversions, value
+export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = []
+  for (const acc of googleAccounts()) {
+    const rows = (await search(
+      acc.id,
+      `SELECT segments.date, campaign.name, campaign.advertising_channel_type, campaign.status, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
+    )) as unknown as AnyResult[]
+    for (const r of rows) {
+      out.push({
+        date: r.segments?.date,
+        account_name: acc.name,
+        campaign: r.campaign?.name,
+        campaign_type: r.campaign?.advertisingChannelType,
+        campaign_status: r.campaign?.status,
+        budget_amount: r.campaignBudget?.amountMicros != null ? n(r.campaignBudget.amountMicros) / 1e6 : null,
+        spend: n(r.metrics?.costMicros) / 1e6,
+        clicks: n(r.metrics?.clicks),
+        conversions: n(r.metrics?.conversions),
+        conversion_value: n(r.metrics?.conversionsValue),
+      })
+    }
+  }
+  return out
+}
+
+// Per Shopping product (offer id) per ad-account day
+export async function fetchGoogleProductRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = []
+  for (const acc of googleAccounts()) {
+    const rows = (await search(
+      acc.id,
+      `SELECT segments.date, segments.product_item_id, segments.product_title, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM shopping_performance_view WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
+    )) as unknown as AnyResult[]
+    for (const r of rows) {
+      out.push({
+        date: r.segments?.date,
+        account_name: acc.name,
+        product_item_id: r.segments?.productItemId,
+        product_title: r.segments?.productTitle,
+        spend: n(r.metrics?.costMicros) / 1e6,
+        clicks: n(r.metrics?.clicks),
+        conversions: n(r.metrics?.conversions),
+        conversion_value: n(r.metrics?.conversionsValue),
+      })
+    }
+  }
+  return out
+}

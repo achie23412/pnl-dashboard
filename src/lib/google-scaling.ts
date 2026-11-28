@@ -1,5 +1,5 @@
 // Google Ads Scaling: the OAK Media × Ascend SOP turned into a per-store to-do list.
-// Read-only: pulls Google Ads data from Windsor (campaign and product level), Shopify
+// Read-only: pulls Google Ads data from the Google Ads API (Windsor as fallback) (campaign and product level), Shopify
 // orders/sales and GMC status, and says what to do today. It never changes Google Ads.
 //
 // SOP numbers (USD in the SOP; the Google Ads accounts run in EUR, so USD amounts are
@@ -10,6 +10,22 @@
 //   · spend with 0 Shopify sales · winner campaign from ~€250/day: ROAS ≥ 2.2, 14d, ≥ 3 conversions
 //   · brand search: Google-only stores from ~$400/day
 import { fetchWindsor } from "./windsor"
+import { googleAdsDirectConfigured, fetchGoogleCampaignRowsDirect, fetchGoogleProductRowsDirect } from "./google-ads-direct"
+
+// Campaign/product rows straight from the Google Ads API (read-only) when it's connected;
+// Windsor when it isn't, or when the API fails.
+type GRow = Awaited<ReturnType<typeof fetchWindsor>>[number]
+async function googleRows(kind: "campaign" | "product", from: string, to: string, windsor: () => Promise<GRow[]>): Promise<GRow[]> {
+  if (await googleAdsDirectConfigured().catch(() => false)) {
+    try {
+      const rows = kind === "campaign" ? await fetchGoogleCampaignRowsDirect(from, to) : await fetchGoogleProductRowsDirect(from, to)
+      return rows as unknown as GRow[]
+    } catch (e) {
+      console.error(`Google Ads API (${kind}) failed, Windsor used:`, e instanceof Error ? e.message : String(e))
+    }
+  }
+  return windsor()
+}
 import { WINDSOR_ACCOUNT_MAP, SHOPIFY_STORES } from "./constants"
 import { fetchLatestEurRates } from "./currency"
 import { getServiceClient } from "./supabase"
@@ -121,8 +137,8 @@ export async function buildScaling(): Promise<ScalingData> {
 
   const [rates, campRows, prodRows, shopifyStats] = await Promise.all([
     fetchLatestEurRates(),
-    fetchWindsor("google_ads", ["date", "account_name", "campaign", "campaign_type", "campaign_status", "budget_amount", "spend", "clicks", "conversions", "conversion_value"], from35, today, 900),
-    fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], from30, yesterday, 900),
+    googleRows("campaign", from35, today, () => fetchWindsor("google_ads", ["date", "account_name", "campaign", "campaign_type", "campaign_status", "budget_amount", "spend", "clicks", "conversions", "conversion_value"], from35, today, 900)),
+    googleRows("product", from30, yesterday, () => fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], from30, yesterday, 900)),
     productStats30d().catch(() => ({} as Awaited<ReturnType<typeof productStats30d>>)),
   ])
   const usd = rates.USD || 1.08
