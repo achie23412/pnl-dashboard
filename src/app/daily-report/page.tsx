@@ -109,6 +109,28 @@ export default function DailyReportPage() {
   const [loading, setLoading] = useState(true)
   const [lastRefresh, setLastRefresh] = useState<string | null>(null)
   const [now, setNow] = useState(new Date())
+  // Bumped when a new hourly refresh lands, so the open page reloads its numbers by itself
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  useEffect(() => {
+    const check = () =>
+      supabase.from("refresh_log")
+        .select("completed_at")
+        .in("status", ["success", "partial"])
+        .order("completed_at", { ascending: false })
+        .limit(1)
+        .then(({ data }) => {
+          const at = data?.[0]?.completed_at as string | undefined
+          if (!at) { setLastRefresh((prev) => prev ?? ""); return } // no refresh logged: load anyway
+          setLastRefresh((prev) => {
+            if (prev && prev !== at) setRefreshTick((t) => t + 1)
+            return at
+          })
+        })
+    check()
+    const timer = setInterval(check, 2 * 60_000)
+    return () => clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60_000)
@@ -117,7 +139,7 @@ export default function DailyReportPage() {
 
   useEffect(() => {
     async function load() {
-      setLoading(true)
+      if (refreshTick === 0) setLoading(true) // a reload after an hourly refresh keeps the page on screen
       const [{ data: rev }, { data: sp }, { data: cg }, { data: ref }, { data: ses }] = await Promise.all([
         supabase.from("daily_revenue").select("*").gte("date", from).lte("date", to).limit(20000),
         supabase.from("daily_spend").select("*").gte("date", from).lte("date", to).limit(20000),
@@ -141,23 +163,18 @@ export default function DailyReportPage() {
           .then((d) => setOrderCogs(d.rows || []))
           .catch(() => setOrderCogs([]))
       } else setOrderCogs([])
-      // Ad performance (clicks, impressions, CTR, CPC) from Windsor, up to the last 92 days
+      // Ad performance (clicks, impressions, CTR, CPC), up to the last 92 days, rebuilt per hourly refresh
       const adFrom = nDays > 92 ? new Date(Date.parse(to) - 91 * 86400000).toISOString().slice(0, 10) : from
-      fetch(`/api/ad-performance?from=${adFrom}&to=${to}`)
+      fetch(`/api/ad-performance?from=${adFrom}&to=${to}&r=${encodeURIComponent(lastRefresh || "")}`)
         .then((r) => r.ok ? r.json() : { rows: [] })
         .then((d) => setAdPerf(d.rows || []))
         .catch(() => setAdPerf([]))
-      supabase.from("refresh_log")
-        .select("completed_at")
-        .in("status", ["success", "partial"])
-        .order("completed_at", { ascending: false })
-        .limit(1)
-        .then(({ data }) => { if (data?.[0]?.completed_at) setLastRefresh(data[0].completed_at) })
       setLoading(false)
     }
+    if (lastRefresh === null) return // wait for the refresh time, so the ad table is tied to it
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to])
+  }, [from, to, refreshTick, lastRefresh === null])
 
   const storeRows = useMemo((): StoreRow[] => {
     const storeNames: string[] = [...STORES.filter((s) => s !== "Overall"), ...stoppedWithData(revenue, spend)]
@@ -487,7 +504,7 @@ export default function DailyReportPage() {
                 </table>
               </div>
               <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                Clicks, impressions, CTR and CPC from Windsor.ai, per ad account day (NL; Meta LUMEGLASSES: Los Angeles), so spend here can differ a little from the store-day spend above · All ad spend in EUR · Data cached for 5 min{nDays > 92 ? " · Ad performance shows the last 92 days of this range" : ""}
+                Spend, clicks, impressions, CTR and CPC straight from Google Ads, Meta and TikTok (TikTok via Windsor until it&apos;s connected), per ad account day (NL; Meta LUMEGLASSES: Los Angeles), so spend here can differ a little from the store-day spend above · All ad spend in EUR · Updated with the hourly refresh{lastRefresh ? ` of ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}{nDays > 92 ? " · Ad performance shows the last 92 days of this range" : ""}
               </div>
             </Panel>
           )}
