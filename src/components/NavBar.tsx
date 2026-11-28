@@ -594,6 +594,16 @@ export function NavBar() {
             </div>
           )}
         </div>
+        <form action="/api/auth/logout" method="post" className="mt-2">
+          <button
+            type="submit"
+            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors hover:bg-[rgba(248,113,113,0.12)]"
+            style={{ border: "1px solid rgba(255,255,255,0.08)", color: "var(--text-muted)" }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>
+            Log out
+          </button>
+        </form>
       </div>
     </aside>
     </>
