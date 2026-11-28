@@ -314,5 +314,15 @@ export async function fetchTikTokSpend(dateFrom: string, dateTo: string) {
 }
 
 export async function fetchGoogleAdsSpend(dateFrom: string, dateTo: string) {
+  // Straight from the Google Ads API (read-only) when it's set up: live, no Windsor cache delay.
+  // Any API error falls back to Windsor, so the refresh never loses Google spend.
+  const direct = await import("./google-ads-direct")
+  if (direct.googleAdsDirectConfigured()) {
+    try {
+      return await direct.fetchGoogleAdsSpendDirect(dateFrom, dateTo)
+    } catch (e) {
+      console.error("Google Ads API failed, Windsor used:", e instanceof Error ? e.message : String(e))
+    }
+  }
   return fetchHourlySpend("google_ads", "Google", "hour", "account_time_zone", hourFromNumber, dateFrom, dateTo)
 }
