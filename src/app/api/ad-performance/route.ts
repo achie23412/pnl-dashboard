@@ -17,7 +17,7 @@ interface AdPerfRow {
 
 async function buildAdPerformance(from: string, to: string = from): Promise<AdPerfRow[]> {
   const [google, meta, tiktok] = await Promise.all([
-    googleAdsDirectConfigured()
+    (await googleAdsDirectConfigured().catch(() => false))
       ? fetchGooglePerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("google_ads", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []))
       : fetchWindsor("google_ads", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []),
     // Meta from the Marketing API when configured (Windsor if that fails)

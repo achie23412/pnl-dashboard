@@ -5,20 +5,23 @@
 // It never creates, changes, pauses or removes anything in the ad accounts, and there is no
 // "mutate" call anywhere in the dashboard. Do not add one here.
 //
-// Setup (Vercel environment variables):
-//   GOOGLE_ADS_DEVELOPER_TOKEN  = developer token from the manager (MCC) account's API Center
-//   GOOGLE_ADS_CLIENT_ID        = OAuth client id (Google Cloud project, "Desktop app" or "Web" client)
-//   GOOGLE_ADS_CLIENT_SECRET    = OAuth client secret
-//   GOOGLE_ADS_REFRESH_TOKEN    = refresh token for a Google user with access to the ad accounts
-//   GOOGLE_ADS_LOGIN_CUSTOMER_ID = the manager (MCC) account id, digits only (when access goes via the MCC)
-//   GOOGLE_ADS_ACCOUNTS         = "<customer id>=<account name>", comma-separated, e.g.
-//                                 "1234567890=Carter & Collins,2345678901=Walsh & Farley,3456789012=Susan & Allen"
-//                                 The names must be the ones in WINDSOR_ACCOUNT_MAP, so rows in daily_spend
-//                                 stay the same as with Windsor and nothing is counted twice.
-//   GOOGLE_ADS_API_VERSION      = optional, e.g. "v22" (otherwise the newest of a few known versions that answers)
-// Without these, nothing here runs and the dashboard keeps using Windsor. If the API fails, Windsor is used.
+// Setup. Google dropped developer tokens on 9 Sep 2026: access now comes from the Google Cloud project
+// (Google Ads API enabled, access level Explorer or higher) that owns the OAuth client.
+// Vercel environment variables:
+//   GOOGLE_ADS_CLIENT_ID     = OAuth client id ("Web application" client in that Cloud project)
+//   GOOGLE_ADS_CLIENT_SECRET = OAuth client secret
+// Then the Owner clicks "Connect Google Ads" in Store Settings: the refresh token is stored server-side
+// in app_secrets (or set GOOGLE_ADS_REFRESH_TOKEN instead). Optional overrides:
+//   GOOGLE_ADS_LOGIN_CUSTOMER_ID = manager (MCC) account id (default: the Keano MCC below)
+//   GOOGLE_ADS_ACCOUNTS          = "<customer id>=<account name>", comma-separated (default: the 3 stores below).
+//                                  Names must match WINDSOR_ACCOUNT_MAP, so daily_spend rows stay the same as Windsor's.
+//   GOOGLE_ADS_DEVELOPER_TOKEN   = only sent if set (Google ignores it now)
+//   GOOGLE_ADS_API_VERSION       = e.g. "v25" (otherwise the newest of a few versions that answers)
+// Without a client id/secret and a refresh token nothing here runs and the dashboard keeps using Windsor.
+// If the API fails, Windsor is used.
 import { WINDSOR_ACCOUNT_MAP, STORE_TIMEZONE } from "./constants"
 import { zonedToUtc, dayIn, shiftDay } from "./windsor"
+import { getServiceClient } from "./supabase"
 
 type Account = { id: string; name: string }
 type SpendOut = { date: string; channel: string; account: string; store: string; spend: number }
@@ -26,8 +29,31 @@ export type GooglePerfRow = { date: string; account_name: string; spend: number;
 
 const env = (k: string) => (process.env[k] || "").trim()
 
-function googleAccounts(): Account[] {
-  return env("GOOGLE_ADS_ACCOUNTS")
+// Not secrets: the Google Ads customer ids, as listed under the Keano manager account
+const DEFAULT_LOGIN_CUSTOMER_ID = "4164788797"
+const DEFAULT_ACCOUNTS = "4500572056=Carter & Collins,8598830443=Walsh & Farley,7876383349=Susan & Allen"
+export const GOOGLE_ADS_SCOPE = "https://www.googleapis.com/auth/adwords"
+export const REFRESH_TOKEN_KEY = "google_ads_refresh_token"
+
+export function googleAdsClientConfigured(): boolean {
+  return !!env("GOOGLE_ADS_CLIENT_ID") && !!env("GOOGLE_ADS_CLIENT_SECRET")
+}
+
+let cachedRefresh: { value: string | null; at: number } | null = null
+async function refreshToken(): Promise<string | null> {
+  if (env("GOOGLE_ADS_REFRESH_TOKEN")) return env("GOOGLE_ADS_REFRESH_TOKEN")
+  if (cachedRefresh && Date.now() - cachedRefresh.at < 5 * 60_000) return cachedRefresh.value
+  const { data } = await getServiceClient().from("app_secrets").select("value").eq("key", REFRESH_TOKEN_KEY).maybeSingle()
+  cachedRefresh = { value: (data?.value as string) || null, at: Date.now() }
+  return cachedRefresh.value
+}
+export function forgetCachedRefreshToken() {
+  cachedRefresh = null
+  cachedToken = null
+}
+
+export function googleAccounts(): Account[] {
+  return (env("GOOGLE_ADS_ACCOUNTS") || DEFAULT_ACCOUNTS)
     .split(",")
     .map((x) => x.trim())
     .filter(Boolean)
@@ -38,14 +64,9 @@ function googleAccounts(): Account[] {
     .filter((a) => a.id && a.name && WINDSOR_ACCOUNT_MAP[a.name]?.channel === "Google")
 }
 
-export function googleAdsDirectConfigured(): boolean {
-  return (
-    !!env("GOOGLE_ADS_DEVELOPER_TOKEN") &&
-    !!env("GOOGLE_ADS_CLIENT_ID") &&
-    !!env("GOOGLE_ADS_CLIENT_SECRET") &&
-    !!env("GOOGLE_ADS_REFRESH_TOKEN") &&
-    googleAccounts().length > 0
-  )
+export async function googleAdsDirectConfigured(): Promise<boolean> {
+  if (!googleAdsClientConfigured() || googleAccounts().length === 0) return false
+  return !!(await refreshToken().catch(() => null))
 }
 
 let cachedToken: { value: string; until: number } | null = null
@@ -58,7 +79,7 @@ async function accessToken(): Promise<string> {
       grant_type: "refresh_token",
       client_id: env("GOOGLE_ADS_CLIENT_ID"),
       client_secret: env("GOOGLE_ADS_CLIENT_SECRET"),
-      refresh_token: env("GOOGLE_ADS_REFRESH_TOKEN"),
+      refresh_token: (await refreshToken()) || "",
     }),
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
@@ -70,7 +91,7 @@ async function accessToken(): Promise<string> {
   return cachedToken.value
 }
 
-const VERSIONS = () => [env("GOOGLE_ADS_API_VERSION"), "v23", "v22", "v21"].filter(Boolean)
+const VERSIONS = () => [env("GOOGLE_ADS_API_VERSION"), "v26", "v25", "v24", "v23"].filter(Boolean)
 let workingVersion: string | null = null
 
 type Result = { customer?: { timeZone?: string }; segments?: { date?: string; hour?: number }; metrics?: { costMicros?: string; clicks?: string; impressions?: string } }
@@ -78,12 +99,9 @@ type Result = { customer?: { timeZone?: string }; segments?: { date?: string; ho
 // One read-only GAQL query for one ad account (searchStream returns every row in one answer)
 async function search(customerId: string, query: string): Promise<Result[]> {
   const token = await accessToken()
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-    "developer-token": env("GOOGLE_ADS_DEVELOPER_TOKEN"),
-    "Content-Type": "application/json",
-  }
-  const login = env("GOOGLE_ADS_LOGIN_CUSTOMER_ID").replace(/\D/g, "")
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+  if (env("GOOGLE_ADS_DEVELOPER_TOKEN")) headers["developer-token"] = env("GOOGLE_ADS_DEVELOPER_TOKEN")
+  const login = (env("GOOGLE_ADS_LOGIN_CUSTOMER_ID") || DEFAULT_LOGIN_CUSTOMER_ID).replace(/\D/g, "")
   if (login) headers["login-customer-id"] = login
   let lastErr = ""
   for (const v of workingVersion ? [workingVersion] : VERSIONS()) {

@@ -6,6 +6,7 @@ import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORES, TRANSACTION_FEE_RATE } from "@/lib/constants"
 import { DEFAULT_MEDIA_BUYER_PCT } from "@/lib/fee-settings"
+import { GoogleAdsConnect } from "@/components/GoogleAdsConnect"
 
 type Row = { store: string; media_buyer_fee_pct: number | null; media_buyer_fee_from: string | null }
 type Draft = { on: boolean; pct: string; from: string }
@@ -62,6 +63,7 @@ export default function StoreSettingsPage() {
       description="Switch the media buyer fee on per store. Until the start date the fee is €0; from that date it's taken off profit automatically on Daily Report, Main Hub, Profit & Loss and the break-even ROAS."
     >
       {error && <Notice tone="error">Couldn&apos;t read the settings: {error}. Run supabase/store-settings.sql once in Supabase.</Notice>}
+      <GoogleAdsConnect />
       {loading ? (
         <Loading>Loading store settings…</Loading>
       ) : (

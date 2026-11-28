@@ -317,7 +317,7 @@ export async function fetchGoogleAdsSpend(dateFrom: string, dateTo: string) {
   // Straight from the Google Ads API (read-only) when it's set up: live, no Windsor cache delay.
   // Any API error falls back to Windsor, so the refresh never loses Google spend.
   const direct = await import("./google-ads-direct")
-  if (direct.googleAdsDirectConfigured()) {
+  if (await direct.googleAdsDirectConfigured().catch(() => false)) {
     try {
       return await direct.fetchGoogleAdsSpendDirect(dateFrom, dateTo)
     } catch (e) {
