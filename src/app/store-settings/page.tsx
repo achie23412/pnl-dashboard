@@ -7,6 +7,7 @@ import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/com
 import { STORES, TRANSACTION_FEE_RATE } from "@/lib/constants"
 import { DEFAULT_MEDIA_BUYER_PCT } from "@/lib/fee-settings"
 import { GoogleAdsConnect } from "@/components/GoogleAdsConnect"
+import { TikTokConnect } from "@/components/TikTokConnect"
 
 type Row = { store: string; media_buyer_fee_pct: number | null; media_buyer_fee_from: string | null }
 type Draft = { on: boolean; pct: string; from: string }
@@ -64,6 +65,7 @@ export default function StoreSettingsPage() {
     >
       {error && <Notice tone="error">Couldn&apos;t read the settings: {error}. Run supabase/store-settings.sql once in Supabase.</Notice>}
       <GoogleAdsConnect />
+      <TikTokConnect />
       {loading ? (
         <Loading>Loading store settings…</Loading>
       ) : (

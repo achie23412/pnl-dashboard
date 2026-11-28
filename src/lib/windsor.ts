@@ -310,6 +310,15 @@ export async function fetchMetaSpend(dateFrom: string, dateTo: string) {
 }
 
 export async function fetchTikTokSpend(dateFrom: string, dateTo: string) {
+  // Straight from the TikTok Business API (read-only) when it's connected; Windsor when not or on error
+  const direct = await import("./tiktok-direct")
+  if (await direct.tiktokDirectConfigured().catch(() => false)) {
+    try {
+      return await direct.fetchTikTokSpendDirect(dateFrom, dateTo)
+    } catch (e) {
+      console.error("TikTok API failed, Windsor used:", e instanceof Error ? e.message : String(e))
+    }
+  }
   return fetchHourlySpend("tiktok", "TikTok", "hour", null, hourFromDateTime, dateFrom, dateTo)
 }
 

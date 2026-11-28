@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache"
 import { fetchWindsor } from "@/lib/windsor"
 import { metaDirectConfigured, fetchMetaPerformanceDirect } from "@/lib/meta-direct"
 import { googleAdsDirectConfigured, fetchGooglePerformanceDirect } from "@/lib/google-ads-direct"
+import { tiktokDirectConfigured, fetchTikTokPerformanceDirect } from "@/lib/tiktok-direct"
 import { WINDSOR_ACCOUNT_MAP } from "@/lib/constants"
 
 interface AdPerfRow {
@@ -25,7 +26,9 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
       ? fetchMetaPerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("facebook", ["date", "account_name", "spend", "clicks", "impressions"], from, to))
       : fetchWindsor("facebook", ["date", "account_name", "spend", "clicks", "impressions"], from, to)
     ).catch(() => []),
-    fetchWindsor("tiktok", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []),
+    (await tiktokDirectConfigured().catch(() => false))
+      ? fetchTikTokPerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("tiktok", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []))
+      : fetchWindsor("tiktok", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []),
   ])
 
   const byKey = new Map<string, { spend: number; clicks: number; impressions: number; store: string; channel: string }>()
