@@ -18,8 +18,9 @@ const MARKETS = [
   { code: "DE", label: "Germany", gl: "de", google: "www.google.de", ads: "DE" },
   { code: "NL", label: "Netherlands", gl: "nl", google: "www.google.nl", ads: "NL" },
   { code: "IT", label: "Italy", gl: "it", google: "www.google.it", ads: "IT" },
+  { code: "AU", label: "Australia", gl: "au", google: "www.google.com.au", ads: "AU" },
 ]
-const HL: Record<string, string> = { US: "en", UK: "en", IE: "en", DE: "de", NL: "nl", IT: "it" }
+const HL: Record<string, string> = { US: "en", UK: "en", IE: "en", DE: "de", NL: "nl", IT: "it", AU: "en" }
 const SOURCE_LABEL: Record<string, string> = { planner: "Keyword Planner", competitors: "Competitor products", base: "Keyword list" }
 const NICHES = ["mix clothing", "womens clothing", "mens clothing", "niche"]
 const inputCls = "rounded-lg px-3 py-1.5 text-[11px] outline-none"

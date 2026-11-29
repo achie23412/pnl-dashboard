@@ -16,6 +16,7 @@ export const MARKETS = [
   { code: "DE", label: "Germany", gl: "de", google: "www.google.de", ads: "DE", competitorCodes: ["DE"] },
   { code: "NL", label: "Netherlands", gl: "nl", google: "www.google.nl", ads: "NL", competitorCodes: ["NL"] },
   { code: "IT", label: "Italy", gl: "it", google: "www.google.it", ads: "IT", competitorCodes: ["IT"] },
+  { code: "AU", label: "Australia", gl: "au", google: "www.google.com.au", ads: "AU", competitorCodes: ["AU"] },
 ] as const
 export type MarketCode = (typeof MARKETS)[number]["code"]
 const LOCAL_KW_FILE: Partial<Record<MarketCode, string>> = { DE: "keywords-de.json", NL: "keywords-nl.json", IT: "keywords-it.json" }
@@ -142,7 +143,12 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
   }
   const baseVol = (b: { uk?: number; us?: number; vol?: number }): number => {
     if (b.vol != null) return b.vol
-    return market === "US" ? (b.us || 0) : market === "UK" ? (b.uk || 0) : Math.round((b.uk || 0) / 12)
+    if (market === "US") return b.us || 0
+    if (market === "UK") return b.uk || 0
+    // Australia: English keywords, no own list yet. Estimate ~40% of UK volume (population ratio)
+    // until Keyword Planner data for AU is uploaded on the Season Board.
+    if (market === "AU") return Math.round((b.uk || 0) * 0.4)
+    return Math.round((b.uk || 0) / 12)
   }
   for (const b of base) {
     const v = baseVol(b)
