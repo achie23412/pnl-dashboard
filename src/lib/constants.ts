@@ -4,6 +4,7 @@ export const STORES = [
   "Walsh & Farley",
   "Carter & Collins",
   "Susan & Allen",
+  "Helen Downey",
 ] as const
 
 export type StoreName = (typeof STORES)[number]
@@ -35,6 +36,7 @@ export const STORE_COLORS: Record<string, string> = {
   "Walsh & Farley": "#4CA082",
   "Carter & Collins": "#8B6BB0",
   "Susan & Allen": "#D47B6A",
+  "Helen Downey": "#C9A24D",
 }
 
 export const CHANNEL_COLORS: Record<string, string> = {
@@ -59,6 +61,7 @@ export const SHOPIFY_ACCOUNT_MAP: Record<string, string> = {
   "qqs4yc-x4.myshopify.com": "Walsh & Farley",
   "96bchi-7v.myshopify.com": "Carter & Collins",
   "k8zygw-y0.myshopify.com": "Susan & Allen",
+  "0cy1u0-zh.myshopify.com": "Helen Downey",
 }
 
 export const SHOPIFY_STORES: Record<string, { domain: string; envKey: string }> = {
@@ -67,6 +70,7 @@ export const SHOPIFY_STORES: Record<string, { domain: string; envKey: string }> 
   "Walsh & Farley": { domain: "qqs4yc-x4.myshopify.com", envKey: "SHOPIFY_TOKEN_WALSH_FARLEY" },
   "Carter & Collins": { domain: "96bchi-7v.myshopify.com", envKey: "SHOPIFY_TOKEN_CARTER_COLLINS" },
   "Susan & Allen": { domain: "k8zygw-y0.myshopify.com", envKey: "SHOPIFY_TOKEN_SUSAN_ALLEN" },
+  "Helen Downey": { domain: "0cy1u0-zh.myshopify.com", envKey: "SHOPIFY_TOKEN_HELEN_DOWNEY" },
 }
 
 export const SHIPGOODS_SHOP_MAP: Record<number, string> = {
@@ -105,6 +109,7 @@ export const STORE_TIMEZONE: Record<string, string> = {
   "Walsh & Farley": "Europe/Dublin",
   "Carter & Collins": "Europe/London",
   "Susan & Allen": "America/New_York",
+  "Helen Downey": "Australia/Sydney",
 }
 
 export const STORE_MARKET: Record<string, string> = {
@@ -113,6 +118,7 @@ export const STORE_MARKET: Record<string, string> = {
   "Walsh & Farley": "IE",
   "Carter & Collins": "UK",
   "Susan & Allen": "US",
+  "Helen Downey": "AU",
 }
 
 // Fees follow the Ascend profit sheet (Setup tab): Google stores pay a 6% transaction
@@ -123,6 +129,7 @@ export const TRANSACTION_FEE_RATE: Record<string, number> = {
   "Walsh & Farley": 0.06,
   "Carter & Collins": 0.06,
   "Susan & Allen": 0.06,
+  "Helen Downey": 0.06,
 }
 
 // Not used for profit any more: the media buyer fee now comes from Store Settings (with a start date).
@@ -132,6 +139,7 @@ export const MEDIA_BUYER_FEE_RATE: Record<string, number> = {
   "Walsh & Farley": 0.1,
   "Carter & Collins": 0.1,
   "Susan & Allen": 0.1,
+  "Helen Downey": 0.1,
 }
 
 // Break-even ROAS when profit = revenue − COGS − ad spend − media buyer fee − transaction fee:

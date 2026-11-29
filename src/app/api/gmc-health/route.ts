@@ -60,7 +60,7 @@ async function buildPriceRows(settings: GmcSettings[], origin: string, cookie: s
     error = `COGS couldn't be loaded: ${e instanceof Error ? e.message : String(e)}`
   }
   const rates = await fetchLatestEurRates()
-  const usdTo: Record<string, number> = { USD: 1, EUR: 1 / rates.USD, GBP: rates.GBP / rates.USD }
+  const usdTo: Record<string, number> = { USD: 1, EUR: 1 / rates.USD, GBP: rates.GBP / rates.USD, AUD: rates.AUD / rates.USD }
   const rows: PriceRow[] = insights.map((x) => {
     const s = settings.find((y) => y.store === x.store)
     const cur = x.currency || STORE_CURRENCY[x.store] || "EUR"

@@ -188,8 +188,8 @@ export async function PATCH(req: Request) {
 
 async function toEurNow(amount: number, currency: string): Promise<number> {
   if (currency === "EUR") return Math.round(amount * 100) / 100
-  const fx = await fetchLatestEurRates().catch(() => ({ USD: 1.11, GBP: 0.835 }))
-  const rate = currency === "USD" ? fx.USD : currency === "GBP" ? fx.GBP : 1
+  const fx = await fetchLatestEurRates().catch(() => ({ USD: 1.11, GBP: 0.835, AUD: 1.7 }))
+  const rate = currency === "USD" ? fx.USD : currency === "GBP" ? fx.GBP : currency === "AUD" ? fx.AUD : 1
   return Math.round((amount / rate) * 100) / 100
 }
 

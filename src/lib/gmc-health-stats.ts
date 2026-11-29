@@ -39,7 +39,7 @@ export async function productStats30d(): Promise<Record<string, ProductStats>> {
   const to = amsterdamDay()
   const from = addDays(to, -29)
   const rates = await fetchLatestEurRates()
-  const eurPer = (store: string) => (STORE_CURRENCY[store] === "USD" ? rates.USD : STORE_CURRENCY[store] === "GBP" ? rates.GBP : 1)
+  const eurPer = (store: string) => (STORE_CURRENCY[store] === "USD" ? rates.USD : STORE_CURRENCY[store] === "GBP" ? rates.GBP : STORE_CURRENCY[store] === "AUD" ? rates.AUD : 1)
   type Sales = Record<string, { units: number; revenue_eur: number }>
   const [spend, sales] = await Promise.all([
     fetchGoogleProductSpend(from, to).catch(() => [] as { store: string; productId: string; spend: number }[]),

@@ -54,7 +54,7 @@ function fmt(n: number, decimals = 0): string {
   return n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
 }
 
-const CURRENCY_SYMBOL: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" }
+const CURRENCY_SYMBOL: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const sym = (store: string) => CURRENCY_SYMBOL[STORE_CURRENCY[store] || "EUR"] || ""
 const fmtRoas = (r: number | null) => (r == null ? "—" : `${r.toFixed(2)}x`)
 const roasColor = (roas: number | null, be: number | null) =>

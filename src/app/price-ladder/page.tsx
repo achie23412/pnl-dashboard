@@ -7,7 +7,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
 
-const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" }
+const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 
 interface Ladder {
   id: number

@@ -3,7 +3,7 @@
 // each shop's own currency, and Shipgoods COGS is USD, so those get converted
 // at the ECB rate of that day (Frankfurter API, free, no key).
 
-export type Currency = "EUR" | "USD" | "GBP"
+export type Currency = "EUR" | "USD" | "GBP" | "AUD"
 
 // Shop currency per store (checked via Windsor order_currency, 2026-11-24)
 export const STORE_CURRENCY: Record<string, Currency> = {
@@ -12,6 +12,7 @@ export const STORE_CURRENCY: Record<string, Currency> = {
   "Walsh & Farley": "EUR",
   "Carter & Collins": "GBP",
   "Susan & Allen": "USD",
+  "Helen Downey": "AUD", // 0cy1u0-zh.myshopify.com meta.json, 2026-11-29
 }
 
 // Shipgoods costs and AVG_COGS_PER_ORDER are in USD
@@ -22,11 +23,11 @@ export const COGS_CURRENCY: Currency = "USD"
 export const AD_SPEND_CURRENCY: Currency = "EUR"
 
 // Units of foreign currency per 1 EUR, used if the rate API is unreachable
-const FALLBACK: Record<Exclude<Currency, "EUR">, number> = { USD: 1.11, GBP: 0.835 }
+const FALLBACK: Record<Exclude<Currency, "EUR">, number> = { USD: 1.11, GBP: 0.835, AUD: 1.7 }
 
 export interface EurRates {
   dates: string[] // sorted ascending
-  byDate: Record<string, { USD: number; GBP: number }>
+  byDate: Record<string, { USD: number; GBP: number; AUD: number }>
   fallback: boolean
 }
 
@@ -36,7 +37,7 @@ export async function fetchEurRates(from: string, to: string): Promise<EurRates>
   // Start a week earlier so weekends/holidays at the start have a previous rate
   const start = new Date(new Date(from).getTime() - 7 * 86400000).toISOString().slice(0, 10)
   try {
-    const res = await fetch(`https://api.frankfurter.dev/v1/${start}..${to}?base=EUR&symbols=USD,GBP`)
+    const res = await fetch(`https://api.frankfurter.dev/v1/${start}..${to}?base=EUR&symbols=USD,GBP,AUD`)
     if (!res.ok) throw new Error(String(res.status))
     const json = await res.json()
     const byDate = json.rates as EurRates["byDate"]
@@ -48,12 +49,12 @@ export async function fetchEurRates(from: string, to: string): Promise<EurRates>
   }
 }
 
-export async function fetchLatestEurRates(): Promise<{ USD: number; GBP: number }> {
+export async function fetchLatestEurRates(): Promise<{ USD: number; GBP: number; AUD: number }> {
   try {
-    const res = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP")
+    const res = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP,AUD")
     if (!res.ok) throw new Error(String(res.status))
     const json = await res.json()
-    return { USD: json.rates.USD, GBP: json.rates.GBP }
+    return { USD: json.rates.USD, GBP: json.rates.GBP, AUD: json.rates.AUD || FALLBACK.AUD }
   } catch {
     return FALLBACK
   }

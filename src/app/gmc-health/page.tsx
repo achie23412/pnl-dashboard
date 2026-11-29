@@ -38,7 +38,7 @@ interface Data {
 }
 
 const box = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
-const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$" }
+const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
 const money = (v: number, cur = "EUR") => `${SYM[cur] || ""}${v.toFixed(2)}`
 const eur = (v: number) => `€${Math.round(v).toLocaleString("en-GB")}`
 const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })

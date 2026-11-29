@@ -54,7 +54,7 @@ const VERDICT_META: Record<Verdict, { label: string; color: string; bg: string; 
   new: { label: "New", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
 }
 
-const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$" }
+const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
 const money = (n: number, cur: string) => `${SYM[cur] || cur + " "}${n.toFixed(n >= 100 ? 0 : 2)}`
 const x = (r: number | null) => (r == null ? "—" : `${r.toFixed(2)}x`)
 
