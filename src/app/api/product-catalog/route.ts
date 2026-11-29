@@ -12,6 +12,7 @@ import type { GoogleProductSpend } from "@/lib/windsor"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import type { Currency } from "@/lib/currency"
 import { getServiceClient } from "@/lib/supabase"
+import { getRole } from "@/lib/auth-role"
 
 export const maxDuration = 60
 
@@ -922,8 +923,9 @@ async function buildResponse(req: Request) {
   // then served stale while it refreshes in the background. Not cached when a
   // data source failed (missing Shopify tokens are a known state, not a failure).
   const hardErrors = errors.filter((e) => !e.includes("no Shopify token"))
+  // "private": a shared (CDN) copy would hand the Owner's full numbers to the customer service login
   const cacheHeader = hardErrors.length === 0
-    ? "public, s-maxage=21600, stale-while-revalidate=86400"
+    ? "private, max-age=21600, stale-while-revalidate=86400"
     : "no-store"
 
   return NextResponse.json({
@@ -964,7 +966,31 @@ const cachedCatalog = unstable_cache(
   { revalidate: 900 },
 )
 
-export async function GET(req: Request) {
+// The customer service login (Quality Checks) only needs names, stores and units sold: no revenue,
+// COGS, ad spend, ROAS or profit
+const CS_PRODUCT_FIELDS = ["product_name", "store", "category", "retail_price", "units_sold", "product_ids", "refunded_orders"] as const
+function forCs(body: unknown): unknown {
+  if (!body || typeof body !== "object") return body
+  const b = body as Record<string, unknown>
+  const products = Array.isArray(b.products)
+    ? b.products.map((p: Record<string, unknown>) => Object.fromEntries(CS_PRODUCT_FIELDS.filter((k) => k in p).map((k) => [k, p[k]])))
+    : []
+  const stores = Array.isArray(b.stores)
+    ? b.stores.map((s: Record<string, unknown>) => ({ store: s.store, currency: s.currency }))
+    : []
+  return {
+    products,
+    stores,
+    total_products: b.total_products,
+    total_units_sold: b.total_units_sold,
+    most_sold: b.most_sold,
+    period: b.period,
+    errors: b.errors,
+    generated_at: b.generated_at,
+  }
+}
+
+async function catalogResponse(req: Request): Promise<NextResponse> {
   const sp = new URL(req.url).searchParams
   const store = sp.get("store")
   if (!store || sp.get("fresh")) return buildResponse(req)
@@ -974,4 +1000,11 @@ export async function GET(req: Request) {
     if (e instanceof NotCached) return NextResponse.json(e.body, { status: e.status })
     throw e
   }
+}
+
+export async function GET(req: Request) {
+  const res = await catalogResponse(req)
+  if ((await getRole()) !== "cs") return res
+  const body = await res.json().catch(() => null)
+  return NextResponse.json(forCs(body), { status: res.status, headers: { "Cache-Control": "no-store" } })
 }

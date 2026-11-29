@@ -23,6 +23,9 @@ const ALLOWED: Record<string, Op[]> = {
 const FILTERS = ["eq", "gte", "lte", "in"] as const
 type Filter = [(typeof FILTERS)[number], string, unknown]
 const COLUMN = /^[a-z_][a-z0-9_]*$/
+// "*" or plain column names with commas: no "other_table(*)" embeds, which would read other tables
+// with the service key, and no casts or aliases
+const COLUMNS = /^(\*|[a-z_][a-z0-9_]*(\s*,\s*[a-z_][a-z0-9_]*)*)$/
 
 type Body = {
   table: string
@@ -38,8 +41,17 @@ export async function POST(req: NextRequest) {
   const b = (await req.json().catch(() => null)) as Body | null
   if (!b || !ALLOWED[b.table]?.includes(b.op)) return NextResponse.json({ data: null, error: { message: "Not allowed" } }, { status: 403 })
   // The customer service login only reads the tables its pages need (no revenue, spend or COGS)
-  if ((await getRole()) === "cs" && (b.op !== "select" || !CS_DB_TABLES.includes(b.table))) {
+  const role = await getRole()
+  if (role === "cs" && (b.op !== "select" || !CS_DB_TABLES.includes(b.table))) {
     return NextResponse.json({ data: null, error: { message: "Not allowed" } }, { status: 403 })
+  }
+  // The coach login only reads
+  if (role === "coach" && b.op !== "select") {
+    return NextResponse.json({ data: null, error: { message: "The coach login can only view" } }, { status: 403 })
+  }
+  const columns = typeof b.columns === "string" && b.columns.trim() ? b.columns.trim() : "*"
+  if (b.op === "select" && !COLUMNS.test(columns)) {
+    return NextResponse.json({ data: null, error: { message: "Bad columns" } }, { status: 400 })
   }
   const filters = b.filters || []
   if (!filters.every((f) => Array.isArray(f) && FILTERS.includes(f[0]) && COLUMN.test(String(f[1])))) {
@@ -53,7 +65,7 @@ export async function POST(req: NextRequest) {
   const table = getServiceClient().from(b.table)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let q: any =
-    b.op === "select" ? table.select(typeof b.columns === "string" && b.columns ? b.columns : "*")
+    b.op === "select" ? table.select(columns)
     : b.op === "insert" ? table.insert(b.values ?? {})
     : b.op === "update" ? table.update(b.values ?? {})
     : table.delete()

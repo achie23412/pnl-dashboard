@@ -3,6 +3,7 @@
 // before it goes in a Google store. Paste a Shopify product link (ours, a
 // supplier's or a competitor's) or type the listing in by hand.
 import { useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import Link from "next/link"
 import { Panel, Badge, Button, Notice, EmptyState } from "@/components/ui"
 import { checkLiveProduct, type LiveIssue, type LiveProductInput } from "@/lib/gmc-check"
@@ -163,7 +164,7 @@ export function GmcScanner() {
                       {r.url && (
                         <>
                           {" · "}
-                          <a href={r.url} target="_blank" rel="noreferrer" className="underline">open</a>
+                          <a href={safeHref(r.url)} target="_blank" rel="noreferrer" className="underline">open</a>
                         </>
                       )}
                     </div>

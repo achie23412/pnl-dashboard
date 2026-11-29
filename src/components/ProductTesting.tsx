@@ -298,14 +298,6 @@ export function ProductTesting() {
     loadCatalog()
   }, [])
 
-  async function createTable() {
-    const res = await fetch("/api/migrate/product-tests", { method: "POST" })
-    if (res.ok) {
-      setTableError(false)
-      loadTests()
-    }
-  }
-
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault()
     if (!form.product_name.trim()) return // the product dropdown used to be `required`
@@ -381,16 +373,9 @@ export function ProductTesting() {
   if (tableError) {
     return (
       <div className="glass rounded-xl p-6 text-center">
-        <div className="text-[11px] font-medium mb-3" style={{ color: "var(--text-muted)" }}>
-          Product tests table not found
+        <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+          Product tests table not found. Create the product_tests table in the Supabase SQL editor.
         </div>
-        <button
-          onClick={createTable}
-          className="px-4 py-2 rounded-lg text-[11px] font-semibold"
-          style={{ background: "var(--accent)", color: "#fff" }}
-        >
-          Create Table
-        </button>
       </div>
     )
   }

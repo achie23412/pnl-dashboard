@@ -2,6 +2,7 @@
 // Quality Checks: quality refund rate per product (refund log ÷ units sold, last 90 days).
 // Flag at 10%+ with 20+ units sold; CS follows up (test unit → supplier → resolved / drafted).
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
@@ -147,7 +148,7 @@ export default function QualityChecksPage() {
                         </div>
                         <div className="space-y-0.5 mb-2">
                           {r.events.slice(0, 12).map((e, i) => (
-                            <div key={i} className="text-[10px]">{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={e.url} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
+                            <div key={i} className="text-[10px]">{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
                           ))}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

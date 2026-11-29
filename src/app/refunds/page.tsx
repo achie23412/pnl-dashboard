@@ -3,6 +3,7 @@
 // number, the order's products come from Shopify, tick what's refunded, pick the
 // reason and percentage, paste the CommsLayer conversation link, save.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { RefundSheetsBar, type SheetSync } from "@/components/RefundSheetsBar"
@@ -608,7 +609,7 @@ export default function RefundsPage() {
                           {r.order_total != null && <span>Order total {money(Number(r.order_total), r.currency)}</span>}
                           {r.customer_email && <span>{r.customer_email}</span>}
                           {r.logged_by && <span>Logged by {r.logged_by}</span>}
-                          {r.conversation_url && <a href={r.conversation_url} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Conversation</a>}
+                          {r.conversation_url && <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Conversation</a>}
                         </div>
                         {loss[r.id] && (
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] pt-1.5" style={{ color: "var(--text-muted)" }}>

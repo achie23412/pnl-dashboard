@@ -1,5 +1,6 @@
 "use client"
 import { useEffect, useState, useCallback } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { fetchLatestEurRates } from "@/lib/currency"
 import { db } from "@/lib/db-client"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
@@ -421,7 +422,7 @@ function CompetitorRow({
     <>
       <tr className="group" style={ROW_BORDER}>
         <td className={TD}>
-          <a href={c.store_url || `https://${c.domain}`} target="_blank" rel="noopener noreferrer"
+          <a href={safeHref(c.store_url || `https://${c.domain}`)} target="_blank" rel="noopener noreferrer"
             className="hover:underline font-medium" style={{ color: "var(--accent)" }}>
             {c.domain || c.store_name}
           </a>
@@ -570,7 +571,7 @@ function CoverageDetail({
                 <img src={p.image} alt="" className="w-10 h-10 rounded object-cover shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />
               )}
               <div className="flex-1 min-w-0">
-                <a href={p.url} target="_blank" rel="noopener noreferrer"
+                <a href={safeHref(p.url)} target="_blank" rel="noopener noreferrer"
                   className="text-[11px] font-medium hover:underline truncate block" style={{ color: "var(--text)" }}>
                   {p.title}
                 </a>

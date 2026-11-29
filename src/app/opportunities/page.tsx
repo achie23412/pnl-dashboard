@@ -1,5 +1,6 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { runCompetitorScan, type ScanProgress } from "@/lib/competitor-scan"
 import { ADAPT_CHECKS, TARGET_STORES, daysBetween, todayIn, missingChecks, type OppStatus } from "@/lib/opportunity-engine"
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
@@ -514,7 +515,7 @@ function OpportunityCard(props: {
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={props.onExpand} className="text-[12px] font-semibold text-left truncate max-w-[520px]" style={{ color: "var(--text)" }}>{o.title}</button>
             {(o.source_url || o.first_source_url) && (
-              <a href={(o.source_url || o.first_source_url)!} target="_blank" rel="noreferrer" title="Open the competitor's product page" className="text-[10px] opacity-60 hover:opacity-100" style={{ color: "var(--accent)" }}>↗</a>
+              <a href={safeHref(o.source_url || o.first_source_url)} target="_blank" rel="noreferrer" title="Open the competitor's product page" className="text-[10px] opacity-60 hover:opacity-100" style={{ color: "var(--accent)" }}>↗</a>
             )}
             {o.priority && (
               <Badge tone={PRIORITY_TONE[o.priority]}>{PRIORITY_LABEL[o.priority]}</Badge>
@@ -569,7 +570,7 @@ function OpportunityCard(props: {
         <div className="mt-3 pl-[88px]">
           <div className="text-[10px] mb-1.5" style={{ color: "var(--text-muted)" }}>
             Import into <b>{job.store}</b> from{" "}
-            <a href={job.source_url} target="_blank" rel="noreferrer" className="underline">{job.source_url}</a>
+            <a href={safeHref(job.source_url)} target="_blank" rel="noreferrer" className="underline">{job.source_url}</a>
           </div>
           <ImportJobActions job={job} onDone={(m) => { props.flash(m); props.reload() }} />
         </div>
@@ -652,7 +653,7 @@ function OpportunityCard(props: {
                       />
                     </td>
                     <td className="py-1 pr-2">
-                      <a href={e.url} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{e.title}</a>
+                      <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{e.title}</a>
                       <span style={{ color: "var(--text-dim)" }}> · {e.competitor_name || e.competitor_domain}</span>
                     </td>
                     <td className="py-1 pr-2 text-right tabular-nums" style={{ color: "var(--text)" }}>{money(e.price, e.currency, e.currency_assumed)}</td>

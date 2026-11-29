@@ -2,6 +2,7 @@
 // Competitor monthly visitors (TrendTrack) per season category, and the "Peak starting" alerts.
 // Used on the Season Board (chart + alerts) and the Main Hub (alerts only).
 import { useEffect, useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import Link from "next/link"
 import { Panel, Badge, Button, Notice, Loading } from "@/components/ui"
 import type { SeasonLine, PeakAlert } from "@/lib/competitor-visits"
@@ -80,7 +81,7 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
                   {a.competitorBestsellers.length ? (
                     a.competitorBestsellers.map((p) => (
                       <div key={p.url} className="truncate">
-                        <a href={p.url} target="_blank" rel="noreferrer" className="underline">{p.title}</a> <span style={{ color: "var(--text-dim)" }}>· {p.store}</span>
+                        <a href={safeHref(p.url)} target="_blank" rel="noreferrer" className="underline">{p.title}</a> <span style={{ color: "var(--text-dim)" }}>· {p.store}</span>
                       </div>
                     ))
                   ) : (

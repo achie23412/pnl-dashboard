@@ -3,6 +3,7 @@
 // store/collection -> chosen store, always as DRAFT. Plus the import queue fed
 // by approved Product Opportunities.
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import Link from "next/link"
 import { fetchSourceProduct, listCollectionProducts } from "@/lib/competitor-scan"
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
@@ -196,7 +197,7 @@ export function KopyImporter() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={r.image} alt="" className="w-8 h-8 rounded object-cover" />
                   ) : <div className="w-8 h-8 rounded" style={{ background: "rgba(255,255,255,0.04)" }} />}
-                  <a href={r.url} target="_blank" rel="noreferrer" className="flex-1 truncate underline" style={{ color: "var(--text)" }}>{r.title || r.url}</a>
+                  <a href={safeHref(r.url)} target="_blank" rel="noreferrer" className="flex-1 truncate underline" style={{ color: "var(--text)" }}>{r.title || r.url}</a>
                   <span className="tabular-nums" style={{ color: "var(--text-muted)" }}>{r.price != null ? r.price.toFixed(2) : ""}</span>
                   <span style={{ color: r.state === "done" ? "var(--green)" : r.state === "error" ? "var(--red)" : "var(--text-dim)" }}>
                     {r.state === "working" ? "importing…" : r.message || ""}
@@ -229,7 +230,7 @@ export function KopyImporter() {
               <div key={j.id} className="pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
                 <div className="text-[10px] mb-1" style={{ color: "var(--text-muted)" }}>
                   <b style={{ color: "var(--text)" }}>{j.store}</b> ·{" "}
-                  <a href={j.source_url} target="_blank" rel="noreferrer" className="underline">{j.source_url}</a>
+                  <a href={safeHref(j.source_url)} target="_blank" rel="noreferrer" className="underline">{j.source_url}</a>
                   {j.opportunity_id && <> · <Link href="/opportunities" className="underline">opportunity #{j.opportunity_id}</Link></>}
                   {" · "}{j.status}
                 </div>

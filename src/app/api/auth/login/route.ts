@@ -3,6 +3,26 @@ import { cookies } from "next/headers"
 import crypto from "crypto"
 import { SESSION_COOKIE, SESSION_DAYS, createSession } from "@/lib/session"
 import { ROLE_COOKIE } from "@/lib/auth-role"
+import { getServiceClient } from "@/lib/supabase"
+
+// Max 5 wrong logins per IP address in 15 minutes (table from supabase/login-attempts.sql).
+// If the table doesn't exist yet the limit is skipped, so nobody gets locked out by a missing table.
+const MAX_FAILS = 5
+const WINDOW_MS = 15 * 60 * 1000
+
+function clientIp(req: NextRequest): string {
+  return (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown"
+}
+
+async function recentFails(ip: string): Promise<number> {
+  const since = new Date(Date.now() - WINDOW_MS).toISOString()
+  const { count, error } = await getServiceClient().from("login_attempts").select("id", { count: "exact", head: true }).eq("ip", ip).gte("at", since)
+  if (error) {
+    console.error("login_attempts unavailable, limit skipped:", error.message)
+    return 0
+  }
+  return count ?? 0
+}
 
 // Compare without leaking how many characters matched
 function same(a: unknown, b: string | undefined): boolean {
@@ -14,6 +34,11 @@ function same(a: unknown, b: string | undefined): boolean {
 
 export async function POST(req: NextRequest) {
   const { username, password } = await req.json().catch(() => ({}))
+
+  const ip = clientIp(req)
+  if ((await recentFails(ip)) >= MAX_FAILS) {
+    return NextResponse.json({ error: "Too many wrong logins. Try again in 15 minutes." }, { status: 429 })
+  }
 
   // No built-in fallback logins: without DASHBOARD_USER/DASHBOARD_PASS in Vercel nobody can log in
   const ownerUser = process.env.DASHBOARD_USER
@@ -30,12 +55,16 @@ export async function POST(req: NextRequest) {
   const isCs = !isOwner && !isCoach && same(username, csUser) && same(password, csPass)
 
   if (!isOwner && !isCoach && !isCs) {
-    // Slow down password guessing
+    // Count the failure and slow down password guessing
+    const { error } = await getServiceClient().from("login_attempts").insert({ ip })
+    if (error) console.error("login_attempts insert failed:", error.message)
     await new Promise((r) => setTimeout(r, 1000))
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 })
   }
 
   const role = isOwner ? "owner" : isCoach ? "coach" : "cs"
+  // A good login clears this IP's failures
+  await getServiceClient().from("login_attempts").delete().eq("ip", ip)
   const cookieStore = await cookies()
   cookieStore.set(SESSION_COOKIE, await createSession(role), {
     httpOnly: true,

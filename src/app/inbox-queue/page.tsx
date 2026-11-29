@@ -3,6 +3,7 @@
 // (P1/P2/P3) and the 2-hour first-reply target. CS adds notes per ticket (order, scenario, owner,
 // product complaint) that feed Quality Checks and Risky Products.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { PageShell } from "@/components/PageShell"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -177,7 +178,7 @@ export default function InboxQueuePage() {
                 {shown.map((r) => (
                   <Fragment key={r.key}>
                     <tr style={ROW_BORDER} className="cursor-pointer hover:bg-white/[0.02]" onClick={() => openRow(r)}>
-                      <td className={`${TD} whitespace-nowrap`}><a href={r.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#a5b4fc" }}>#{r.display_id}</a></td>
+                      <td className={`${TD} whitespace-nowrap`}><a href={safeHref(r.url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#a5b4fc" }}>#{r.display_id}</a></td>
                       <td className={TD}><div style={{ color: "var(--text)" }}>{r.customer || "—"}</div><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.email}</div></td>
                       <td className={TD}>
                         <div className="max-w-[360px] truncate" style={{ color: "var(--text)" }} title={r.last_customer_message}>{r.subject}</div>

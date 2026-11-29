@@ -5,6 +5,7 @@ import { REFUND_REASONS } from "@/lib/cs-log"
 import { fetchLatestEurRates } from "@/lib/currency"
 import { approvalFor, openDisputes } from "@/lib/refund-control"
 import { getRole } from "@/lib/auth-role"
+import { safeHref } from "@/lib/safe-href"
 
 export const dynamic = "force-dynamic"
 
@@ -22,6 +23,7 @@ const setupHint = (msg: string) =>
     : msg
 const num = (v: unknown) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v))
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null)
+const CURRENCIES: string[] = ["EUR", "USD", "GBP"]
 
 function clean(kind: Kind, b: Record<string, unknown>): { row?: Record<string, unknown>; error?: string } {
   const store = str(b.store)
@@ -30,12 +32,16 @@ function clean(kind: Kind, b: Record<string, unknown>): { row?: Record<string, u
   if (!reason || !REFUND_REASONS.some((r) => r.value === reason)) return { error: "Pick a reason." }
   const amount = num(b.amount)
   if (amount == null || amount < 0) return { error: "Enter the amount." }
+  // Only the shop currencies: an unknown one would be counted as EUR and could slip under the approval limit
+  const currency = (str(b.currency) || "EUR").toUpperCase()
+  if (!CURRENCIES.includes(currency)) return { error: "Pick EUR, USD or GBP." }
   const common = {
     store,
     customer_email: str(b.customer_email),
-    conversation_url: str(b.conversation_url),
+    // Only http(s) links: the Owner clicks this link on the refunds and store credit pages
+    conversation_url: safeHref(str(b.conversation_url)) ?? null,
     amount,
-    currency: str(b.currency) || "EUR",
+    currency,
     percentage: num(b.percentage),
     reason,
     reason_note: str(b.reason_note),
@@ -151,6 +157,7 @@ export async function PATCH(req: Request) {
       let v: unknown = b[k]
       if (k === "amount" || k === "percentage") v = num(v)
       else if (k === "threat") v = v === true
+      else if (k === "conversation_url") v = safeHref(str(v)) ?? null
       else v = str(v)
       if (k === "refund_type" && !["full", "partial", "full_after_return"].includes(String(v))) continue
       if (k === "reason" && !REFUND_REASONS.some((r) => r.value === v)) continue
@@ -191,6 +198,9 @@ async function history(refundId: number, by: string | null, action: string, chan
 }
 
 export async function DELETE(req: Request) {
+  // Deleting a refund also deletes its history (on delete cascade), so only the Owner may do it
+  const role = await getRole()
+  if (role !== "owner") return NextResponse.json({ error: role ? "Only the Owner can delete a logged refund or store credit." : "Log out and log in again as Owner to delete." }, { status: 403 })
   const kind = kindOf(req)
   const id = Number(new URL(req.url).searchParams.get("id"))
   if (!kind || !id) return NextResponse.json({ error: "kind and id required" }, { status: 400 })

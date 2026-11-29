@@ -2,6 +2,7 @@
 // Risky Products: early warning when a product gets 2+ complaints in 7 days (refund log +
 // Inbox Queue tickets marked as a product complaint), so the supplier is told the same day.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
@@ -123,7 +124,7 @@ export default function RiskyProductsPage() {
                     {open === r.key && (
                       <tr><td colSpan={6} className="px-3 pb-3 whitespace-normal text-[10px]" style={{ color: "var(--text-muted)" }}>
                         {r.events.map((e, i) => (
-                          <div key={i}>{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={e.url} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
+                          <div key={i}>{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
                         ))}
                         {r.flag?.status === "supplier_told" && <div className="mt-1">Supplier told on {String(r.flag.data?.supplier_told_at || r.flag.updated_at).slice(0, 10)}. Follow up weekly; no answer after 14 days goes to the Supply Chain Manager (CS playbook 9.5).</div>}
                       </td></tr>

@@ -1,5 +1,6 @@
 "use client"
 import { useState, useEffect, useCallback } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FilterBar } from "@/components/PillSelect"
@@ -156,7 +157,7 @@ export default function ShipmentsPage() {
                     <td className={TD}>
                       {primary ? (
                         <a
-                          href={primary.tracking_url}
+                          href={safeHref(primary.tracking_url)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="hover:underline tabular-nums"
@@ -173,7 +174,7 @@ export default function ShipmentsPage() {
                           {o.trackings.slice(1).map((t) => (
                             <div key={t.tracking_number}>
                               <a
-                                href={t.tracking_url}
+                                href={safeHref(t.tracking_url)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="hover:underline tabular-nums text-[10px]"

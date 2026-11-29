@@ -4,12 +4,16 @@ import { CS_HOME, csCanOpen } from "@/lib/cs-access"
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
+  const cronSecret = process.env.CRON_SECRET
 
-  // Cron and competitor sync check CRON_SECRET themselves; login/me must work before logging in
+  // Cron and competitor sync check CRON_SECRET themselves; without the secret set they stay closed
+  const cronRoute = pathname.startsWith("/api/cron") || pathname === "/api/competitors/sync"
+  if (cronRoute && !cronSecret) return NextResponse.json({ error: "CRON_SECRET is not set" }, { status: 401 })
+
+  // login/me must work before logging in
   if (
-    pathname.startsWith("/api/cron") ||
+    cronRoute ||
     pathname.startsWith("/api/auth") ||
-    pathname.startsWith("/api/competitors") ||
     pathname === "/login" ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon")
@@ -18,7 +22,7 @@ export async function middleware(req: NextRequest) {
   }
 
   // Vercel cron passes Authorization: Bearer <CRON_SECRET> — let cron-triggered API calls through
-  if (pathname.startsWith("/api/") && req.headers.get("authorization") === `Bearer ${process.env.CRON_SECRET}`) {
+  if (cronSecret && pathname.startsWith("/api/") && req.headers.get("authorization") === `Bearer ${cronSecret}`) {
     return NextResponse.next()
   }
 
@@ -33,6 +37,14 @@ export async function middleware(req: NextRequest) {
   if (role === "cs" && !csCanOpen(pathname)) {
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Not available for the customer service login" }, { status: 403 })
     return NextResponse.redirect(new URL(CS_HOME, req.url))
+  }
+
+  // The coach login only reads: no changes to stores, prices or data. /api/db sends reads as POST,
+  // so that route checks the operation itself. /api/refresh-now (the sidebar's "Refresh now" button)
+  // only re-runs the data refresh and checks Owner/Coach and a 2-minute limit itself.
+  const coachPostOk = pathname === "/api/db" || pathname === "/api/refresh-now"
+  if (role === "coach" && pathname.startsWith("/api/") && req.method !== "GET" && req.method !== "HEAD" && !coachPostOk) {
+    return NextResponse.json({ error: "The coach login can only view" }, { status: 403 })
   }
 
   return NextResponse.next()

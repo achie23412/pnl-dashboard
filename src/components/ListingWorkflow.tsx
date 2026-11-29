@@ -1,5 +1,6 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { checkListing, isReady, type GmcIssue } from "@/lib/gmc-check"
 import type { SourceProduct, GeneratedListing } from "@/lib/listing-workflow"
 import { PillSelect } from "@/components/PillSelect"
@@ -320,7 +321,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
           {/* Before / After */}
           <div className="grid gap-3 md:grid-cols-2 mb-3">
             <div className="rounded-lg p-3" style={box}>
-              <div className={field} style={{ color: "var(--text-dim)" }}>Before · <a href={b.url} target="_blank" rel="noreferrer" className="underline">source</a></div>
+              <div className={field} style={{ color: "var(--text-dim)" }}>Before · <a href={safeHref(b.url)} target="_blank" rel="noreferrer" className="underline">source</a></div>
               <div className="font-medium mb-1">{b.title}</div>
               <div className="text-[9px] mb-2" style={{ color: "var(--text-dim)" }}>{b.title.length} characters</div>
               <div className="leading-relaxed mb-2 max-h-[180px] overflow-y-auto" style={{ color: "var(--text-muted)" }}>{b.description || "(no description)"}</div>

@@ -2,6 +2,7 @@
 // Customer Service → Store Credit: a log of store credits given instead of a refund.
 // Issue the credit (gift card / code) in Shopify, then log it here.
 import { useCallback, useEffect, useState } from "react"
+import { safeHref } from "@/lib/safe-href"
 import { PageShell } from "@/components/PageShell"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -298,7 +299,7 @@ export default function StoreCreditPage() {
                   </td>
                   <td className={`${TD} text-right whitespace-nowrap`}>
                     {r.conversation_url && (
-                      <a href={r.conversation_url} target="_blank" rel="noreferrer" className="underline text-[10px] mr-2" style={{ color: "var(--accent)" }}>Conversation</a>
+                      <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline text-[10px] mr-2" style={{ color: "var(--accent)" }}>Conversation</a>
                     )}
                     <Button size="sm" variant="ghost" onClick={() => remove(r.id)}>Delete</Button>
                   </td>
