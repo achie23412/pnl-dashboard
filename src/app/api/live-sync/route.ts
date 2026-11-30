@@ -93,8 +93,11 @@ async function syncGmc() {
 }
 
 export async function POST(req: NextRequest) {
-  const role = await getRole()
-  if (role !== "owner" && role !== "coach") return NextResponse.json({ error: "Not available for this login" }, { status: 403 })
+  // Owner/Coach from the sidebar, or a scheduler with the cron secret (runs even when no one has the dashboard open)
+  const secret = process.env.CRON_SECRET
+  const scheduler = !!secret && req.headers.get("authorization") === `Bearer ${secret}`
+  const role = scheduler ? null : await getRole()
+  if (!scheduler && role !== "owner" && role !== "coach") return NextResponse.json({ error: "Not available for this login" }, { status: 403 })
   const what = req.nextUrl.searchParams.get("what") as What
   if (!(what in LIVE_INTERVAL_MS)) return NextResponse.json({ error: "what must be shopify, google or gmc" }, { status: 400 })
 

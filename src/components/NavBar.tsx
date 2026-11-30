@@ -535,12 +535,14 @@ export function NavBar() {
     }
     const loop = () => {
       setNow(Date.now())
-      if (document.visibilityState !== "visible") return
-      if (Date.now() - lastTick.current >= TICK_MS && !isUserEditing()) tick("tick")
+      // Syncing keeps going while the tab is in the background or the window is minimised;
+      // only the page reload waits until the tab is visible again (it reloads then, see onVisible).
       fastLane("shopify")
       fastLane("google")
       fastLane("gmc")
       autoSync()
+      if (document.visibilityState !== "visible") return
+      if (Date.now() - lastTick.current >= TICK_MS && !isUserEditing()) tick("tick")
     }
     const onVisible = () => {
       if (document.visibilityState === "visible" && Date.now() - lastTick.current >= TICK_MS && !isUserEditing()) tick("focus")
