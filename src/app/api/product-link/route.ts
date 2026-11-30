@@ -58,14 +58,18 @@ export async function GET(req: NextRequest) {
 
   const found = await lookup(store, id, title).catch(() => null)
 
+  let url: string | null = null
   if (toAdmin) {
-    if (found && adminHandle) return NextResponse.redirect(`https://admin.shopify.com/store/${adminHandle}/products/${found.id.split("/").pop()}`)
-    if (id && adminHandle) return NextResponse.redirect(`https://admin.shopify.com/store/${adminHandle}/products/${id}`)
-    if (adminHandle) return NextResponse.redirect(`https://admin.shopify.com/store/${adminHandle}/products?query=${encodeURIComponent(title || "")}`)
+    if (found && adminHandle) url = `https://admin.shopify.com/store/${adminHandle}/products/${found.id.split("/").pop()}`
+    else if (id && adminHandle) url = `https://admin.shopify.com/store/${adminHandle}/products/${id}`
+    else if (adminHandle) url = `https://admin.shopify.com/store/${adminHandle}/products?query=${encodeURIComponent(title || "")}`
   } else {
-    if (found?.onlineStoreUrl) return NextResponse.redirect(found.onlineStoreUrl)
-    if (found && domain) return NextResponse.redirect(`https://${domain}/products/${found.handle}`)
-    if (domain) return NextResponse.redirect(`https://${domain}/search?type=product&q=${encodeURIComponent(title || "")}`)
+    if (found?.onlineStoreUrl) url = found.onlineStoreUrl
+    else if (found && domain) url = `https://${domain}/products/${found.handle}`
+    else if (domain) url = `https://${domain}/search?type=product&q=${encodeURIComponent(title || "")}`
   }
-  return NextResponse.json({ error: "Unknown store" }, { status: 404 })
+  if (!url) return NextResponse.json({ error: "Unknown store" }, { status: 404 })
+  // format=json: the link as data (e.g. to put in a supplier message); found=false means it's a search
+  if (p.get("format") === "json") return NextResponse.json({ url, found: !!found })
+  return NextResponse.redirect(url)
 }

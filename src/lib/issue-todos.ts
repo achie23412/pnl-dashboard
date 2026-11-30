@@ -73,11 +73,13 @@ export function cogsHighProducts(products: SupplierProduct[]): CogsHighProduct[]
 
 // The message to send the supplier: every open high-COGS product with its current and target unit price.
 // Same product in two stores = one line, at the lowest target.
-export function cogsSupplierMessage(items: CogsHighProduct[]): string {
-  const byTitle = new Map<string, { title: string; variants: Set<string>; cost: number; target: number }>()
+// links: product key -> store page URL (left out while it's still loading or unknown)
+export function cogsSupplierMessage(items: CogsHighProduct[], links: Record<string, string> = {}): string {
+  const byTitle = new Map<string, { title: string; variants: Set<string>; cost: number; target: number; link?: string }>()
   for (const it of items) {
     if (it.cost == null || it.cost30 == null) continue
     const cur = byTitle.get(it.title) || { title: it.title, variants: new Set<string>(), cost: it.cost, target: it.cost30 }
+    cur.link = cur.link || links[it.key]
     for (const v of it.variants) if (v.variant_title) cur.variants.add(v.variant_title)
     cur.cost = Math.max(cur.cost, it.cost)
     cur.target = Math.min(cur.target, it.cost30)
@@ -85,10 +87,8 @@ export function cogsSupplierMessage(items: CogsHighProduct[]): string {
   }
   const rows = Array.from(byTitle.values())
   if (!rows.length) return ""
-  const lines = rows.map((r, i) => {
-    const v = Array.from(r.variants)
-    return `${i + 1}. ${r.title}${v.length ? ` (${v.join(", ")})` : ""}\n   Current price: $${r.cost.toFixed(2)} per unit. Target price: $${r.target.toFixed(2)} per unit.`
-  })
+  // Product name, link and prices only (no variant names)
+  const lines = rows.map((r, i) => `${i + 1}. ${r.title}${r.link ? `\n   Link: ${r.link}` : ""}\n   Current price: $${r.cost.toFixed(2)} per unit. Target price: $${r.target.toFixed(2)} per unit.`)
   return [
     "Hi,",
     "",

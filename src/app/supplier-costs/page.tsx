@@ -128,7 +128,19 @@ export default function SupplierCostsPage() {
     if (!res || !res.ok) flip(!done) // roll back if saving failed
   }
   // Ready-to-send message for the supplier: today's open (not ticked) high-COGS products with a target price
-  const supplierMessage = useMemo(() => cogsSupplierMessage(cogsHighProducts(products).filter((p) => !doneKeys.has(p.key))), [products, doneKeys])
+  const highProducts = useMemo(() => cogsHighProducts(products), [products])
+  // Store page link per high-COGS product (looked up in Shopify), for the message and the issue titles
+  const [links, setLinks] = useState<Record<string, string>>({})
+  useEffect(() => {
+    highProducts.forEach((p) => {
+      const q = new URLSearchParams({ store: p.store, title: p.title, format: "json" })
+      fetch(`/api/product-link?${q}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => j?.url && setLinks((m) => ({ ...m, [p.key]: j.url })))
+        .catch(() => {})
+    })
+  }, [highProducts])
+  const supplierMessage = useMemo(() => cogsSupplierMessage(highProducts.filter((p) => !doneKeys.has(p.key)), links), [highProducts, doneKeys, links])
   const [copied, setCopied] = useState(false)
   const [showMessage, setShowMessage] = useState(false)
   const copyMessage = async () => {
@@ -262,7 +274,13 @@ export default function SupplierCostsPage() {
                     </button>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[11px] font-semibold" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{i.title}</span>
+                        {links[i.key] ? (
+                          <a href={links[i.key]} target="_blank" rel="noopener noreferrer" className="text-[11px] font-semibold hover:underline" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }} title="Open the product in the store">
+                            {i.title} ↗
+                          </a>
+                        ) : (
+                          <span className="text-[11px] font-semibold" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{i.title}</span>
+                        )}
                         <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{i.store}</span>
                         {i.priority === "high" && !done && <Badge tone="red">above 40%</Badge>}
                       </div>
