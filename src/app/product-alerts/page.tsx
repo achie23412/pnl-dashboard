@@ -6,6 +6,7 @@ import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
+import { useLiveReload } from "@/lib/live"
 import { buildAlerts, disapprovedAlerts, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
@@ -48,11 +49,13 @@ export default function ProductAlertsPage() {
   const [showDone, setShowDone] = useState(false)
 
   // Done marks live in the same store as the calendar to-dos (todos table).
-  useEffect(() => {
+  const loadDone = () =>
     fetch("/api/todos", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => setDoneKeys(new Set((j.doneKeys || []) as string[])))
       .catch(() => {})
+  useEffect(() => {
+    loadDone()
   }, [])
 
   const setDone = async (a: Alert, done: boolean) => {
@@ -90,18 +93,27 @@ export default function ProductAlertsPage() {
     if (st) setFStore(st)
   }, [])
 
-  useEffect(() => {
+  const loadAlerts = (silent = false) => {
     // 30 / 14 / 7 days and the 7 days before that (drafting SOP windows).
     const gmc = fetch("/api/gmc-disapproved", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { products: [] })).then((j) => (j.products || []) as DisapprovedInput[]).catch(() => [] as DisapprovedInput[])
-    Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc])
+    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc])
       .then(([d30, d14, d7, prev7, dis]) => {
         setAlerts([...disapprovedAlerts(dis), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores })])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
+        setError(null)
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false))
+      .catch((e: unknown) => {
+        if (!silent) setError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => {
+        if (!silent) setLoading(false)
+      })
+  }
+  useEffect(() => {
+    loadAlerts()
   }, [])
+  useLiveReload(() => Promise.all([loadAlerts(true), loadDone()]))
 
   const stores = useMemo(() => Array.from(new Set(alerts.map((a) => a.store))).sort(), [alerts])
   const open = alerts.filter((a) => !doneKeys.has(doneKey(a)))

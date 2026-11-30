@@ -4,6 +4,7 @@
 // product complaint) that feed Quality Checks and Risky Products.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
+import { useLiveReload } from "@/lib/live"
 import { PageShell } from "@/components/PageShell"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -50,10 +51,13 @@ export default function InboxQueuePage() {
   const [nextAt, setNextAt] = useState<number | null>(null)
   const [, tick] = useState(0)
 
-  const load = useCallback(async (fresh = false) => {
-    setLoading(true)
-    setError(null)
-    setNextAt(null)
+  // silent = live reload: no "Refreshing…", no error banner, keep the old rows if it fails.
+  const load = useCallback(async (fresh = false, silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+      setNextAt(null)
+    }
     try {
       const msgCache = readLS<ConvDetails>(LS_MSG)
       const contactCache = readLS<Contact>(LS_CONTACT)
@@ -61,8 +65,10 @@ export default function InboxQueuePage() {
       const r = await fetch("/api/inbox", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ fresh, known, knownContacts: Object.keys(contactCache).map(Number) }) })
       const d: Data = await r.json()
       if (d.rateLimited) {
-        setError(d.error || "CommsLayer rate limit")
-        setNextAt(Date.now() + (d.retryAfter || 60) * 1000)
+        if (!silent) {
+          setError(d.error || "CommsLayer rate limit")
+          setNextAt(Date.now() + (d.retryAfter || 60) * 1000)
+        }
       } else if (!r.ok) {
         throw new Error(d.error || `HTTP ${r.status}`)
       } else {
@@ -79,12 +85,15 @@ export default function InboxQueuePage() {
         writeLS(LS_MSG, keep)
         writeLS(LS_CONTACT, keepContacts)
         setData({ ...d, rows: sortInbox(rows) })
+        if (silent) setError(null)
         if ((d.pending || d.contactsPending) && d.retryAfter) setNextAt(Date.now() + d.retryAfter * 1000 + 1000)
       }
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
-    setLoading(false)
+    } catch (e) { if (!silent) setError(e instanceof Error ? e.message : String(e)) }
+    if (!silent) setLoading(false)
   }, [])
   useEffect(() => { load() }, [load])
+  // Live reload: cached read (not "fresh"), so only changed conversations use CommsLayer calls.
+  useLiveReload(() => load(false, true))
   // Next batch once CommsLayer's minute is up; a 1s tick keeps the countdown current
   useEffect(() => {
     if (!nextAt) return

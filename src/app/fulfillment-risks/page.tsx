@@ -4,6 +4,7 @@ import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { useLiveReload } from "@/lib/live"
 
 interface OrderRow {
   order_id: string
@@ -61,9 +62,11 @@ export default function FulfillmentRisksPage() {
   const [error, setError] = useState("")
   const [riskFilter, setRiskFilter] = useState<"all" | "high" | "medium">("all")
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    setError("")
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError("")
+    }
     try {
       const res = await fetch("/api/supply-chain")
       const data = await res.json()
@@ -72,11 +75,12 @@ export default function FulfillmentRisksPage() {
       setSummary(data.summary)
       setOrders(data.orders || [])
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
+  useLiveReload(() => fetchData(true))
 
   useEffect(() => { fetchData() }, [fetchData])
 
@@ -104,7 +108,7 @@ export default function FulfillmentRisksPage() {
         { label: "ShipGoods balance", value: summary ? `$${summary.balance_usd.toFixed(2)}` : "—" },
       ]}
       actions={
-        <Button onClick={fetchData} disabled={loading}>
+        <Button onClick={() => fetchData()} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }

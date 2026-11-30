@@ -1,6 +1,7 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
+import { useLiveReload } from "@/lib/live"
 import { runCompetitorScan, type ScanProgress } from "@/lib/competitor-scan"
 import { ADAPT_CHECKS, TARGET_STORES, daysBetween, todayIn, missingChecks, type OppStatus } from "@/lib/opportunity-engine"
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
@@ -157,12 +158,12 @@ export default function OpportunitiesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     try {
       const res = await fetch("/api/opportunities", { cache: "no-store" })
       const json = await res.json()
       if (!res.ok) {
-        setSetupNeeded(!!json.setup_needed)
+        if (!silent) setSetupNeeded(!!json.setup_needed)
         throw new Error(json.error || `HTTP ${res.status}`)
       }
       applyData(json)
@@ -173,15 +174,16 @@ export default function OpportunitiesPage() {
       }
       setError(null)
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     load()
   }, [load])
+  useLiveReload(() => load(true))
 
   // Deep links from the calendar to-do list: ?season=, ?store=, ?tab=
   useEffect(() => {

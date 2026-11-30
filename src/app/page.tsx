@@ -1,6 +1,7 @@
 "use client"
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useState, useMemo, useRef } from "react"
 import { db } from "@/lib/db-client"
+import { useLiveReload } from "@/lib/live"
 import { StoreTabs } from "@/components/StoreTabs"
 import { DatePicker } from "@/components/DatePicker"
 import { FixBanner } from "@/components/FixBanner"
@@ -81,56 +82,62 @@ export default function Dashboard() {
   // Details always visible — no toggle needed
 
   useEffect(() => {
-    async function load() {
-      const cached = getCached<{
-        rev: RevenueRow[]; sp: SpendRow[]; cg: CogsRow[];
-        ses: SessionsRow[]; ref: RefundRow[]; lr: string | null; rt: EurRates
-      }>("hub-data")
-
-      if (cached) {
-        setRevenue(dropStopped(cached.rev))
-        setSpend(dropStopped(cached.sp))
-        setCogs(dropStopped(cached.cg))
-        setSessions(dropStopped(cached.ses))
-        setRefunds(dropStopped(cached.ref))
-        setLastRefresh(cached.lr)
-        setRates(cached.rt)
-        setLoading(false)
-        return
-      }
-
-      setLoading(true)
-      const [{ data: rev }, { data: sp }, { data: cg }, { data: log }, { data: ses }, { data: ref }] = await Promise.all([
-        supabase.from("daily_revenue").select("*").order("date"),
-        supabase.from("daily_spend").select("*").order("date"),
-        supabase.from("daily_cogs").select("*").order("date"),
-        supabase.from("refresh_log").select("completed_at").in("status", ["success", "partial"]).order("completed_at", { ascending: false }).limit(1),
-        supabase.from("daily_sessions").select("*").order("date"),
-        supabase.from("refunds").select("date,store,amount").order("date"),
-      ])
-      // Stopped stores (Blinky) count until their stop date, then drop out
-      const revRows = dropStopped(rev as RevenueRow[])
-      const spRows = dropStopped(sp as SpendRow[])
-      const cogsRows = dropStopped(cg as CogsRow[])
-      const sesRows = dropStopped(ses as SessionsRow[])
-      const refRows = dropStopped(ref as RefundRow[])
-      const lr = log?.[0]?.completed_at || null
-      const firstDate = [revRows[0]?.date, cogsRows[0]?.date].filter(Boolean).sort()[0]
-      const today = new Date().toISOString().slice(0, 10)
-      const rt = await fetchEurRates(firstDate || today, today)
-
-      setCache("hub-data", { rev: revRows, sp: spRows, cg: cogsRows, ses: sesRows, ref: refRows, lr, rt })
-      setSessions(sesRows)
-      setRevenue(revRows)
-      setSpend(spRows)
-      setCogs(cogsRows)
-      setRefunds(refRows)
-      setLastRefresh(lr)
-      setRates(rt)
-      setLoading(false)
-    }
     load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // Live reload: re-read the saved data (skips the 5-minute cache), no spinner; a failed read keeps the old numbers.
+  useLiveReload(() => load(true))
+
+  async function load(silent = false) {
+    const cached = silent ? null : getCached<{
+      rev: RevenueRow[]; sp: SpendRow[]; cg: CogsRow[];
+      ses: SessionsRow[]; ref: RefundRow[]; lr: string | null; rt: EurRates
+    }>("hub-data")
+
+    if (cached) {
+      setRevenue(dropStopped(cached.rev))
+      setSpend(dropStopped(cached.sp))
+      setCogs(dropStopped(cached.cg))
+      setSessions(dropStopped(cached.ses))
+      setRefunds(dropStopped(cached.ref))
+      setLastRefresh(cached.lr)
+      setRates(cached.rt)
+      setLoading(false)
+      return
+    }
+
+    if (!silent) setLoading(true)
+    const results = await Promise.all([
+      supabase.from("daily_revenue").select("*").order("date"),
+      supabase.from("daily_spend").select("*").order("date"),
+      supabase.from("daily_cogs").select("*").order("date"),
+      supabase.from("refresh_log").select("completed_at").in("status", ["success", "partial"]).order("completed_at", { ascending: false }).limit(1),
+      supabase.from("daily_sessions").select("*").order("date"),
+      supabase.from("refunds").select("date,store,amount").order("date"),
+    ])
+    if (silent && results.some((r) => r.error)) return
+    const [{ data: rev }, { data: sp }, { data: cg }, { data: log }, { data: ses }, { data: ref }] = results
+    // Stopped stores (Blinky) count until their stop date, then drop out
+    const revRows = dropStopped(rev as RevenueRow[])
+    const spRows = dropStopped(sp as SpendRow[])
+    const cogsRows = dropStopped(cg as CogsRow[])
+    const sesRows = dropStopped(ses as SessionsRow[])
+    const refRows = dropStopped(ref as RefundRow[])
+    const lr = log?.[0]?.completed_at || null
+    const firstDate = [revRows[0]?.date, cogsRows[0]?.date].filter(Boolean).sort()[0]
+    const today = new Date().toISOString().slice(0, 10)
+    const rt = await fetchEurRates(firstDate || today, today)
+
+    setCache("hub-data", { rev: revRows, sp: spRows, cg: cogsRows, ses: sesRows, ref: refRows, lr, rt })
+    setSessions(sesRows)
+    setRevenue(revRows)
+    setSpend(spRows)
+    setCogs(cogsRows)
+    setRefunds(refRows)
+    setLastRefresh(lr)
+    setRates(rt)
+    setLoading(false)
+  }
 
   const revenueEur = useMemo(
     () => revenue.map((r) => ({ ...r, revenue: toEur(r.revenue, STORE_CURRENCY[r.store] || "EUR", r.date, rates) })),
@@ -174,11 +181,15 @@ export default function Dashboard() {
   const showComparison = dateTo < todayStr || preset === "yesterday" || preset === "last_month"
 
   // ShipGoods order costs per store per day for the last 31 days of the range (same source as Daily Report)
+  const cogsRange = (from: string, to: string) => {
+    const from31 = new Date(Date.parse(to) - 30 * 86400000).toISOString().slice(0, 10)
+    return `/api/order-cogs?from=${from > from31 ? from : from31}&to=${to}&by=day`
+  }
+  const cogsUrl = useRef("")
+  cogsUrl.current = cogsRange(dateFrom, dateTo)
   useEffect(() => {
-    const from31 = new Date(Date.parse(dateTo) - 30 * 86400000).toISOString().slice(0, 10)
-    const from = dateFrom > from31 ? dateFrom : from31
     let live = true
-    fetch(`/api/order-cogs?from=${from}&to=${dateTo}&by=day`)
+    fetch(cogsRange(dateFrom, dateTo))
       .then((r) => (r.ok ? r.json() : { rows: [] }))
       .then((d) => live && setOrderCogsDay(d.rows || []))
       .catch(() => {})
@@ -186,6 +197,14 @@ export default function Dashboard() {
       live = false
     }
   }, [dateFrom, dateTo])
+  // Live reload of the ShipGoods order costs: keep the old rows on a failed read or when the range changed meanwhile.
+  useLiveReload(() => {
+    const url = cogsUrl.current
+    return fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.rows && cogsUrl.current === url) setOrderCogsDay(d.rows) })
+      .catch(() => {})
+  })
 
   const filtered = useMemo(() => {
     const inRange = (d: string) => d >= dateFrom && d <= dateTo

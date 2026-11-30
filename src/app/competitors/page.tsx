@@ -1,6 +1,7 @@
 "use client"
 import { useEffect, useState, useCallback } from "react"
 import { safeHref } from "@/lib/safe-href"
+import { useLiveReload } from "@/lib/live"
 import { fetchLatestEurRates } from "@/lib/currency"
 import { db } from "@/lib/db-client"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
@@ -100,27 +101,29 @@ export default function CompetitorsPage() {
   const [usdPerEur, setUsdPerEur] = useState(1.11)
   useEffect(() => { fetchLatestEurRates().then((r) => setUsdPerEur(r.USD)) }, [])
 
-  async function load() {
-    setLoading(true)
+  async function load(silent = false) {
+    if (!silent) setLoading(true)
     // All competitors, in pages of 1000 by id (the database returns at most 1000 rows per request).
     // The table sorts them itself.
     const all: Competitor[] = []
     for (let fromId = 0; ; ) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("competitors")
         .select("*")
         .gte("id", fromId)
         .order("id", { ascending: true })
         .limit(1000)
+      if (silent && error) return // live reload failed: keep the old list
       const page = (data as Competitor[]) || []
       all.push(...page)
       if (page.length < 1000) break
       fromId = (page[page.length - 1].id || 0) + 1
     }
     setCompetitors(all)
-    setLoading(false)
-    loadCoverageSummary()
+    if (!silent) setLoading(false)
+    await loadCoverageSummary()
   }
+  useLiveReload(() => load(true))
 
   async function loadCoverageSummary() {
     try {

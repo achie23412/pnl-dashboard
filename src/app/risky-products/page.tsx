@@ -3,6 +3,7 @@
 // Inbox Queue tickets marked as a product complaint), so the supplier is told the same day.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
+import { useLiveReload } from "@/lib/live"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
@@ -36,15 +37,27 @@ export default function RiskyProductsPage() {
   const [copied, setCopied] = useState<string | null>(null)
 
   const loadFlags = useCallback(() => fetch("/api/product-flags?kind=risky").then((r) => r.json()).then((d) => setFlags(d.rows || [])), [])
-  useEffect(() => {
+  const loadEvents = (silent = false) =>
     Promise.all([fetch("/api/cs-log?kind=refund").then((r) => r.json()), fetch("/api/inbox?only=complaints").then((r) => r.json())])
       .then(([ref, tix]) => {
         if (ref.error) throw new Error(`refund log: ${ref.error}`)
         setEvents(complaintEvents(ref.rows || [], tix.rows || []))
+        setError(null)
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => {
+        if (!silent) setError(e instanceof Error ? e.message : String(e))
+      })
+  useEffect(() => {
+    loadEvents()
     loadFlags()
   }, [loadFlags])
+  useLiveReload(() =>
+    Promise.all([
+      loadEvents(true),
+      // keep the old flags if the reload fails
+      fetch("/api/product-flags?kind=risky").then((r) => r.json()).then((d) => { if (Array.isArray(d.rows)) setFlags(d.rows) }).catch(() => {}),
+    ])
+  )
 
   const flagMap = useMemo(() => new Map(flags.map((f) => [productKeyOf(f.store, f.product_title), f])), [flags])
   const risky = useMemo(() => riskyProducts(events || []).map((r) => {

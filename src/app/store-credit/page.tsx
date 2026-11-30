@@ -3,6 +3,7 @@
 // Issue the credit (gift card / code) in Shopify, then log it here.
 import { useCallback, useEffect, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
+import { useLiveReload } from "@/lib/live"
 import { PageShell } from "@/components/PageShell"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -86,18 +87,23 @@ export default function StoreCreditPage() {
     setAmount(p > 0 ? String(Math.round(order.total * p) / 100) : "")
   }, [order, pct, amountTouched])
 
-  const load = useCallback(() => {
-    setLoading(true)
-    fetch("/api/cs-log?kind=credit", { cache: "no-store" })
+  const load = useCallback((silent = false) => {
+    if (!silent) setLoading(true)
+    return fetch("/api/cs-log?kind=credit", { cache: "no-store" })
       .then(async (r) => {
         const j = await r.json()
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
         setRows(j.rows)
         setLoadError(null)
       })
-      .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false))
+      .catch((e: unknown) => {
+        if (!silent) setLoadError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => {
+        if (!silent) setLoading(false)
+      })
   }, [])
+  useLiveReload(() => load(true))
 
   useEffect(() => {
     load()

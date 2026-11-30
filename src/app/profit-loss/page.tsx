@@ -11,6 +11,7 @@ import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/comp
 import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, dropStopped } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
+import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, FALLBACK_RATES, fetchEurRates, toEur, type EurRates } from "@/lib/currency"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
@@ -71,25 +72,29 @@ export default function ProfitLossPage() {
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [error, setError] = useState<string | null>(null)
 
+  // silent = live reload: a failed reload keeps the numbers on screen and shows no error
+  const load = async (silent = false) => {
+    try {
+      const [rev, sp, cg, ref] = await Promise.all([
+        supabase.from("daily_revenue").select("date,store,revenue,orders").gte("date", "2026-09-01").order("date").limit(10000),
+        supabase.from("daily_spend").select("date,store,spend").gte("date", "2026-09-01").order("date").limit(10000),
+        supabase.from("daily_cogs").select("date,store,cogs").gte("date", "2026-09-01").order("date").limit(10000),
+        supabase.from("refunds").select("date,store,amount").gte("date", "2026-09-01").order("date").limit(10000),
+      ])
+      const err = rev.error || sp.error || cg.error || ref.error
+      if (err) throw new Error(err.message)
+      // Stopped stores (Blinky) count until their stop date, then drop out
+      setRaw({ rev: dropStopped(rev.data as Raw["rev"]), sp: dropStopped(sp.data as Raw["sp"]), cg: dropStopped(cg.data as Raw["cg"]), ref: dropStopped(ref.data as Raw["ref"]) })
+      setRates(await fetchEurRates("2026-09-01", new Date().toISOString().slice(0, 10)))
+    } catch (e) {
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   useEffect(() => {
-    ;(async () => {
-      try {
-        const [rev, sp, cg, ref] = await Promise.all([
-          supabase.from("daily_revenue").select("date,store,revenue,orders").gte("date", "2026-09-01").order("date").limit(10000),
-          supabase.from("daily_spend").select("date,store,spend").gte("date", "2026-09-01").order("date").limit(10000),
-          supabase.from("daily_cogs").select("date,store,cogs").gte("date", "2026-09-01").order("date").limit(10000),
-          supabase.from("refunds").select("date,store,amount").gte("date", "2026-09-01").order("date").limit(10000),
-        ])
-        const err = rev.error || sp.error || cg.error || ref.error
-        if (err) throw new Error(err.message)
-        // Stopped stores (Blinky) count until their stop date, then drop out
-        setRaw({ rev: dropStopped(rev.data as Raw["rev"]), sp: dropStopped(sp.data as Raw["sp"]), cg: dropStopped(cg.data as Raw["cg"]), ref: dropStopped(ref.data as Raw["ref"]) })
-        setRates(await fetchEurRates("2026-09-01", new Date().toISOString().slice(0, 10)))
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
-      }
-    })()
+    load()
   }, [])
+  useLiveReload(() => load(true))
 
   // Per store per day, in EUR
   const byStoreDay = useMemo(() => {

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import { fmtMinutes } from "@/lib/timeproof"
+import { useLiveReload } from "@/lib/live"
 
 interface Data {
   month: string
@@ -42,16 +43,17 @@ export function TimeproofPanel() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: "error" | "success" | "warning"; text: string } | null>(null)
 
-  const load = useCallback(async () => {
-    setErr(null)
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setErr(null)
     try {
       const r = await fetch(`/api/timeproof?month=${month}`, { cache: "no-store" })
       const j = await r.json()
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
       setData(j)
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
+    } catch (e) { if (!silent) setErr(e instanceof Error ? e.message : String(e)) }
   }, [month])
   useEffect(() => { setData(null); load() }, [load])
+  useLiveReload(() => load(true))
 
   const workerNames = useMemo(() => Object.keys(data?.workers || {}).sort(), [data])
   const activeWorker = worker && workerNames.includes(worker) ? worker : workerNames[0] || ""

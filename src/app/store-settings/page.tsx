@@ -3,6 +3,7 @@
 // No start date = no fee. From that date the fee (% of ad spend) is taken off profit everywhere.
 import { useEffect, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORES, TRANSACTION_FEE_RATE } from "@/lib/constants"
 import { DEFAULT_MEDIA_BUYER_PCT } from "@/lib/fee-settings"
@@ -44,6 +45,18 @@ export default function StoreSettingsPage() {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // Live reload: only the saved values (the "Now" column); the editable draft is left alone.
+  useLiveReload(() =>
+    fetch("/api/store-settings")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.error || !Array.isArray(j.rows)) return
+        const m: Record<string, Row> = {}
+        for (const r of j.rows as Row[]) m[r.store] = r
+        setSaved(m)
+      })
+      .catch(() => {})
+  )
 
   const save = async (store: string) => {
     const d = draft[store]

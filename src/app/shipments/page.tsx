@@ -6,6 +6,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
+import { useLiveReload } from "@/lib/live"
 
 interface Tracking {
   tracking_number: string
@@ -50,9 +51,11 @@ export default function ShipmentsPage() {
   const [filterCarrier, setFilterCarrier] = useState<FilterValue>(EMPTY_FILTER)
   const [expanded, setExpanded] = useState<string | null>(null)
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    setError("")
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError("")
+    }
     try {
       const res = await fetch("/api/supply-chain")
       const data = await res.json()
@@ -61,11 +64,12 @@ export default function ShipmentsPage() {
       setShipments(shipped)
       setSummary(data.summary)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
+  useLiveReload(() => fetchData(true))
 
   useEffect(() => { fetchData() }, [fetchData])
 
@@ -93,7 +97,7 @@ export default function ShipmentsPage() {
         { label: "Carriers", value: summary ? String(Object.keys(summary.carriers).length) : "—" },
       ]}
       actions={
-        <Button onClick={fetchData} disabled={loading}>
+        <Button onClick={() => fetchData()} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }

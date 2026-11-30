@@ -1,6 +1,7 @@
 "use client"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -71,9 +72,11 @@ export default function PriceLadderPage() {
   const [formError, setFormError] = useState("")
   const [creating, setCreating] = useState(false)
 
-  const fetchLadders = useCallback(async () => {
-    setLoading(true)
-    setError("")
+  const fetchLadders = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError("")
+    }
     try {
       const res = await fetch("/api/price-ladder")
       const data = await res.json()
@@ -82,13 +85,14 @@ export default function PriceLadderPage() {
       setSummary(data.summary || null)
       if (data.setup_needed) setSetupNeeded(true)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => { fetchLadders() }, [fetchLadders])
+  useLiveReload(() => fetchLadders(true))
 
   const fetchCatalog = useCallback(async () => {
     setCatalogLoading(true)
@@ -219,7 +223,7 @@ export default function PriceLadderPage() {
       actions={
         <div className="flex gap-2">
           <Button onClick={handleShowForm}>{showForm ? "Cancel" : "New Ladder"}</Button>
-          <Button onClick={fetchLadders} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>
+          <Button onClick={() => fetchLadders()} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>
         </div>
       }
     >

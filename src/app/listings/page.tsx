@@ -1,6 +1,7 @@
 "use client"
 import { useEffect, useMemo, useState, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from "@/components/FilterSelect"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
@@ -102,17 +103,25 @@ export default function ListingsPage() {
   const [pushing, setPushing] = useState(false)
   const [pushResult, setPushResult] = useState<{ ok: number; failed: number; errors: string[] } | null>(null)
 
-  useEffect(() => {
+  const load = (silent = false) =>
     fetch("/api/listings", { cache: "no-store" })
       .then(async (r) => {
         const d = await r.json()
         if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`)
         setData(d)
+        setError(null)
+        // Default filter only on the first load; a live reload keeps the user's filter.
+        if (silent) return
         const hasCritical = (d.listings as LiveListing[]).some((l) => l.issues.some((i) => i.level === "critical"))
         if (!hasCritical) setFilter({ mode: "include", values: ["warning"] })
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => {
+        if (!silent) setError(e instanceof Error ? e.message : String(e))
+      })
+  useEffect(() => {
+    load()
   }, [])
+  useLiveReload(() => load(true))
 
   const all = useMemo(() => data?.listings || [], [data])
   const inStore = useMemo(() => all.filter((l) => passes(store, l.store)), [all, store])

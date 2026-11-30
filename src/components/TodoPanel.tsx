@@ -1,6 +1,7 @@
 "use client"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { useLiveReload } from "@/lib/live"
 import type { AutoTodo } from "@/lib/todo-rules"
 import { calendarAction } from "@/lib/todo-actions"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
@@ -96,11 +97,14 @@ export function TodoPanel({ events, onCustomChange }: Props) {
   const [issuesState, setIssuesState] = useState<"loading" | "done" | "error">("loading")
   const [issuesMissing, setIssuesMissing] = useState<string[]>([])
 
-  const load = useCallback(async () => {
+  // Ticks/removals still being saved: a live reload then would show the old state for a moment, so it waits.
+  const writing = useRef(0)
+  const load = useCallback(async (silent = false) => {
     try {
       const res = await fetch("/api/todos", { cache: "no-store" })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      if (silent && writing.current > 0) return
       setToday(data.today)
       setAuto(data.auto)
       setCustom(data.custom)
@@ -108,23 +112,32 @@ export function TodoPanel({ events, onCustomChange }: Props) {
       setError(null)
       onCustomChange?.(data.custom)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     }
-    setLoading(false)
+    if (!silent) setLoading(false)
   }, [onCustomChange])
 
   useEffect(() => { load() }, [load])
 
-  useEffect(() => {
-    fetch("/api/todos/issues", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d) => {
-        setIssues(d.auto || [])
-        setIssuesMissing(d.missing || [])
-        setIssuesState("done")
-      })
-      .catch(() => setIssuesState("error"))
-  }, [])
+  const loadIssues = useCallback(
+    (silent = false) =>
+      fetch("/api/todos/issues", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then((d) => {
+          if (silent && writing.current > 0) return
+          setIssues(d.auto || [])
+          setIssuesMissing(d.missing || [])
+          setIssuesState("done")
+        })
+        .catch(() => { if (!silent) setIssuesState("error") }),
+    [],
+  )
+  useEffect(() => { loadIssues() }, [loadIssues])
+  useLiveReload(() => Promise.all([load(true), loadIssues(true)]))
+  const trackWrite = async (p: Promise<unknown>) => {
+    writing.current++
+    try { await p } finally { writing.current-- }
+  }
 
   // Calendar must-dos: today's events (not plain season markers) + must-do deadlines in the next 2 days
   const calendarTodos: MustDo[] = today
@@ -164,11 +177,11 @@ export function TodoPanel({ events, onCustomChange }: Props) {
       else n.delete(t.key)
       return n
     })
-    await fetch("/api/todos", {
+    await trackWrite(fetch("/api/todos", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ auto_key: t.key, label: t.title, done: next }),
-    })
+    }))
   }
 
   const toggleCustom = async (t: CustomTodo) => {
@@ -176,18 +189,18 @@ export function TodoPanel({ events, onCustomChange }: Props) {
     const updated = custom.map((x) => (x.id === t.id ? { ...x, done: next, done_at: next ? new Date().toISOString() : null } : x))
     setCustom(updated)
     onCustomChange?.(updated)
-    await fetch("/api/todos", {
+    await trackWrite(fetch("/api/todos", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: t.id, done: next }),
-    })
+    }))
   }
 
   const removeCustom = async (t: CustomTodo) => {
     const updated = custom.filter((x) => x.id !== t.id)
     setCustom(updated)
     onCustomChange?.(updated)
-    await fetch(`/api/todos?id=${t.id}`, { method: "DELETE" })
+    await trackWrite(fetch(`/api/todos?id=${t.id}`, { method: "DELETE" }))
   }
 
   const addCustom = async () => {

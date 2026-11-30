@@ -5,6 +5,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { TimeproofPanel } from "@/components/TimeproofPanel"
+import { useLiveReload } from "@/lib/live"
 
 interface Member {
   user_id: number
@@ -106,20 +107,23 @@ export default function TeamHubPage() {
   const [filterStatus, setFilterStatus] = useState<FilterValue>(EMPTY_FILTER)
   const [tab, setTab] = useState<"members" | "tasks">("members")
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    setError("")
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError("")
+    }
     try {
       const res = await fetch("/api/team-hub")
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || "Failed")
       setData(json)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
+  useLiveReload(() => fetchData(true))
 
   useEffect(() => {
     fetchData()
@@ -174,7 +178,7 @@ export default function TeamHubPage() {
         },
       ]}
       actions={
-        <Button onClick={fetchData} disabled={loading}>
+        <Button onClick={() => fetchData()} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }

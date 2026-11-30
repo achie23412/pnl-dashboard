@@ -2,8 +2,9 @@
 // Finance → Refund Report. Amounts come from Shopify (the daily `refunds` sync),
 // the WHY (reason, products, type) from the CS refund log (Customer Service → Refunds).
 // Refund rate = refunded value ÷ revenue, per store in its own currency, overall in EUR.
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { useLiveReload } from "@/lib/live"
 import { db } from "@/lib/db-client"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
@@ -37,19 +38,25 @@ export default function RefundReportPage() {
   const from = day(Number(days) - 1)
   const to = day(0)
 
-  useEffect(() => {
-    setLoading(true)
+  // silent = live reload: no spinner, and a reload with errors keeps the data already on screen.
+  // reqId drops a response that lands after a newer full load started (e.g. the period was changed).
+  const reqId = useRef(0)
+  const load = (silent = false) => {
+    const id = silent ? reqId.current : ++reqId.current
+    if (!silent) setLoading(true)
     const errs: string[] = []
-    Promise.all([
+    return Promise.all([
       supabase.from("daily_revenue").select("date,store,revenue,orders").gte("date", from).limit(5000),
       supabase.from("refunds").select("date,store,amount,order_id,source").gte("date", from).limit(5000),
       fetch("/api/cs-log?kind=refund").then((r) => r.json()),
       fetchEurRates(from, to),
     ])
       .then(([r, f, l, x]) => {
+        if (id !== reqId.current) return
         if (r.error) errs.push(`revenue: ${r.error.message}`)
         if (f.error) errs.push(`Shopify refunds: ${f.error.message}`)
         if (l.error) errs.push(`CS refund log: ${l.error}`)
+        if (silent && errs.length) return
         // Stopped stores (Blinky) count until their stop date, then drop out
         setRev(dropStopped(r.data as Rev[]))
         setRefunds(dropStopped(f.data as Ref[]))
@@ -58,10 +65,16 @@ export default function RefundReportPage() {
       })
       .catch((e: unknown) => errs.push(e instanceof Error ? e.message : String(e)))
       .finally(() => {
+        if (silent || id !== reqId.current) return
         setErrors(errs)
         setLoading(false)
       })
+  }
+
+  useEffect(() => {
+    load()
   }, [from, to])
+  useLiveReload(() => load(true))
 
   const eur = (amount: number, store: string, date: string) => (rates ? toEur(amount, cur(store), date, rates) : amount)
 

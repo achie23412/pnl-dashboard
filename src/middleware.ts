@@ -41,8 +41,9 @@ export async function middleware(req: NextRequest) {
 
   // The coach login only reads: no changes to stores, prices or data. /api/db sends reads as POST,
   // so that route checks the operation itself. /api/refresh-now (the sidebar's "Refresh now" button)
-  // only re-runs the data refresh and checks Owner/Coach and a 2-minute limit itself.
-  const coachPostOk = pathname === "/api/db" || pathname === "/api/refresh-now"
+  // only re-runs the data refresh and checks Owner/Coach and a 2-minute limit itself. /api/live-sync
+  // (the sidebar's fast sync) only reads Shopify/Google Ads/GMC into the dashboard, with its own limits.
+  const coachPostOk = pathname === "/api/db" || pathname === "/api/refresh-now" || pathname === "/api/live-sync"
   if (role === "coach" && pathname.startsWith("/api/") && req.method !== "GET" && req.method !== "HEAD" && !coachPostOk) {
     return NextResponse.json({ error: "The coach login can only view" }, { status: 403 })
   }

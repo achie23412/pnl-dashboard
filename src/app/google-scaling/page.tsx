@@ -5,6 +5,7 @@ import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Button, Loading, EmptyState, Notice, TH, TD, ROW_BORDER } from "@/components/ui"
 import type { ScalingData, StoreScaling, ProductRow, Level } from "@/lib/google-scaling"
+import { useLiveReload } from "@/lib/live"
 
 // The OAK Media × Ascend "Scaling a Google Ads Account" SOP, per Google store.
 // Read-only: it tells you what to do; you make every change in Google Ads yourself.
@@ -312,18 +313,27 @@ export default function GoogleScalingPage() {
   const [loading, setLoading] = useState(true)
   const [store, setStore] = useState<string>("")
 
-  const load = () => {
-    setLoading(true)
-    fetch("/api/google-scaling")
+  // silent = live reload: no spinner, and a failed reload keeps the data already on screen
+  const load = (silent = false) => {
+    if (!silent) setLoading(true)
+    return fetch("/api/google-scaling")
       .then((r) => r.json())
       .then((d: ScalingData) => {
+        if (silent && d.error && !d.stores?.length) return
         setData(d)
         setStore((cur) => cur || d.stores?.[0]?.store || "")
       })
-      .catch((e) => setData({ today: "", usdPerEur: 0, thresholds: { excludeSpend: 0, cpcMax: 0, cpcMinSpend: 0, brandSpend: 0 }, stores: [], error: String(e) }))
-      .finally(() => setLoading(false))
+      .catch((e) => {
+        if (!silent) setData({ today: "", usdPerEur: 0, thresholds: { excludeSpend: 0, cpcMax: 0, cpcMinSpend: 0, brandSpend: 0 }, stores: [], error: String(e) })
+      })
+      .finally(() => {
+        if (!silent) setLoading(false)
+      })
   }
-  useEffect(load, [])
+  useEffect(() => {
+    load()
+  }, [])
+  useLiveReload(() => load(true))
 
   const s = data?.stores.find((x) => x.store === store) || null
   const todo = (st: StoreScaling) => st.actions.filter((a) => a.level === "do" || a.level === "warn").length
@@ -347,7 +357,7 @@ export default function GoogleScalingPage() {
               {st.store}{todo(st) ? ` · ${todo(st)}` : ""}
             </Button>
           ))}
-          <Button size="sm" onClick={load}>Refresh</Button>
+          <Button size="sm" onClick={() => load()}>Refresh</Button>
         </>
       }
     >

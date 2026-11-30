@@ -4,6 +4,7 @@
 // and agreed, and the saving per month.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -32,13 +33,25 @@ export default function PriceDeductionsPage() {
   const [note, setNote] = useState("")
 
   const loadFlags = useCallback(() => fetch("/api/product-flags?kind=price").then((r) => r.json()).then((d) => setFlags(d.rows || [])), [])
-  useEffect(() => {
+  const loadProducts = (silent = false) =>
     fetch("/api/supplier-data").then((r) => r.json()).then((d) => {
       if (d.error) throw new Error(d.error)
       setProducts(d.products || [])
-    }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      setError(null)
+    }).catch((e) => {
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
+    })
+  useEffect(() => {
+    loadProducts()
     loadFlags()
   }, [loadFlags])
+  // Live reload: only the read-only data; the open row's price/note inputs are left alone.
+  useLiveReload(() =>
+    Promise.all([
+      loadProducts(true),
+      fetch("/api/product-flags?kind=price").then((r) => r.json()).then((d) => { if (Array.isArray(d.rows)) setFlags(d.rows) }).catch(() => {}),
+    ])
+  )
 
   const rows = useMemo(() => {
     const by = new Map<string, { store: string; title: string; qty: number; cogs: number; quote: number | null; sale: number }>()

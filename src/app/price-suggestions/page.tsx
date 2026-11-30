@@ -7,6 +7,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
+import { useLiveReload } from "@/lib/live"
 
 const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 
@@ -79,23 +80,27 @@ export default function PriceSuggestionsPage() {
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterRule, setFilterRule] = useState<FilterValue>(EMPTY_FILTER)
 
-  const fetchSuggestions = useCallback(async () => {
-    setLoading(true)
-    setError("")
+  const fetchSuggestions = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError("")
+    }
     try {
       const res = await fetch("/api/price-suggestions")
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed")
       setSuggestions(data.suggestions || [])
       setSummary(data.summary || null)
+      if (silent) setError("")
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => { fetchSuggestions() }, [fetchSuggestions])
+  useLiveReload(() => fetchSuggestions(true))
 
   const handleApply = async (s: Suggestion) => {
     const key = `${s.product_name}::${s.store}`
@@ -163,7 +168,7 @@ export default function PriceSuggestionsPage() {
         { label: "High priority", value: summary ? String(summary.high_priority) : "—", color: summary && summary.high_priority > 0 ? "var(--red)" : undefined },
       ]}
       actions={
-        <Button onClick={fetchSuggestions} disabled={loading}>
+        <Button onClick={() => fetchSuggestions()} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }

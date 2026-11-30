@@ -1,6 +1,7 @@
 "use client"
 import { useState, useEffect } from "react"
 import { db } from "@/lib/db-client"
+import { useLiveReload } from "@/lib/live"
 import { STORES, STORE_COLORS, AVG_COGS_PER_ORDER, STORE_SHEET_TAB, COGS_SHEET_ID } from "@/lib/constants"
 import type { ProductTest } from "@/lib/types"
 import { PillSelect } from "@/components/PillSelect"
@@ -252,11 +253,13 @@ export function ProductTesting() {
     setCogsLoading(false)
   }
 
-  async function loadCatalog() {
-    setCatalogLoading(true)
+  // silent = live reload: no loading state, and a failed reload keeps what's on screen
+  async function loadCatalog(silent = false) {
+    if (!silent) setCatalogLoading(true)
     try {
       const res = await fetch("/api/product-catalog?store=all")
       const data = await res.json()
+      if (silent && (!res.ok || !Array.isArray(data.products))) return
       setCatalog(data.products || [])
       setCatalogMeta({
         total: data.total_products || 0,
@@ -270,18 +273,19 @@ export function ProductTesting() {
         period: data.period || "",
       })
     } catch {
-      setCatalog([])
+      if (!silent) setCatalog([])
     }
-    setCatalogLoading(false)
+    if (!silent) setCatalogLoading(false)
   }
 
-  async function loadTests() {
-    setLoading(true)
+  async function loadTests(silent = false) {
+    if (!silent) setLoading(true)
     const { data, error } = await supabase
       .from("product_tests")
       .select("*")
       .order("created_at", { ascending: false })
     if (error) {
+      if (silent) return
       if (error.code === "42P01" || error.message?.includes("does not exist")) {
         setTableError(true)
       }
@@ -290,13 +294,14 @@ export function ProductTesting() {
     }
     setTests((data as ProductTest[]) || [])
     setTableError(false)
-    setLoading(false)
+    if (!silent) setLoading(false)
   }
 
   useEffect(() => {
     loadTests()
     loadCatalog()
   }, [])
+  useLiveReload(() => Promise.all([loadTests(true), loadCatalog(true)]))
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault()

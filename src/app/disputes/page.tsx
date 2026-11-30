@@ -4,6 +4,7 @@
 // chargeback → submit evidence before the respond-by date (thread, tracking, POD, offers made).
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -34,14 +35,18 @@ export default function DisputesPage() {
   const [open, setOpen] = useState<string | null>(null)
   const [draft, setDraft] = useState<{ decision: string | null; evidence: Record<string, boolean>; note: string }>({ decision: null, evidence: {}, note: "" })
 
-  const load = useCallback(() => {
+  const load = useCallback((silent = false) =>
     fetch("/api/disputes", { cache: "no-store" }).then((r) => r.json()).then((d) => {
       if (d.error) throw new Error(d.error)
       setDisputes(d.disputes || [])
       setStores(d.stores || [])
-    }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
-  }, [])
+      setError(null)
+    }).catch((e) => {
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
+    }), [])
   useEffect(() => { load() }, [load])
+  // Live reload: the list only; the open row's draft and the evidence form are left alone.
+  useLiveReload(() => load(true))
 
   const stateOf = (d: Dispute) => (OPEN.includes(d.status) ? (d.submitted_at ? "submitted" : "act") : REVIEW.includes(d.status) ? "review" : ["WON", "won"].includes(d.status) ? "won" : ["LOST", "lost"].includes(d.status) ? "lost" : "closed")
   const list = useMemo(() => disputes || [], [disputes])

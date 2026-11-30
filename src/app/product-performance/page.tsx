@@ -3,7 +3,8 @@ import { FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useState, useMemo, useRef } from "react"
+import { useLiveReload } from "@/lib/live"
 import { STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { DatePicker } from "@/components/DatePicker"
@@ -80,22 +81,41 @@ export default function ProductPerformancePage() {
   const [dateFrom, dateTo] = getDateRange(preset, customFrom, customTo)
   const [summary, setSummary] = useState({ total: 0, withSales: 0, withCogs: 0, totalUnits: 0, totalRevenue: 0 })
 
+  const apply = (data: CatalogResponse) => {
+    setProducts(data.products || [])
+    setDataErrors(data.errors || [])
+    setSalesSources(data.sales_sources || {})
+    setStoreSummaries(data.stores || [])
+    setSummary({
+      total: data.total_products,
+      withSales: data.products_with_sales,
+      withCogs: data.products_with_cogs,
+      totalUnits: data.total_units_sold,
+      totalRevenue: data.total_revenue,
+    })
+  }
+
+  // Live reload: re-fetch the current range silently (no "Updating…", no error); a failed
+  // reload keeps the table, and a response for a range that's no longer selected is dropped.
+  const rangeRef = useRef("")
+  rangeRef.current = `${dateFrom}:${dateTo}`
+  useLiveReload(async () => {
+    const range = `${dateFrom}:${dateTo}`
+    const r = await fetch(`/api/product-catalog?store=all&from=${dateFrom}&to=${dateTo}`)
+    if (!r.ok) return
+    const data = (await r.json()) as CatalogResponse
+    if (rangeRef.current !== range) return
+    apply(data)
+    try {
+      localStorage.setItem(`product-performance:v1:${range}`, JSON.stringify(data))
+    } catch {
+      // caching is optional
+    }
+  })
+
   useEffect(() => {
     let cancelled = false
     const cacheKey = `product-performance:v1:${dateFrom}:${dateTo}`
-    const apply = (data: CatalogResponse) => {
-      setProducts(data.products || [])
-      setDataErrors(data.errors || [])
-      setSalesSources(data.sales_sources || {})
-      setStoreSummaries(data.stores || [])
-      setSummary({
-        total: data.total_products,
-        withSales: data.products_with_sales,
-        withCogs: data.products_with_cogs,
-        totalUnits: data.total_units_sold,
-        totalRevenue: data.total_revenue,
-      })
-    }
 
     // Show the last result for this date range immediately (if any), then refresh.
     let hadCache = false

@@ -2,6 +2,7 @@
 // Risky Products → refund rate per product: refunded orders ÷ orders (last 30 days and all-time),
 // reasons and net refund loss (refund + COGS not recovered), sorted by net loss.
 import { useEffect, useState } from "react"
+import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { ProductLink } from "@/components/ProductLink"
 import { reasonLabel } from "@/lib/cs-log"
@@ -14,12 +15,24 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [all, setAll] = useState(false)
-  useEffect(() => {
+  const load = (silent = false) =>
     fetch("/api/refund-risk")
       .then((r) => r.json())
-      .then((j: Data) => (j.error ? setError(j.error) : setData(j)))
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .then((j: Data) => {
+        if (j.error) {
+          if (!silent) setError(j.error)
+        } else {
+          setData(j)
+          setError(null)
+        }
+      })
+      .catch((e) => {
+        if (!silent) setError(e instanceof Error ? e.message : String(e))
+      })
+  useEffect(() => {
+    load()
   }, [])
+  useLiveReload(() => load(true))
 
   if (error) return <Notice tone="error">Couldn&apos;t load refund rates: {error}</Notice>
   if (!data) return <Loading>Loading refund rates per product…</Loading>

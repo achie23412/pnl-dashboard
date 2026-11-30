@@ -6,6 +6,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { ProductLink } from "@/components/ProductLink"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { useLiveReload } from "@/lib/live"
 
 interface LineItem {
   quoted_unit?: number | null
@@ -61,9 +62,11 @@ export default function CogsInvoicesPage() {
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [showDiscrepancies, setShowDiscrepancies] = useState(false)
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    setError("")
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError("")
+    }
     try {
       const res = await fetch("/api/supplier-data")
       const data = await res.json()
@@ -71,11 +74,12 @@ export default function CogsInvoicesPage() {
       setInvoices(data.invoices || [])
       setSummary(data.summary || null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
+  useLiveReload(() => fetchData(true))
 
   useEffect(() => {
     fetchData()
@@ -117,7 +121,7 @@ export default function CogsInvoicesPage() {
         },
       ]}
       actions={
-        <Button onClick={fetchData} disabled={loading}>
+        <Button onClick={() => fetchData()} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }

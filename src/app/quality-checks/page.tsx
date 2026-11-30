@@ -4,6 +4,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -36,20 +37,26 @@ export default function QualityChecksPage() {
   const [noteDraft, setNoteDraft] = useState("")
 
   const loadFlags = useCallback(() => fetch("/api/product-flags?kind=quality").then((r) => r.json()).then((d) => setFlags(d.rows || [])), [])
-  useEffect(() => {
+  const loadData = useCallback((silent = false) => {
     const from = daysAgo(89), to = daysAgo(0)
-    Promise.all([
+    return Promise.all([
       fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`).then((r) => r.json()),
       fetch("/api/cs-log?kind=refund").then((r) => r.json()),
       fetch("/api/inbox?only=complaints").then((r) => r.json()),
     ]).then(([cat, ref, tix]) => {
       if (cat.error) throw new Error(`products: ${cat.error}`)
       if (ref.error) throw new Error(`refund log: ${ref.error}`)
+      if (silent && tix.error) return // keep the old complaints
       setCatalog(cat.products || [])
       setEvents(complaintEvents(ref.rows || [], tix.rows || []))
-    }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      if (silent) setError(null)
+    }).catch((e) => { if (!silent) setError(e instanceof Error ? e.message : String(e)) })
+  }, [])
+  useEffect(() => {
+    loadData()
     loadFlags()
-  }, [loadFlags])
+  }, [loadData, loadFlags])
+  useLiveReload(() => Promise.all([loadData(true), loadFlags().catch(() => {})]))
 
   const rows = useMemo(() => {
     if (!catalog) return []

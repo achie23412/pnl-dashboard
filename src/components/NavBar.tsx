@@ -4,6 +4,27 @@ import { usePathname, useRouter } from "next/navigation"
 import { useState, useEffect, useRef } from "react"
 import { db } from "@/lib/db-client"
 import { CS_PAGES } from "@/lib/cs-access"
+import { fireLive, isUserEditing, liveListenerCount, isChangeRequest } from "@/lib/live"
+
+const TICK_MS = 60_000 // pages re-read their data every minute
+const SYNC_MS = 10 * 60_000 // a full data sync every 10 minutes while the dashboard is open
+const SYNC_LOCK = "pnl-live-sync-at" // shared by all open tabs, so only one of them syncs
+// Fast sync per source while the dashboard is open (see /api/live-sync)
+const FAST_MS = { shopify: 3 * 60_000, google: 5 * 60_000, gmc: 10 * 60_000 }
+
+const ago = (ms: number) => (ms < 60_000 ? `${Math.max(0, Math.round(ms / 1000))}s ago` : `${Math.round(ms / 60_000)} min ago`)
+const lockAt = () => {
+  try {
+    return Number(localStorage.getItem(SYNC_LOCK) || 0)
+  } catch {
+    return 0
+  }
+}
+const setLock = (t: number) => {
+  try {
+    localStorage.setItem(SYNC_LOCK, String(t))
+  } catch {}
+}
 
 function Icon({ d, size = 14 }: { d: string; size?: number }) {
   return (
@@ -422,15 +443,162 @@ export function NavBar() {
       const { data } = await db.from("refresh_log").select("completed_at").order("completed_at", { ascending: false }).limit(1)
       if (data?.[0]?.completed_at) setLastRefresh(data[0].completed_at)
       setRefreshMsg({ ok: true, text: j.errors?.length ? `Done, with ${j.errors.length} warning(s)` : "All data refreshed" })
+      setLock(Date.now())
       window.dispatchEvent(new Event("pnl-refreshed"))
-      // The Daily Report reloads its numbers in place; other pages reload so they show the new data
-      if (pathname !== "/daily-report") setTimeout(() => window.location.reload(), 1200)
+      fireLive("sync")
+      setLastRead(Date.now())
+      // Pages that reload themselves (live) update in place; any other page does a full reload
+      if (pathname !== "/daily-report" && liveListenerCount() === 0) setTimeout(() => window.location.reload(), 1200)
     } catch (e) {
       setRefreshMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
     } finally {
       setRefreshing(false)
     }
   }
+
+  // ---- Live sync ----
+  // Every minute (tab visible, not typing): pages re-read their data. Coming back to the tab: same.
+  // Every 10 minutes (owner/coach, one tab only): the full data sync, then pages reload.
+  const [lastRead, setLastRead] = useState<number | null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  const lastTick = useRef(Date.now())
+  const busy = useRef(false)
+  const laneBusy = useRef<Record<string, boolean>>({})
+  const [laneAt, setLaneAt] = useState<Record<string, string>>({})
+  const live = pathname !== "/login" && role !== undefined && role !== null
+  const canSync = role === "owner" || role === "coach"
+
+  const readLastRefresh = async () => {
+    const { data } = await db.from("refresh_log").select("completed_at").order("completed_at", { ascending: false, nullsFirst: false }).limit(1)
+    const at = data?.[0]?.completed_at as string | undefined
+    if (at) setLastRefresh(at)
+    return at ? Date.parse(at) : 0
+  }
+
+  useEffect(() => {
+    if (!live) return
+    const tick = (reason: "tick" | "focus") => {
+      lastTick.current = Date.now()
+      setLastRead(Date.now())
+      fireLive(reason)
+    }
+    const autoSync = async () => {
+      if (!canSync || busy.current || refreshing) return
+      if (Date.now() - lockAt() < SYNC_MS) return // another tab (or this one) synced recently
+      const last = await readLastRefresh().catch(() => 0)
+      if (Date.now() - last < SYNC_MS) return // the hourly job or a manual refresh just ran
+      busy.current = true
+      setLock(Date.now())
+      setSyncing(true)
+      try {
+        const res = await fetch("/api/refresh-now", { method: "POST" })
+        if (res.ok || res.status === 429) {
+          await readLastRefresh().catch(() => 0)
+          window.dispatchEvent(new Event("pnl-refreshed"))
+          lastTick.current = Date.now()
+          setLastRead(Date.now())
+          fireLive("sync")
+        }
+      } catch {
+        // try again at the next 10-minute mark
+      } finally {
+        busy.current = false
+        setSyncing(false)
+      }
+    }
+    // Fast lanes: Shopify every 3 min, Google Ads every 5, GMC every 10 (today + 2 days only).
+    // The server also refuses a lane that ran too recently, so many tabs/users don't add API calls.
+    const fastLane = async (what: keyof typeof FAST_MS) => {
+      if (!canSync || laneBusy.current[what]) return
+      const lockKey = `pnl-live-${what}`
+      let at = 0
+      try { at = Number(localStorage.getItem(lockKey) || 0) } catch {}
+      if (Date.now() - at < FAST_MS[what]) return
+      try { localStorage.setItem(lockKey, String(Date.now())) } catch {}
+      laneBusy.current[what] = true
+      try {
+        const res = await fetch(`/api/live-sync?what=${what}`, { method: "POST" })
+        const j = await res.json().catch(() => ({}))
+        if (res.ok && !j.skipped) {
+          setLaneAt((m) => ({ ...m, [what]: j.ran_at || new Date().toISOString() }))
+          if (what !== "google") window.dispatchEvent(new Event("pnl-refreshed")) // sidebar store card
+          lastTick.current = Date.now()
+          setLastRead(Date.now())
+          fireLive("sync")
+        } else if (j.ran_at) setLaneAt((m) => ({ ...m, [what]: j.ran_at }))
+      } catch {
+        // next round
+      } finally {
+        laneBusy.current[what] = false
+      }
+    }
+    const loop = () => {
+      setNow(Date.now())
+      if (document.visibilityState !== "visible") return
+      if (Date.now() - lastTick.current >= TICK_MS && !isUserEditing()) tick("tick")
+      fastLane("shopify")
+      fastLane("google")
+      fastLane("gmc")
+      autoSync()
+    }
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastTick.current >= TICK_MS && !isUserEditing()) tick("focus")
+    }
+    const id = setInterval(loop, 15_000)
+    const first = setTimeout(loop, 3_000) // start the fast lanes soon after opening, not after 15 s
+    document.addEventListener("visibilitychange", onVisible)
+    if (canSync) fetch("/api/live-sync").then((r) => r.json()).then((j) => {
+      const m: Record<string, string> = {}
+      for (const s of (j.status || []) as { key: string; ran_at: string }[]) m[s.key.replace("live-", "")] = s.ran_at
+      setLaneAt(m)
+    }).catch(() => {})
+    return () => {
+      clearInterval(id)
+      clearTimeout(first)
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, canSync, refreshing])
+
+  // Instant refresh after a change: when a save/tick/delete in the dashboard succeeds, every open page
+  // reloads its data now, and other open tabs are told too. (Changes on another device show within a minute.)
+  useEffect(() => {
+    if (!live) return
+    const chan = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("pnl-live") : null
+    let pending: ReturnType<typeof setTimeout> | null = null
+    let lastChange = 0
+    const changed = (broadcast: boolean) => {
+      if (pending) return
+      // At most once every 3 s; a short wait lets several saves in a row become one reload
+      const wait = Math.max(400, 3000 - (Date.now() - lastChange))
+      pending = setTimeout(() => {
+        pending = null
+        lastChange = Date.now()
+        lastTick.current = Date.now()
+        setLastRead(Date.now())
+        fireLive("change")
+        if (broadcast) chan?.postMessage("change")
+      }, wait)
+    }
+    if (chan) chan.onmessage = (e) => { if (e.data === "change") changed(false) }
+    const original = window.fetch
+    const watched: typeof window.fetch = async (input, init) => {
+      const res = await original(input, init)
+      try {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+        const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase()
+        if (res.ok && isChangeRequest(url, method, init?.body)) changed(true)
+      } catch {}
+      return res
+    }
+    window.fetch = watched
+    return () => {
+      if (window.fetch === watched) window.fetch = original
+      if (pending) clearTimeout(pending)
+      chan?.close()
+    }
+  }, [live])
 
   // The menu is mounted on /login before anyone is logged in, so load once on the first page after it
   useEffect(() => {
@@ -442,12 +610,15 @@ export function NavBar() {
         const r: string | null = j.role ?? null
         setRole(r)
         if (r === "cs") return
-        fetch("/api/supplier-data")
-          .then((res) => res.json())
-          .then((d) => {
-            if (d.summary?.cogs_out_of_range) setSupplierBadge(d.summary.cogs_out_of_range)
-          })
-          .catch(() => {})
+        const badge = () =>
+          fetch("/api/supplier-data")
+            .then((res) => res.json())
+            .then((d) => {
+              if (d.summary) setSupplierBadge(d.summary.cogs_out_of_range || 0)
+            })
+            .catch(() => {})
+        badge()
+        window.addEventListener("pnl-refreshed", badge) // after every data sync
       })
       .catch(() => setRole(null))
     db.from("refresh_log")
@@ -646,12 +817,29 @@ export function NavBar() {
         >
           <div className="text-[10px] font-semibold mb-0.5" style={{ color: "var(--text-muted)" }}>5 Stores Active</div>
           All amounts in EUR
+          {live && (
+            <div className="mt-1 flex items-center gap-1" title="Pages re-read their data every minute while open">
+              <div className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: "#34d399" }} />
+              <span style={{ color: "var(--text-muted)" }}>Live</span>
+              <span>· page updated {lastRead ? ago(now - lastRead) : "just now"}</span>
+            </div>
+          )}
           {lastRefresh && (
-            <div className="mt-1 flex items-center gap-1">
-              <div className="w-1.5 h-1.5 rounded-full" style={{ background: "#34d399" }} />
+            <div className="mt-0.5 flex items-center gap-1" title={canSync ? "Shopify, ads, COGS, sessions and GMC are synced every 10 minutes while the dashboard is open, and every hour when it's closed" : "Data is synced every hour"}>
+              <div className="w-1.5 h-1.5 rounded-full" style={{ background: syncing ? "#a5b4fc" : "#34d399" }} />
               <span>
-                Last refresh: {new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}
+                {syncing
+                  ? "Syncing all data…"
+                  : `Data synced: ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}`}
               </span>
+            </div>
+          )}
+          {canSync && Object.keys(laneAt).length > 0 && (
+            <div className="mt-0.5 pl-2.5" title="Fast sync while the dashboard is open: Shopify every 3 min, Google Ads every 5, GMC every 10">
+              {([["shopify", "Shopify"], ["google", "Ads"], ["gmc", "GMC"]] as const)
+                .filter(([k]) => laneAt[k])
+                .map(([k, label]) => `${label} ${ago(now - Date.parse(laneAt[k]))}`)
+                .join(" · ")}
             </div>
           )}
           {(role === "owner" || role === "coach") && (

@@ -5,6 +5,7 @@ import { HARDCODED_EVENTS } from "@/lib/calendar-hardcoded"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { PillSelect } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Button } from "@/components/ui"
 
 type CalendarEvent = {
@@ -68,12 +69,16 @@ export default function CalendarPage() {
   // Season Board keyword timing: "List N season keywords" / "Push budget on N season keywords"
   // per country and month (from the uploaded Keyword Planner exports). Also feeds the to-do list.
   const [seasonEvents, setSeasonEvents] = useState<CalendarEvent[]>([])
-  useEffect(() => {
-    fetch("/api/season?view=calendar")
-      .then((r) => (r.ok ? r.json() : { events: [] }))
-      .then((d) => setSeasonEvents((d.events || []).map((e: CalendarEvent) => ({ ...e, source: "hardcoded" as const }))))
-      .catch(() => {})
-  }, [])
+  const fetchSeason = useCallback(
+    (silent = false) =>
+      fetch("/api/season?view=calendar")
+        .then((r) => (r.ok ? r.json() : silent ? null : { events: [] }))
+        .then((d) => { if (d) setSeasonEvents((d.events || []).map((e: CalendarEvent) => ({ ...e, source: "hardcoded" as const }))) })
+        .catch(() => {}),
+    [],
+  )
+  useEffect(() => { fetchSeason() }, [fetchSeason])
+  useLiveReload(() => Promise.all([fetchDynamic(), fetchSeason(true)]))
 
   const allEvents: CalendarEvent[] = [
     ...HARDCODED_EVENTS.map((e) => ({ ...e, source: "hardcoded" as const })),

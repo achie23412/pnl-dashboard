@@ -1,5 +1,6 @@
 "use client"
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useState, useMemo, useRef } from "react"
+import { useLiveReload } from "@/lib/live"
 import { db } from "@/lib/db-client"
 import { STORES, AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_TIMEZONE, STORE_MARKET, dropStopped, stoppedWithData, breakEvenRoas } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
@@ -141,44 +142,59 @@ export default function DailyReportPage() {
     return () => clearInterval(timer)
   }, [])
 
+  // silent = live reload or a reload after a refresh: the page stays on screen, old numbers stay
+  // until the new ones arrive, and a failed read keeps the old numbers.
+  const loadSeq = useRef(0)
+  async function load(silent: boolean) {
+    const seq = ++loadSeq.current
+    const stale = () => seq !== loadSeq.current // the date range changed meanwhile
+    if (!silent) setLoading(true)
+    const res = await Promise.all([
+      supabase.from("daily_revenue").select("*").gte("date", from).lte("date", to).limit(20000),
+      supabase.from("daily_spend").select("*").gte("date", from).lte("date", to).limit(20000),
+      supabase.from("daily_cogs").select("*").gte("date", from).lte("date", to).limit(20000),
+      supabase.from("refunds").select("*").gte("date", from).lte("date", to).limit(20000),
+      supabase.from("daily_sessions").select("store,sessions,date").gte("date", from).lte("date", to).limit(20000),
+    ])
+    if (stale() || (silent && res.some((r) => r.error))) return
+    const [{ data: rev }, { data: sp }, { data: cg }, { data: ref }, { data: ses }] = res
+    const newRates = await fetchEurRates(from, to)
+    if (stale()) return
+    // Stopped stores (Blinky) only show for days before their stop date
+    setRevenue(dropStopped(rev as RevenueRow[]))
+    setSpend(dropStopped(sp as SpendRow[]))
+    setCogs(dropStopped(cg as CogsRow[]))
+    setRefunds(dropStopped(ref as RefundRow[]))
+    setSessions(dropStopped(((ses as { store: string; sessions: number; date: string }[]) || [])))
+    setRates(newRates)
+    // Actual supplier cost of the orders placed in these days (ShipGoods, per order). Longer than
+    // 31 days: the saved daily COGS is used instead (ShipGoods would take too long).
+    if (!silent) setOrderCogs(null)
+    let cogsLoad: Promise<void> = Promise.resolve()
+    if (nDays <= 31) {
+      cogsLoad = fetch(`/api/order-cogs?from=${from}&to=${to}`)
+        .then((r) => (r.ok ? r.json() : silent ? null : { rows: [] }))
+        .then((d) => { if (d && !stale()) setOrderCogs(d.rows || []) })
+        .catch(() => { if (!silent && !stale()) setOrderCogs([]) })
+    } else setOrderCogs([])
+    // Ad performance (clicks, impressions, CTR, CPC), up to the last 92 days, rebuilt per hourly refresh
+    const adFrom = nDays > 92 ? new Date(Date.parse(to) - 91 * 86400000).toISOString().slice(0, 10) : from
+    const adLoad = fetch(`/api/ad-performance?from=${adFrom}&to=${to}&r=${encodeURIComponent(lastRefresh || "")}`)
+      .then((r) => r.ok ? r.json() : silent ? null : { rows: [] })
+      .then((d) => { if (d && !stale()) setAdPerf(d.rows || []) })
+      .catch(() => { if (!silent && !stale()) setAdPerf([]) })
+    if (!silent) setLoading(false)
+    await Promise.all([cogsLoad, adLoad])
+  }
+
   useEffect(() => {
-    async function load() {
-      if (refreshTick === 0) setLoading(true) // a reload after an hourly refresh keeps the page on screen
-      const [{ data: rev }, { data: sp }, { data: cg }, { data: ref }, { data: ses }] = await Promise.all([
-        supabase.from("daily_revenue").select("*").gte("date", from).lte("date", to).limit(20000),
-        supabase.from("daily_spend").select("*").gte("date", from).lte("date", to).limit(20000),
-        supabase.from("daily_cogs").select("*").gte("date", from).lte("date", to).limit(20000),
-        supabase.from("refunds").select("*").gte("date", from).lte("date", to).limit(20000),
-        supabase.from("daily_sessions").select("store,sessions,date").gte("date", from).lte("date", to).limit(20000),
-      ])
-      // Stopped stores (Blinky) only show for days before their stop date
-      setRevenue(dropStopped(rev as RevenueRow[]))
-      setSpend(dropStopped(sp as SpendRow[]))
-      setCogs(dropStopped(cg as CogsRow[]))
-      setRefunds(dropStopped(ref as RefundRow[]))
-      setSessions(dropStopped(((ses as { store: string; sessions: number; date: string }[]) || [])))
-      setRates(await fetchEurRates(from, to))
-      // Actual supplier cost of the orders placed in these days (ShipGoods, per order). Longer than
-      // 31 days: the saved daily COGS is used instead (ShipGoods would take too long).
-      setOrderCogs(null)
-      if (nDays <= 31) {
-        fetch(`/api/order-cogs?from=${from}&to=${to}`)
-          .then((r) => (r.ok ? r.json() : { rows: [] }))
-          .then((d) => setOrderCogs(d.rows || []))
-          .catch(() => setOrderCogs([]))
-      } else setOrderCogs([])
-      // Ad performance (clicks, impressions, CTR, CPC), up to the last 92 days, rebuilt per hourly refresh
-      const adFrom = nDays > 92 ? new Date(Date.parse(to) - 91 * 86400000).toISOString().slice(0, 10) : from
-      fetch(`/api/ad-performance?from=${adFrom}&to=${to}&r=${encodeURIComponent(lastRefresh || "")}`)
-        .then((r) => r.ok ? r.json() : { rows: [] })
-        .then((d) => setAdPerf(d.rows || []))
-        .catch(() => setAdPerf([]))
-      setLoading(false)
-    }
     if (lastRefresh === null) return // wait for the refresh time, so the ad table is tied to it
-    load()
+    load(refreshTick !== 0) // a reload after an hourly refresh keeps the page on screen
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, refreshTick, lastRefresh === null])
+
+  // Near-live: re-read the numbers every minute without a spinner (the refresh_log check above stays).
+  useLiveReload(() => (lastRefresh === null ? undefined : load(true)))
 
   const storeRows = useMemo((): StoreRow[] => {
     const storeNames: string[] = [...STORES.filter((s) => s !== "Overall"), ...stoppedWithData(revenue, spend)]

@@ -13,12 +13,29 @@ import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY, fetchLatestEurRates, type Currency } from "@/lib/currency"
 
 export const maxDuration = 30
+// Without this, Next.js builds this route once at deploy time and Vercel served that copy until the
+// next deploy (seen 2026-11-30: x-vercel-cache HIT). Always fresh now, with a 2-minute shared copy
+// per server so the live pages (reloading every minute) don't call ShipGoods every time.
+export const dynamic = "force-dynamic"
+const TTL = 2 * 60_000
+let cached: { at: number; res: Promise<{ status: number; body: unknown }> } | null = null
+
+export async function GET() {
+  if (!cached || Date.now() - cached.at > TTL) {
+    const p = build().then(async (r) => ({ status: r.status, body: await r.json() }))
+    const entry = { at: Date.now(), res: p }
+    cached = entry
+    p.then((r) => { if (r.status !== 200 && cached === entry) cached = null }, () => { if (cached === entry) cached = null })
+  }
+  const r = await cached.res
+  return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } })
+}
 
 function fmt(d: Date) {
   return d.toISOString().slice(0, 10)
 }
 
-export async function GET() {
+async function build() {
   try {
     const now = new Date()
     const thirtyAgo = new Date(now.getTime() - 30 * 86400000)

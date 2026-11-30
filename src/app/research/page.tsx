@@ -1,6 +1,7 @@
 "use client"
 import { useState } from "react"
 import { db } from "@/lib/db-client"
+import { useLiveReload } from "@/lib/live"
 import { PillSelect } from "@/components/PillSelect"
 import { ProductTesting } from "@/components/ProductTesting"
 import { PageShell } from "@/components/PageShell"
@@ -66,18 +67,21 @@ export default function ResearchPage() {
     verdict: "maybe", notes: "",
   })
 
-  async function loadEntries() {
-    setLoading(true)
-    const { data } = await supabase
+  // silent = live reload: no loading state, and a failed reload keeps the list on screen
+  async function loadEntries(silent = false) {
+    if (!silent) setLoading(true)
+    const { data, error } = await supabase
       .from("research")
       .select("*")
       .order("created_at", { ascending: false })
       .limit(50)
+    if (silent && error) return
     setEntries((data as ResearchEntry[]) || [])
-    setLoading(false)
+    if (!silent) setLoading(false)
   }
 
   useState(() => { loadEntries() })
+  useLiveReload(() => loadEntries(true))
 
   const reachResult = checkReach(form.reach, form.reach_age_days, isCollection)
 

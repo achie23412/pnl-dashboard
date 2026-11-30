@@ -4,6 +4,7 @@ import { PageShell } from "@/components/PageShell"
 import { Panel, Notice, Loading, Button, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
 import type { CashflowData } from "@/lib/cashflow"
+import { useLiveReload } from "@/lib/live"
 import { fetchEurRates, toEur, FALLBACK_RATES, type EurRates } from "@/lib/currency"
 
 const eur = (n: number | null | undefined) =>
@@ -128,20 +129,41 @@ export default function CashflowPage() {
     } catch {
       // ignore
     }
+    loadCashflow()
+  }, [])
+
+  const loadCashflow = (silent = false) =>
     fetch("/api/cashflow")
       .then(async (r) => {
         const j = await r.json()
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
         setData(j)
+        setError(null)
         try {
           localStorage.setItem(CACHE_KEY, JSON.stringify(j))
         } catch {
           // optional
         }
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false))
-  }, [])
+      .catch((e: unknown) => {
+        if (!silent) setError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => {
+        if (!silent) setLoading(false)
+      })
+
+  // Live reload: re-read the cashflow and the saved hand-entered balances (read only, no migration).
+  const reloadManual = () =>
+    fetch("/api/processor-balances")
+      .then((r) => r.json())
+      .then((j) => {
+        if (!Array.isArray(j.rows)) return
+        const m: Manual = {}
+        for (const r of j.rows) m[r.processor] = { balance: Number(r.balance_eur), date: String(r.as_of).slice(0, 10) }
+        setManual(m)
+      })
+      .catch(() => {})
+  useLiveReload(() => Promise.all([loadCashflow(true), reloadManual()]))
 
   const t = data?.totals
   const todayIso = new Date().toISOString().slice(0, 10)

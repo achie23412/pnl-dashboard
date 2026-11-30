@@ -4,6 +4,7 @@
 // reason and percentage, paste the CommsLayer conversation link, save.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
+import { useLiveReload } from "@/lib/live"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { RefundSheetsBar, type SheetSync } from "@/components/RefundSheetsBar"
@@ -121,17 +122,21 @@ export default function RefundsPage() {
 
   const currency = order?.currency || (store ? STORE_CURRENCY[store] : "EUR") || "EUR"
 
-  const load = useCallback(() => {
-    setLoading(true)
-    fetch("/api/cs-log?kind=refund", { cache: "no-store" })
+  const load = useCallback((silent = false) => {
+    if (!silent) setLoading(true)
+    return fetch("/api/cs-log?kind=refund", { cache: "no-store" })
       .then(async (r) => {
         const j = await r.json()
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
         setRows(j.rows)
         setLoadError(null)
       })
-      .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false))
+      .catch((e: unknown) => {
+        if (!silent) setLoadError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => {
+        if (!silent) setLoading(false)
+      })
   }, [])
 
   // Opened from the Refund Report's "Log it": prefill store + order.
@@ -162,15 +167,27 @@ export default function RefundsPage() {
   }, [load])
 
   // Each refund's ShipGoods order: COGS, shipping, net loss
-  const loadLoss = useCallback(() => {
-    fetch("/api/refund-orders?days=120", { cache: "no-store" })
+  const loadLoss = useCallback((silent = false) => {
+    return fetch("/api/refund-orders?days=120", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
+        if (silent && j.error) return // keep the old numbers
         setLoss(j.byId || {})
         setLossError(j.error || null)
       })
-      .catch((e: unknown) => setLossError(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => {
+        if (!silent) setLossError(e instanceof Error ? e.message : String(e))
+      })
   }, [])
+
+  // Live reload: re-read the log, the loss numbers and the last check time (no spinner, no Shopify check).
+  useLiveReload(() =>
+    Promise.all([
+      load(true),
+      loadLoss(true),
+      fetch("/api/refund-check").then((r) => r.json()).then((j) => j?.last?.ran_at && setLastSync(j.last.ran_at)).catch(() => {}),
+    ]),
+  )
 
   useEffect(() => {
     load()

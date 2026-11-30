@@ -3,6 +3,7 @@
 // lower-price suggestions (with the COG% check) and the daily feed change limit.
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { productHref } from "@/components/ProductLink"
 
@@ -89,17 +90,21 @@ export default function GmcHealthPage() {
   const [selPrice, setSelPrice] = useState<Record<string, boolean>>({})
   const [priceFilter, setPriceFilter] = useState<"all" | "ok" | "blocked" | "no_cogs">("all")
 
-  const load = useCallback(async () => {
-    setErr(null)
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setErr(null)
     try {
       const r = await fetch("/api/gmc-health", { cache: "no-store" })
       const j = await r.json()
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
       setData(j)
-      setIds(Object.fromEntries((j.stores as StoreRow[]).map((s) => [s.store, s.merchant_id || ""])))
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
+      if (silent) setErr(null)
+      const seeded = Object.fromEntries((j.stores as StoreRow[]).map((s) => [s.store, s.merchant_id || ""]))
+      // Live reload: keep merchant IDs the user may be typing; only add stores that are new.
+      setIds((prev) => (silent ? { ...seeded, ...prev } : seeded))
+    } catch (e) { if (!silent) setErr(e instanceof Error ? e.message : String(e)) }
   }, [])
   useEffect(() => { load(); fetch("/api/auth/me").then((r) => r.json()).then((j) => setRole(j.role)).catch(() => {}) }, [load])
+  useLiveReload(() => load(true))
   const owner = role === "owner"
 
   const post = async (key: string, body: unknown, done?: (j: Record<string, unknown>) => string) => {

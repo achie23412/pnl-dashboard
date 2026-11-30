@@ -4,9 +4,10 @@
 // which keywords to list now, push budget on, or phase out, which stores still miss them,
 // and what to list next per category. Dates come from the same calendar as the Calendar
 // page and the to-do list (src/lib/calendar-hardcoded.ts + season schedule).
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { ProductLink } from "@/components/ProductLink"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -104,19 +105,27 @@ export default function SeasonBoardPage() {
     try { const v = Number(localStorage.getItem("season-minvol")); if (v > 0) setMinVol(v) } catch {}
   }, [])
 
-  const load = useCallback(async () => {
-    setError(null)
+  const countryRef = useRef(country)
+  countryRef.current = country
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setError(null)
     try {
       const res = await fetch(`/api/season?country=${country}`, { cache: "no-store" })
       const d = await res.json()
       if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`)
+      if (silent && countryRef.current !== country) return // market switched meanwhile
       setData(d)
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+      if (silent) setError(null)
+    } catch (e) { if (!silent) setError(e instanceof Error ? e.message : String(e)) }
   }, [country])
   useEffect(() => { setData(null); setPage(0); load() }, [load])
-  useEffect(() => {
-    fetch("/api/product-catalog?store=all").then((r) => r.json()).then((d) => setCatalog({ products: d.products || [], stores: d.stores || [] })).catch(() => setCatalog({ products: [], stores: [] }))
-  }, [])
+  const loadCatalog = useCallback((silent = false) =>
+    fetch("/api/product-catalog?store=all").then((r) => r.json()).then((d) => {
+      if (silent && d.error) return // keep the old numbers
+      setCatalog({ products: d.products || [], stores: d.stores || [] })
+    }).catch(() => { if (!silent) setCatalog({ products: [], stores: [] }) }), [])
+  useEffect(() => { loadCatalog() }, [loadCatalog])
+  useLiveReload(() => Promise.all([load(true), loadCatalog(true)]))
 
   const stores = useMemo(() => data?.stores || [], [data])
   const titleIdx = useMemo(() => {

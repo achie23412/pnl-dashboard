@@ -3,6 +3,7 @@
 // posted automatically at 09:00 Amsterdam. "Send now" posts the same thing straight away.
 import { useEffect, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { Panel, Notice, Loading, Button } from "@/components/ui"
 
 type Data = {
@@ -18,11 +19,23 @@ export default function CoachReportPage() {
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState<string | null>(null)
-  const [stamp] = useState(() => Date.now())
+  const [stamp, setStamp] = useState(() => Date.now())
 
   useEffect(() => {
     fetch("/api/coach-report").then((r) => r.json()).then((j) => (j.error ? setError(j.error) : setData(j))).catch((e) => setError(String(e)))
   }, [])
+  // Live reload: re-read the preview text silently; the images are rebuilt only after a data sync.
+  useLiveReload((reason) =>
+    fetch("/api/coach-report")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.error) return
+        setData(j)
+        setError(null)
+        if (reason === "sync") setStamp(Date.now())
+      })
+      .catch(() => {})
+  )
 
   const ready = !!data && data.slack.token && data.slack.channel
 

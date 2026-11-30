@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { db } from "@/lib/db-client"
+import { useLiveReload } from "@/lib/live"
 import { PageShell } from "@/components/PageShell"
 import { PillSelect } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -109,7 +110,7 @@ export default function CSReportsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = (silent = false) =>
     Promise.all([
       fetch("/api/cs-log?kind=refund").then((r) => r.json()),
       fetch("/api/cs-log?kind=credit").then((r) => r.json()),
@@ -117,15 +118,26 @@ export default function CSReportsPage() {
       supabase.from("refunds").select("date,store,amount,order_id,source").gte("date", day(120)).limit(5000),
     ])
       .then(([a, b, x, f]) => {
+        // Live reload: keep the old numbers if any part failed
+        if (silent && (a.error || b.error || f.error)) return
         setShopify(((f.data || []) as ShopifyRefund[]).filter((r) => r.source === "shopify"))
         if (a.error || b.error) setError(a.error || b.error)
+        else if (silent) setError(null)
         setRefunds(a.rows || [])
         setCredits(b.rows || [])
         setRates(x)
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false))
+      .catch((e: unknown) => {
+        if (!silent) setError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => {
+        if (!silent) setLoading(false)
+      })
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  useLiveReload(() => load(true))
 
   const from = day(Number(days) - 1)
   const cases: Case[] = useMemo(() => {

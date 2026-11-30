@@ -5,6 +5,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
+import { useLiveReload } from "@/lib/live"
 
 interface Order {
   order_id: string
@@ -64,9 +65,11 @@ export default function SupplierCasesPage() {
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterType, setFilterType] = useState<FilterValue>(EMPTY_FILTER)
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    setError("")
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError("")
+    }
     try {
       const [scRes, sdRes] = await Promise.all([
         fetch("/api/supply-chain"),
@@ -146,14 +149,16 @@ export default function SupplierCasesPage() {
         const sev = { high: 0, medium: 1, low: 2 }
         return sev[a.severity] - sev[b.severity]
       }))
+      if (silent) setError("")
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => { fetchData() }, [fetchData])
+  useLiveReload(() => fetchData(true))
 
   const stores = Array.from(new Set(cases.map((c) => c.store)))
   const types = Array.from(new Set(cases.map((c) => c.type)))
@@ -178,7 +183,7 @@ export default function SupplierCasesPage() {
         { label: "Overcharged products", value: loading ? "—" : String(overchargedProducts.length) },
       ]}
       actions={
-        <Button onClick={fetchData} disabled={loading}>
+        <Button onClick={() => fetchData()} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }

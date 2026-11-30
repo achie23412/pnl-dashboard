@@ -7,6 +7,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Notice, Loading, EmptyState, SectionLabel, TH, TD } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
+import { useLiveReload } from "@/lib/live"
 
 interface CatalogProduct {
   product_name: string
@@ -189,7 +190,8 @@ export default function ProductRulesPage() {
     if (st) setFStore(st)
   }, [])
 
-  useEffect(() => {
+  // silent = live reload: keep the old table on screen and don't show an error banner
+  const load = (silent = false) =>
     Promise.all([
       loadWindow(day(29), day(0)),
       loadWindow(day(13), day(0)),
@@ -201,9 +203,17 @@ export default function ProductRulesPage() {
         setProducts(rated)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false))
+      .catch((e: unknown) => {
+        if (!silent) setError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => {
+        if (!silent) setLoading(false)
+      })
+
+  useEffect(() => {
+    load()
   }, [])
+  useLiveReload(() => load(true))
 
   const stores = useMemo(() => Array.from(new Set(products.map((p) => p.store))).sort(), [products])
   const visible = useMemo(() => {

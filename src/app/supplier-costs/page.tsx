@@ -1,7 +1,8 @@
 "use client"
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
+import { useLiveReload } from "@/lib/live"
 import { cogsHighTodos, cogsHighProducts, cogsSupplierMessage } from "@/lib/issue-todos"
 import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
@@ -81,9 +82,11 @@ export default function SupplierCostsPage() {
   const [sortBy, setSortBy] = useState<"qty" | "cogs" | "variance" | "cogs_pct">("qty")
   const [expanded, setExpanded] = useState<string | null>(null)
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    setError("")
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setError("")
+    }
     try {
       const res = await fetch("/api/supplier-data")
       const data = await res.json()
@@ -91,9 +94,9 @@ export default function SupplierCostsPage() {
       setProducts(data.products || [])
       setSummary(data.summary || null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
@@ -105,12 +108,18 @@ export default function SupplierCostsPage() {
   const issues = useMemo(() => cogsHighTodos(products), [products])
   const [doneKeys, setDoneKeys] = useState<Set<string>>(new Set())
   const [showDoneIssues, setShowDoneIssues] = useState(false)
+  const loadDone = useCallback(
+    () =>
+      fetch("/api/todos", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => { if (Array.isArray(j.doneKeys)) setDoneKeys(new Set(j.doneKeys as string[])) })
+        .catch(() => {}),
+    [],
+  )
   useEffect(() => {
-    fetch("/api/todos", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => setDoneKeys(new Set((j.doneKeys || []) as string[])))
-      .catch(() => {})
-  }, [])
+    loadDone()
+  }, [loadDone])
+  useLiveReload(() => Promise.all([fetchData(true), loadDone()]))
   const setIssueDone = async (key: string, label: string, done: boolean) => {
     const flip = (on: boolean) =>
       setDoneKeys((s) => {
@@ -131,8 +140,11 @@ export default function SupplierCostsPage() {
   const highProducts = useMemo(() => cogsHighProducts(products), [products])
   // Store page link per high-COGS product (looked up in Shopify), for the message and the issue titles
   const [links, setLinks] = useState<Record<string, string>>({})
+  const linkAsked = useRef(new Set<string>()) // look each product up once, not again on every live reload
   useEffect(() => {
     highProducts.forEach((p) => {
+      if (linkAsked.current.has(p.key)) return
+      linkAsked.current.add(p.key)
       const q = new URLSearchParams({ store: p.store, title: p.title, format: "json" })
       fetch(`/api/product-link?${q}`)
         .then((r) => (r.ok ? r.json() : null))
@@ -200,7 +212,7 @@ export default function SupplierCostsPage() {
         { label: "Breakeven ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: "weighted by units sold" },
       ]}
       actions={
-        <Button onClick={fetchData} disabled={loading}>
+        <Button onClick={() => fetchData()} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }
