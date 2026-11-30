@@ -15,6 +15,8 @@ export interface SourceProduct {
   tags?: string | string[] | null
   options?: { name: string; values: string[] }[]
   variants?: {
+    id?: number
+    image_id?: number | null
     title?: string
     price?: string | number | null
     compare_at_price?: string | number | null
@@ -24,7 +26,7 @@ export interface SourceProduct {
     option3?: string | null
     grams?: number | null
   }[]
-  images?: { src: string }[]
+  images?: { src: string; id?: number; variant_ids?: number[] }[]
 }
 
 export type PriceRule =

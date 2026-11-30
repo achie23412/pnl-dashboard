@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk"
 import { LISTING_SOP_PROMPT } from "@/lib/listing-sop"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
+import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
@@ -199,6 +200,12 @@ export async function createDraftInShopify(job: {
   }
   const r = data.productSet
   if (r.userErrors?.length) throw new Error(r.userErrors.map((e: { message: string }) => e.message).join("; "))
+  // Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the draft.
+  if (before.url) {
+    await fetchSourceJson(before.url)
+      .then((src) => linkVariantImages(job.store, r.product.id, src))
+      .catch(() => null)
+  }
   return { id: r.product.id, handle: r.product.handle }
 }
 

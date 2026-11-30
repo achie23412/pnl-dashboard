@@ -10,6 +10,7 @@ import {
   type PriceRule,
   type SourceProduct,
 } from "@/lib/shopify-import"
+import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 
 export const maxDuration = 60
 
@@ -181,6 +182,12 @@ export async function POST(req: NextRequest) {
     try {
       const tags = ["dashboard-import", ...(job.opportunity_id ? [`opportunity-${job.opportunity_id}`] : [])]
       const res = await importToShopify(job.store, body.product, rule, tags)
+      // Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the import.
+      if (!res.existed) {
+        await fetchSourceJson(job.source_url)
+          .then((src) => linkVariantImages(job.store, res.productId, src))
+          .catch(() => null)
+      }
       const { data: done } = await db
         .from("import_jobs")
         .update({ status: "imported", shopify_product_id: res.productId, admin_url: res.adminUrl, error: null, updated_at: new Date().toISOString() })
