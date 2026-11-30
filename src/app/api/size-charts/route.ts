@@ -15,9 +15,11 @@ export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
 const MODEL = "claude-sonnet-5-5"
-// Helen Downey's "size_chart" type is owned by the Shopify Claude Connector app, which this
-// dashboard can't write to, so its theme reads "hd_size_chart" (the dashboard's own type).
-const chartType = (store: string) => (store === "Helen Downey" ? "hd_size_chart" : "size_chart")
+const chartType = (_store: string) => "size_chart"
+// Helen Downey: Shopify refuses this app any size-chart metaobject type ("reserved for use by another
+// application"), so the chart goes in a product metafield hd.size_chart (JSON, same shape the theme's
+// renderer uses: {unit, columns, rows:[{size, values}]}); the HD theme's size chart block reads it.
+const useMetafield = (store: string) => store === "Helen Downey"
 // "Size", "US Size", "Shoe size", "EU-maat"… (a colour option never contains these words)
 const SIZE = /(size|maat|taille|größe|grösse|grootte|talla|taglia)/i
 const NUM = /^\d+(\.\d+)?(\s*[-–]\s*\d+(\.\d+)?)?$/
@@ -116,6 +118,15 @@ async function ensureDefinition(store: string) {
 }
 
 async function writeChart(store: string, gid: string, handle: string, title: string, chart: Chart) {
+  if (useMetafield(store)) {
+    const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
+    const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
+      m: [{ ownerId: gid, namespace: "hd", key: "size_chart", type: "json", value }],
+    })
+    const e = m.metafieldsSet.userErrors
+    if (e?.length) throw new Error(e.map((x: { message: string }) => x.message).join("; "))
+    return
+  }
   const r = await gql(store, `mutation($h: MetaobjectHandleInput!, $m: MetaobjectUpsertInput!) {
       metaobjectUpsert(handle: $h, metaobject: $m) { metaobject { id } userErrors { field message } }
     }`, {
@@ -137,7 +148,7 @@ async function writeChart(store: string, gid: string, handle: string, title: str
 // Charts read from the source page in a browser (the size-chart pop-up), as the other stores were done.
 // Same checks as the AI route: our size labels only, numbers only, at least 2 rows.
 async function saveCharts(store: string, charts: { productId: string; columns: unknown; rows: unknown }[]) {
-  await ensureDefinition(store)
+  if (!useMetafield(store)) await ensureDefinition(store)
   const out: Item[] = []
   for (const c of charts.slice(0, 25)) {
     const gid = String(c.productId).startsWith("gid://") ? String(c.productId) : `gid://shopify/Product/${c.productId}`
@@ -179,7 +190,7 @@ async function one(store: string, p: { id: string; url: string }, client: Anthro
 
 async function run(store: string, offset: number, limit: number, write: boolean) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set")
-  const definition = write ? await ensureDefinition(store) : undefined
+  const definition = write && !useMetafield(store) ? await ensureDefinition(store) : undefined
   const all = await importedProducts(store)
   const batch = all.slice(offset, offset + limit)
   const client = new Anthropic()
