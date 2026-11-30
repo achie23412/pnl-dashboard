@@ -54,6 +54,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   const [stage, setStage] = useState("review")
   const [openId, setOpenId] = useState<number | null>(null)
   const [approving, setApproving] = useState<{ done: number; total: number } | null>(null)
+  const [pushingAll, setPushingAll] = useState<{ done: number; total: number } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -130,6 +131,27 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       setApproving({ done: i + 1, total: approvable.length })
     }
     setApproving(null)
+    load()
+  }
+
+  const approvedJobs = useMemo(() => jobs.filter((j) => j.status === "approved"), [jobs])
+
+  const pushAllDrafts = async () => {
+    if (!approvedJobs.length) return
+    setPushingAll({ done: 0, total: approvedJobs.length })
+    for (let i = 0; i < approvedJobs.length; i++) {
+      try {
+        const res = await fetch("/api/listing-workflow", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: approvedJobs[i].id, action: "draft" }),
+        })
+        const data = await res.json()
+        if (res.ok && data?.id) replace(data)
+      } catch { /* individual card shows errors on reload */ }
+      setPushingAll({ done: i + 1, total: approvedJobs.length })
+    }
+    setPushingAll(null)
     load()
   }
 
@@ -216,6 +238,16 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               style={{ background: "#10b981", color: "#fff" }}
             >
               {approving ? `Approving… ${approving.done}/${approving.total}` : `Approve all (${approvable.length})`}
+            </button>
+          )}
+          {stage === "approved" && approvedJobs.length > 0 && (
+            <button
+              onClick={pushAllDrafts}
+              disabled={!!pushingAll}
+              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+              style={{ background: "#0ea5e9", color: "#fff" }}
+            >
+              {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Push all drafts (${approvedJobs.length})`}
             </button>
           )}
           <div className="ml-auto text-[10px]" style={{ color: "var(--text-dim)" }}>
