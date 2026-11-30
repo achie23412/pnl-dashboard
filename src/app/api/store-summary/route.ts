@@ -11,10 +11,12 @@ export const revalidate = 0
 
 const COUNT_Q = `query { all: productsCount(limit: null) { count } live: productsCount(query: "status:active", limit: null) { count } }`
 
-type Counts = { all: { count: number }; live: { count: number } }
+const EXCLUDED = new Set(["LUMEGLASSES"])
+
+type Counts ={ all: { count: number }; live: { count: number } }
 
 export async function GET() {
-  const stores = Object.entries(SHOPIFY_STORES).filter(([s]) => !STOPPED_STORES[s])
+  const stores = Object.entries(SHOPIFY_STORES).filter(([s]) => !STOPPED_STORES[s] && !EXCLUDED.has(s))
   const [perStore, gmc] = await Promise.all([
     Promise.all(
       stores.map(async ([store, cfg]) => {
