@@ -17,12 +17,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: last.status === "running" ? "A refresh is already running" : "Refreshed less than 2 minutes ago" }, { status: 429 })
   }
 
-  const res = await fetch(new URL("/api/cron/refresh", req.url), {
+  const run = (path: string) => fetch(new URL(path, req.url), {
     headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
     cache: "no-store",
     signal: AbortSignal.timeout(58000),
   }).catch((e) => ({ ok: false, status: 504, json: async () => ({ error: e instanceof Error ? e.message : String(e) }) }) as unknown as Response)
+  // GMC approvals/disapprovals refresh alongside (read-only: never applies queued feed changes)
+  const [res, gmc] = await Promise.all([run("/api/cron/refresh"), run("/api/cron/gmc?sync=only")])
   const json = await res.json().catch(() => ({}))
   if (!res.ok) return NextResponse.json({ error: json?.error || `Refresh failed (${res.status})` }, { status: 502 })
-  return NextResponse.json({ ok: true, errors: json?.errors || null })
+  const errors: unknown[] = Array.isArray(json?.errors) ? [...json.errors] : []
+  const g = await gmc.json().catch(() => ({}))
+  if (!gmc.ok) errors.push(`GMC sync: ${g?.error || gmc.status}`)
+  else for (const s of (Array.isArray(g?.sync) ? g.sync : []) as { store: string; error?: string }[]) if (s.error) errors.push(`GMC ${s.store}: ${s.error}`)
+  return NextResponse.json({ ok: true, errors: errors.length ? errors : null })
 }

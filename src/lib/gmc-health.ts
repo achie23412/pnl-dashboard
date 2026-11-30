@@ -8,6 +8,11 @@ import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 
 export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley"]
+// A disapproval only counts when it blocks Shopping ads or free listings, the same as GMC's own
+// "Niet goedgekeurd" count. Demand Gen / Discovery-only issues are left out. Rows synced before
+// the contexts column existed (null) still count.
+const SHOPPING_CONTEXTS = new Set(["SHOPPING_ADS", "FREE_LISTINGS", "UNKNOWN"])
+export const blocksShopping = (i: { contexts?: string[] | null }) => !i.contexts || i.contexts.some((c) => SHOPPING_CONTEXTS.has(c))
 export const amsterdamDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(d)
 export function addDays(day: string, n: number) {
   const d = new Date(`${day}T12:00:00Z`)

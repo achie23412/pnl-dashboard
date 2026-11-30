@@ -103,6 +103,7 @@ export default function GmcHealthPage() {
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
       if (done) setMsg({ tone: "success", text: done(j) })
       await load()
+      window.dispatchEvent(new Event("pnl-refreshed")) // sidebar "All stores" card reloads too
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     setBusy(null)
   }
@@ -120,6 +121,8 @@ export default function GmcHealthPage() {
     for (const i of issues) (g[i.issue_code] ||= []).push(i)
     return Object.keys(g).map((k) => ({ code: k, rows: g[k] })).sort((a, b) => b.rows.length - a.rows.length)
   }, [issues])
+  // Same unit as the sidebar card: one product = one Shopify product, however many variants are hit
+  const disapprovedProducts = new Set(issues.map((i) => `${i.store}|${i.product_id || i.offer_id}`)).size
   const counterfeit = inStore(data?.counterfeit || [])
   const prices = inStore(data?.price_rows || []).filter((p) => priceFilter === "all" || p.status === priceFilter)
   const changes = inStore(data?.changes || [])
@@ -198,7 +201,7 @@ export default function GmcHealthPage() {
 
           <div className="flex flex-wrap items-center gap-1.5 mb-3">
             {([
-              ["disapproved", `Disapproved (${issues.length})`],
+              ["disapproved", `Disapproved (${disapprovedProducts} product${disapprovedProducts === 1 ? "" : "s"} · ${issues.length} variant${issues.length === 1 ? "" : "s"})`],
               ["draft", `Draft now (${counterfeit.filter(draftable).length})`],
               ["price", `Price suggestions (${inStore(data.price_rows).filter((p) => p.status === "ok").length} OK)`],
               ["log", `Change log (${changes.length})`],

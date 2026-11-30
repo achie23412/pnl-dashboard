@@ -5,6 +5,7 @@ import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
 import { gql } from "@/lib/shopify-direct"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
+import { blocksShopping } from "@/lib/gmc-health"
 
 export const maxDuration = 30
 export const revalidate = 0
@@ -12,7 +13,6 @@ export const revalidate = 0
 const COUNT_Q = `query { all: productsCount(limit: null) { count } live: productsCount(query: "status:active", limit: null) { count } }`
 
 const EXCLUDED = new Set(["LUMEGLASSES"])
-const SHOPPING_CONTEXTS = new Set(["SHOPPING_ADS", "FREE_LISTINGS", "UNKNOWN"])
 
 type Counts ={ all: { count: number }; live: { count: number } }
 
@@ -45,7 +45,7 @@ export async function GET() {
     .limit(10000)
   const disapproved = new Map<string, Set<string>>()
   for (const i of (issues || []) as { store: string; product_id: string; contexts: string[] | null }[]) {
-    if (i.contexts && !i.contexts.some((c) => SHOPPING_CONTEXTS.has(c))) continue
+    if (!blocksShopping(i)) continue
     if (!disapproved.has(i.store)) disapproved.set(i.store, new Set())
     disapproved.get(i.store)!.add(i.product_id)
   }

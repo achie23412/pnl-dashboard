@@ -209,24 +209,96 @@
       "schedule": "40 6 * * *"
     },
     {
+      "path": "/api/cron/gmc?sync=only&run=h00",
+      "schedule": "40 0 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h01",
+      "schedule": "40 1 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h02",
+      "schedule": "40 2 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h03",
+      "schedule": "40 3 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h04",
+      "schedule": "40 4 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h05",
+      "schedule": "40 5 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h07",
+      "schedule": "40 7 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h08",
+      "schedule": "40 8 * * *"
+    },
+    {
       "path": "/api/cron/gmc?sync=only&run=h09",
       "schedule": "40 9 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h10",
+      "schedule": "40 10 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h11",
+      "schedule": "40 11 * * *"
     },
     {
       "path": "/api/cron/gmc?sync=only&run=h12",
       "schedule": "40 12 * * *"
     },
     {
+      "path": "/api/cron/gmc?sync=only&run=h13",
+      "schedule": "40 13 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h14",
+      "schedule": "40 14 * * *"
+    },
+    {
       "path": "/api/cron/gmc?sync=only&run=h15",
       "schedule": "40 15 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h16",
+      "schedule": "40 16 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h17",
+      "schedule": "40 17 * * *"
     },
     {
       "path": "/api/cron/gmc?sync=only&run=h18",
       "schedule": "40 18 * * *"
     },
     {
+      "path": "/api/cron/gmc?sync=only&run=h19",
+      "schedule": "40 19 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h20",
+      "schedule": "40 20 * * *"
+    },
+    {
       "path": "/api/cron/gmc?sync=only&run=h21",
       "schedule": "40 21 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h22",
+      "schedule": "40 22 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h23",
+      "schedule": "40 23 * * *"
     },
     {
       "path": "/api/cron/competitor-visits",
