@@ -20,7 +20,7 @@ export type Job = {
   notes: string | null
 }
 
-const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const STAGES: { key: string; label: string; statuses: Job["status"][] }[] = [
   { key: "review", label: "Check", statuses: ["review", "working", "error"] },
   { key: "approved", label: "Approved", statuses: ["approved"] },

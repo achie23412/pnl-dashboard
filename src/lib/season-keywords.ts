@@ -14,12 +14,17 @@ export const COUNTRY_STORES: Record<string, string[]> = {
   US: ["Susan & Allen"],
   UK: ["Carter & Collins"],
   IE: ["Walsh & Farley"],
+  AU: ["Helen Downey"],
 }
 export const COUNTRIES = [
   { code: "US", label: "US — United States" },
   { code: "UK", label: "UK — United Kingdom" },
   { code: "IE", label: "IE — Ireland" },
+  { code: "AU", label: "AU — Australia" },
 ]
+
+// Southern Hemisphere countries have flipped seasons
+export const SOUTHERN_HEMISPHERE = new Set(["AU"])
 
 export type KeywordRow = { keyword: string; months: number[]; avg: number }
 export type Status = "list_now" | "indexing" | "push_budget" | "at_peak" | "phase_out" | "off_season" | "evergreen"
@@ -153,6 +158,8 @@ export function coveredBy(keyword: string, idx: TitleIndex): number {
   return idx.filter((p) => want.every((w) => p.tokens.has(w)) && (!g || !p.gender || p.gender === g)).length
 }
 
-// Season band for the year strip (northern hemisphere)
-export const seasonOfMonth = (m: number) => (m === 11 || m <= 1 ? "Winter" : m <= 4 ? "Spring" : m <= 7 ? "Summer" : "Autumn")
+// Season band for the year strip — northern hemisphere default, southern flips 6 months
+const nhSeason = (m: number) => (m === 11 || m <= 1 ? "Winter" : m <= 4 ? "Spring" : m <= 7 ? "Summer" : "Autumn")
+const shSeason = (m: number) => (m === 11 || m <= 1 ? "Summer" : m <= 4 ? "Autumn" : m <= 7 ? "Winter" : "Spring")
+export const seasonOfMonth = (m: number, country?: string) => (country && SOUTHERN_HEMISPHERE.has(country) ? shSeason(m) : nhSeason(m))
 export const SEASON_COLOR: Record<string, string> = { Winter: "#94a3b8", Spring: "#34d399", Summer: "#f59e0b", Autumn: "#f472b6" }

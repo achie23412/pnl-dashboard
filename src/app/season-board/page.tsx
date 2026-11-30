@@ -148,8 +148,8 @@ export default function SeasonBoardPage() {
   const year = new Date().getFullYear() + (month < nowMonth ? 1 : 0)
   const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`
   const monthEvents = HARDCODED_EVENTS.filter((e) => e.date.startsWith(monthKey) && e.type !== "season")
-  const thisSeason = seasonOfMonth(month)
-  const nextSeason = seasonOfMonth((month + 2) % 12)
+  const thisSeason = seasonOfMonth(month, country)
+  const nextSeason = seasonOfMonth((month + 2) % 12, country)
 
   // What to list next: per category, keyword demand now → next + test-and-learn per store
   const nextList = useMemo(() => {
@@ -292,7 +292,7 @@ export default function SeasonBoardPage() {
         <div className="grid grid-cols-12 gap-1">
           {MONTHS.map((m, i) => (
             <button key={m} onClick={() => { setMonth(i); setPage(0) }} className="rounded-md py-1.5 text-[10px] font-medium" style={{
-              borderTop: `3px solid ${SEASON_COLOR[seasonOfMonth(i)]}`,
+              borderTop: `3px solid ${SEASON_COLOR[seasonOfMonth(i, country)]}`,
               background: i === month ? "rgba(99,102,241,0.25)" : "rgba(255,255,255,0.03)",
               color: i === month ? "#fff" : "var(--text-muted)",
             }}>
