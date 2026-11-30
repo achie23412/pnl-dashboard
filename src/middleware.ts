@@ -26,6 +26,12 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next()
   }
 
+  // The Supabase scheduler (supabase/live-sync-schedule.sql) calls the fast sync with its own key;
+  // the route compares that key with the one in app_secrets, so only that exact call gets through.
+  if (pathname === "/api/live-sync" && req.method === "POST" && req.headers.get("authorization")?.startsWith("Bearer ")) {
+    return NextResponse.next()
+  }
+
   // The session must carry a valid signature and not be expired; the cookie existing isn't enough
   const role = await verifySession(req.cookies.get(SESSION_COOKIE)?.value)
   if (!role) {

@@ -93,9 +93,16 @@ async function syncGmc() {
 }
 
 export async function POST(req: NextRequest) {
-  // Owner/Coach from the sidebar, or a scheduler with the cron secret (runs even when no one has the dashboard open)
+  // Owner/Coach from the sidebar, or a scheduler: the cron secret, or the key the Supabase scheduler
+  // generated itself (app_secrets 'live-sync-key', see supabase/live-sync-schedule.sql). Runs even
+  // when no one has the dashboard open.
+  const auth = req.headers.get("authorization") || ""
   const secret = process.env.CRON_SECRET
-  const scheduler = !!secret && req.headers.get("authorization") === `Bearer ${secret}`
+  let scheduler = !!secret && auth === `Bearer ${secret}`
+  if (!scheduler && auth.startsWith("Bearer ") && auth.length > 30) {
+    const { data } = await getServiceClient().from("app_secrets").select("value").eq("key", "live-sync-key").maybeSingle()
+    scheduler = !!data?.value && data.value.length >= 32 && auth === `Bearer ${data.value}`
+  }
   const role = scheduler ? null : await getRole()
   if (!scheduler && role !== "owner" && role !== "coach") return NextResponse.json({ error: "Not available for this login" }, { status: 403 })
   const what = req.nextUrl.searchParams.get("what") as What
