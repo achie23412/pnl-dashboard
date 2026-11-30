@@ -10,6 +10,7 @@ import {
 import { fetchQuotes, findQuote, isOverQuote, type Quote } from "@/lib/quote-sheet"
 import { STORE_SHEET_TAB } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
+import { STORE_CURRENCY, fetchLatestEurRates, type Currency } from "@/lib/currency"
 
 export const maxDuration = 30
 
@@ -24,14 +25,18 @@ export async function GET() {
     const sevenAgo = new Date(now.getTime() - 7 * 86400000)
 
     const sheetStores = Object.keys(STORE_SHEET_TAB)
-    const [costItems, products, summary, quoteLists, ownRows] = await Promise.all([
+    const [costItems, products, summary, quoteLists, ownRows, eur] = await Promise.all([
       fetchOrderCostItems(fmt(thirtyAgo), fmt(now)),
       fetchProducts(),
       fetchSummary(),
       Promise.all(sheetStores.map((st) => fetchQuotes(st).catch(() => [] as Quote[]))),
       // Shopify product id -> handle (from the daily catalog scan), to match quotes by STORE LINK
       getServiceClient().from("own_products").select("store,shopify_product_id,handle").then((r) => r.data || [], () => []),
+      fetchLatestEurRates(),
     ])
+    // ShipGoods' sold_price is the Shopify price in the shop's own currency (C&C £59.95 = £, checked
+    // 2026-11-30); costs are USD. Convert the sale price to USD before working out COGS%.
+    const toUsd = (amount: number, cur: Currency) => (cur === "USD" ? amount : cur === "EUR" ? amount * eur.USD : (amount / eur[cur]) * eur.USD)
     const quotesByStore = new Map<string, Quote[]>(sheetStores.map((st, i) => [st, quoteLists[i]]))
     const handleOf = new Map<string, string>((ownRows as { store: string; shopify_product_id: string; handle: string | null }[]).filter((r) => r.handle).map((r) => [`${r.store}:${r.shopify_product_id}`, String(r.handle).toLowerCase()]))
     const quoteFor = (store: string, productId: string, title: string): Quote | null => {
@@ -192,8 +197,10 @@ export async function GET() {
         negotiationAlert = `${p.total_qty} units in 30d — approaching volume for price reduction`
       }
 
-      const salePrice = p.total_qty > 0 ? p.total_sold / p.total_qty : 0
-      const cogsPct = salePrice > 0 ? (avgCost / salePrice) * 100 : null
+      const saleCurrency: Currency = STORE_CURRENCY[p.store] || "USD"
+      const salePrice = p.total_qty > 0 ? p.total_sold / p.total_qty : 0 // shop currency
+      const salePriceUsd = toUsd(salePrice, saleCurrency)
+      const cogsPct = salePriceUsd > 0 ? (avgCost / salePriceUsd) * 100 : null
       const roundedCogsPct = cogsPct !== null ? Math.round(cogsPct * 10) / 10 : null
 
       let cogsAlert: string | null = null
@@ -223,7 +230,9 @@ export async function GET() {
         min_cost: Math.round(minCost * 100) / 100,
         max_cost: Math.round(maxCost * 100) / 100,
         cost_variance: Math.round(costVariance * 100) / 100,
-        sale_price: Math.round(salePrice * 100) / 100,
+        sale_price: Math.round(salePrice * 100) / 100, // in sale_currency (the shop's own)
+        sale_currency: saleCurrency,
+        sale_price_usd: Math.round(salePriceUsd * 100) / 100,
         quote_price: p.quote_price,
         orders: p.orders,
         last_order_date: p.last_order_date,

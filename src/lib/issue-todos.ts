@@ -8,7 +8,7 @@ export type IssueInput = {
   refunds?: { id: number; store: string; order_number: string | null; amount: number; currency: string; amount_eur: number | null; approval_status: string; shopify_status: string; threat: boolean }[]
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
-    products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number }[]
+    products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number }[]
     invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean }[]
   } | null
   priceFlags?: { store: string; product_title: string }[] // price-deduction flags already logged
@@ -39,6 +39,50 @@ function byStore<T extends { store: string }>(xs: T[]): Map<string, T[]> {
 const OUR_STORES = new Set(["LUMEGLASSES", "Walsh & Farley", "Carter & Collins", "Susan & Allen"]) // Blinky stopped 26 Nov 2026
 const ours = <T extends { store: string }>(xs: T[]) => xs.filter((x) => OUR_STORES.has(x.store))
 const norm = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ")
+
+type SupplierProduct = NonNullable<IssueInput["supplier"]>["products"][number]
+
+// One issue per product (all its variants together) with COGS above 32% of the sale price.
+// Used by the Main Hub to-do list and the Supplier Costs page, so both show the same issues and the same tick.
+export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
+  const high = ours(products).filter((p) => p.cogs_pct != null && p.cogs_pct > 32)
+  const byProduct = new Map<string, SupplierProduct[]>()
+  for (const p of high) {
+    const k = `${p.store}|${p.title.trim()}`
+    byProduct.set(k, [...(byProduct.get(k) || []), p])
+  }
+  return Array.from(byProduct.values())
+    .map((vs) => {
+      vs.sort((a, b) => (b.cogs_pct || 0) - (a.cogs_pct || 0))
+      const top = vs[0]
+      const pct = top.cogs_pct || 0
+      // Lower the cost first: the supplier price (USD) that gives 30% / 32% COGS at today's sale price.
+      const saleUsd = top.sale_price_usd ?? (top.sale_currency && top.sale_currency !== "USD" ? null : top.sale_price) ?? null
+      const cost30 = saleUsd ? saleUsd * 0.3 : null
+      const cost32 = saleUsd ? saleUsd * 0.32 : null
+      const sym = (c?: string) => (c === "GBP" ? "£" : c === "EUR" ? "€" : c === "AUD" ? "A$" : "$")
+      const variants = vs.map((v) => `${v.variant_title || "default"} ${v.cogs_pct}%${v.sale_price != null && v.avg_cost != null ? ` (cost $${v.avg_cost.toFixed(2)}, sold at ${sym(v.sale_currency)}${v.sale_price.toFixed(2)})` : ""}`)
+      return {
+        key: keyOf("cogs-high", top.store, vs.map((v) => `${v.title}|${v.variant_title}`)),
+        title: `COGS ${pct}%: ${top.title.trim()}`,
+        group: "# products with COGS above 32%",
+        why: `${vs.length === 1 ? "Variant" : `${vs.length} variants`}: ${list(variants, 4)}. Target is 28–32%.`,
+        source: "Supplier Costs: COGS target 28–32%",
+        priority: pct > 40 ? "high" : "normal",
+        store: top.store,
+        fix:
+          (cost30 && cost32 && top.avg_cost
+            ? `First ask the supplier to lower the cost from $${top.avg_cost.toFixed(2)} to $${cost30.toFixed(2)} (30% COGS at today's price), or at least $${cost32.toFixed(2)} (32%). `
+            : "First ask the supplier for a lower cost. ") +
+          (pct > 40
+            ? "If they can't get close, ask a second supplier for a quote. Only then raise the price a little, or draft the product."
+            : "Only if they can't, raise the price a little. Then tick it off."),
+        href: "/supplier-costs",
+        hrefLabel: "Supplier Costs",
+      } as AutoTodo
+    })
+    .sort((a, b) => Number(b.title.match(/[\d.]+/)?.[0] || 0) - Number(a.title.match(/[\d.]+/)?.[0] || 0))
+}
 
 export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   const out: AutoTodo[] = []
@@ -121,20 +165,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
         hrefLabel: "COGS Invoices",
       })
     }
-    const high = ours(input.supplier.products).filter((p) => p.cogs_pct != null && p.cogs_pct > 32)
-    for (const [store, xs] of Array.from(byStore(high))) {
-      out.push({
-        key: keyOf("cogs-high", store, xs.map((p) => `${p.title}|${p.variant_title}`)),
-        title: `${plural(xs.length, "product")} with COGS above 32%`,
-        why: list(xs.sort((a, b) => (b.cogs_pct || 0) - (a.cogs_pct || 0)).map((p) => `${p.title} ${p.cogs_pct}%`)),
-        source: "Supplier Costs: COGS target 28–32%",
-        priority: xs.some((p) => (p.cogs_pct || 0) > 40) ? "high" : "normal",
-        store,
-        fix: "On Supplier Costs, raise the sale price or ask the supplier for a lower price (above 40%: switch supplier).",
-        href: "/supplier-costs",
-        hrefLabel: "Supplier Costs",
-      })
-    }
+    out.push(...cogsHighTodos(input.supplier.products))
     // Price deductions: 20+ units in 30 days and nothing asked yet
     const asked = new Set((input.priceFlags || []).map((f) => `${f.store}|${f.product_title.trim().toLowerCase()}`))
     const qty = new Map<string, { store: string; title: string; qty: number }>()

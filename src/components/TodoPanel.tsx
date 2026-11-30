@@ -60,7 +60,9 @@ function groupMustDos(list: MustDo[]): Group[] {
   return Array.from(map.entries()).map(([id, items]) => {
     const first = items[0]
     let title = first.title
-    if (items.length > 1) {
+    if (items.length > 1 && first.group && items.every((i) => i.group === first.group)) {
+      title = PLURAL_FIX(first.group.replace("#", String(items.length)), items.length)
+    } else if (items.length > 1) {
       const parts = items.map((i) => numIn(i.title))
       if (parts.every((x) => x && x.tpl === parts[0]!.tpl)) {
         const n = parts.reduce((a, x) => a + x!.n, 0)
@@ -280,7 +282,8 @@ export function TodoPanel({ events, onCustomChange }: Props) {
                 const done = groups.filter((g) => g.done)
                 const shown = showAllMust ? open : open.slice(0, SHOW)
                 const row = (g: Group) => {
-                  const href = fixHref(g.first)
+                  // A group of per-product issues opens the page's own issue list, not just the first one
+                  const href = g.items.length > 1 && g.first.group ? g.first.href : fixHref(g.first)
                   const isOpen = openWhy === g.id
                   return (
                     <div
@@ -308,8 +311,9 @@ export function TodoPanel({ events, onCustomChange }: Props) {
                       </div>
                       {isOpen && (
                         <div className="mt-1.5 pl-6 text-[10px] leading-relaxed space-y-0.5">
-                          {g.first.why && <div style={{ color: "var(--text-muted)" }}><b>Why:</b> {g.first.why}</div>}
-                          {g.first.fix && <div style={{ color: "var(--text)" }}><b>Fix:</b> {g.first.fix}</div>}
+                          {/* Per-product issues have their own why/fix: shown per item behind "Fix →" */}
+                          {g.first.why && !(g.items.length > 1 && g.first.group) && <div style={{ color: "var(--text-muted)" }}><b>Why:</b> {g.first.why}</div>}
+                          {g.first.fix && !(g.items.length > 1 && g.first.group) && <div style={{ color: "var(--text)" }}><b>Fix:</b> {g.first.fix}</div>}
                           <div style={{ color: "var(--text-dim)" }}><b>Rule:</b> {g.first.source}</div>
                           {g.items.length > 1 && (
                             <div className="pt-1 space-y-1">

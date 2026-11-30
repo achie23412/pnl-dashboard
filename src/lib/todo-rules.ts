@@ -16,6 +16,7 @@ export type AutoTodo = {
   fix: string
   href: string | null // dashboard page to fix it; null = outside the dashboard (see fix)
   hrefLabel?: string
+  group?: string // title for several of these together in the to-do list, "#" = how many
 }
 
 const q = (s: string) => encodeURIComponent(s)

@@ -1,6 +1,8 @@
 "use client"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
+import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
+import { cogsHighTodos } from "@/lib/issue-todos"
 import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue, passesAny } from "@/components/FilterSelect"
@@ -30,7 +32,9 @@ interface SupplierProduct {
   min_cost: number
   max_cost: number
   cost_variance: number
-  sale_price: number
+  sale_price: number // in the shop's own currency
+  sale_currency?: string
+  sale_price_usd?: number
   quote_price: number | null
   orders: number
   last_order_date: string
@@ -97,6 +101,41 @@ export default function SupplierCostsPage() {
     fetchData()
   }, [fetchData])
 
+  // COGS-above-32% issues: one per product, the same items (and the same tick) as the Calendar to-do list.
+  const issues = useMemo(() => cogsHighTodos(products), [products])
+  const [doneKeys, setDoneKeys] = useState<Set<string>>(new Set())
+  const [showDoneIssues, setShowDoneIssues] = useState(false)
+  useEffect(() => {
+    fetch("/api/todos", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => setDoneKeys(new Set((j.doneKeys || []) as string[])))
+      .catch(() => {})
+  }, [])
+  const setIssueDone = async (key: string, label: string, done: boolean) => {
+    const flip = (on: boolean) =>
+      setDoneKeys((s) => {
+        const n = new Set(s)
+        if (on) n.add(key)
+        else n.delete(key)
+        return n
+      })
+    flip(done)
+    const res = await fetch("/api/todos", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_key: key, label, done }),
+    }).catch(() => null)
+    if (!res || !res.ok) flip(!done) // roll back if saving failed
+  }
+  const openIssues = issues.filter((i) => !doneKeys.has(i.key))
+  const doneIssues = issues.filter((i) => doneKeys.has(i.key))
+  const showIssue = (store: string) => {
+    setFilterStore({ mode: "include", values: [store] })
+    setFilterAlerts({ mode: "include", values: ["cogs"] })
+    setSortBy("cogs_pct")
+    document.getElementById("supplier-table")?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
+
   const stores = Array.from(new Set(products.map((p) => p.store)))
   const filtered = products
     .filter((p) => {
@@ -142,6 +181,70 @@ export default function SupplierCostsPage() {
       }
     >
       <FixBanner />
+      {/* Every product above 32% COGS as its own issue (Blinky left out: stopped 26 Nov) */}
+      {!loading && issues.length > 0 && (
+        <Panel
+          title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
+          sub="One issue per product. Ticking one off here also ticks it off in the to-do list, and the other way round. It comes back if a new variant goes above 32%."
+          right={
+            <Link href="/calendar" className="text-[10px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(99,102,241,0.15)", color: "#a5b4fc" }}>
+              To-do list →
+            </Link>
+          }
+          className="mb-4"
+        >
+          <div className="space-y-1.5">
+            {[...openIssues, ...(showDoneIssues ? doneIssues : [])].map((i) => {
+              const done = doneKeys.has(i.key)
+              return (
+                <div
+                  key={i.key}
+                  className="rounded-lg px-3 py-2"
+                  style={{
+                    background: i.priority === "high" && !done ? "rgba(239,68,68,0.06)" : "rgba(255,255,255,0.02)",
+                    borderLeft: `2px solid ${i.priority === "high" && !done ? "#ef4444" : "rgba(255,255,255,0.08)"}`,
+                    opacity: done ? 0.5 : 1,
+                  }}
+                >
+                  <div className="flex items-start gap-2">
+                    <button
+                      onClick={() => setIssueDone(i.key, i.title, !done)}
+                      aria-label={done ? `Mark "${i.title}" as not done` : `Mark "${i.title}" as done`}
+                      className="shrink-0 w-4 h-4 mt-[2px] rounded flex items-center justify-center"
+                      style={{ border: `1.5px solid ${done ? "var(--green)" : "rgba(255,255,255,0.25)"}`, background: done ? "rgba(52,211,153,0.2)" : "transparent" }}
+                    >
+                      {done && (
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[11px] font-semibold" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{i.title}</span>
+                        <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{i.store}</span>
+                        {i.priority === "high" && !done && <Badge tone="red">above 40%</Badge>}
+                      </div>
+                      <div className="text-[10px] mt-0.5 leading-relaxed" style={{ color: "var(--text-muted)" }}><b>Why:</b> {i.why}</div>
+                      <div className="text-[10px] leading-relaxed" style={{ color: "var(--text)" }}><b>Fix:</b> {i.fix}</div>
+                    </div>
+                    {!done && i.store && (
+                      <button type="button" onClick={() => showIssue(i.store!)} className="shrink-0 text-[10px] font-semibold whitespace-nowrap" style={{ color: "#a5b4fc" }}>
+                        Show in table
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+            {doneIssues.length > 0 && (
+              <button type="button" className="text-[10px] font-medium px-1" style={{ color: "#a5b4fc" }} onClick={() => setShowDoneIssues(!showDoneIssues)}>
+                {showDoneIssues ? "Hide done" : `Show ${doneIssues.length} done`}
+              </button>
+            )}
+          </div>
+        </Panel>
+      )}
       {/* Alerts banner */}
       {!loading && alertCount > 0 && (
         <Panel title={`${alertCount} ${alertCount !== 1 ? "products need" : "product needs"} action`} sub="Click a label to show only those products." className="mb-4">
@@ -172,6 +275,7 @@ export default function SupplierCostsPage() {
       )}
 
       {/* Filters */}
+      <div id="supplier-table" />
       <FilterBar
         right={
           <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
@@ -283,7 +387,7 @@ export default function SupplierCostsPage() {
                     <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{p.store}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.total_qty}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
-                      {p.sale_price > 0 ? usd(p.sale_price) : "—"}
+                      {p.sale_price > 0 ? `${p.sale_currency === "GBP" ? "£" : p.sale_currency === "EUR" ? "€" : p.sale_currency === "AUD" ? "A$" : "$"}${p.sale_price.toFixed(2)}` : "—"}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{usd(p.avg_cost)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: cogsColor(p.cogs_pct) }}>
