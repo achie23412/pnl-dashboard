@@ -128,10 +128,19 @@ export async function importToShopify(store: string, src: SourceProduct, rule: P
       `No Shopify Admin token for ${store}. Add ${cfg.envKey} (or SHOPIFY_CLIENT_ID_${suffix} + SHOPIFY_CLIENT_SECRET_${suffix}) in Vercel with the write_products scope, or import it in Kopy and use "Mark imported".`,
     )
   }
+  // Check by handle first (exact match)
   const existing = await shopifyFetch(cfg.domain, token, `products.json?handle=${encodeURIComponent(src.handle)}&fields=id,handle,status`)
   if (!existing.ok) throw new Error(`Shopify ${existing.status}: ${existing.text.slice(0, 300)}`)
   const found = ((existing.json as { products?: { id: number }[] })?.products || [])[0]
   if (found) return { productId: String(found.id), adminUrl: adminUrl(store, found.id), existed: true }
+
+  // Also check by title to catch duplicates where Shopify suffixed the handle (-1, -2, etc.)
+  const byTitle = await shopifyFetch(cfg.domain, token, `products.json?title=${encodeURIComponent(src.title)}&fields=id,handle,title,status&limit=5`)
+  if (byTitle.ok) {
+    const titleMatch = ((byTitle.json as { products?: { id: number; title: string }[] })?.products || [])
+      .find((p) => p.title.trim().toLowerCase() === src.title.trim().toLowerCase())
+    if (titleMatch) return { productId: String(titleMatch.id), adminUrl: adminUrl(store, titleMatch.id), existed: true }
+  }
 
   const created = await shopifyFetch(cfg.domain, token, "products.json", {
     method: "POST",
