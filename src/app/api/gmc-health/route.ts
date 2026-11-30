@@ -7,7 +7,7 @@ import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
   GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, usageToday, syncStore, markSyncError,
-  isCounterfeit, blocksShopping, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
+  isCounterfeit, blocksShopping, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
 } from "@/lib/gmc-health"
 import { productStats30d, storeUnits30d } from "@/lib/gmc-health-stats"
 import { analyseOverlay, analyseOverlayData, generateProductPhoto } from "@/lib/gmc-image-fix"
@@ -93,7 +93,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ today, stores: usage })
     }
     const [issues, changes, queued] = await Promise.all([
-      selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").order("first_seen")).then((r) => r.filter(blocksShopping)),
+      selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").order("first_seen")).then((r) => onlyLiveProducts(r.filter(blocksShopping))),
       selectAll("feed_changes", (q) => q.gte("planned_for", daysAgo(14)).order("created_at", { ascending: false }), 2000),
       selectAll("feed_changes", (q) => q.eq("status", "queued")),
     ])

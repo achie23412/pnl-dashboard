@@ -43,13 +43,30 @@ export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
     if (r.first_seen < p.first_seen) p.first_seen = r.first_seen
     if (/image/i.test(`${r.issue_code} ${r.description || ""} ${r.attribute || ""}`)) p.image_issue = true
   }
-  return Object.values(by).map(({ offers, ...p }) => ({
+  const list = Object.values(by).map(({ offers, ...p }) => ({
     ...p,
     variants: offers.size,
     fix: (p.image_issue
       ? "0 sales in 30 days → draft it (never delete). Has sales → replace the flagged photo with a clean one (no text, logo, watermark or border)."
       : "0 sales in 30 days → draft it (never delete). Has sales → fix Google's issue.") + " Both on GMC Health.",
   })).sort((a, b) => b.variants - a.variants)
+  return onlyLiveProducts(list)
+}
+
+// Only products still live (active) in Shopify. A drafted, archived or deleted product leaves
+// Google at the next feed sync, so it no longer counts as disapproved, wherever it was drafted.
+// If Shopify can't be reached for a store, its products still count (no guessing).
+export async function onlyLiveProducts<T extends { store: string; product_id: string | null }>(rows: T[]): Promise<T[]> {
+  const ids: Record<string, Set<string>> = {}
+  for (const r of rows) if (r.product_id) (ids[r.store] ||= new Set()).add(r.product_id)
+  const notLive = new Set<string>()
+  await Promise.all(Object.entries(ids).map(async ([store, set]) => {
+    try {
+      const st = await productStatuses(store, Array.from(set))
+      set.forEach((id) => { if (st[id] !== "active") notLive.add(`${store}|${id}`) })
+    } catch { /* Shopify unreachable: keep them */ }
+  }))
+  return rows.filter((r) => !r.product_id || !notLive.has(`${r.store}|${r.product_id}`))
 }
 export const amsterdamDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(d)
 export function addDays(day: string, n: number) {

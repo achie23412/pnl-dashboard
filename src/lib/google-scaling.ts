@@ -31,7 +31,7 @@ import { fetchLatestEurRates } from "./currency"
 import { getServiceClient } from "./supabase"
 import { getShopifyToken } from "./shopify-sessions"
 import { productStats30d } from "./gmc-health-stats"
-import { GMC_STORES, amsterdamDay, addDays, blocksShopping } from "./gmc-health"
+import { GMC_STORES, amsterdamDay, addDays, blocksShopping, onlyLiveProducts } from "./gmc-health"
 
 export const SOP = {
   targetRoas: 2.5,
@@ -149,14 +149,15 @@ export async function buildScaling(): Promise<ScalingData> {
   const [ordersRes, gmcSetRes, gmcIssRes] = await Promise.all([
     sb.from("daily_revenue").select("store,date,orders").in("store", GMC_STORES).gte("date", addDays(today, -3)).lte("date", yesterday),
     sb.from("gmc_settings").select("store,last_sync_at,last_sync_error"),
-    sb.from("gmc_issues").select("store,contexts").eq("severity", "DISAPPROVED").is("resolved_on", null),
+    sb.from("gmc_issues").select("store,product_id,contexts").eq("severity", "DISAPPROVED").is("resolved_on", null),
   ])
   const ordersRecent: Record<string, number> = {} // Shopify orders, last 3 full days
   for (const r of (ordersRes.data || []) as { store: string; orders: number }[]) ordersRecent[r.store] = (ordersRecent[r.store] || 0) + num(r.orders)
   const gmcSet: Record<string, { last_sync_at: string | null; last_sync_error: string | null }> = {}
   for (const r of (gmcSetRes.data || []) as { store: string; last_sync_at: string | null; last_sync_error: string | null }[]) gmcSet[r.store] = r
   const disapproved: Record<string, number> = {}
-  for (const r of (gmcIssRes.data || []) as { store: string; contexts: string[] | null }[]) if (blocksShopping(r)) disapproved[r.store] = (disapproved[r.store] || 0) + 1
+  const liveIssues = await onlyLiveProducts(((gmcIssRes.data || []) as { store: string; product_id: string | null; contexts: string[] | null }[]).filter(blocksShopping))
+  for (const r of liveIssues) disapproved[r.store] = (disapproved[r.store] || 0) + 1
 
   const urls = await Promise.all(GMC_STORES.map((s) => publicUrl(s)))
 

@@ -5,7 +5,7 @@ import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
 import { gql } from "@/lib/shopify-direct"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
-import { blocksShopping } from "@/lib/gmc-health"
+import { disapprovedProducts } from "@/lib/gmc-health"
 
 export const maxDuration = 30
 export const revalidate = 0
@@ -36,16 +36,9 @@ export async function GET() {
   // A product (Shopify parent) with any variant disapproved for Shopping ads or free listings doesn't
   // count as live. Disapprovals that only hit other ad types (Demand Gen, Discovery) are left out,
   // the same as GMC's own "Niet goedgekeurd" count.
-  const db = getServiceClient()
-  const { data: issues } = await db
-    .from("gmc_issues")
-    .select("store,product_id,contexts")
-    .eq("severity", "DISAPPROVED")
-    .is("resolved_on", null)
-    .limit(10000)
+  // Only products still live in Shopify (drafted ones are already out of the live count).
   const disapproved = new Map<string, Set<string>>()
-  for (const i of (issues || []) as { store: string; product_id: string; contexts: string[] | null }[]) {
-    if (!blocksShopping(i)) continue
+  for (const i of await disapprovedProducts().catch(() => [])) {
     if (!disapproved.has(i.store)) disapproved.set(i.store, new Set())
     disapproved.get(i.store)!.add(i.product_id)
   }
