@@ -56,7 +56,7 @@ export async function GET() {
   }
   const dupes: { title: string; count: number; keep: string; delete: string[] }[] = []
   let deleteCount = 0
-  for (const [, group] of byTitle) {
+  for (const group of Array.from(byTitle.values())) {
     if (group.length <= 1) continue
     group.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     const keep = group[0]
@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
   let errors = 0
   const results: { title: string; kept: string; deleted: string[]; errors: string[] }[] = []
 
-  for (const [, group] of byTitle) {
+  for (const group of Array.from(byTitle.values())) {
     if (group.length <= 1) continue
     group.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     const keep = group[0]
