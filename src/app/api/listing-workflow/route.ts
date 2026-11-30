@@ -172,10 +172,19 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
+// DELETE ?id=1 (one) or ?ids=1,2,3 (several, from the selection bar). Only removes the workflow rows:
+// nothing in Shopify is touched. Live products are never deleted; in bulk, Shopify drafts aren't either.
 export async function DELETE(req: NextRequest) {
-  const id = new URL(req.url).searchParams.get("id")
-  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 })
+  const sp = new URL(req.url).searchParams
+  const id = sp.get("id")
+  const ids = (sp.get("ids") || "").split(",").map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0)
+  if (!id && !ids.length) return NextResponse.json({ error: "id or ids required" }, { status: 400 })
   const db = getServiceClient()
+  if (ids.length) {
+    const { data, error } = await db.from("listing_jobs").delete().in("id", ids.slice(0, 1000)).not("status", "in", "(published,in_shopify)").select("id")
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true, deleted: (data || []).length })
+  }
   const { error } = await db.from("listing_jobs").delete().eq("id", id).neq("status", "published")
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true })

@@ -42,6 +42,19 @@ const input = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(25
 
 export type WorkflowStats = { review: number; approved: number; inShopify: number; publishedToday: number }
 
+// Listing written, price set and no red GMC items: can be approved
+function gmcReady(j: Job): boolean {
+  if (!j.before || !j.after || !j.price) return false
+  const issues = checkListing(
+    { ...j.after, price: j.price, images: j.before.images, variants: j.before.variants },
+    `${j.before.title} ${j.before.description} ${j.before.productType} ${j.before.tags.join(" ")}`,
+  )
+  return isReady(issues)
+}
+// The selection bar works on these tabs; Shopify drafts and live products are never bulk-deleted
+const SELECT_STAGES = ["review", "approved", "rejected"]
+const DELETABLE: Job["status"][] = ["working", "review", "approved", "rejected", "error"]
+
 export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => void }) {
   const [jobs, setJobs] = useState<Job[]>([])
   const [publishedToday, setPublishedToday] = useState<Record<string, number>>({})
@@ -106,14 +119,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     load()
   }
 
-  const approvable = useMemo(() => jobs.filter((j) => {
-    if (j.status !== "review" || !j.before || !j.after || !j.price) return false
-    const issues = checkListing(
-      { ...j.after, price: j.price, images: j.before.images, variants: j.before.variants },
-      `${j.before.title} ${j.before.description} ${j.before.productType} ${j.before.tags.join(" ")}`,
-    )
-    return isReady(issues)
-  }), [jobs])
+  const approvable = useMemo(() => jobs.filter((j) => j.status === "review" && gmcReady(j)), [jobs])
 
   const approveAll = async () => {
     if (!approvable.length) return
@@ -162,6 +168,75 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   }, [jobs])
   const current = STAGES.find((s) => s.key === stage) || STAGES[0]
   const visible = jobs.filter((j) => current.statuses.includes(j.status))
+
+  // ---- Selection (select all / some, then delete or run the tab's action on them) ----
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [bulk, setBulk] = useState<{ label: string; done: number; total: number } | null>(null)
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null)
+  useEffect(() => { setSelected(new Set()); setBulkMsg(null) }, [stage])
+  const canSelect = SELECT_STAGES.includes(stage)
+  const picked = visible.filter((j) => selected.has(j.id))
+  const allPicked = visible.length > 0 && picked.length === visible.length
+  const pick = (pred: (j: Job) => boolean) => setSelected(new Set(visible.filter(pred).map((j) => j.id)))
+  const toggleOne = (id: number) => setSelected((s) => {
+    const n = new Set(s)
+    if (n.has(id)) n.delete(id)
+    else n.add(id)
+    return n
+  })
+  const storesHere = Array.from(new Set(visible.map((j) => j.store)))
+
+  const deleteSelected = async () => {
+    const ids = picked.filter((j) => DELETABLE.includes(j.status)).map((j) => j.id)
+    if (!ids.length) return
+    if (!confirm(`Delete ${ids.length} product${ids.length === 1 ? "" : "s"} from the workflow? Nothing in Shopify is touched.`)) return
+    setBulk({ label: "Deleting", done: 0, total: ids.length })
+    let deleted = 0
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200)
+      try {
+        const res = await fetch(`/api/listing-workflow?ids=${chunk.join(",")}`, { method: "DELETE" })
+        const data = await res.json().catch(() => ({}))
+        if (res.ok) deleted += data.deleted ?? chunk.length
+      } catch { /* counted below */ }
+      setBulk({ label: "Deleting", done: Math.min(i + 200, ids.length), total: ids.length })
+    }
+    setBulk(null)
+    setSelected(new Set())
+    setBulkMsg(deleted === ids.length ? `Deleted ${deleted}.` : `Deleted ${deleted} of ${ids.length}; reload to see what's left.`)
+    load()
+  }
+
+  // Same PATCH as the buttons on each product, one after another
+  const runSelected = async (action: "approve" | "reject" | "draft" | "reopen", label: string, doneLabel: string, only: (j: Job) => boolean = () => true) => {
+    const list = picked.filter(only)
+    if (!list.length) return
+    setBulk({ label, done: 0, total: list.length })
+    let ok = 0
+    for (let i = 0; i < list.length; i++) {
+      try {
+        const res = await fetch("/api/listing-workflow", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: list[i].id, action }),
+        })
+        const data = await res.json()
+        if (res.ok && data?.id) { replace(data); ok++ }
+      } catch { /* the product shows its error after reload */ }
+      setBulk({ label, done: i + 1, total: list.length })
+    }
+    setBulk(null)
+    setSelected(new Set())
+    setBulkMsg(`${doneLabel}: ${ok} of ${list.length}${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.`)
+    load()
+  }
+  const pickedReady = picked.filter(gmcReady).length
+  const pickedDeletable = picked.filter((j) => DELETABLE.includes(j.status)).length
+  const chip = (active: boolean) => ({
+    background: active ? "rgba(99,102,241,0.2)" : "rgba(255,255,255,0.04)",
+    color: active ? "#c7d2fe" : "var(--text-muted)",
+    border: `1px solid ${active ? "rgba(99,102,241,0.4)" : "rgba(255,255,255,0.08)"}`,
+  })
 
   return (
     <div className="space-y-4">
@@ -254,12 +329,79 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}
           </div>
         </div>
+        {/* Selection bar: pick all or some, then delete or run this tab's action on them */}
+        {canSelect && visible.length > 0 && (
+          <div className="rounded-lg px-3 py-2 mb-3 flex flex-wrap items-center gap-2 text-[11px]" style={box}>
+            <label className="flex items-center gap-2 cursor-pointer font-medium" style={{ color: "var(--text)" }}>
+              <input type="checkbox" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked }} onChange={() => (allPicked ? setSelected(new Set()) : pick(() => true))} />
+              Select all ({visible.length})
+            </label>
+            <span style={{ color: "var(--text-dim)" }}>or pick:</span>
+            {storesHere.length > 1 && storesHere.map((s) => (
+              <button key={s} onClick={() => pick((j) => j.store === s)} className="px-2 py-0.5 rounded-md" style={chip(false)}>
+                {s} ({visible.filter((j) => j.store === s).length})
+              </button>
+            ))}
+            {stage === "review" && (
+              <>
+                <button onClick={() => pick(gmcReady)} className="px-2 py-0.5 rounded-md" style={chip(false)}>GMC ok ({visible.filter(gmcReady).length})</button>
+                <button onClick={() => pick((j) => !gmcReady(j))} className="px-2 py-0.5 rounded-md" style={chip(false)}>To fix / errors ({visible.filter((j) => !gmcReady(j)).length})</button>
+              </>
+            )}
+            {picked.length > 0 && (
+              <button onClick={() => setSelected(new Set())} className="px-2 py-0.5 rounded-md" style={chip(false)}>Clear</button>
+            )}
+
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <span style={{ color: picked.length ? "#c7d2fe" : "var(--text-dim)" }}>{picked.length} selected</span>
+              {bulk ? (
+                <span className="font-semibold" style={{ color: "#a5b4fc" }}>{bulk.label}… {bulk.done}/{bulk.total}</span>
+              ) : picked.length > 0 && (
+                <>
+                  {stage === "review" && (
+                    <>
+                      <button onClick={() => runSelected("approve", "Approving", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected are GMC ok with a price" : ""} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "#10b981", color: "#fff" }}>
+                        Approve ({pickedReady})
+                      </button>
+                      <button onClick={() => runSelected("reject", "Rejecting", "Rejected")} className="px-3 py-1 rounded-lg font-medium" style={{ background: "rgba(148,163,184,0.12)", color: "#cbd5e1" }}>
+                        Reject ({picked.length})
+                      </button>
+                    </>
+                  )}
+                  {stage === "approved" && (
+                    <button onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft")} className="px-3 py-1 rounded-lg font-semibold" style={{ background: "#0ea5e9", color: "#fff" }}>
+                      Push to Shopify as draft ({picked.length})
+                    </button>
+                  )}
+                  {(stage === "approved" || stage === "rejected") && (
+                    <button onClick={() => runSelected("reopen", "Moving", "Moved back to Check")} className="px-3 py-1 rounded-lg font-medium" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}>
+                      Back to check ({picked.length})
+                    </button>
+                  )}
+                  <button onClick={deleteSelected} disabled={!pickedDeletable} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "rgba(239,68,68,0.15)", color: "#f87171", border: "1px solid rgba(239,68,68,0.3)" }}>
+                    Delete ({pickedDeletable})
+                  </button>
+                </>
+              )}
+            </div>
+            {bulkMsg && !bulk && <div className="w-full text-[10px]" style={{ color: "var(--text-dim)" }}>{bulkMsg} Deleting only removes products from this list; nothing in Shopify is touched.</div>}
+          </div>
+        )}
         {visible.length === 0 && (
           <div className="text-[11px] py-4" style={{ color: "var(--text-dim)" }}>Nothing here.</div>
         )}
         <div className="space-y-2">
           {visible.map((j) => (
-            <JobCard key={j.id} job={j} open={openId === j.id} onToggle={() => setOpenId(openId === j.id ? null : j.id)} onChange={replace} onReload={load} />
+            <JobCard
+              key={j.id}
+              job={j}
+              open={openId === j.id}
+              onToggle={() => setOpenId(openId === j.id ? null : j.id)}
+              onChange={replace}
+              onReload={load}
+              checked={canSelect ? selected.has(j.id) : undefined}
+              onCheck={() => toggleOne(j.id)}
+            />
           ))}
         </div>
       </div>
@@ -267,8 +409,10 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   )
 }
 
-function JobCard({ job, open, onToggle, onChange, onReload }: {
+function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: {
   job: Job; open: boolean; onToggle: () => void; onChange: (j: Job) => void; onReload: () => void
+  checked?: boolean // undefined = no checkbox on this tab
+  onCheck?: () => void
 }) {
   const st = STATUS_STYLE[job.status]
   const issues = job.before && job.after
@@ -279,8 +423,14 @@ function JobCard({ job, open, onToggle, onChange, onReload }: {
   const warnings = issues.length - critical
 
   return (
-    <div className="rounded-xl" style={box}>
-      <button onClick={onToggle} className="w-full flex items-center gap-3 p-2.5 text-left" aria-expanded={open}>
+    <div className="rounded-xl" style={{ ...box, ...(checked ? { border: "1px solid rgba(99,102,241,0.45)", background: "rgba(99,102,241,0.06)" } : {}) }}>
+      <div className="flex items-center">
+      {checked !== undefined && (
+        <label className="pl-3 py-3 cursor-pointer flex items-center" title="Select">
+          <input type="checkbox" checked={checked} onChange={onCheck} aria-label={`Select ${job.after?.title || job.before?.title || "product"}`} />
+        </label>
+      )}
+      <button onClick={onToggle} className="flex-1 min-w-0 flex items-center gap-3 p-2.5 text-left" aria-expanded={open}>
         {job.before?.images[0] ? (
           <img src={job.before.images[0]} alt="" className="w-11 h-11 rounded-lg object-cover shrink-0" />
         ) : (
@@ -304,6 +454,7 @@ function JobCard({ job, open, onToggle, onChange, onReload }: {
         )}
         <span className="text-[10px] px-2 py-0.5 rounded-full shrink-0" style={{ background: `${st.color}22`, color: st.color }}>{st.label}</span>
       </button>
+      </div>
       {open && <JobDetail job={job} issues={issues} onChange={onChange} onReload={onReload} />}
     </div>
   )
