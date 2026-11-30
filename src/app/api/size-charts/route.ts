@@ -15,11 +15,12 @@ export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
 const MODEL = "claude-sonnet-5-5"
-const SIZE = /^(size|sizes|maat|taille|größe|grösse|grootte|talla|taglia)$/i
+// "Size", "US Size", "Shoe size", "EU-maat"… (a colour option never contains these words)
+const SIZE = /(size|maat|taille|größe|grösse|grootte|talla|taglia)/i
 const NUM = /^\d+(\.\d+)?(\s*[-–]\s*\d+(\.\d+)?)?$/
 
 type Chart = { unit: "cm"; columns: string[]; rows: string[][] }
-type Item = { productId: string; handle?: string; title?: string; sizes?: string[]; chart?: Chart; status: string; error?: string }
+type Item = { productId: string; source?: string; handle?: string; title?: string; sizes?: string[]; chart?: Chart; status: string; error?: string }
 
 const PROMPT = `You copy a garment's size chart from a product page so it can be shown as a table.
 You get the product's description (HTML) and its photos. Size charts are usually a table in the description or one of the last photos.
@@ -122,7 +123,7 @@ async function one(store: string, p: { id: string; url: string }, client: Anthro
 
   const src = await fetchSourceJson(p.url)
   const chart = await extract(client, src, sizeOpt.values)
-  const base = { productId: gid, handle: prod.handle, title: prod.title, sizes: sizeOpt.values }
+  const base = { productId: gid, source: p.url, handle: prod.handle, title: prod.title, sizes: sizeOpt.values }
   if (!chart) return { ...base, status: "no readable chart in source" }
   if (!write) return { ...base, chart, status: "would create" }
 
