@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
-import { cogsHighTodos } from "@/lib/issue-todos"
+import { cogsHighTodos, cogsHighProducts, cogsSupplierMessage } from "@/lib/issue-todos"
 import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue, passesAny } from "@/components/FilterSelect"
@@ -127,6 +127,19 @@ export default function SupplierCostsPage() {
     }).catch(() => null)
     if (!res || !res.ok) flip(!done) // roll back if saving failed
   }
+  // Ready-to-send message for the supplier: today's open (not ticked) high-COGS products with a target price
+  const supplierMessage = useMemo(() => cogsSupplierMessage(cogsHighProducts(products).filter((p) => !doneKeys.has(p.key))), [products, doneKeys])
+  const [copied, setCopied] = useState(false)
+  const [showMessage, setShowMessage] = useState(false)
+  const copyMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(supplierMessage)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setShowMessage(true) // clipboard blocked: show it so it can be copied by hand
+    }
+  }
   const openIssues = issues.filter((i) => !doneKeys.has(i.key))
   const doneIssues = issues.filter((i) => doneKeys.has(i.key))
   const showIssue = (store: string) => {
@@ -193,6 +206,34 @@ export default function SupplierCostsPage() {
           }
           className="mb-4"
         >
+          {supplierMessage && (
+            <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(99,102,241,0.08)", border: "1px solid rgba(99,102,241,0.2)" }}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-semibold flex-1" style={{ color: "var(--text)" }}>
+                  Message for your supplier: lower cost on {openIssues.length} {openIssues.length === 1 ? "product" : "products"}
+                </span>
+                <button type="button" onClick={() => setShowMessage(!showMessage)} className="text-[10px] font-semibold" style={{ color: "#a5b4fc" }}>
+                  {showMessage ? "Hide" : "Show"}
+                </button>
+                <button type="button" onClick={copyMessage} className="text-[10px] font-semibold px-2 py-0.5 rounded-md" style={{ background: "rgba(99,102,241,0.2)", color: "#c7d2fe" }}>
+                  {copied ? "Copied ✓" : "Copy message"}
+                </button>
+              </div>
+              <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+                Updates with the issues: target = the unit price for 30% COGS at today&apos;s sale price. Tick a product off below once the supplier answered and it drops out.
+              </div>
+              {showMessage && (
+                <textarea
+                  readOnly
+                  value={supplierMessage}
+                  rows={Math.min(18, supplierMessage.split("\n").length + 1)}
+                  className="w-full mt-2 rounded-md p-2 text-[11px] font-mono"
+                  style={{ background: "rgba(0,0,0,0.2)", color: "var(--text)", border: "1px solid rgba(255,255,255,0.08)" }}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+              )}
+            </div>
+          )}
           <div className="space-y-1.5">
             {[...openIssues, ...(showDoneIssues ? doneIssues : [])].map((i) => {
               const done = doneKeys.has(i.key)
