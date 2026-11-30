@@ -32,13 +32,30 @@ export async function GET() {
     ),
     getServiceClient().from("gmc_settings").select("store,feed_products"),
   ])
+  // A product with an open GMC disapproval on any variant doesn't count as live
+  const db = getServiceClient()
+  const { data: issues } = await db
+    .from("gmc_issues")
+    .select("store,product_id")
+    .eq("severity", "DISAPPROVED")
+    .is("resolved_on", null)
+    .limit(10000)
+  const disapproved = new Map<string, Set<string>>()
+  for (const i of (issues || []) as { store: string; product_id: string }[]) {
+    if (!disapproved.has(i.store)) disapproved.set(i.store, new Set())
+    disapproved.get(i.store)!.add(i.product_id)
+  }
   const gmcBy = new Map((gmc.data || []).map((r: { store: string; feed_products: number | null }) => [r.store, r.feed_products]))
-  const rows = perStore.map((r) => ({ ...r, gmc: gmcBy.get(r.store) ?? null }))
-  const sum = (k: "products" | "live" | "gmc") => rows.reduce((n, r) => n + (r[k] || 0), 0)
+  const rows = perStore.map((r) => {
+    const rejected = disapproved.get(r.store)?.size || 0
+    return { ...r, live: r.live == null ? null : Math.max(0, r.live - rejected), disapproved: rejected, gmc: gmcBy.get(r.store) ?? null }
+  })
+  const sum = (k: "products" | "live" | "gmc" | "disapproved") => rows.reduce((n, r) => n + (r[k] || 0), 0)
   return NextResponse.json({
     stores: rows.length,
     products: sum("products"),
     live: sum("live"),
+    disapproved: sum("disapproved"),
     gmc: sum("gmc"),
     perStore: rows,
   })

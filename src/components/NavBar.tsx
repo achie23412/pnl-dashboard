@@ -340,8 +340,9 @@ type StoreSummary = {
   stores: number
   products: number
   live: number
+  disapproved: number
   gmc: number
-  perStore: { store: string; products: number | null; live: number | null; gmc: number | null; error: string | null }[]
+  perStore: { store: string; products: number | null; live: number | null; disapproved: number; gmc: number | null; error: string | null }[]
 }
 
 function StoreSelector({ enabled }: { enabled: boolean }) {
@@ -360,7 +361,7 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
   const n = (v: number) => v.toLocaleString("en-GB")
   const tip = s
     ? s.perStore
-        .map((r) => (r.error ? `${r.store}: couldn't load` : `${r.store}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.gmc != null ? ` · ${n(r.gmc)} in GMC` : ""}`))
+        .map((r) => (r.error ? `${r.store}: couldn't load` : `${r.store}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.disapproved ? ` · ${n(r.disapproved)} disapproved in GMC` : ""}${r.gmc != null ? ` · ${n(r.gmc)} in GMC feed` : ""}`))
         .join("\n")
     : undefined
   return (
@@ -381,7 +382,7 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
       <div>
         <div className="text-[10px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
         <div className="text-[8px]" style={{ color: "var(--text-dim)" }}>
-          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live · ${n(s.gmc)} in GMC` : "Loading…"}
+          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live${s.disapproved ? ` · ${n(s.disapproved)} disapproved` : ""}` : "Loading…"}
         </div>
       </div>
     </div>
