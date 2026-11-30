@@ -23,6 +23,8 @@ export async function GET(req: NextRequest) {
   } else {
     out.sync = "GOOGLE_MERCHANT_SA_JSON not set"
   }
+  // Extra runs during the day (?sync=only) refresh approvals/disapprovals but never apply feed changes
+  if (req.nextUrl.searchParams.get("sync") === "only") return NextResponse.json(out)
   out.queue = await processQueue().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
   return NextResponse.json(out)
 }

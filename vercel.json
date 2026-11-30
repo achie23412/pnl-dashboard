@@ -209,6 +209,26 @@
       "schedule": "40 6 * * *"
     },
     {
+      "path": "/api/cron/gmc?sync=only&run=h09",
+      "schedule": "40 9 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h12",
+      "schedule": "40 12 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h15",
+      "schedule": "40 15 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h18",
+      "schedule": "40 18 * * *"
+    },
+    {
+      "path": "/api/cron/gmc?sync=only&run=h21",
+      "schedule": "40 21 * * *"
+    },
+    {
       "path": "/api/cron/competitor-visits",
       "schedule": "40 4 * * *"
     },

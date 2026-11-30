@@ -103,9 +103,24 @@ export async function syncStore(s: GmcSettings) {
     const { error } = await db.from("gmc_issues").upsert(rows.slice(i, i + 500), { onConflict: "store,offer_id,issue_code" })
     if (error) throw new Error(error.message)
   }
-  const { data: resolved, error: resErr } = await db.from("gmc_issues").update({ resolved_on: today })
-    .eq("store", s.store).is("resolved_on", null).lt("last_seen", today).select("offer_id")
-  if (resErr) throw new Error(resErr.message)
+  // Close every open issue GMC no longer reports (also when it was still open at an earlier sync today)
+  const goneByCode: Record<string, string[]> = {}
+  for (const k of Object.keys(openSince)) {
+    if (current[k]) continue
+    const i = k.lastIndexOf("|")
+    const code = k.slice(i + 1)
+    if (!goneByCode[code]) goneByCode[code] = []
+    goneByCode[code].push(k.slice(0, i))
+  }
+  const resolved: { offer_id: string }[] = []
+  for (const [code, offers] of Object.entries(goneByCode)) {
+    for (let i = 0; i < offers.length; i += 200) {
+      const { data, error: resErr } = await db.from("gmc_issues").update({ resolved_on: today })
+        .eq("store", s.store).eq("issue_code", code).in("offer_id", offers.slice(i, i + 200)).is("resolved_on", null).select("offer_id")
+      if (resErr) throw new Error(resErr.message)
+      resolved.push(...(data || []))
+    }
+  }
 
   // Google's "lower price" suggestions; not every account/country gets them
   let insights = 0
