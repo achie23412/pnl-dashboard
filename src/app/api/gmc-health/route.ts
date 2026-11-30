@@ -7,7 +7,7 @@ import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
   GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, usageToday, syncStore, markSyncError,
-  isCounterfeit, blocksShopping, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
+  isCounterfeit, blocksShopping, replaceVariantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
 } from "@/lib/gmc-health"
 import { productStats30d } from "@/lib/gmc-health-stats"
 
@@ -224,6 +224,25 @@ export async function POST(req: NextRequest) {
         new_value: r.suggested_price.toFixed(2), reason: `GMC price suggestion (COG% ${r.cog_pct_new}%)`,
       })), "owner")
       return NextResponse.json({ ok: true, results, skipped: items.length - allowed.length })
+    }
+    if (b.action === "replace-image") {
+      // Fix for image disapprovals: a clean photo for the flagged variant's whole colour
+      if (GMC_STORES.indexOf(b.store) < 0) return NextResponse.json({ error: "Unknown store" }, { status: 400 })
+      const variantId = String(b.variant_id || "").replace(/\D/g, "")
+      const image = String(b.image || "")
+      if (!variantId) return NextResponse.json({ error: "variant_id required" }, { status: 400 })
+      if (!/^[A-Za-z0-9+/=]+$/.test(image) || image.length < 2000) return NextResponse.json({ error: "No valid image received" }, { status: 400 })
+      if (image.length > 4_000_000) return NextResponse.json({ error: "Image too large (max ~3 MB)" }, { status: 400 })
+      const { data: open } = await db.from("gmc_issues").select("product_id,title").eq("store", b.store).eq("variant_id", variantId).is("resolved_on", null).limit(1)
+      if (!open?.length) return NextResponse.json({ error: "This variant has no open GMC issue" }, { status: 400 })
+      const pid = String(open[0].product_id)
+      const room = await feedRoom(b.store, pid, "image")
+      if (!room.ok) return NextResponse.json({ error: room.error }, { status: 429 })
+      const filename = String(b.filename || "photo.jpg").replace(/[^\w.-]+/g, "-").slice(0, 80)
+      const r = await replaceVariantImage(b.store, variantId, image, filename)
+      await logFeedChange({ store: b.store, product_id: r.product_id, variant_id: variantId, title: r.title, kind: "image",
+        old_value: r.old_image_id ? `photo ${r.old_image_id}` : null, new_value: `photo ${r.new_image_id} on variants ${r.variant_ids.join(",")}`, reason: `GMC fix: new photo for ${r.colours.join(", ") || "variant"} (${r.variants} variants)` }, "owner")
+      return NextResponse.json({ ok: true, ...r })
     }
     if (b.action === "log") {
       // A change made outside GMC Health (e.g. a price applied from Price Suggestions / Ladder)

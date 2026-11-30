@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { checkLiveProduct, type LiveIssue } from "@/lib/gmc-check"
+import { disapprovedProducts, type DisapprovedProduct } from "@/lib/gmc-health"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -64,7 +65,20 @@ async function fetchStore(store: string, domain: string): Promise<{ products: Ra
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
 export async function GET() {
-  const results = await Promise.all(Object.entries(GOOGLE_STORES).map(async ([store, domain]) => ({ store, domain, ...(await fetchStore(store, domain)) })))
+  const [results, gmc] = await Promise.all([
+    Promise.all(Object.entries(GOOGLE_STORES).map(async ([store, domain]) => ({ store, domain, ...(await fetchStore(store, domain)) }))),
+    disapprovedProducts().catch(() => [] as DisapprovedProduct[]),
+  ])
+  // Disapproved in Merchant Center = must fix, with the link to the fix on GMC Health
+  const gmcBy = new Map(gmc.map((d) => [`${d.store}|${d.product_id}`, d]))
+  const gmcIssue = (d: DisapprovedProduct): LiveIssue => ({
+    level: "critical",
+    field: "Google Merchant Center",
+    message: `Disapproved: ${d.reasons.join(", ") || d.codes.join(", ")} (${d.variants} variant${d.variants === 1 ? "" : "s"}${d.colours.length ? `: ${d.colours.join(", ")}` : ""})`,
+    fix: d.fix,
+    source: "GMC, synced hourly",
+    link: { href: d.fix_url, label: "Fix disapproved product →" },
+  })
 
   // Coverage: same handle or same title in another store
   const where = new Map<string, Set<string>>()
@@ -86,6 +100,8 @@ export async function GET() {
       }))
       const descriptionText = (p.body_html || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim()
       const issues = checkLiveProduct({ title: p.title, descriptionText, productType: p.product_type || "", images: p.images?.length || 0, variants })
+      const dis = gmcBy.get(`${r.store}|${p.id}`)
+      if (dis) issues.unshift(gmcIssue(dis))
       const others = new Set<string>()
       for (const k of [`h:${p.handle}`, `t:${norm(p.title)}`]) where.get(k)?.forEach((s) => { if (s !== r.store) others.add(s) })
       const prices = variants.map((v) => v.price).filter((x) => x > 0)

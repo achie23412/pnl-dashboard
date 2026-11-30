@@ -13,6 +13,44 @@ export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley"
 // the contexts column existed (null) still count.
 const SHOPPING_CONTEXTS = new Set(["SHOPPING_ADS", "FREE_LISTINGS", "UNKNOWN"])
 export const blocksShopping = (i: { contexts?: string[] | null }) => !i.contexts || i.contexts.some((c) => SHOPPING_CONTEXTS.has(c))
+
+// One row per disapproved product (Shopify parent), for every page that shows products:
+// Listings, Product Alerts, the sidebar card. The fix lives on /gmc-health?product=<id>.
+export interface DisapprovedProduct {
+  store: string; product_id: string; title: string; reasons: string[]; codes: string[]
+  variants: number; colours: string[]; first_seen: string; fix: string; fix_url: string; image_issue: boolean
+}
+export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
+  const { data, error } = await getServiceClient().from("gmc_issues")
+    .select("store,product_id,offer_id,title,description,issue_code,attribute,contexts,first_seen")
+    .eq("severity", "DISAPPROVED").is("resolved_on", null).limit(10000)
+  if (error) throw new Error(error.message)
+  const by: Record<string, DisapprovedProduct & { offers: Set<string> }> = {}
+  for (const r of (data || []) as { store: string; product_id: string | null; offer_id: string; title: string | null; description: string | null; issue_code: string; attribute: string | null; contexts: string[] | null; first_seen: string }[]) {
+    if (!blocksShopping(r) || !r.product_id) continue
+    const k = `${r.store}|${r.product_id}`
+    const parts = (r.title || "").split(" / ")
+    const head = parts.length > 1 ? parts.slice(0, -1).join(" / ") : parts[0]
+    const m = head.match(/^(.*),\s*([^,]+)$/)
+    const p = by[k] || (by[k] = {
+      store: r.store, product_id: r.product_id, title: (m ? m[1] : head).trim(), reasons: [], codes: [], variants: 0, colours: [],
+      first_seen: r.first_seen, fix: "", fix_url: `/gmc-health?product=${r.product_id}`, image_issue: false, offers: new Set(),
+    })
+    p.offers.add(r.offer_id)
+    if (r.description && p.reasons.indexOf(r.description) < 0) p.reasons.push(r.description)
+    if (p.codes.indexOf(r.issue_code) < 0) p.codes.push(r.issue_code)
+    if (m && p.colours.indexOf(m[2].trim()) < 0) p.colours.push(m[2].trim())
+    if (r.first_seen < p.first_seen) p.first_seen = r.first_seen
+    if (/image/i.test(`${r.issue_code} ${r.description || ""} ${r.attribute || ""}`)) p.image_issue = true
+  }
+  return Object.values(by).map(({ offers, ...p }) => ({
+    ...p,
+    variants: offers.size,
+    fix: p.image_issue
+      ? "Replace the flagged photo with a clean one (no text, logo, watermark or border, 250×250 px+): GMC Health → Fix: upload clean photo. Google re-checks within a few days."
+      : "Open it on GMC Health for Google's reason and the fix.",
+  })).sort((a, b) => b.variants - a.variants)
+}
 export const amsterdamDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(d)
 export function addDays(day: string, n: number) {
   const d = new Date(`${day}T12:00:00Z`)
@@ -200,6 +238,32 @@ export async function productStatuses(store: string, ids: string[]): Promise<Rec
   return out
 }
 
+// GMC image fix: put a clean photo on every variant that shows the flagged photo (the whole colour),
+// in the same spot in the gallery, then delete the flagged photo. Google re-checks within a few days.
+export async function replaceVariantImage(store: string, variantId: string, attachment: string, filename: string) {
+  type Img = { id: number; position: number; variant_ids: number[] }
+  type Var = { id: number; image_id: number | null; title: string }
+  const v = await shopify<{ variant: { id: number; product_id: number; image_id: number | null } }>(store, `variants/${variantId}.json`)
+  const pid = String(v.variant.product_id)
+  const p = await shopify<{ product: { title: string; images: Img[]; variants: Var[] } }>(store, `products/${pid}.json?fields=id,title,images,variants`)
+  const images = [...(p.product.images || [])].sort((a, b) => a.position - b.position)
+  // A variant without its own photo shows the product's first photo
+  const oldId = v.variant.image_id || images[0]?.id || null
+  const usesOld = (x: Var) => (x.image_id || images[0]?.id || null) === oldId
+  const variantIds = oldId ? p.product.variants.filter(usesOld).map((x) => x.id) : [v.variant.id]
+  const position = images.find((i) => i.id === oldId)?.position
+  const created = await shopify<{ image: { id: number; src: string } }>(store, `products/${pid}/images.json`, {
+    method: "POST",
+    body: { image: { attachment, filename, variant_ids: variantIds, alt: p.product.title, ...(position ? { position } : {}) } },
+  })
+  if (oldId) await shopify(store, `products/${pid}/images/${oldId}.json`, { method: "DELETE", body: undefined })
+  return {
+    product_id: pid, title: p.product.title, variants: variantIds.length, variant_ids: variantIds.map(String),
+    colours: p.product.variants.filter(usesOld).map((x) => x.title.split(" / ")[0]).filter((c, i, a) => a.indexOf(c) === i),
+    old_image_id: oldId ? String(oldId) : null, new_image_id: String(created.image.id), src: created.image.src,
+  }
+}
+
 export async function accessScopes(store: string): Promise<string[]> {
   const cfg = SHOPIFY_STORES[store]
   const token = cfg ? await getShopifyToken(cfg.domain, cfg.envKey) : null
@@ -209,7 +273,7 @@ export async function accessScopes(store: string): Promise<string[]> {
   return (j.access_scopes || []).map((s: { handle: string }) => s.handle)
 }
 
-export type ChangeKind = "draft" | "publish" | "price" | "title"
+export type ChangeKind = "draft" | "publish" | "price" | "title" | "image"
 export interface ChangeRequest {
   store: string
   product_id: string
@@ -236,6 +300,7 @@ async function applyChange(c: ChangeRequest): Promise<{ old_value: string | null
     await shopify(c.store, `variants/${c.variant_id}.json`, { method: "PUT", body: { variant: { id: Number(c.variant_id), price: Number(c.new_value).toFixed(2) } } })
     return { old_value: j.variant?.price ?? null, new_value: Number(c.new_value).toFixed(2) }
   }
+  if (c.kind !== "title") throw new Error(`${c.kind} changes go through their own action`)
   if (!c.new_value) throw new Error("New title needed")
   const j = await shopify<{ product: { title: string } }>(c.store, `products/${c.product_id}.json?fields=id,title`)
   await shopify(c.store, `products/${c.product_id}.json`, { method: "PUT", body: { product: { id: Number(c.product_id), title: c.new_value } } })

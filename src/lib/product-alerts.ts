@@ -47,6 +47,31 @@ export interface Alert {
   why: string[]
   fix: string
   caveat: string | null
+  action?: { href: string; label: string } // button to where it gets fixed
+}
+
+// Products disapproved in Google Merchant Center (from /api/gmc-disapproved) as critical alerts
+export interface DisapprovedInput {
+  store: string; product_id: string; title: string; reasons: string[]; variants: number; colours: string[]; first_seen: string; fix: string; fix_url: string
+}
+export function disapprovedAlerts(list: DisapprovedInput[]): Alert[] {
+  return list.map((d) => ({
+    id: `gmc-disapproved|${d.store}|${d.product_id}`,
+    severity: "critical" as Severity,
+    store: d.store,
+    product: d.title,
+    product_ids: [d.product_id],
+    rule: "Google Merchant Center",
+    issue: "Disapproved in Google Merchant Center",
+    why: [
+      `${d.variants} variant${d.variants === 1 ? "" : "s"}${d.colours.length ? ` (${d.colours.join(", ")})` : ""} not shown on Google Shopping`,
+      `Google: ${d.reasons.join(", ") || "see GMC Health"}`,
+      `Open since ${d.first_seen}`,
+    ],
+    fix: d.fix,
+    caveat: "Clears by itself once Google approves the product (synced hourly).",
+    action: { href: d.fix_url, label: "Fix disapproved product →" },
+  }))
 }
 
 const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$" }

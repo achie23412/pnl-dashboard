@@ -6,7 +6,7 @@ import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
-import { buildAlerts, type Alert, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, disapprovedAlerts, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -92,9 +92,10 @@ export default function ProductAlertsPage() {
 
   useEffect(() => {
     // 30 / 14 / 7 days and the 7 days before that (drafting SOP windows).
-    Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7))])
-      .then(([d30, d14, d7, prev7]) => {
-        setAlerts(buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }))
+    const gmc = fetch("/api/gmc-disapproved", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { products: [] })).then((j) => (j.products || []) as DisapprovedInput[]).catch(() => [] as DisapprovedInput[])
+    Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc])
+      .then(([d30, d14, d7, prev7, dis]) => {
+        setAlerts([...disapprovedAlerts(dis), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores })])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
       })
@@ -114,7 +115,7 @@ export default function ProductAlertsPage() {
     <PageShell
       title="Product Alerts"
       breadcrumb="Front End → Product Alerts"
-      description="Each alert says what the issue is, why (the numbers) and how to fix it, using the Ascend Drafting System SOP. Based on the last 30 / 14 / 7 days."
+      description="Each alert says what the issue is, why (the numbers) and how to fix it: GMC-disapproved products first, then the Ascend Drafting System SOP (last 30 / 14 / 7 days)."
       stats={[
         { label: "Open alerts", value: loading ? "—" : String(open.length) },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
@@ -182,6 +183,9 @@ export default function ProductAlertsPage() {
                   <div>
                     <SectionLabel>How to fix</SectionLabel>
                     <div className="text-[10px]" style={{ color: "var(--text)" }}>{a.fix}</div>
+                    {a.action && (
+                      <a href={a.action.href} className="inline-block mt-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: "rgba(239,68,68,0.15)", color: "#fecaca" }}>{a.action.label}</a>
+                    )}
                   </div>
                 </div>
                 {a.caveat && <div className="text-[9px] mt-1.5" style={{ color: "var(--text-dim)" }}>Note: {a.caveat}</div>}

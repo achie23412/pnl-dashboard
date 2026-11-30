@@ -382,7 +382,15 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
       <div>
         <div className="text-[10px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
         <div className="text-[8px]" style={{ color: "var(--text-dim)" }}>
-          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live${s.disapproved ? ` · ${n(s.disapproved)} disapproved product${s.disapproved === 1 ? "" : "s"}` : ""}` : "Loading…"}
+          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live` : "Loading…"}
+          {s && s.disapproved > 0 && (
+            <>
+              {" · "}
+              <a href="/gmc-health" className="underline" style={{ color: "var(--red)" }} title="Open GMC Health to fix them">
+                {n(s.disapproved)} disapproved product{s.disapproved === 1 ? "" : "s"}
+              </a>
+            </>
+          )}
         </div>
       </div>
     </div>

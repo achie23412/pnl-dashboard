@@ -350,6 +350,12 @@ export default function ListingsPage() {
                                     {isFixed && (
                                       <Badge tone="green">Fixed</Badge>
                                     )}
+                                    {(() => {
+                                      const gl = p.issues.find((x) => x.link && k.startsWith(`${x.field}:`))?.link
+                                      return gl ? (
+                                        <a href={gl.href} onClick={(e) => e.stopPropagation()} className="px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: "rgba(239,68,68,0.15)", color: "#fecaca" }}>Fix →</a>
+                                      ) : null
+                                    })()}
                                     <a href={p.adminUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="px-2.5 py-1 rounded-lg text-[10px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "var(--text)", border: "1px solid rgba(255,255,255,0.1)" }}>
                                       Shopify ↗
                                     </a>
@@ -422,6 +428,9 @@ export default function ListingsPage() {
                                   <div style={{ color: "var(--text-muted)" }}>
                                     How to fix: {i.fix} <span style={{ color: "var(--text-dim)" }}>({i.source})</span>
                                   </div>
+                                  {i.link && (
+                                    <a href={i.link.href} className="inline-block mt-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: "rgba(239,68,68,0.15)", color: "#fecaca" }}>{i.link.label}</a>
+                                  )}
                                   {issueFixType && changed && !isFixed && (
                                     <div className="flex items-center gap-2 mt-1">
                                       <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>→ <span style={{ color: "var(--green)" }}>{preview}</span></span>

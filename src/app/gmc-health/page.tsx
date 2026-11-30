@@ -13,7 +13,7 @@ interface StoreRow {
   limit: number; changed: number; drafts: number; outside: number; queued: number; write_products: boolean | null; first_sync: string | null
 }
 interface Issue {
-  store: string; offer_id: string; issue_code: string; product_id: string | null; title: string | null; description: string | null
+  store: string; offer_id: string; issue_code: string; product_id: string | null; variant_id: string | null; title: string | null; description: string | null
   detail: string | null; resolution: string | null; attribute: string | null; countries: string[] | null; documentation: string | null
   first_seen: string; fix: string; counterfeit: boolean; stats: Stats | null
 }
@@ -48,14 +48,21 @@ const short = (s: string) => ({ "Susan & Allen": "S&A", "Carter & Collins": "C&C
 type Tab = "disapproved" | "draft" | "price" | "log"
 
 // What to do for one disapproved product, and where the button takes you.
-type FixAction = { step: string; label: string; to: "admin" | "page" | "gmc" | "draft" }
+type FixAction = { step: string; label: string; to: "admin" | "page" | "gmc" | "draft"; photo?: boolean }
 const variantOf = (title: string | null) => (title && title.includes(" / ") ? title.split(" / ").slice(-1)[0] : null)
+// "Product – Detail, Burgundy / L" → "Burgundy" (the colour is the last part before the size)
+const colourOf = (title: string | null) => {
+  if (!title || !title.includes(" / ")) return null
+  const head = title.split(" / ").slice(0, -1).join(" / ")
+  const m = head.match(/,\s*([^,]+)$/)
+  return m ? m[1].trim() : null
+}
 function fixFor(r: Issue): FixAction {
   const t = `${r.issue_code} ${r.description || ""} ${r.attribute || ""}`.toLowerCase()
   const v = variantOf(r.title)
   const forV = v ? ` (variant ${v})` : ""
   if (r.counterfeit) return { step: "Counterfeit strike: draft this product. Don't appeal unless you can prove it's genuine.", label: "Draft it →", to: "draft" }
-  if (/image/.test(t)) return { step: `Shopify → this product → Media: replace the main photo${forV} with a clean one (no text, logo, watermark or border, 250×250 px+). Google re-checks within a few days.`, label: "Replace image →", to: "admin" }
+  if (/image/.test(t)) return { step: `Replace the photo${forV} with a clean one (no text, logo, watermark or border, 250×250 px+): click Fix and pick the photo, or do it in Shopify → Media. Google re-checks within a few days.`, label: "Open in Shopify →", to: "admin", photo: true }
   if (/price/.test(t) && /mismatch|differ|incorrect/.test(t)) return { step: `Check the price and compare-at price${forV} in Shopify match the product page, then let Simprosys re-sync.`, label: "Check price →", to: "admin" }
   if (/availability|out of stock|stock/.test(t)) return { step: `Check the stock${forV} in Shopify; the page and the feed must say the same.`, label: "Check stock →", to: "admin" }
   if (/gtin|identifier|mpn|brand/.test(t)) return { step: "Add brand + MPN, or set identifier_exists = no in Simprosys for this product.", label: "Open product →", to: "admin" }
@@ -114,8 +121,45 @@ export default function GmcHealthPage() {
     return `${n("applied")} done now, ${n("queued")} queued for tomorrow (daily limit), ${n("failed")} failed${n("skipped") ? `, ${n("skipped")} already queued` : ""}${j.skipped ? `, ${j.skipped} not allowed` : ""}.${fails.length ? ` ${fails.slice(0, 3).join("; ")}` : ""}`
   }
 
+  // Upload clean photo: shrink to max 2048 px JPEG in the browser, confirm, then Shopify swaps it in
+  // for every variant of that colour and deletes the flagged photo.
+  const uploadPhoto = (r: Issue) => {
+    const input = document.createElement("input")
+    input.type = "file"
+    input.accept = "image/jpeg,image/png,image/webp"
+    input.onchange = async () => {
+      const file = input.files?.[0]
+      if (!file) return
+      try {
+        const bmp = await createImageBitmap(file)
+        if (bmp.width < 250 || bmp.height < 250) throw new Error(`Photo is ${bmp.width}×${bmp.height} px; Google needs at least 250×250 px`)
+        const scale = Math.min(1, 2048 / Math.max(bmp.width, bmp.height))
+        const c = document.createElement("canvas")
+        c.width = Math.round(bmp.width * scale)
+        c.height = Math.round(bmp.height * scale)
+        const ctx = c.getContext("2d")
+        if (!ctx) throw new Error("Couldn't read the photo")
+        ctx.fillStyle = "#fff"
+        ctx.fillRect(0, 0, c.width, c.height)
+        ctx.drawImage(bmp, 0, 0, c.width, c.height)
+        const image = c.toDataURL("image/jpeg", 0.9).split(",")[1]
+        const name = (r.title || "").split(" / ")[0]
+        const colour = colourOf(r.title)
+        if (!window.confirm(`Put "${file.name}" on every ${colour ? `${colour} ` : ""}variant that shows the flagged photo of\n${name}\n(${r.store}) and delete the flagged photo in Shopify?\n\nMake sure the new photo has no text, logo, watermark or border.`)) return
+        await post(`img-${r.offer_id}`, { action: "replace-image", store: r.store, variant_id: r.variant_id, image, filename: `${file.name.replace(/\.[^.]+$/, "")}.jpg` },
+          (j) => `New photo on ${j.variants} variant${j.variants === 1 ? "" : "s"} (${((j.colours as string[]) || []).join(", ")}) of ${j.title}. Google re-checks within a few days; the product leaves this list after that.`)
+      } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+    }
+    input.click()
+  }
+  // Photo already replaced from here: wait for Google instead of uploading again
+  const photoDone = (r: Issue) => (r.variant_id ? (data?.changes || []).find((c) => c.kind === "image" && c.status === "applied" && c.store === r.store && (c.new_value || "").split(/[^\d]+/).indexOf(r.variant_id as string) > 1) : undefined)
+
+  // Deep link from other pages: /gmc-health?product=<Shopify product id>
+  const [productFilter, setProductFilter] = useState<string | null>(null)
+  useEffect(() => { setProductFilter(new URLSearchParams(window.location.search).get("product")) }, [])
   const inStore = <T extends { store: string }>(rows: T[]) => (storeFilter === "all" ? rows : rows.filter((r) => r.store === storeFilter))
-  const issues = useMemo(() => inStore(data?.issues || []), [data, storeFilter]) // eslint-disable-line react-hooks/exhaustive-deps
+  const issues = useMemo(() => inStore(data?.issues || []).filter((i) => !productFilter || i.product_id === productFilter), [data, storeFilter, productFilter]) // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
     const g: Record<string, Issue[]> = {}
     for (const i of issues) (g[i.issue_code] ||= []).push(i)
@@ -217,8 +261,11 @@ export default function GmcHealthPage() {
           {tab === "disapproved" && (
             <>
               <div className="text-[10px] mb-2" style={{ color: "var(--text-dim)" }}>
-                Weekly check from Monday {dayLabel(data.monday)}. The list updates every morning; <b>New this week</b> = first seen since Monday. Spend and sales are the last 30 days (spend from Google Ads, revenue converted to EUR).
+                Only disapprovals that block Shopping ads or free listings (same as Merchant Center&apos;s count). Synced every hour; <b>New this week</b> = first seen since Monday {dayLabel(data.monday)}. Spend and sales are the last 30 days (spend from Google Ads, revenue converted to EUR).
               </div>
+              {productFilter && (
+                <div className="mb-2"><Notice tone="info">Showing one product. <button className="underline" onClick={() => { setProductFilter(null); window.history.replaceState(null, "", "/gmc-health") }}>Show all disapproved products</button></Notice></div>
+              )}
               {data.stats_error && <div className="mb-2"><Notice tone="warning">Spend/sales couldn&apos;t be loaded: {data.stats_error}</Notice></div>}
               {groups.length === 0 ? <EmptyState title={stores.some((s) => s.last_sync_at) ? "No disapproved products" : "Not synced yet"}>{stores.some((s) => s.last_sync_at) ? "Merchant Center has no disapproved products for these stores." : "Finish the setup above, then click Sync now."}</EmptyState> : groups.map((g) => {
                 const first = g.rows[0]
@@ -259,6 +306,20 @@ export default function GmcHealthPage() {
                                       <div className="text-[10px] leading-snug" style={{ color: "var(--text-muted)" }}>
                                         <div className="mb-1">{f.step}{r.detail && f.to !== "draft" ? <span style={{ color: "var(--text-dim)" }}> Google: {r.detail}</span> : null}</div>
                                         <span className="inline-flex flex-wrap gap-1.5">
+                                          {f.photo && owner && r.variant_id && (() => {
+                                            const done = photoDone(r)
+                                            return done ? (
+                                              <>
+                                                <Badge tone="green">New photo {done.applied_at ? dayLabel(done.applied_at.slice(0, 10)) : ""} · waiting for Google</Badge>
+                                                <button className={btn} style={{ color: "var(--text-dim)", border: "1px solid rgba(255,255,255,0.1)" }} onClick={() => uploadPhoto(r)} disabled={!!busy}>Upload again</button>
+                                              </>
+                                            ) : (
+                                              <button className={btn} style={{ background: "rgba(34,197,94,0.2)", color: "#bbf7d0" }} onClick={() => uploadPhoto(r)} disabled={!!busy}
+                                                title="Pick a clean photo: it goes on every variant that shows the flagged photo, and the flagged photo is deleted">
+                                                {busy === `img-${r.offer_id}` ? "Uploading…" : "Fix: upload clean photo"}
+                                              </button>
+                                            )
+                                          })()}
                                           {f.to === "draft" ? (
                                             <button className={btn} style={btnStyle} onClick={() => setTab("draft")}>{f.label}</button>
                                           ) : f.to === "gmc" ? (

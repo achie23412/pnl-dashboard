@@ -88,7 +88,7 @@ export function checkListing(d: ListingDraft, sourceText = ""): GmcIssue[] {
 export const isReady = (issues: GmcIssue[]) => !issues.some((i) => i.level === "critical")
 
 // ── Live products (already in the store). Each issue says how to fix it.
-export type LiveIssue = { level: "critical" | "warning"; field: string; message: string; fix: string; source: string }
+export type LiveIssue = { level: "critical" | "warning"; field: string; message: string; fix: string; source: string; link?: { href: string; label: string } }
 
 export type LiveProductInput = {
   title: string
