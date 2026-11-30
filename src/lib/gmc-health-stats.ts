@@ -8,15 +8,16 @@ import { GMC_STORES, amsterdamDay, addDays } from "./gmc-health"
 
 export interface ProductStats { spend: number; units: number; revenue_eur: number }
 
-async function storeSales(store: string, from: string, to: string, eurPer: number) {
+// strict: throw instead of returning partial data (used before drafting "0 sales" products)
+async function storeSales(store: string, from: string, to: string, eurPer: number, strict = false) {
   const out: Record<string, { units: number; revenue_eur: number }> = {}
   const cfg = SHOPIFY_STORES[store]
   const token = cfg ? await getShopifyToken(cfg.domain, cfg.envKey) : null
-  if (!cfg || !token) return out
+  if (!cfg || !token) { if (strict) throw new Error(`${store}: no Shopify access to read sales`); return out }
   let url: string | null = `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${from}T00:00:00Z&created_at_max=${to}T23:59:59Z&limit=250&fields=created_at,line_items,cancelled_at`
-  for (let pages = 0; url && pages < 10; pages++) {
+  for (let pages = 0; url && pages < (strict ? 40 : 10); pages++) {
     const res: Response = await fetch(url, { headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(15000) })
-    if (!res.ok) break
+    if (!res.ok) { if (strict) throw new Error(`${store}: Shopify orders ${res.status}`); break }
     const data = await res.json()
     for (const o of data.orders || []) {
       if (o.cancelled_at) continue
@@ -31,7 +32,15 @@ async function storeSales(store: string, from: string, to: string, eurPer: numbe
     const next = res.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)
     url = next ? next[1] : null
   }
+  if (strict && url) throw new Error(`${store}: too many orders to check in one go`)
   return out
+}
+
+// Units sold per Shopify product id in the last 30 days, all orders read or an error (no guesses)
+export async function storeUnits30d(store: string): Promise<Record<string, number>> {
+  const to = amsterdamDay()
+  const m = await storeSales(store, addDays(to, -29), to, 1, true)
+  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.units]))
 }
 
 // Key: "<store>|<shopify product id>"

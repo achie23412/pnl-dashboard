@@ -224,6 +224,23 @@ export default function GmcHealthPage() {
     await sendPhoto(r, after, fileFor(r, title))
   }
 
+  // Coach Kevin: disapproved + 0 sales (30 days) → draft, never delete. Has sales → fix the photo.
+  // The server re-reads all Shopify orders before drafting; unknown sales never count as 0.
+  const zeroSales = (r: Issue) => !!data && !data.stats_error && (r.stats?.units ?? 0) === 0
+  const draftLog = (r: Issue) => (data?.changes || []).find((c) => c.kind === "draft" && c.store === r.store && c.product_id === r.product_id && (c.status === "queued" || c.status === "applied"))
+  const draftZero = (rows: Issue[]) => {
+    const seen: Record<string, 1> = {}
+    const items = rows.filter((r) => r.product_id && zeroSales(r) && !draftLog(r)).filter((r) => {
+      const k = `${r.store}|${r.product_id}`
+      if (seen[k]) return false
+      seen[k] = 1
+      return true
+    }).map((r) => ({ store: r.store, product_id: r.product_id, title: nameOf(r) }))
+    if (!items.length) return
+    if (!window.confirm(`Draft ${items.length} disapproved product${items.length === 1 ? "" : "s"} with 0 sales in 30 days?\n\n${items.map((i) => `• ${i.title} (${short(i.store)})`).join("\n")}\n\nThey are set to draft in Shopify (not deleted) and leave Google Shopping. Counts toward the daily draft and 10% feed limits; extra ones are queued for tomorrow.`)) return
+    post("draft0", { action: "draft-disapproved", items }, (j) => `${summarize(j)}${((j.skipped_reasons as string[]) || []).length ? ` Not drafted: ${(j.skipped_reasons as string[]).join("; ")}.` : ""}`)
+  }
+
   // Photo already replaced from here: wait for Google instead of uploading again
   const photoDone = (r: Issue) => (r.variant_id ? (data?.changes || []).find((c) => c.kind === "image" && c.status === "applied" && c.store === r.store && (c.new_value || "").split(/[^\d]+/).indexOf(r.variant_id as string) > 1) : undefined)
 
@@ -355,6 +372,20 @@ export default function GmcHealthPage() {
               {productFilter && (
                 <div className="mb-2"><Notice tone="info">Showing one product. <button className="underline" onClick={() => { setProductFilter(null); window.history.replaceState(null, "", "/gmc-health") }}>Show all disapproved products</button></Notice></div>
               )}
+              {(() => {
+                const zero = new Set(issues.filter((r) => r.counterfeit === false && zeroSales(r) && !draftLog(r)).map((r) => `${r.store}|${r.product_id}`)).size
+                const withSales = new Set(issues.filter((r) => !zeroSales(r)).map((r) => `${r.store}|${r.product_id}`)).size
+                if (!data.stats_error && !zero && !withSales) return null
+                return (
+                  <div className="mb-3 flex flex-wrap items-center gap-2 text-[10px]" style={{ color: "var(--text-muted)" }}>
+                    <span><b style={{ color: "var(--text)" }}>Rule (coach Kevin):</b> disapproved + 0 sales → draft, never delete · has sales → fix the photo.</span>
+                    {data.stats_error ? <Badge tone="amber">Sales didn&apos;t load: nothing is marked 0 sales</Badge> : <>
+                      <Badge tone="red">{zero} to draft</Badge><Badge tone="blue">{withSales} to fix</Badge>
+                      {owner && zero > 0 && <Button size="sm" onClick={() => draftZero(issues.filter((r) => !r.counterfeit))} disabled={!!busy}>{busy === "draft0" ? "Drafting…" : `Draft all ${zero} with 0 sales`}</Button>}
+                    </>}
+                  </div>
+                )
+              })()}
               {data.stats_error && <div className="mb-2"><Notice tone="warning">Spend/sales couldn&apos;t be loaded: {data.stats_error}</Notice></div>}
               {groups.length === 0 ? <EmptyState title={stores.some((s) => s.last_sync_at) ? "No disapproved products" : "Not synced yet"}>{stores.some((s) => s.last_sync_at) ? "Merchant Center has no disapproved products for these stores." : "Finish the setup above, then click Sync now."}</EmptyState> : groups.map((g) => {
                 const first = g.rows[0]
@@ -393,9 +424,20 @@ export default function GmcHealthPage() {
                                     const btnStyle = { background: "rgba(99,102,241,0.18)", color: "#c7d2fe" }
                                     return (
                                       <div className="text-[10px] leading-snug" style={{ color: "var(--text-muted)" }}>
-                                        <div className="mb-1">{f.step}{r.detail && f.to !== "draft" ? <span style={{ color: "var(--text-dim)" }}> Google: {r.detail}</span> : null}</div>
+                                        <div className="mb-1">{f.to !== "draft" && zeroSales(r) ? "No sales in the last 30 days → draft it (coach Kevin: don't fix, don't delete). It leaves Google Shopping." : f.to !== "draft" && f.photo ? `Has sales → fix the photo. ${f.step}` : f.step}{r.detail && f.to !== "draft" ? <span style={{ color: "var(--text-dim)" }}> Google: {r.detail}</span> : null}</div>
                                         <span className="inline-flex flex-wrap gap-1.5">
-                                          {f.photo && owner && r.variant_id && (() => {
+                                          {f.to !== "draft" && zeroSales(r) && (() => {
+                                            const d = draftLog(r)
+                                            return d ? (
+                                              <Badge tone="green">{d.status === "queued" ? `Draft queued for ${dayLabel(d.planned_for)}` : "Drafted · leaves Google"}</Badge>
+                                            ) : owner ? (
+                                              <button className={btn} style={{ background: "rgba(239,68,68,0.2)", color: "#fecaca" }} onClick={() => draftZero([r])} disabled={!!busy}
+                                                title="Coach Kevin: disapproved with 0 sales → draft it (never delete). Only products with sales get their photo fixed.">
+                                                {busy === "draft0" ? "Drafting…" : "Draft (0 sales)"}
+                                              </button>
+                                            ) : <Badge tone="red">0 sales → draft</Badge>
+                                          })()}
+                                          {f.photo && owner && r.variant_id && !zeroSales(r) && (() => {
                                             const done = photoDone(r)
                                             return done ? (
                                               <>

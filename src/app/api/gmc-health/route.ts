@@ -7,9 +7,9 @@ import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
   GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, usageToday, syncStore, markSyncError,
-  isCounterfeit, blocksShopping, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
+  isCounterfeit, blocksShopping, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
 } from "@/lib/gmc-health"
-import { productStats30d } from "@/lib/gmc-health-stats"
+import { productStats30d, storeUnits30d } from "@/lib/gmc-health-stats"
 import { analyseOverlay, analyseOverlayData, generateProductPhoto } from "@/lib/gmc-image-fix"
 
 export const dynamic = "force-dynamic"
@@ -225,6 +225,25 @@ export async function POST(req: NextRequest) {
         new_value: r.suggested_price.toFixed(2), reason: `GMC price suggestion (COG% ${r.cog_pct_new}%)`,
       })), "owner")
       return NextResponse.json({ ok: true, results, skipped: items.length - allowed.length })
+    }
+    if (b.action === "draft-disapproved") {
+      // Coach Kevin: disapproved in GMC + 0 sales → draft (never delete). Has sales → fix the photo.
+      const items: { store: string; product_id: string; title?: string }[] = Array.isArray(b.items) ? b.items.slice(0, 200) : []
+      const open = await disapprovedProducts()
+      const units: Record<string, Record<string, number>> = {}
+      const reqs: { store: string; product_id: string; title: string | null; kind: "draft"; reason: string }[] = []
+      const skipped: string[] = []
+      for (const it of items) {
+        const pid = String(it.product_id || "")
+        const d = open.find((x) => x.store === it.store && x.product_id === pid)
+        if (!d) { skipped.push(`${it.title || pid}: no open disapproval`); continue }
+        if (!units[it.store]) units[it.store] = await storeUnits30d(it.store) // throws if sales can't be read fully
+        const sold = units[it.store][pid] || 0
+        if (sold > 0) { skipped.push(`${d.title}: ${sold} sold in 30 days, fix the photo instead`); continue }
+        reqs.push({ store: it.store, product_id: pid, title: d.title, kind: "draft", reason: `GMC disapproved (${d.reasons.join(", ") || d.codes.join(", ")}), 0 sales in 30 days` })
+      }
+      const results = await requestChanges(reqs, "owner")
+      return NextResponse.json({ ok: true, results, skipped: skipped.length, skipped_reasons: skipped })
     }
     if (b.action === "analyse-image") {
       // Step 1 of "Fix automatically": can the overlay be cropped off? (never brand watermarks)

@@ -46,9 +46,9 @@ export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
   return Object.values(by).map(({ offers, ...p }) => ({
     ...p,
     variants: offers.size,
-    fix: p.image_issue
-      ? "Replace the flagged photo with a clean one (no text, logo, watermark or border, 250×250 px+): GMC Health → Fix: upload clean photo. Google re-checks within a few days."
-      : "Open it on GMC Health for Google's reason and the fix.",
+    fix: (p.image_issue
+      ? "0 sales in 30 days → draft it (never delete). Has sales → replace the flagged photo with a clean one (no text, logo, watermark or border)."
+      : "0 sales in 30 days → draft it (never delete). Has sales → fix Google's issue.") + " Both on GMC Health.",
   })).sort((a, b) => b.variants - a.variants)
 }
 export const amsterdamDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(d)
