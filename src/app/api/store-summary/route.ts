@@ -12,6 +12,7 @@ export const revalidate = 0
 const COUNT_Q = `query { all: productsCount(limit: null) { count } live: productsCount(query: "status:active", limit: null) { count } }`
 
 const EXCLUDED = new Set(["LUMEGLASSES"])
+const SHOPPING_CONTEXTS = new Set(["SHOPPING_ADS", "FREE_LISTINGS", "UNKNOWN"])
 
 type Counts ={ all: { count: number }; live: { count: number } }
 
@@ -32,16 +33,19 @@ export async function GET() {
     ),
     getServiceClient().from("gmc_settings").select("store,feed_products"),
   ])
-  // A product with an open GMC disapproval on any variant doesn't count as live
+  // A product (Shopify parent) with any variant disapproved for Shopping ads or free listings doesn't
+  // count as live. Disapprovals that only hit other ad types (Demand Gen, Discovery) are left out,
+  // the same as GMC's own "Niet goedgekeurd" count.
   const db = getServiceClient()
   const { data: issues } = await db
     .from("gmc_issues")
-    .select("store,product_id")
+    .select("store,product_id,contexts")
     .eq("severity", "DISAPPROVED")
     .is("resolved_on", null)
     .limit(10000)
   const disapproved = new Map<string, Set<string>>()
-  for (const i of (issues || []) as { store: string; product_id: string }[]) {
+  for (const i of (issues || []) as { store: string; product_id: string; contexts: string[] | null }[]) {
+    if (i.contexts && !i.contexts.some((c) => SHOPPING_CONTEXTS.has(c))) continue
     if (!disapproved.has(i.store)) disapproved.set(i.store, new Set())
     disapproved.get(i.store)!.add(i.product_id)
   }

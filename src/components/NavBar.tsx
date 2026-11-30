@@ -361,7 +361,7 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
   const n = (v: number) => v.toLocaleString("en-GB")
   const tip = s
     ? s.perStore
-        .map((r) => (r.error ? `${r.store}: couldn't load` : `${r.store}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.disapproved ? ` · ${n(r.disapproved)} disapproved in GMC` : ""}${r.gmc != null ? ` · ${n(r.gmc)} in GMC feed` : ""}`))
+        .map((r) => (r.error ? `${r.store}: couldn't load` : `${r.store}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.disapproved ? ` · ${n(r.disapproved)} disapproved product${r.disapproved === 1 ? "" : "s"} in GMC` : ""}${r.gmc != null ? ` · ${n(r.gmc)} in GMC feed` : ""}`))
         .join("\n")
     : undefined
   return (
@@ -382,7 +382,7 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
       <div>
         <div className="text-[10px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
         <div className="text-[8px]" style={{ color: "var(--text-dim)" }}>
-          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live${s.disapproved ? ` · ${n(s.disapproved)} disapproved` : ""}` : "Loading…"}
+          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live${s.disapproved ? ` · ${n(s.disapproved)} disapproved product${s.disapproved === 1 ? "" : "s"}` : ""}` : "Loading…"}
         </div>
       </div>
     </div>

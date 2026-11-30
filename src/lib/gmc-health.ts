@@ -53,6 +53,8 @@ interface IssueRow {
   store: string; offer_id: string; issue_code: string; product_id: string | null; variant_id: string | null
   title: string | null; description: string | null; detail: string | null; resolution: string | null
   severity: string | null; attribute: string | null; countries: string[]; documentation: string | null
+  // Where the issue has that severity: SHOPPING_ADS, FREE_LISTINGS, DEMAND_GEN_ADS, ...
+  contexts: string[]
   first_seen: string; last_seen: string; resolved_on: string | null
 }
 
@@ -74,17 +76,19 @@ export async function syncStore(s: GmcSettings) {
       const code = iss.code || iss.description || "unknown"
       const key = `${offer}|${code}`
       const countries = iss.applicableCountries || []
+      const ctx = iss.reportingContext || "UNKNOWN"
       const ex = current[key]
       if (ex) {
         for (const c of countries) if (ex.countries.indexOf(c) < 0) ex.countries.push(c)
-        if (iss.severity === "DISAPPROVED") ex.severity = "DISAPPROVED"
+        if (iss.severity === "DISAPPROVED" && ex.severity !== "DISAPPROVED") { ex.severity = "DISAPPROVED"; ex.contexts = [ctx] }
+        else if (iss.severity === ex.severity && ex.contexts.indexOf(ctx) < 0) ex.contexts.push(ctx)
         continue
       }
       current[key] = {
         store: s.store, offer_id: offer, issue_code: code, product_id: ids.productId, variant_id: ids.variantId,
         title: productTitle(p), description: iss.description || null, detail: iss.detail || null,
         resolution: iss.resolution || null, severity: iss.severity || null, attribute: iss.attribute || null,
-        countries: countries.slice(), documentation: iss.documentation || null, last_seen: today, resolved_on: null,
+        countries: countries.slice(), documentation: iss.documentation || null, contexts: [ctx], last_seen: today, resolved_on: null,
       }
     }
   }
