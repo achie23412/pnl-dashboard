@@ -191,7 +191,7 @@ export default function ProductImporterPage() {
                 </div>
                 <div>
                   <label className="text-[10px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Target store</label>
-                  <PillSelect fullWidth value={store} onChange={setStore} options={["Walsh & Farley", "Carter & Collins", "Susan & Allen"]} />
+                  <PillSelect fullWidth value={store} onChange={setStore} options={["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]} />
                 </div>
               </div>
             </div>

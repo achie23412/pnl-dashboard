@@ -7,7 +7,7 @@ import { getServiceClient } from "@/lib/supabase"
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const SPEND_THRESHOLD_EUR = 30
 
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)

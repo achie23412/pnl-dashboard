@@ -345,7 +345,7 @@ export default function SeasonBoardPage() {
             <li>Set the location to <b>{countryName}</b> and the date range to the <b>last 12 months</b>.</li>
             <li><b>Download keyword ideas</b> as CSV, then click <b>Upload export</b> at the top (country = {country}).</li>
           </ol>
-          <div className="mt-2 text-[11px]" style={{ color: "var(--text-dim)" }}>Repeat per country: US for Susan & Allen, UK for Carter & Collins, IE for Walsh & Farley.</div>
+          <div className="mt-2 text-[11px]" style={{ color: "var(--text-dim)" }}>Repeat per country: US for Susan & Allen, UK for Carter & Collins, IE for Walsh & Farley, AU for Helen Downey.</div>
         </Panel>
       )}
 

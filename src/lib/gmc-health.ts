@@ -7,7 +7,7 @@ import { listProducts, listPriceInsights, shopifyIds, productTitle } from "./mer
 import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 
-export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley"]
+export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 // A disapproval only counts when it blocks Shopping ads or free listings, the same as GMC's own
 // "Niet goedgekeurd" count. Demand Gen / Discovery-only issues are left out. Rows synced before
 // the contexts column existed (null) still count.

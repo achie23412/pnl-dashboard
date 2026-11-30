@@ -26,7 +26,7 @@ type Props = {
 
 type MustDo = AutoTodo & { done: boolean; due?: string }
 
-const STORES = ["LUMEGLASSES", "Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+const STORES = ["LUMEGLASSES", "Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const inputStyle = { background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 
 const addDays = (d: string, n: number) => {
@@ -43,6 +43,7 @@ const STORE_SHORT: Record<string, string> = {
   "Walsh & Farley": "W&F",
   "Carter & Collins": "C&C",
   "Susan & Allen": "S&A",
+  "Helen Downey": "HD",
 }
 type Group = { id: string; title: string; items: MustDo[]; done: boolean; high: boolean; first: MustDo }
 // The first number in a title, and the title with that number taken out ("Fix the address on # orders")

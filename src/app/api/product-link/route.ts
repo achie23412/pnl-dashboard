@@ -12,6 +12,7 @@ const PUBLIC_DOMAIN: Record<string, string> = {
   "Walsh & Farley": "walshandfarley.com",
   "Carter & Collins": "carterandcollins.com",
   "Susan & Allen": "susanandallen.com",
+  "Helen Downey": "0cy1u0-zh.myshopify.com", // no own domain connected yet (30 Nov 2026): change to it once it is
   LUMEGLASSES: "lumeglasses.com",
   Blinky: "wearblinky.com",
 }

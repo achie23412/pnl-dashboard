@@ -32,6 +32,7 @@ const STORES: Record<string, string[]> = {
   "Walsh & Farley": ["IE"],
   "Carter & Collins": ["UK", "GB"],
   "Susan & Allen": ["US"],
+  "Helen Downey": ["AU"],
 }
 const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP
 const PIPELINE: OppStatus[] = ["approved", "queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"]

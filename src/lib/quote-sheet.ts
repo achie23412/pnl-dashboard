@@ -79,6 +79,7 @@ const QUOTATION_COL: Record<string, number> = {
   "Carter & Collins": 9,
   "Susan & Allen": 10,
   "Walsh & Farley": 13,
+  "Helen Downey": 12, // M = Australia
   Blinky: 13,
 }
 

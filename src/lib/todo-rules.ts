@@ -21,7 +21,7 @@ export type AutoTodo = {
 
 const q = (s: string) => encodeURIComponent(s)
 
-export const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+export const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 export const META_STORES = ["LUMEGLASSES"] // Blinky stopped 26 Nov 2026
 const ALL_STORES = [...META_STORES, ...GOOGLE_STORES]
 
@@ -235,7 +235,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
 
   // Season Board keyword data goes stale: search patterns shift, new styles appear.
   // Refresh every 3 months (Keyword Planner volumes + Google Trends monthly pattern).
-  const SEASON_STORE: Record<string, string> = { US: "Susan & Allen", UK: "Carter & Collins", IE: "Walsh & Farley" }
+  const SEASON_STORE: Record<string, string> = { US: "Susan & Allen", UK: "Carter & Collins", IE: "Walsh & Farley", AU: "Helen Downey" }
   for (const [country, at] of Object.entries(input.seasonUpdated || {})) {
     const ageDays = at ? (Date.parse(today + "T12:00:00Z") - Date.parse(at)) / 86400000 : Infinity
     if (ageDays <= 90) continue

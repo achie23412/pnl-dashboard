@@ -18,13 +18,14 @@ import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, FALLBACK_RATES, fetch
 const supabase = db
 
 // Transaction fee as the sheet's Setup tab. The media buyer fee comes from Store Settings (from its start date).
-const SHEET_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley"]
+const SHEET_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 // Blinky stopped on 26 Nov 2026: still listed in months where it has numbers (dataStores)
 const ALL_STORES = [...SHEET_STORES, "LUMEGLASSES"]
 const FEES: Record<string, { mediaBuyer: number; txn: number }> = {
   "Susan & Allen": { mediaBuyer: 0.1, txn: 0.06 },
   "Carter & Collins": { mediaBuyer: 0.1, txn: 0.06 },
   "Walsh & Farley": { mediaBuyer: 0.1, txn: 0.06 },
+  "Helen Downey": { mediaBuyer: 0.1, txn: 0.06 },
   LUMEGLASSES: { mediaBuyer: 0, txn: TRANSACTION_FEE_RATE.LUMEGLASSES ?? 0.029 },
   Blinky: { mediaBuyer: 0, txn: TRANSACTION_FEE_RATE.Blinky ?? 0.029 },
 }

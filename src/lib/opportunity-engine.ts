@@ -106,6 +106,7 @@ export const TARGET_STORES: TargetStore[] = [
   { name: "Walsh & Farley", code: "WF", countries: ["IE"], timezone: "Europe/Dublin", currency: "EUR" },
   { name: "Carter & Collins", code: "CC", countries: ["GB", "UK"], timezone: "Europe/London", currency: "GBP" },
   { name: "Susan & Allen", code: "SA", countries: ["US"], timezone: "America/New_York", currency: "USD" },
+  { name: "Helen Downey", code: "HD", countries: ["AU"], timezone: "Australia/Sydney", currency: "AUD" },
 ]
 
 // Currency by competitor market when the store's currency could not be read.

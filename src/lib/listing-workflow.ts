@@ -6,7 +6,7 @@ import { LISTING_SOP_PROMPT } from "@/lib/listing-sop"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 
-export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
 const MODEL = "claude-opus-5-5"
 

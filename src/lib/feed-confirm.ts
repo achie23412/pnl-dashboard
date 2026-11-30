@@ -1,7 +1,7 @@
 // Two-step confirmation before a price change (Price Suggestions, Price Ladder). For the Google
 // stores the second step shows today's feed change room (max 10% of the feed per day, counted on
 // GMC Health) and stops when it's used up. Client-side only.
-const GOOGLE_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley"]
+const GOOGLE_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 
 export async function confirmTwice(store: string, what: string): Promise<boolean> {
   if (!window.confirm(`${what}\n\nGo ahead?`)) return false

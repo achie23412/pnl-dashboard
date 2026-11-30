@@ -7,7 +7,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import type { LiveListing } from "@/app/api/listings/route"
 
-const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const FILTERS = [
   { key: "critical", label: "Must fix" },
   { key: "warning", label: "Tips only" },

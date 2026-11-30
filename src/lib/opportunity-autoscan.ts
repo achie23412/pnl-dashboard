@@ -13,7 +13,7 @@ const NEWEST_LIMIT = 60
 const BESTSELLER_LIMIT = 30
 const BESTSELLER_HANDLES = ["best-sellers", "bestsellers"]
 const CONCURRENCY = 6
-const OWN_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+const OWN_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 
 interface FeedProduct {
   id: number

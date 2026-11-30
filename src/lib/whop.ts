@@ -10,7 +10,7 @@ const STORE_ACCOUNT_IDS: Record<string, string> = {
   CARTER_COLLINS: "biz_3P2Gsrmd3LCuMv", // Carter & Collins
 }
 export interface WhopAccount { label: string; key: string; accountId: string }
-const EXTRA_STORES: Record<string, string> = { CARTER_COLLINS: "Carter & Collins", SUSAN_ALLEN: "Susan & Allen", WALSH_FARLEY: "Walsh & Farley", LUMEGLASSES: "LUMEGLASSES", BLINKY: "Blinky" }
+const EXTRA_STORES: Record<string, string> = { CARTER_COLLINS: "Carter & Collins", SUSAN_ALLEN: "Susan & Allen", WALSH_FARLEY: "Walsh & Farley", HELEN_DOWNEY: "Helen Downey", LUMEGLASSES: "LUMEGLASSES", BLINKY: "Blinky" }
 export function whopAccounts(): WhopAccount[] {
   const out: WhopAccount[] = []
   if (API_KEY) out.push({ label: process.env.WHOP_ACCOUNT_LABEL || "Susan & Allen", key: API_KEY, accountId: ACCOUNT_ID })

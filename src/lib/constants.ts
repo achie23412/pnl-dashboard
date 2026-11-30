@@ -53,6 +53,7 @@ export const WINDSOR_ACCOUNT_MAP: Record<string, { channel: string; store: strin
   "Carter & Collins": { channel: "Google", store: "Carter & Collins" },
   "Susan & Allen": { channel: "Google", store: "Susan & Allen" },
   "Walsh & Farley": { channel: "Google", store: "Walsh & Farley" },
+  "Helen Downey": { channel: "Google", store: "Helen Downey" },
 }
 
 export const SHOPIFY_ACCOUNT_MAP: Record<string, string> = {
@@ -100,6 +101,7 @@ export const STORE_SHEET_TAB: Record<string, string> = {
   "Carter & Collins": "Launch Sheet - UK",
   "Susan & Allen": "Launch Sheet - US",
   "Walsh & Farley": "Launch Sheet - Irland",
+  "Helen Downey": "Launch Sheet - AUSTRALIA",
   Blinky: "Launch Sheet - EUROPE",
 }
 

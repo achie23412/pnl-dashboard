@@ -61,7 +61,7 @@ export interface PriceSuggestion {
   all_steps: LadderStepDetail[]
 }
 
-const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const MIN_SPEND_GOOGLE = 5
 
 // "104,95" / "1.234,56" / "$104.95" / "1,234.56" -> number. The launch sheets use a decimal comma,

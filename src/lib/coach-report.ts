@@ -9,7 +9,7 @@ import { loadFeeSettings } from "@/lib/fee-settings-server"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur } from "@/lib/currency"
 
 // Order of the posts in the channel (as posted by hand)
-export const COACH_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+export const COACH_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 // The Main Hub (all stores) image goes first; this is its name in the title and preview URL
 export const HUB_KEY = "Main Hub"
 const TXN_RATE = 0.06 // Google stores: transaction fee 6% of gross revenue (sheet Setup tab)
@@ -101,8 +101,11 @@ export async function buildCoachReport(): Promise<CoachReport> {
       ;(Object.keys(total) as (keyof Acc)[]).forEach((k) => { total[k] += a[k] })
       return { date, line: finish(a) }
     })
-    return { store, days, total: finish(total), last: days[days.length - 1]?.line ?? finish(emptyAcc()) }
+    return { store, days, total: finish(total), last: days[days.length - 1]?.line ?? finish(emptyAcc()), active: total.gross > 0 || total.ad > 0 || total.orders > 0 }
   })
+    // A store with no sales and no ad spend yet (e.g. Helen Downey before launch) isn't sent to the coach
+    .filter((s) => s.active)
+    .map(({ active: _active, ...s }) => s)
   return { reportDate, lastDay, month, stores }
 }
 

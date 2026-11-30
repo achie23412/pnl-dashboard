@@ -1,7 +1,7 @@
 "use client"
 import type { RevenueRow, SpendRow, SessionsRow } from "@/lib/types"
 
-const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]
+const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 
 type Props = {
   store: string

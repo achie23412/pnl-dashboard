@@ -44,7 +44,7 @@ const money = (v: number, cur = "EUR") => `${SYM[cur] || ""}${v.toFixed(2)}`
 const eur = (v: number) => `€${Math.round(v).toLocaleString("en-GB")}`
 const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
 const pct = (f: number | null) => (f == null ? "—" : `${f > 0 ? "+" : ""}${Math.round(f * 100)}%`)
-const short = (s: string) => ({ "Susan & Allen": "S&A", "Carter & Collins": "C&C", "Walsh & Farley": "W&F" } as Record<string, string>)[s] || s
+const short = (s: string) => ({ "Susan & Allen": "S&A", "Carter & Collins": "C&C", "Walsh & Farley": "W&F", "Helen Downey": "HD" } as Record<string, string>)[s] || s
 
 type Tab = "disapproved" | "draft" | "price" | "log"
 

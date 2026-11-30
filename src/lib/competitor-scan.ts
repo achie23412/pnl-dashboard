@@ -171,7 +171,7 @@ export async function runCompetitorScan(onProgress: (p: ScanProgress) => void, o
   progress.current = "our stores"
   onProgress({ ...progress })
   const own = []
-  for (const name of ["Walsh & Farley", "Carter & Collins", "Susan & Allen"]) {
+  for (const name of ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]) {
     const cfg = SHOPIFY_STORES[name]
     if (cfg) own.push(await scanOwnStore(name, cfg.domain))
   }
