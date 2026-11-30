@@ -3,7 +3,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 
-export const maxDuration = 300
+export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
 const API_VERSION = "2026-10"
@@ -138,7 +138,8 @@ export async function GET() {
   })
 }
 
-// POST { confirm: true } — apply pricing to Shopify
+// POST { confirm: true, offset?: number, limit?: number } — apply pricing to Shopify in batches
+// Default batch size 40 to stay within 60s Hobby limit
 export async function POST(req: NextRequest) {
   const body = await req.json()
   if (!body.confirm) return NextResponse.json({ error: "Pass { confirm: true } to apply pricing" }, { status: 400 })
@@ -151,12 +152,17 @@ export async function POST(req: NextRequest) {
     return ha - hb
   })
 
+  const batchOffset = body.offset ?? 0
+  const batchLimit = body.limit ?? 40
+  const slice = shuffled.slice(batchOffset, batchOffset + batchLimit)
+
   const db = getServiceClient()
   let updated = 0
   let errors = 0
 
-  for (let idx = 0; idx < shuffled.length; idx++) {
-    const { p } = shuffled[idx]
+  for (let i = 0; i < slice.length; i++) {
+    const idx = batchOffset + i
+    const { p } = slice[i]
     const variants = p.variants.edges.map((e) => e.node)
     const minPrice = Math.min(...variants.map((v) => Number(v.price)).filter((n) => n > 0))
     if (!minPrice || !isFinite(minPrice)) continue
@@ -165,7 +171,6 @@ export async function POST(req: NextRequest) {
     const tier = pickTier(idx, shuffled.length)
     const cmp = compareAtPrice(newPrice, tier)
 
-    // Build variant updates: keep relative price differences between variants
     const variantUpdates = variants.map((v) => {
       const origPrice = Number(v.price) || minPrice
       const diff = origPrice - minPrice
@@ -187,7 +192,6 @@ export async function POST(req: NextRequest) {
         }
       `, { productId: p.id, variants: variantUpdates })
 
-      // Update listing_jobs price column
       await db
         .from("listing_jobs")
         .update({ price: newPrice, updated_at: new Date().toISOString() })
@@ -201,5 +205,10 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ updated, errors, total: shuffled.length })
+  const nextOffset = batchOffset + batchLimit
+  return NextResponse.json({
+    updated, errors, total: shuffled.length,
+    batch: { offset: batchOffset, limit: batchLimit, processed: slice.length },
+    next: nextOffset < shuffled.length ? nextOffset : null,
+  })
 }

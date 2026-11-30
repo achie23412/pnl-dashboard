@@ -3,7 +3,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 
-export const maxDuration = 300
+export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
 const API_VERSION = "2026-10"
