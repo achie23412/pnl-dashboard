@@ -121,65 +121,99 @@ export default function GmcHealthPage() {
     return `${n("applied")} done now, ${n("queued")} queued for tomorrow (daily limit), ${n("failed")} failed${n("skipped") ? `, ${n("skipped")} already queued` : ""}${j.skipped ? `, ${j.skipped} not allowed` : ""}.${fails.length ? ` ${fails.slice(0, 3).join("; ")}` : ""}`
   }
 
-  // Upload clean photo: shrink to max 2048 px JPEG in the browser, confirm, then Shopify swaps it in
-  // for every variant of that colour and deletes the flagged photo.
-  const uploadPhoto = (r: Issue) => {
+  // ---- Photo fixes (image disapprovals). Every new photo goes through replace-image, which first
+  // checks it the way Google would (never another brand's watermark), then renames it, swaps it on
+  // every variant of that colour and deletes the flagged photo. Google re-reviews; synced hourly.
+  const [preview, setPreview] = useState<{ r: Issue; before: string; after: string; note: string; title: string; generated?: boolean } | null>(null)
+  const [noAuto, setNoAuto] = useState<Record<string, string>>({})
+  const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 70)
+  const nameOf = (r: Issue) => (r.title || "").split(" / ")[0]
+  const fileFor = (r: Issue, title: string) => `${slug(title)}-${slug(colourOf(r.title) || "photo")}.jpg`
+
+  // Any image (file, blob, data URL) → JPEG data URL, max `max` px, white background
+  const toJpeg = async (src: Blob, max = 2048, crop?: { x0: number; y0: number; x1: number; y1: number }) => {
+    const bmp = await createImageBitmap(src)
+    const sx = crop ? Math.round(crop.x0 * bmp.width) : 0, sy = crop ? Math.round(crop.y0 * bmp.height) : 0
+    const sw = crop ? Math.round((crop.x1 - crop.x0) * bmp.width) : bmp.width, sh = crop ? Math.round((crop.y1 - crop.y0) * bmp.height) : bmp.height
+    if (sw < 250 || sh < 250) throw new Error(`Photo is ${sw}×${sh} px; Google needs at least 250×250 px`)
+    const scale = Math.min(1, max / Math.max(sw, sh))
+    const c = document.createElement("canvas")
+    c.width = Math.round(sw * scale); c.height = Math.round(sh * scale)
+    const ctx = c.getContext("2d")
+    if (!ctx) throw new Error("Couldn't read the photo")
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height)
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height)
+    return c.toDataURL("image/jpeg", 0.92)
+  }
+  const pickFile = () => new Promise<File | null>((resolve) => {
     const input = document.createElement("input")
     input.type = "file"
     input.accept = "image/jpeg,image/png,image/webp"
-    input.onchange = async () => {
-      const file = input.files?.[0]
-      if (!file) return
-      try {
-        const bmp = await createImageBitmap(file)
-        if (bmp.width < 250 || bmp.height < 250) throw new Error(`Photo is ${bmp.width}×${bmp.height} px; Google needs at least 250×250 px`)
-        const scale = Math.min(1, 2048 / Math.max(bmp.width, bmp.height))
-        const c = document.createElement("canvas")
-        c.width = Math.round(bmp.width * scale)
-        c.height = Math.round(bmp.height * scale)
-        const ctx = c.getContext("2d")
-        if (!ctx) throw new Error("Couldn't read the photo")
-        ctx.fillStyle = "#fff"
-        ctx.fillRect(0, 0, c.width, c.height)
-        ctx.drawImage(bmp, 0, 0, c.width, c.height)
-        const image = c.toDataURL("image/jpeg", 0.9).split(",")[1]
-        const name = (r.title || "").split(" / ")[0]
-        const colour = colourOf(r.title)
-        if (!window.confirm(`Put "${file.name}" on every ${colour ? `${colour} ` : ""}variant that shows the flagged photo of\n${name}\n(${r.store}) and delete the flagged photo in Shopify?\n\nMake sure the new photo has no text, logo, watermark or border.`)) return
-        await post(`img-${r.offer_id}`, { action: "replace-image", store: r.store, variant_id: r.variant_id, image, filename: `${file.name.replace(/\.[^.]+$/, "")}.jpg` },
-          (j) => `New photo on ${j.variants} variant${j.variants === 1 ? "" : "s"} (${((j.colours as string[]) || []).join(", ")}) of ${j.title}. Google re-checks within a few days; the product leaves this list after that.`)
-      } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
-    }
+    input.onchange = () => resolve(input.files?.[0] || null)
     input.click()
+  })
+  const api = async (body: Record<string, unknown>) => {
+    const res = await fetch("/api/gmc-health", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const j = await res.json().catch(() => ({}))
+    return { res, j }
   }
+  // Swap the photo in Shopify (with Google-style pre-check; override only for non-brand overlays)
+  const sendPhoto = async (r: Issue, dataUrl: string, filename: string) => {
+    setBusy(`img-${r.offer_id}`); setMsg(null)
+    try {
+      const body: Record<string, unknown> = { action: "replace-image", store: r.store, variant_id: r.variant_id, image: dataUrl.split(",")[1], filename }
+      let { res, j } = await api(body)
+      if (res.status === 409 && j.code === "overlay" && window.confirm(`${j.error}\n\nUpload it anyway?`)) ({ res, j } = await api({ ...body, override: true }))
+      if (!res.ok || j.error) throw new Error(j.error || `HTTP ${res.status}`)
+      setMsg({ tone: "success", text: `Fixed: "${filename}" is now the photo for ${j.variants} variant${j.variants === 1 ? "" : "s"} (${((j.colours as string[]) || []).join(", ")}) of ${j.title}. Simprosys sends it to Merchant Center and Google re-reviews it; the product leaves this list after approval (synced hourly).` })
+      await load()
+      window.dispatchEvent(new Event("pnl-refreshed"))
+    } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+    finally { setBusy(null) }
+  }
+
+  // Upload clean photo: a photo you own (supplier's clean photo or your own)
+  const uploadPhoto = async (r: Issue) => {
+    const file = await pickFile()
+    if (!file) return
+    try {
+      const after = await toJpeg(file)
+      setPreview({ r, before: "", after, note: `Your photo "${file.name}". It's checked for text, logos and watermarks before it goes live.`, title: nameOf(r) })
+    } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+  }
+
+  // Generate photo: Gemini makes an on-model studio shot from a photo YOU own, in this colour
+  const generatePhoto = async (r: Issue) => {
+    const file = await pickFile()
+    if (!file) return
+    const colour = window.prompt("Colour of the garment in the new photo:", colourOf(r.title) || "")
+    if (colour === null) return
+    setBusy(`gen-${r.offer_id}`); setMsg(null)
+    try {
+      const source = await toJpeg(file, 1536)
+      const { res, j } = await api({ action: "generate-image", store: r.store, title: nameOf(r), colour: colour.trim() || null, image: source.split(",")[1] })
+      if (!res.ok || j.error) throw new Error(j.error || `HTTP ${res.status}`)
+      const after = await toJpeg(await (await fetch(`data:${j.mime};base64,${j.data}`)).blob())
+      setPreview({ r, before: source, after, note: `AI photo made from your "${file.name}"${colour ? ` in ${colour}` : ""}. Check the garment matches your product exactly before you apply it.`, title: nameOf(r), generated: true })
+    } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+    finally { setBusy(null) }
+  }
+
   // Fix automatically: Claude checks the photo; supplier codes / promo text / badges / borders at
-  // the edge are cropped off (preview first). Brand watermarks are never removed: upload instead.
-  const [preview, setPreview] = useState<{ r: Issue; before: string; after: string; overlay: string; title: string } | null>(null)
-  const [noAuto, setNoAuto] = useState<Record<string, string>>({})
-  const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 70)
+  // the edge are cropped off (preview first). Brand watermarks are never removed.
   const autoFix = async (r: Issue) => {
     setBusy(`auto-${r.offer_id}`); setMsg(null)
     try {
-      const res = await fetch("/api/gmc-health", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyse-image", store: r.store, variant_id: r.variant_id }) })
-      const j = await res.json().catch(() => ({}))
+      const { res, j } = await api({ action: "analyse-image", store: r.store, variant_id: r.variant_id })
       if (!res.ok || j.error) throw new Error(j.error || `HTTP ${res.status}`)
       if (!j.fixable || !j.crop) {
         setNoAuto((m) => ({ ...m, [`${r.store}|${r.product_id}`]: `${j.overlay ? `${j.overlay}. ` : ""}${j.reason}` }))
-        setMsg({ tone: "warning", text: `Can't fix this one automatically: ${j.overlay ? `${j.overlay}. ` : ""}${j.reason}` })
+        setMsg({ tone: "warning", text: `Can't crop this one: ${j.overlay ? `${j.overlay}. ` : ""}${j.reason} Use Generate photo (from a photo you own) or Upload clean photo.` })
         return
       }
       const src = `${j.src}${String(j.src).includes("?") ? "&" : "?"}width=2048`
-      const bmp = await createImageBitmap(await (await fetch(src)).blob())
-      const { x0, y0, x1, y1 } = j.crop as { x0: number; y0: number; x1: number; y1: number }
-      const sx = Math.round(x0 * bmp.width), sy = Math.round(y0 * bmp.height)
-      const sw = Math.round((x1 - x0) * bmp.width), sh = Math.round((y1 - y0) * bmp.height)
-      const c = document.createElement("canvas")
-      c.width = sw; c.height = sh
-      const ctx = c.getContext("2d")
-      if (!ctx) throw new Error("Couldn't edit the photo")
-      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, sw, sh)
-      ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh)
-      setPreview({ r, before: src, after: c.toDataURL("image/jpeg", 0.92), overlay: j.overlay, title: j.title })
+      const after = await toJpeg(await (await fetch(src)).blob(), 2048, j.crop)
+      setPreview({ r, before: src, after, note: `Found: ${j.overlay}. The crop removes it; check the product is fully visible.`, title: j.title })
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     finally { setBusy(null) }
   }
@@ -187,9 +221,7 @@ export default function GmcHealthPage() {
     if (!preview) return
     const { r, after, title } = preview
     setPreview(null)
-    const filename = `${slug(title)}-${slug(colourOf(r.title) || "photo")}.jpg`
-    await post(`img-${r.offer_id}`, { action: "replace-image", store: r.store, variant_id: r.variant_id, image: after.split(",")[1], filename },
-      (j) => `Fixed: new photo "${filename}" on ${j.variants} variant${j.variants === 1 ? "" : "s"} (${((j.colours as string[]) || []).join(", ")}) of ${j.title}. Simprosys sends it to Merchant Center and Google re-reviews it; the product leaves this list after approval (synced hourly).`)
+    await sendPhoto(r, after, fileFor(r, title))
   }
 
   // Photo already replaced from here: wait for Google instead of uploading again
@@ -229,11 +261,12 @@ export default function GmcHealthPage() {
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.7)" }} onClick={() => setPreview(null)}>
               <div className="glass rounded-xl p-4 max-w-3xl w-full" style={{ background: "var(--bg, #0b0d12)" }} onClick={(e) => e.stopPropagation()}>
                 <div className="text-[12px] font-semibold mb-1" style={{ color: "var(--text)" }}>Fix: {preview.title}{colourOf(preview.r.title) ? ` (${colourOf(preview.r.title)})` : ""}</div>
-                <div className="text-[10px] mb-3" style={{ color: "var(--text-muted)" }}>Found: {preview.overlay}. The crop removes it; check the product is fully visible.</div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div><div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>Now (disapproved)</div><img src={preview.before} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>
-                  <div><div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>After the fix</div><img src={preview.after} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>
+                <div className="text-[10px] mb-3" style={{ color: "var(--text-muted)" }}>{preview.note}</div>
+                <div className={`grid ${preview.before ? "grid-cols-2" : "grid-cols-1"} gap-3`}>
+                  {preview.before && <div><div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>{preview.generated ? "Your photo (source)" : "Now (disapproved)"}</div><img src={preview.before} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>}
+                  <div><div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>New photo for Google</div><img src={preview.after} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>
                 </div>
+                <div className="text-[9px] mt-2" style={{ color: "var(--text-dim)" }}>Apply: checked for text, logos and watermarks, saved as &quot;{fileFor(preview.r, preview.title)}&quot;, swapped on every variant of this colour; the flagged photo is deleted and Google re-reviews.</div>
                 <div className="flex justify-end gap-2 mt-3">
                   <Button size="sm" variant="ghost" onClick={() => setPreview(null)}>Cancel</Button>
                   <Button size="sm" onClick={applyPreview}>Apply: swap photo in Shopify</Button>
@@ -372,7 +405,13 @@ export default function GmcHealthPage() {
                                             ) : (
                                               <>
                                                 {noAuto[`${r.store}|${r.product_id}`] ? (
-                                                  <Badge tone="amber" title={noAuto[`${r.store}|${r.product_id}`]}>Needs a new photo</Badge>
+                                                  <>
+                                                    <Badge tone="amber" title={noAuto[`${r.store}|${r.product_id}`]}>Needs a new photo</Badge>
+                                                    <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => generatePhoto(r)} disabled={!!busy}
+                                                      title="Pick a photo you own (sample shot or your supplier's clean photo): Gemini makes an on-model studio shot in this colour. Preview first.">
+                                                      {busy === `gen-${r.offer_id}` ? "Generating…" : "Generate photo"}
+                                                    </button>
+                                                  </>
                                                 ) : (
                                                   <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => autoFix(r)} disabled={!!busy}
                                                     title="Claude checks the photo and crops off supplier codes, promo text, badges or borders (preview first). Brand watermarks are never removed.">

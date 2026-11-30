@@ -10,7 +10,7 @@ import {
   isCounterfeit, blocksShopping, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
 } from "@/lib/gmc-health"
 import { productStats30d } from "@/lib/gmc-health-stats"
-import { analyseOverlay } from "@/lib/gmc-image-fix"
+import { analyseOverlay, analyseOverlayData, generateProductPhoto } from "@/lib/gmc-image-fix"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -235,6 +235,17 @@ export async function POST(req: NextRequest) {
       const verdict = await analyseOverlay(img.src)
       return NextResponse.json({ ok: true, ...img, ...verdict })
     }
+    if (b.action === "generate-image") {
+      // Generate photo: a photo the user owns → Gemini on-model studio shot in this colour (preview only)
+      if (GMC_STORES.indexOf(b.store) < 0) return NextResponse.json({ error: "Unknown store" }, { status: 400 })
+      const source = String(b.image || "")
+      if (!/^[A-Za-z0-9+/=]+$/.test(source) || source.length < 2000) return NextResponse.json({ error: "No valid photo received" }, { status: 400 })
+      if (source.length > 4_000_000) return NextResponse.json({ error: "Photo too large (max ~3 MB)" }, { status: 400 })
+      const src = await analyseOverlayData(source)
+      if (src.kind === "brand_watermark") return NextResponse.json({ error: `This photo has another brand's watermark (${src.overlay}). Start from a photo you own: a sample shot or your supplier's clean photo.` }, { status: 400 })
+      const out = await generateProductPhoto(source, { title: String(b.title || "").slice(0, 200), colour: b.colour ? String(b.colour).slice(0, 40) : null })
+      return NextResponse.json({ ok: true, ...out })
+    }
     if (b.action === "replace-image") {
       // Fix for image disapprovals: a clean photo for the flagged variant's whole colour
       if (GMC_STORES.indexOf(b.store) < 0) return NextResponse.json({ error: "Unknown store" }, { status: 400 })
@@ -246,6 +257,11 @@ export async function POST(req: NextRequest) {
       const { data: open } = await db.from("gmc_issues").select("product_id,title").eq("store", b.store).eq("variant_id", variantId).is("resolved_on", null).limit(1)
       if (!open?.length) return NextResponse.json({ error: "This variant has no open GMC issue" }, { status: 400 })
       const pid = String(open[0].product_id)
+      // GMC pre-check: the new photo must be clean. Another brand's watermark is never accepted;
+      // other overlays can be overridden after a warning (Claude can be wrong).
+      const check = await analyseOverlayData(image)
+      if (check.kind === "brand_watermark") return NextResponse.json({ error: `This photo has another brand's watermark (${check.overlay}). Use a photo you own.`, code: "brand" }, { status: 400 })
+      if (check.kind !== "none" && !b.override) return NextResponse.json({ error: `Google will likely reject this photo too: ${check.overlay}.`, code: "overlay" }, { status: 409 })
       const room = await feedRoom(b.store, pid, "image")
       if (!room.ok) return NextResponse.json({ error: room.error }, { status: 429 })
       const filename = String(b.filename || "photo.jpg").toLowerCase().replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").slice(0, 100)
