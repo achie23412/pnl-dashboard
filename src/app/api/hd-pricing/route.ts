@@ -32,7 +32,7 @@ function roundTo95(price: number): number {
 // Discount tiers: 40%, 50%, 60%, 70% off, or none
 type Tier = 40 | 50 | 60 | 70 | 0
 const TIERS: Tier[] = [40, 50, 60, 70, 0]
-const WEIGHTS = [25, 25, 20, 15, 15] // distribution across products
+const WEIGHTS = [20, 20, 20, 20, 20] // even distribution across products
 
 function pickTier(index: number, total: number): Tier {
   // Deterministic distribution based on position
