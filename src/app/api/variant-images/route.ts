@@ -5,32 +5,14 @@
 // Batches keep each call under the 60 s Vercel limit; call again with next_offset until done.
 // Only variants without a photo are changed; products stay draft/active as they are.
 import { NextRequest, NextResponse } from "next/server"
-import { getServiceClient } from "@/lib/supabase"
 import { SHOPIFY_STORES } from "@/lib/constants"
-import { fetchSourceJson, linkVariantImages, type LinkResult } from "@/lib/variant-images"
+import { fetchSourceJson, importedProducts, linkVariantImages, type LinkResult } from "@/lib/variant-images"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
-type Job = { shopify_product_id: string | null; source_url: string | null }
-
-async function productsFor(store: string) {
-  const db = getServiceClient()
-  const [a, b] = await Promise.all([
-    db.from("listing_jobs").select("shopify_product_id,source_url").eq("store", store).not("shopify_product_id", "is", null),
-    db.from("import_jobs").select("shopify_product_id,source_url").eq("store", store).not("shopify_product_id", "is", null),
-  ])
-  const seen = new Map<string, string>()
-  for (const j of [...((a.data || []) as Job[]), ...((b.data || []) as Job[])]) {
-    if (!j.shopify_product_id || !j.source_url) continue
-    const id = String(j.shopify_product_id).split("/").pop() as string
-    if (!seen.has(id)) seen.set(id, j.source_url)
-  }
-  return Array.from(seen.entries()).map(([id, url]) => ({ id, url }))
-}
-
 async function run(store: string, offset: number, limit: number, dryRun: boolean) {
-  const all = await productsFor(store)
+  const all = await importedProducts(store)
   const batch = all.slice(offset, offset + limit)
   const results: (LinkResult & { error?: string })[] = []
   for (const p of batch) {

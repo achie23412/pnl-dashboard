@@ -8,9 +8,9 @@ import { getShopifyToken } from "@/lib/shopify-sessions"
 const API = "2026-10"
 const COLOUR = /^(colou?rs?|couleur|farbe|kleur|colore|cor|färg|kolor)$/i
 
-type SrcImage = { id: number; variant_ids?: number[] }
+type SrcImage = { id: number; src?: string; variant_ids?: number[] }
 type SrcVariant = { id: number; image_id?: number | null; featured_image?: { id: number } | null; option1?: string | null; option2?: string | null; option3?: string | null }
-export type SourceJson = { options?: { name: string }[]; images?: SrcImage[]; variants?: SrcVariant[] }
+export type SourceJson = { title?: string; body_html?: string | null; options?: { name: string }[]; images?: SrcImage[]; variants?: SrcVariant[] }
 
 const norm = (s: string | null | undefined) => (s || "").trim().toLowerCase()
 
@@ -54,7 +54,25 @@ export function sourcePhotoByKey(src: SourceJson): { map: Map<string, number>; b
   return { map, byColour: ci >= 0 }
 }
 
-async function gql(store: string, query: string, variables: Record<string, unknown>) {
+// Our products in a store that came from an importer, with the source link saved on the job
+export async function importedProducts(store: string): Promise<{ id: string; url: string }[]> {
+  const { getServiceClient } = await import("@/lib/supabase")
+  const db = getServiceClient()
+  const [a, b] = await Promise.all([
+    db.from("listing_jobs").select("shopify_product_id,source_url").eq("store", store).not("shopify_product_id", "is", null),
+    db.from("import_jobs").select("shopify_product_id,source_url").eq("store", store).not("shopify_product_id", "is", null),
+  ])
+  type Job = { shopify_product_id: string | null; source_url: string | null }
+  const seen = new Map<string, string>()
+  for (const j of [...((a.data || []) as Job[]), ...((b.data || []) as Job[])]) {
+    if (!j.shopify_product_id || !j.source_url) continue
+    const id = String(j.shopify_product_id).split("/").pop() as string
+    if (!seen.has(id)) seen.set(id, j.source_url)
+  }
+  return Array.from(seen.entries()).map(([id, url]) => ({ id, url }))
+}
+
+export async function gql(store: string, query: string, variables: Record<string, unknown>) {
   const cfg = SHOPIFY_STORES[store]
   if (!cfg) throw new Error(`Unknown store ${store}`)
   const token = await getShopifyToken(cfg.domain, cfg.envKey)
