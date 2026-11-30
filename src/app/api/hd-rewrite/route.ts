@@ -6,12 +6,12 @@ import { getShopifyToken } from "@/lib/shopify-sessions"
 import { checkListing } from "@/lib/gmc-check"
 import { parseListing, type GeneratedListing, type SourceProduct } from "@/lib/listing-workflow"
 
-export const maxDuration = 300
+export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
 const API_VERSION = "2026-10"
 const MODEL = "claude-sonnet-5-5"
-const BATCH_SIZE = 5
+const BATCH_SIZE = 3
 
 const AU_REWRITE_PROMPT = `You are rewriting a product listing for Helen Downey, an Australian online fashion store that ships to Australia only. Rewrite the listing in Australian English using search terms Australians actually type into Google.
 
