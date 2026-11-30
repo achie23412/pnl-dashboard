@@ -53,6 +53,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   const [running, setRunning] = useState<{ done: number; total: number } | null>(null)
   const [stage, setStage] = useState("review")
   const [openId, setOpenId] = useState<number | null>(null)
+  const [approving, setApproving] = useState<{ done: number; total: number } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -101,6 +102,34 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     }
     setRunning(null)
     setUrls("")
+    load()
+  }
+
+  const approvable = useMemo(() => jobs.filter((j) => {
+    if (j.status !== "review" || !j.before || !j.after || !j.price) return false
+    const issues = checkListing(
+      { ...j.after, price: j.price, images: j.before.images, variants: j.before.variants },
+      `${j.before.title} ${j.before.description} ${j.before.productType} ${j.before.tags.join(" ")}`,
+    )
+    return isReady(issues)
+  }), [jobs])
+
+  const approveAll = async () => {
+    if (!approvable.length) return
+    setApproving({ done: 0, total: approvable.length })
+    for (let i = 0; i < approvable.length; i++) {
+      try {
+        const res = await fetch("/api/listing-workflow", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: approvable[i].id, action: "approve" }),
+        })
+        const data = await res.json()
+        if (res.ok && data?.id) replace(data)
+      } catch { /* individual card shows errors on reload */ }
+      setApproving({ done: i + 1, total: approvable.length })
+    }
+    setApproving(null)
     load()
   }
 
@@ -179,6 +208,16 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               {s.label} <span style={{ opacity: 0.6 }}>{counts[s.key]}</span>
             </button>
           ))}
+          {stage === "review" && approvable.length > 0 && (
+            <button
+              onClick={approveAll}
+              disabled={!!approving}
+              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+              style={{ background: "#10b981", color: "#fff" }}
+            >
+              {approving ? `Approving… ${approving.done}/${approving.total}` : `Approve all (${approvable.length})`}
+            </button>
+          )}
           <div className="ml-auto text-[10px]" style={{ color: "var(--text-dim)" }}>
             Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}
           </div>
