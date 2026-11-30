@@ -336,10 +336,37 @@ const NAV_SECTIONS: NavSection[] = [
   },
 ]
 
-function StoreSelector() {
+type StoreSummary = {
+  stores: number
+  products: number
+  live: number
+  gmc: number
+  perStore: { store: string; products: number | null; live: number | null; gmc: number | null; error: string | null }[]
+}
+
+function StoreSelector({ enabled }: { enabled: boolean }) {
+  const [s, setS] = useState<StoreSummary | null>(null)
+  useEffect(() => {
+    if (!enabled) return
+    const load = () =>
+      fetch("/api/store-summary")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => j && setS(j))
+        .catch(() => {})
+    load()
+    window.addEventListener("pnl-refreshed", load)
+    return () => window.removeEventListener("pnl-refreshed", load)
+  }, [enabled])
+  const n = (v: number) => v.toLocaleString("en-GB")
+  const tip = s
+    ? s.perStore
+        .map((r) => (r.error ? `${r.store}: couldn't load` : `${r.store}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.gmc != null ? ` · ${n(r.gmc)} in GMC` : ""}`))
+        .join("\n")
+    : undefined
   return (
     <div
       className="flex items-center gap-2 px-3 py-1.5 mx-2.5 rounded-lg cursor-pointer"
+      title={tip}
       style={{
         background: "rgba(255,255,255,0.04)",
         border: "1px solid rgba(255,255,255,0.06)",
@@ -353,7 +380,9 @@ function StoreSelector() {
       </div>
       <div>
         <div className="text-[10px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
-        <div className="text-[8px]" style={{ color: "var(--text-dim)" }}>5 stores · 48 products · 3 live</div>
+        <div className="text-[8px]" style={{ color: "var(--text-dim)" }}>
+          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live · ${n(s.gmc)} in GMC` : "Loading…"}
+        </div>
       </div>
     </div>
   )
@@ -504,7 +533,7 @@ export function NavBar() {
 
       {/* Store selector */}
       <div className="py-2">
-        <StoreSelector />
+        <StoreSelector enabled={pathname !== "/login" && role != null && role !== "cs"} />
       </div>
 
       <div className="mx-3 h-px" style={{ background: "rgba(255,255,255,0.06)" }} />

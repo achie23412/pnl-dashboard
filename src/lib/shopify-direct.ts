@@ -11,7 +11,7 @@ export interface RefundRow { date: string; store: string; order_id: string; refu
 
 type Gql<T> = { data?: T; errors?: { message: string; extensions?: { code?: string } }[] }
 
-async function gql<T>(domain: string, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
+export async function gql<T>(domain: string, token: string, query: string, variables: Record<string, unknown>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(`https://${domain}/admin/api/${API}/graphql.json`, {
       method: "POST",
