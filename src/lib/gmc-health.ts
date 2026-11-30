@@ -238,10 +238,20 @@ export async function productStatuses(store: string, ids: string[]): Promise<Rec
   return out
 }
 
+// The photo Google sees for a variant (its own photo, else the product's first photo)
+export async function variantImage(store: string, variantId: string) {
+  const v = await shopify<{ variant: { product_id: number; image_id: number | null } }>(store, `variants/${variantId}.json`)
+  const p = await shopify<{ product: { title: string; images: { id: number; position: number; src: string }[] } }>(store, `products/${v.variant.product_id}.json?fields=id,title,images`)
+  const images = [...(p.product.images || [])].sort((a, b) => a.position - b.position)
+  const img = images.find((i) => i.id === v.variant.image_id) || images[0]
+  if (!img) throw new Error("This product has no photo")
+  return { product_id: String(v.variant.product_id), title: p.product.title, image_id: String(img.id), src: img.src }
+}
+
 // GMC image fix: put a clean photo on every variant that shows the flagged photo (the whole colour),
 // in the same spot in the gallery, then delete the flagged photo. Google re-checks within a few days.
 export async function replaceVariantImage(store: string, variantId: string, attachment: string, filename: string) {
-  type Img = { id: number; position: number; variant_ids: number[] }
+  type Img = { id: number; position: number; variant_ids: number[]; src: string }
   type Var = { id: number; image_id: number | null; title: string }
   const v = await shopify<{ variant: { id: number; product_id: number; image_id: number | null } }>(store, `variants/${variantId}.json`)
   const pid = String(v.variant.product_id)
@@ -260,7 +270,8 @@ export async function replaceVariantImage(store: string, variantId: string, atta
   return {
     product_id: pid, title: p.product.title, variants: variantIds.length, variant_ids: variantIds.map(String),
     colours: p.product.variants.filter(usesOld).map((x) => x.title.split(" / ")[0]).filter((c, i, a) => a.indexOf(c) === i),
-    old_image_id: oldId ? String(oldId) : null, new_image_id: String(created.image.id), src: created.image.src,
+    old_image_id: oldId ? String(oldId) : null, old_src: images.find((i) => i.id === oldId)?.src || null,
+    new_image_id: String(created.image.id), src: created.image.src,
   }
 }
 

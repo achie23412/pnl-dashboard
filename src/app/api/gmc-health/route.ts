@@ -7,9 +7,10 @@ import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
   GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, usageToday, syncStore, markSyncError,
-  isCounterfeit, blocksShopping, replaceVariantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
+  isCounterfeit, blocksShopping, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
 } from "@/lib/gmc-health"
 import { productStats30d } from "@/lib/gmc-health-stats"
+import { analyseOverlay } from "@/lib/gmc-image-fix"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -225,6 +226,15 @@ export async function POST(req: NextRequest) {
       })), "owner")
       return NextResponse.json({ ok: true, results, skipped: items.length - allowed.length })
     }
+    if (b.action === "analyse-image") {
+      // Step 1 of "Fix automatically": can the overlay be cropped off? (never brand watermarks)
+      if (GMC_STORES.indexOf(b.store) < 0) return NextResponse.json({ error: "Unknown store" }, { status: 400 })
+      const variantId = String(b.variant_id || "").replace(/\D/g, "")
+      if (!variantId) return NextResponse.json({ error: "variant_id required" }, { status: 400 })
+      const img = await variantImage(b.store, variantId)
+      const verdict = await analyseOverlay(img.src)
+      return NextResponse.json({ ok: true, ...img, ...verdict })
+    }
     if (b.action === "replace-image") {
       // Fix for image disapprovals: a clean photo for the flagged variant's whole colour
       if (GMC_STORES.indexOf(b.store) < 0) return NextResponse.json({ error: "Unknown store" }, { status: 400 })
@@ -238,10 +248,10 @@ export async function POST(req: NextRequest) {
       const pid = String(open[0].product_id)
       const room = await feedRoom(b.store, pid, "image")
       if (!room.ok) return NextResponse.json({ error: room.error }, { status: 429 })
-      const filename = String(b.filename || "photo.jpg").replace(/[^\w.-]+/g, "-").slice(0, 80)
+      const filename = String(b.filename || "photo.jpg").toLowerCase().replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").slice(0, 100)
       const r = await replaceVariantImage(b.store, variantId, image, filename)
       await logFeedChange({ store: b.store, product_id: r.product_id, variant_id: variantId, title: r.title, kind: "image",
-        old_value: r.old_image_id ? `photo ${r.old_image_id}` : null, new_value: `photo ${r.new_image_id} on variants ${r.variant_ids.join(",")}`, reason: `GMC fix: new photo for ${r.colours.join(", ") || "variant"} (${r.variants} variants)` }, "owner")
+        old_value: r.old_image_id ? `photo ${r.old_image_id}${r.old_src ? ` ${r.old_src.split("?")[0]}` : ""}` : null, new_value: `photo ${r.new_image_id} on variants ${r.variant_ids.join(",")}`, reason: `GMC fix: new photo for ${r.colours.join(", ") || "variant"} (${r.variants} variants)` }, "owner")
       return NextResponse.json({ ok: true, ...r })
     }
     if (b.action === "log") {

@@ -152,6 +152,46 @@ export default function GmcHealthPage() {
     }
     input.click()
   }
+  // Fix automatically: Claude checks the photo; supplier codes / promo text / badges / borders at
+  // the edge are cropped off (preview first). Brand watermarks are never removed: upload instead.
+  const [preview, setPreview] = useState<{ r: Issue; before: string; after: string; overlay: string; title: string } | null>(null)
+  const [noAuto, setNoAuto] = useState<Record<string, string>>({})
+  const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 70)
+  const autoFix = async (r: Issue) => {
+    setBusy(`auto-${r.offer_id}`); setMsg(null)
+    try {
+      const res = await fetch("/api/gmc-health", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyse-image", store: r.store, variant_id: r.variant_id }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok || j.error) throw new Error(j.error || `HTTP ${res.status}`)
+      if (!j.fixable || !j.crop) {
+        setNoAuto((m) => ({ ...m, [`${r.store}|${r.product_id}`]: `${j.overlay ? `${j.overlay}. ` : ""}${j.reason}` }))
+        setMsg({ tone: "warning", text: `Can't fix this one automatically: ${j.overlay ? `${j.overlay}. ` : ""}${j.reason}` })
+        return
+      }
+      const src = `${j.src}${String(j.src).includes("?") ? "&" : "?"}width=2048`
+      const bmp = await createImageBitmap(await (await fetch(src)).blob())
+      const { x0, y0, x1, y1 } = j.crop as { x0: number; y0: number; x1: number; y1: number }
+      const sx = Math.round(x0 * bmp.width), sy = Math.round(y0 * bmp.height)
+      const sw = Math.round((x1 - x0) * bmp.width), sh = Math.round((y1 - y0) * bmp.height)
+      const c = document.createElement("canvas")
+      c.width = sw; c.height = sh
+      const ctx = c.getContext("2d")
+      if (!ctx) throw new Error("Couldn't edit the photo")
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, sw, sh)
+      ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh)
+      setPreview({ r, before: src, after: c.toDataURL("image/jpeg", 0.92), overlay: j.overlay, title: j.title })
+    } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+    finally { setBusy(null) }
+  }
+  const applyPreview = async () => {
+    if (!preview) return
+    const { r, after, title } = preview
+    setPreview(null)
+    const filename = `${slug(title)}-${slug(colourOf(r.title) || "photo")}.jpg`
+    await post(`img-${r.offer_id}`, { action: "replace-image", store: r.store, variant_id: r.variant_id, image: after.split(",")[1], filename },
+      (j) => `Fixed: new photo "${filename}" on ${j.variants} variant${j.variants === 1 ? "" : "s"} (${((j.colours as string[]) || []).join(", ")}) of ${j.title}. Simprosys sends it to Merchant Center and Google re-reviews it; the product leaves this list after approval (synced hourly).`)
+  }
+
   // Photo already replaced from here: wait for Google instead of uploading again
   const photoDone = (r: Issue) => (r.variant_id ? (data?.changes || []).find((c) => c.kind === "image" && c.status === "applied" && c.store === r.store && (c.new_value || "").split(/[^\d]+/).indexOf(r.variant_id as string) > 1) : undefined)
 
@@ -185,6 +225,22 @@ export default function GmcHealthPage() {
       {err ? <Notice tone="error">{err}</Notice> : !data ? <Loading /> : (
         <>
           {msg && <div className="mb-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
+          {preview && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.7)" }} onClick={() => setPreview(null)}>
+              <div className="glass rounded-xl p-4 max-w-3xl w-full" style={{ background: "var(--bg, #0b0d12)" }} onClick={(e) => e.stopPropagation()}>
+                <div className="text-[12px] font-semibold mb-1" style={{ color: "var(--text)" }}>Fix: {preview.title}{colourOf(preview.r.title) ? ` (${colourOf(preview.r.title)})` : ""}</div>
+                <div className="text-[10px] mb-3" style={{ color: "var(--text-muted)" }}>Found: {preview.overlay}. The crop removes it; check the product is fully visible.</div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>Now (disapproved)</div><img src={preview.before} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>
+                  <div><div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>After the fix</div><img src={preview.after} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>
+                </div>
+                <div className="flex justify-end gap-2 mt-3">
+                  <Button size="sm" variant="ghost" onClick={() => setPreview(null)}>Cancel</Button>
+                  <Button size="sm" onClick={applyPreview}>Apply: swap photo in Shopify</Button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {needsSetup && (
             <Panel title="Setup" sub="GMC Health reads Google's Merchant API with a service account. Steps 1–3 are yours (keys never go through chat); then fill in the IDs here." className="mb-3">
@@ -314,10 +370,20 @@ export default function GmcHealthPage() {
                                                 <button className={btn} style={{ color: "var(--text-dim)", border: "1px solid rgba(255,255,255,0.1)" }} onClick={() => uploadPhoto(r)} disabled={!!busy}>Upload again</button>
                                               </>
                                             ) : (
-                                              <button className={btn} style={{ background: "rgba(34,197,94,0.2)", color: "#bbf7d0" }} onClick={() => uploadPhoto(r)} disabled={!!busy}
-                                                title="Pick a clean photo: it goes on every variant that shows the flagged photo, and the flagged photo is deleted">
-                                                {busy === `img-${r.offer_id}` ? "Uploading…" : "Fix: upload clean photo"}
-                                              </button>
+                                              <>
+                                                {noAuto[`${r.store}|${r.product_id}`] ? (
+                                                  <Badge tone="amber" title={noAuto[`${r.store}|${r.product_id}`]}>Needs a new photo</Badge>
+                                                ) : (
+                                                  <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => autoFix(r)} disabled={!!busy}
+                                                    title="Claude checks the photo and crops off supplier codes, promo text, badges or borders (preview first). Brand watermarks are never removed.">
+                                                    {busy === `auto-${r.offer_id}` ? "Checking photo…" : "Fix automatically"}
+                                                  </button>
+                                                )}
+                                                <button className={btn} style={{ background: "rgba(99,102,241,0.18)", color: "#c7d2fe" }} onClick={() => uploadPhoto(r)} disabled={!!busy}
+                                                  title="Pick a clean photo: it goes on every variant that shows the flagged photo, and the flagged photo is deleted">
+                                                  {busy === `img-${r.offer_id}` ? "Uploading…" : "Upload clean photo"}
+                                                </button>
+                                              </>
                                             )
                                           })()}
                                           {f.to === "draft" ? (
