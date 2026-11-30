@@ -15,6 +15,9 @@ export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
 const MODEL = "claude-sonnet-5-5"
+// Helen Downey's "size_chart" type is owned by the Shopify Claude Connector app, which this
+// dashboard can't write to, so its theme reads "hd_size_chart" (the dashboard's own type).
+const chartType = (store: string) => (store === "Helen Downey" ? "hd_size_chart" : "size_chart")
 // "Size", "US Size", "Shoe size", "EU-maat"… (a colour option never contains these words)
 const SIZE = /(size|maat|taille|größe|grösse|grootte|talla|taglia)/i
 const NUM = /^\d+(\.\d+)?(\s*[-–]\s*\d+(\.\d+)?)?$/
@@ -86,13 +89,14 @@ async function extract(client: Anthropic, src: Awaited<ReturnType<typeof fetchSo
 }
 
 async function ensureDefinition(store: string) {
-  const d = await gql(store, `{ metaobjectDefinitionByType(type: "size_chart") { id } }`, {})
+  const type = chartType(store)
+  const d = await gql(store, `query($t: String!) { metaobjectDefinitionByType(type: $t) { id } }`, { t: type })
   if (d.metaobjectDefinitionByType?.id) return "exists"
   const r = await gql(store, `mutation($d: MetaobjectDefinitionCreateInput!) {
       metaobjectDefinitionCreate(definition: $d) { metaobjectDefinition { id } userErrors { field message } }
     }`, {
     d: {
-      type: "size_chart",
+      type,
       name: "Size chart",
       displayNameKey: "title",
       access: { storefront: "PUBLIC_READ" },
@@ -111,29 +115,14 @@ async function ensureDefinition(store: string) {
   return "created"
 }
 
-async function one(store: string, p: { id: string; url: string }, client: Anthropic, write: boolean): Promise<Item> {
-  const gid = `gid://shopify/Product/${p.id}`
-  const d = await gql(store, `query($id: ID!) { product(id: $id) { handle title options { name values } } }`, { id: gid })
-  const prod = d.product
-  if (!prod) return { productId: gid, status: "product not found" }
-  const sizeOpt = (prod.options as { name: string; values: string[] }[]).find((o) => SIZE.test(o.name.trim()))
-  if (!sizeOpt) return { productId: gid, handle: prod.handle, title: prod.title, status: "no size option" }
-  const has = await gql(store, `query($h: MetaobjectHandleInput!) { metaobjectByHandle(handle: $h) { id } }`, { h: { type: "size_chart", handle: prod.handle } }).catch(() => ({ metaobjectByHandle: null }))
-  if (has.metaobjectByHandle?.id) return { productId: gid, handle: prod.handle, title: prod.title, status: "already has a chart" }
-
-  const src = await fetchSourceJson(p.url)
-  const chart = await extract(client, src, sizeOpt.values)
-  const base = { productId: gid, source: p.url, handle: prod.handle, title: prod.title, sizes: sizeOpt.values }
-  if (!chart) return { ...base, status: "no readable chart in source" }
-  if (!write) return { ...base, chart, status: "would create" }
-
+async function writeChart(store: string, gid: string, handle: string, title: string, chart: Chart) {
   const r = await gql(store, `mutation($h: MetaobjectHandleInput!, $m: MetaobjectUpsertInput!) {
       metaobjectUpsert(handle: $h, metaobject: $m) { metaobject { id } userErrors { field message } }
     }`, {
-    h: { type: "size_chart", handle: prod.handle },
+    h: { type: chartType(store), handle },
     m: {
       fields: [
-        { key: "title", value: prod.title },
+        { key: "title", value: title },
         { key: "unit", value: chart.unit },
         { key: "columns", value: JSON.stringify(chart.columns) },
         { key: "rows", value: chart.rows.map((row) => row.join("|")).join("\n") },
@@ -143,6 +132,48 @@ async function one(store: string, p: { id: string; url: string }, client: Anthro
   })
   const errs = r.metaobjectUpsert.userErrors
   if (errs?.length) throw new Error(errs.map((e: { message: string }) => e.message).join("; "))
+}
+
+// Charts read from the source page in a browser (the size-chart pop-up), as the other stores were done.
+// Same checks as the AI route: our size labels only, numbers only, at least 2 rows.
+async function saveCharts(store: string, charts: { productId: string; columns: unknown; rows: unknown }[]) {
+  await ensureDefinition(store)
+  const out: Item[] = []
+  for (const c of charts.slice(0, 25)) {
+    const gid = String(c.productId).startsWith("gid://") ? String(c.productId) : `gid://shopify/Product/${c.productId}`
+    try {
+      const d = await gql(store, `query($id: ID!) { product(id: $id) { handle title options { name values } } }`, { id: gid })
+      const prod = d.product
+      const sizeOpt = prod && (prod.options as { name: string; values: string[] }[]).find((o) => SIZE.test(o.name.trim()))
+      if (!prod || !sizeOpt) { out.push({ productId: gid, status: prod ? "no size option" : "product not found" }); continue }
+      const chart = validate({ found: true, columns: c.columns, rows: c.rows }, sizeOpt.values)
+      if (!chart) { out.push({ productId: gid, handle: prod.handle, status: "chart rejected (sizes or numbers)" }); continue }
+      await writeChart(store, gid, prod.handle, prod.title, chart)
+      out.push({ productId: gid, handle: prod.handle, title: prod.title, chart, status: "created" })
+    } catch (e) {
+      out.push({ productId: gid, status: "error", error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  return { saved: out.filter((r) => r.status === "created").length, results: out }
+}
+
+async function one(store: string, p: { id: string; url: string }, client: Anthropic, write: boolean): Promise<Item> {
+  const gid = `gid://shopify/Product/${p.id}`
+  const d = await gql(store, `query($id: ID!) { product(id: $id) { handle title options { name values } } }`, { id: gid })
+  const prod = d.product
+  if (!prod) return { productId: gid, status: "product not found" }
+  const sizeOpt = (prod.options as { name: string; values: string[] }[]).find((o) => SIZE.test(o.name.trim()))
+  if (!sizeOpt) return { productId: gid, handle: prod.handle, title: prod.title, status: "no size option" }
+  const has = await gql(store, `query($h: MetaobjectHandleInput!) { metaobjectByHandle(handle: $h) { id } }`, { h: { type: chartType(store), handle: prod.handle } }).catch(() => ({ metaobjectByHandle: null }))
+  if (has.metaobjectByHandle?.id) return { productId: gid, handle: prod.handle, title: prod.title, status: "already has a chart" }
+
+  const src = await fetchSourceJson(p.url)
+  const chart = await extract(client, src, sizeOpt.values)
+  const base = { productId: gid, source: p.url, handle: prod.handle, title: prod.title, sizes: sizeOpt.values }
+  if (!chart) return { ...base, status: "no readable chart in source" }
+  if (!write) return { ...base, chart, status: "would create" }
+
+  await writeChart(store, gid, prod.handle, prod.title, chart)
   return { ...base, chart, status: "created" }
 }
 
@@ -175,6 +206,8 @@ export async function GET(req: NextRequest) {
   try {
     const q = req.nextUrl.searchParams
     const p = params(q.get("store"), q.get("offset"), q.get("limit"))
+    // list=1: every imported product with its source link (no AI, no Shopify calls)
+    if (q.get("list") === "1") return NextResponse.json({ products: await importedProducts(p.store) })
     return NextResponse.json(await run(p.store, p.offset, p.limit, false))
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
@@ -186,6 +219,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}))
     if (body.confirm !== true) return NextResponse.json({ error: "Send confirm: true to write. GET is the preview." }, { status: 400 })
     const p = params(body.store, body.offset, body.limit)
+    if (Array.isArray(body.charts)) return NextResponse.json(await saveCharts(p.store, body.charts))
     return NextResponse.json(await run(p.store, p.offset, p.limit, true))
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
