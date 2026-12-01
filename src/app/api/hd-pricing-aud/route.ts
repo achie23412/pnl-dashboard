@@ -84,7 +84,7 @@ async function buildPlans() {
   const db = getServiceClient()
   const { data: jobs, error } = await db.from("listing_jobs").select("shopify_product_id, source_url, before").eq("store", STORE)
   if (error) throw new Error(`listing_jobs: ${error.message}`)
-  const byId = new Map((jobs as Job[]).filter((j) => j.shopify_product_id).map((j) => [j.shopify_product_id, j]))
+  const byId = new Map((jobs as Job[]).filter((j) => j.shopify_product_id).map((j): [string, Job] => [j.shopify_product_id, j]))
   const products = await fetchProducts()
   const plans: Plan[] = []
   for (const p of products) {
@@ -102,8 +102,8 @@ async function buildPlans() {
       const pct = (1 - cp / cc) * 100
       plan.tier = TIERS.reduce((a, b) => (Math.abs(b - pct) < Math.abs(a - pct) ? b : a))
     }
-    const srcByTitle = new Map((job.before.variants || []).map((v) => [v.title.trim().toLowerCase(), Number(v.price)]))
-    const srcMin = job.before.price || Math.min(...[...srcByTitle.values()].filter((n) => n > 0))
+    const srcByTitle = new Map((job.before.variants || []).map((v): [string, number] => [v.title.trim().toLowerCase(), Number(v.price)]))
+    const srcMin = job.before.price || Math.min(...Array.from(srcByTitle.values()).filter((n) => n > 0))
     const curMin = Math.min(...vs.map((v) => Number(v.price)).filter((n) => n > 0))
     for (const v of vs) {
       const src = srcByTitle.get(v.title.trim().toLowerCase()) || null
