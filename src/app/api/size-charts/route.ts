@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic"
 const MODEL = "claude-sonnet-5-5"
 const chartType = (_store: string) => "size_chart"
 // Helen Downey: Shopify refuses this app any size-chart metaobject type ("reserved for use by another
-// application"), so the chart goes in a product metafield hd.size_chart (JSON, same shape the theme's
+// application"), so the chart goes in a product metafield custom.hd_size_chart (JSON, same shape the theme's
 // renderer uses: {unit, columns, rows:[{size, values}]}); the HD theme's size chart block reads it.
 const useMetafield = (store: string) => store === "Helen Downey"
 // "Size", "US Size", "Shoe size", "EU-maat"… (a colour option never contains these words)
@@ -121,7 +121,7 @@ async function writeChart(store: string, gid: string, handle: string, title: str
   if (useMetafield(store)) {
     const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
     const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
-      m: [{ ownerId: gid, namespace: "hd", key: "size_chart", type: "json", value }],
+      m: [{ ownerId: gid, namespace: "custom", key: "hd_size_chart", type: "json", value }],
     })
     const e = m.metafieldsSet.userErrors
     if (e?.length) throw new Error(e.map((x: { message: string }) => x.message).join("; "))
