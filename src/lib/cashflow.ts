@@ -445,11 +445,7 @@ export async function buildCashflow(): Promise<CashflowData> {
         : whopBalance?.available
           ? `Whop balance connected via API (${whopAccts.map((a) => a.label).join(", ")}).`
           : "Whop: WHOP_API_KEY not set.",
-      paypal.eur
-        ? "PayPal balance read live from PayPal."
-        : paypal.error
-          ? `PayPal API error: ${paypal.error}`
-          : "PayPal: add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in Vercel to read it live; until then type it in on this page.",
+      ...(paypal.eur ? ["PayPal balance read live from PayPal."] : paypal.error ? [`PayPal API error: ${paypal.error}`] : []),
       "Whale Checkout pays out into the stores' Whop accounts, so it's inside the Whop balance. Bank accounts (and Other) have no API: type them in on this page (saved for everyone, dated).",
       paypal.tracked
         ? `PayPal tracked from ${paypal.tracked.orders_30d} PayPal orders in 30 days (PayPal's own fee per order: ${"\u20ac"}${Math.round(paypal.tracked.fees_30d)}). Balance = ${paypal.tracked.anchor ? "the PayPal balance you typed in + money in since then" : "last 30 days' net, assuming nothing was withdrawn: type in the real PayPal balance once to make it exact"}.`
