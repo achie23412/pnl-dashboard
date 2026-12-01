@@ -7,6 +7,7 @@ import {
   fetchLastActivities,
   fetchTasks,
   fetchProjects,
+  isHiddenMember,
 } from "@/lib/hubstaff"
 
 function day(offset: number) {
@@ -102,15 +103,19 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
     })
   }
 
+  // Former team members still in Hubstaff are left out (src/lib/hubstaff.ts)
+  const hiddenIds = new Set(members.filter((m) => isHiddenMember(m.user?.name)).map((m) => m.user_id))
+  const visibleTasks = tasks.filter((t) => !t.assignee_ids.length || t.assignee_ids.some((id) => !hiddenIds.has(id)))
+
   const tasksByUser = new Map<number, number>()
-  for (const t of tasks) {
+  for (const t of visibleTasks) {
     for (const uid of t.assignee_ids) {
       tasksByUser.set(uid, (tasksByUser.get(uid) || 0) + 1)
     }
   }
 
   const rows: MemberRow[] = members
-    .filter((m) => m.membership_status === "active")
+    .filter((m) => m.membership_status === "active" && !hiddenIds.has(m.user_id))
     .map((m) => {
       const last = lastMap.get(m.user_id)
       const todayData = todayByUser.get(m.user_id) || { tracked: 0, overall: 0 }
@@ -159,7 +164,7 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
     org_name: orgName,
     members: rows,
     projects: projects.map((p) => ({ id: p.id, name: p.name, status: p.status })),
-    tasks: tasks.slice(0, 50).map((t) => ({
+    tasks: visibleTasks.slice(0, 50).map((t) => ({
       id: t.id,
       summary: t.summary,
       status: t.status,
@@ -172,7 +177,7 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
       online_now: rows.filter((m) => m.online).length,
       total_hours_today: fmtSeconds(totalTrackedToday).display,
       total_hours_week: fmtSeconds(totalTrackedWeek).display,
-      active_tasks: tasks.length,
+      active_tasks: visibleTasks.length,
       avg_activity_today: avgActivity,
     },
     generated_at: new Date().toISOString(),

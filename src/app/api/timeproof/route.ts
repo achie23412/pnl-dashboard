@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
 import { parseTimeproof } from "@/lib/timeproof"
-import { fetchOrganizations, fetchMembers, fetchDailyActivities } from "@/lib/hubstaff"
+import { fetchOrganizations, fetchMembers, fetchDailyActivities, isHiddenMember } from "@/lib/hubstaff"
 
 export const dynamic = "force-dynamic"
 
@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
           d[a.date] = (d[a.date] || 0) + Math.round(a.tracked / 60)
           byUser.set(a.user_id, d)
         }
-        hubstaff = members.filter((x) => x.membership_status === "active" || byUser.has(x.user_id))
+        hubstaff = members.filter((x) => (x.membership_status === "active" || byUser.has(x.user_id)) && !isHiddenMember(x.user?.name))
           .map((x) => ({ user_id: x.user_id, name: x.user?.name || `User #${x.user_id}`, days: byUser.get(x.user_id) || {} }))
       }
     } catch (e) {
