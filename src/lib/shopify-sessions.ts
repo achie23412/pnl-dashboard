@@ -28,15 +28,39 @@ export async function getShopifyToken(domain: string, envKey: string): Promise<s
   const clientSecret = process.env[`SHOPIFY_CLIENT_SECRET_${suffix}`]
   if (!clientId || !clientSecret) return null
 
-  const res = await fetch(`https://${domain}/admin/oauth/access_token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret }),
-  })
-  if (!res.ok) throw new Error(`token ${res.status} ${await res.text()}`)
-  const json = await res.json()
-  return json.access_token || null
+  const cached = tokenCache.get(domain)
+  if (cached && cached.until > Date.now()) return cached.token
+
+  // Some stores (Lumé, 1 Dec 2026) sometimes hand out a token that Shopify then rejects (401) while
+  // a token asked for right after works. So check each new token once and ask again when it's refused.
+  let last: string | null = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(`https://${domain}/admin/oauth/access_token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret }),
+      cache: "no-store",
+    })
+    if (!res.ok) throw new Error(`token ${res.status} ${await res.text()}`)
+    const json = await res.json()
+    last = json.access_token || null
+    if (!last) return null
+    const check = await fetch(`https://${domain}/admin/api/${API_VERSION}/graphql.json`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": last },
+      body: JSON.stringify({ query: "{ shop { id } }" }),
+      cache: "no-store",
+    }).catch(() => null)
+    if (check && check.status !== 401) {
+      tokenCache.set(domain, { token: last, until: Date.now() + 10 * 60 * 1000 })
+      return last
+    }
+  }
+  return last
 }
+
+// Valid client-credentials tokens per store, reused for 10 minutes within one server instance
+const tokenCache = new Map<string, { token: string; until: number }>()
 
 export function hasAnySessionsCredentials(): boolean {
   return Object.values(SHOPIFY_STORES).some((c) => {

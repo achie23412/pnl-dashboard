@@ -39,8 +39,15 @@ export async function GET() {
       const tx = (o.transactions as Record<string, unknown>[]).map((t) => {
         let receipt: Record<string, unknown> = {}
         try { receipt = JSON.parse(String(t.receiptJson || "{}")) } catch { /* not json */ }
-        const pick: Record<string, unknown> = {}
-        for (const [k, v] of Object.entries(receipt)) if (/fee|amount|currency|settle|net|status|type/i.test(k) && typeof v !== "object") pick[k] = v
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const pus = (receipt.purchase_units as any[]) || []
+        const pick = pus.map((u) => ({
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          captures: ((u?.payments?.captures as any[]) || []).map((c) => ({ status: c.status, amount: c.amount, breakdown: c.seller_receivable_breakdown, time: c.create_time })),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          refunds: ((u?.payments?.refunds as any[]) || []).map((r) => ({ status: r.status, amount: r.amount, breakdown: r.seller_payable_breakdown })),
+          payment_keys: Object.keys(u?.payments || {}),
+        }))
         return { gateway: t.gateway, kind: t.kind, status: t.status, processedAt: t.processedAt, amountSet: t.amountSet, fees: t.fees, receipt_keys: Object.keys(receipt), receipt_money: pick }
       })
       return { createdAt: o.createdAt, status: o.displayFinancialStatus, gateways: o.paymentGatewayNames, total: o.totalPriceSet, refunds: o.refunds, tx }
