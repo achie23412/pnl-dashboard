@@ -23,8 +23,16 @@ const Q = `query {
 
 export async function GET() {
   const { domain, envKey } = SHOPIFY_STORES.LUMEGLASSES
-  const token = await getShopifyToken(domain, envKey)
-  if (!token) return NextResponse.json({ error: "no token" })
+  const tries: string[] = []
+  let token: string | null = null
+  for (let i = 0; i < 3; i++) {
+    const t = await getShopifyToken(domain, envKey)
+    if (!t) return NextResponse.json({ error: "no token" })
+    const r = await fetch(`https://${domain}/admin/api/2026-10/graphql.json`, { method: "POST", headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": t }, body: JSON.stringify({ query: "{ shop { id } }" }), cache: "no-store" })
+    tries.push(`try ${i + 1}: ${r.status} token ${t.slice(0, 6)}… len ${t.length}`)
+    if (r.ok) { token = t; break }
+  }
+  if (!token) return NextResponse.json({ tries })
   try {
     const d = await gql<{ orders: { nodes: Record<string, unknown>[] } }>(domain, token, Q, {})
     const out = d.orders.nodes.map((o) => {
@@ -37,7 +45,7 @@ export async function GET() {
       })
       return { createdAt: o.createdAt, status: o.displayFinancialStatus, gateways: o.paymentGatewayNames, total: o.totalPriceSet, refunds: o.refunds, tx }
     })
-    return NextResponse.json(out)
+    return NextResponse.json({ tries, out })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) })
   }
