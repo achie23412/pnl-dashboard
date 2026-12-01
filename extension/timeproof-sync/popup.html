@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font: 12px -apple-system, system-ui, sans-serif; width: 320px; margin: 0; padding: 12px; background: #111318; color: #e5e7eb; }
+    h1 { font-size: 13px; margin: 0 0 8px; }
+    .muted { color: #9ca3af; }
+    .ok { color: #34d399; }
+    .err { color: #f87171; }
+    .warn { color: #fbbf24; }
+    .w { border-top: 1px solid #2a2d35; padding: 6px 0; }
+    .row { display: flex; justify-content: space-between; gap: 8px; }
+    button { background: #4f46e5; color: #fff; border: 0; border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+    button.link { background: none; color: #9ca3af; padding: 0; text-decoration: underline; font-size: 11px; }
+    a { color: #a5b4fc; }
+    ol { padding-left: 16px; margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <h1>Timeproof sync</h1>
+  <div id="status" class="muted">Loading…</div>
+  <div id="workers"></div>
+  <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center;">
+    <button id="run">Sync now</button>
+    <span id="runmsg" class="muted"></span>
+  </div>
+  <div class="muted" style="margin-top: 10px;">
+    Syncs every day at 08:00 (or when Chrome opens, if it missed a day).
+    <ol>
+      <li>Open <a href="https://pnl-dashboard-rouge-six.vercel.app/team-hub" target="_blank">Team Hub</a> once as Owner: that connects this extension.</li>
+      <li>Sign in to <a href="https://v2.onlinejobs.ph/myaccount" target="_blank">OnlineJobs.ph</a> and open each worker's <b>Show Timeproof</b> once.</li>
+    </ol>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -32,6 +32,11 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next()
   }
 
+  // The Timeproof sync Chrome extension sends Timeproof pages with its own key; the route checks it
+  if (pathname === "/api/timeproof/sync" && req.method === "POST" && req.headers.get("authorization")?.startsWith("Bearer ")) {
+    return NextResponse.next()
+  }
+
   // The session must carry a valid signature and not be expired; the cookie existing isn't enough
   const role = await verifySession(req.cookies.get(SESSION_COOKIE)?.value)
   if (!role) {

@@ -42,6 +42,11 @@ export function TimeproofPanel() {
   const [importName, setImportName] = useState("")
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: "error" | "success" | "warning"; text: string } | null>(null)
+  // Owner only: the key the "Timeproof sync" Chrome extension picks up from this page
+  const [syncKey, setSyncKey] = useState<string | null>(null)
+  useEffect(() => {
+    fetch("/api/timeproof/sync", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => setSyncKey(j?.key || null)).catch(() => {})
+  }, [])
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setErr(null)
@@ -95,6 +100,9 @@ export function TimeproofPanel() {
     setBusy(false)
   }
 
+  const lastSync = Object.values(data?.workers || {}).reduce((a, w) => (w.imported_at > a ? w.imported_at : a), "")
+  const syncAgeH = lastSync ? (Date.now() - Date.parse(lastSync)) / 3600000 : null
+
   const right = (
     <>
       <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="px-2 py-1 rounded-md text-[10px]" style={box} />
@@ -104,7 +112,19 @@ export function TimeproofPanel() {
   )
 
   return (
-    <Panel title="OnlineJobs.ph Timeproof" sub="Hours from OnlineJobs.ph next to Hubstaff. OnlineJobs.ph has no API, so paste the Timeproof calendar to update." right={right}>
+    <Panel title="OnlineJobs.ph Timeproof" sub="Hours from OnlineJobs.ph next to Hubstaff. Synced daily by the Timeproof sync Chrome extension; pasting still works as a backup." right={right}>
+      {/* The extension reads this to connect itself (Owner only, never shown) */}
+      {syncKey && <span hidden data-timeproof-sync-key={syncKey} />}
+      {syncKey && (
+        <div className="mb-3 text-[10px] flex flex-wrap items-center gap-2" style={{ color: "var(--text-muted)" }}>
+          <Badge tone={syncAgeH != null && syncAgeH < 30 ? "green" : "amber"}>
+            {syncAgeH == null ? "Auto-sync: no hours yet" : syncAgeH < 30 ? `Auto-sync OK · last ${Math.round(syncAgeH)}h ago` : `Last sync ${Math.round(syncAgeH / 24)}d ago`}
+          </Badge>
+          <span>
+            Daily sync runs in your Chrome with the <b>Timeproof sync</b> extension (<a className="underline" href="/timeproof-sync-extension.zip" download>download</a> → unzip → chrome://extensions → Developer mode → Load unpacked). Stay signed in to OnlineJobs.ph and open each worker&apos;s Timeproof once; after that it syncs by itself every day.
+          </span>
+        </div>
+      )}
       {showImport && (
         <div className="mb-3 rounded-lg p-3" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
           <ol className="text-[10px] mb-2 list-decimal pl-4 space-y-0.5" style={{ color: "var(--text-muted)" }}>

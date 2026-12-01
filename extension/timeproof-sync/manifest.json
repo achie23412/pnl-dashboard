@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Timeproof sync",
+  "version": "1.0.0",
+  "description": "Sends your workers' OnlineJobs.ph Timeproof hours to the P&L dashboard (Team Hub) once a day, using your own OnlineJobs.ph login.",
+  "permissions": ["alarms", "storage"],
+  "host_permissions": ["https://*.onlinejobs.ph/*", "https://pnl-dashboard-rouge-six.vercel.app/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://*.onlinejobs.ph/*"], "js": ["onlinejobs.js"], "run_at": "document_idle" },
+    { "matches": ["https://pnl-dashboard-rouge-six.vercel.app/*"], "js": ["dashboard.js"], "run_at": "document_idle" }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "Timeproof sync" }
+}
