@@ -11,6 +11,15 @@ export async function GET() {
   return NextResponse.json({ rows: data || [] })
 }
 
+// DELETE ?processor=… — removes a typed-in balance (used for bank accounts on Cashflow)
+export async function DELETE(req: Request) {
+  const processor = new URL(req.url).searchParams.get("processor")
+  if (!processor) return NextResponse.json({ error: "processor needed" }, { status: 400 })
+  const { error } = await getServiceClient().from("processor_balances").delete().eq("processor", processor)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ ok: true })
+}
+
 // PUT { processor, balance_eur } — saved for everyone, dated today
 export async function PUT(req: Request) {
   const b = (await req.json().catch(() => null)) as { processor?: string; balance_eur?: number | string } | null
