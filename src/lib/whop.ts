@@ -57,9 +57,17 @@ interface PagedResponse<T> {
   page_info?: { end_cursor?: string; has_next_page?: boolean }
 }
 
+export interface WhopCurrencyBalance {
+  currency: string // usd, gbp, eur… (usdt counted as usd)
+  available: number // withdrawable now
+  pending: number // sales not yet settled
+  reserve: number // held back by Whop
+}
+
 export interface WhopBalance {
   available: boolean
-  balance_usd: number
+  balances: WhopCurrencyBalance[] // per currency, from the account's ledger
+  balance_usd: number // USD (and USDT) total only, kept for older screens
   pending_usd: number
   withdrawn_usd: number
   income_usd: number
@@ -70,57 +78,43 @@ export function whopConfigured(): boolean {
   return whopAccounts().length > 0
 }
 
-function numFromJson(v: unknown): number {
-  if (typeof v === "number") return v
-  if (typeof v === "string") return parseFloat(v) || 0
-  if (v && typeof v === "object" && "amount" in v) return numFromJson((v as AnyJson).amount)
-  return 0
-}
+const num = (v: unknown) => (typeof v === "number" ? v : parseFloat(String(v ?? "")) || 0)
 
-// Temporary diagnostic: Whop's raw balance answers per account (amounts only, no keys)
-export async function whopRawDebug(): Promise<unknown[]> {
-  return Promise.all(
-    whopAccounts().map(async (a) => {
-      const acct: Record<string, string> = a.accountId ? { account_id: a.accountId } : {}
-      const tryGet = (path: string, p: Record<string, string>) => whopFetch<AnyJson>(path, { ...p, ...acct }, a.key).catch((e) => ({ error: String(e).slice(0, 200) }))
-      return {
-        label: a.label,
-        summary: await tryGet("/financial_reports", { report_type: "balance_summary" }),
-        summary_gbp: await tryGet("/financial_reports", { report_type: "balance_summary", currency: "gbp" }),
-        ledger: await tryGet(`/ledger_accounts/${a.accountId || ""}`, {}),
-      }
-    }),
-  )
-}
-
+// Each Whop company keeps one balance per currency (a UK store sells in GBP): the ledger account has
+// them all. balance_summary only answers for one currency at a time (USD by default), which is why a
+// GBP balance used to show as $0.
 export async function fetchWhopBalance(account?: WhopAccount): Promise<WhopBalance> {
   const a = account || whopAccounts()[0]
-  if (!a) return { available: false, balance_usd: 0, pending_usd: 0, withdrawn_usd: 0, income_usd: 0, recent_payouts: [] }
+  if (!a) return { available: false, balances: [], balance_usd: 0, pending_usd: 0, withdrawn_usd: 0, income_usd: 0, recent_payouts: [] }
 
   const acct: Record<string, string> = a.accountId ? { account_id: a.accountId } : {}
-  const [report, payoutsRes] = await Promise.all([
-    whopFetch<AnyJson>("/financial_reports", { report_type: "balance_summary", ...acct }, a.key),
+  const [ledger, payoutsRes] = await Promise.all([
+    a.accountId ? whopFetch<AnyJson>(`/ledger_accounts/${a.accountId}`, {}, a.key) : Promise.reject(new Error("no Whop account id (WHOP_ACCOUNT_ID)")),
     whopFetch<PagedResponse<Payout>>("/payouts", { per_page: "10", ...acct }, a.key).catch((e) => {
       console.warn("[whop] payouts fetch failed (non-blocking):", e instanceof Error ? e.message : e)
       return { data: [] } as PagedResponse<Payout>
     }),
   ])
 
-  // The balance_summary response may use the new format (ending_balance,
-  // beginning_balance, rows) or the legacy flat fields. Parse both.
-  const balance = numFromJson(report.ending_balance) || numFromJson(report.total_balance) || numFromJson(report.total)
-  const pending = numFromJson(report.pending_balance) || numFromJson(report.total_pending_balance)
-  const withdrawn = numFromJson(report.total_withdrawals)
-  const income = numFromJson(report.total_income)
-
-  console.log("[whop] balance_summary keys:", Object.keys(report).join(", "), "| balance:", balance, "| pending:", pending)
+  const merged = new Map<string, WhopCurrencyBalance>()
+  for (const b of (ledger.balances as AnyJson[]) || []) {
+    const cur = String(b.currency || "usd").toLowerCase() === "usdt" ? "usd" : String(b.currency || "usd").toLowerCase()
+    const m = merged.get(cur) || { currency: cur, available: 0, pending: 0, reserve: 0 }
+    m.available += num(b.balance)
+    m.pending += num(b.pending_balance)
+    m.reserve += num(b.reserve_balance)
+    merged.set(cur, m)
+  }
+  const balances = Array.from(merged.values()).filter((b) => b.available || b.pending || b.reserve)
+  const usd = merged.get("usd")
 
   return {
     available: true,
-    balance_usd: balance,
-    pending_usd: pending,
-    withdrawn_usd: withdrawn,
-    income_usd: income,
+    balances,
+    balance_usd: usd ? usd.available + usd.pending + usd.reserve : 0,
+    pending_usd: 0,
+    withdrawn_usd: 0,
+    income_usd: 0,
     recent_payouts: (payoutsRes.data || []).map((p) => ({
       id: p.id,
       amount_usd: parseFloat(p.usd_amount) || parseFloat(p.amount) || 0,

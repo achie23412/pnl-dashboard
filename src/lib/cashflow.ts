@@ -21,6 +21,7 @@ import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur,
 import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
 import { whopAccounts, fetchWhopBalance, type WhopBalance } from "@/lib/whop"
+import { paypalConfigured, fetchPaypalBalances, type PaypalBalance } from "@/lib/paypal"
 
 export const PROCESSORS = ["Shopify Payments", "PayPal", "Whop", "Whale Checkout", "Other"] as const
 export type Processor = (typeof PROCESSORS)[number]
@@ -97,7 +98,9 @@ export interface CashflowData {
   payouts: { date: string; store: string; amount: number; currency: string; status: string }[]
   whop_balance: WhopBalance | null // all Whop accounts added up
   whop_error: string | null
-  whop_accounts: { label: string; balance: WhopBalance | null; error: string | null }[]
+  whop_accounts: { label: string; balance: WhopBalance | null; error: string | null; eur: { available: number; pending: number; reserve: number; total: number } | null }[]
+  whop_eur: { available: number; pending: number; reserve: number; total: number } | null // all Whop accounts, all currencies, today's rate
+  paypal: { configured: boolean; balances: PaypalBalance[]; eur: { available: number; withheld: number; total: number } | null; as_of: string | null; error: string | null }
   whop_uncovered: string[] // stores taking Whop payments without a Whop account connected here
   excluded_orders: { count: number; eur: number } // unpaid, voided or test orders left out of incoming
   notes: string[]
@@ -274,12 +277,55 @@ export async function buildCashflow(): Promise<CashflowData> {
       }
     }),
   )
+  // Whop in EUR: every currency each account holds (a UK store's Whop money is GBP), at today's rate
+  const whopCur = (c: string): Currency => asCur(c.toUpperCase() === "USDT" ? "USD" : c.toUpperCase())
+  const whopEurOf = (b: WhopBalance | null) => {
+    if (!b?.available) return null
+    const e = { available: 0, pending: 0, reserve: 0, total: 0 }
+    for (const x of b.balances || []) {
+      const c = whopCur(x.currency)
+      e.available += toEur(x.available, c, to, rates)
+      e.pending += toEur(x.pending, c, to, rates)
+      e.reserve += toEur(x.reserve, c, to, rates)
+    }
+    e.total = e.available + e.pending + e.reserve
+    return { available: round(e.available), pending: round(e.pending), reserve: round(e.reserve), total: round(e.total) }
+  }
+  const whopAcctsEur = whopAccts.map((a) => ({ ...a, eur: whopEurOf(a.balance) }))
+  const whopEurList = whopAcctsEur.map((a) => a.eur).filter((x): x is NonNullable<typeof x> => !!x)
+  const whopEur = whopEurList.length
+    ? whopEurList.reduce((t, e) => ({ available: round(t.available + e.available), pending: round(t.pending + e.pending), reserve: round(t.reserve + e.reserve), total: round(t.total + e.total) }), { available: 0, pending: 0, reserve: 0, total: 0 })
+    : null
+
+  // PayPal straight from PayPal when its API keys are set; otherwise it stays a typed-in balance
+  const paypal: CashflowData["paypal"] = { configured: paypalConfigured(), balances: [], eur: null, as_of: null, error: null }
+  if (paypal.configured) {
+    try {
+      const pb = await fetchPaypalBalances()
+      paypal.balances = pb.balances
+      paypal.as_of = pb.as_of
+      const e = { available: 0, withheld: 0, total: 0 }
+      for (const b of pb.balances) {
+        const c = asCur(b.currency)
+        e.available += toEur(b.available, c, to, rates)
+        e.withheld += toEur(b.withheld, c, to, rates)
+        e.total += toEur(b.total, c, to, rates)
+      }
+      paypal.eur = { available: round(e.available), withheld: round(e.withheld), total: round(e.total) }
+      const pp = proc.get("PayPal")
+      if (pp) pp.balance_known = true
+    } catch (e) {
+      paypal.error = e instanceof Error ? e.message : String(e)
+    }
+  }
+
   const whopLabels = new Set(whopAccts.filter((a) => a.balance?.available).map((a) => a.label))
   const whopUncovered = (proc.get("Whop")?.stores || []).filter((s) => !whopLabels.has(s))
   const okAccts = whopAccts.filter((a) => a.balance?.available)
   const whopBalance: WhopBalance | null = okAccts.length
     ? {
         available: true,
+        balances: okAccts.flatMap((a) => a.balance!.balances || []),
         balance_usd: okAccts.reduce((x, a) => x + a.balance!.balance_usd, 0),
         pending_usd: okAccts.reduce((x, a) => x + a.balance!.pending_usd, 0),
         withdrawn_usd: okAccts.reduce((x, a) => x + a.balance!.withdrawn_usd, 0),
@@ -312,7 +358,9 @@ export async function buildCashflow(): Promise<CashflowData> {
     payouts: payoutList.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 25),
     whop_balance: whopBalance,
     whop_error: whopError,
-    whop_accounts: whopAccts,
+    whop_accounts: whopAcctsEur,
+    whop_eur: whopEur,
+    paypal,
     whop_uncovered: whopUncovered,
     excluded_orders: { count: excluded.count, eur: round(excluded.eur) },
     notes: [
@@ -323,7 +371,12 @@ export async function buildCashflow(): Promise<CashflowData> {
         : whopBalance?.available
           ? `Whop balance connected via API (${whopAccts.map((a) => a.label).join(", ")}).`
           : "Whop: WHOP_API_KEY not set.",
-      "PayPal, Whale Checkout and Other have no API here: type their balance in on this page (saved for everyone).",
+      paypal.eur
+        ? "PayPal balance read live from PayPal."
+        : paypal.error
+          ? `PayPal API error: ${paypal.error}`
+          : "PayPal: add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in Vercel to read it live; until then type it in on this page.",
+      "Whale Checkout, Other and bank accounts have no API here: type their balance in on this page (saved for everyone, dated).",
       "Outgoing = ad spend + COGS (ShipGoods) + refunds + Shopify Payments fees. Whop and PayPal fees, agency fees, apps and team costs are not included.",
     ],
   }

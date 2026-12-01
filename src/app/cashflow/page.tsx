@@ -15,12 +15,18 @@ function processorStatus(name: string, data: CashflowData): { connected: boolean
   if (name === "Shopify Payments") return { connected: true, how: "Read straight from each store's Shopify app (payouts, pending balance, fees); Windsor only as a fallback." }
   if (name === "Whop") {
     const unc = data.whop_uncovered || []
-    if (data.whop_balance?.available) return { connected: unc.length === 0, how: `Balance $${data.whop_balance.balance_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} · pending $${data.whop_balance.pending_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}${unc.length ? ` · no Whop account connected for ${unc.join(", ")}, so their Whop money is missing from this balance` : ""}` }
+    const w = data.whop_eur
+    if (w) return { connected: unc.length === 0, how: `Live from Whop: ${eur(w.total)} (available ${eur(w.available)} · pending ${eur(w.pending)} · reserve ${eur(w.reserve)})${unc.length ? ` · no Whop account connected for ${unc.join(", ")}, so their Whop money is missing` : ""}` }
+    if (data.whop_balance?.available) return { connected: unc.length === 0, how: `Balance $${data.whop_balance.balance_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}` }
     if (data.whop_error) {
       const m = data.whop_error.match(/not authorized for the ([\w:]+) scope/i)
       return { connected: false, how: m ? `Whop key is missing the "${m[1]}" permission: in Whop → Developer → API keys, give the key that permission.` : `Whop API error: ${data.whop_error.slice(0, 160)}` }
     }
     return { connected: false, how: "Add WHOP_API_KEY in Vercel (Whop → Developer → API keys)." }
+  }
+  if (name === "PayPal" && data.paypal?.eur) {
+    const e = data.paypal.eur
+    return { connected: true, how: `Live from PayPal: ${eur(e.total)} (available ${eur(e.available)}${e.withheld ? ` · held ${eur(e.withheld)}` : ""})` }
   }
   // Manual-entry processors show saved balance instead of setup instructions
   if (name === "PayPal" || name === "Whale Checkout" || name === "Other") return { connected: false, how: "" }
@@ -30,6 +36,22 @@ function processorStatus(name: string, data: CashflowData): { connected: boolean
 // Hand-entered balances (PayPal, Whale Checkout, Other), saved in the database for everyone.
 type Manual = Record<string, { balance: number; date: string }>
 const OLD_MANUAL_KEY = "cashflow:manual-balances" // older browser-only copy, moved to the database once
+const BANK_PREFIX = "Bank: " // bank accounts are typed-in balances saved as "Bank: <name>"
+
+function AddBankAccount({ onAdd }: { onAdd: (name: string, v: number) => Promise<void> }) {
+  const [name, setName] = useState("")
+  const [amount, setAmount] = useState("")
+  const v = Number(amount.replace(",", "."))
+  const ok = name.trim() !== "" && amount !== "" && Number.isFinite(v)
+  return (
+    <div className="flex items-center gap-1.5 pt-1">
+      <input className="bg-transparent border rounded px-1.5 py-0.5 text-[10px] w-40" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }} placeholder="Bank account, e.g. Revolut EUR" value={name} onChange={(e) => setName(e.target.value)} />
+      <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>€</span>
+      <input className="bg-transparent border rounded px-1.5 py-0.5 text-[10px] w-24 tabular-nums" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }} placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,-]/g, ""))} />
+      <Button variant="ghost" size="sm" disabled={!ok} onClick={async () => { await onAdd(name.trim(), v); setName(""); setAmount("") }}>Add</Button>
+    </div>
+  )
+}
 
 function ManualBalanceCell({ processor, saved, onSave }: { processor: string; saved?: { balance: number; date: string }; onSave: (proc: string, v: number) => Promise<void> }) {
   const [editing, setEditing] = useState(false)
@@ -79,7 +101,7 @@ function ManualBalanceCell({ processor, saved, onSave }: { processor: string; sa
   )
 }
 
-const CACHE_KEY = "cashflow:v2"
+const CACHE_KEY = "cashflow:v3"
 
 export default function CashflowPage() {
   const [data, setData] = useState<CashflowData | null>(null)
@@ -114,6 +136,12 @@ export default function CashflowPage() {
       })
       .catch(() => {})
   }, [])
+
+  const removeManual = async (proc: string) => {
+    if (!confirm(`Remove "${proc.replace(BANK_PREFIX, "")}"?`)) return
+    const r = await fetch(`/api/processor-balances?processor=${encodeURIComponent(proc)}`, { method: "DELETE" })
+    if (r.ok) setManual((m) => { const n = { ...m }; delete n[proc]; return n })
+  }
 
   const saveManual = async (proc: string, v: number) => {
     const r = await fetch("/api/processor-balances", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ processor: proc, balance_eur: v }) })
@@ -168,27 +196,32 @@ export default function CashflowPage() {
 
   const t = data?.totals
   const todayIso = new Date().toISOString().slice(0, 10)
-  const whopEur = data?.whop_balance?.available ? toEur(data.whop_balance.balance_usd + data.whop_balance.pending_usd, "USD", todayIso, rates) : null
-  const manualProcs = (data?.processors || []).map((p) => p.processor).filter((p) => p !== "Shopify Payments" && p !== "Whop")
+  const whopEur = data?.whop_eur ? data.whop_eur.total : data?.whop_balance?.available ? toEur(data.whop_balance.balance_usd + data.whop_balance.pending_usd, "USD", todayIso, rates) : null
+  const paypalEur = data?.paypal?.eur ? data.paypal.eur.total : null
+  const manualProcs = (data?.processors || []).map((p) => p.processor).filter((p) => p !== "Shopify Payments" && p !== "Whop" && !(p === "PayPal" && paypalEur != null))
   const manualTotal = manualProcs.reduce((a, p) => a + (manual[p]?.balance || 0), 0)
+  const bankRows = Object.entries(manual).filter(([k]) => k.startsWith(BANK_PREFIX)).sort(([a], [b]) => a.localeCompare(b))
+  const bankTotal = bankRows.reduce((a, [, v]) => a + v.balance, 0)
   const missingBal: string[] = (data?.processors || [])
-    .filter((p) => p.incoming_30d > 0 && (p.processor === "Whop" ? whopEur == null : p.processor !== "Shopify Payments" && !manual[p.processor]))
+    .filter((p) => p.incoming_30d > 0 && (p.processor === "Whop" ? whopEur == null : p.processor === "PayPal" ? paypalEur == null && !manual.PayPal : p.processor !== "Shopify Payments" && !manual[p.processor]))
     .map((p): string => p.processor)
+  if (!bankRows.length) missingBal.push("bank")
   if (whopEur != null) for (const st of data?.whop_uncovered || []) missingBal.push(`Whop ${st}`)
   for (const s of data?.stores || []) if (s.source !== "live") missingBal.push(`${s.store} Shopify (30-day estimate)`)
-  const totalBalance = (t?.balance_known || 0) + (whopEur || 0) + manualTotal
+  const totalBalance = (t?.balance_known || 0) + (whopEur || 0) + (paypalEur || 0) + manualTotal
+  const totalCash = totalBalance + bankTotal
   const days = data ? (allDays ? data.days : data.days.slice(0, 7)) : []
 
   return (
     <PageShell
       title="Cashflow & Balance"
       breadcrumb="Finance → Cashflow & Balance"
-      description="Money coming in per payment processor, money going out (ads, COGS, refunds, fees) and what's still waiting in Shopify Payments. All in EUR."
+      description="Your cash right now (bank + Shopify Payments + Whop + PayPal + Whale Checkout), money coming in per processor and money going out (ads, COGS, refunds, fees). All in EUR."
       stats={[
         {
-          label: "Balance, all processors",
-          value: t ? eur(totalBalance) : "—",
-          sub: t ? `Shopify ${eur(t.balance_known)}${whopEur != null ? ` · Whop ${eur(whopEur)}` : ""}${manualTotal ? ` · typed in ${eur(manualTotal)}` : ""}${missingBal.length ? ` · missing: ${missingBal.join(", ")}` : ""}` : undefined,
+          label: "Total cash (bank + processors)",
+          value: t ? eur(totalCash) : "—",
+          sub: t ? `Bank ${eur(bankTotal)} · Shopify ${eur(t.balance_known)}${whopEur != null ? ` · Whop ${eur(whopEur)}` : ""}${paypalEur != null ? ` · PayPal ${eur(paypalEur)}` : ""}${manualTotal ? ` · typed in ${eur(manualTotal)}` : ""}${missingBal.length ? ` · missing: ${missingBal.join(", ")}` : ""}` : undefined,
         },
         { label: "Incoming (7d)", value: t ? eur(t.incoming_7d) : "—" },
         { label: "Outgoing (7d)", value: t ? eur(t.outgoing_7d) : "—" },
@@ -247,14 +280,14 @@ export default function CashflowPage() {
           {data.whop_balance?.available && (
             <div className="glass rounded-xl p-4">
               <div className="text-[11px] font-semibold mb-2" style={{ color: "var(--text)" }}>
-                Whop balance (USD){(data.whop_accounts?.length || 0) > 1 ? ` · ${data.whop_accounts!.length} accounts added up` : data.whop_accounts?.[0] ? ` · ${data.whop_accounts[0].label}` : ""}
+                Whop balance, all currencies in EUR{(data.whop_accounts?.length || 0) > 1 ? ` · ${data.whop_accounts!.length} accounts added up` : data.whop_accounts?.[0] ? ` · ${data.whop_accounts[0].label}` : ""}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  { label: "Available", value: `$${data.whop_balance.balance_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, color: "var(--green)" },
-                  { label: "Pending", value: `$${data.whop_balance.pending_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}`, color: "var(--orange)" },
-                  { label: "In EUR (today)", value: whopEur != null ? eur(whopEur) : "—", color: "var(--text)" },
-                  ...(data.whop_balance.withdrawn_usd ? [{ label: "Withdrawn", value: `$${data.whop_balance.withdrawn_usd.toLocaleString("en-US", { maximumFractionDigits: 0 })}`, color: "var(--text-muted)" }] : []),
+                  { label: "Available (withdrawable)", value: eur(data.whop_eur?.available ?? null), color: "var(--green)" },
+                  { label: "Pending", value: eur(data.whop_eur?.pending ?? null), color: "var(--orange)" },
+                  { label: "Reserve (held by Whop)", value: eur(data.whop_eur?.reserve ?? null), color: "var(--text-muted)" },
+                  { label: "Total", value: whopEur != null ? eur(whopEur) : "—", color: "var(--text)" },
                 ].map((s) => (
                   <div key={s.label}>
                     <div className="text-[9px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{s.label}</div>
@@ -275,8 +308,10 @@ export default function CashflowPage() {
                       <span style={{ color: "var(--text-muted)" }}>{a.label}</span>
                       {a.balance?.available ? (
                         <span className="tabular-nums" style={{ color: "var(--text)" }}>
-                          ${a.balance.balance_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}
-                          <span style={{ color: "var(--text-dim)" }}> · pending ${a.balance.pending_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
+                          {a.eur ? eur(a.eur.total) : "—"}
+                          <span style={{ color: "var(--text-dim)" }}>
+                            {" "}· {(a.balance.balances || []).map((b) => `${b.currency.toUpperCase()} ${(b.available + b.pending + b.reserve).toLocaleString("en-US", { maximumFractionDigits: 2 })}`).join(" + ") || "empty"}
+                          </span>
                         </span>
                       ) : (
                         <span style={{ color: "var(--red)" }} title={a.error || undefined}>not connected: {(a.error || "no balance").slice(0, 80)}</span>
@@ -329,12 +364,37 @@ export default function CashflowPage() {
                       <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{p.stores.join(", ")}</td>
                       <td className={`${TD} text-[10px] max-w-[320px]`} style={{ color: st.connected ? "var(--green)" : "var(--orange)" }}>
                         {st.how ? st.how : <ManualBalanceCell processor={p.processor} saved={manual[p.processor]} onSave={saveManual} />}
+                        {p.processor === "PayPal" && !data.paypal?.eur && (
+                          <div className="text-[9px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+                            {data.paypal?.error ? `PayPal API: ${data.paypal.error.slice(0, 140)}` : "Read it live: add PAYPAL_CLIENT_ID + PAYPAL_CLIENT_SECRET (live REST app with Transaction search) in Vercel."}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   )
                 })}
               </tbody>
             </table>
+          </Panel>
+
+          {/* Bank accounts (typed in, no bank API) */}
+          <Panel title="Bank accounts" right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>typed in · {eur(bankTotal)}</span>}>
+            <div className="space-y-1">
+              {bankRows.length === 0 && (
+                <div className="text-[10px]" style={{ color: "var(--orange)" }}>No bank balance yet: add each business account so the total cash is complete.</div>
+              )}
+              {bankRows.map(([key, v]) => (
+                <div key={key} className="flex items-center justify-between text-[11px]">
+                  <span style={{ color: "var(--text)" }}>{key.slice(BANK_PREFIX.length)}</span>
+                  <span className="flex items-center gap-2">
+                    <ManualBalanceCell processor={key} saved={v} onSave={saveManual} />
+                    <button className="text-[9px] underline" style={{ color: "var(--text-dim)" }} onClick={() => removeManual(key)} title="Remove this bank account">remove</button>
+                  </span>
+                </div>
+              ))}
+              <AddBankAccount onAdd={(name, v) => saveManual(`${BANK_PREFIX}${name}`, v)} />
+              <div className="text-[9px] pt-1" style={{ color: "var(--text-dim)" }}>Enter in EUR. Payouts still &quot;in transit&quot; above are not in the bank yet, so they are not double counted.</div>
+            </div>
           </Panel>
 
           {/* Daily flow */}
