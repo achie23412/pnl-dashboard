@@ -4,7 +4,7 @@
 //  - Supabase: ad spend, COGS, refunds (same numbers as the Main Hub).
 // Everything in EUR (ECB daily rates). Windsor history is limited to 30 days.
 import { fetchWindsor } from "@/lib/windsor"
-import { shopifyCashflowRows, type ShopifyCashflowKind } from "@/lib/shopify-cashflow"
+import { shopifyCashflowRows, shopifyPaymentsNow, type ShopifyCashflowKind, type PaymentsNow } from "@/lib/shopify-cashflow"
 
 // Straight from each store's Shopify app; only stores Shopify couldn't answer for come from Windsor.
 type WRow = Awaited<ReturnType<typeof fetchWindsor>>[number]
@@ -16,7 +16,7 @@ async function shopifyRows(kind: ShopifyCashflowKind, from: string, to: string, 
   const failed = new Set(direct.failed)
   return [...(direct.rows as unknown as WRow[]), ...w.filter((r) => failed.has(String(r.account_name)))]
 }
-import { SHOPIFY_ACCOUNT_MAP } from "@/lib/constants"
+import { SHOPIFY_ACCOUNT_MAP, STOPPED_STORES } from "@/lib/constants"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
@@ -43,7 +43,7 @@ export function parseGateways(raw: unknown): string[] {
   return s ? [s] : []
 }
 
-const asCur = (c: unknown): Currency => (c === "USD" || c === "GBP" ? c : "EUR")
+const asCur = (c: unknown): Currency => (c === "USD" || c === "GBP" || c === "AUD" ? c : "EUR")
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 const round = (n: number) => Math.round(n * 100) / 100
 
@@ -54,6 +54,11 @@ export interface StoreBalance {
   paid_out_30d: number
   fees_30d: number
   last_payout: { date: string; amount: number } | null
+  // "live" = Shopify's own balance right now; "30d" = added up from the last 30 days of transactions
+  // (only when the live read failed, so older unpaid sales can be missing)
+  source: "live" | "30d"
+  error: string | null
+  upcoming: { date: string; amount: number; currency: string; status: string }[]
 }
 
 export interface ProcessorFlow {
@@ -93,6 +98,8 @@ export interface CashflowData {
   whop_balance: WhopBalance | null // all Whop accounts added up
   whop_error: string | null
   whop_accounts: { label: string; balance: WhopBalance | null; error: string | null }[]
+  whop_uncovered: string[] // stores taking Whop payments without a Whop account connected here
+  excluded_orders: { count: number; eur: number } // unpaid, voided or test orders left out of incoming
   notes: string[]
 }
 
@@ -103,7 +110,7 @@ export async function buildCashflow(): Promise<CashflowData> {
   const db = getServiceClient()
   const storeOf = (acc: string) => SHOPIFY_ACCOUNT_MAP[acc] || acc
 
-  const [orders, payouts, btx, spend, cogs, refunds, rates] = await Promise.all([
+  const [orders, payouts, btx, spend, cogs, refunds, rates, live] = await Promise.all([
     shopifyRows("orders", from, to, ["date", "account_name", "order_id", "order_total_price", "order_payment_gateways", "order_refund_id"]),
     shopifyRows("payouts", from, to, ["account_name", "payout_id", "payout_date", "payout_amount", "payout_currency", "payout_status"]),
     shopifyRows("balance", from, to, ["date", "account_name", "balance_transaction_type", "balance_transaction_net", "balance_transaction_fee", "balance_transaction_currency", "balance_transaction_payout_status"]),
@@ -111,6 +118,7 @@ export async function buildCashflow(): Promise<CashflowData> {
     selectAll<{ date: string; store: string; cogs: number }>(db, "daily_cogs", "date,store,cogs", (q) => q.gte("date", from)),
     selectAll<{ date: string; store: string; amount: number }>(db, "refunds", "date,store,amount", (q) => q.gte("date", from)),
     fetchEurRates(from, to),
+    shopifyPaymentsNow().catch(() => [] as PaymentsNow[]),
   ])
 
   const days = new Map<string, DayFlow>()
@@ -126,6 +134,11 @@ export async function buildCashflow(): Promise<CashflowData> {
   // Incoming: order totals by payment processor (order rows only, deduped).
   const proc = new Map<Processor, ProcessorFlow>()
   const seen = new Set<string>()
+  // Only money that was actually taken: paid (refunds are subtracted on their own day). Unpaid
+  // (pending / authorized), voided, expired and test orders never brought money in.
+  // Windsor fallback rows have no status and are kept.
+  const PAID = new Set(["paid", "partially_paid", "partially_refunded", "refunded"])
+  const excluded = { count: 0, eur: 0 }
   for (const o of orders) {
     if (o.order_refund_id) continue
     const key = `${o.account_name}:${o.order_id}`
@@ -134,6 +147,12 @@ export async function buildCashflow(): Promise<CashflowData> {
     const store = storeOf(String(o.account_name))
     const date = String(o.date).slice(0, 10)
     const eur = toEur(Number(o.order_total_price) || 0, STORE_CURRENCY[store] || "EUR", date, rates)
+    const fs = String(o.order_financial_status || "").toLowerCase()
+    if (o.order_test === "1" || (fs && !PAID.has(fs))) {
+      excluded.count++
+      excluded.eur += eur
+      continue
+    }
     const gws = parseGateways(o.order_payment_gateways)
     const list = gws.length ? gws : ["other"]
     for (const g of list) {
@@ -154,7 +173,7 @@ export async function buildCashflow(): Promise<CashflowData> {
   const sb = (store: string) => {
     let s = stores.get(store)
     if (!s) {
-      s = { store, pending: 0, in_transit: 0, paid_out_30d: 0, fees_30d: 0, last_payout: null }
+      s = { store, pending: 0, in_transit: 0, paid_out_30d: 0, fees_30d: 0, last_payout: null, source: "30d", error: null, upcoming: [] }
       stores.set(store, s)
     }
     return s
@@ -189,6 +208,33 @@ export async function buildCashflow(): Promise<CashflowData> {
       if (!s.last_payout || date > s.last_payout.date) s.last_payout = { date, amount: round(eur) }
     }
     payoutList.push({ date, store, amount: round(amount), currency: cur, status: String(p.payout_status) })
+  }
+
+  // Exact balance right now from Shopify itself (no 30-day limit): replaces the 30-day estimate
+  // for every store Shopify answered for. Converted at today's ECB rate.
+  for (const l of live) {
+    const store = storeOf(l.domain)
+    const stopped = !!STOPPED_STORES[store]
+    if (l.error) {
+      if (stores.has(store)) stores.get(store)!.error = l.error
+      continue
+    }
+    const bal = l.balance.reduce((a, b) => a + toEur(b.amount, asCur(b.currency), to, rates), 0)
+    const up = l.upcoming.reduce((a, p) => a + toEur(p.amount, asCur(p.currency), to, rates), 0)
+    if (!stores.has(store) && stopped && !bal && !up) continue
+    const s = sb(store)
+    s.pending = bal
+    s.in_transit = up
+    s.source = "live"
+    s.upcoming = l.upcoming.sort((a, b) => a.date.localeCompare(b.date))
+    if (l.last_paid && (!s.last_payout || l.last_paid.date > s.last_payout.date)) {
+      s.last_payout = { date: l.last_paid.date, amount: round(toEur(l.last_paid.amount, asCur(l.last_paid.currency), l.last_paid.date, rates)) }
+    }
+  }
+  // A store Shopify couldn't read live and has no 30-day data either: still list it with the reason
+  for (const l of live) {
+    const store = storeOf(l.domain)
+    if (l.error && !stores.has(store) && !STOPPED_STORES[store] && !/404|no Shopify token/.test(l.error)) sb(store).error = l.error
   }
 
   // Outgoing: ad spend (store currency), COGS (USD), refunds (store currency).
@@ -228,6 +274,8 @@ export async function buildCashflow(): Promise<CashflowData> {
       }
     }),
   )
+  const whopLabels = new Set(whopAccts.filter((a) => a.balance?.available).map((a) => a.label))
+  const whopUncovered = (proc.get("Whop")?.stores || []).filter((s) => !whopLabels.has(s))
   const okAccts = whopAccts.filter((a) => a.balance?.available)
   const whopBalance: WhopBalance | null = okAccts.length
     ? {
@@ -265,15 +313,18 @@ export async function buildCashflow(): Promise<CashflowData> {
     whop_balance: whopBalance,
     whop_error: whopError,
     whop_accounts: whopAccts,
+    whop_uncovered: whopUncovered,
+    excluded_orders: { count: excluded.count, eur: round(excluded.eur) },
     notes: [
-      "Shopify Payments balance = sales not yet paid out (pending) + payouts on their way to the bank (in transit). Older pending sales than 30 days are not included (Windsor trial limit).",
+      "Shopify Payments balance is read live from each store's Shopify Payments account: not yet paid out (pending) + payouts already created on their way to the bank (in transit). A store marked \"30-day estimate\" couldn't be read live.",
+      excluded.count ? `Incoming counts paid orders only: ${excluded.count} unpaid, voided or test order(s) (${"\u20ac"}${Math.round(excluded.eur)}) left out.` : "Incoming counts paid orders only (unpaid, voided and test orders left out).",
       whopError
         ? `Whop API error: ${whopError}`
         : whopBalance?.available
           ? `Whop balance connected via API (${whopAccts.map((a) => a.label).join(", ")}).`
           : "Whop: WHOP_API_KEY not set.",
       "PayPal, Whale Checkout and Other have no API here: type their balance in on this page (saved for everyone).",
-      "Outgoing = ad spend + COGS (ShipGoods) + refunds + Shopify Payments fees. Agency fees, apps and team costs are not included.",
+      "Outgoing = ad spend + COGS (ShipGoods) + refunds + Shopify Payments fees. Whop and PayPal fees, agency fees, apps and team costs are not included.",
     ],
   }
 }

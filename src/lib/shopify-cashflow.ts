@@ -37,7 +37,7 @@ export async function shopifyCashflowRows(kind: ShopifyCashflowKind, from: strin
         const token = await getShopifyToken(domain, envKey)
         if (!token) throw new Error("no token")
         if (kind === "orders") {
-          const list = await getAll(domain, token, `orders.json?status=any&created_at_min=${from}T00:00:00&created_at_max=${to}T23:59:59&fields=id,created_at,total_price,payment_gateway_names&limit=250`, "orders")
+          const list = await getAll(domain, token, `orders.json?status=any&created_at_min=${from}T00:00:00&created_at_max=${to}T23:59:59&fields=id,created_at,total_price,payment_gateway_names,financial_status,test&limit=250`, "orders")
           for (const o of list) {
             rows.push({
               date: String(o.created_at || "").slice(0, 10), // store's own day (created_at carries the shop's offset)
@@ -46,6 +46,8 @@ export async function shopifyCashflowRows(kind: ShopifyCashflowKind, from: strin
               order_total_price: o.total_price,
               order_payment_gateways: ((o.payment_gateway_names as string[]) || []).join(","),
               order_refund_id: null,
+              order_financial_status: String(o.financial_status || ""),
+              order_test: o.test ? "1" : "",
             })
           }
         } else if (kind === "payouts") {
@@ -78,4 +80,49 @@ export async function shopifyCashflowRows(kind: ShopifyCashflowKind, from: strin
     }),
   )
   return { rows, failed }
+}
+
+// Shopify Payments right now, per store: the account balance (money not yet in a payout, no
+// 30-day limit) and the payouts already created but not in the bank yet (scheduled / in transit),
+// plus the latest paid payout ever. `error` is set when the store couldn't be read (no token,
+// missing read_shopify_payments_payouts scope, or Shopify Payments not set up).
+export interface PaymentsNow {
+  domain: string
+  balance: { currency: string; amount: number }[]
+  upcoming: { date: string; amount: number; currency: string; status: string }[]
+  last_paid: { date: string; amount: number; currency: string } | null
+  error: string | null
+}
+
+async function getJson(domain: string, token: string, path: string): Promise<Row> {
+  const res = await fetch(`https://${domain}/admin/api/${API}/${path}`, { headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(15000) })
+  if (!res.ok) throw new Error(`${path.split("?")[0]} ${res.status}`)
+  return (await res.json()) as Row
+}
+
+export async function shopifyPaymentsNow(): Promise<PaymentsNow[]> {
+  return Promise.all(
+    Object.values(SHOPIFY_STORES).map(async ({ domain, envKey }): Promise<PaymentsNow> => {
+      const out: PaymentsNow = { domain, balance: [], upcoming: [], last_paid: null, error: null }
+      try {
+        const token = await getShopifyToken(domain, envKey)
+        if (!token) throw new Error("no Shopify token")
+        const [bal, scheduled, transit, paid] = await Promise.all([
+          getJson(domain, token, "shopify_payments/balance.json"),
+          getJson(domain, token, "shopify_payments/payouts.json?status=scheduled&limit=50"),
+          getJson(domain, token, "shopify_payments/payouts.json?status=in_transit&limit=50"),
+          getJson(domain, token, "shopify_payments/payouts.json?status=paid&limit=1"),
+        ])
+        out.balance = ((bal.balance as Row[]) || []).map((b) => ({ currency: String(b.currency), amount: Number(b.amount) || 0 }))
+        for (const p of [...((scheduled.payouts as Row[]) || []), ...((transit.payouts as Row[]) || [])]) {
+          out.upcoming.push({ date: String(p.date), amount: Number(p.amount) || 0, currency: String(p.currency), status: String(p.status) })
+        }
+        const lp = ((paid.payouts as Row[]) || [])[0]
+        if (lp) out.last_paid = { date: String(lp.date), amount: Number(lp.amount) || 0, currency: String(lp.currency) }
+      } catch (e) {
+        out.error = e instanceof Error ? e.message : String(e)
+      }
+      return out
+    }),
+  )
 }
