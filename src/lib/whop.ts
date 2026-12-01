@@ -77,6 +77,22 @@ function numFromJson(v: unknown): number {
   return 0
 }
 
+// Temporary diagnostic: Whop's raw balance answers per account (amounts only, no keys)
+export async function whopRawDebug(): Promise<unknown[]> {
+  return Promise.all(
+    whopAccounts().map(async (a) => {
+      const acct: Record<string, string> = a.accountId ? { account_id: a.accountId } : {}
+      const tryGet = (path: string, p: Record<string, string>) => whopFetch<AnyJson>(path, { ...p, ...acct }, a.key).catch((e) => ({ error: String(e).slice(0, 200) }))
+      return {
+        label: a.label,
+        summary: await tryGet("/financial_reports", { report_type: "balance_summary" }),
+        summary_gbp: await tryGet("/financial_reports", { report_type: "balance_summary", currency: "gbp" }),
+        ledger: await tryGet(`/ledger_accounts/${a.accountId || ""}`, {}),
+      }
+    }),
+  )
+}
+
 export async function fetchWhopBalance(account?: WhopAccount): Promise<WhopBalance> {
   const a = account || whopAccounts()[0]
   if (!a) return { available: false, balance_usd: 0, pending_usd: 0, withdrawn_usd: 0, income_usd: 0, recent_payouts: [] }

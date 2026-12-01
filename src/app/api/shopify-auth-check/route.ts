@@ -5,6 +5,7 @@ import { NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { shopifyPaymentsNow } from "@/lib/shopify-cashflow"
+import { whopRawDebug } from "@/lib/whop"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -15,7 +16,7 @@ async function probe(domain: string, token: string, path: string) {
   return { status: r.status, body: r.ok ? undefined : body.slice(0, 200) }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const out = await Promise.all(
     Object.entries(SHOPIFY_STORES).map(async ([store, { domain, envKey }]) => {
       const suffix = envKey.replace("SHOPIFY_TOKEN_", "")
@@ -39,5 +40,6 @@ export async function GET() {
       return row
     }),
   )
+  if (new URL(req.url).searchParams.get("whop") === "1") return NextResponse.json({ whop: await whopRawDebug() })
   return NextResponse.json({ stores: out, payments_now: await shopifyPaymentsNow() })
 }
