@@ -171,9 +171,9 @@ export default function CashflowPage() {
   const whopEur = data?.whop_balance?.available ? toEur(data.whop_balance.balance_usd + data.whop_balance.pending_usd, "USD", todayIso, rates) : null
   const manualProcs = (data?.processors || []).map((p) => p.processor).filter((p) => p !== "Shopify Payments" && p !== "Whop")
   const manualTotal = manualProcs.reduce((a, p) => a + (manual[p]?.balance || 0), 0)
-  const missingBal = (data?.processors || [])
+  const missingBal: string[] = (data?.processors || [])
     .filter((p) => p.incoming_30d > 0 && (p.processor === "Whop" ? whopEur == null : p.processor !== "Shopify Payments" && !manual[p.processor]))
-    .map((p) => p.processor)
+    .map((p): string => p.processor)
   if (whopEur != null) for (const st of data?.whop_uncovered || []) missingBal.push(`Whop ${st}`)
   for (const s of data?.stores || []) if (s.source !== "live") missingBal.push(`${s.store} Shopify (30-day estimate)`)
   const totalBalance = (t?.balance_known || 0) + (whopEur || 0) + manualTotal
