@@ -28,6 +28,7 @@ function processorStatus(name: string, data: CashflowData): { connected: boolean
     const e = data.paypal.eur
     return { connected: true, how: `Live from PayPal: ${eur(e.total)} (available ${eur(e.available)}${e.withheld ? ` · held ${eur(e.withheld)}` : ""})` }
   }
+  if (name === "Whale Checkout" && data.whop_eur) return { connected: true, how: "Paid out into the stores' Whop accounts: already counted in the Whop balance." }
   // Manual-entry processors show saved balance instead of setup instructions
   if (name === "PayPal" || name === "Whale Checkout" || name === "Other") return { connected: false, how: "" }
   return { connected: false, how: "Unknown gateway." }
@@ -198,12 +199,12 @@ export default function CashflowPage() {
   const todayIso = new Date().toISOString().slice(0, 10)
   const whopEur = data?.whop_eur ? data.whop_eur.total : data?.whop_balance?.available ? toEur(data.whop_balance.balance_usd + data.whop_balance.pending_usd, "USD", todayIso, rates) : null
   const paypalEur = data?.paypal?.eur ? data.paypal.eur.total : null
-  const manualProcs = (data?.processors || []).map((p) => p.processor).filter((p) => p !== "Shopify Payments" && p !== "Whop" && !(p === "PayPal" && paypalEur != null))
+  const manualProcs = (data?.processors || []).map((p) => p.processor).filter((p) => p !== "Shopify Payments" && p !== "Whop" && !(p === "PayPal" && paypalEur != null) && !(p === "Whale Checkout" && whopEur != null))
   const manualTotal = manualProcs.reduce((a, p) => a + (manual[p]?.balance || 0), 0)
   const bankRows = Object.entries(manual).filter(([k]) => k.startsWith(BANK_PREFIX)).sort(([a], [b]) => a.localeCompare(b))
   const bankTotal = bankRows.reduce((a, [, v]) => a + v.balance, 0)
   const missingBal: string[] = (data?.processors || [])
-    .filter((p) => p.incoming_30d > 0 && (p.processor === "Whop" ? whopEur == null : p.processor === "PayPal" ? paypalEur == null && !manual.PayPal : p.processor !== "Shopify Payments" && !manual[p.processor]))
+    .filter((p) => p.incoming_30d > 0 && (p.processor === "Whop" ? whopEur == null : p.processor === "PayPal" ? paypalEur == null && !manual.PayPal : p.processor === "Whale Checkout" ? whopEur == null && !manual["Whale Checkout"] : p.processor !== "Shopify Payments" && !manual[p.processor]))
     .map((p): string => p.processor)
   if (!bankRows.length) missingBal.push("bank")
   if (whopEur != null) for (const st of data?.whop_uncovered || []) missingBal.push(`Whop ${st}`)
@@ -268,7 +269,7 @@ export default function CashflowPage() {
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{eur(s.paid_out_30d)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(s.fees_30d)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
-                      {s.last_payout ? `${eur(s.last_payout.amount)} · ${fmtDay(s.last_payout.date)}` : s.pending + s.in_transit > 0 ? <span style={{ color: "var(--orange)" }} title={s.source === "live" ? "Money is waiting but Shopify has never paid this store out: check Shopify → Settings → Payments for a payout hold, a verification step or missing bank details." : "Money is waiting but Shopify paid nothing out in 30 days: check Shopify → Settings → Payments for a payout hold or missing bank details."}>{s.source === "live" ? "no payout yet: check payout hold" : "none in 30 days: check payout hold"}</span> : s.source === "live" ? "no payout yet" : "none in 30 days"}
+                      {s.last_payout ? `${eur(s.last_payout.amount)} · ${fmtDay(s.last_payout.date)}` : s.pending + s.in_transit > 0 ? <span style={{ color: "var(--orange)" }} title="Shopify hasn't paid this store out yet: payouts are on hold at Shopify (business details sent, waiting for Shopify). The money is counted in the balance; it arrives once Shopify releases the hold.">first payout on hold at Shopify</span> : s.source === "live" ? "no payout yet" : "none in 30 days"}
                     </td>
                   </tr>
                 ))}

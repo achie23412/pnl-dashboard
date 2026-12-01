@@ -320,7 +320,9 @@ export async function buildCashflow(): Promise<CashflowData> {
   }
 
   const whopLabels = new Set(whopAccts.filter((a) => a.balance?.available).map((a) => a.label))
-  const whopUncovered = (proc.get("Whop")?.stores || []).filter((s) => !whopLabels.has(s))
+  // Stores that stopped taking Whop payments: their old Whop orders don't mean money is missing
+  const WHOP_STOPPED = new Set(["LUMEGLASSES"]) // Lumé takes Shopify Payments only (owner, 1 Dec 2026)
+  const whopUncovered = (proc.get("Whop")?.stores || []).filter((s) => !whopLabels.has(s) && !WHOP_STOPPED.has(s))
   const okAccts = whopAccts.filter((a) => a.balance?.available)
   const whopBalance: WhopBalance | null = okAccts.length
     ? {
@@ -337,6 +339,10 @@ export async function buildCashflow(): Promise<CashflowData> {
   if (whopBalance) {
     const wp = proc.get("Whop")
     if (wp) wp.balance_known = true
+    // Whale Checkout pays out into the stores' Whop accounts (Whale is the parent Whop company),
+    // so its money is already inside the Whop balance
+    const wc = proc.get("Whale Checkout")
+    if (wc) wc.balance_known = true
   }
 
   return {
@@ -376,7 +382,7 @@ export async function buildCashflow(): Promise<CashflowData> {
         : paypal.error
           ? `PayPal API error: ${paypal.error}`
           : "PayPal: add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in Vercel to read it live; until then type it in on this page.",
-      "Whale Checkout, Other and bank accounts have no API here: type their balance in on this page (saved for everyone, dated).",
+      "Whale Checkout pays out into the stores' Whop accounts, so it's inside the Whop balance. Bank accounts (and Other) have no API: type them in on this page (saved for everyone, dated).",
       "Outgoing = ad spend + COGS (ShipGoods) + refunds + Shopify Payments fees. Whop and PayPal fees, agency fees, apps and team costs are not included.",
     ],
   }
