@@ -22,6 +22,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
 import { whopAccounts, fetchWhopBalance, type WhopBalance } from "@/lib/whop"
 import { paypalConfigured, fetchPaypalBalances, type PaypalBalance } from "@/lib/paypal"
+import { paypalMoves, type PaypalMove } from "@/lib/paypal-orders"
 
 export const PROCESSORS = ["Shopify Payments", "PayPal", "Whop", "Whale Checkout", "Other"] as const
 export type Processor = (typeof PROCESSORS)[number]
@@ -100,7 +101,25 @@ export interface CashflowData {
   whop_error: string | null
   whop_accounts: { label: string; balance: WhopBalance | null; error: string | null; eur: { available: number; pending: number; reserve: number; total: number } | null }[]
   whop_eur: { available: number; pending: number; reserve: number; total: number } | null // all Whop accounts, all currencies, today's rate
-  paypal: { configured: boolean; balances: PaypalBalance[]; eur: { available: number; withheld: number; total: number } | null; as_of: string | null; error: string | null }
+  paypal: {
+    configured: boolean
+    balances: PaypalBalance[]
+    eur: { available: number; withheld: number; total: number } | null
+    as_of: string | null
+    error: string | null
+    // Tracked from the stores' PayPal orders (PayPal's own fee/net on each receipt), in EUR
+    tracked: {
+      gross_30d: number
+      fees_30d: number
+      refunds_30d: number
+      net_30d: number
+      orders_30d: number
+      anchor: { balance: number; at: string } | null // last PayPal balance typed in on the page
+      since_anchor: number // net PayPal money in since that balance was typed in
+      estimate: number // anchor + since_anchor, or the last 30 days' net when nothing was typed in
+      errors: string[]
+    } | null
+  }
   whop_uncovered: string[] // stores taking Whop payments without a Whop account connected here
   excluded_orders: { count: number; eur: number } // unpaid, voided or test orders left out of incoming
   notes: string[]
@@ -245,6 +264,32 @@ export async function buildCashflow(): Promise<CashflowData> {
   for (const r of cogs) dayRow(r.date).cogs += toEur(Number(r.cogs) || 0, COGS_CURRENCY, r.date, rates)
   for (const r of refunds) dayRow(r.date).refunds += toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates)
 
+  // PayPal tracked from the stores' PayPal orders: PayPal's exact fee per order goes into that day's
+  // fees, and the PayPal balance = last typed-in PayPal balance + net PayPal money since then
+  // (without a typed-in balance: the last 30 days' net, i.e. assuming nothing was withdrawn).
+  const { data: ppAnchorRow } = await db.from("processor_balances").select("balance_eur,updated_at").eq("processor", "PayPal").maybeSingle()
+  const ppAnchor = ppAnchorRow ? { balance: Number(ppAnchorRow.balance_eur) || 0, at: new Date(String(ppAnchorRow.updated_at)).toISOString() } : null
+  const ppWindow = `${from}T00:00:00.000Z`
+  const pp = await paypalMoves(ppAnchor && ppAnchor.at < ppWindow ? ppAnchor.at : ppWindow).catch((e) => ({ moves: [] as PaypalMove[], errors: [String(e)] }))
+  const ppT = { gross: 0, fees: 0, refunds: 0, net: 0, orders: 0, sinceAnchor: 0 }
+  for (const m of pp.moves) {
+    const d = m.at.slice(0, 10)
+    const c = asCur(m.currency)
+    const net = toEur(m.net, c, d, rates)
+    const signed = m.kind === "sale" ? net : -net
+    if (m.at >= ppWindow) {
+      if (m.kind === "sale") {
+        const fee = toEur(m.fee, c, d, rates)
+        ppT.gross += toEur(m.gross, c, d, rates)
+        ppT.fees += fee
+        ppT.orders++
+        dayRow(d).fees += fee
+      } else ppT.refunds += net
+      ppT.net += signed
+    }
+    if (ppAnchor && m.at > ppAnchor.at) ppT.sinceAnchor += signed
+  }
+
   const dayList = Array.from(days.values())
     .filter((d) => d.date >= from && d.date <= to)
     .map((d) => ({
@@ -298,7 +343,30 @@ export async function buildCashflow(): Promise<CashflowData> {
     : null
 
   // PayPal straight from PayPal when its API keys are set; otherwise it stays a typed-in balance
-  const paypal: CashflowData["paypal"] = { configured: paypalConfigured(), balances: [], eur: null, as_of: null, error: null }
+  const paypal: CashflowData["paypal"] = {
+    configured: paypalConfigured(),
+    balances: [],
+    eur: null,
+    as_of: null,
+    error: null,
+    tracked: pp.moves.length || ppAnchor
+      ? {
+          gross_30d: round(ppT.gross),
+          fees_30d: round(ppT.fees),
+          refunds_30d: round(ppT.refunds),
+          net_30d: round(ppT.net),
+          orders_30d: ppT.orders,
+          anchor: ppAnchor,
+          since_anchor: round(ppT.sinceAnchor),
+          estimate: round(ppAnchor ? ppAnchor.balance + ppT.sinceAnchor : ppT.net),
+          errors: pp.errors,
+        }
+      : null,
+  }
+  if (paypal.tracked) {
+    const ppProc = proc.get("PayPal")
+    if (ppProc) ppProc.balance_known = true
+  }
   if (paypal.configured) {
     try {
       const pb = await fetchPaypalBalances()
@@ -383,7 +451,10 @@ export async function buildCashflow(): Promise<CashflowData> {
           ? `PayPal API error: ${paypal.error}`
           : "PayPal: add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in Vercel to read it live; until then type it in on this page.",
       "Whale Checkout pays out into the stores' Whop accounts, so it's inside the Whop balance. Bank accounts (and Other) have no API: type them in on this page (saved for everyone, dated).",
-      "Outgoing = ad spend + COGS (ShipGoods) + refunds + Shopify Payments fees. Whop and PayPal fees, agency fees, apps and team costs are not included.",
+      paypal.tracked
+        ? `PayPal tracked from ${paypal.tracked.orders_30d} PayPal orders in 30 days (PayPal's own fee per order: ${"\u20ac"}${Math.round(paypal.tracked.fees_30d)}). Balance = ${paypal.tracked.anchor ? "the PayPal balance you typed in + money in since then" : "last 30 days' net, assuming nothing was withdrawn: type in the real PayPal balance once to make it exact"}.`
+        : "PayPal: no PayPal orders found to track.",
+      "Outgoing = ad spend + COGS (ShipGoods) + refunds + Shopify Payments fees + PayPal fees. Whop fees, agency fees, apps and team costs are not included.",
     ],
   }
 }

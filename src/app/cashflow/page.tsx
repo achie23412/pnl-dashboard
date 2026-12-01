@@ -28,6 +28,13 @@ function processorStatus(name: string, data: CashflowData): { connected: boolean
     const e = data.paypal.eur
     return { connected: true, how: `Live from PayPal: ${eur(e.total)} (available ${eur(e.available)}${e.withheld ? ` · held ${eur(e.withheld)}` : ""})` }
   }
+  if (name === "PayPal" && data.paypal?.tracked) {
+    const k = data.paypal.tracked
+    const base = k.anchor
+      ? `${eur(k.anchor.balance)} you typed in on ${fmtDay(k.anchor.at.slice(0, 10))} + ${eur(k.since_anchor)} since`
+      : "last 30 days' net, assuming nothing was withdrawn"
+    return { connected: true, how: `Tracked from PayPal orders: ${eur(k.estimate)} (${base}). 30 days: ${k.orders_30d} orders, in ${eur(k.gross_30d)} − PayPal fees ${eur(k.fees_30d)} − refunds ${eur(k.refunds_30d)} = ${eur(k.net_30d)}.` }
+  }
   if (name === "Whale Checkout" && data.whop_eur) return { connected: true, how: "Paid out into the stores' Whop accounts: already counted in the Whop balance." }
   // Manual-entry processors show saved balance instead of setup instructions
   if (name === "PayPal" || name === "Whale Checkout" || name === "Other") return { connected: false, how: "" }
@@ -102,7 +109,7 @@ function ManualBalanceCell({ processor, saved, onSave }: { processor: string; sa
   )
 }
 
-const CACHE_KEY = "cashflow:v3"
+const CACHE_KEY = "cashflow:v4"
 
 export default function CashflowPage() {
   const [data, setData] = useState<CashflowData | null>(null)
@@ -198,7 +205,7 @@ export default function CashflowPage() {
   const t = data?.totals
   const todayIso = new Date().toISOString().slice(0, 10)
   const whopEur = data?.whop_eur ? data.whop_eur.total : data?.whop_balance?.available ? toEur(data.whop_balance.balance_usd + data.whop_balance.pending_usd, "USD", todayIso, rates) : null
-  const paypalEur = data?.paypal?.eur ? data.paypal.eur.total : null
+  const paypalEur = data?.paypal?.eur ? data.paypal.eur.total : data?.paypal?.tracked ? data.paypal.tracked.estimate : null
   const manualProcs = (data?.processors || []).map((p) => p.processor).filter((p) => p !== "Shopify Payments" && p !== "Whop" && !(p === "PayPal" && paypalEur != null) && !(p === "Whale Checkout" && whopEur != null))
   const manualTotal = manualProcs.reduce((a, p) => a + (manual[p]?.balance || 0), 0)
   const bankRows = Object.entries(manual).filter(([k]) => k.startsWith(BANK_PREFIX)).sort(([a], [b]) => a.localeCompare(b))
@@ -365,10 +372,14 @@ export default function CashflowPage() {
                       <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{p.stores.join(", ")}</td>
                       <td className={`${TD} text-[10px] max-w-[320px]`} style={{ color: st.connected ? "var(--green)" : "var(--orange)" }}>
                         {st.how ? st.how : <ManualBalanceCell processor={p.processor} saved={manual[p.processor]} onSave={saveManual} />}
-                        {p.processor === "PayPal" && !data.paypal?.eur && (
-                          <div className="text-[9px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-                            {data.paypal?.error ? `PayPal API: ${data.paypal.error.slice(0, 140)}` : "Read it live: add PAYPAL_CLIENT_ID + PAYPAL_CLIENT_SECRET (live REST app with Transaction search) in Vercel."}
+                        {p.processor === "PayPal" && !data.paypal?.eur && data.paypal?.tracked && (
+                          <div className="text-[9px] mt-1 flex items-center gap-1.5" style={{ color: "var(--text-dim)" }}>
+                            <span>{data.paypal.tracked.anchor ? "Real PayPal balance:" : "Make it exact: type in today's PayPal balance once"}</span>
+                            <ManualBalanceCell processor="PayPal" saved={manual.PayPal} onSave={saveManual} />
                           </div>
+                        )}
+                        {p.processor === "PayPal" && data.paypal?.error && (
+                          <div className="text-[9px] mt-0.5" style={{ color: "var(--text-dim)" }}>PayPal API: {data.paypal.error.slice(0, 140)}</div>
                         )}
                       </td>
                     </tr>
