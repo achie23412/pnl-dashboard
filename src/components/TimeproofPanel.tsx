@@ -112,7 +112,7 @@ export function TimeproofPanel() {
   )
 
   return (
-    <Panel title="OnlineJobs.ph Timeproof" sub="Hours from OnlineJobs.ph next to Hubstaff. Synced daily by the Timeproof sync Chrome extension; pasting still works as a backup." right={right}>
+    <Panel title="OnlineJobs.ph Timeproof" sub="Hours from OnlineJobs.ph next to Hubstaff. Synced every day at 08:00 by a Claude task in your Chrome (stay signed in to OnlineJobs.ph); pasting still works as a backup." right={right}>
       {/* The extension reads this to connect itself (Owner only, never shown) */}
       {syncKey && <span hidden data-timeproof-sync-key={syncKey} />}
       {syncKey && (
@@ -121,7 +121,7 @@ export function TimeproofPanel() {
             {syncAgeH == null ? "Auto-sync: no hours yet" : syncAgeH < 30 ? `Auto-sync OK · last ${Math.round(syncAgeH)}h ago` : `Last sync ${Math.round(syncAgeH / 24)}d ago`}
           </Badge>
           <span>
-            Daily sync runs in your Chrome with the <b>Timeproof sync</b> extension (<a className="underline" href="/timeproof-sync-extension.zip" download>download</a> → unzip → chrome://extensions → Developer mode → Load unpacked). Stay signed in to OnlineJobs.ph and open each worker&apos;s Timeproof once; after that it syncs by itself every day.
+            Daily sync at 08:00: a Claude task opens each worker&apos;s Timeproof in your Chrome (Mac on, Claude app open, signed in to OnlineJobs.ph). Optional instead: the <b>Timeproof sync</b> extension (<a className="underline" href="/timeproof-sync-extension.zip" download>download</a>).
           </span>
         </div>
       )}
