@@ -5,6 +5,7 @@
 // app lacks it (or doesn't use Shopify Payments) is reported in `failed` and filled from Windsor.
 import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
+import { gql } from "./shopify-direct"
 
 const API = "2025-07"
 type Row = Record<string, unknown>
@@ -121,8 +122,43 @@ export async function shopifyPaymentsNow(): Promise<PaymentsNow[]> {
         if (lp) out.last_paid = { date: String(lp.date), amount: Number(lp.amount) || 0, currency: String(lp.currency) }
       } catch (e) {
         out.error = e instanceof Error ? e.message : String(e)
+        // Some stores' apps may only use the GraphQL Admin API (REST answers 401): read it there
+        if (/ 40[13]$/.test(out.error)) {
+          try {
+            const token = await getShopifyToken(domain, envKey)
+            if (token) {
+              const g = await paymentsViaGraphql(domain, token)
+              return { ...g, domain, error: null }
+            }
+          } catch (e2) {
+            out.error += ` · GraphQL: ${e2 instanceof Error ? e2.message.slice(0, 120) : String(e2)}`
+          }
+        }
       }
       return out
     }),
   )
+}
+
+type Money = { amount: string; currencyCode: string }
+const PAYMENTS_Q = `query {
+  shopifyPaymentsAccount {
+    balance { amount currencyCode }
+    payouts(first: 50, reverse: true) { nodes { issuedAt status net { amount currencyCode } } }
+  }
+}`
+
+async function paymentsViaGraphql(domain: string, token: string): Promise<Omit<PaymentsNow, "domain" | "error">> {
+  const d = await gql<{ shopifyPaymentsAccount: { balance: Money[]; payouts: { nodes: { issuedAt: string; status: string; net: Money }[] } } | null }>(domain, token, PAYMENTS_Q, {})
+  const acc = d.shopifyPaymentsAccount
+  if (!acc) throw new Error("no Shopify Payments account")
+  const upcoming: PaymentsNow["upcoming"] = []
+  let last: PaymentsNow["last_paid"] = null
+  for (const p of acc.payouts.nodes) {
+    const row = { date: String(p.issuedAt).slice(0, 10), amount: Number(p.net.amount) || 0, currency: p.net.currencyCode }
+    const st = p.status.toUpperCase()
+    if (st === "SCHEDULED" || st === "IN_TRANSIT") upcoming.push({ ...row, status: st.toLowerCase() })
+    else if (st === "PAID" && (!last || row.date > last.date)) last = row
+  }
+  return { balance: acc.balance.map((b) => ({ currency: b.currencyCode, amount: Number(b.amount) || 0 })), upcoming, last_paid: last }
 }

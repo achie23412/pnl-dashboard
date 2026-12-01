@@ -4,6 +4,7 @@
 import { NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
+import { shopifyPaymentsNow } from "@/lib/shopify-cashflow"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -38,5 +39,5 @@ export async function GET() {
       return row
     }),
   )
-  return NextResponse.json(out)
+  return NextResponse.json({ stores: out, payments_now: await shopifyPaymentsNow() })
 }
