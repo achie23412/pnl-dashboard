@@ -177,7 +177,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       </Panel>
 
       {/* 3. Last 14 days */}
-      <Panel title="Last 14 days (whole account)" sub="Target ROAS 2.5 · scaling counts only full days of the main campaign after its last budget change" pad={false}>
+      <Panel title="Last 14 days (whole account)" sub={`Target ROAS 2.5 · scaling counts only full days of the main campaign after its last budget change · ${s.budgetHistory ? "budget = the daily budget set on that day (from Google Ads change history)" : "budget history not available right now, so only today's budget is shown"}`} pad={false}>
         <div className="overflow-x-auto">
           <table className="w-full text-[11px]">
             <thead>
@@ -196,7 +196,14 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
                     {s.main?.lastChange === d.date && <span className="ml-1"><Badge tone="blue">budget changed</Badge></span>}
                     {s.main?.launchDay === d.date && s.main.launchKnown && <span className="ml-1"><Badge tone="accent">PMax launch</Badge></span>}
                   </td>
-                  <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{d.budget ? `€${Math.round(d.budget)}` : "—"}</td>
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
+                    {d.budget != null && d.prevBudget != null && Math.abs(d.budget - d.prevBudget) >= 0.5 && (
+                      <span className="mr-1.5 text-[9px]" style={{ color: d.budget > d.prevBudget ? "var(--green)" : "var(--orange)" }}>
+                        {d.budget > d.prevBudget ? "↑" : "↓"} from €{Math.round(d.prevBudget)}
+                      </span>
+                    )}
+                    {d.budget ? `€${Math.round(d.budget)}` : "—"}
+                  </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(d.spend)}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{d.clicks}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: d.cpc != null && d.cpc > th.cpcMax ? "var(--red)" : "var(--text-muted)" }}>{eur(d.cpc)}</td>

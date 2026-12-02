@@ -58,7 +58,7 @@ export const SOP = {
 export type Level = "do" | "wait" | "warn" | "ok"
 export interface Action { level: Level; title: string; detail: string; rule: string }
 
-export interface DayRow { date: string; budget: number | null; spend: number; clicks: number; conversions: number; value: number; roas: number | null; cpc: number | null; onTarget: boolean }
+export interface DayRow { date: string; budget: number | null; prevBudget: number | null; spend: number; clicks: number; conversions: number; value: number; roas: number | null; cpc: number | null; onTarget: boolean }
 export interface CampaignInfo { name: string; type: string; status: string; kind: "test" | "main" | "winner" | "brand" | "other"; namedTest?: boolean; firstDay: string; budget: number | null; spend7: number; roas7: number | null }
 export interface ProductRow {
   itemId: string // as Google shows it, e.g. shopify_US_<product>_<variant>
@@ -80,6 +80,7 @@ export interface StoreScaling {
   main: { name: string; budget: number | null; launchDay: string; dayN: number; launchKnown: boolean; streak: number; lastChange: string | null; nextBudget: number | null; plusTwenty: number | null } | null
   campaigns: CampaignInfo[]
   days: DayRow[] // whole account, last 14 complete days + today
+  budgetHistory: boolean // false: no change history (Windsor fallback), only today's budget is known
   avgSpend3: number
   avgSpend7: number
   cpc3: number | null
@@ -163,6 +164,9 @@ export async function buildScaling(): Promise<ScalingData> {
 
   const stores = GMC_STORES.map((store, si): StoreScaling => {
     const rows = campRows.filter((r) => WINDSOR_ACCOUNT_MAP[r.account_name]?.channel === "Google" && WINDSOR_ACCOUNT_MAP[r.account_name]?.store === store)
+    // Budget per day comes from Google's change history (google-ads-direct.ts). Without it (Windsor
+    // fallback) every row carries today's budget, so older days show no budget instead of a wrong one.
+    const budgetHistory = rows.length > 0 && rows.every((r) => (r as Record<string, unknown>).budget_history === true)
 
     // ---- campaigns ----
     const byCamp: Record<string, { type: string; status: string; days: Record<string, { budget: number | null; spend: number; clicks: number; conv: number; value: number }> }> = {}
@@ -171,7 +175,7 @@ export async function buildScaling(): Promise<ScalingData> {
       const c = byCamp[name] || (byCamp[name] = { type: String(r.campaign_type || ""), status: String(r.campaign_status || ""), days: {} })
       const d = String(r.date).slice(0, 10)
       const e = c.days[d] || (c.days[d] = { budget: null, spend: 0, clicks: 0, conv: 0, value: 0 })
-      if (r.budget_amount != null && r.budget_amount !== "") e.budget = num(r.budget_amount)
+      if (r.budget_amount != null && r.budget_amount !== "" && (budgetHistory || d === today)) e.budget = num(r.budget_amount)
       e.spend += num(r.spend); e.clicks += num(r.clicks); e.conv += num(r.conversions); e.value += num(r.conversion_value)
       c.status = String(r.campaign_status || c.status)
     }
@@ -206,15 +210,18 @@ export async function buildScaling(): Promise<ScalingData> {
       const c = byCamp[name]
       for (const d of Object.keys(c.days)) {
         const e = c.days[d]
-        const row = dayMap[d] || (dayMap[d] = { date: d, budget: 0, spend: 0, clicks: 0, conversions: 0, value: 0, roas: null, cpc: null, onTarget: false })
-        if (c.status === "ENABLED" && e.budget != null) row.budget = (row.budget || 0) + e.budget
+        const row = dayMap[d] || (dayMap[d] = { date: d, budget: null, prevBudget: null, spend: 0, clicks: 0, conversions: 0, value: 0, roas: null, cpc: null, onTarget: false })
+        // a campaign's budget counts on days it ran (paused campaigns still count on their old days)
+        if (e.budget != null && (c.status === "ENABLED" || e.spend > 0)) row.budget = (row.budget || 0) + e.budget
         row.spend += e.spend; row.clicks += e.clicks; row.conversions += e.conv; row.value += e.value
       }
     }
-    const days = Object.keys(dayMap).sort().filter((d) => d >= addDays(today, -14)).map((d) => {
+    const sortedDays = Object.keys(dayMap).sort()
+    const days = sortedDays.filter((d) => d >= addDays(today, -14)).map((d) => {
       const r = dayMap[d]
       const roas = roasOf(r.value, r.spend)
-      return { ...r, spend: round2(r.spend), value: round2(r.value), conversions: round2(r.conversions), roas, cpc: r.clicks > 0 ? r.spend / r.clicks : null, onTarget: roas != null && roas >= SOP.targetRoas }
+      const prev = dayMap[sortedDays[sortedDays.indexOf(d) - 1]]
+      return { ...r, prevBudget: prev ? prev.budget : null, spend: round2(r.spend), value: round2(r.value), conversions: round2(r.conversions), roas, cpc: r.clicks > 0 ? r.spend / r.clicks : null, onTarget: roas != null && roas >= SOP.targetRoas }
     })
     const complete = (n: number) => Object.keys(dayMap).filter((d) => d >= addDays(today, -n) && d <= yesterday)
     const sum = (ds: string[], k: "spend" | "clicks" | "conversions" | "value") => ds.reduce((a, d) => a + dayMap[d][k], 0)
@@ -425,7 +432,7 @@ export async function buildScaling(): Promise<ScalingData> {
     actions.sort((a, b) => order[a.level] - order[b.level])
 
     return {
-      store, url: urls[si], stage, stageStep, actions, main, campaigns, days,
+      store, url: urls[si], stage, stageStep, actions, main, campaigns, days, budgetHistory,
       avgSpend3: round2(avgSpend3), avgSpend7: round2(avgSpend7), cpc3,
       tracking: { googleConv, shopifyOrders, convOverClicks }, gmc: gmcInfo,
       exclude, optimise: optimise.slice(0, 50), recheck: recheck.slice(0, 50), winners: winners.slice(0, 50), winnerReady, brandReady,

@@ -176,22 +176,76 @@ export async function fetchGooglePerformanceDirect(dateFrom: string, dateTo: str
 type AnyResult = Record<string, Record<string, unknown> | undefined>
 const n = (v: unknown) => Number(v) || 0
 
+// ---- Budget history ----
+// campaign_budget.amount_micros is always TODAY's budget, also on rows for older days. The real budget per
+// day is rebuilt from Google's change history (change_event, read-only, kept by Google for 30 days):
+// a day shows the budget in effect at the end of that day; days before the first change in the window
+// show that change's old amount. Times are in the ad account's time zone, like segments.date.
+type BudgetChange = { day: string; op: string; old: number | null; now: number | null }
+const microsOrNull = (v: unknown) => (v == null || v === "" ? null : n(v) / 1e6)
+
+async function budgetChanges(customerId: string): Promise<Map<string, BudgetChange[]>> {
+  const since = new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10)
+  const until = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  const rows = (await search(
+    customerId,
+    `SELECT change_event.change_date_time, change_event.change_resource_name, change_event.resource_change_operation, change_event.old_resource, change_event.new_resource FROM change_event WHERE change_event.change_date_time >= '${since}' AND change_event.change_date_time <= '${until}' AND change_event.change_resource_type = 'CAMPAIGN_BUDGET' ORDER BY change_event.change_date_time ASC LIMIT 10000`,
+  )) as unknown as { changeEvent?: { changeDateTime?: string; changeResourceName?: string; resourceChangeOperation?: string; oldResource?: { campaignBudget?: { amountMicros?: string } }; newResource?: { campaignBudget?: { amountMicros?: string } } } }[]
+  const byBudget = new Map<string, BudgetChange[]>()
+  for (const r of rows) {
+    const e = r.changeEvent
+    if (!e?.changeResourceName || !e.changeDateTime) continue
+    const op = String(e.resourceChangeOperation || "")
+    const old = microsOrNull(e.oldResource?.campaignBudget?.amountMicros)
+    const now = microsOrNull(e.newResource?.campaignBudget?.amountMicros)
+    // only events that set or change the amount (other budget fields are ignored)
+    if (op !== "REMOVE" && (now == null || (old != null && Math.abs(old - now) < 0.005))) continue
+    const list = byBudget.get(e.changeResourceName) || []
+    list.push({ day: e.changeDateTime.slice(0, 10), op, old, now })
+    byBudget.set(e.changeResourceName, list)
+  }
+  return byBudget
+}
+
+function budgetOnDay(changes: BudgetChange[], current: number | null, day: string): number | null {
+  let val: number | null | undefined
+  let next: BudgetChange | undefined
+  for (const c of changes) {
+    if (c.day <= day) val = c.op === "REMOVE" ? null : c.now
+    else { next = c; break }
+  }
+  if (val !== undefined) return val
+  if (!next) return current // no change in the last 30 days
+  if (next.op === "CREATE") return null
+  return next.old ?? current
+}
+
 // Per campaign per ad-account day: name, type, status, daily budget, spend, clicks, conversions, value
 export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = []
   for (const acc of googleAccounts()) {
-    const rows = (await search(
-      acc.id,
-      `SELECT segments.date, campaign.name, campaign.advertising_channel_type, campaign.status, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
-    )) as unknown as AnyResult[]
+    const [rows, changes] = await Promise.all([
+      search(
+        acc.id,
+        `SELECT segments.date, campaign.name, campaign.advertising_channel_type, campaign.status, campaign.campaign_budget, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
+      ) as unknown as Promise<AnyResult[]>,
+      budgetChanges(acc.id).catch((e) => {
+        console.error("Google Ads budget history failed:", e instanceof Error ? e.message : String(e))
+        return null
+      }),
+    ])
     for (const r of rows) {
+      const current = r.campaignBudget?.amountMicros != null ? n(r.campaignBudget.amountMicros) / 1e6 : null
+      const day = String(r.segments?.date || "")
+      const budgetRes = String(r.campaign?.campaignBudget || "")
       out.push({
         date: r.segments?.date,
         account_name: acc.name,
         campaign: r.campaign?.name,
         campaign_type: r.campaign?.advertisingChannelType,
         campaign_status: r.campaign?.status,
-        budget_amount: r.campaignBudget?.amountMicros != null ? n(r.campaignBudget.amountMicros) / 1e6 : null,
+        budget_amount: changes ? budgetOnDay(changes.get(budgetRes) || [], current, day) : current,
+        budget_history: !!changes,
         spend: n(r.metrics?.costMicros) / 1e6,
         clicks: n(r.metrics?.clicks),
         conversions: n(r.metrics?.conversions),
