@@ -57,7 +57,7 @@ export default function CoachReportPage() {
     <PageShell
       title="Coach Report"
       breadcrumb="Finance → Coach Report"
-      description="Every day at 09:00 (Amsterdam) the dashboard posts to the coach's Slack channel: first the Main Hub (all stores, last 30 days up to yesterday), then per Google store “27 November | Walsh & Farley” with the Profit & Loss Day by day table for the month up to and including yesterday."
+      description="Every day at 09:00 (Amsterdam) the dashboard posts to the coach's Slack channel: first the Main Hub (Google stores only, last 30 days up to yesterday), then per Google store “27 November | Walsh & Farley” with the Profit & Loss Day by day table for the month up to and including yesterday."
       actions={<Button variant="primary" onClick={sendNow} disabled={!ready || sending}>{sending ? "Sending…" : "Send to Slack now"}</Button>}
     >
       {error && <Notice tone="error">Couldn&apos;t build the report: {error}</Notice>}

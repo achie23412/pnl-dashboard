@@ -1,5 +1,5 @@
 // Build the reports and post them to the coach's Slack channel, in order: the Main Hub
-// (all stores) first, then one Day by day P&L image per Google store.
+// (Google stores only) first, then one Day by day P&L image per Google store.
 import { buildCoachReport, messageText, postImage, slackConfigured, HUB_KEY } from "@/lib/coach-report"
 import { buildHub } from "@/lib/coach-hub"
 import { renderStoreImage, renderHubImage } from "@/lib/coach-report-image"

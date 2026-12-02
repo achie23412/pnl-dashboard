@@ -111,7 +111,7 @@ export function renderHubImage(h: HubReport): ImageResponse {
       <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", background: C.bg, padding: PAD, fontSize: 15, color: C.text }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", height: 64 }}>
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", fontSize: 24, fontWeight: 700 }}>Main Hub · all stores</div>
+            <div style={{ display: "flex", fontSize: 24, fontWeight: 700 }}>Main Hub · Google stores</div>
             <div style={{ display: "flex", fontSize: 14, color: C.dim, marginTop: 4 }}>{`Last 30 days · ${dShort(h.from)} – ${dShort(h.to)} · in EUR · fees included (profit sheet)`}</div>
           </div>
           <div style={{ display: "flex", fontSize: 18, color: C.muted }}>{longDate(h.reportDate)}</div>

@@ -10,7 +10,7 @@ import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur 
 
 // Order of the posts in the channel (as posted by hand)
 export const COACH_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
-// The Main Hub (all stores) image goes first; this is its name in the title and preview URL
+// The Main Hub image (Google stores only) goes first; this is its name in the title and preview URL
 export const HUB_KEY = "Main Hub"
 const TXN_RATE = 0.06 // Google stores: transaction fee 6% of gross revenue (sheet Setup tab)
 
