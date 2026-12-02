@@ -1,5 +1,5 @@
 "use client"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -61,6 +61,9 @@ export default function CogsInvoicesPage() {
   const [expanded, setExpanded] = useState<number | null>(null)
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [showDiscrepancies, setShowDiscrepancies] = useState(false)
+  const [sentKeys, setSentKeys] = useState<Set<string>>(new Set())
+  const [showMsg, setShowMsg] = useState<string | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
 
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -79,11 +82,82 @@ export default function CogsInvoicesPage() {
       if (!silent) setLoading(false)
     }
   }, [])
-  useLiveReload(() => fetchData(true))
+  const loadSent = useCallback(
+    () =>
+      fetch("/api/todos", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (Array.isArray(j.doneKeys)) setSentKeys(new Set((j.doneKeys as string[]).filter((k) => k.startsWith("sent:overcharge:"))))
+        })
+        .catch(() => {}),
+    [],
+  )
+  useLiveReload(() => Promise.all([fetchData(true), loadSent()]))
 
   useEffect(() => {
     fetchData()
-  }, [fetchData])
+    loadSent()
+  }, [fetchData, loadSent])
+
+  const overcharged = useMemo(() => invoices.filter((inv) => inv.has_price_discrepancy), [invoices])
+  const overchargedByStore = useMemo(() => {
+    const map = new Map<string, Invoice[]>()
+    for (const inv of overcharged) {
+      const list = map.get(inv.store) || []
+      list.push(inv)
+      map.set(inv.store, list)
+    }
+    return map
+  }, [overcharged])
+
+  function overchargeMessage(store: string, storeInvoices: Invoice[]): string {
+    const lines = storeInvoices.map((inv, i) => {
+      const charged = inv.charged_quoted_lines ?? inv.amount
+      const quoted = inv.quoted_total ?? 0
+      const diff = charged - quoted
+      const itemNames = inv.items
+        .filter((li) => li.quoted_unit != null && li.unit_cost - (li.quoted_unit ?? 0) > 0.5)
+        .map((li) => `${li.title}${li.variant_title ? ` (${li.variant_title})` : ""}: charged $${li.unit_cost.toFixed(2)} vs quoted $${(li.quoted_unit ?? 0).toFixed(2)}`)
+      return `${i + 1}. Order #${inv.order_id_in_shop} (${inv.date})\n   Charged: $${charged.toFixed(2)} | Quoted: $${quoted.toFixed(2)} | Difference: +$${diff.toFixed(2)}${itemNames.length ? `\n   ${itemNames.join("\n   ")}` : ""}`
+    })
+    const totalDiff = storeInvoices.reduce((s, inv) => s + (inv.charged_quoted_lines ?? inv.amount) - (inv.quoted_total ?? 0), 0)
+    return [
+      "Hi,",
+      "",
+      `We noticed ${storeInvoices.length === 1 ? "an order" : `${storeInvoices.length} orders`} for our store ${store} where we were charged more than the quoted price:`,
+      "",
+      ...lines,
+      "",
+      `Total overcharge: +$${totalDiff.toFixed(2)}`,
+      "",
+      "Could you check these charges and credit us back the difference?",
+      "",
+      "Thank you.",
+    ].join("\n")
+  }
+
+  const sentKey = (store: string) => `sent:overcharge:${store}:${overchargedByStore.get(store)?.map((i) => i.id).sort().join(",")}`
+  const markSent = async (store: string, done: boolean) => {
+    const key = sentKey(store)
+    const label = `Sent overcharge message to supplier for ${store}`
+    setSentKeys((s) => { const n = new Set(s); if (done) n.add(key); else n.delete(key); return n })
+    const res = await fetch("/api/todos", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_key: key, label, done }),
+    }).catch(() => null)
+    if (!res || !res.ok) setSentKeys((s) => { const n = new Set(s); if (!done) n.add(key); else n.delete(key); return n })
+  }
+  const copyMsg = async (store: string) => {
+    const msg = overchargeMessage(store, overchargedByStore.get(store) || [])
+    try {
+      await navigator.clipboard.writeText(msg)
+      setCopied(store)
+      setTimeout(() => setCopied(null), 2000)
+    } catch {
+      setShowMsg(store)
+    }
+  }
 
   const stores = Array.from(new Set(invoices.map((inv) => inv.store)))
   const filtered = invoices.filter((inv) => {
@@ -127,6 +201,83 @@ export default function CogsInvoicesPage() {
       }
     >
       <FixBanner />
+
+      {/* WhatsApp supplier messages for overcharged invoices */}
+      {!loading && overcharged.length > 0 && (
+        <Panel
+          title={`Message supplier about ${overcharged.length} overcharged ${overcharged.length === 1 ? "invoice" : "invoices"}`}
+          sub="One message per store. Copy and send via WhatsApp, then tick 'Sent'."
+          className="mb-4"
+        >
+          <div className="space-y-2">
+            {Array.from(overchargedByStore.entries()).map(([store, storeInvs]) => {
+              const key = sentKey(store)
+              const isSent = sentKeys.has(key)
+              const totalDiff = storeInvs.reduce((s, inv) => s + (inv.charged_quoted_lines ?? inv.amount) - (inv.quoted_total ?? 0), 0)
+              return (
+                <div
+                  key={store}
+                  className="rounded-lg px-3 py-2"
+                  style={{
+                    background: isSent ? "rgba(52,211,153,0.06)" : "rgba(239,68,68,0.06)",
+                    borderLeft: `2px solid ${isSent ? "var(--green)" : "#ef4444"}`,
+                  }}
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      onClick={() => markSent(store, !isSent)}
+                      className="shrink-0 w-4 h-4 rounded flex items-center justify-center"
+                      style={{ border: `1.5px solid ${isSent ? "var(--green)" : "rgba(255,255,255,0.25)"}`, background: isSent ? "rgba(52,211,153,0.2)" : "transparent" }}
+                      title={isSent ? "Mark as not sent" : "Mark as sent"}
+                    >
+                      {isSent && (
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
+                    </button>
+                    <span className="text-[11px] font-semibold flex-1" style={{ color: "var(--text)", textDecoration: isSent ? "line-through" : undefined }}>
+                      {store}: {storeInvs.length} {storeInvs.length === 1 ? "invoice" : "invoices"} overcharged (+{usd(totalDiff)})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMsg(showMsg === store ? null : store)}
+                      className="text-[10px] font-semibold"
+                      style={{ color: "#a5b4fc" }}
+                    >
+                      {showMsg === store ? "Hide" : "Show"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyMsg(store)}
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
+                      style={{ background: "rgba(99,102,241,0.2)", color: "#c7d2fe" }}
+                    >
+                      {copied === store ? "Copied" : "Copy message"}
+                    </button>
+                  </div>
+                  {isSent && (
+                    <div className="text-[10px] mt-0.5" style={{ color: "var(--green)" }}>
+                      Sent to supplier
+                    </div>
+                  )}
+                  {showMsg === store && (
+                    <textarea
+                      readOnly
+                      value={overchargeMessage(store, storeInvs)}
+                      rows={Math.min(18, overchargeMessage(store, storeInvs).split("\n").length + 1)}
+                      className="w-full mt-2 rounded-md p-2 text-[11px] font-mono"
+                      style={{ background: "rgba(0,0,0,0.2)", color: "var(--text)", border: "1px solid rgba(255,255,255,0.08)" }}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </Panel>
+      )}
+
       {/* Filters */}
       <FilterBar
         right={
