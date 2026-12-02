@@ -149,7 +149,7 @@ export async function PATCH(req: Request) {
   }
 
   if (b.action === "edit") {
-    const EDITABLE = ["refund_date", "refund_type", "reason", "reason_note", "percentage", "amount", "conversation_url", "threat"] as const
+    const EDITABLE = ["refund_date", "refund_type", "reason", "reason_note", "percentage", "amount", "conversation_url", "threat", "shopify_order_id"] as const
     const upd: Record<string, unknown> = {}
     const diff: Record<string, { from: unknown; to: unknown }> = {}
     for (const k of EDITABLE) {
@@ -177,7 +177,7 @@ export async function PATCH(req: Request) {
     upd.approval_status = approvalFor(amountEur, threat, keep)
     if (upd.approval_status !== cur.data.approval_status) diff.approval_status = { from: cur.data.approval_status, to: upd.approval_status }
     upd.updated_at = new Date().toISOString()
-    if ("amount" in upd) upd.shopify_status = "checking"
+    if ("amount" in upd || "shopify_order_id" in upd) upd.shopify_status = "checking"
     const res = await db.from("cs_refunds").update(upd).eq("id", id).select("*").single()
     if (res.error) return NextResponse.json({ error: setupHint(res.error.message) }, { status: 500 })
     await history(id, by, "edited", diff)

@@ -19,6 +19,7 @@ const FIELD_LABEL: Record<string, string> = {
   conversation_url: "conversation",
   threat: "threat",
   approval_status: "approval",
+  shopify_order_id: "Shopify order ID",
 }
 const show = (k: string, v: unknown) => (v == null || v === "" ? "—" : k === "reason" ? reasonLabel(String(v)) : String(v))
 
@@ -36,6 +37,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
   const [history, setHistory] = useState<RefundHistory[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [linking, setLinking] = useState(false)
 
   const loadHistory = () =>
     fetch(`/api/cs-log?kind=refund&history=${row.id}`)
@@ -61,6 +63,32 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
     onChange(j.row)
     setMsg({ ok: true, text: j.row.approval_status === "waiting" && row.approval_status !== "waiting" ? "Saved. Above €100 now: wait for the Owner before refunding more." : "Saved." })
     loadHistory()
+  }
+
+  const linkOrder = async () => {
+    setLinking(true)
+    setMsg(null)
+    try {
+      const orderName = (row.order_number || "").replace(/^#/, "")
+      const r = await fetch(`/api/shopify-order?store=${encodeURIComponent(row.store)}&order=${encodeURIComponent(orderName)}`)
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
+      const sid = j.shopify_order_id as string
+      const p = await fetch(`/api/cs-log?kind=refund&id=${row.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "edit", by, shopify_order_id: sid }),
+      })
+      const pj = await p.json()
+      if (!p.ok) throw new Error(pj.error || "Couldn't save.")
+      onChange(pj.row)
+      setMsg({ ok: true, text: "Order linked. The next Shopify check will verify the refund." })
+      loadHistory()
+    } catch (e: unknown) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setLinking(false)
+    }
   }
 
   const upload = async (file: File) => {
@@ -135,6 +163,11 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
           <div>Refunded in Shopify: {row.shopify_refunded != null ? money(Number(row.shopify_refunded), row.currency) : "not checked yet"}{row.shopify_refunded_at ? ` · ${when(row.shopify_refunded_at)}` : ""}</div>
           {row.shopify_checked_at && <div style={{ color: "var(--text-dim)" }}>Last checked {when(row.shopify_checked_at)}</div>}
           {row.approved_by && <div>{row.approval_status === "rejected" ? "Rejected" : "Approved"} by {row.approved_by}{row.approved_at ? ` · ${when(row.approved_at)}` : ""}</div>}
+          {row.shopify_status === "no_order" && (
+            <div className="mt-1.5">
+              <Button size="sm" onClick={linkOrder} disabled={linking}>{linking ? "Finding…" : "Link order to Shopify"}</Button>
+            </div>
+          )}
         </div>
         <SectionLabel>History</SectionLabel>
         {history == null ? (

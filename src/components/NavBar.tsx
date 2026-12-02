@@ -807,64 +807,85 @@ export function NavBar() {
 
       <div className="mx-3 h-px" style={{ background: "rgba(255,255,255,0.06)" }} />
 
-      {/* Footer */}
-      <div className="px-2.5 py-3">
+      {/* Footer — status + sync */}
+      <div className="px-2.5 py-2.5 space-y-2">
+        {/* Store count + live badge */}
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-1.5">
+            <div className="w-1.5 h-1.5 rounded-full" style={{ background: live ? "#34d399" : "rgba(255,255,255,0.2)" }} />
+            <span className="text-[10px] font-semibold" style={{ color: "var(--text-muted)" }}>5 Stores</span>
+          </div>
+          {live && (
+            <span
+              className="text-[8px] font-medium px-1.5 py-0.5 rounded-full"
+              style={{ background: "rgba(52,211,153,0.12)", color: "#34d399" }}
+            >
+              LIVE
+            </span>
+          )}
+        </div>
+
+        {/* Sync status card */}
         <div
-          className="rounded-lg px-2.5 py-2 text-[9px]"
+          className="rounded-lg px-2.5 py-2 space-y-1.5"
           style={{
-            background: "rgba(255,255,255,0.03)",
-            border: "1px solid rgba(255,255,255,0.06)",
-            color: "var(--text-dim)",
+            background: "rgba(255,255,255,0.025)",
+            border: "1px solid rgba(255,255,255,0.05)",
           }}
         >
-          <div className="text-[10px] font-semibold mb-0.5" style={{ color: "var(--text-muted)" }}>5 Stores Active</div>
-          All amounts in EUR
-          {live && (
-            <div className="mt-1 flex items-center gap-1" title="Pages re-read their data every minute while open">
-              <div className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: "#34d399" }} />
-              <span style={{ color: "var(--text-muted)" }}>Live</span>
-              <span>· page updated {lastRead ? ago(now - lastRead) : "just now"}</span>
-            </div>
-          )}
           {lastRefresh && (
-            <div className="mt-0.5 flex items-center gap-1" title={canSync ? "Shopify, ads, COGS, sessions and GMC are synced every 10 minutes while the dashboard is open, and every hour when it's closed" : "Data is synced every hour"}>
-              <div className="w-1.5 h-1.5 rounded-full" style={{ background: syncing ? "#a5b4fc" : "#34d399" }} />
-              <span>
+            <div className="flex items-center gap-1.5 text-[9px]" title={canSync ? "Shopify, ads, COGS, sessions and GMC are synced every 10 minutes while the dashboard is open, and every hour when it's closed" : "Data is synced every hour"}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={syncing ? "#a5b4fc" : "var(--text-dim)"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+              <span style={{ color: "var(--text-dim)" }}>
                 {syncing
-                  ? "Syncing all data…"
-                  : `Data synced: ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}`}
+                  ? "Syncing…"
+                  : new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}
               </span>
             </div>
           )}
-          {canSync && Object.keys(laneAt).length > 0 && (
-            <div className="mt-0.5 pl-2.5" title="Fast sync while the dashboard is open: Shopify every 3 min, Google Ads every 5, GMC every 10">
-              {([["shopify", "Shopify"], ["google", "Ads"], ["gmc", "GMC"]] as const)
-                .filter(([k]) => laneAt[k])
-                .map(([k, label]) => `${label} ${ago(now - Date.parse(laneAt[k]))}`)
-                .join(" · ")}
+          {live && lastRead && (
+            <div className="flex items-center gap-1.5 text-[9px]" title="Pages re-read their data every minute while open">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+              <span style={{ color: "var(--text-dim)" }}>Page {ago(now - lastRead)}</span>
             </div>
           )}
-          {(role === "owner" || role === "coach") && (
-            <button
-              onClick={refreshNow}
-              disabled={refreshing}
-              className="mt-2 w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition-colors hover:bg-[rgba(99,102,241,0.25)] disabled:opacity-60"
-              style={{ background: "rgba(99,102,241,0.15)", color: "#a5b4fc", border: "1px solid rgba(99,102,241,0.3)" }}
-              title="Fetch the latest Shopify, ads, COGS and sessions data now (same as the hourly refresh)"
-            >
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={refreshing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
-              {refreshing ? "Refreshing… (up to 1 min)" : "Refresh all data now"}
-            </button>
+          {canSync && Object.keys(laneAt).length > 0 && (
+            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[8px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Fast sync while the dashboard is open: Shopify every 3 min, Google Ads every 5, GMC every 10">
+              {([["shopify", "Shop"], ["google", "Ads"], ["gmc", "GMC"]] as const)
+                .filter(([k]) => laneAt[k])
+                .map(([k, label]) => (
+                  <span key={k} className="flex items-center gap-1">
+                    <span className="w-1 h-1 rounded-full" style={{ background: "#34d399" }} />
+                    {label} {ago(now - Date.parse(laneAt[k]))}
+                  </span>
+                ))}
+            </div>
           )}
-          {refreshMsg && <div className="mt-1 text-[9px]" style={{ color: refreshMsg.ok ? "var(--green)" : "var(--red)" }}>{refreshMsg.text}</div>}
         </div>
-        <form action="/api/auth/logout" method="post" className="mt-2">
+
+        {/* Refresh button */}
+        {(role === "owner" || role === "coach") && (
+          <button
+            onClick={refreshNow}
+            disabled={refreshing}
+            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition-colors hover:bg-[rgba(99,102,241,0.25)] disabled:opacity-60"
+            style={{ background: "rgba(99,102,241,0.12)", color: "#a5b4fc", border: "1px solid rgba(99,102,241,0.2)" }}
+            title="Fetch the latest Shopify, ads, COGS and sessions data now (same as the hourly refresh)"
+          >
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={refreshing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+            {refreshing ? "Refreshing…" : "Refresh now"}
+          </button>
+        )}
+        {refreshMsg && <div className="text-[9px] px-1" style={{ color: refreshMsg.ok ? "var(--green)" : "var(--red)" }}>{refreshMsg.text}</div>}
+
+        {/* Log out */}
+        <form action="/api/auth/logout" method="post">
           <button
             type="submit"
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors hover:bg-[rgba(248,113,113,0.12)]"
-            style={{ border: "1px solid rgba(255,255,255,0.08)", color: "var(--text-muted)" }}
+            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-medium transition-colors hover:bg-[rgba(248,113,113,0.1)]"
+            style={{ color: "var(--text-dim)" }}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>
             Log out
           </button>
         </form>

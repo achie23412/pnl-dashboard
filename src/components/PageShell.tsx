@@ -20,15 +20,15 @@ interface PageShellProps {
 
 export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children }: PageShellProps) {
   return (
-    <div className="p-6 min-h-screen" style={{ background: "var(--bg)" }}>
-      {/* Breadcrumb */}
-      <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>
+    <div className="px-4 py-4 md:p-6 min-h-screen" style={{ background: "var(--bg)" }}>
+      {/* Breadcrumb — left-pad on mobile to clear hamburger */}
+      <div className="text-[10px] mb-1 pl-10 md:pl-0" style={{ color: "var(--text-dim)" }}>
         {breadcrumb}
       </div>
 
       {/* Title row */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-        <h1 className="text-[20px] font-bold" style={{ color: "var(--text)" }}>
+      <div className="flex flex-wrap items-center justify-between gap-2 md:gap-3 mb-2">
+        <h1 className="text-[18px] md:text-[20px] font-bold pl-10 md:pl-0" style={{ color: "var(--text)" }}>
           {title}
         </h1>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -40,13 +40,13 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
         </p>
       )}
 
-      {/* Stats row */}
+      {/* Stats row — 2 cols on phone, 3 on tablet, full row on desktop */}
       {stats && stats.length > 0 && (
-        <div className="grid gap-3 mb-5" style={{ gridTemplateColumns: `repeat(${Math.min(stats.length, 5)}, 1fr)` }}>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 md:gap-3 mb-5">
           {stats.map((s) => (
             <div
               key={s.label}
-              className="rounded-xl px-4 py-3"
+              className="rounded-xl px-3 py-2.5 md:px-4 md:py-3"
               style={{
                 background: "rgba(255,255,255,0.03)",
                 border: "1px solid rgba(255,255,255,0.06)",
@@ -68,13 +68,13 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
         </div>
       )}
 
-      {/* Tabs */}
+      {/* Tabs — horizontally scrollable on mobile */}
       {tabs && tabs.length > 0 && (
-        <div className="flex gap-1 mb-4 p-0.5 rounded-lg" style={{ background: "rgba(255,255,255,0.03)" }}>
+        <div className="flex gap-1 mb-4 p-0.5 rounded-lg overflow-x-auto" style={{ background: "rgba(255,255,255,0.03)", scrollbarWidth: "none" } as React.CSSProperties}>
           {tabs.map((t) => (
             <button
               key={t.label}
-              className="px-3 py-1.5 rounded-md text-[11px] font-medium transition-all"
+              className="px-3 py-1.5 rounded-md text-[11px] font-medium transition-all shrink-0"
               style={{
                 background: t.active ? "rgba(255,255,255,0.08)" : "transparent",
                 color: t.active ? "var(--text)" : "var(--text-muted)",
