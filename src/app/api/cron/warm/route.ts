@@ -22,6 +22,9 @@ export async function GET(req: NextRequest) {
   const urls = [
     "/api/product-catalog?store=all",
     `/api/product-catalog?store=all&from=${daysAgo(89)}&to=${daysAgo(0)}`,
+    // Google Ads Scaling: saves every campaign's daily budget in google_budget_history each hour,
+    // so the budget history outlives Google's 30-day change history
+    "/api/google-scaling",
   ]
   const results = await Promise.all(urls.map(async (u) => {
     const t = Date.now()

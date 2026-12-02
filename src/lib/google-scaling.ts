@@ -162,11 +162,37 @@ export async function buildScaling(): Promise<ScalingData> {
 
   const urls = await Promise.all(GMC_STORES.map((s) => publicUrl(s)))
 
+  // ---- budget history, kept for good ----
+  // Google keeps budget changes for 30 days only, so every run (the hourly warm cron calls this page's
+  // API) saves each campaign's budget per day in google_budget_history. Days older than Google's change
+  // window, or all days when the API is down (Windsor fallback), are read back from there.
+  const budgetWindow = addDays(today, -27)
+  const hasHistory = (r: GRow) => (r as Record<string, unknown>).budget_history === true
+  const snapshot = new Map<string, { store: string; campaign: string; budget_date: string; budget: number }>()
+  for (const r of campRows) {
+    const acc = WINDSOR_ACCOUNT_MAP[r.account_name]
+    const d = String(r.date).slice(0, 10)
+    if (acc?.channel !== "Google" || !hasHistory(r) || d < budgetWindow || r.budget_amount == null || r.budget_amount === "") continue
+    const row = { store: acc.store, campaign: String(r.campaign || "(no name)"), budget_date: d, budget: round2(num(r.budget_amount)) }
+    snapshot.set(`${row.store}|${row.campaign}|${d}`, row)
+  }
+  if (snapshot.size) {
+    const { error } = await sb.from("google_budget_history").upsert(Array.from(snapshot.values()).map((r) => ({ ...r, updated_at: new Date().toISOString() })), { onConflict: "store,campaign,budget_date" })
+    if (error) console.error("google_budget_history save failed:", error.message)
+  }
+  const savedBudget = new Map<string, number>()
+  {
+    const { data } = await sb.from("google_budget_history").select("store,campaign,budget_date,budget").gte("budget_date", from35)
+    for (const r of (data || []) as { store: string; campaign: string; budget_date: string; budget: number }[]) savedBudget.set(`${r.store}|${r.campaign}|${String(r.budget_date).slice(0, 10)}`, num(r.budget))
+  }
+
   const stores = GMC_STORES.map((store, si): StoreScaling => {
     const rows = campRows.filter((r) => WINDSOR_ACCOUNT_MAP[r.account_name]?.channel === "Google" && WINDSOR_ACCOUNT_MAP[r.account_name]?.store === store)
-    // Budget per day comes from Google's change history (google-ads-direct.ts). Without it (Windsor
-    // fallback) every row carries today's budget, so older days show no budget instead of a wrong one.
-    const budgetHistory = rows.length > 0 && rows.every((r) => (r as Record<string, unknown>).budget_history === true)
+    // Budget per day: Google's change history (google-ads-direct.ts) for the last 4 weeks, the saved
+    // history (google_budget_history) before that. Without either (Windsor fallback) every row carries
+    // today's budget, so such days show no budget instead of a wrong one.
+    const liveHistory = rows.length > 0 && rows.every(hasHistory)
+    const budgetHistory = liveHistory || rows.some((r) => savedBudget.has(`${store}|${String(r.campaign || "(no name)")}|${String(r.date).slice(0, 10)}`))
 
     // ---- campaigns ----
     const byCamp: Record<string, { type: string; status: string; days: Record<string, { budget: number | null; spend: number; clicks: number; conv: number; value: number }> }> = {}
@@ -175,7 +201,11 @@ export async function buildScaling(): Promise<ScalingData> {
       const c = byCamp[name] || (byCamp[name] = { type: String(r.campaign_type || ""), status: String(r.campaign_status || ""), days: {} })
       const d = String(r.date).slice(0, 10)
       const e = c.days[d] || (c.days[d] = { budget: null, spend: 0, clicks: 0, conv: 0, value: 0 })
-      if (r.budget_amount != null && r.budget_amount !== "" && (budgetHistory || d === today)) e.budget = num(r.budget_amount)
+      const saved = savedBudget.get(`${store}|${name}|${d}`)
+      const apiBudget = r.budget_amount != null && r.budget_amount !== "" ? num(r.budget_amount) : null
+      if (liveHistory && apiBudget != null && (d >= budgetWindow || saved == null)) e.budget = apiBudget
+      else if (saved != null) e.budget = saved
+      else if (d === today && apiBudget != null) e.budget = apiBudget
       e.spend += num(r.spend); e.clicks += num(r.clicks); e.conv += num(r.conversions); e.value += num(r.conversion_value)
       c.status = String(r.campaign_status || c.status)
     }
