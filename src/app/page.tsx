@@ -518,7 +518,7 @@ export default function Dashboard() {
   }, [dailyBriefing])
 
   return (
-    <main className="min-h-screen px-4 py-4 md:p-8 lg:p-10">
+    <main className="min-h-screen px-3 py-3 md:p-8 lg:p-10">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div>
           <h1 className="text-[18px] font-bold tracking-tight pl-10 md:pl-0" style={{ color: "var(--text)" }}>Main Hub</h1>

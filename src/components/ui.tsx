@@ -31,17 +31,17 @@ export function Panel({
   className?: string
 }) {
   return (
-    <div className={`glass rounded-xl ${pad ? "p-4" : "overflow-hidden"} ${className}`} style={{ transition: "border-color 0.2s ease, box-shadow 0.2s ease" }}>
+    <div className={`glass rounded-xl ${pad ? "p-4 md:p-4" : ""} ${className}`} style={{ transition: "border-color 0.2s ease, box-shadow 0.2s ease" }}>
       {(title || right) && (
-        <div className={`flex flex-wrap items-center justify-between gap-2 ${pad ? "mb-3" : "px-4 pt-3 pb-2"}`}>
-          <div>
-            {title && <div className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>{title}</div>}
+        <div className={`flex flex-wrap items-center justify-between gap-2 ${pad ? "mb-3" : "px-3 md:px-4 pt-3 pb-2"}`}>
+          <div className="min-w-0">
+            {title && <div className="text-[12px] font-semibold truncate" style={{ color: "var(--text)" }}>{title}</div>}
             {sub && <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>{sub}</div>}
           </div>
-          {right && <div className="flex items-center gap-2">{right}</div>}
+          {right && <div className="flex items-center gap-2 shrink-0">{right}</div>}
         </div>
       )}
-      {children}
+      {pad ? children : <div className="overflow-x-auto">{children}</div>}
     </div>
   )
 }
@@ -132,7 +132,7 @@ export function SectionLabel({ children }: { children: React.ReactNode }) {
 }
 
 // Table header cell + body cell classes, so every table lines up the same.
-export const TH = "px-3 py-2 text-[9px] font-semibold uppercase tracking-wider"
-export const TD = "px-3 py-2 text-[11px]"
+export const TH = "px-2 md:px-3 py-2 text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap"
+export const TD = "px-2 md:px-3 py-2 text-[11px]"
 export const ROW_BORDER = { borderTop: "1px solid rgba(255,255,255,0.04)" }
 export const ROW_HOVER = "row-hover"

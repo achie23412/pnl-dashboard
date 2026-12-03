@@ -20,7 +20,7 @@ interface PageShellProps {
 
 export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children }: PageShellProps) {
   return (
-    <div className="px-4 py-4 md:p-6 min-h-screen" style={{ background: "var(--bg)" }}>
+    <div className="px-3 py-3 md:p-6 min-h-screen" style={{ background: "var(--bg)" }}>
       {/* Breadcrumb — left-pad on mobile to clear hamburger */}
       <div className="text-[10px] mb-1 pl-10 md:pl-0" style={{ color: "var(--text-dim)" }}>
         {breadcrumb}

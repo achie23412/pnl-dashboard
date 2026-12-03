@@ -157,7 +157,7 @@ export function KPICards({
     : ""
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
+    <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4 xl:grid-cols-7">
       <KPICard
         title="Revenue"
         icon={ICONS.revenue}
