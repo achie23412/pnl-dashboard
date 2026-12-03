@@ -173,7 +173,7 @@ export async function fetchGooglePerformanceDirect(dateFrom: string, dateTo: str
       cur.impressions += Number(r.metrics?.impressions) || 0
       byDay.set(day, cur)
     }
-    out.push(...byDay.values())
+    out.push(...Array.from(byDay.values()))
   }
   return out
 }
