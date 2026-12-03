@@ -156,6 +156,22 @@ export default function SupplierCostsPage() {
   const supplierMessage = useMemo(() => cogsSupplierMessage(highProducts.filter((p) => !doneKeys.has(p.key)), links), [highProducts, doneKeys, links])
   const [copied, setCopied] = useState(false)
   const [showMessage, setShowMessage] = useState(false)
+  // "Message sent" checkbox — keyed by the current open-issue set so it resets when issues change
+  const sentStorageKey = useMemo(() => {
+    const keys = highProducts.filter((p) => !doneKeys.has(p.key)).map((p) => p.key).sort().join(",")
+    return keys ? `supplier-msg-sent:${keys}` : ""
+  }, [highProducts, doneKeys])
+  const [messageSent, setMessageSent] = useState(false)
+  useEffect(() => {
+    if (!sentStorageKey) { setMessageSent(false); return }
+    try { setMessageSent(localStorage.getItem(sentStorageKey) === "1") } catch { setMessageSent(false) }
+  }, [sentStorageKey])
+  const toggleMessageSent = () => {
+    const next = !messageSent
+    setMessageSent(next)
+    if (!sentStorageKey) return
+    try { if (next) localStorage.setItem(sentStorageKey, "1"); else localStorage.removeItem(sentStorageKey) } catch {}
+  }
   const copyMessage = async () => {
     try {
       await navigator.clipboard.writeText(supplierMessage)
@@ -247,6 +263,28 @@ export default function SupplierCostsPage() {
                 </button>
                 <button type="button" onClick={copyMessage} className="text-[10px] font-semibold px-2 py-0.5 rounded-md" style={{ background: "rgba(99,102,241,0.2)", color: "#c7d2fe" }}>
                   {copied ? "Copied ✓" : "Copy message"}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleMessageSent}
+                  className="flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md"
+                  style={{
+                    background: messageSent ? "rgba(52,211,153,0.15)" : "rgba(255,255,255,0.06)",
+                    color: messageSent ? "var(--green)" : "var(--text-muted)",
+                    border: `1px solid ${messageSent ? "rgba(52,211,153,0.3)" : "rgba(255,255,255,0.1)"}`,
+                  }}
+                >
+                  <span className="inline-flex items-center justify-center w-3 h-3 rounded-sm" style={{
+                    border: `1.5px solid ${messageSent ? "var(--green)" : "rgba(255,255,255,0.25)"}`,
+                    background: messageSent ? "rgba(52,211,153,0.2)" : "transparent",
+                  }}>
+                    {messageSent && (
+                      <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    )}
+                  </span>
+                  {messageSent ? "Sent" : "Mark as sent"}
                 </button>
               </div>
               <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
