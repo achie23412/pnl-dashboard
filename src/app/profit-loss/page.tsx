@@ -22,14 +22,9 @@ const supabase = db
 const SHEET_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 // Blinky stopped on 26 Nov 2026: still listed in months where it has numbers (dataStores)
 const ALL_STORES = [...SHEET_STORES, "LUMEGLASSES"]
-const FEES: Record<string, { mediaBuyer: number; txn: number }> = {
-  "Susan & Allen": { mediaBuyer: 0.1, txn: 0.06 },
-  "Carter & Collins": { mediaBuyer: 0.1, txn: 0.06 },
-  "Walsh & Farley": { mediaBuyer: 0.1, txn: 0.06 },
-  "Helen Downey": { mediaBuyer: 0.1, txn: 0.06 },
-  LUMEGLASSES: { mediaBuyer: 0, txn: TRANSACTION_FEE_RATE.LUMEGLASSES ?? 0.029 },
-  Blinky: { mediaBuyer: 0, txn: TRANSACTION_FEE_RATE.Blinky ?? 0.029 },
-}
+const FEES: Record<string, { txn: number }> = Object.fromEntries(
+  [...SHEET_STORES, "LUMEGLASSES", "Blinky"].map((s) => [s, { txn: TRANSACTION_FEE_RATE[s] ?? 0.035 }])
+)
 // The sheet's year runs Sep 2026 – Aug 2027
 const YEAR_MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, 8 + i, 1)).toISOString().slice(0, 7))
 
@@ -149,7 +144,7 @@ export default function ProfitLossPage() {
       if (!stores.includes(s) || !inDate(d)) return
       total = add(total, row)
       mb += row.ad * mediaBuyerRate(feeSettings, s, d)
-      txn += row.gross * (FEES[s]?.txn ?? 0)
+      txn += row.gross * (FEES[s]?.txn ?? TRANSACTION_FEE_RATE[s] ?? 0.035)
     })
     return finish(total, { mb, txn })
   }
