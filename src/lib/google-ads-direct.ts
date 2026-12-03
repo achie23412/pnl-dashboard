@@ -150,24 +150,30 @@ export async function fetchGoogleAdsSpendDirect(dateFrom: string, dateTo: string
   return Array.from(sums.values()).map((x) => ({ ...x, spend: Math.round(x.spend * 100) / 100 }))
 }
 
-// Spend, clicks and impressions per ad-account day (Daily Report's ad table), in Windsor's row shape.
+// Spend, clicks and impressions per STORE day (Daily Report's ad table), in Windsor's row shape.
+// Hourly data is shifted from the ad-account timezone to the store's timezone, same as daily_spend.
 export async function fetchGooglePerformanceDirect(dateFrom: string, dateTo: string): Promise<GooglePerfRow[]> {
   const out: GooglePerfRow[] = []
   for (const acc of googleAccounts()) {
+    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+    const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
     const rows = await search(
       acc.id,
-      `SELECT segments.date, metrics.cost_micros, metrics.clicks, metrics.impressions FROM customer WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
+      `SELECT customer.time_zone, segments.date, segments.hour, metrics.cost_micros, metrics.clicks, metrics.impressions FROM customer WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
     )
+    const byDay = new Map<string, GooglePerfRow>()
     for (const r of rows) {
       if (!r.segments?.date) continue
-      out.push({
-        date: r.segments.date,
-        account_name: acc.name,
-        spend: (Number(r.metrics?.costMicros) || 0) / 1e6,
-        clicks: Number(r.metrics?.clicks) || 0,
-        impressions: Number(r.metrics?.impressions) || 0,
-      })
+      const adTz = String(r.customer?.timeZone || "Europe/Amsterdam")
+      const day = dayIn(storeTz, zonedToUtc(String(r.segments.date), Number(r.segments.hour) || 0, adTz))
+      if (day < dateFrom || day > dateTo) continue
+      const cur = byDay.get(day) || { date: day, account_name: acc.name, spend: 0, clicks: 0, impressions: 0 }
+      cur.spend += (Number(r.metrics?.costMicros) || 0) / 1e6
+      cur.clicks += Number(r.metrics?.clicks) || 0
+      cur.impressions += Number(r.metrics?.impressions) || 0
+      byDay.set(day, cur)
     }
+    out.push(...byDay.values())
   }
   return out
 }
@@ -220,36 +226,70 @@ function budgetOnDay(changes: BudgetChange[], current: number | null, day: strin
   return next.old ?? current
 }
 
-// Per campaign per ad-account day: name, type, status, daily budget, spend, clicks, conversions, value
+// Per campaign per STORE day: name, type, status, daily budget, spend, clicks, conversions, value.
+// Hourly data is shifted from the ad-account timezone (Amsterdam) to the store's timezone, so
+// these days line up with daily_spend (and Shopify's revenue day). Same logic as fetchGoogleAdsSpendDirect.
 export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = []
   for (const acc of googleAccounts()) {
+    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+    const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
     const [rows, changes] = await Promise.all([
       search(
         acc.id,
-        `SELECT segments.date, campaign.name, campaign.advertising_channel_type, campaign.status, campaign.campaign_budget, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
+        `SELECT customer.time_zone, segments.date, segments.hour, campaign.name, campaign.advertising_channel_type, campaign.status, campaign.campaign_budget, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
       ) as unknown as Promise<AnyResult[]>,
       budgetChanges(acc.id).catch((e) => {
         console.error("Google Ads budget history failed:", e instanceof Error ? e.message : String(e))
         return null
       }),
     ])
+    type Agg = { camp: string; type: string; status: string; budgetRes: string; currentBudget: number | null; spend: number; clicks: number; conv: number; value: number }
+    const byKey = new Map<string, Agg>()
     for (const r of rows) {
-      const current = r.campaignBudget?.amountMicros != null ? n(r.campaignBudget.amountMicros) / 1e6 : null
-      const day = String(r.segments?.date || "")
-      const budgetRes = String(r.campaign?.campaignBudget || "")
+      if (!r.segments?.date) continue
+      const adTz = String(r.customer?.timeZone || "Europe/Amsterdam")
+      const day = dayIn(storeTz, zonedToUtc(String(r.segments.date), Number(r.segments.hour) || 0, adTz))
+      if (day < dateFrom || day > dateTo) continue
+      const campName = String(r.campaign?.name || "(no name)")
+      const k = `${day}\0${campName}`
+      const cur = byKey.get(k)
+      const currentBudget = r.campaignBudget?.amountMicros != null ? n(r.campaignBudget.amountMicros) / 1e6 : null
+      if (cur) {
+        cur.spend += n(r.metrics?.costMicros) / 1e6
+        cur.clicks += n(r.metrics?.clicks)
+        cur.conv += n(r.metrics?.conversions)
+        cur.value += n(r.metrics?.conversionsValue)
+        if (r.campaign?.status) cur.status = String(r.campaign.status)
+        if (currentBudget != null) cur.currentBudget = currentBudget
+      } else {
+        byKey.set(k, {
+          camp: campName,
+          type: String(r.campaign?.advertisingChannelType || ""),
+          status: String(r.campaign?.status || ""),
+          budgetRes: String(r.campaign?.campaignBudget || ""),
+          currentBudget,
+          spend: n(r.metrics?.costMicros) / 1e6,
+          clicks: n(r.metrics?.clicks),
+          conv: n(r.metrics?.conversions),
+          value: n(r.metrics?.conversionsValue),
+        })
+      }
+    }
+    for (const [k, e] of byKey) {
+      const day = k.split("\0")[0]
       out.push({
-        date: r.segments?.date,
+        date: day,
         account_name: acc.name,
-        campaign: r.campaign?.name,
-        campaign_type: r.campaign?.advertisingChannelType,
-        campaign_status: r.campaign?.status,
-        budget_amount: changes ? budgetOnDay(changes.get(budgetRes) || [], current, day) : current,
+        campaign: e.camp,
+        campaign_type: e.type,
+        campaign_status: e.status,
+        budget_amount: changes ? budgetOnDay(changes.get(e.budgetRes) || [], e.currentBudget, day) : e.currentBudget,
         budget_history: !!changes,
-        spend: n(r.metrics?.costMicros) / 1e6,
-        clicks: n(r.metrics?.clicks),
-        conversions: n(r.metrics?.conversions),
-        conversion_value: n(r.metrics?.conversionsValue),
+        spend: e.spend,
+        clicks: e.clicks,
+        conversions: e.conv,
+        conversion_value: e.value,
       })
     }
   }
