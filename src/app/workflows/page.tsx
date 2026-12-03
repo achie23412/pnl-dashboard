@@ -139,7 +139,7 @@ export default function WorkflowsPage() {
                 <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Workflow</th><th className={`${TH} text-left`}>Runs</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Last result</th></tr></thead>
                 <tbody>
                   {rows.map((w) => (
-                    <tr key={w.name} style={ROW_BORDER}>
+                    <tr key={w.name} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>
                         <div className="font-medium" style={{ color: "var(--text)" }}>{w.href ? <Link href={w.href} className="hover:underline">{w.name}</Link> : w.name}</div>
                         <div className="text-[10px] max-w-[420px]" style={{ color: "var(--text-muted)" }}>{w.what}</div>
@@ -159,7 +159,7 @@ export default function WorkflowsPage() {
                 <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Started</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}>Took</th><th className={`${TH} text-right`}>Revenue</th><th className={`${TH} text-right`}>Spend</th><th className={`${TH} text-right`}>COGS</th><th className={`${TH} text-left`}>Error</th></tr></thead>
                 <tbody>
                   {runs.slice(0, 30).map((r) => (
-                    <tr key={r.id} style={ROW_BORDER}>
+                    <tr key={r.id} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>{when(r.started_at)}</td>
                       <td className={TD}><Badge tone={r.status === "success" ? "green" : r.status === "partial" ? "amber" : r.status === "running" ? "blue" : "red"}>{r.status}</Badge></td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.completed_at ? `${Math.round((Date.parse(r.completed_at) - Date.parse(r.started_at)) / 1000)}s` : "—"}</td>

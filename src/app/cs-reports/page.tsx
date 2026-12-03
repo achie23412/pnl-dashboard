@@ -81,7 +81,7 @@ function Breakdown({ title, sub, rows, label }: { title: string; sub?: string; r
               const logged = r.cases - r.unlogged
               const kept = logged > 0 ? (r.partial + r.credit) / logged : 0
               return (
-                <tr key={r.key} style={ROW_BORDER}>
+                <tr key={r.key} className="row-hover" style={ROW_BORDER}>
                   <td className={`${TD} max-w-[200px] truncate`} style={{ color: "var(--text)" }}>{label(r.key)}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{r.cases}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.full}</td>

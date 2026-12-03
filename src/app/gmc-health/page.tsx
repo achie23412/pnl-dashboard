@@ -414,7 +414,7 @@ export default function GmcHealthPage() {
                             const st = stores.find((s) => s.store === r.store)
                             const atFirstSync = st?.first_sync === r.first_seen
                             return (
-                              <tr key={`${r.store}|${r.offer_id}`} style={ROW_BORDER}>
+                              <tr key={`${r.store}|${r.offer_id}`} className="row-hover" style={ROW_BORDER}>
                                 <td className={TD}>{short(r.store)}</td>
                                 <td className={TD} style={{ color: "var(--text)" }}>{r.title || r.offer_id}<div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.offer_id}</div></td>
                                 <td className={TD}>{atFirstSync ? `on or before ${dayLabel(r.first_seen)}` : dayLabel(r.first_seen)} {r.first_seen >= data.monday && !atFirstSync && <Badge tone="blue">New this week</Badge>}</td>
@@ -514,7 +514,7 @@ export default function GmcHealthPage() {
                         {counterfeit.map((c) => {
                           const k = `${c.store}|${c.product_id}`
                           return (
-                            <tr key={k} style={ROW_BORDER}>
+                            <tr key={k} className="row-hover" style={ROW_BORDER}>
                               <td className={TD}>{owner && draftable(c) && <input type="checkbox" checked={!!selDraft[k]} onChange={(e) => setSelDraft({ ...selDraft, [k]: e.target.checked })} />}</td>
                               <td className={TD}>{short(c.store)}</td>
                               <td className={TD} style={{ color: "var(--text)" }}>{c.title || c.product_id}<div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{c.offers.length} feed item{c.offers.length > 1 ? "s" : ""}</div></td>
@@ -564,7 +564,7 @@ export default function GmcHealthPage() {
                           const k = `${p.store}|${p.offer_id}`
                           const logged = data.changes.find((c) => c.kind === "price" && c.store === p.store && c.product_id === p.product_id && (c.status === "queued" || c.status === "applied"))
                           return (
-                            <tr key={k} style={ROW_BORDER}>
+                            <tr key={k} className="row-hover" style={ROW_BORDER}>
                               <td className={TD}>{owner && p.status === "ok" && p.variant_id && !logged && <input type="checkbox" checked={!!selPrice[k]} onChange={(e) => setSelPrice({ ...selPrice, [k]: e.target.checked })} />}</td>
                               <td className={TD}>{short(p.store)}</td>
                               <td className={TD} style={{ color: "var(--text)" }}>{p.title || p.offer_id}<div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{p.offer_id}</div></td>
@@ -610,7 +610,7 @@ export default function GmcHealthPage() {
                     </tr></thead>
                     <tbody>
                       {changes.map((c) => (
-                        <tr key={c.id} style={ROW_BORDER}>
+                        <tr key={c.id} className="row-hover" style={ROW_BORDER}>
                           <td className={TD}>{dayLabel(c.planned_for)}</td>
                           <td className={TD}>{short(c.store)}</td>
                           <td className={TD} style={{ color: "var(--text)" }}>{c.title || c.product_id}</td>

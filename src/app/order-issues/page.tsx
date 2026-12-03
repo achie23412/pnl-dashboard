@@ -146,7 +146,7 @@ export default function OrderIssuesPage() {
               {filtered.map((o) => {
                 const badge = STATUS_BADGE[o.status] || { label: o.status, tone: "grey" as const }
                 return (
-                  <tr key={o.order_id} style={ROW_BORDER} className="hover:bg-white/[0.02] transition-colors">
+                  <tr key={o.order_id} style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
                     <td className={`${TD} tabular-nums`} style={{ color: "var(--text)" }}>
                       {fmtDate(o.created_at)}
                     </td>
@@ -207,7 +207,7 @@ export default function OrderIssuesPage() {
               {Object.entries(summary.stores)
                 .sort(([, a], [, b]) => b.issues - a.issues)
                 .map(([store, s]) => (
-                  <tr key={store} style={ROW_BORDER}>
+                  <tr key={store} className="row-hover" style={ROW_BORDER}>
                     <td className={TD}>
                       <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text)" }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[store] || "#666" }} />

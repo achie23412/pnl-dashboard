@@ -266,7 +266,7 @@ export default function TeamHubPage() {
                     </thead>
                     <tbody>
                       {filteredMembers.map((m) => (
-                        <tr key={m.user_id} style={ROW_BORDER} className="hover:bg-white/[0.02] transition-colors">
+                        <tr key={m.user_id} style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
                           <td className={TD}>
                             <div>
                               <div className="font-medium" style={{ color: "var(--text)" }}>
@@ -381,7 +381,7 @@ export default function TeamHubPage() {
                           .map((id) => members.find((m) => m.user_id === id)?.name || `#${id}`)
                           .join(", ")
                         return (
-                          <tr key={t.id} style={ROW_BORDER} className="hover:bg-white/[0.02] transition-colors">
+                          <tr key={t.id} style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
                             <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>
                               <div className="max-w-[300px] truncate">{t.summary}</div>
                             </td>
@@ -427,7 +427,7 @@ export default function TeamHubPage() {
                       {projects.map((p) => {
                         const taskCount = tasks.filter((t) => t.project_id === p.id).length
                         return (
-                          <tr key={p.id} style={ROW_BORDER}>
+                          <tr key={p.id} className="row-hover" style={ROW_BORDER}>
                             <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{p.name}</td>
                             <td className={`${TD} text-center`}>
                               <Badge tone={p.status === "active" ? "green" : "grey"}>{p.status}</Badge>

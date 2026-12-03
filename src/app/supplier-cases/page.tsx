@@ -217,7 +217,7 @@ export default function SupplierCasesPage() {
             </thead>
             <tbody>
               {filtered.map((c, i) => (
-                <tr key={i} style={ROW_BORDER} className="hover:bg-white/[0.02] transition-colors">
+                <tr key={i} style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
                   <td className={`${TD} text-center`}>
                     <Badge tone={c.severity === "high" ? "red" : c.severity === "medium" ? "amber" : "green"}>
                       {c.severity}
@@ -264,7 +264,7 @@ export default function SupplierCasesPage() {
             </thead>
             <tbody>
               {overchargedProducts.slice(0, 20).map((p, i) => (
-                <tr key={i} style={ROW_BORDER}>
+                <tr key={i} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>
                     <div className="max-w-[250px] truncate">{p.title}</div>
                   </td>

@@ -268,7 +268,7 @@ export default function ProductPerformancePage() {
                   .map((s) => {
                     const above = s.roas != null && s.be_roas != null ? s.roas >= s.be_roas : null
                     return (
-                      <tr key={s.store} style={ROW_BORDER}>
+                      <tr key={s.store} className="row-hover" style={ROW_BORDER}>
                         <td className={TD}>
                           <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text)" }}>
                             <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />
@@ -339,7 +339,7 @@ export default function ProductPerformancePage() {
                     <tr
                       key={`${p.product_name}-${p.store}-${i}`}
                       className="transition-colors hover:bg-[rgba(255,255,255,0.04)]"
-                      style={ROW_BORDER}
+                      className="row-hover" style={ROW_BORDER}
                     >
                       <td className={`${TD} max-w-[200px]`}>
                         <ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} className="text-[11px] font-medium" maxWidth={200} />

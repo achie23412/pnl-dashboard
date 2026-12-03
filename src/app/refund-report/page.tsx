@@ -179,7 +179,7 @@ export default function RefundReportPage() {
                 {byStore.map((s) => {
                   const rate = s.revenue > 0 ? (s.refunded / s.revenue) * 100 : null
                   return (
-                    <tr key={s.store} style={ROW_BORDER}>
+                    <tr key={s.store} className="row-hover" style={ROW_BORDER}>
                       <td className={TD} style={{ color: "var(--text)" }}>{s.store}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{money(s.revenue, cur(s.store))}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{s.orders}</td>
@@ -213,7 +213,7 @@ export default function RefundReportPage() {
                   </thead>
                   <tbody>
                     {byReason.map(([k, v]) => (
-                      <tr key={k} style={ROW_BORDER}>
+                      <tr key={k} className="row-hover" style={ROW_BORDER}>
                         <td className={TD} style={{ color: "var(--text)" }}>{reasonLabel(k)}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{v.n}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{pct((v.n / loggedTotal) * 100)}</td>
@@ -243,7 +243,7 @@ export default function RefundReportPage() {
                     {byProduct.map((p) => {
                       const main = Object.entries(p.reasons).sort((a, b) => b[1] - a[1])[0]
                       return (
-                        <tr key={`${p.store}${p.title}`} style={ROW_BORDER}>
+                        <tr key={`${p.store}${p.title}`} className="row-hover" style={ROW_BORDER}>
                           <td className={`${TD} max-w-[220px]`}>
                             <div className="truncate" style={{ color: "var(--text)" }}>{p.title}</div>
                             <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
@@ -280,7 +280,7 @@ export default function RefundReportPage() {
                 </thead>
                 <tbody>
                   {unlogged.slice(0, 50).map((r, i) => (
-                    <tr key={i} style={ROW_BORDER}>
+                    <tr key={i} className="row-hover" style={ROW_BORDER}>
                       <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.date)}</td>
                       <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
                       <td className={`${TD} text-[10px] tabular-nums`} style={{ color: "var(--text-muted)" }}>{digits(r.order_id)}</td>

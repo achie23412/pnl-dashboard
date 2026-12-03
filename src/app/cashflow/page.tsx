@@ -256,7 +256,7 @@ export default function CashflowPage() {
               </thead>
               <tbody>
                 {data.stores.map((s) => (
-                  <tr key={s.store} style={ROW_BORDER}>
+                  <tr key={s.store} className="row-hover" style={ROW_BORDER}>
                     <td className={TD}>
                       <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text)" }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />
@@ -364,7 +364,7 @@ export default function CashflowPage() {
                   const st = processorStatus(p.processor, data)
                   const share = t.incoming_30d > 0 ? (p.incoming_30d / t.incoming_30d) * 100 : 0
                   return (
-                    <tr key={p.processor} style={ROW_BORDER}>
+                    <tr key={p.processor} className="row-hover" style={ROW_BORDER}>
                       <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{p.processor}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{eur(p.incoming_7d)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{eur(p.incoming_30d)}</td>
@@ -425,7 +425,7 @@ export default function CashflowPage() {
               </thead>
               <tbody>
                 {days.map((d) => (
-                  <tr key={d.date} style={ROW_BORDER}>
+                  <tr key={d.date} className="row-hover" style={ROW_BORDER}>
                     <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(d.date)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{eur(d.incoming)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(d.ad_spend)}</td>

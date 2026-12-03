@@ -4,6 +4,7 @@ import { safeHref } from "@/lib/safe-href"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Button, Loading, EmptyState, Notice, TH, TD, ROW_BORDER } from "@/components/ui"
+import { RelatedPages } from "@/components/RelatedPages"
 import type { ScalingData, StoreScaling, ProductRow, Level } from "@/lib/google-scaling"
 import { useLiveReload } from "@/lib/live"
 
@@ -111,7 +112,7 @@ function ProductTable({ rows, show14 = false }: { rows: ProductRow[]; show14?: b
         </thead>
         <tbody>
           {rows.map((p) => (
-            <tr key={p.itemId} style={ROW_BORDER}>
+            <tr key={p.itemId} className="row-hover" style={ROW_BORDER}>
               <td className={TD} style={{ color: "var(--text)", maxWidth: 360 }}>
                 <div className="truncate" title={p.title}>{p.title}</div>
                 <div className="font-mono text-[9px]" style={{ color: "var(--text-dim)" }}>{p.itemId}</div>
@@ -189,7 +190,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
             </thead>
             <tbody>
               {s.days.slice().reverse().map((d) => (
-                <tr key={d.date} style={ROW_BORDER}>
+                <tr key={d.date} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>
                     {new Date(d.date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}
                     {d.date === today && <span className="ml-1 text-[9px]" style={{ color: "var(--orange)" }}>(today, not complete)</span>}
@@ -231,7 +232,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
             </thead>
             <tbody>
               {s.campaigns.map((c) => (
-                <tr key={c.name} style={ROW_BORDER}>
+                <tr key={c.name} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>{c.name}</td>
                   <td className={TD}><Badge tone={c.kind === "main" ? "accent" : c.kind === "test" ? "amber" : c.kind === "winner" ? "green" : "grey"}>{c.kind}</Badge>{c.namedTest && <span className="ml-1 text-[9px]" style={{ color: "var(--text-dim)" }}>(named TEST, running as main)</span>}</td>
                   <td className={TD} style={{ color: c.status === "ENABLED" ? "var(--green)" : "var(--text-dim)" }}>{c.status.toLowerCase()}</td>
@@ -368,6 +369,11 @@ export default function GoogleScalingPage() {
         </>
       }
     >
+      <RelatedPages links={[
+        { label: "Product Performance", href: "/product-performance" },
+        { label: "Drafting System", href: "/drafting-system" },
+        { label: "Daily Report", href: "/daily-report" },
+      ]} />
       {loading && !data ? (
         <Loading>Loading Google Ads, Shopify and Merchant Center data…</Loading>
       ) : data?.error && !data.stores.length ? (

@@ -359,7 +359,7 @@ export default function SeasonBoardPage() {
                   <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Push budget from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Store coverage</th></tr></thead>
                   <tbody>
                     {listNow.map((r) => (
-                      <tr key={r.keyword} style={ROW_BORDER}>
+                      <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
                         <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}</td>
                         <td className={TD} style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</td>
                         <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
@@ -391,7 +391,7 @@ export default function SeasonBoardPage() {
                   {filtered.slice(page * PAGE, page * PAGE + PAGE).map((r) => {
                     const missing = r.covered.filter((c) => c.n === 0)
                     return (
-                      <tr key={r.keyword} style={ROW_BORDER}>
+                      <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
                         <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}<div className="text-[9px] font-normal" style={{ color: "var(--text-dim)" }}>{r.category}</div></td>
                         <td className={TD}><Spark months={r.months} now={month} /></td>
                         <td className={`${TD} text-right tabular-nums`}>{k(r.avg_monthly)}</td>
@@ -421,7 +421,7 @@ export default function SeasonBoardPage() {
                   <tbody>
                     {nextList.map((c) => (
                       <Fragment key={c.category}>
-                        <tr style={ROW_BORDER} className="cursor-pointer hover:bg-white/[0.02]" onClick={() => setOpenCat(openCat === c.category ? null : c.category)}>
+                        <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => setOpenCat(openCat === c.category ? null : c.category)}>
                           <td className={TD}><span className="font-medium" style={{ color: "var(--text)" }}>{openCat === c.category ? "▾" : "▸"} {c.category}</span> <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{c.keywords.length} keywords</div></td>
                           <td className={`${TD} tabular-nums`}><span className="inline-block h-1.5 rounded-full mr-2 align-middle" style={{ width: `${Math.max(4, c.priority * 0.6)}px`, background: "#a5b4fc" }} />{c.priority}</td>
                           <td className={`${TD} text-right tabular-nums`}>{k(c.now)} → <b>{k(c.next)}</b><div className="text-[9px]" style={{ color: c.growth >= 0 ? "var(--green)" : "#f87171" }}>{c.growth >= 0 ? "+" : ""}{Math.round(c.growth * 100)}%</div></td>
@@ -457,7 +457,7 @@ export default function SeasonBoardPage() {
             <Button variant="primary" onClick={suggest} disabled={!sug.keyword.trim()}>Suggest</Button>
           </div>
           {pendingSug.map((s) => (
-            <div key={s.id} className="flex flex-wrap items-center gap-2 py-1.5 text-[11px]" style={ROW_BORDER}>
+            <div key={s.id} className="row-hover flex flex-wrap items-center gap-2 py-1.5 text-[11px]" style={ROW_BORDER}>
               <b style={{ color: "var(--text)" }}>{s.keyword}</b><span style={{ color: "var(--text-dim)" }}>{s.country} · {s.category || categoryOf(s.keyword)}</span>
               <span className="flex-1" style={{ color: "var(--text-muted)" }}>{s.why}</span>
               <Button size="sm" variant="primary" onClick={() => decide(s.id, "approved")}>Approve</Button>
@@ -492,7 +492,7 @@ export default function SeasonBoardPage() {
               <div key={title}>
                 <SectionLabel>{title}</SectionLabel>
                 {list.map((p, i) => (
-                  <div key={i} className="flex items-center justify-between py-1 text-[10px]" style={ROW_BORDER}>
+                  <div key={i} className="row-hover flex items-center justify-between py-1 text-[10px]" style={ROW_BORDER}>
                     <span className="min-w-0 flex items-center gap-1"><ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} maxWidth={220} /><span style={{ color: "var(--text-dim)" }}>{p.store}</span></span>
                     <span className="tabular-nums" style={{ color }}>{(p.roas || 0).toFixed(2)}x</span>
                   </div>

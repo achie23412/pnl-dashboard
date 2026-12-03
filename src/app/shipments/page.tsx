@@ -137,7 +137,7 @@ export default function ShipmentsPage() {
                 return (
                   <tr
                     key={o.order_id}
-                    style={ROW_BORDER}
+                    className="row-hover" style={ROW_BORDER}
                     className="hover:bg-white/[0.02] transition-colors cursor-pointer"
                     onClick={() => setExpanded(isExpanded ? null : o.order_id)}
                   >
@@ -239,7 +239,7 @@ export default function ShipmentsPage() {
                 .map(([carrier, count]) => {
                   const total = Object.values(summary.carriers).reduce((a, b) => a + b, 0)
                   return (
-                    <tr key={carrier} style={ROW_BORDER}>
+                    <tr key={carrier} className="row-hover" style={ROW_BORDER}>
                       <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{carrier}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{count}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>

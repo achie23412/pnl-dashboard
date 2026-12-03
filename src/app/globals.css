@@ -32,6 +32,10 @@
   color: #fff;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background: var(--bg);
   color: var(--text);
@@ -57,6 +61,7 @@ body::before {
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--border);
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 
 .glass-strong {
@@ -64,6 +69,39 @@ body::before {
   backdrop-filter: blur(32px);
   -webkit-backdrop-filter: blur(32px);
   border: 1px solid var(--border-light);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.glass-hover:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-light);
+}
+
+/* Table row hover — applied by the ROW_HOVER class */
+tr.row-hover {
+  transition: background 0.15s ease;
+}
+tr.row-hover:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+/* Smooth stat cards */
+.stat-card {
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+.stat-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-light);
+  transform: translateY(-1px);
+}
+
+/* Animated loading pulse */
+@keyframes shimmer {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+.loading-pulse {
+  animation: shimmer 1.8s ease-in-out infinite;
 }
 
 /* Recharts */
@@ -102,7 +140,13 @@ body::before {
 
 /* Focus ring */
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+input:focus-visible {
   outline: 1px solid rgba(99, 102, 241, 0.5);
   outline-offset: 1px;
+}
+
+/* Smooth link transitions everywhere */
+a {
+  transition: color 0.15s ease, opacity 0.15s ease;
 }

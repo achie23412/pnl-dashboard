@@ -85,7 +85,7 @@ export default function DisputesPage() {
               {stores.map((s) => {
                 const rate = s.orders90d ? s.disputes90d / s.orders90d : null
                 return (
-                  <tr key={s.store} style={ROW_BORDER}>
+                  <tr key={s.store} className="row-hover" style={ROW_BORDER}>
                     <td className={TD}>{s.store}</td>
                     <td className={`${TD} text-right tabular-nums`}>{s.disputes90d}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{s.orders90d ?? "—"}</td>
@@ -126,7 +126,7 @@ export default function DisputesPage() {
                   const st = stateOf(d)
                   return (
                     <Fragment key={d.key}>
-                      <tr style={ROW_BORDER} className="cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === d.key ? null : d.key); setDraft({ decision: d.decision, evidence: d.evidence || {}, note: d.note || "" }) }}>
+                      <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === d.key ? null : d.key); setDraft({ decision: d.decision, evidence: d.evidence || {}, note: d.note || "" }) }}>
                         <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#a5b4fc" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{d.store}</div></td>
                         <td className={TD}><Badge tone={/INQUIRY/i.test(d.type) ? "blue" : "red"}>{/INQUIRY/i.test(d.type) ? "Inquiry" : "Chargeback"}</Badge></td>
                         <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{d.reason ? label(d.reason) : "—"}</td>

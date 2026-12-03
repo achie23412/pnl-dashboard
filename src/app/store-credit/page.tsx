@@ -287,7 +287,7 @@ export default function StoreCreditPage() {
             </thead>
             <tbody>
               {filtered.map((r) => (
-                <tr key={r.id} style={ROW_BORDER}>
+                <tr key={r.id} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.issue_date)}</td>
                   <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
                   <td className={TD} style={{ color: "var(--text)" }}>{r.order_number || "—"}</td>

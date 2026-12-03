@@ -234,7 +234,7 @@ export default function PriceSuggestionsPage() {
                   <tr
                     key={i}
                     className="cursor-pointer hover:bg-white/[0.02] transition-colors"
-                    style={ROW_BORDER}
+                    className="row-hover" style={ROW_BORDER}
                     onClick={() => setExpanded(isExpanded ? null : key)}
                   >
                     <td className={TD}>

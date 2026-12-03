@@ -121,7 +121,7 @@ function RuleRow({ id, situation, action, extra, actionTone }: {
   actionTone: "red" | "green" | "amber"
 }) {
   return (
-    <tr style={ROW_BORDER} className="hover:bg-white/[0.02] transition-colors">
+    <tr style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
       <td className={`${TD} text-center tabular-nums font-bold`} style={{ color: "var(--text-dim)", width: 40 }}>
         {id}
       </td>
@@ -147,7 +147,7 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
   return (
     <>
       <tr
-        style={ROW_BORDER}
+        className="row-hover" style={ROW_BORDER}
         className="hover:bg-white/[0.02] transition-colors cursor-pointer"
         onClick={() => setOpen(!open)}
       >

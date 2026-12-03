@@ -46,10 +46,10 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
           {stats.map((s) => (
             <div
               key={s.label}
-              className="rounded-xl px-3 py-2.5 md:px-4 md:py-3"
+              className="stat-card rounded-xl px-3 py-2.5 md:px-4 md:py-3"
               style={{
-                background: "rgba(255,255,255,0.03)",
-                border: "1px solid rgba(255,255,255,0.06)",
+                background: "var(--bg-card)",
+                border: "1px solid var(--border)",
               }}
             >
               <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>
@@ -157,7 +157,7 @@ export function GlassTable({ headers, rows, emptyMessage }: GlassTableProps) {
         <tbody>
           {rows && rows.length > 0 ? (
             rows.map((row, i) => (
-              <tr key={i} style={{ borderBottom: "1px solid rgba(255,255,255,0.03)" }}>
+              <tr key={i} className="row-hover" style={{ borderBottom: "1px solid rgba(255,255,255,0.03)" }}>
                 {row.map((cell, j) => (
                   <td key={j} className="px-4 py-2.5" style={{ color: "var(--text-muted)" }}>
                     {cell}

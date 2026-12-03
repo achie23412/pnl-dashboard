@@ -6,10 +6,10 @@ import Link from "next/link"
 type Tone = "red" | "green" | "amber" | "blue" | "grey" | "accent"
 
 const TONE: Record<Tone, { fg: string; bg: string; border: string }> = {
-  red: { fg: "#f87171", bg: "rgba(239,68,68,0.12)", border: "rgba(239,68,68,0.3)" },
-  green: { fg: "#4ade80", bg: "rgba(74,222,128,0.12)", border: "rgba(74,222,128,0.3)" },
-  amber: { fg: "#fbbf24", bg: "rgba(251,191,36,0.12)", border: "rgba(251,191,36,0.3)" },
-  blue: { fg: "#60a5fa", bg: "rgba(96,165,250,0.12)", border: "rgba(96,165,250,0.3)" },
+  red: { fg: "var(--red)", bg: "rgba(248,113,113,0.12)", border: "rgba(248,113,113,0.3)" },
+  green: { fg: "var(--green)", bg: "rgba(52,211,153,0.12)", border: "rgba(52,211,153,0.3)" },
+  amber: { fg: "var(--orange)", bg: "rgba(212,144,58,0.12)", border: "rgba(212,144,58,0.3)" },
+  blue: { fg: "var(--blue)", bg: "rgba(78,106,167,0.12)", border: "rgba(78,106,167,0.3)" },
   grey: { fg: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", border: "rgba(255,255,255,0.1)" },
   accent: { fg: "#c7d2fe", bg: "rgba(99,102,241,0.18)", border: "rgba(99,102,241,0.4)" },
 }
@@ -31,7 +31,7 @@ export function Panel({
   className?: string
 }) {
   return (
-    <div className={`glass rounded-xl ${pad ? "p-4" : "overflow-hidden"} ${className}`}>
+    <div className={`glass rounded-xl ${pad ? "p-4" : "overflow-hidden"} ${className}`} style={{ transition: "border-color 0.2s ease, box-shadow 0.2s ease" }}>
       {(title || right) && (
         <div className={`flex flex-wrap items-center justify-between gap-2 ${pad ? "mb-3" : "px-4 pt-3 pb-2"}`}>
           <div>
@@ -105,7 +105,7 @@ export function Notice({ tone = "info", children }: { tone?: "error" | "warning"
 
 export function Loading({ children = "Loading…" }: { children?: React.ReactNode }) {
   return (
-    <div className="glass rounded-xl py-12 text-center text-[11px]" style={{ color: "var(--text-dim)" }}>
+    <div className="glass rounded-xl py-12 text-center text-[11px] loading-pulse" style={{ color: "var(--text-dim)" }}>
       {children}
     </div>
   )
@@ -135,3 +135,4 @@ export function SectionLabel({ children }: { children: React.ReactNode }) {
 export const TH = "px-3 py-2 text-[9px] font-semibold uppercase tracking-wider"
 export const TD = "px-3 py-2 text-[11px]"
 export const ROW_BORDER = { borderTop: "1px solid rgba(255,255,255,0.04)" }
+export const ROW_HOVER = "row-hover"

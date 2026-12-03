@@ -291,7 +291,7 @@ export default function ResearchPage() {
                 </thead>
                 <tbody>
                   {entries.map((e, i) => (
-                    <tr key={e.id || i} style={ROW_BORDER}>
+                    <tr key={e.id || i} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>
                         <div className="font-semibold" style={{ color: "var(--text)" }}>{e.product_name}</div>
                         <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{e.niche}</div>

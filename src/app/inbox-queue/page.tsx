@@ -186,7 +186,7 @@ export default function InboxQueuePage() {
               <tbody>
                 {shown.map((r) => (
                   <Fragment key={r.key}>
-                    <tr style={ROW_BORDER} className="cursor-pointer hover:bg-white/[0.02]" onClick={() => openRow(r)}>
+                    <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => openRow(r)}>
                       <td className={`${TD} whitespace-nowrap`}><a href={safeHref(r.url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#a5b4fc" }}>#{r.display_id}</a></td>
                       <td className={TD}><div style={{ color: "var(--text)" }}>{r.customer || "—"}</div><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.email}</div></td>
                       <td className={TD}>

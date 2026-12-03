@@ -12,6 +12,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
+import { RelatedPages } from "@/components/RelatedPages"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { REFUND_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
@@ -352,6 +353,11 @@ export default function RefundsPage() {
         </span>
       }
     >
+      <RelatedPages links={[
+        { label: "Refund Report", href: "/refund-report" },
+        { label: "Disputes", href: "/disputes" },
+        { label: "CS Reports", href: "/cs-reports" },
+      ]} />
       <FixBanner />
       <RefundSheetsBar result={sheetSync} syncing={checking} onSync={runCheck} />
       {loadError && <Notice tone="error">Couldn&apos;t load the refund log: {loadError}</Notice>}
@@ -379,7 +385,7 @@ export default function RefundsPage() {
                     {queue.map((r) => {
                       const a = APPROVAL[r.approval_status]
                       return (
-                        <tr key={r.id} style={ROW_BORDER}>
+                        <tr key={r.id} className="row-hover" style={ROW_BORDER}>
                           <td className={TD} style={{ color: "var(--text)" }}>{r.order_number}</td>
                           <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
                           <td className={TD} style={{ color: "var(--text-muted)" }}>{reasonLabel(r.reason)} · {typeLabel(r.refund_type)}</td>
@@ -443,7 +449,7 @@ export default function RefundsPage() {
             </div>
             <SectionLabel>Tick the refunded products</SectionLabel>
             {items.map((it, i) => (
-              <div key={i} className="flex items-center gap-3 py-1.5 text-[11px]" style={ROW_BORDER}>
+              <div key={i} className="row-hover flex items-center gap-3 py-1.5 text-[11px]" style={ROW_BORDER}>
                 <input type="checkbox" checked={it.picked} onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, picked: e.target.checked } : y)))} />
                 <span className="flex-1 min-w-0 truncate" style={{ color: "var(--text)" }}>
                   {it.title}

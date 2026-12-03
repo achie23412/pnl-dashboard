@@ -8,6 +8,7 @@ import { PageShell } from "@/components/PageShell"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
+import { RelatedPages } from "@/components/RelatedPages"
 import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, dropStopped } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
@@ -233,6 +234,12 @@ export default function ProfitLossPage() {
         { label: "Gross revenue", value: "—" }, { label: "Ad spend", value: "—" }, { label: "Cost of goods", value: "—" }, { label: "Profit", value: "—" }, { label: "ROAS", value: "—" },
       ]}
     >
+      <RelatedPages links={[
+        { label: "Daily Report", href: "/daily-report" },
+        { label: "Cashflow", href: "/cashflow" },
+        { label: "Supplier Costs", href: "/supplier-costs" },
+        { label: "Refund Report", href: "/refund-report" },
+      ]} />
       <FilterBar>
         <FilterSelect
           label="Stores"
@@ -285,7 +292,7 @@ export default function ProfitLossPage() {
                       const hasAny = y.byStore.some((v) => Math.abs(v) > 0.005)
                       const best = hasAny ? storesInScope[y.byStore.indexOf(Math.max(...y.byStore))] : "–"
                       return (
-                        <tr key={y.month} style={ROW_BORDER}>
+                        <tr key={y.month} className="row-hover" style={ROW_BORDER}>
                           <td className={TD} style={{ color: "var(--text)" }}>{monthLabel(y.month)}</td>
                           {y.byStore.map((v, i) => <td key={i} className={`${TD} text-right tabular-nums`} style={{ color: v > 0.005 ? "var(--green)" : v < -0.005 ? "var(--red)" : "var(--text-dim)" }}>{eur(v)}</td>)}
                           <td className={`${TD} text-right font-semibold tabular-nums`} style={{ color: y.line.profit >= 0 ? "var(--green)" : "var(--red)" }}>{eur(y.line.profit)}</td>

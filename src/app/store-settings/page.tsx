@@ -104,7 +104,7 @@ export default function StoreSettingsPage() {
                   const from = cur?.media_buyer_fee_from?.slice(0, 10) || null
                   const status = !from ? <Badge tone="grey">Off</Badge> : from > today() ? <Badge tone="amber">Starts {nice(from)}</Badge> : <Badge tone="green">{Number(cur?.media_buyer_fee_pct)}% since {nice(from)}</Badge>
                   return (
-                    <tr key={s} style={ROW_BORDER}>
+                    <tr key={s} className="row-hover" style={ROW_BORDER}>
                       <td className={TD} style={{ color: "var(--text)" }}>{s}</td>
                       <td className={TD}>
                         <label className="inline-flex items-center gap-2 cursor-pointer" style={{ color: "var(--text-muted)" }}>

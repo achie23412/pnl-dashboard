@@ -362,7 +362,7 @@ export default function PriceLadderPage() {
                     <tr
                       key={l.id}
                       className="cursor-pointer hover:bg-white/[0.02] transition-colors"
-                      style={ROW_BORDER}
+                      className="row-hover" style={ROW_BORDER}
                       onClick={() => setExpanded(isExpanded ? null : l.id)}
                     >
                       <td className={TD}>

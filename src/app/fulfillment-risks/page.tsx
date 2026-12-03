@@ -184,7 +184,7 @@ export default function FulfillmentRisksPage() {
                   const tone = rate > 0.1 ? "red" : rate > 0 ? "amber" : "green"
                   return (
                     <Fragment key={store}>
-                    <tr style={ROW_BORDER}>
+                    <tr className="row-hover" style={ROW_BORDER}>
                       <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{store}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.total}</td>
                       <td className={`${TD} text-right tabular-nums`}>
@@ -311,7 +311,7 @@ export default function FulfillmentRisksPage() {
               </thead>
               <tbody>
                 {filtered.slice(0, 50).map((p, i) => (
-                  <tr key={i} style={ROW_BORDER} className="hover:bg-white/[0.02] transition-colors">
+                  <tr key={i} style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
                     <td className={`${TD} text-center`}>
                       <Badge tone={RISK_BADGE[p.risk].tone}>{p.risk}</Badge>
                     </td>

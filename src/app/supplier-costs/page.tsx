@@ -9,6 +9,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue, passesAny } from "@/components/FilterSelect"
 import { ProductLink } from "@/components/ProductLink"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { RelatedPages } from "@/components/RelatedPages"
 import { TRANSACTION_FEE_RATE, breakEvenRoas } from "@/lib/constants"
 import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
@@ -217,6 +218,11 @@ export default function SupplierCostsPage() {
         </Button>
       }
     >
+      <RelatedPages links={[
+        { label: "COGS Invoices", href: "/cogs-invoices" },
+        { label: "Profit & Loss", href: "/profit-loss" },
+        { label: "Quality Checks", href: "/quality-checks" },
+      ]} />
       <FixBanner />
       {/* Every product above 32% COGS as its own issue (Blinky left out: stopped 26 Nov) */}
       {!loading && issues.length > 0 && (
@@ -415,7 +421,7 @@ export default function SupplierCostsPage() {
                 return (
                   <tr key={i}
                     className="cursor-pointer hover:bg-white/[0.02] transition-colors"
-                    style={ROW_BORDER}
+                    className="row-hover" style={ROW_BORDER}
                     onClick={() => setExpanded(isExpanded ? null : key)}>
                     <td className={TD}>
                       <div><ProductLink store={p.store} name={p.title} maxWidth={220} /></div>

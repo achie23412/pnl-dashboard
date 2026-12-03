@@ -135,7 +135,7 @@ export default function QualityChecksPage() {
               <tbody>
                 {shown.map((r) => (
                   <Fragment key={r.key}>
-                    <tr style={ROW_BORDER} className="cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setNoteDraft(r.flag?.note || "") }}>
+                    <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setNoteDraft(r.flag?.note || "") }}>
                       <td className={TD}><ProductLink store={r.store} name={r.product} productId={r.productId} maxWidth={280} /><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
                       <td className={`${TD} text-right tabular-nums`}>{r.sold || "—"}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.quality}</td>

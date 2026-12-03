@@ -423,7 +423,7 @@ function CompetitorRow({
 }) {
   return (
     <>
-      <tr className="group" style={ROW_BORDER}>
+      <tr className="group row-hover" style={ROW_BORDER}>
         <td className={TD}>
           <a href={safeHref(c.store_url || `https://${c.domain}`)} target="_blank" rel="noopener noreferrer"
             className="hover:underline font-medium" style={{ color: "var(--accent)" }}>

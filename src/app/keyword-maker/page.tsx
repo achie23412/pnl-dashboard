@@ -210,7 +210,7 @@ export default function CompetitorFinderPage() {
           </table>
         )}
         {list.length > limit && (
-          <div className="px-4 py-2" style={ROW_BORDER}>
+          <div className="row-hover px-4 py-2" style={ROW_BORDER}>
             <Button variant="ghost" size="sm" onClick={() => setLimit((n) => n + 60)}>Show {Math.min(60, list.length - limit)} more</Button>
           </div>
         )}
@@ -254,7 +254,7 @@ export default function CompetitorFinderPage() {
                 const tp = Number(f?.tp) || 0
                 const passes = visits >= 20000 || tp >= 50
                 return (
-                  <tr key={s.domain} style={ROW_BORDER}>
+                  <tr key={s.domain} className="row-hover" style={ROW_BORDER}>
                     <td className={`${TD} max-w-[260px]`}>
                       <a href={`https://${s.domain}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{s.name || s.domain}</a>
                       <div className="text-[9px] truncate" style={{ color: "var(--text-dim)" }}>{s.domain}{s.sampleTitles.length ? ` · ${s.sampleTitles.slice(0, 2).join(" · ")}` : ""}</div>

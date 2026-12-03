@@ -15,6 +15,7 @@ import { getDateRange } from "@/lib/date-range"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { RelatedPages } from "@/components/RelatedPages"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
@@ -330,6 +331,11 @@ export default function DailyReportPage() {
         </>
       }
     >
+      <RelatedPages links={[
+        { label: "Profit & Loss", href: "/profit-loss" },
+        { label: "Product Performance", href: "/product-performance" },
+        { label: "Google Scaling", href: "/google-scaling" },
+      ]} />
       <FixBanner />
 
       <FilterBar right={fStore.values.length ? <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span> : undefined}>
@@ -394,7 +400,7 @@ export default function DailyReportPage() {
                       const localDate = getLocalDate(tz)
                       const isFuture = from > localDate
                       return (
-                        <tr key={s.store} style={{ ...ROW_BORDER, opacity: isFuture ? 0.5 : 1 }}>
+                        <tr key={s.store} className="row-hover" style={{ ...ROW_BORDER, opacity: isFuture ? 0.5 : 1 }}>
                           <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{s.store}</td>
                           <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)" }}>
                             {STORE_MARKET[s.store] || ""}
@@ -479,7 +485,7 @@ export default function DailyReportPage() {
                     {adRows
                       .sort((a, b) => b.spend - a.spend)
                       .map((r) => (
-                        <tr key={`${r.store}|${r.channel}`} style={ROW_BORDER} className="hover:bg-white/[0.02] transition-colors">
+                        <tr key={`${r.store}|${r.channel}`} style={ROW_BORDER} className="row-hover">
                           <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.store}</td>
                           <td className={TD}>
                             <Badge tone={r.channel === "Google" ? "blue" : r.channel === "Meta" ? "accent" : "amber"}>

@@ -125,7 +125,7 @@ export default function PriceDeductionsPage() {
                   const meta = STATUSES.find((s) => s.value === r.flag?.status)
                   return (
                     <Fragment key={r.key}>
-                      <tr style={ROW_BORDER} className="cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setPrice(r.agreed ? String(r.agreed) : ""); setNote(r.flag?.note || "") }}>
+                      <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setPrice(r.agreed ? String(r.agreed) : ""); setNote(r.flag?.note || "") }}>
                         <td className={TD}><ProductLink store={r.store} name={r.title} maxWidth={260} /><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
                         <td className={`${TD} text-right tabular-nums`}>{r.qty}</td>
                         <td className={TD}>

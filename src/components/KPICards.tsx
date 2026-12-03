@@ -74,6 +74,7 @@ function KPICard({
   valueColor,
   accentColor,
   delta,
+  href,
 }: {
   title: string
   icon: React.ReactNode
@@ -82,10 +83,14 @@ function KPICard({
   valueColor: string
   accentColor: string
   delta?: React.ReactNode
+  href?: string
 }) {
+  const Tag = href ? "a" : "div"
   return (
-    <div
-      className="glass rounded-xl p-3.5 transition-colors hover:bg-[rgba(255,255,255,0.06)] relative overflow-hidden"
+    <Tag
+      {...(href ? { href } : {})}
+      className="glass rounded-xl p-3.5 transition-colors hover:bg-[rgba(255,255,255,0.06)] relative overflow-hidden block group"
+      style={{ textDecoration: "none", color: "inherit" }}
     >
       <div
         className="absolute top-0 left-0 w-full h-[2px]"
@@ -113,7 +118,14 @@ function KPICard({
           dangerouslySetInnerHTML={{ __html: sub }}
         />
       )}
-    </div>
+      {href && (
+        <div className="absolute top-3 right-3 opacity-0 group-hover:opacity-40 transition-opacity" style={{ color: "var(--text-muted)" }}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        </div>
+      )}
+    </Tag>
   )
 }
 
@@ -154,6 +166,7 @@ export function KPICards({
         valueColor="var(--text)"
         accentColor="#4E6AA7"
         delta={<Delta current={data.revenue} previous={prevData?.revenue ?? null} />}
+        href="/daily-report"
       />
       <KPICard
         title="Ad Spend"
@@ -163,6 +176,7 @@ export function KPICards({
         valueColor="var(--text)"
         accentColor="#E8456B"
         delta={<Delta current={data.spend} previous={prevData?.spend ?? null} invert />}
+        href="/profit-loss"
       />
       <KPICard
         title="ROAS"
@@ -174,6 +188,7 @@ export function KPICards({
         valueColor={roasColor}
         accentColor={roasColor === "var(--green)" ? "#34d399" : roasColor === "var(--orange)" ? "#D4903A" : "#f87171"}
         delta={<Delta current={data.roas} previous={prevData?.roas ?? null} />}
+        href="/google-scaling"
       />
       <KPICard
         title="Refund Rate"
@@ -183,6 +198,7 @@ export function KPICards({
         valueColor={refundColor}
         accentColor={refundColor === "var(--green)" ? "#34d399" : "#f87171"}
         delta={<Delta current={data.refundRate} previous={prevData?.refundRate ?? null} invert />}
+        href="/refunds"
       />
       <KPICard
         title="CVR"
@@ -202,6 +218,7 @@ export function KPICards({
         sub={`${data.cogsPercent.toFixed(1)}% of rev · <span style="color:${confColor}">${confLabel}</span>${estLabel}`}
         valueColor="var(--orange)"
         accentColor="#D4903A"
+        href="/supplier-costs"
       />
       <KPICard
         title="Net Profit"
@@ -211,6 +228,7 @@ export function KPICards({
         valueColor={profitColor}
         accentColor={data.profit >= 0 ? "#34d399" : "#f87171"}
         delta={<Delta current={data.profit} previous={prevData?.profit ?? null} />}
+        href="/profit-loss"
       />
     </div>
   )
