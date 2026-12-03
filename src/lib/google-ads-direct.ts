@@ -276,7 +276,7 @@ export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: st
         })
       }
     }
-    for (const [k, e] of byKey) {
+    for (const [k, e] of Array.from(byKey)) {
       const day = k.split("\0")[0]
       out.push({
         date: day,
