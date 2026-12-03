@@ -226,18 +226,16 @@ function budgetOnDay(changes: BudgetChange[], current: number | null, day: strin
   return next.old ?? current
 }
 
-// Per campaign per STORE day: name, type, status, daily budget, spend, clicks, conversions, value.
-// Hourly data is shifted from the ad-account timezone (Amsterdam) to the store's timezone, so
-// these days line up with daily_spend (and Shopify's revenue day). Same logic as fetchGoogleAdsSpendDirect.
+// Per campaign per AD-ACCOUNT day: name, type, status, daily budget, spend, clicks, conversions, value.
+// Uses segments.date directly (the ad account's timezone, Europe/Amsterdam for all accounts) so the
+// numbers match what Google Ads shows. The P&L page has its own timezone-shifted spend path.
 export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = []
   for (const acc of googleAccounts()) {
-    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
-    const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
     const [rows, changes] = await Promise.all([
       search(
         acc.id,
-        `SELECT customer.time_zone, segments.date, segments.hour, campaign.name, campaign.advertising_channel_type, campaign.status, campaign.campaign_budget, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
+        `SELECT segments.date, campaign.name, campaign.advertising_channel_type, campaign.status, campaign.campaign_budget, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
       ) as unknown as Promise<AnyResult[]>,
       budgetChanges(acc.id).catch((e) => {
         console.error("Google Ads budget history failed:", e instanceof Error ? e.message : String(e))
@@ -248,8 +246,7 @@ export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: st
     const byKey = new Map<string, Agg>()
     for (const r of rows) {
       if (!r.segments?.date) continue
-      const adTz = String(r.customer?.timeZone || "Europe/Amsterdam")
-      const day = dayIn(storeTz, zonedToUtc(String(r.segments.date), Number(r.segments.hour) || 0, adTz))
+      const day = String(r.segments.date)
       if (day < dateFrom || day > dateTo) continue
       const campName = String(r.campaign?.name || "(no name)")
       const k = `${day}\0${campName}`
