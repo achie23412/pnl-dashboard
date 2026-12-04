@@ -177,7 +177,7 @@ export default function ProductConfirmationsPage() {
       {loading ? (
         <Loading />
       ) : filtered.length === 0 ? (
-        <EmptyState message={filter === "all" ? "No product confirmations yet. Add one above." : `No ${filter} items.`} />
+        <EmptyState title={filter === "all" ? "No product confirmations yet. Add one above." : `No ${filter} items.`} />
       ) : (
         <div className="space-y-2">
           {filtered.map(item => {
