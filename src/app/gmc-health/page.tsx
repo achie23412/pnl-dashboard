@@ -405,7 +405,7 @@ export default function GmcHealthPage() {
                     <div className="overflow-x-auto">
                       <table className="w-full">
                         <thead><tr style={{ color: "var(--text-dim)" }}>
-                          <th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th><th className={`${TH} text-left`}>Since</th>
+                          <th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th><th className={`${TH} text-left`}>Issue</th><th className={`${TH} text-left`}>Since</th>
                           <th className={`${TH} text-left`}>Countries</th><th className={`${TH} text-right`}>Spend 30d</th><th className={`${TH} text-right`}>Sales 30d</th>
                           <th className={`${TH} text-left`}>How to fix this one</th>
                         </tr></thead>
@@ -417,6 +417,7 @@ export default function GmcHealthPage() {
                               <tr key={`${r.store}|${r.offer_id}`} className="row-hover" style={ROW_BORDER}>
                                 <td className={TD}>{short(r.store)}</td>
                                 <td className={TD} style={{ color: "var(--text)" }}>{r.title || r.offer_id}<div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.offer_id}</div></td>
+                                <td className={TD}><div className="text-[10px]" style={{ color: "var(--text)" }}>{r.description || r.issue_code}</div><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.issue_code}{r.attribute ? ` · ${r.attribute}` : ""}</div></td>
                                 <td className={TD}>{atFirstSync ? `on or before ${dayLabel(r.first_seen)}` : dayLabel(r.first_seen)} {r.first_seen >= data.monday && !atFirstSync && <Badge tone="blue">New this week</Badge>}</td>
                                 <td className={TD}>{(r.countries || []).join(", ") || "—"}</td>
                                 <td className={`${TD} text-right tabular-nums`}>{r.stats ? eur(r.stats.spend) : "—"}</td>
