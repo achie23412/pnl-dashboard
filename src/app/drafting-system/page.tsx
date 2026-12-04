@@ -147,8 +147,8 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
   return (
     <>
       <tr
-        className="row-hover" style={ROW_BORDER}
-        className="hover:bg-white/[0.02] transition-colors cursor-pointer"
+        className="row-hover cursor-pointer"
+        style={ROW_BORDER}
         onClick={() => setOpen(!open)}
       >
         <td className={`${TD} text-center tabular-nums font-bold`} style={{ color: "var(--text-dim)", width: 40 }}>

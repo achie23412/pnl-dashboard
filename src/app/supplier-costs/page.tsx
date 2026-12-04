@@ -458,8 +458,8 @@ export default function SupplierCostsPage() {
                 const hasAnyAlert = p.price_alert || p.negotiation_alert || p.cogs_alert
                 return (
                   <tr key={i}
-                    className="cursor-pointer hover:bg-white/[0.02] transition-colors"
-                    className="row-hover" style={ROW_BORDER}
+                    className="row-hover cursor-pointer"
+                    style={ROW_BORDER}
                     onClick={() => setExpanded(isExpanded ? null : key)}>
                     <td className={TD}>
                       <div><ProductLink store={p.store} name={p.title} maxWidth={220} /></div>

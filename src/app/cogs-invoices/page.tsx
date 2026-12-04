@@ -359,8 +359,8 @@ export default function CogsInvoicesPage() {
                 return (
                   <tr
                     key={inv.id}
-                    className="cursor-pointer hover:bg-white/[0.02] transition-colors"
-                    className="row-hover" style={ROW_BORDER}
+                    className="row-hover cursor-pointer"
+                    style={ROW_BORDER}
                     onClick={() =>
                       setExpanded(isExpanded ? null : inv.id)
                     }

@@ -137,8 +137,8 @@ export default function ShipmentsPage() {
                 return (
                   <tr
                     key={o.order_id}
-                    className="row-hover" style={ROW_BORDER}
-                    className="hover:bg-white/[0.02] transition-colors cursor-pointer"
+                    className="row-hover cursor-pointer"
+                    style={ROW_BORDER}
                     onClick={() => setExpanded(isExpanded ? null : o.order_id)}
                   >
                     <td className={`${TD} tabular-nums`} style={{ color: "var(--text)" }}>

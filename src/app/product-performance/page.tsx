@@ -338,8 +338,8 @@ export default function ProductPerformancePage() {
                   return (
                     <tr
                       key={`${p.product_name}-${p.store}-${i}`}
-                      className="transition-colors hover:bg-[rgba(255,255,255,0.04)]"
-                      className="row-hover" style={ROW_BORDER}
+                      className="row-hover"
+                      style={ROW_BORDER}
                     >
                       <td className={`${TD} max-w-[200px]`}>
                         <ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} className="text-[11px] font-medium" maxWidth={200} />

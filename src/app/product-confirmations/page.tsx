@@ -1,7 +1,7 @@
 "use client"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
-import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { Panel, Badge, Button, Loading, EmptyState } from "@/components/ui"
 import { db } from "@/lib/db-client"
 
 interface Confirmation {
