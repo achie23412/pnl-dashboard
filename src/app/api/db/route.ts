@@ -19,6 +19,7 @@ const ALLOWED: Record<string, Op[]> = {
   research: ["select", "insert"],
   competitors: ["select", "insert", "update", "delete"],
   product_tests: ["select", "insert", "update", "delete"],
+  product_confirmations: ["select", "insert", "update", "delete"],
 }
 const FILTERS = ["eq", "gte", "lte", "in"] as const
 type Filter = [(typeof FILTERS)[number], string, unknown]
