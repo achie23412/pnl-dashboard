@@ -216,10 +216,17 @@ export default function DailyReportPage() {
       let cogsUsd: number
       let cogsPending = 0
       if (oc && oc.priced + oc.pending > 0) {
-        const perOrder = oc.priced + oc.pending > 0 ? oc.cogs_usd / (oc.priced + oc.pending) : AVG_COGS_PER_ORDER[s] || 0
-        const notInShipgoods = Math.max(0, totalOrders - oc.priced - oc.pending)
-        cogsUsd = oc.cogs_usd + notInShipgoods * perOrder
-        cogsPending = oc.pending + notInShipgoods
+        const sgOrders = oc.priced + oc.pending
+        const perOrder = oc.cogs_usd / sgOrders
+        if (sgOrders <= totalOrders) {
+          const notInShipgoods = totalOrders - sgOrders
+          cogsUsd = oc.cogs_usd + notInShipgoods * perOrder
+          cogsPending = oc.pending + notInShipgoods
+        } else {
+          // SG has more orders than Shopify for this day (timezone drift) — cap at Shopify count
+          cogsUsd = totalOrders * perOrder
+          cogsPending = Math.max(0, totalOrders - oc.priced)
+        }
       } else if (cg.length > 0) {
         cogsUsd = cg.reduce((sum, r) => sum + r.cogs, 0)
       } else {
