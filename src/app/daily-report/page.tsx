@@ -418,8 +418,8 @@ export default function DailyReportPage() {
                               </span>
                             )}
                           </td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }} title={s.cogsPending ? `${s.cogsPending} order(s) awaiting ShipGoods billing` : "Actual billed ShipGoods cost"}>{fmt(s.cogs)}</td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.revenue > 0 ? (s.cogs / s.revenue * 100 > 35 ? "var(--red)" : s.cogs / s.revenue * 100 > 25 ? "var(--orange)" : "var(--text-muted)") : "var(--text-dim)" }}>{s.revenue > 0 ? `${(s.cogs / s.revenue * 100).toFixed(1)}%` : "—"}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders === 0 ? "var(--text-dim)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)" }} title={s.cogsPending ? `${s.cogsPending} order(s) awaiting ShipGoods billing` : "All orders have actual billed COGS"}>{fmt(s.cogs)}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.revenue > 0 ? (s.cogs / s.revenue * 100 > 35 ? "var(--red)" : s.cogs / s.revenue * 100 > 25 ? "var(--orange)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }} title={s.cogsPending ? `${s.cogsPending} order(s) awaiting ShipGoods billing` : "All orders have actual billed COGS"}>{s.revenue > 0 ? `${(s.cogs / s.revenue * 100).toFixed(1)}%` : "—"}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{fmt(s.refunds)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }} title={`Transaction fee ${fmt(s.txnFee)}${s.mbFee > 0 ? ` + media buyer fee ${fmt(s.mbFee)}` : " · no media buyer fee"}`}>
                             {fmt(s.txnFee + s.mbFee)}
@@ -442,8 +442,8 @@ export default function DailyReportPage() {
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.roas >= 2.5 ? "var(--green)" : totals.roas >= 1.5 ? "var(--orange)" : "var(--red)" }}>{totals.roas.toFixed(2)}x</td>
                       <td className={`${TD} text-right tabular-nums font-bold`}>{beCell(totals.roas, totalBe, totals.spend)}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text-muted)" }}>{fmt(totals.spend)}</td>
-                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text-muted)" }}>{fmt(totals.cogs)}</td>
-                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.revenue > 0 ? (totals.cogs / totals.revenue * 100 > 35 ? "var(--red)" : totals.cogs / totals.revenue * 100 > 25 ? "var(--orange)" : "var(--text-muted)") : "var(--text-dim)" }}>{totals.revenue > 0 ? `${(totals.cogs / totals.revenue * 100).toFixed(1)}%` : "—"}</td>
+                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.orders === 0 ? "var(--text-dim)" : totals.cogsPending === 0 ? "var(--green)" : "var(--orange)" }} title={totals.cogsPending ? `${totals.cogsPending} order(s) awaiting ShipGoods billing` : "All orders have actual billed COGS"}>{fmt(totals.cogs)}</td>
+                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.revenue > 0 ? (totals.cogs / totals.revenue * 100 > 35 ? "var(--red)" : totals.cogs / totals.revenue * 100 > 25 ? "var(--orange)" : totals.cogsPending === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }} title={totals.cogsPending ? `${totals.cogsPending} order(s) awaiting ShipGoods billing` : "All orders have actual billed COGS"}>{totals.revenue > 0 ? `${(totals.cogs / totals.revenue * 100).toFixed(1)}%` : "—"}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{fmt(totals.refunds)}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text-muted)" }}>
                         {fmt(totals.txnFee + totals.mbFee)}
