@@ -1,16 +1,12 @@
-// Actual supplier cost (USD) per store for the orders PLACED on a day, from ShipGoods.
-// ShipGoods prices every order itself (charged, else its quoted total), so the profit of a day
-// uses what those exact orders cost, not an average. Orders ShipGoods hasn't priced yet
-// (quote_pending) get the store's average priced order from the same pull, and are counted.
 import { fetchOrders, fetchBilledCosts, type SGOrder } from "@/lib/shipgoods"
 import { SHIPGOODS_SHOP_MAP, STORE_TIMEZONE } from "@/lib/constants"
 
 export interface OrderCogsRow {
   store: string
-  cogs_usd: number // priced orders + pending orders at the store's average
-  priced: number // orders with a real ShipGoods price
-  pending: number // orders without a price yet (average used)
-  priced_usd: number // sum of actual priced order costs (no estimates)
+  cogs_usd: number
+  priced: number
+  pending: number
+  priced_usd: number
 }
 
 const localDay = (iso: string, tz: string) =>
@@ -48,13 +44,11 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
   ])
 
   const groups = new Map<string, { store: string; date: string; priced: number[]; pending: number }>()
-  const avgPool = new Map<string, number[]>()
   for (const o of orders) {
     const store = SHIPGOODS_SHOP_MAP[o.shop_admin_id]
     if (!store || String(o.status).toLowerCase().includes("cancel")) continue
     const billed = billedCosts.get(o.order_id)
-    let p = billed != null && billed > 0 ? billed : priceOf(o)
-    if (p != null) avgPool.set(store, [...(avgPool.get(store) || []), p])
+    const p = billed != null && billed > 0 ? billed : priceOf(o)
     const day = localDay(o.created_at, STORE_TIMEZONE[store] || "UTC")
     if (day < from || day > to) continue
     const key = perDay ? `${store}|${day}` : store
@@ -65,10 +59,7 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
   }
 
   return Array.from(groups.values()).map((v) => {
-    const pool = avgPool.get(v.store) || []
-    const avg = pool.length ? pool.reduce((a, b) => a + b, 0) / pool.length : 0
     const pricedSum = v.priced.reduce((a, b) => a + b, 0)
-    const sum = pricedSum + v.pending * avg
-    return { store: v.store, date: v.date, cogs_usd: Math.round(sum * 100) / 100, priced: v.priced.length, pending: v.pending, priced_usd: Math.round(pricedSum * 100) / 100 }
+    return { store: v.store, date: v.date, cogs_usd: Math.round(pricedSum * 100) / 100, priced: v.priced.length, pending: v.pending, priced_usd: Math.round(pricedSum * 100) / 100 }
   })
 }

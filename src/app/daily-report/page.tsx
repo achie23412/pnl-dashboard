@@ -210,32 +210,16 @@ export default function DailyReportPage() {
       const totalSpend = sp.reduce((sum, r) => sum + r.spend, 0)
       const totalRefund = ref.reduce((sum, r) => sum + toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates), 0)
 
-      // COGS = what ShipGoods prices the orders placed this day at (charged, else its quote).
-      // Orders ShipGoods hasn't priced or received yet get the store's average priced order.
       const oc = orderCogs?.find((r) => r.store === s)
       let cogsUsd: number
       let cogsPending = 0
-      if (oc && oc.priced + oc.pending > 0) {
-        const sgOrders = oc.priced + oc.pending
-        const poolAvg = oc.pending > 0
-          ? (oc.cogs_usd - oc.priced_usd) / oc.pending
-          : oc.priced > 0 ? oc.priced_usd / oc.priced : AVG_COGS_PER_ORDER[s] || 0
-        if (sgOrders <= totalOrders) {
-          const notInShipgoods = totalOrders - sgOrders
-          cogsUsd = oc.cogs_usd + notInShipgoods * poolAvg
-          cogsPending = oc.pending + notInShipgoods
-        } else {
-          // SG has more orders than Shopify (timezone drift) — use actual costs, cap at Shopify count
-          const usePriced = Math.min(oc.priced, totalOrders)
-          const pricedCost = oc.priced > 0 ? (usePriced / oc.priced) * oc.priced_usd : 0
-          const estimated = Math.max(0, totalOrders - usePriced)
-          cogsUsd = pricedCost + estimated * poolAvg
-          cogsPending = estimated
-        }
+      if (oc && oc.priced > 0) {
+        cogsUsd = oc.cogs_usd
+        cogsPending = oc.pending
       } else if (cg.length > 0) {
         cogsUsd = cg.reduce((sum, r) => sum + r.cogs, 0)
       } else {
-        cogsUsd = totalOrders * (AVG_COGS_PER_ORDER[s] || 0)
+        cogsUsd = 0
         cogsPending = totalOrders
       }
       const totalCogs = toEur(cogsUsd, COGS_CURRENCY, date, rates)
@@ -434,7 +418,7 @@ export default function DailyReportPage() {
                               </span>
                             )}
                           </td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not priced by ShipGoods yet: store average used` : "ShipGoods price of these orders"}>{fmt(s.cogs)}{s.cogsPending > 0 && <span style={{ color: "var(--amber)" }}>*</span>}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }} title={s.cogsPending ? `${s.cogsPending} order(s) awaiting ShipGoods billing` : "Actual billed ShipGoods cost"}>{fmt(s.cogs)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.revenue > 0 ? (s.cogs / s.revenue * 100 > 35 ? "var(--red)" : s.cogs / s.revenue * 100 > 25 ? "var(--orange)" : "var(--text-muted)") : "var(--text-dim)" }}>{s.revenue > 0 ? `${(s.cogs / s.revenue * 100).toFixed(1)}%` : "—"}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{fmt(s.refunds)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }} title={`Transaction fee ${fmt(s.txnFee)}${s.mbFee > 0 ? ` + media buyer fee ${fmt(s.mbFee)}` : " · no media buyer fee"}`}>
@@ -472,7 +456,7 @@ export default function DailyReportPage() {
                 </table>
               </div>
               <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                All amounts in EUR · Revenue converted at ECB daily rate{rates.fallback ? " (fallback rates)" : ""} · Times shown in each store&apos;s market timezone · Profit = revenue − refunds − ad spend − COGS ({nDays <= 31 ? "ShipGoods price of the orders placed in these days" : "saved daily COGS; ranges over 31 days don't read ShipGoods per order"}) − transaction fee − media buyer fee (from its start date in Store Settings) · BE ROAS = break-even ROAS of the period from its COGS % and fees{orderCogs == null ? " · Loading ShipGoods costs…" : totals.cogsPending > 0 ? ` · * ${totals.cogsPending} order(s) not priced by ShipGoods yet, store average used` : ""}
+                All amounts in EUR · Revenue converted at ECB daily rate{rates.fallback ? " (fallback rates)" : ""} · Times shown in each store&apos;s market timezone · Profit = revenue − refunds − ad spend − COGS ({nDays <= 31 ? "ShipGoods price of the orders placed in these days" : "saved daily COGS; ranges over 31 days don't read ShipGoods per order"}) − transaction fee − media buyer fee (from its start date in Store Settings) · BE ROAS = break-even ROAS of the period from its COGS % and fees{orderCogs == null ? " · Loading ShipGoods costs…" : totals.cogsPending > 0 ? ` · ${totals.cogsPending} order(s) awaiting ShipGoods billing (not estimated)` : ""}
               </div>
             </Panel>
           )}
