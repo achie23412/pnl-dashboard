@@ -219,6 +219,40 @@ export async function fetchOrders(updatedSince: string): Promise<SGOrder[]> {
   return all
 }
 
+export async function fetchBilledCosts(
+  dateFrom: string,
+  dateTo: string
+): Promise<Map<string, number>> {
+  const token = process.env.SHIPGOODS_TOKEN
+  if (!token) return new Map()
+
+  const map = new Map<string, number>()
+  let page = 1
+  while (true) {
+    const params = new URLSearchParams({
+      date_from: dateFrom,
+      date_to: dateTo,
+      per_page: "100",
+      page: String(page),
+    })
+    const res = await fetch(`${BASE}/analytics/order-costs?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) break
+    const json = await res.json()
+    const items: ShipgoodsCostItem[] = json.data?.list ?? []
+    if (items.length === 0) break
+    for (const item of items) {
+      const existing = map.get(item.order_id) || 0
+      map.set(item.order_id, existing + Math.abs(item.amount || 0))
+    }
+    const totalPages = json.data?.pagination?.total_pages ?? 1
+    if (page >= totalPages) break
+    page++
+  }
+  return map
+}
+
 export function resolveStore(shopAdminId: number): string {
   return SHIPGOODS_SHOP_MAP[shopAdminId] || SHIPGOODS_OTHER_SHOPS[shopAdminId] || `Shop #${shopAdminId}`
 }

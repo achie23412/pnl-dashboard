@@ -54,7 +54,7 @@ interface StoreRow {
   spendByChannel: Record<string, number>
 }
 
-interface OrderCogsRow { store: string; cogs_usd: number; priced: number; pending: number }
+interface OrderCogsRow { store: string; cogs_usd: number; priced: number; pending: number; priced_usd: number }
 
 interface AdPerfRow {
   store: string
