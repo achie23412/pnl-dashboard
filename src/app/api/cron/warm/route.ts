@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createSession, SESSION_COOKIE } from "@/lib/session"
 import { daysAgo } from "@/lib/product-complaints"
 import { syncShipgoods } from "@/lib/shipgoods-store"
+import { syncProductCatalog } from "@/lib/shipgoods"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -16,7 +17,10 @@ export async function GET(req: NextRequest) {
   }
   // First save the last 7 days of ShipGoods costs (~2 pages), so the catalogs below read them
   // from the database instead of the slow ShipGoods API
-  const sync = await syncShipgoods(daysAgo(6), daysAgo(0), 15000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+  const [sync, catalogSync] = await Promise.all([
+    syncShipgoods(daysAgo(6), daysAgo(0), 15000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    syncProductCatalog().catch((e) => ({ synced: 0, error: e instanceof Error ? e.message : String(e) })),
+  ])
   const origin = req.nextUrl.origin
   const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
   const urls = [
@@ -35,5 +39,5 @@ export async function GET(req: NextRequest) {
       return { url: u.replace(/from=.*$/, "90 days"), error: e instanceof Error ? e.message : String(e) }
     }
   }))
-  return NextResponse.json({ sync, warmed: results })
+  return NextResponse.json({ sync, catalogSync, warmed: results })
 }

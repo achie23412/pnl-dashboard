@@ -256,3 +256,49 @@ export async function fetchBilledCosts(
 export function resolveStore(shopAdminId: number): string {
   return SHIPGOODS_SHOP_MAP[shopAdminId] || SHIPGOODS_OTHER_SHOPS[shopAdminId] || `Shop #${shopAdminId}`
 }
+
+export async function syncProductCatalog(): Promise<{ synced: number; error: string | null }> {
+  const { getServiceClient } = await import("@/lib/supabase")
+  const db = getServiceClient()
+  const products = await fetchProducts()
+  if (!products.length) return { synced: 0, error: "No products returned" }
+
+  const now = new Date().toISOString()
+  const rows = products.map((p) => ({
+    sg_product_id: String(p.product_id),
+    sg_variant_id: String(p.variant_id),
+    name: p.name,
+    variant_name: p.variant_name || null,
+    unit_price_usd: Number(p.unit_price) || 0,
+    countries: p.countries || [],
+    stock: p.stock ?? 0,
+    sg_updated_at: p.updated_at || null,
+    synced_at: now,
+  }))
+
+  const BATCH = 200
+  let synced = 0
+  for (let i = 0; i < rows.length; i += BATCH) {
+    const batch = rows.slice(i, i + BATCH)
+    const { error } = await db
+      .from("sg_product_catalog")
+      .upsert(batch, { onConflict: "sg_product_id,sg_variant_id" })
+    if (error) return { synced, error: error.message }
+    synced += batch.length
+  }
+  return { synced, error: null }
+}
+
+export async function getProductCatalogPrices(): Promise<Map<string, number>> {
+  const { getServiceClient } = await import("@/lib/supabase")
+  const db = getServiceClient()
+  const { data } = await db
+    .from("sg_product_catalog")
+    .select("name,unit_price_usd")
+    .gt("unit_price_usd", 0)
+  const map = new Map<string, number>()
+  for (const row of (data || []) as { name: string; unit_price_usd: number }[]) {
+    map.set(row.name.toLowerCase().trim(), Number(row.unit_price_usd))
+  }
+  return map
+}
