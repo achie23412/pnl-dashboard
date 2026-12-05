@@ -56,8 +56,16 @@ function parseCsvRow(row: string): string[] {
 }
 
 function parseNumber(val: string): number {
-  const cleaned = val.replace(/[£$€]/g, "").replace(/\./g, "").replace(",", ".")
-  return parseFloat(cleaned) || 0
+  const stripped = val.replace(/[£$€\s]/g, "")
+  const hasDot = stripped.includes(".")
+  const hasComma = stripped.includes(",")
+  if (hasDot && hasComma) {
+    return stripped.lastIndexOf(",") > stripped.lastIndexOf(".")
+      ? parseFloat(stripped.replace(/\./g, "").replace(",", ".")) || 0
+      : parseFloat(stripped.replace(/,/g, "")) || 0
+  }
+  if (hasComma) return parseFloat(stripped.replace(",", ".")) || 0
+  return parseFloat(stripped) || 0
 }
 
 interface CogsRow {
