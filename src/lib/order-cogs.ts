@@ -10,6 +10,7 @@ export interface OrderCogsRow {
   cogs_usd: number // priced orders + pending orders at the store's average
   priced: number // orders with a real ShipGoods price
   pending: number // orders without a price yet (average used)
+  priced_usd: number // sum of actual priced order costs (no estimates)
 }
 
 const localDay = (iso: string, tz: string) =>
@@ -27,7 +28,7 @@ export async function orderCogsForDay(date: string): Promise<OrderCogsRow[]> {
 
 // Same for every order placed from `from` to `to` (store's local days), added up per store.
 export async function orderCogsForRange(from: string, to: string): Promise<OrderCogsRow[]> {
-  return (await collect(from, to, false)).map(({ store, cogs_usd, priced, pending }) => ({ store, cogs_usd, priced, pending }))
+  return (await collect(from, to, false)).map(({ store, cogs_usd, priced, pending, priced_usd }) => ({ store, cogs_usd, priced, pending, priced_usd }))
 }
 
 // Same, per store per local day (Main Hub per-day breakdown).
@@ -61,7 +62,8 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
   return Array.from(groups.values()).map((v) => {
     const pool = avgPool.get(v.store) || []
     const avg = pool.length ? pool.reduce((a, b) => a + b, 0) / pool.length : 0
-    const sum = v.priced.reduce((a, b) => a + b, 0) + v.pending * avg
-    return { store: v.store, date: v.date, cogs_usd: Math.round(sum * 100) / 100, priced: v.priced.length, pending: v.pending }
+    const pricedSum = v.priced.reduce((a, b) => a + b, 0)
+    const sum = pricedSum + v.pending * avg
+    return { store: v.store, date: v.date, cogs_usd: Math.round(sum * 100) / 100, priced: v.priced.length, pending: v.pending, priced_usd: Math.round(pricedSum * 100) / 100 }
   })
 }
