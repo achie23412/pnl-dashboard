@@ -5,6 +5,7 @@ import { useLiveReload } from "@/lib/live"
 import { StoreTabs } from "@/components/StoreTabs"
 import { DatePicker } from "@/components/DatePicker"
 import { FixBanner } from "@/components/FixBanner"
+import { QuoteMismatchBanner } from "@/components/QuoteMismatchBanner"
 import { HomePeakAlerts } from "@/components/SeasonVisits"
 import { KPICards } from "@/components/KPICards"
 import { StoreComparison } from "@/components/StoreComparison"
@@ -150,7 +151,7 @@ export default function Dashboard() {
   // COGS like the Daily Report: what ShipGoods charged for the orders placed that day (per store,
   // store's local day), orders it hasn't priced at the store's average. Read for the last 31 days of
   // the selected range; older days keep the saved daily COGS.
-  const [orderCogsDay, setOrderCogsDay] = useState<{ store: string; date: string; cogs_usd: number; priced: number; pending: number }[]>([])
+  const [orderCogsDay, setOrderCogsDay] = useState<{ store: string; date: string; cogs_usd: number; priced: number; pending: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }[]>([])
   const cogsEur = useMemo(() => {
     const base = cogs.map((r) => ({ ...r, cogs: toEur(r.cogs, COGS_CURRENCY, r.date, rates) }))
     if (!orderCogsDay.length) return base
@@ -548,6 +549,8 @@ export default function Dashboard() {
           if (match) setStore(match)
         }
       }} />
+
+      <QuoteMismatchBanner rows={orderCogsDay.filter((r) => r.date >= dateFrom && r.date <= dateTo && (store === "Overall" || r.store === store))} />
 
       <HomePeakAlerts />
 

@@ -31,6 +31,7 @@ export interface OrderCostItemLine {
 
 export interface OrderCostItem {
   id: number
+  shop_admin_id: number
   row_type: string
   bill_date: string
   ledger_date: string
@@ -134,7 +135,10 @@ export async function fetchOrderCostItems(
     const items: OrderCostItem[] = json.data?.list ?? []
     if (items.length === 0) break
     all.push(...items)
-    if (items.length < 200) break
+    // ShipGoods caps per_page at 100 whatever is asked, so follow total_pages (stopping at
+    // "fewer than 200" read only the first 100 lines)
+    const totalPages = json.data?.pagination?.total_pages ?? 1
+    if (page >= totalPages) break
     page++
   }
   return all

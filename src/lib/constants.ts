@@ -97,6 +97,12 @@ export const AVG_COGS_PER_ORDER: Record<string, number> = {
 
 export const COGS_SHEET_ID = "1AIROoLY9Is6y4YI-c3I9kFkd4Clm5PymCy4leGR1fYQ"
 
+// ShipGoods quotation sheet ("keano2-shipgoods-quotation-sheet", tab "Quotation"): one row per
+// product link with the supplier's quoted price in USD (column I). This quote is the standard COGS
+// for the Google stores; what ShipGoods bills is only used for items without a quote here.
+export const SG_QUOTE_SHEET_ID = "1YO5CzUa1rdDcYQOrdKmLazhkQ_6Ve7jrYi_JD8dmckQ"
+export const SG_QUOTE_SHEET_GID = "1035494221"
+
 export const STORE_SHEET_TAB: Record<string, string> = {
   "Carter & Collins": "Launch Sheet - UK",
   "Susan & Allen": "Launch Sheet - US",

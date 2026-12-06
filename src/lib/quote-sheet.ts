@@ -1,13 +1,24 @@
-// Quoted COGS per product from the per-store launch sheets (column "COG $ (USD)",
-// copied there from the supplier's Product Master quotes). Used to compare
-// what ShipGoods charged with what was quoted.
-import { COGS_SHEET_ID, STORE_SHEET_TAB } from "@/lib/constants"
+// Quoted COGS per product. Sources, first match wins:
+//  1. the ShipGoods quotation sheet (SG_QUOTE_SHEET_ID), matched by product link: the standard
+//  2. the per-store launch sheets (column "COG $ (USD)")
+//  3. the "Quotation Sheet" tab of the launch-sheet file
+// Used as the COGS of the Google stores and to compare with what ShipGoods charged.
+import { COGS_SHEET_ID, STORE_SHEET_TAB, SG_QUOTE_SHEET_ID, SG_QUOTE_SHEET_GID, SHOPIFY_ACCOUNT_MAP } from "@/lib/constants"
 
 export interface Quote {
   store: string
   product_name: string
-  handle: string | null // from the STORE LINK column
+  handle: string | null // from the product link
   cog_usd: number
+  source?: "shipgoods_sheet" | "launch_sheet" | "quotation_tab"
+}
+
+// Product-link host -> store, for the ShipGoods quotation sheet
+const QUOTE_HOST_STORE: Record<string, string> = {
+  ...SHOPIFY_ACCOUNT_MAP,
+  "walshandfarley.com": "Walsh & Farley",
+  "carterandcollins.com": "Carter & Collins",
+  "susanandallen.com": "Susan & Allen",
 }
 
 function parseCsvRow(row: string): string[] {
@@ -66,7 +77,7 @@ async function fetchLaunchQuotes(store: string): Promise<Quote[]> {
     const name = (c[1] || "").trim()
     const cog = parseMoney(c[9] || "")
     if (!name || cog <= 0) continue
-    out.push({ store, product_name: name, handle: handleFrom(c[6] || ""), cog_usd: cog })
+    out.push({ store, product_name: name, handle: handleFrom(c[6] || ""), cog_usd: cog, source: "launch_sheet" })
   }
   return out
 }
@@ -96,20 +107,50 @@ async function fetchQuotationQuotes(store: string): Promise<Quote[]> {
     const name = (c[1] || "").trim()
     const cog = parseMoney(c[col] || "")
     if (!name || cog <= 0) continue
-    out.push({ store, product_name: name, handle: null, cog_usd: cog })
+    out.push({ store, product_name: name, handle: null, cog_usd: cog, source: "quotation_tab" })
   }
   return out
 }
 
-// Quotes for a store: the launch sheet's COG $ first, then the supplier's Quotation Sheet
-// for products not on the launch sheet yet.
+// ShipGoods quotation sheet: B = product link, I = Price ($). Read once for all stores.
+let sgSheet: { at: number; rows: Promise<Quote[]> } | null = null
+export function fetchShipgoodsSheet(): Promise<Quote[]> {
+  if (sgSheet && Date.now() - sgSheet.at < 10 * 60_000) return sgSheet.rows
+  const rows = (async () => {
+    const url = `https://docs.google.com/spreadsheets/d/${SG_QUOTE_SHEET_ID}/gviz/tq?tqx=out:csv&gid=${SG_QUOTE_SHEET_GID}&range=A5:L5000`
+    const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) })
+    if (!res.ok) throw new Error(`ShipGoods quotation sheet: HTTP ${res.status}`)
+    const out: Quote[] = []
+    for (const row of (await res.text()).split("\n")) {
+      const c = parseCsvRow(row)
+      const link = (c[1] || "").trim()
+      const handle = handleFrom(link)
+      const host = (link.match(/^https?:\/\/(?:www\.)?([^/]+)/i)?.[1] || "").toLowerCase()
+      const store = QUOTE_HOST_STORE[host]
+      const cog = parseMoney(c[8] || "")
+      if (!handle || !store || cog <= 0) continue
+      out.push({ store, product_name: handle.replace(/-/g, " "), handle, cog_usd: cog, source: "shipgoods_sheet" })
+    }
+    return out
+  })()
+  const entry = { at: Date.now(), rows }
+  sgSheet = entry
+  rows.catch(() => { if (sgSheet === entry) sgSheet = null })
+  return rows
+}
+
+// Quotes for a store: the ShipGoods quotation sheet first (by product link), then the launch
+// sheet's COG $, then the launch file's Quotation Sheet tab, for products not quoted earlier.
 export async function fetchQuotes(store: string): Promise<Quote[]> {
-  const [launch, quotation] = await Promise.all([
-    fetchLaunchQuotes(store),
+  const [sg, launch, quotation] = await Promise.all([
+    fetchShipgoodsSheet().then((r) => r.filter((q) => q.store === store)),
+    fetchLaunchQuotes(store).catch(() => [] as Quote[]),
     fetchQuotationQuotes(store).catch(() => [] as Quote[]),
   ])
-  const seen = new Set(launch.map((q) => normalizeTitle(q.product_name)))
-  return [...launch, ...quotation.filter((q) => !seen.has(normalizeTitle(q.product_name)))]
+  const handles = new Set(sg.map((q) => q.handle))
+  const out = [...sg, ...launch.filter((q) => !q.handle || !handles.has(q.handle))]
+  const seen = new Set(out.map((q) => normalizeTitle(q.product_name)))
+  return [...out, ...quotation.filter((q) => !seen.has(normalizeTitle(q.product_name)))]
 }
 
 // Find the quote for an invoice line by product title (exact, then prefix).
@@ -130,4 +171,8 @@ export const OVER_QUOTE_ABS = 0.5
 export const OVER_QUOTE_PCT = 0.03
 export function isOverQuote(charged: number, quoted: number): boolean {
   return charged - quoted > OVER_QUOTE_ABS && charged > quoted * (1 + OVER_QUOTE_PCT)
+}
+// Same tolerance the other way: billed clearly below the quote (quote or bill is wrong).
+export function isUnderQuote(charged: number, quoted: number): boolean {
+  return quoted - charged > OVER_QUOTE_ABS && charged < quoted * (1 - OVER_QUOTE_PCT)
 }

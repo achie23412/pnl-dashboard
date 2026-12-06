@@ -38,10 +38,10 @@ interface Invoice {
 // What each status means (shown as the badge and its tooltip).
 const QUOTE_STATUS: Record<string, { label: string; tone: "red" | "green" | "amber" | "grey"; why: string }> = {
   over: { label: "Above quote", tone: "red", why: "ShipGoods charged more than our quote sheet (more than $0.50 and 3% per unit). Ask the supplier why." },
-  under: { label: "Below quote", tone: "green", why: "Charged less than quoted. In our favour." },
+  under: { label: "Below quote", tone: "amber", why: "Charged less than the quote. The quote should always be right, so let the supplier know: either the quote or the bill is wrong. The P&L uses the quote." },
   ok: { label: "As quoted", tone: "green", why: "Charged matches the quote sheet." },
-  partial: { label: "Partly quoted", tone: "amber", why: "Some items in this order have no COG $ in the launch sheet, so only those with a quote are compared." },
-  no_quote: { label: "No quote in sheet", tone: "grey", why: "This product has no COG $ (USD) filled in the store's launch sheet. Add it to compare." },
+  partial: { label: "Partly quoted", tone: "amber", why: "Some items in this order have no quote (ShipGoods quotation sheet or launch sheet), so only those with a quote are compared." },
+  no_quote: { label: "No quote in sheet", tone: "grey", why: "This product has no price in the ShipGoods quotation sheet or the launch sheet. Add it to compare; until then the P&L uses what ShipGoods billed." },
   no_sheet: { label: "No quote sheet", tone: "grey", why: "This store has no launch sheet (e.g. LUMEGLASSES), so there's nothing to compare with." },
 }
 
@@ -99,7 +99,9 @@ export default function CogsInvoicesPage() {
     loadSent()
   }, [fetchData, loadSent])
 
-  const overcharged = useMemo(() => invoices.filter((inv) => inv.has_price_discrepancy), [invoices])
+  // Not billed as quoted: above quote (ask for a credit) or below quote (quote or bill is wrong)
+  const isUnder = (inv: Invoice) => !inv.has_price_discrepancy && inv.quote_status === "under"
+  const overcharged = useMemo(() => invoices.filter((inv) => inv.has_price_discrepancy || inv.quote_status === "under"), [invoices])
   const overchargedByStore = useMemo(() => {
     const map = new Map<string, Invoice[]>()
     for (const inv of overcharged) {
@@ -111,29 +113,44 @@ export default function CogsInvoicesPage() {
   }, [overcharged])
 
   function overchargeMessage(store: string, storeInvoices: Invoice[]): string {
-    const lines = storeInvoices.map((inv, i) => {
-      const charged = inv.charged_quoted_lines ?? inv.amount
-      const quoted = inv.quoted_total ?? 0
-      const diff = charged - quoted
-      const itemNames = inv.items
-        .filter((li) => li.quoted_unit != null && li.unit_cost - (li.quoted_unit ?? 0) > 0.5)
-        .map((li) => `${li.title}${li.variant_title ? ` (${li.variant_title})` : ""}: charged $${li.unit_cost.toFixed(2)} vs quoted $${(li.quoted_unit ?? 0).toFixed(2)}`)
-      return `${i + 1}. Order #${inv.order_id_in_shop} (${inv.date})\n   Charged: $${charged.toFixed(2)} | Quoted: $${quoted.toFixed(2)} | Difference: +$${diff.toFixed(2)}${itemNames.length ? `\n   ${itemNames.join("\n   ")}` : ""}`
-    })
-    const totalDiff = storeInvoices.reduce((s, inv) => s + (inv.charged_quoted_lines ?? inv.amount) - (inv.quoted_total ?? 0), 0)
-    return [
-      "Hi,",
-      "",
-      `We noticed ${storeInvoices.length === 1 ? "an order" : `${storeInvoices.length} orders`} for our store ${store} where we were charged more than the quoted price:`,
-      "",
-      ...lines,
-      "",
-      `Total overcharge: +$${totalDiff.toFixed(2)}`,
-      "",
-      "Could you check these charges and credit us back the difference?",
-      "",
-      "Thank you.",
-    ].join("\n")
+    const block = (list: Invoice[], above: boolean) =>
+      list.map((inv, i) => {
+        const charged = inv.charged_quoted_lines ?? inv.amount
+        const quoted = inv.quoted_total ?? 0
+        const diff = charged - quoted
+        const itemNames = inv.items
+          .filter((li) => li.quoted_unit != null && (above ? li.unit_cost - li.quoted_unit > 0.5 : li.quoted_unit - li.unit_cost > 0.5))
+          .map((li) => `${li.title}${li.variant_title ? ` (${li.variant_title})` : ""}: charged $${li.unit_cost.toFixed(2)} vs quoted $${(li.quoted_unit ?? 0).toFixed(2)}`)
+        return `${i + 1}. Order #${inv.order_id_in_shop} (${inv.date})\n   Charged: $${charged.toFixed(2)} | Quoted: $${quoted.toFixed(2)} | Difference: ${diff >= 0 ? "+" : "-"}$${Math.abs(diff).toFixed(2)}${itemNames.length ? `\n   ${itemNames.join("\n   ")}` : ""}`
+      })
+    const over = storeInvoices.filter((inv) => !isUnder(inv))
+    const under = storeInvoices.filter(isUnder)
+    const overDiff = over.reduce((s, inv) => s + (inv.charged_quoted_lines ?? inv.amount) - (inv.quoted_total ?? 0), 0)
+    const out = ["Hi,", ""]
+    if (over.length) {
+      out.push(
+        `We noticed ${over.length === 1 ? "an order" : `${over.length} orders`} for our store ${store} where we were charged more than the quoted price:`,
+        "",
+        ...block(over, true),
+        "",
+        `Total overcharge: +$${overDiff.toFixed(2)}`,
+        "",
+        "Could you check these charges and credit us back the difference?",
+        "",
+      )
+    }
+    if (under.length) {
+      out.push(
+        `${over.length ? "Also, " : "We noticed "}${under.length === 1 ? "an order" : `${under.length} orders`} for ${store} ${under.length === 1 ? "was" : "were"} charged less than the quoted price:`,
+        "",
+        ...block(under, false),
+        "",
+        "Could you confirm whether the quote or the charge is right? We go by the quotation sheet, so please update it if the price changed.",
+        "",
+      )
+    }
+    out.push("Thank you.")
+    return out.join("\n")
   }
 
   const sentKey = (store: string) => `sent:overcharge:${store}:${overchargedByStore.get(store)?.map((i) => i.id).sort().join(",")}`
@@ -162,7 +179,7 @@ export default function CogsInvoicesPage() {
   const stores = Array.from(new Set(invoices.map((inv) => inv.store)))
   const filtered = invoices.filter((inv) => {
     if (!passes(filterStore, inv.store)) return false
-    if (showDiscrepancies && !inv.has_price_discrepancy) return false
+    if (showDiscrepancies && !inv.has_price_discrepancy && inv.quote_status !== "under") return false
     return true
   })
 
@@ -172,7 +189,7 @@ export default function CogsInvoicesPage() {
     <PageShell
       title="COGS Invoices"
       breadcrumb="Finance → COGS Invoices"
-      description="Supplier invoices from ShipGoods. What ShipGoods charged vs what was quoted in the launch sheet (COG $ USD). Only paying more than quoted is flagged."
+      description="Supplier invoices from ShipGoods. What ShipGoods charged vs the quote (ShipGoods quotation sheet first, then the launch sheet COG $). The quote should always be right, so anything billed above or below it is flagged for the supplier. The P&L uses the quote."
       stats={[
         {
           label: "Invoices (30d)",
@@ -205,7 +222,7 @@ export default function CogsInvoicesPage() {
       {/* WhatsApp supplier messages for overcharged invoices */}
       {!loading && overcharged.length > 0 && (
         <Panel
-          title={`Message supplier about ${overcharged.length} overcharged ${overcharged.length === 1 ? "invoice" : "invoices"}`}
+          title={`Message supplier about ${overcharged.length} ${overcharged.length === 1 ? "invoice" : "invoices"} not billed as quoted`}
           sub="One message per store. Copy and send via WhatsApp, then tick 'Sent'."
           className="mb-4"
         >
@@ -213,7 +230,6 @@ export default function CogsInvoicesPage() {
             {Array.from(overchargedByStore.entries()).map(([store, storeInvs]) => {
               const key = sentKey(store)
               const isSent = sentKeys.has(key)
-              const totalDiff = storeInvs.reduce((s, inv) => s + (inv.charged_quoted_lines ?? inv.amount) - (inv.quoted_total ?? 0), 0)
               return (
                 <div
                   key={store}
@@ -237,7 +253,10 @@ export default function CogsInvoicesPage() {
                       )}
                     </button>
                     <span className="text-[11px] font-semibold flex-1" style={{ color: "var(--text)", textDecoration: isSent ? "line-through" : undefined }}>
-                      {store}: {storeInvs.length} {storeInvs.length === 1 ? "invoice" : "invoices"} overcharged (+{usd(totalDiff)})
+                      {store}: {[
+                        storeInvs.some((i) => !isUnder(i)) && `${storeInvs.filter((i) => !isUnder(i)).length} above quote (+${usd(storeInvs.filter((i) => !isUnder(i)).reduce((s, inv) => s + (inv.charged_quoted_lines ?? inv.amount) - (inv.quoted_total ?? 0), 0))})`,
+                        storeInvs.some(isUnder) && `${storeInvs.filter(isUnder).length} below quote (−${usd(storeInvs.filter(isUnder).reduce((s, inv) => s + (inv.quoted_total ?? 0) - (inv.charged_quoted_lines ?? inv.amount), 0))})`,
+                      ].filter(Boolean).join(", ")}
                     </span>
                     <button
                       type="button"
@@ -294,7 +313,7 @@ export default function CogsInvoicesPage() {
             onChange={(e) => setShowDiscrepancies(e.target.checked)}
             className="rounded"
           />
-          Above quote only
+          Not as quoted only
         </label>
       </FilterBar>
 

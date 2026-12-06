@@ -9,6 +9,7 @@ import { STORE_CURRENCY, COGS_CURRENCY, fetchEurRates, toEur, FALLBACK_RATES } f
 import type { EurRates } from "@/lib/currency"
 import type { RevenueRow, SpendRow, CogsRow, RefundRow } from "@/lib/types"
 import { FixBanner } from "@/components/FixBanner"
+import { QuoteMismatchBanner } from "@/components/QuoteMismatchBanner"
 import { PageShell } from "@/components/PageShell"
 import { DatePicker } from "@/components/DatePicker"
 import { getDateRange } from "@/lib/date-range"
@@ -54,7 +55,7 @@ interface StoreRow {
   spendByChannel: Record<string, number>
 }
 
-interface OrderCogsRow { store: string; cogs_usd: number; priced: number; pending: number; priced_usd: number }
+interface OrderCogsRow { store: string; cogs_usd: number; priced: number; pending: number; priced_usd: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }
 
 interface AdPerfRow {
   store: string
@@ -333,6 +334,7 @@ export default function DailyReportPage() {
         { label: "Google Scaling", href: "/google-scaling" },
       ]} />
       <FixBanner />
+      <QuoteMismatchBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
 
       <FilterBar right={fStore.values.length ? <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span> : undefined}>
         <FilterSelect label="Store" options={storeOptions} value={fStore} onChange={setFStore} />

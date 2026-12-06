@@ -1,4 +1,5 @@
-import { fetchOrders, fetchBilledCosts, type SGOrder } from "@/lib/shipgoods"
+import { fetchOrders, type SGOrder } from "@/lib/shipgoods"
+import { quotedLineCosts } from "@/lib/quoted-cogs"
 import { SHIPGOODS_SHOP_MAP, STORE_TIMEZONE } from "@/lib/constants"
 
 export interface OrderCogsRow {
@@ -7,6 +8,11 @@ export interface OrderCogsRow {
   priced: number
   pending: number
   priced_usd: number
+  // Items ShipGoods billed differently from the quotation sheet (tell the supplier)
+  quote_over: number
+  quote_over_usd: number
+  quote_under: number
+  quote_under_usd: number
 }
 
 const localDay = (iso: string, tz: string) =>
@@ -24,7 +30,7 @@ export async function orderCogsForDay(date: string): Promise<OrderCogsRow[]> {
 
 // Same for every order placed from `from` to `to` (store's local days), added up per store.
 export async function orderCogsForRange(from: string, to: string): Promise<OrderCogsRow[]> {
-  return (await collect(from, to, false)).map(({ store, cogs_usd, priced, pending, priced_usd }) => ({ store, cogs_usd, priced, pending, priced_usd }))
+  return (await collect(from, to, false)).map(({ date: _d, ...r }) => r)
 }
 
 // Same, per store per local day (Main Hub per-day breakdown).
@@ -38,12 +44,23 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
   const billingEnd = new Date(Date.parse(to + "T00:00:00Z") + 7 * 86400000)
     .toISOString().slice(0, 10)
 
-  const [orders, billedCosts] = await Promise.all([
+  const [orders, lineCosts] = await Promise.all([
     fetchOrders(since),
-    fetchBilledCosts(billingStart, billingEnd),
+    quotedLineCosts(billingStart, billingEnd),
   ])
+  // Per order: quoted COGS (quote for quoted items, billed for the rest) and quote mismatches
+  const billedCosts = new Map<string, number>()
+  const mismatch = new Map<string, { over: number; over_usd: number; under: number; under_usd: number }>()
+  for (const l of lineCosts) {
+    billedCosts.set(l.order_id, (billedCosts.get(l.order_id) || 0) + l.cogs)
+    if (l.over || l.under) {
+      const m = mismatch.get(l.order_id) || { over: 0, over_usd: 0, under: 0, under_usd: 0 }
+      m.over += l.over; m.over_usd += l.over_usd; m.under += l.under; m.under_usd += l.under_usd
+      mismatch.set(l.order_id, m)
+    }
+  }
 
-  const groups = new Map<string, { store: string; date: string; priced: number[]; pending: number }>()
+  const groups = new Map<string, { store: string; date: string; priced: number[]; pending: number; over: number; over_usd: number; under: number; under_usd: number }>()
   for (const o of orders) {
     const store = SHIPGOODS_SHOP_MAP[o.shop_admin_id]
     if (!store || String(o.status).toLowerCase().includes("cancel")) continue
@@ -52,14 +69,20 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     const day = localDay(o.created_at, STORE_TIMEZONE[store] || "UTC")
     if (day < from || day > to) continue
     const key = perDay ? `${store}|${day}` : store
-    const cur = groups.get(key) || { store, date: perDay ? day : to, priced: [], pending: 0 }
+    const cur = groups.get(key) || { store, date: perDay ? day : to, priced: [], pending: 0, over: 0, over_usd: 0, under: 0, under_usd: 0 }
     if (p != null) cur.priced.push(p)
     else cur.pending++
+    const m = mismatch.get(o.order_id)
+    if (m) { cur.over += m.over; cur.over_usd += m.over_usd; cur.under += m.under; cur.under_usd += m.under_usd }
     groups.set(key, cur)
   }
 
   return Array.from(groups.values()).map((v) => {
     const pricedSum = v.priced.reduce((a, b) => a + b, 0)
-    return { store: v.store, date: v.date, cogs_usd: Math.round(pricedSum * 100) / 100, priced: v.priced.length, pending: v.pending, priced_usd: Math.round(pricedSum * 100) / 100 }
+    const r2 = (n: number) => Math.round(n * 100) / 100
+    return {
+      store: v.store, date: v.date, cogs_usd: r2(pricedSum), priced: v.priced.length, pending: v.pending, priced_usd: r2(pricedSum),
+      quote_over: v.over, quote_over_usd: r2(v.over_usd), quote_under: v.under, quote_under_usd: r2(v.under_usd),
+    }
   })
 }

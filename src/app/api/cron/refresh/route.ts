@@ -4,7 +4,7 @@ import { fetchShopifyRevenueAndRefunds, fetchMetaSpend, fetchTikTokSpend, fetchG
 import { metaDirectConfigured, fetchMetaSpendDirect } from "@/lib/meta-direct"
 import { fetchShopifyDirect } from "@/lib/shopify-direct"
 import { fetchShopifySessions, hasAnySessionsCredentials } from "@/lib/shopify-sessions"
-import { fetchCogs } from "@/lib/shipgoods"
+import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
 import { estimateGoogleStoreCogs } from "@/lib/launch-sheet-cogs"
 
 export const maxDuration = 60
@@ -68,7 +68,8 @@ export async function GET(req: NextRequest) {
         : fetchMetaSpend(from, today),
       fetchTikTokSpend(from, today),
       fetchGoogleAdsSpend(from, today),
-      fetchCogs(from, today),
+      // Quoted COGS (ShipGoods quotation sheet) for quoted items, billed for the rest
+      fetchQuotedDailyCogs(from, today),
       hasAnySessionsCredentials() ? fetchShopifySessions(from, today) : Promise.resolve({ rows: [], errors: [] }),
     ])
 

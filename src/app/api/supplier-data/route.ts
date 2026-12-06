@@ -7,7 +7,8 @@ import {
   type OrderCostItem,
   type SGProduct,
 } from "@/lib/shipgoods"
-import { fetchQuotes, findQuote, isOverQuote, type Quote } from "@/lib/quote-sheet"
+import { fetchQuotes, findQuote, isOverQuote, isUnderQuote, type Quote } from "@/lib/quote-sheet"
+import { selectAll } from "@/lib/opportunity-db"
 import { STORE_SHEET_TAB } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY, fetchLatestEurRates, type Currency } from "@/lib/currency"
@@ -48,7 +49,8 @@ async function build() {
       fetchSummary(),
       Promise.all(sheetStores.map((st) => fetchQuotes(st).catch(() => [] as Quote[]))),
       // Shopify product id -> handle (from the daily catalog scan), to match quotes by STORE LINK
-      getServiceClient().from("own_products").select("store,shopify_product_id,handle").then((r) => r.data || [], () => []),
+      // (paged: own_products is over 1,000 rows, a plain select stopped at 1,000)
+      selectAll<{ store: string; shopify_product_id: string; handle: string | null }>(getServiceClient(), "own_products", "store,shopify_product_id,handle").catch(() => []),
       fetchLatestEurRates(),
     ])
     // ShipGoods' sold_price is the Shopify price in the shop's own currency (C&C £59.95 = £, checked
@@ -110,6 +112,7 @@ async function build() {
     for (const order of costItems) {
       const store = mapStoreName(order.store_name)
       let hasDiscrepancy = false
+      let hasUnder = false
       let quotedTotal = 0
       let chargedQuoted = 0
       let quotedLines = 0
@@ -141,7 +144,7 @@ async function build() {
           existing.last_order_date = order.bill_date
         }
 
-        // Our quote (launch sheet COG $) first; ShipGoods' own catalog price as fallback.
+        // Our quote (ShipGoods quotation sheet, then launch sheet COG $) first; ShipGoods' own catalog price as fallback.
         const sheetQuote = quoteFor(store, String(li.product_id), li.title)
         const qKey = `${li.product_id}::${li.variant_id}`
         const catalog = quoteMap.get(qKey)
@@ -151,8 +154,9 @@ async function build() {
           quotedTotal += quotedUnit * li.quantity
           chargedQuoted += li.unit_cost * li.quantity
           quotedLines++
-          // Only charging MORE than quoted is a problem; less is in our favour.
+          // The quote should always be right: above it = ask for a credit, below it = quote or bill is wrong.
           if (isOverQuote(li.unit_cost, quotedUnit)) hasDiscrepancy = true
+          else if (isUnderQuote(li.unit_cost, quotedUnit)) hasUnder = true
         } else if (catalog) {
           existing.quote_price = existing.quote_price ?? catalog.unit_price
           if (isOverQuote(li.unit_cost, catalog.unit_price)) hasDiscrepancy = true
@@ -182,10 +186,10 @@ async function build() {
             ? "no_quote"
             : hasDiscrepancy
               ? "over"
-              : quotedLines < order.items.length
-                ? "partial"
-                : chargedQuoted < quotedTotal - 0.5
-                  ? "under"
+              : hasUnder
+                ? "under"
+                : quotedLines < order.items.length
+                  ? "partial"
                   : "ok",
       })
     }
