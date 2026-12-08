@@ -1,4 +1,5 @@
 "use client"
+import { PageGuide } from "@/components/PageGuide"
 
 interface StatCard {
   label: string
@@ -34,8 +35,11 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
 
+      <PageGuide />
+
       {description && (
-        <p className="text-[12px] mb-4 max-w-3xl" style={{ color: "var(--text-muted)" }}>
+        <p className="text-[11px] mb-4 max-w-3xl" style={{ color: "var(--text-dim)" }}>
+          <span className="font-semibold">More detail: </span>
           {description}
         </p>
       )}

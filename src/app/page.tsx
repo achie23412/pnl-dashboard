@@ -1,4 +1,5 @@
 "use client"
+import { PageGuide } from "@/components/PageGuide"
 import { useEffect, useState, useMemo, useRef } from "react"
 import { db } from "@/lib/db-client"
 import { useLiveReload } from "@/lib/live"
@@ -542,6 +543,7 @@ export default function Dashboard() {
           />
         </div>
       </div>
+      <PageGuide />
 
       <FixBanner onApply={(ctx) => {
         if (ctx.store) {
