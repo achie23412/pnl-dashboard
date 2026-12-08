@@ -1,0 +1,458 @@
+"use client"
+// Finance → Real Results: the Ascend "Real Result Sheet" in the dashboard. One month at a time:
+// income per store, every real bill sorted into its department, the result, the split vs the
+// target model, ROAS and the goals loop (last month's goals → did we fix it → next month's goals).
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { PageShell } from "@/components/PageShell"
+import { PillSelect, FilterBar } from "@/components/PillSelect"
+import { Panel, Notice, Loading, Button, Badge, StatTile, TH, TD, ROW_BORDER } from "@/components/ui"
+import {
+  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, compute, sortBill, parseAmounts, amountsText, lineAmount, emptyMonth, november2026, newId,
+  type MonthData, type AutoNumbers, type CostLine, type DeptKey, type GoalLast, type GoalNext,
+} from "@/lib/real-results"
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const eur = (n: number) => `${n < 0 ? "−" : ""}€${Math.abs(n).toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const pct = (n: number | null) => (n === null ? "–" : `${n.toFixed(1)}%`)
+const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` }
+const monthOptions = () => {
+  const out: { value: string; label: string }[] = []
+  const now = thisMonth()
+  for (let y = 2026; y <= Number(now.slice(0, 4)); y++) for (let m = 1; m <= 12; m++) {
+    const v = `${y}-${String(m).padStart(2, "0")}`
+    if (v > now) break
+    out.unshift({ value: v, label: `${MONTHS[m - 1]} ${y}` })
+  }
+  return out
+}
+const field = "px-3 py-1.5 rounded-lg text-[13px] outline-none w-full"
+const fieldStyle: React.CSSProperties = { background: "rgba(118,118,128,0.18)", border: "1px solid rgba(255,255,255,0.08)", color: "var(--text)" }
+
+type Api = {
+  month: string
+  saved: { data: MonthData; updated_at: string; updated_by: string } | null
+  prev: MonthData | null
+  auto: AutoNumbers | null
+  autoError: string | null
+  tableMissing: boolean
+  error: string | null
+}
+
+export default function RealResultsPage() {
+  const [month, setMonth] = useState(thisMonth())
+  const [api, setApi] = useState<Api | null>(null)
+  const [data, setData] = useState<MonthData | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [role, setRole] = useState<string | null>(null)
+  const [fromSheet, setFromSheet] = useState(false)
+
+  useEffect(() => { fetch("/api/auth/me").then((r) => r.json()).then((j) => setRole(j.role)).catch(() => {}) }, [])
+  const canEdit = role === "owner"
+
+  const load = useCallback(async (m: string) => {
+    setApi(null); setData(null); setLoadError(null); setMsg(null); setDirty(false); setFromSheet(false)
+    try {
+      const j = (await fetch(`/api/real-results?month=${m}`).then((r) => r.json())) as Api & { error?: string }
+      if (!j.month) throw new Error(j.error || "no answer")
+      setApi(j)
+      if (j.saved) setData(j.saved.data)
+      else if (m === "2026-11") { setData(november2026()); setFromSheet(true); setDirty(true) }
+      else setData(emptyMonth(j.prev))
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : String(e))
+    }
+  }, [])
+  useEffect(() => { load(month) }, [month, load])
+
+  const change = (fn: (d: MonthData) => MonthData) => { setData((d) => (d ? fn(d) : d)); setDirty(true); setMsg(null) }
+  const auto = api?.auto || null
+  const c = useMemo(() => (data ? compute(data, auto) : null), [data, auto])
+
+  async function save() {
+    if (!data) return
+    setSaving(true); setMsg(null)
+    try {
+      const j = await fetch("/api/real-results", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ month, data }) }).then((r) => r.json())
+      if (j.error) throw new Error(j.error)
+      setDirty(false); setFromSheet(false)
+      setMsg({ ok: true, text: "Saved." })
+    } catch (e) {
+      setMsg({ ok: false, text: `Couldn't save: ${e instanceof Error ? e.message : String(e)}` })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const monthLabel = monthOptions().find((o) => o.value === month)?.label || month
+
+  return (
+    <PageShell
+      title="Real Results"
+      breadcrumb="Finance → Real Results"
+      description="Coach Kevin's Real Result Sheet: income per store minus every real bill of the month. Bills are sorted into departments automatically; ad spend, cost of goods, refunds, payment fees and the media buyer fee can come straight from the dashboard."
+      actions={canEdit ? <Button variant="primary" onClick={save} disabled={!dirty || saving || !!api?.tableMissing}>{saving ? "Saving…" : dirty ? "Save month" : "Saved"}</Button> : undefined}
+    >
+      <FilterBar right={dirty ? <Badge tone="amber">Not saved yet</Badge> : api?.saved ? <Badge tone="green">Saved {new Date(api.saved.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</Badge> : undefined}>
+        <PillSelect label="Month" value={month} onChange={setMonth} options={monthOptions()} />
+      </FilterBar>
+
+      {loadError && <Notice tone="error">Couldn&apos;t load Real Results: {loadError}</Notice>}
+      {api?.tableMissing && <Notice tone="warning">Saving is off until the table exists: run supabase/real-results.sql once in Supabase → SQL editor.</Notice>}
+      {api?.autoError && <Notice tone="warning">Couldn&apos;t read the dashboard numbers for this month: {api.autoError}. Bills you type still count.</Notice>}
+      {fromSheet && <Notice tone="info">November is loaded from your Google Sheet, with every bill sorted into the right department (see the notes on the moved lines). Press Save month to keep it.</Notice>}
+      {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
+      {!canEdit && role && <Notice tone="info">View only: the Owner fills in this page.</Notice>}
+
+      {!data || !c ? (
+        !loadError && <Loading>Loading {monthLabel}…</Loading>
+      ) : (
+        <>
+          {/* RESULT */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-std mb-4 kpi-grid">
+            <StatTile title="Total income" value={eur(c.totalIncome)} sub="Revenue after discounts, all stores" />
+            <StatTile title="Total outcome" value={eur(c.totalOutcome)} sub="Every bill of the month" />
+            <StatTile title="Result" value={eur(c.result)} valueColor={c.result >= 0 ? "var(--green)" : "var(--red)"} sub="Income − outcome" />
+            <StatTile title="Result %" value={pct(c.resultPct === null ? null : c.resultPct * 100)} valueColor={c.result >= 0 ? "var(--green)" : "var(--red)"} sub={`Target margin ${c.margin.toFixed(1)}%`} />
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-std mb-4">
+            {/* INCOME */}
+            <Panel title="Income" sub="Revenue after discounts per store, in EUR. Empty = the dashboard's number (Shopify)." pad={false}>
+              <table className="w-full">
+                <thead><tr style={{ color: "var(--text-dim)" }}>
+                  <th className={`${TH} text-left`} style={{ paddingLeft: "var(--space-card)" }}>Store</th>
+                  <th className={`${TH} text-right`}>Dashboard</th>
+                  <th className={`${TH} text-right`} style={{ paddingRight: "var(--space-card)" }}>Amount used</th>
+                </tr></thead>
+                <tbody>
+                  {c.incomeRows.map((r) => (
+                    <tr key={r.store} style={ROW_BORDER}>
+                      <td className={TD} style={{ paddingLeft: "var(--space-card)" }}>{STORE_LABEL[r.store] || r.store}</td>
+                      <td className={`${TD} text-right`} style={{ color: "var(--text-dim)" }}>{eur(r.dashboard)}</td>
+                      <td className={`${TD} text-right`} style={{ paddingRight: "var(--space-card)" }}>
+                        <AmountInput
+                          disabled={!canEdit}
+                          value={r.own === null ? "" : amountsText([r.own])}
+                          placeholder={amountsText([r.dashboard])}
+                          onCommit={(v) => change((d) => ({ ...d, income: { ...d.income, [r.store]: v === null ? null : v.reduce((a, n) => a + n, 0) } }))}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                  <tr style={ROW_BORDER}>
+                    <td className={`${TD} font-semibold`} style={{ paddingLeft: "var(--space-card)" }}>Total income</td>
+                    <td className={TD} />
+                    <td className={`${TD} text-right font-semibold`} style={{ paddingRight: "var(--space-card)" }}>{eur(c.totalIncome)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </Panel>
+
+            {/* TARGET MODEL */}
+            <Panel title="Target model" sub="The split you are coaching towards. The line furthest above its target is where next month's goal goes.">
+              <table className="w-full">
+                <thead><tr style={{ color: "var(--text-dim)" }}>
+                  <th className={`${TH} text-left !pl-0`}>Share of income</th><th className={`${TH} text-right`}>Target</th><th className={`${TH} text-right !pr-0`}>This month</th>
+                </tr></thead>
+                <tbody>
+                  {(["overhead", "ad", "cog"] as const).map((k) => {
+                    const actual = c.actual[k]
+                    const over = actual !== null && actual > data.targets[k]
+                    return (
+                      <tr key={k} style={ROW_BORDER}>
+                        <td className={`${TD} !pl-0`}>
+                          {k === "overhead" ? "Overhead (everything except ads and goods)" : k === "ad" ? "Ad spend" : "Cost of goods"}
+                          {c.worst.k === k && c.worst.gap > 0 && <span className="ml-2"><Badge tone="red">Furthest off</Badge></span>}
+                        </td>
+                        <td className={`${TD} text-right w-[110px]`}>
+                          <input
+                            disabled={!canEdit}
+                            type="number"
+                            className={`${field} text-right !w-[80px]`}
+                            style={fieldStyle}
+                            value={data.targets[k]}
+                            onChange={(e) => change((d) => ({ ...d, targets: { ...d.targets, [k]: Number(e.target.value) || 0 } }))}
+                          />
+                        </td>
+                        <td className={`${TD} text-right !pr-0`} style={{ color: over ? "var(--red)" : "var(--green)" }}>{pct(actual)}</td>
+                      </tr>
+                    )
+                  })}
+                  <tr style={ROW_BORDER}>
+                    <td className={`${TD} !pl-0`}>Margin</td>
+                    <td className={`${TD} text-right`}>{c.margin.toFixed(1)}%</td>
+                    <td className={`${TD} text-right !pr-0`} style={{ color: (c.actual.margin ?? -1) >= c.margin ? "var(--green)" : "var(--red)" }}>{pct(c.actual.margin)}</td>
+                  </tr>
+                  <tr style={ROW_BORDER}>
+                    <td className={`${TD} !pl-0`}>Target ROAS (1 ÷ ad share)</td>
+                    <td className={`${TD} text-right`}>{c.targetRoas ? `${c.targetRoas.toFixed(2)}x` : "–"}</td>
+                    <td className={`${TD} text-right !pr-0`} style={{ color: c.roas.total !== null && c.targetRoas !== null && c.roas.total >= c.targetRoas ? "var(--green)" : "var(--red)" }}>
+                      {c.roas.total !== null ? `${c.roas.total.toFixed(2)}x` : "–"}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </Panel>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-std mb-4">
+            {/* DEPARTMENT BREAKDOWN */}
+            <Panel title="Department breakdown" sub="Share of total income per department" pad={false}>
+              <table className="w-full">
+                <thead><tr style={{ color: "var(--text-dim)" }}>
+                  <th className={`${TH} text-left`} style={{ paddingLeft: "var(--space-card)" }}>Department</th>
+                  <th className={`${TH} text-right`}>% of income</th>
+                  <th className={`${TH} text-right`} style={{ paddingRight: "var(--space-card)" }}>Total</th>
+                </tr></thead>
+                <tbody>
+                  {c.depts.map((d) => (
+                    <tr key={d.key} style={ROW_BORDER}>
+                      <td className={TD} style={{ paddingLeft: "var(--space-card)" }}>{d.label}</td>
+                      <td className={`${TD} text-right`} style={{ color: "var(--text-muted)" }}>{d.pct === null ? "–" : pct(d.pct * 100)}</td>
+                      <td className={`${TD} text-right`} style={{ paddingRight: "var(--space-card)" }}>{d.total ? eur(d.total) : "–"}</td>
+                    </tr>
+                  ))}
+                  <tr style={ROW_BORDER}>
+                    <td className={`${TD} font-semibold`} style={{ paddingLeft: "var(--space-card)" }}>Total</td>
+                    <td className={`${TD} text-right font-semibold`}>{c.totalIncome ? pct((c.totalOutcome / c.totalIncome) * 100) : "–"}</td>
+                    <td className={`${TD} text-right font-semibold`} style={{ paddingRight: "var(--space-card)" }}>{eur(c.totalOutcome)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </Panel>
+
+            {/* ROAS + CHECK */}
+            <Panel title="ROAS and check">
+              <div className="space-y-3 text-[13px]">
+                <Row label="ROAS, all stores (income ÷ all ad spend)" value={c.roas.total !== null ? `${c.roas.total.toFixed(2)}x` : "–"} good={c.roas.total !== null && c.targetRoas !== null && c.roas.total >= c.targetRoas} />
+                <Row label={`Google stores (income ÷ Google spend ${eur(c.roas.googleSpend)})`} value={c.roas.google !== null ? `${c.roas.google.toFixed(2)}x` : "–"} good={c.roas.google !== null && c.targetRoas !== null && c.roas.google >= c.targetRoas} />
+                <Row label={`Lumé and Blinky (income ÷ Meta + TikTok spend ${eur(c.roas.metaTiktokSpend)})`} value={c.roas.metaTiktok !== null ? `${c.roas.metaTiktok.toFixed(2)}x` : "–"} good={c.roas.metaTiktok !== null && c.targetRoas !== null && c.roas.metaTiktok >= c.targetRoas} />
+                <div className="pt-3" style={{ borderTop: "1px solid var(--border)" }}>
+                  {c.wrongPlace.length === 0 ? (
+                    <div className="flex items-center gap-2"><Badge tone="green">OK</Badge><span style={{ color: "var(--text-muted)" }}>Every bill sits in its department, and departments add up to the total outcome.</span></div>
+                  ) : (
+                    <div>
+                      <div className="flex items-center gap-2 mb-1.5"><Badge tone="amber">Check</Badge><span style={{ color: "var(--text-muted)" }}>These bills look like they belong somewhere else:</span></div>
+                      {c.wrongPlace.map((l) => (
+                        <div key={l.id} className="flex items-center justify-between gap-2 py-1">
+                          <span>{l.label}: {DEPT_LABEL[l.dept]} → {DEPT_LABEL[sortBill(l.label)]}</span>
+                          {canEdit && <Button size="sm" onClick={() => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? { ...x, dept: sortBill(x.label) } : x)) }))}>Move</Button>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </Panel>
+          </div>
+
+          {/* OUTCOME: every bill per department */}
+          <AddBill disabled={!canEdit} onAdd={(label, amounts) => change((d) => ({ ...d, lines: [...d.lines, { id: newId(), dept: sortBill(label), label, amounts }] }))} />
+          <div className="grid lg:grid-cols-2 gap-std mb-4">
+            {DEPARTMENTS.map((dep) => {
+              const lines = data.lines.filter((l) => l.dept === dep.key)
+              const total = c.depts.find((d) => d.key === dep.key)!.total
+              return (
+                <Panel key={dep.key} title={dep.label} sub={dep.hint} right={<span className="text-[15px] font-medium tabular-nums">{eur(total)}</span>} pad={false}>
+                  {lines.length === 0 ? (
+                    <div className="text-[13px] pb-5" style={{ padding: "0 var(--space-card) var(--space-card)", color: "var(--text-dim)" }}>No bills yet.</div>
+                  ) : (
+                    <table className="w-full">
+                      <tbody>
+                        {lines.map((l) => (
+                          <BillRow
+                            key={l.id}
+                            line={l}
+                            auto={auto}
+                            disabled={!canEdit}
+                            onChange={(nl) => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? nl : x)) }))}
+                            onDelete={() => change((d) => ({ ...d, lines: d.lines.filter((x) => x.id !== l.id) }))}
+                          />
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </Panel>
+              )
+            })}
+          </div>
+
+          {/* GOALS LOOP */}
+          <GoalsLast disabled={!canEdit} rows={data.goalsLast} onChange={(rows) => change((d) => ({ ...d, goalsLast: rows }))} />
+          <GoalsNext disabled={!canEdit} rows={data.goalsNext} worst={c.worst.gap > 0 ? c.worst.k : null} onChange={(rows) => change((d) => ({ ...d, goalsNext: rows }))} />
+        </>
+      )}
+    </PageShell>
+  )
+}
+
+function Row({ label, value, good }: { label: string; value: string; good: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span style={{ color: "var(--text-muted)" }}>{label}</span>
+      <span className="text-[15px] font-medium tabular-nums" style={{ color: value === "–" ? "var(--text-dim)" : good ? "var(--green)" : "var(--red)" }}>{value}</span>
+    </div>
+  )
+}
+
+// Typed amounts: "139,88 + 141,36" or "1.234,56" — saved when the field loses focus
+function AmountInput({ value, placeholder, onCommit, disabled }: { value: string; placeholder?: string; onCommit: (v: number[] | null) => void; disabled?: boolean }) {
+  const [text, setText] = useState(value)
+  const [bad, setBad] = useState(false)
+  useEffect(() => { setText(value); setBad(false) }, [value])
+  return (
+    <input
+      disabled={disabled}
+      value={text}
+      placeholder={placeholder}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        if (!text.trim()) { setBad(false); onCommit(null); return }
+        const v = parseAmounts(text)
+        if (!v) { setBad(true); return }
+        setBad(false)
+        onCommit(v)
+      }}
+      className={`${field} text-right tabular-nums`}
+      style={{ ...fieldStyle, ...(bad ? { borderColor: "var(--red)" } : {}) }}
+      title="Type one amount or several with + (for example 139,88 + 141,36)"
+    />
+  )
+}
+
+function BillRow({ line, auto, onChange, onDelete, disabled }: { line: CostLine; auto: AutoNumbers | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean }) {
+  const amount = lineAmount(line, auto)
+  const dash = line.auto && auto ? auto[line.auto] : null
+  return (
+    <tr style={ROW_BORDER}>
+      <td className={`${TD} align-top`} style={{ paddingLeft: "var(--space-card)" }}>
+        <div>{line.label}</div>
+        {line.note && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{line.note}</div>}
+        {line.auto && (
+          <label className="flex items-center gap-1.5 mt-1 text-[11.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
+            <input type="checkbox" disabled={disabled} checked={!!line.useAuto} onChange={(e) => onChange({ ...line, useAuto: e.target.checked })} />
+            Use dashboard: {dash !== null ? `€${dash.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "–"}
+            <span style={{ color: "var(--text-dim)" }}>({AUTO_LABEL[line.auto]})</span>
+          </label>
+        )}
+      </td>
+      <td className={`${TD} align-top w-[44%]`}>
+        {line.useAuto ? (
+          <div className="text-right tabular-nums py-1.5">{`€${amount.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</div>
+        ) : (
+          <AmountInput disabled={disabled} value={line.amounts.length ? amountsText(line.amounts) : ""} placeholder="0,00" onCommit={(v) => onChange({ ...line, amounts: v || [] })} />
+        )}
+      </td>
+      <td className={`${TD} align-top w-[1%] whitespace-nowrap`} style={{ paddingRight: "var(--space-card)" }}>
+        {!disabled && (
+          <div className="flex items-center gap-1 py-0.5">
+            <PillSelect
+              value={line.dept}
+              onChange={(v) => onChange({ ...line, dept: v as DeptKey })}
+              options={DEPARTMENTS.map((d) => ({ value: d.key, label: d.label }))}
+              align="right"
+              title="Move to another department"
+            />
+            <button onClick={onDelete} className="px-2 py-1 rounded-md text-[12px] hover:bg-white/10" style={{ color: "var(--text-dim)" }} title="Delete this bill">✕</button>
+          </div>
+        )}
+      </td>
+    </tr>
+  )
+}
+
+function AddBill({ onAdd, disabled }: { onAdd: (label: string, amounts: number[]) => void; disabled?: boolean }) {
+  const [label, setLabel] = useState("")
+  const [amount, setAmount] = useState("")
+  const [bad, setBad] = useState(false)
+  if (disabled) return null
+  const dept = label.trim() ? sortBill(label) : null
+  const add = () => {
+    const v = amount.trim() ? parseAmounts(amount) : []
+    if (!label.trim() || v === null) { setBad(true); return }
+    onAdd(label.trim(), v)
+    setLabel(""); setAmount(""); setBad(false)
+  }
+  return (
+    <Panel title="Add a bill" sub="Type the name and amount. It goes into the right department by itself; you can still move it." className="mb-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Bill name, e.g. Shopify, Meta ad spend, Salary" className={`${field} !w-auto flex-1 min-w-[220px]`} style={fieldStyle} />
+        <input value={amount} onChange={(e) => setAmount(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Amount, e.g. 18,50 + 190,56" className={`${field} !w-[220px] text-right`} style={{ ...fieldStyle, ...(bad ? { borderColor: "var(--red)" } : {}) }} />
+        <Button variant="primary" onClick={add}>Add</Button>
+      </div>
+      {dept && <div className="text-[12px] mt-2" style={{ color: "var(--text-muted)" }}>Goes to: <span style={{ color: "var(--text)" }}>{DEPT_LABEL[dept]}</span></div>}
+    </Panel>
+  )
+}
+
+function GoalsLast({ rows, onChange, disabled }: { rows: GoalLast[]; onChange: (r: GoalLast[]) => void; disabled?: boolean }) {
+  const set = (i: number, k: keyof GoalLast, v: string) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  return (
+    <Panel title="Last month's goals: did we fix it?" sub="Filled in from last month's “Goals for next month”." pad={false} className="mb-4"
+      right={!disabled ? <Button size="sm" onClick={() => onChange([...rows, { area: "", goal: "", actual: "", fixed: "", note: "", next: "" }])}>Add goal</Button> : undefined}>
+      {rows.length === 0 ? (
+        <div className="text-[13px]" style={{ padding: "0 var(--space-card) var(--space-card)", color: "var(--text-dim)" }}>No goals were set last month.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px]">
+            <thead><tr style={{ color: "var(--text-dim)" }}>
+              {["Area", "Goal was", "Actual this month", "Fixed?", "Coach note", "Next step"].map((h, i) => <th key={h} className={`${TH} text-left`} style={i === 0 ? { paddingLeft: "var(--space-card)" } : undefined}>{h}</th>)}
+              <th className={TH} />
+            </tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} style={ROW_BORDER}>
+                  {(["area", "goal", "actual"] as const).map((k, j) => (
+                    <td key={k} className={TD} style={j === 0 ? { paddingLeft: "var(--space-card)" } : undefined}><input disabled={disabled} value={r[k]} onChange={(e) => set(i, k, e.target.value)} className={field} style={fieldStyle} /></td>
+                  ))}
+                  <td className={TD}>
+                    <PillSelect disabled={disabled} value={r.fixed} onChange={(v) => set(i, "fixed", v)} options={[{ value: "", label: "–" }, { value: "yes", label: "Yes" }, { value: "partly", label: "Partly" }, { value: "no", label: "No" }]} />
+                  </td>
+                  {(["note", "next"] as const).map((k) => (
+                    <td key={k} className={TD}><input disabled={disabled} value={r[k]} onChange={(e) => set(i, k, e.target.value)} className={field} style={fieldStyle} /></td>
+                  ))}
+                  <td className={TD} style={{ paddingRight: "var(--space-card)" }}>{!disabled && <button onClick={() => onChange(rows.filter((_, j) => j !== i))} className="px-2 py-1 rounded-md text-[12px] hover:bg-white/10" style={{ color: "var(--text-dim)" }}>✕</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function GoalsNext({ rows, onChange, disabled, worst }: { rows: GoalNext[]; onChange: (r: GoalNext[]) => void; disabled?: boolean; worst: "overhead" | "ad" | "cog" | null }) {
+  const set = (i: number, k: keyof GoalNext, v: string) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  const hint = worst === "overhead" ? "Overhead" : worst === "ad" ? "Ad spend" : worst === "cog" ? "Cost of goods" : null
+  return (
+    <Panel title="Goals for next month" sub={`These move to next month's “Last month's goals” by themselves.${hint ? ` Start with ${hint}: it is furthest above its target.` : ""}`} pad={false} className="mb-4"
+      right={!disabled ? <Button size="sm" onClick={() => onChange([...rows, { area: hint || "", now: "", goal: "", owner: "", change: "", tool: "" }])}>Add goal</Button> : undefined}>
+      {rows.length === 0 ? (
+        <div className="text-[13px]" style={{ padding: "0 var(--space-card) var(--space-card)", color: "var(--text-dim)" }}>No goals yet. Add one for the line that is furthest off.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px]">
+            <thead><tr style={{ color: "var(--text-dim)" }}>
+              {["Area", "This month", "Goal next month", "Owner", "What to change", "Tool / SOP"].map((h, i) => <th key={h} className={`${TH} text-left`} style={i === 0 ? { paddingLeft: "var(--space-card)" } : undefined}>{h}</th>)}
+              <th className={TH} />
+            </tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} style={ROW_BORDER}>
+                  {(["area", "now", "goal", "owner", "change", "tool"] as const).map((k, j) => (
+                    <td key={k} className={TD} style={j === 0 ? { paddingLeft: "var(--space-card)" } : undefined}><input disabled={disabled} value={r[k]} onChange={(e) => set(i, k, e.target.value)} className={field} style={fieldStyle} /></td>
+                  ))}
+                  <td className={TD} style={{ paddingRight: "var(--space-card)" }}>{!disabled && <button onClick={() => onChange(rows.filter((_, j) => j !== i))} className="px-2 py-1 rounded-md text-[12px] hover:bg-white/10" style={{ color: "var(--text-dim)" }}>✕</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  )
+}

@@ -273,7 +273,7 @@ const SEARCH_WORDS: Record<string, string> = {
   "/google-scaling": "google ads scaling scale budget pmax test campaign exclude exclusions winners winner campaign brand search roas cpc oak ascend sop",
 }
 
-const DONE_PAGES = new Set(["/", "/inbox-queue", "/quality-checks", "/risky-products", "/price-deductions", "/disputes", "/workflows", "/cs-reports", "/cashflow", "/daily-report", "/calendar", "/competitors", "/advisor", "/product-performance", "/opportunities", "/product-importer", "/product-alerts", "/supplier-costs", "/price-suggestions", "/price-ladder", "/listings", "/product-rules", "/gmc-scanner", "/season-board", "/profit-loss", "/cogs-invoices", "/refunds", "/store-credit", "/refund-report", "/order-issues", "/supplier-cases", "/shipments", "/fulfillment-risks", "/product-confirmations", "/team-hub", "/keyword-maker", "/drafting-system", "/store-settings", "/gmc-health", "/google-scaling", "/coach-report"])
+const DONE_PAGES = new Set(["/", "/inbox-queue", "/quality-checks", "/risky-products", "/price-deductions", "/disputes", "/workflows", "/cs-reports", "/cashflow", "/daily-report", "/calendar", "/competitors", "/advisor", "/product-performance", "/opportunities", "/product-importer", "/product-alerts", "/supplier-costs", "/price-suggestions", "/price-ladder", "/listings", "/product-rules", "/gmc-scanner", "/season-board", "/profit-loss", "/cogs-invoices", "/refunds", "/store-credit", "/refund-report", "/order-issues", "/supplier-cases", "/shipments", "/fulfillment-risks", "/product-confirmations", "/team-hub", "/keyword-maker", "/drafting-system", "/store-settings", "/gmc-health", "/google-scaling", "/coach-report", "/real-results"])
 
 const NAV_SECTIONS: NavSection[] = [
   {
@@ -317,6 +317,7 @@ const NAV_SECTIONS: NavSection[] = [
       // Overview first, then the money in/out, then the cost details.
       { href: "/profit-loss", label: "Profit & Loss", icon: <PLIcon /> },
       { href: "/cashflow", label: "Cashflow & Balance", icon: <CashflowIcon /> },
+      { href: "/real-results", label: "Real Results", icon: <PLIcon /> },
       { href: "/supplier-costs", label: "Supplier Costs", icon: <SupplierCostIcon /> },
       { href: "/cogs-invoices", label: "COGS Invoices", icon: <InvoiceIcon /> },
       { href: "/refund-report", label: "Refund Report", icon: <RefundReportIcon /> },

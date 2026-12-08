@@ -27,6 +27,19 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "Every morning",
     who: "Owner",
   },
+  "/real-results": {
+    what: "The real result of the month: income per store minus every bill, like coach Kevin's Real Result Sheet.",
+    steps: [
+      "Pick the month.",
+      "Check the income per store. Leave a store empty to use the dashboard's Shopify number.",
+      "Add every bill of the month (name + amount). It goes into the right department by itself.",
+      "For ad spend, cost of goods, refunds and fees: tick \"Use dashboard\" or type the bills you paid.",
+      "Look at the target model: set a goal for next month on the line that is furthest off.",
+      "Press Save month.",
+    ],
+    when: "Once a month, in the first week of the next month",
+    who: "Owner",
+  },
   "/coach-report": {
     what: "The daily report posted at 09:00: all Google stores to the coach's Slack channel, and Walsh & Farley also to the OAK Media channel.",
     steps: ["Check the preview.", "Press send if you want to post it now."],
