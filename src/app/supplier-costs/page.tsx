@@ -220,13 +220,13 @@ export default function SupplierCostsPage() {
     <PageShell
       title="Supplier Costs"
       breadcrumb="Finance → Supplier Costs"
-      description="Per-product COGS from ShipGoods. Target COGS%: 28–32% of sale price. Review alerts and take action."
+      description="COGS (what we pay the supplier) per product, from ShipGoods. Goal: COGS is 28–32% of the sale price. Check the alerts below and act on them."
       stats={[
-        { label: "Products tracked", value: summary ? String(summary.products_tracked) : "—" },
+        { label: "Products", value: summary ? String(summary.products_tracked) : "—" },
         { label: "Avg COGS per unit (USD)", value: summary ? usd(summary.avg_cogs_unit) : "—" },
-        { label: "COGS% in range", value: loading ? "—" : `${inRange}/${products.filter((p) => p.cogs_pct !== null).length}` },
+        { label: "COGS% on target", value: loading ? "—" : `${inRange}/${products.filter((p) => p.cogs_pct !== null).length}` },
         { label: "COGS% alerts", value: loading ? "—" : String(cogsAlerts), color: cogsAlerts > 0 ? "var(--red)" : undefined },
-        { label: "Breakeven ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: "weighted by units sold" },
+        { label: "Break-even ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: "products that sell more count more" },
       ]}
       actions={
         <Button onClick={() => fetchData()} disabled={loading}>
@@ -244,7 +244,7 @@ export default function SupplierCostsPage() {
       {!loading && issues.length > 0 && (
         <Panel
           title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
-          sub="One issue per product. Ticking one off here also ticks it off in the to-do list, and the other way round. It comes back if a new variant goes above 32%."
+          sub="One line per product. Tick it here and it is also ticked in the to-do list (and the other way round). It comes back if a new variant goes above 32%."
           right={
             <Link href="/calendar" className="text-[10px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(99,102,241,0.15)", color: "#a5b4fc" }}>
               To-do list →
@@ -256,7 +256,7 @@ export default function SupplierCostsPage() {
             <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(99,102,241,0.08)", border: "1px solid rgba(99,102,241,0.2)" }}>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-semibold flex-1" style={{ color: "var(--text)" }}>
-                  Message for your supplier: lower cost on {openIssues.length} {openIssues.length === 1 ? "product" : "products"}
+                  Message for the supplier: ask for a lower price on {openIssues.length} {openIssues.length === 1 ? "product" : "products"}
                 </span>
                 <button type="button" onClick={() => setShowMessage(!showMessage)} className="text-[10px] font-semibold" style={{ color: "#a5b4fc" }}>
                   {showMessage ? "Hide" : "Show"}
@@ -288,7 +288,7 @@ export default function SupplierCostsPage() {
                 </button>
               </div>
               <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-                Updates with the issues: target = the unit price for 30% COGS at today&apos;s sale price. Tick a product off below once the supplier answered and it drops out.
+                This message changes when the list changes. Target price = the unit price that gives 30% COGS at today&apos;s sale price. When the supplier answers, tick the product below. It then leaves the message.
               </div>
               {showMessage && (
                 <textarea
@@ -362,19 +362,19 @@ export default function SupplierCostsPage() {
       )}
       {/* Alerts banner */}
       {!loading && alertCount > 0 && (
-        <Panel title={`${alertCount} ${alertCount !== 1 ? "products need" : "product needs"} action`} sub="Click a label to show only those products." className="mb-4">
+        <Panel title={`${alertCount} ${alertCount !== 1 ? "products need" : "product needs"} action`} sub="Click a label to see only those products." className="mb-4">
           <div className="flex flex-wrap gap-2">
             {cogsAlerts > 0 && (
               <button type="button" onClick={() => setFilterAlerts({ mode: "include", values: ["cogs"] })}>
                 <Badge tone="red">
-                  {summary?.cogs_above_32 ?? 0} above 32% · {summary?.cogs_below_28 ?? 0} below 28%: review pricing
+                  {summary?.cogs_above_32 ?? 0} above 32% · {summary?.cogs_below_28 ?? 0} below 28%: check the price
                 </Badge>
               </button>
             )}
             {priceAlerts > 0 && (
               <button type="button" onClick={() => setFilterAlerts({ mode: "include", values: ["price"] })}>
                 <Badge tone="amber">
-                  {priceAlerts} price mismatch{priceAlerts !== 1 ? "es" : ""}: ask the supplier
+                  {priceAlerts} price{priceAlerts !== 1 ? "s" : ""} not matching the quote: ask the supplier
                 </Badge>
               </button>
             )}
@@ -402,8 +402,8 @@ export default function SupplierCostsPage() {
         <FilterSelect
           label="Alerts"
           options={[
-            { value: "cogs", label: "COGS% out of range" },
-            { value: "price", label: "Price mismatch" },
+            { value: "cogs", label: "COGS% off target" },
+            { value: "price", label: "Price not matching quote" },
             { value: "negotiate", label: "Volume discount" },
             { value: "none", label: "No alerts" },
           ]}
@@ -418,7 +418,7 @@ export default function SupplierCostsPage() {
             { value: "qty", label: "Quantity" },
             { value: "cogs", label: "Total COGS" },
             { value: "cogs_pct", label: "COGS%" },
-            { value: "variance", label: "Price variance" },
+            { value: "variance", label: "Cost changes most" },
           ]}
         />
       </FilterBar>
@@ -435,16 +435,16 @@ export default function SupplierCostsPage() {
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Qty (30d)</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Units (30 days)</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Sale price</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Avg cost</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Avg cost (USD)</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>
                   COGS%
                   <span className="block text-[8px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>target 28–32%</span>
                 </th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="(1 + media buyer fee) ÷ (1 − COGS% − transaction fee). Google stores: 6% transaction + 10% media buyer fee. Meta stores: 2.9% transaction fee. Your ROAS has to be above this to make profit.">
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Break-even ROAS. Formula: (1 + media buyer fee) ÷ (1 − COGS% − transaction fee). Google stores: 6% transaction fee + 10% media buyer fee. Meta stores: 2.9% transaction fee. Your ROAS must be above this to make profit.">
                   BE ROAS
-                  <span className="block text-[8px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>ROAS must beat this</span>
+                  <span className="block text-[8px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>ROAS must be higher</span>
                 </th>
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Status</th>
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Action</th>
@@ -472,8 +472,8 @@ export default function SupplierCostsPage() {
                             <span>Total revenue: {usd(p.total_sold)}</span>
                           </div>
                           <div className="flex gap-4" style={{ color: "var(--text-dim)" }}>
-                            <span>Cost range: {usd(p.min_cost)} – {usd(p.max_cost)}</span>
-                            {p.quote_price !== null && <span>Quote: {usd(p.quote_price)}</span>}
+                            <span>Lowest – highest cost: {usd(p.min_cost)} – {usd(p.max_cost)}</span>
+                            {p.quote_price !== null && <span>Quoted price: {usd(p.quote_price)}</span>}
                             <span>Last order: {p.last_order_date}</span>
                           </div>
                           {p.cogs_alert && (
@@ -524,7 +524,7 @@ export default function SupplierCostsPage() {
                           <Badge tone="amber" title={p.price_alert}>Price</Badge>
                         )}
                         {p.negotiation_alert && (
-                          <Badge tone="blue" title={p.negotiation_alert}>Volume</Badge>
+                          <Badge tone="blue" title={p.negotiation_alert}>Discount</Badge>
                         )}
                         {!hasAnyAlert && <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>—</span>}
                       </div>
@@ -538,7 +538,7 @@ export default function SupplierCostsPage() {
       )}
 
       {!loading && products.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No products match these filters">Set Show to &quot;All products&quot; or clear the store filter.</EmptyState>
+        <EmptyState title="No products match these filters">Clear the Store and Alerts filters to see all products.</EmptyState>
       )}
 
       {!loading && products.length === 0 && !error && (

@@ -276,7 +276,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Put 10 per store online each day. Not more.",
     ],
     slack: "Nothing to post",
-    href: "/products",
+    href: "/product-importer",
   },
   {
     name: "End of shift",
@@ -317,64 +317,64 @@ export default function WorkflowsPage() {
   const rows: { name: string; what: string; when: string; status: [string, Tone]; result: string; href?: string }[] = data ? [
     {
       name: "Hourly data refresh",
-      what: "Pulls Shopify revenue and orders, ad spend (Windsor), COGS (ShipGoods), sessions and refunds into the dashboard.",
-      when: "Every hour (within the hour), ShipGoods costs and catalogues 20 min later · Vercel cron",
-      status: [last ? (last.status === "success" ? "Ran OK" : last.status === "running" ? "Running" : last.status === "partial" ? "Partly failed" : "Failed") : "No runs", lastTone],
+      what: "Brings new numbers into the dashboard: Shopify sales and orders, ad spend (Windsor), COGS (ShipGoods), visits and refunds.",
+      when: "Every hour. ShipGoods costs and product lists 20 minutes later · runs by itself (Vercel)",
+      status: [last ? (last.status === "success" ? "Ran OK" : last.status === "running" ? "Running" : last.status === "partial" ? "Partly failed" : "Failed") : "Not run yet", lastTone],
       result: last ? `${when(last.started_at)} · ${last.revenue_rows ?? 0} revenue, ${last.spend_rows ?? 0} spend, ${last.cogs_rows ?? 0} COGS rows${last.error ? ` · ${last.error.slice(0, 120)}` : ""}` : "—",
       href: "/daily-report",
     },
     {
-      name: "Competitor and catalogue scan",
-      what: "Scans the oldest-scanned competitor stores, refreshes our own catalogues and rebuilds Product Opportunities.",
-      when: "Daily 05:30 UTC · Vercel cron",
-      status: data.scans24h.total ? [data.scans24h.failed ? `${data.scans24h.failed} failed` : "Ran OK", data.scans24h.failed ? "amber" : "green"] : ["No scan in 24h", "amber"],
-      result: data.scans24h.total ? `${data.scans24h.total} stores scanned in 24h · last ${when(data.scans24h.last)}` : "No competitor store scanned in the last 24 hours.",
+      name: "Competitor and product list scan",
+      what: "Checks the competitor stores we have not checked for the longest time. Updates our own product lists. Rebuilds Product Opportunities.",
+      when: "Every day at 05:30 UTC · runs by itself (Vercel)",
+      status: data.scans24h.total ? [data.scans24h.failed ? `${data.scans24h.failed} failed` : "Ran OK", data.scans24h.failed ? "amber" : "green"] : ["No scan in 24 hours", "amber"],
+      result: data.scans24h.total ? `${data.scans24h.total} stores checked in the last 24 hours · last one ${when(data.scans24h.last)}` : "No competitor store checked in the last 24 hours.",
       href: "/opportunities",
     },
     {
-      name: "To-do rules",
-      what: "Builds the must-dos from data and SOPs: ROAS below breakeven, drafting reviews, coach report, refresh problems, season keyword refresh.",
-      when: "Every time the Calendar opens",
+      name: "To-do list rules",
+      what: "Makes the must-do list from our numbers and SOPs: ROAS below break-even, drafting reviews, coach report, refresh problems, season keyword updates.",
+      when: "Every time someone opens the Calendar",
       status: todos == null ? ["Loading", "grey"] : [todos ? `${todos} open` : "All done", todos ? "amber" : "green"],
-      result: todos == null ? "" : `${todos} open must-do${todos === 1 ? "" : "s"} today`,
+      result: todos == null ? "" : `${todos} must-do${todos === 1 ? "" : "s"} still open today`,
       href: "/calendar",
     },
     {
       name: "Risky product alert",
-      what: "Flags a product with 2+ complaints in 7 days (refund log + Inbox Queue complaints) and shows it on the to-do list until the supplier is told.",
-      when: "Live, whenever a refund or complaint is logged",
+      what: "Marks a product with 2 or more complaints in 7 days (Refunds page + Inbox Queue complaints). It stays on the to-do list until the supplier is told.",
+      when: "Right away, every time a refund or complaint is written down",
       status: [data.risky.now ? `${data.risky.now} risky` : "None", data.risky.notTold ? "red" : data.risky.now ? "amber" : "green"],
-      result: data.risky.now ? `${data.risky.notTold} not told to the supplier yet` : "No product over the threshold",
+      result: data.risky.now ? `${data.risky.notTold} not told to the supplier yet` : "No product has too many complaints",
       href: "/risky-products",
     },
     {
       name: "Quality alert",
-      what: "Flags a product at 10%+ quality refunds with 20+ units sold (90 days) for a test unit or supplier check.",
-      when: "Live, on Quality Checks",
+      what: "Marks a product when 10% or more of its refunds are for quality, with 20+ sold in 90 days. Then we order a test item or check with the supplier.",
+      when: "Always up to date, on Quality Checks",
       status: [data.qualityOpen ? `${data.qualityOpen} in follow-up` : "Nothing open", data.qualityOpen ? "amber" : "green"],
       result: data.qualityOpen ? `${data.qualityOpen} product${data.qualityOpen === 1 ? "" : "s"} being checked` : "",
       href: "/quality-checks",
     },
     {
-      name: "Inbox SLA watch",
-      what: "Reads open CommsLayer conversations and marks the ones waiting on us for more than 2 hours (CS playbook).",
-      when: "Live, on Inbox Queue",
+      name: "Inbox reply-time check",
+      what: "Reads open CommsLayer conversations. Marks the ones where the customer waits more than 2 hours for us (CS playbook).",
+      when: "Always up to date, on Inbox Queue",
       status: data.commslayer ? ["Connected", "green"] : ["Needs CommsLayer token", "red"],
-      result: data.commslayer ? `${data.commslayer} CommsLayer account${data.commslayer === 1 ? "" : "s"} connected` : "Add COMMSLAYER_TOKEN in Vercel (steps on the Inbox Queue page)",
+      result: data.commslayer ? `${data.commslayer} CommsLayer account${data.commslayer === 1 ? "" : "s"} connected` : "Add COMMSLAYER_TOKEN in Vercel. The steps are on the Inbox Queue page.",
       href: "/inbox-queue",
     },
     {
-      name: "Dispute deadline watch",
-      what: "Lists Shopify Payments disputes with their respond-by date; due within 3 days counts as P1.",
-      when: "Live, on Disputes / Chargebacks",
+      name: "Chargeback deadline check",
+      what: "Lists Shopify Payments disputes (chargebacks) with their answer-by date. Due within 3 days = top priority (P1).",
+      when: "Always up to date, on Disputes / Chargebacks",
       status: disputes == null ? ["Loading", "grey"] : [disputes.act ? `${disputes.act} to act` : "None open", disputes.urgent ? "red" : disputes.act ? "amber" : "green"],
       result: disputes == null ? "" : disputes.urgent ? `${disputes.urgent} due within 3 days` : "",
       href: "/disputes",
     },
     {
       name: "Volume discount tracker",
-      what: "Shows products at 20 / 60 units in 30 days (ShipGoods) and the asks and agreed prices.",
-      when: "Live, on Price Deductions",
+      what: "Shows products that sold 20 or 60 units in 30 days (ShipGoods). Also what we asked the supplier and the prices we agreed.",
+      when: "Always up to date, on Price Deductions",
       status: [data.priceAsked ? `${data.priceAsked} waiting on supplier` : "Up to date", data.priceAsked ? "amber" : "green"],
       result: "",
       href: "/price-deductions",
@@ -385,22 +385,22 @@ export default function WorkflowsPage() {
     <PageShell
       title="Workflows"
       breadcrumb="Workflows"
-      description="Automated workflows we run, and the team workflows our workers follow: what to do with each email and which Slack channel to post in."
+      description="Top: the jobs the dashboard does by itself. Below: the tasks the team does by hand, what to do with each email, and where to post in Slack."
       stats={[
-        { label: "Automated workflows", value: data ? String(rows.length) : "—", sub: `${TEAM.length} team workflows` },
-        { label: "Refresh runs today", value: data ? String(runsToday.length) : "—" },
-        { label: "Failed (30d)", value: data ? String(failed.length) : "—", sub: "refresh runs", color: failed.length ? "var(--red)" : undefined },
-        { label: "Last refresh", value: last ? new Date(last.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—", sub: last ? when(last.started_at) : "" },
+        { label: "Automatic jobs", value: data ? String(rows.length) : "—", sub: `${TEAM.length} team tasks` },
+        { label: "Data refreshes today", value: data ? String(runsToday.length) : "—" },
+        { label: "Failed (30 days)", value: data ? String(failed.length) : "—", sub: "data refreshes", color: failed.length ? "var(--red)" : undefined },
+        { label: "Last data refresh", value: last ? new Date(last.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—", sub: last ? when(last.started_at) : "" },
       ]}
     >
-      {error && <Notice tone="error">Couldn&apos;t load workflow data: {error}.</Notice>}
-      {!data && !error && <Loading>Loading run history…</Loading>}
+      {error && <Notice tone="error">Could not load the workflow data: {error}.</Notice>}
+      {!data && !error && <Loading>Loading the refresh history…</Loading>}
       {data && (
         <>
-          <Panel title="Automated workflows (we run)" pad={false} className="mb-4">
+          <Panel title="Automatic jobs (the dashboard does these by itself)" pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Workflow</th><th className={`${TH} text-left`}>Runs</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Last result</th></tr></thead>
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Job</th><th className={`${TH} text-left`}>When it runs</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Last result</th></tr></thead>
                 <tbody>
                   {rows.map((w) => (
                     <tr key={w.name} className="row-hover" style={ROW_BORDER}>
@@ -469,15 +469,15 @@ export default function WorkflowsPage() {
               </table>
             </div>
           </Panel>
-          <Panel title="Daily refresh: last 30 days" pad={false} className="mb-4">
+          <Panel title="Data refresh history (latest 30 runs)" pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full whitespace-nowrap">
-                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Started</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}>Took</th><th className={`${TH} text-right`}>Revenue</th><th className={`${TH} text-right`}>Spend</th><th className={`${TH} text-right`}>COGS</th><th className={`${TH} text-left`}>Error</th></tr></thead>
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Started</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}>Time taken</th><th className={`${TH} text-right`}>Revenue rows</th><th className={`${TH} text-right`}>Ad spend rows</th><th className={`${TH} text-right`}>COGS rows</th><th className={`${TH} text-left`}>What went wrong</th></tr></thead>
                 <tbody>
                   {runs.slice(0, 30).map((r) => (
                     <tr key={r.id} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>{when(r.started_at)}</td>
-                      <td className={TD}><Badge tone={r.status === "success" ? "green" : r.status === "partial" ? "amber" : r.status === "running" ? "blue" : "red"}>{r.status}</Badge></td>
+                      <td className={TD}><Badge tone={r.status === "success" ? "green" : r.status === "partial" ? "amber" : r.status === "running" ? "blue" : "red"}>{r.status === "success" ? "Ran OK" : r.status === "partial" ? "Partly failed" : r.status === "running" ? "Running" : r.status === "error" ? "Failed" : r.status}</Badge></td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.completed_at ? `${Math.round((Date.parse(r.completed_at) - Date.parse(r.started_at)) / 1000)}s` : "—"}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.revenue_rows ?? "—"}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.spend_rows ?? "—"}</td>

@@ -38,14 +38,14 @@ export function DailyTable({ data }: { data: DailyBriefingRow[] }) {
               <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Date</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Revenue</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Orders</th>
-              <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Orders ÷ human sessions (bots excluded)">CVR</th>
+              <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Orders ÷ human sessions (bots not counted)">CVR</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>ROAS</th>
-              <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Break-even ROAS: (1 + MB fee %) ÷ (1 − COGS % − txn fee %)">BE ROAS</th>
+              <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Break-even ROAS: the ROAS where profit is €0. Formula: (1 + media buyer fee %) ÷ (1 − COGS % − transaction fee %)">BE ROAS</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Ad Spend</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>COGS</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>COGS %</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Refunds</th>
-              <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Ref %</th>
+              <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Refund %</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Fees</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Net Profit</th>
               <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Margin</th>

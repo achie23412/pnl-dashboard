@@ -43,8 +43,8 @@ function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red"
   if (r.shopify_status === "partial") return { stage: "partial", tone: "amber", label: "◐ Partly refunded", sub: r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)} in Shopify` : undefined }
   if (r.approval_status === "waiting") return { stage: "todo", tone: "amber", label: "✗ Not refunded yet", sub: "waiting for Owner approval" }
   if (r.shopify_status === "not_refunded") return { stage: "todo", tone: "red", label: "✗ Not refunded yet", sub: "approved: refund it in Shopify" }
-  if (r.shopify_status === "no_order") return { stage: "unknown", tone: "grey", label: "? Can't check", sub: "order not found in Shopify: check by hand" }
-  return { stage: "check", tone: r.approval_status === "flagged" ? "red" : "grey", label: "… Checking Shopify", sub: r.approval_status === "flagged" ? "threat case: refund in full" : "approved, result within the hour" }
+  if (r.shopify_status === "no_order") return { stage: "unknown", tone: "grey", label: "? Can't check", sub: "order not in Shopify: check it by hand" }
+  return { stage: "check", tone: r.approval_status === "flagged" ? "red" : "grey", label: "… Checking Shopify", sub: r.approval_status === "flagged" ? "threat case: refund in full" : "approved, we check Shopify within the hour" }
 }
 const STAGES: { value: Stage; label: string }[] = [
   { value: "done", label: "Refunded" },
@@ -307,10 +307,10 @@ export default function RefundsPage() {
         tone: "success",
         text:
           j.row.approval_status === "waiting"
-            ? `Logged ${what}. Above €100: do NOT refund in Shopify yet, it waits for the Owner.`
+            ? `Saved ${what}. It is above €100: do NOT refund in Shopify yet. Wait for the Owner.`
             : j.row.approval_status === "flagged"
-              ? `Logged ${what} as a threat. Refund it in full in Shopify now; the Owner is informed.`
-              : `Logged ${what}. Now refund it in Shopify; the dashboard checks it went out.`,
+              ? `Saved ${what} as a threat. Refund it in full in Shopify now. The Owner gets a message.`
+              : `Saved ${what}. Now refund it in Shopify. The dashboard checks that it went out.`,
       })
       reset()
     } catch (e: unknown) {
@@ -337,17 +337,17 @@ export default function RefundsPage() {
     <PageShell
       title="Refunds"
       breadcrumb="Customer Service → Refunds"
-      description="Log every refund here: the order's products come from Shopify, add the reason, percentage and the CommsLayer conversation. The Refund Report is built from this log."
+      description="Log every refund here. 1. Find the order (products come from Shopify). 2. Add the reason, percentage and CommsLayer link. 3. Save. The Refund Report uses this list."
       stats={[
-        { label: "Logged (30d)", value: loading ? "—" : String(last30.length) },
-        { label: "Refunded (30d)", value: loading ? "—" : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—" },
-        { label: "Full / partial (30d)", value: loading ? "—" : `${last30.filter((r) => isFull(r.refund_type)).length} / ${last30.filter((r) => r.refund_type === "partial").length}` },
-        { label: "Top reason (30d)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
+        { label: "Logged (last 30 days)", value: loading ? "—" : String(last30.length) },
+        { label: "Refunded (last 30 days)", value: loading ? "—" : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—" },
+        { label: "Full / partial (last 30 days)", value: loading ? "—" : `${last30.filter((r) => isFull(r.refund_type)).length} / ${last30.filter((r) => r.refund_type === "partial").length}` },
+        { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
       ]}
       actions={
         <span className="inline-flex items-center gap-2">
           <span className="text-[10px]" style={{ color: "var(--text-dim)" }} title={lastSync ? new Date(lastSync).toLocaleString("en-GB") : undefined}>
-            {lastSync ? `Last synced with Shopify ${agoText(lastSync)}` : "Not synced yet"}
+            {lastSync ? `Last checked with Shopify ${agoText(lastSync)}` : "Not checked with Shopify yet"}
           </span>
           <Button onClick={runCheck} disabled={checking}>{checking ? "Checking Shopify…" : "Check Shopify now"}</Button>
         </span>
@@ -370,13 +370,13 @@ export default function RefundsPage() {
             {missing.length > 0 && (
               <Notice tone="error">
                 {missing.length} logged refund{missing.length !== 1 ? "s were" : " was"} not refunded in Shopify: {missing.slice(0, 4).map((r) => `${r.order_number} (${r.store})`).join(", ")}
-                {missing.length > 4 ? "…" : ""}. Refund {missing.length !== 1 ? "them" : "it"} in the store or fix the log.
+                {missing.length > 4 ? "…" : ""}. Refund {missing.length !== 1 ? "them" : "it"} in Shopify, or fix the log.
               </Notice>
             )}
             {queue.length > 0 && (
               <Panel
                 title={`Owner review · ${queue.length}`}
-                sub={role === "owner" ? "Refunds above €100 and threat cases. Approve before CS refunds above €100." : "Only the Owner approves or rejects. Above €100: don't refund in Shopify until it's approved."}
+                sub={role === "owner" ? "Refunds above €100 and threat cases. CS waits for your approval on refunds above €100." : "Only the Owner can approve or reject. Above €100: do not refund in Shopify until it is approved."}
                 pad={false}
                 className="mb-4"
               >
@@ -401,7 +401,7 @@ export default function RefundsPage() {
                                 {r.approval_status === "waiting" && <Button size="sm" variant="danger" onClick={() => decide(r, "reject")}>Reject</Button>}
                               </span>
                             ) : (
-                              <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{role ? "Owner decides" : "Log in again as Owner to decide"}</span>
+                              <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{role ? "The Owner decides" : "Log in again as Owner to decide"}</span>
                             )}
                           </td>
                         </tr>
@@ -415,7 +415,7 @@ export default function RefundsPage() {
         )
       })()}
 
-      <Panel title="Log a refund" sub="Up to €100: log it, then refund it in Shopify. Above €100: log it and wait for the Owner's approval." className="mb-4">
+      <Panel title="Log a refund" sub="Up to €100: log it, then refund it in Shopify. Above €100: log it, then wait for the Owner to approve." className="mb-4">
         <div className="grid gap-3 md:grid-cols-4 mb-3">
           <Field label="Store">
             <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null); setItems([]) }} options={STORES} placeholder="Pick store" />
@@ -473,7 +473,7 @@ export default function RefundsPage() {
         )}
         {!order && (
           <div className="mb-3">
-            <Field label="Product (only if the order can't be found)" hint="Find the order to pick products, quantities and prices automatically.">
+            <Field label="Product (only if the order is not found)" hint="Tip: find the order first. Then products, quantities and prices fill in by themselves.">
               <input value={manualItem} onChange={(e) => setManualItem(e.target.value)} className={inputCls} style={inputStyle} placeholder="Product name, variant, qty" />
             </Field>
           </div>
@@ -486,7 +486,7 @@ export default function RefundsPage() {
           <Field label="Reason">
             <PillSelect fullWidth value={reason} onChange={setReason} options={REFUND_REASONS.map((r) => ({ value: r.value, label: r.label }))} placeholder="Pick reason" />
           </Field>
-          <Field label="Percentage" hint={goodwill ? "Goodwill ladder: 10% → 20% → 30% refund (or 60 / 80 / 100% store credit). Move up only after a decline." : undefined}>
+          <Field label="Percentage" hint={goodwill ? "Goodwill ladder: Stage 1 = 10% refund OR 60% store credit. Stage 2 = 20% OR 80%. Stage 3 = 30% OR 100%. Go up a stage only after the customer says no." : undefined}>
             <div className="flex gap-1.5">
               <input value={pct} onChange={(e) => { setPct(e.target.value); setAmountTouched(false) }} className={inputCls} style={inputStyle} inputMode="decimal" />
               {(goodwill ? GOODWILL_LADDER.map((g) => g.refundPct) : [25, 50, 100]).map((p) => (
@@ -496,7 +496,7 @@ export default function RefundsPage() {
               ))}
             </div>
           </Field>
-          <Field label={`Refund amount (${currency})`} hint={base > 0 ? `${pct || 0}% of ${money(base, currency)} ${isFull(type) ? "order total" : "purchase price"}` : "Find the order to calculate this, or type it."}>
+          <Field label={`Refund amount (${currency})`} hint={base > 0 ? `${pct || 0}% of ${money(base, currency)} ${isFull(type) ? "order total" : "purchase price"}` : "Find the order to work this out, or type the amount."}>
             <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" />
           </Field>
         </div>
@@ -512,20 +512,20 @@ export default function RefundsPage() {
         </div>
         {fullRemedy && (
           <div className="text-[10px] mt-2" style={{ color: "var(--orange)" }}>
-            No goodwill ladder for defects, wrong items, non-delivery or disputes: these get the full remedy (CS playbook).
+            Never use the goodwill ladder for defects, wrong items, non-delivery or disputes. These get the full remedy (CS playbook).
           </div>
         )}
         <label className="flex items-start gap-2 mt-3 text-[11px]" style={{ color: "var(--text)" }}>
           <input type="checkbox" className="mt-0.5" checked={threat} onChange={(e) => setThreat(e.target.checked)} />
           <span>
             Customer threatens a chargeback, bank dispute or lawyer
-            <span className="block text-[10px]" style={{ color: "var(--text-dim)" }}>Then the refund is made in full at once (no waiting for approval) and the Owner is informed. Only tick it for a real threat.</span>
+            <span className="block text-[10px]" style={{ color: "var(--text-dim)" }}>Then you refund in full right away, without waiting for approval. The Owner gets a message. Only tick this for a real threat.</span>
           </span>
         </label>
         {order && order.open_disputes?.length > 0 && (
           <div className="mt-2">
             <Notice tone="error">
-              This order has an open bank dispute ({order.open_disputes.map((d) => d.status.toLowerCase().replace(/_/g, " ")).join(", ")}). Never refund it: the customer would be paid twice. Handle it on Disputes / Chargebacks.
+              This order has an open bank dispute ({order.open_disputes.map((d) => d.status.toLowerCase().replace(/_/g, " ")).join(", ")}). Never refund it, or the customer gets paid twice. Handle it on the Disputes / Chargebacks page.
             </Notice>
           </div>
         )}
@@ -563,7 +563,7 @@ export default function RefundsPage() {
         <Loading>Loading refunds…</Loading>
       ) : filtered.length === 0 ? (
         <EmptyState title={rows.length ? "No refunds match these filters" : "No refunds logged yet"}>
-          {rows.length ? "Clear a filter to see more." : "Log the first refund with the form above."}
+          {rows.length ? "Remove a filter to see more." : "Use the form above to log the first refund."}
         </EmptyState>
       ) : (
         <Panel pad={false}>
@@ -578,8 +578,8 @@ export default function RefundsPage() {
                 <th className={`${TH} text-left`}>Reason</th>
                 <th className={`${TH} text-right`}>%</th>
                 <th className={`${TH} text-right`}>Amount</th>
-                <th className={`${TH} text-right`} title="What ShipGoods charged for the order (products + shipping), in EUR">COGS</th>
-                <th className={`${TH} text-right`} title="Full refund: refund + COGS not recovered. Partial refund: the refund itself.">Net loss</th>
+                <th className={`${TH} text-right`} title="COGS = what ShipGoods charged us for this order (products + shipping), in EUR">COGS</th>
+                <th className={`${TH} text-right`} title="Full refund: the refund + COGS we did not get back. Partial refund: just the refund.">Net loss</th>
                 <th className={`${TH} text-left`}>Status</th>
               </tr>
             </thead>
@@ -647,7 +647,7 @@ export default function RefundsPage() {
                                 {loss[r.id].recovered_usd > 0 && <span>Recovered from ShipGoods ${loss[r.id].recovered_usd.toFixed(2)}</span>}
                               </>
                             ) : (
-                              <span style={{ color: "var(--text-dim)" }}>No ShipGoods order for this refund (not shipped, or not synced yet)</span>
+                              <span style={{ color: "var(--text-dim)" }}>No ShipGoods order for this refund (not shipped yet, or not loaded yet)</span>
                             )}
                             <span className="font-medium" style={{ color: "var(--red)" }}>
                               Net loss €{loss[r.id].net_loss_eur.toFixed(2)}

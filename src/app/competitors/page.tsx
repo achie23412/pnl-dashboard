@@ -262,7 +262,7 @@ export default function CompetitorsPage() {
     const j = r ? await r.json().catch(() => null) : null
     setRefreshing(false)
     if (!r?.ok || !j) return setRefreshMsg(j?.error || "Couldn't reach TrendTrack")
-    setRefreshMsg(j.errors?.length && !j.refreshed ? j.errors[0] : `${j.refreshed} competitors refreshed for ${j.month}${j.notFound?.length ? `, ${j.notFound.length} not found in TrendTrack` : ""}${j.remaining ? `, ${j.remaining} left: click again` : ""}`)
+    setRefreshMsg(j.errors?.length && !j.refreshed ? j.errors[0] : `${j.refreshed} competitors refreshed for ${j.month}${j.notFound?.length ? `, ${j.notFound.length} not found in TrendTrack` : ""}${j.remaining ? `, ${j.remaining} still to do: click again` : ""}`)
     load()
   }
 
@@ -274,7 +274,7 @@ export default function CompetitorsPage() {
     <PageShell
       title="Competitor Tracker"
       breadcrumb="Front End → Competitor Tracker"
-      description={`Google dropshipping competitors with visits, ads, products and Trustpilot reviews from TrendTrack. CSS = the comparison shopping partner on their Shopping ads ("By OAK", "Van MerchantFly"), found on the CSS sites' own store lists; "Not known" = not found on any CSS site we checked. Revenue estimates are USD, shown in EUR at today's ECB rate.${lastSynced ? ` Last TrendTrack sync: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Re-checked automatically on the 1st of every month: Last month = the month that just ended, MoM % = vs the month before.`}
+      description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself on the 1st of every month. Last month = the month that just ended. MoM % = change vs the month before.`}
       stats={[
         { label: "Tracked", value: String(competitors.length) },
         { label: "Scaling", value: String(scalingCount), color: "var(--green)" },
@@ -351,7 +351,7 @@ export default function CompetitorsPage() {
         <Loading>Loading competitors…</Loading>
       ) : sorted.length === 0 ? (
         <EmptyState title={competitors.length === 0 ? "No competitors tracked yet" : "No competitors match these filters"}>
-          {competitors.length === 0 ? "Click Add competitor, or ask Claude to sync from TrendTrack." : "Change or clear the filters to see more."}
+          {competitors.length === 0 ? "Click Add competitor, or ask Claude to get them from TrendTrack." : "Change or clear the filters to see more."}
         </EmptyState>
       ) : (
         <Panel pad={false}>
@@ -365,12 +365,12 @@ export default function CompetitorsPage() {
                 <ThSort label="MoM %" field="mom_pct" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <ThSort label="30d growth" field="growth_30d" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <th className={`${TH} text-center`}>Markets</th>
-                <th className={`${TH} text-left`} title="CSS partner on their Google Shopping ads (the name after 'By' / 'Van')">CSS</th>
+                <th className={`${TH} text-left`} title="Shopping partner on their Google ads (the name after 'By' or 'Van')">CSS</th>
                 <ThSort label="Ads" field="active_ads" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <ThSort label="Products" field="products_count" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <ThSort label="TP" field="tp_reviews" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <th className={`${TH} text-right`}>Revenue</th>
-                <th className={`${TH} text-center`}>Coverage</th>
+                <th className={`${TH} text-center`} title="How many of their best-sellers we also sell">Coverage</th>
                 <th className={`${TH} text-center`}>Status</th>
               </tr>
             </thead>
@@ -549,7 +549,7 @@ function CoverageDetail({
   if (products.length === 0) {
     return (
       <div className="p-4 text-[11px]" style={{ color: "var(--text-dim)" }}>
-        No best-sellers scanned for {domain} yet. Run a competitor scan from Product Opportunities first.
+        No best-sellers saved for {domain} yet. First scan this competitor on the Product Opportunities page.
       </div>
     )
   }
@@ -558,10 +558,10 @@ function CoverageDetail({
     <div className="p-3">
       <div className="flex items-center justify-between mb-3">
         <span className="text-[11px] font-medium" style={{ color: "var(--text)" }}>
-          Best-sellers — {domain}
+          Best-sellers of {domain}
         </span>
         <Button size="sm" onClick={onAutoMatch} disabled={autoMatchLoading}>
-          {autoMatchLoading ? "Matching…" : "Auto-match with my products"}
+          {autoMatchLoading ? "Matching…" : "Find matches in my products"}
         </Button>
       </div>
       <div className="grid gap-2">
@@ -608,12 +608,12 @@ function CoverageDetail({
                       background: cov.verified ? "rgba(52,211,153,0.15)" : "rgba(255,255,255,0.05)",
                       color: cov.verified ? "var(--green)" : "var(--text-muted)",
                     }}
-                    title={cov.verified ? "Verified — click to unverify" : "Click to verify this match"}
+                    title={cov.verified ? "Checked. Click to undo." : "Click when you have checked this match is right"}
                   >
                     <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
-                    {cov.verified ? "Verified" : "Verify"}
+                    {cov.verified ? "Checked" : "Check"}
                   </button>
                 )}
               </div>

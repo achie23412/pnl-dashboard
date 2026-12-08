@@ -238,7 +238,7 @@ export default function ListingsPage() {
     <PageShell
       title="Listings"
       breadcrumb="Front End → Listings"
-      description="Every live product in the Google stores, checked for feed and listing problems, with how to fix each one."
+      description="All live products in the Google stores. We check each one for feed and listing problems and show how to fix them."
       stats={[
         { label: "Live products", value: data ? String(stats.live) : "—" },
         { label: "Must fix", value: data ? String(stats.critical) : "—", color: data && stats.critical > 0 ? "var(--red)" : undefined },
@@ -253,7 +253,7 @@ export default function ListingsPage() {
         <>
           {data.stores.some((s) => s.error) && (
             <Notice tone="warning">
-              {data.stores.filter((s) => s.error).map((s) => s.error).join(" · ")}. Those products may be missing. Reload in a few minutes.
+              {data.stores.filter((s) => s.error).map((s) => s.error).join(" · ")}. Products from that store may be missing. Reload the page in a few minutes.
             </Notice>
           )}
 
@@ -284,7 +284,7 @@ export default function ListingsPage() {
           {topIssues.length > 0 && (
             <Panel className="mb-4">
               <SectionLabel>
-                Most common problems {store.values.length ? `· ${store.mode === "exclude" ? "not " : ""}${store.values.join(", ")}` : ""} · click to see affected products
+                Most common problems {store.values.length ? `· ${store.mode === "exclude" ? "not " : ""}${store.values.join(", ")}` : ""} · click one to see the products
               </SectionLabel>
               <div className="grid gap-1.5 md:grid-cols-2">
                 {topIssues.map(([k, v]) => {
@@ -315,7 +315,7 @@ export default function ListingsPage() {
                                 variant="primary"
                                 onClick={(e) => { e.stopPropagation(); requestFixAll(k, unfixedProducts) }}
                               >
-                                Review &amp; fix {unfixedProducts.length} products
+                                Check &amp; fix {unfixedProducts.length} products
                               </Button>
                             </div>
                           )}
@@ -384,7 +384,7 @@ export default function ListingsPage() {
 
           {/* Products */}
           {rows.length === 0 ? (
-            <EmptyState title="No products match">Pick another store or &ldquo;Show&rdquo; option, or clear the search.</EmptyState>
+            <EmptyState title="No products match">Pick another store or &ldquo;Show&rdquo; option, or empty the search box.</EmptyState>
           ) : (
           <div className="glass rounded-xl p-2">
             {rows.slice(0, limit).map((l) => {
@@ -444,7 +444,7 @@ export default function ListingsPage() {
                                     <div className="flex items-center gap-2 mt-1">
                                       <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>→ <span style={{ color: "var(--green)" }}>{preview}</span></span>
                                       <Button size="sm" onClick={() => requestFixSingle(l, issueFixType)}>
-                                        Review &amp; fix
+                                        Check &amp; fix
                                       </Button>
                                     </div>
                                   )}
@@ -474,8 +474,8 @@ export default function ListingsPage() {
           )}
 
           <div className="text-[10px] mt-3" style={{ color: "var(--text-dim)" }}>
-            Live = published on the online store (read from each store&apos;s public product feed, cached 15 min; loaded {new Date(data.fetchedAt).toLocaleTimeString()}).
-            Auto-fix works for: repeated words, colour in title, size in title. Every fix opens a review window first: nothing pushes to Shopify without your confirmation.
+            Live = published on the online store. Read from each store&apos;s public product feed, updated every 15 min (loaded {new Date(data.fetchedAt).toLocaleTimeString()}).
+            Auto-fix works for: repeated words, colour in title, size in title. Every fix first opens a window to check the changes. Nothing goes to Shopify until you confirm.
           </div>
         </>
       )}
@@ -487,9 +487,9 @@ export default function ListingsPage() {
             {/* Header */}
             <div className="px-5 py-4 flex items-center gap-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
               <div className="flex-1">
-                <div className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>Review title changes</div>
+                <div className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>Check the title changes</div>
                 <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
-                  {pendingFixes.length} product{pendingFixes.length !== 1 ? "s" : ""} · untick any you don&apos;t want to change
+                  {pendingFixes.length} product{pendingFixes.length !== 1 ? "s" : ""} · untick the ones you don&apos;t want to change
                 </div>
               </div>
               <button onClick={() => { setShowModal(false); setPushResult(null) }} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10" style={{ color: "var(--text-dim)" }}>
@@ -565,10 +565,10 @@ export default function ListingsPage() {
                 Cancel
               </Button>
               <Button variant="primary" onClick={confirmAndPush} disabled={pushing || checkedCount === 0}>
-                {pushing ? "Pushing to Shopify…" : `Confirm and push ${checkedCount} change${checkedCount !== 1 ? "s" : ""}`}
+                {pushing ? "Saving to Shopify…" : `Confirm and save ${checkedCount} change${checkedCount !== 1 ? "s" : ""} to Shopify`}
               </Button>
               <div className="ml-auto text-[10px]" style={{ color: "var(--text-dim)" }}>
-                Changes go live on Shopify immediately.
+                Changes go live on Shopify right away.
               </div>
             </div>
           </div>

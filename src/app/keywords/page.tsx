@@ -152,7 +152,7 @@ export default function KeywordsPage() {
     <PageShell
       title="Keyword Research"
       breadcrumb="Front End → Keyword Research"
-      description="6,938 fashion keywords from UK and US Google Keyword Planner. Open a keyword in Google Shopping or the Ads Library to find competitors."
+      description="6,938 fashion keywords with UK and US searches (Google Keyword Planner). Click a country code next to a keyword. It opens Google Shopping or the Ads Library, so you can find competitors. Tick up to 5 keywords to compare them."
       stats={loading ? undefined : [
         { label: "Keywords", value: filtered.length.toLocaleString("en-GB") },
         { label: "Rising", value: String(risingCount), sub: "UK or US trend above +10%", color: "var(--green)" },
@@ -176,7 +176,7 @@ export default function KeywordsPage() {
           onChange={setTrendFilter}
         />
         <PillSelect
-          label="Min volume"
+          label="Min searches"
           value={String(minVol)}
           onChange={(v) => setMinVol(Number(v))}
           options={[{ value: "0", label: "any" }, { value: "5000", label: "5K+" }, { value: "10000", label: "10K+" }, { value: "25000", label: "25K+" }, { value: "50000", label: "50K+" }, { value: "100000", label: "100K+" }]}
@@ -205,7 +205,7 @@ export default function KeywordsPage() {
       {selected.size > 0 && (
         <Panel className="mb-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>Compare:</span>
+            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>Compare (max 5):</span>
             {Array.from(selected).map((kw) => (
               <span
                 key={kw}
@@ -233,7 +233,7 @@ export default function KeywordsPage() {
       {loading ? (
         <Loading>Loading keywords…</Loading>
       ) : pageData.length === 0 ? (
-        <EmptyState title="No keywords match these filters">Clear the search or lower the minimum volume or word count.</EmptyState>
+        <EmptyState title="No keywords match these filters">Clear the search, or pick a lower Min searches or Words.</EmptyState>
       ) : (
         <Panel pad={false}>
           <div className="overflow-x-auto">
@@ -260,9 +260,9 @@ export default function KeywordsPage() {
                 </th>
                 <SortTh col="k" label="Keyword" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} />
                 <SortTh col="c" label="Category" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} />
-                <SortTh col="uk" label="UK vol" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
+                <SortTh col="uk" label="UK searches" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
                 <SortTh col="tu" label="UK trend" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
-                <SortTh col="us" label="US vol" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
+                <SortTh col="us" label="US searches" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
                 <SortTh col="ta" label="US trend" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
                 <th className={`${TH} text-left`}>
                   {linkMode === "shopping" ? "Google Shopping" : linkMode === "ads" ? "Ads Library" : "Google Trends"}

@@ -59,9 +59,9 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
     })
     const j = await r.json()
     setBusy(false)
-    if (!r.ok) return setMsg({ ok: false, text: j.error || "Couldn't save." })
+    if (!r.ok) return setMsg({ ok: false, text: j.error || "Could not save." })
     onChange(j.row)
-    setMsg({ ok: true, text: j.row.approval_status === "waiting" && row.approval_status !== "waiting" ? "Saved. Above €100 now: wait for the Owner before refunding more." : "Saved." })
+    setMsg({ ok: true, text: j.row.approval_status === "waiting" && row.approval_status !== "waiting" ? "Saved. This refund is now above €100. Wait for the Owner's OK before you refund more." : "Saved." })
     loadHistory()
   }
 
@@ -80,9 +80,9 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
         body: JSON.stringify({ action: "edit", by, shopify_order_id: sid }),
       })
       const pj = await p.json()
-      if (!p.ok) throw new Error(pj.error || "Couldn't save.")
+      if (!p.ok) throw new Error(pj.error || "Could not save.")
       onChange(pj.row)
-      setMsg({ ok: true, text: "Order linked. The next Shopify check will verify the refund." })
+      setMsg({ ok: true, text: "Order linked. The next Shopify check will confirm the refund." })
       loadHistory()
     } catch (e: unknown) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
@@ -145,7 +145,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
               <span key={a.path} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
                 <a href={`/api/cs-evidence?path=${encodeURIComponent(a.path)}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>{a.name}</a>
                 <span style={{ color: "var(--text-dim)" }}>{Math.round(a.size / 1024)} KB</span>
-                <button type="button" onClick={() => removeFile(a.path)} style={{ color: "var(--text-dim)" }} title="Remove">×</button>
+                <button type="button" onClick={() => removeFile(a.path)} style={{ color: "var(--text-dim)" }} title="Remove file">×</button>
               </span>
             ))}
             <label className="text-[10px] underline cursor-pointer" style={{ color: "var(--text-muted)" }}>
@@ -159,7 +159,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
       <div>
         <SectionLabel>Shopify</SectionLabel>
         <div className="text-[10px] space-y-0.5 mb-3" style={{ color: "var(--text-muted)" }}>
-          <div>Logged: {money(Number(row.amount), row.currency)}{row.amount_eur != null && row.currency !== "EUR" ? ` (€${Number(row.amount_eur).toFixed(2)})` : ""}</div>
+          <div>Amount logged: {money(Number(row.amount), row.currency)}{row.amount_eur != null && row.currency !== "EUR" ? ` (€${Number(row.amount_eur).toFixed(2)})` : ""}</div>
           <div>Refunded in Shopify: {row.shopify_refunded != null ? money(Number(row.shopify_refunded), row.currency) : "not checked yet"}{row.shopify_refunded_at ? ` · ${when(row.shopify_refunded_at)}` : ""}</div>
           {row.shopify_checked_at && <div style={{ color: "var(--text-dim)" }}>Last checked {when(row.shopify_checked_at)}</div>}
           {row.approved_by && <div>{row.approval_status === "rejected" ? "Rejected" : "Approved"} by {row.approved_by}{row.approved_at ? ` · ${when(row.approved_at)}` : ""}</div>}
@@ -191,7 +191,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
             ))}
           </div>
         )}
-        {row.threat && <div className="mt-2"><Badge tone="red">Threat: refunded in full at once</Badge></div>}
+        {row.threat && <div className="mt-2"><Badge tone="red">Threat: full refund, right away</Badge></div>}
       </div>
     </div>
   )

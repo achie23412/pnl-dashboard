@@ -67,12 +67,12 @@ function Breakdown({ title, sub, rows, label }: { title: string; sub?: string; r
           <thead>
             <tr style={{ color: "var(--text-dim)" }}>
               <th className={`${TH} text-left`}></th>
-              <th className={`${TH} text-right`}>Cases</th>
-              <th className={`${TH} text-right`}>Full</th>
-              <th className={`${TH} text-right`}>Partial</th>
-              <th className={`${TH} text-right`}>Credit</th>
-              <th className={`${TH} text-right`} title="Refunded in Shopify, reason not logged by CS yet">No reason</th>
-              <th className={`${TH} text-right`}>Kept sale</th>
+              <th className={`${TH} text-right`} title="One case = one logged refund or store credit">Cases</th>
+              <th className={`${TH} text-right`} title="Full refund">Full</th>
+              <th className={`${TH} text-right`} title="Partial refund">Partial</th>
+              <th className={`${TH} text-right`} title="Store credit">Credit</th>
+              <th className={`${TH} text-right`} title="Refunded in Shopify, but CS did not log a reason yet">No reason</th>
+              <th className={`${TH} text-right`} title="Customer took store credit or a partial refund, not a full refund">Kept sale</th>
               <th className={`${TH} text-right`}>Value (EUR)</th>
             </tr>
           </thead>
@@ -198,12 +198,12 @@ export default function CSReportsPage() {
     <PageShell
       title="Reports"
       breadcrumb="Customer Service → Reports"
-      description="What CS handled: cases per reason, store, product type and team member, and how often the funnel kept the sale (store credit or partial refund instead of a full refund)."
+      description="What CS handled. One case = one refund or store credit. See cases per reason, store, product type and team member. “Kept the sale” = the customer took store credit or a partial refund, not a full refund."
       stats={[
-        { label: `Cases (${days}d)`, value: loading ? "—" : String(cases.length), sub: unloggedN ? `${unloggedN} without a reason yet` : "all logged by CS" },
+        { label: `Cases (last ${days} days)`, value: loading ? "—" : String(cases.length), sub: unloggedN ? `${unloggedN} without a reason yet` : "all logged by CS" },
         { label: "Kept the sale", value: loading ? "—" : loggedCases ? pct(kept, loggedCases) : "—", sub: loggedCases ? `${kept} of ${loggedCases} logged cases` : "needs logged cases", color: loggedCases ? (kept / loggedCases >= 0.5 ? "var(--green)" : "var(--orange)") : undefined },
-        { label: "Top reason", value: loading ? "—" : topLogged ? reasonLabel(topLogged.key) : "—", sub: topLogged ? `${topLogged.cases} cases` : "needs logged cases" },
-        { label: "Store credit used", value: loading ? "—" : creditsInPeriod.length ? `${used} / ${creditsInPeriod.length}` : "—", sub: "credits given in this period" },
+        { label: "Most common reason", value: loading ? "—" : topLogged ? reasonLabel(topLogged.key) : "—", sub: topLogged ? `${topLogged.cases} cases` : "needs logged cases" },
+        { label: "Store credit used", value: loading ? "—" : creditsInPeriod.length ? `${used} / ${creditsInPeriod.length}` : "—", sub: "of the credits given in this period" },
       ]}
       actions={
         <>
@@ -217,8 +217,8 @@ export default function CSReportsPage() {
         <Loading>Loading CS cases…</Loading>
       ) : cases.length === 0 ? (
         <EmptyState title="No cases logged in this period">
-          No refunds in Shopify and nothing logged in this period. The report fills as CS logs refunds on <Link href="/refunds" className="underline">Refunds</Link> and credits on{" "}
-          <Link href="/store-credit" className="underline">Store Credit</Link>. Refund rate against revenue is on the{" "}
+          No refunds in Shopify and nothing logged in this period. This report fills up when CS logs refunds on <Link href="/refunds" className="underline">Refunds</Link> and credits on{" "}
+          <Link href="/store-credit" className="underline">Store Credit</Link>. Refunds as a % of revenue are on the{" "}
           <Link href="/refund-report" className="underline">Refund Report</Link>.
         </EmptyState>
       ) : (
@@ -226,10 +226,10 @@ export default function CSReportsPage() {
           {unloggedN > 0 && (
             <Notice tone="warning">
               {unloggedN} refund{unloggedN !== 1 ? "s" : ""} in Shopify {unloggedN !== 1 ? "have" : "has"} no reason logged yet. Log them on the{" "}
-              <Link href="/refund-report" className="underline">Refund Report</Link> (Log it) so this report can show why.
+              <Link href="/refund-report" className="underline">Refund Report</Link> (button &quot;Log it&quot;). Then this report can show why.
             </Notice>
           )}
-          <Panel title="Cases per week" sub="Green = sale kept (credit or partial), red = full refund, grey = no reason logged yet." className="mb-4">
+          <Panel title="Cases per week" sub="Green = sale kept (credit or partial refund). Red = full refund. Grey = no reason logged yet." className="mb-4">
             <div className="flex items-end gap-2 h-[110px]">
               {weeks.map((w) => (
                 <div key={w.label} className="flex-1 flex flex-col items-center gap-1">
@@ -246,11 +246,11 @@ export default function CSReportsPage() {
           </Panel>
           <div className="grid gap-4 lg:grid-cols-2 mb-4">
             <Breakdown title="By reason" rows={byReason} label={reasonName} />
-            <Breakdown title="By store" sub="Refund rate against revenue: see the Refund Report." rows={byStore} label={(k) => k} />
+            <Breakdown title="By store" sub="Refunds as a % of revenue: see the Refund Report." rows={byStore} label={(k) => k} />
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Breakdown title="By product type" sub="From the products ticked on each refund." rows={byType} label={(k) => k.charAt(0).toUpperCase() + k.slice(1)} />
-            <Breakdown title="By team member" sub="From “Logged by” on each case." rows={byPerson} label={(k) => k} />
+            <Breakdown title="By product type" sub="Based on the products ticked on each refund." rows={byType} label={(k) => k.charAt(0).toUpperCase() + k.slice(1)} />
+            <Breakdown title="By team member" sub="Based on the “Logged by” name on each case." rows={byPerson} label={(k) => k} />
           </div>
         </>
       )}

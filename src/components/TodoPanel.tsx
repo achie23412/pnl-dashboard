@@ -152,7 +152,7 @@ export function TodoPanel({ events, onCustomChange }: Props) {
           const key = `cal:${e.date}:${e.label}`
           return {
             key,
-            title: e.date === today ? e.label : `${e.label} (in ${Math.round((Date.parse(e.date) - Date.parse(today)) / 86400000)}d)`,
+            title: e.date === today ? e.label : `${e.label} (in ${Math.round((Date.parse(e.date) - Date.parse(today)) / 86400000)} days)`,
             why: e.note || "",
             source: "Calendar",
             ...calendarAction(e),
@@ -258,14 +258,14 @@ export function TodoPanel({ events, onCustomChange }: Props) {
         </h3>
         {!loading && !error && (
           <span className="text-[10px]" style={{ color: openMust ? "#ef4444" : "var(--green)" }}>
-            {openMust ? `${openMust} must-do left` : "All must-dos done"}
+            {openMust ? `Must-dos left: ${openMust}` : "All must-dos done"}
           </span>
         )}
       </div>
 
       {error && (
         <div className="rounded-lg px-3 py-2 mb-3 text-[11px]" style={{ background: "rgba(239,68,68,0.1)", color: "#ef4444" }}>
-          Couldn&apos;t load the to-do list: {error}
+          Could not load the to-do list: {error}
         </div>
       )}
       {loading && <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>Loading…</div>}
@@ -275,20 +275,20 @@ export function TodoPanel({ events, onCustomChange }: Props) {
           {/* Must do */}
           <div>
             <div className="text-[9px] font-semibold uppercase tracking-wider mb-2" style={{ color: "#ef4444" }}>
-              Must do · from your data, SOPs and every page
+              Must do · from your data, SOPs and other pages
             </div>
             {issuesState === "loading" && (
               <div className="text-[10px] mb-1.5" style={{ color: "var(--text-dim)" }}>Checking refunds, disputes, supplier costs, orders, stock and inbox…</div>
             )}
             {issuesState === "error" && (
-              <div className="text-[10px] mb-1.5" style={{ color: "var(--amber)" }}>Couldn&apos;t check the other pages for issues right now.</div>
+              <div className="text-[10px] mb-1.5" style={{ color: "var(--amber)" }}>Could not check the other pages right now. Try again later.</div>
             )}
             {issuesState === "done" && issuesMissing.length > 0 && (
-              <div className="text-[10px] mb-1.5" style={{ color: "var(--text-dim)" }}>Not checked (didn&apos;t load): {issuesMissing.join(", ")}.</div>
+              <div className="text-[10px] mb-1.5" style={{ color: "var(--text-dim)" }}>Could not check (did not load): {issuesMissing.join(", ")}.</div>
             )}
             <div className="space-y-1">
               {mustDos.length === 0 && (
-                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{issuesState === "loading" ? "Nothing yet…" : "Nothing triggered today."}</div>
+                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{issuesState === "loading" ? "Nothing yet…" : "Nothing to do today."}</div>
               )}
               {(() => {
                 const groups = groupMustDos(mustDos)
@@ -311,7 +311,7 @@ export function TodoPanel({ events, onCustomChange }: Props) {
                     >
                       <div className="flex items-center gap-2">
                         <Check done={g.done} onClick={() => g.items.filter((i) => i.done === g.done).forEach((i) => toggleAuto(i))} label={g.title} />
-                        <button className="flex-1 min-w-0 text-left flex items-center gap-2" onClick={() => setOpenWhy(isOpen ? null : g.id)} aria-expanded={isOpen} title="Why and how to fix">
+                        <button className="flex-1 min-w-0 text-left flex items-center gap-2" onClick={() => setOpenWhy(isOpen ? null : g.id)} aria-expanded={isOpen} title="Click to see why and how to fix">
                           <span className="truncate text-[11px] font-medium" style={{ color: "var(--text)", textDecoration: g.done ? "line-through" : undefined }}>{g.title}</span>
                           <span className="shrink-0 text-[9px]" style={{ color: "var(--text-dim)" }}>
                             {g.items.length > 1 ? g.items.map((i) => (i.store ? STORE_SHORT[i.store] || i.store : null)).filter(Boolean).join(" · ") : g.first.store ? STORE_SHORT[g.first.store] || g.first.store : g.first.source.split(":")[0]}
@@ -406,7 +406,7 @@ export function TodoPanel({ events, onCustomChange }: Props) {
 
             <div className="space-y-1.5">
               {openCustom.length === 0 && laterCustom.length === 0 && (
-                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>No open tasks. Add one above; give it a date to put it on the calendar.</div>
+                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>No open tasks. Add one above. Give it a date to show it on the calendar.</div>
               )}
               {[...openCustom, ...laterCustom].map((c) => {
                 const overdue = c.date && c.date < t

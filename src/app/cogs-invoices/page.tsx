@@ -37,12 +37,12 @@ interface Invoice {
 
 // What each status means (shown as the badge and its tooltip).
 const QUOTE_STATUS: Record<string, { label: string; tone: "red" | "green" | "amber" | "grey"; why: string }> = {
-  over: { label: "Above quote", tone: "red", why: "ShipGoods charged more than our quote sheet (more than $0.50 and 3% per unit). Ask the supplier why." },
-  under: { label: "Below quote", tone: "amber", why: "Charged less than the quote. The quote should always be right, so let the supplier know: either the quote or the bill is wrong. The P&L uses the quote." },
-  ok: { label: "As quoted", tone: "green", why: "Charged matches the quote sheet." },
-  partial: { label: "Partly quoted", tone: "amber", why: "Some items in this order have no quote (ShipGoods quotation sheet or launch sheet), so only those with a quote are compared." },
-  no_quote: { label: "No quote in sheet", tone: "grey", why: "This product has no price in the ShipGoods quotation sheet or the launch sheet. Add it to compare; until then the P&L uses what ShipGoods billed." },
-  no_sheet: { label: "No quote sheet", tone: "grey", why: "This store has no launch sheet (e.g. LUMEGLASSES), so there's nothing to compare with." },
+  over: { label: "Above quote", tone: "red", why: "ShipGoods charged more than our quote sheet (over $0.50 and 3% per unit). Ask the supplier why." },
+  under: { label: "Below quote", tone: "amber", why: "Charged less than the quote. The quote should always be right. Tell the supplier: the quote or the bill is wrong. The P&L uses the quote." },
+  ok: { label: "As quoted", tone: "green", why: "The charge is the same as the quote sheet." },
+  partial: { label: "Partly quoted", tone: "amber", why: "Some items in this order have no quote (ShipGoods quotation sheet or launch sheet). We only compare the items that have a quote." },
+  no_quote: { label: "No quote in sheet", tone: "grey", why: "This product has no price in the ShipGoods quotation sheet or the launch sheet. Add it there to compare. Until then, the P&L uses what ShipGoods billed." },
+  no_sheet: { label: "No quote sheet", tone: "grey", why: "This store has no launch sheet (for example LUMEGLASSES). So there is nothing to compare with." },
 }
 
 interface Summary {
@@ -129,23 +129,23 @@ export default function CogsInvoicesPage() {
     const out = ["Hi,", ""]
     if (over.length) {
       out.push(
-        `We noticed ${over.length === 1 ? "an order" : `${over.length} orders`} for our store ${store} where we were charged more than the quoted price:`,
+        `We were charged more than the quoted price on ${over.length === 1 ? "1 order" : `${over.length} orders`} for our store ${store}:`,
         "",
         ...block(over, true),
         "",
-        `Total overcharge: +$${overDiff.toFixed(2)}`,
+        `Total charged too much: +$${overDiff.toFixed(2)}`,
         "",
-        "Could you check these charges and credit us back the difference?",
+        "Please check these charges and give us the difference back as a credit.",
         "",
       )
     }
     if (under.length) {
       out.push(
-        `${over.length ? "Also, " : "We noticed "}${under.length === 1 ? "an order" : `${under.length} orders`} for ${store} ${under.length === 1 ? "was" : "were"} charged less than the quoted price:`,
+        `${over.length ? "Also, " : ""}${under.length === 1 ? "1 order" : `${under.length} orders`} for ${store} ${under.length === 1 ? "was" : "were"} charged less than the quoted price:`,
         "",
         ...block(under, false),
         "",
-        "Could you confirm whether the quote or the charge is right? We go by the quotation sheet, so please update it if the price changed.",
+        "Please tell us which one is right: the quote or the charge. We use the quotation sheet, so please update it if the price changed.",
         "",
       )
     }
@@ -189,14 +189,14 @@ export default function CogsInvoicesPage() {
     <PageShell
       title="COGS Invoices"
       breadcrumb="Finance → COGS Invoices"
-      description="Supplier invoices from ShipGoods. What ShipGoods charged vs the quote (ShipGoods quotation sheet first, then the launch sheet COG $). The quote should always be right, so anything billed above or below it is flagged for the supplier. The P&L uses the quote."
+      description="Supplier invoices from ShipGoods. We compare what ShipGoods charged with our quote. Quote = the ShipGoods quotation sheet, or else the launch sheet COG $. The quote should always be right. So every charge above or below the quote is marked for the supplier. The P&L uses the quote."
       stats={[
         {
-          label: "Invoices (30d)",
+          label: "Invoices (30 days)",
           value: summary ? String(summary.total_invoices_30d) : "—",
         },
         {
-          label: "Total invoiced (30d)",
+          label: "Total charged (30 days)",
           value: summary ? usd(summary.total_invoiced_30d) : "—",
         },
         {
@@ -222,8 +222,8 @@ export default function CogsInvoicesPage() {
       {/* WhatsApp supplier messages for overcharged invoices */}
       {!loading && overcharged.length > 0 && (
         <Panel
-          title={`Message supplier about ${overcharged.length} ${overcharged.length === 1 ? "invoice" : "invoices"} not billed as quoted`}
-          sub="One message per store. Copy and send via WhatsApp, then tick 'Sent'."
+          title={`Message the supplier: ${overcharged.length} ${overcharged.length === 1 ? "invoice" : "invoices"} not charged as quoted`}
+          sub="One message per store. 1. Click Copy message. 2. Send it on WhatsApp. 3. Tick the box."
           className="mb-4"
         >
           <div className="space-y-2">
@@ -313,7 +313,7 @@ export default function CogsInvoicesPage() {
             onChange={(e) => setShowDiscrepancies(e.target.checked)}
             className="rounded"
           />
-          Not as quoted only
+          Only show &quot;not as quoted&quot;
         </label>
       </FilterBar>
 
@@ -352,17 +352,17 @@ export default function CogsInvoicesPage() {
                   Discount
                 </th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}
-                  title="What ShipGoods charged for items that have a quote. Full invoice total shown below when different."
+                  title="What ShipGoods charged for the items that have a quote. If the full invoice is different, it is shown below."
                 >
                   Charged
                 </th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}
-                  title="Our quote (launch sheet COG $ x quantity) for the items that have a quote"
+                  title="Our quote (launch sheet COG $ × quantity), for the items that have a quote"
                 >
                   Quoted
                 </th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}
-                  title="Charged minus quoted, for the quoted items. Positive = paid more than quoted."
+                  title="Charged minus quoted, for the items with a quote. Plus (+) = we paid more than the quote."
                 >
                   Difference
                 </th>
@@ -402,7 +402,7 @@ export default function CogsInvoicesPage() {
                             className="font-semibold mb-1"
                             style={{ color: "var(--text-muted)" }}
                           >
-                            Line items
+                            Products in this order
                           </div>
                           {inv.items.map((li, i) => (
                             <div
@@ -551,7 +551,7 @@ export default function CogsInvoicesPage() {
       )}
 
       {!loading && invoices.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No invoices match these filters">Clear the store filter or untick &quot;Above quote only&quot;.</EmptyState>
+        <EmptyState title="No invoices match these filters">Clear the store filter or untick &quot;Only show not as quoted&quot;.</EmptyState>
       )}
 
       {!loading && invoices.length === 0 && !error && (

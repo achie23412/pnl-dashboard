@@ -379,7 +379,7 @@ export function ProductTesting() {
     return (
       <div className="glass rounded-xl p-6 text-center">
         <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-          Product tests table not found. Create the product_tests table in the Supabase SQL editor.
+          The product_tests table is missing. Create it in the Supabase SQL editor.
         </div>
       </div>
     )
@@ -391,7 +391,7 @@ export function ProductTesting() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           { label: "ACTIVE TESTS", value: activeTests.length.toString(), color: "var(--orange)" },
-          { label: "AVG ROAS", value: avgRoas.toFixed(2) + "x", color: avgRoas >= 2 ? "var(--green)" : "var(--red)" },
+          { label: "AVERAGE ROAS", value: avgRoas.toFixed(2) + "x", color: avgRoas >= 2 ? "var(--green)" : "var(--red)" },
           { label: "KILL RATE", value: killRate.toFixed(0) + "%", color: "var(--red)" },
           { label: "SCALING", value: scalingTests.length.toString(), color: "var(--green)" },
         ].map((kpi) => (
@@ -459,7 +459,7 @@ export function ProductTesting() {
                 <PillSelect
                   fullWidth
                   value={form.product_name}
-                  placeholder={cogsLoading ? "Loading products..." : `Select from sheet (${cogsProducts.length})`}
+                  placeholder={cogsLoading ? "Loading products..." : `Pick from the COGS sheet (${cogsProducts.length})`}
                   onChange={(name) => {
                     if (name === "__manual__") {
                       setForm({ ...form, product_name: "" })
@@ -474,7 +474,7 @@ export function ProductTesting() {
                   }}
                   options={[
                     ...cogsProducts.map((p) => ({ value: p.product_name, label: p.product_name, hint: `$${p.cogs_usd.toFixed(2)} COGS` })),
-                    { value: "__manual__", label: "— Type manually —" },
+                    { value: "__manual__", label: "Type the name yourself" },
                   ]}
                 />
               ) : (
@@ -502,7 +502,7 @@ export function ProductTesting() {
           </div>
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Budget/day</label>
+              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Budget per day</label>
               <input
                 type="number"
                 step="1"
@@ -513,7 +513,7 @@ export function ProductTesting() {
               />
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>COGS/order</label>
+              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>COGS per order</label>
               <input
                 type="number"
                 step="0.01"
@@ -546,7 +546,7 @@ export function ProductTesting() {
               />
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>ATC</label>
+              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>ATC (add to cart)</label>
               <input
                 type="number"
                 value={form.total_atc || ""}
@@ -718,7 +718,7 @@ export function ProductTesting() {
                                 className="text-[9px] font-semibold px-1.5 py-0.5 rounded"
                                 style={{ color: isEditing ? "var(--red)" : "var(--accent)" }}
                               >
-                                {isEditing ? "X" : "Edit"}
+                                {isEditing ? "Close" : "Edit"}
                               </button>
                             </div>
                           </div>
@@ -727,7 +727,7 @@ export function ProductTesting() {
                           {isEditing && (
                             <div className="px-3 pb-3 pt-1 space-y-2" style={{ background: "rgba(255,255,255,0.02)" }}>
                               <div className="text-[9px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
-                                UPDATE METRICS
+                                UPDATE NUMBERS
                               </div>
                               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                                 {([
@@ -757,11 +757,11 @@ export function ProductTesting() {
                               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                                 {([
                                   ["today_spend", "Today Spend"],
-                                  ["today_revenue", "Today Rev"],
+                                  ["today_revenue", "Today Revenue"],
                                   ["today_orders", "Today Orders"],
-                                  ["yesterday_spend", "Yest. Spend"],
-                                  ["yesterday_revenue", "Yest. Rev"],
-                                  ["yesterday_orders", "Yest. Orders"],
+                                  ["yesterday_spend", "Yesterday Spend"],
+                                  ["yesterday_revenue", "Yesterday Revenue"],
+                                  ["yesterday_orders", "Yesterday Orders"],
                                 ] as const).map(([key, label]) => (
                                   <div key={key}>
                                     <label className="block text-[8px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{label}</label>
@@ -889,7 +889,7 @@ export function ProductTesting() {
               <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
                 {[
                   { label: "Most Sold", value: catalogMeta.mostSold ? catalogMeta.mostSold.name : "—", sub: catalogMeta.mostSold ? `${catalogMeta.mostSold.units} units · ${catalogMeta.mostSold.store}` : "", color: "var(--green)" },
-                  { label: "Total Units (30d)", value: catalogMeta.totalUnits.toLocaleString(), sub: `${catalogMeta.withSales} products sold`, color: "var(--blue)" },
+                  { label: "Units Sold (30 days)", value: catalogMeta.totalUnits.toLocaleString(), sub: `${catalogMeta.withSales} products sold`, color: "var(--blue)" },
                   { label: "Total Products", value: catalogMeta.total.toLocaleString(), sub: `${catalogMeta.withCogs} with COGS`, color: "var(--text)" },
                   { label: "COGS Source", value: `${catalogMeta.sgCount} ShipGoods`, sub: `${catalogMeta.sheetCount} from Sheet`, color: "var(--orange)" },
                 ].map((s) => (
@@ -953,7 +953,7 @@ export function ProductTesting() {
                           { key: "store", label: "Store" },
                           { key: "cogs_usd", label: "COGS (USD)" },
                           { key: "", label: "Source" },
-                          { key: "units_sold", label: "Sold (30d)" },
+                          { key: "units_sold", label: "Sold (30 days)" },
                           { key: "sales_revenue", label: "Revenue" },
                         ].map((h) => (
                           <th
@@ -1001,7 +1001,7 @@ export function ProductTesting() {
                                 color: p.cogs_source === "shipgoods" ? "var(--accent)" : p.cogs_source === "sheet" ? "var(--orange)" : "var(--text-dim)",
                               }}
                             >
-                              {p.cogs_source === "shipgoods" ? "SG" : p.cogs_source === "sheet" ? "Sheet" : "—"}
+                              {p.cogs_source === "shipgoods" ? "ShipGoods" : p.cogs_source === "sheet" ? "Sheet" : "—"}
                             </span>
                           </td>
                           <td className="px-3 py-2">
@@ -1028,7 +1028,7 @@ export function ProductTesting() {
                   </table>
                 </div>
                 <div className="px-3 py-2 text-[9px] font-mono" style={{ color: "var(--text-dim)", borderTop: "1px solid var(--border)" }}>
-                  {sorted.length} products shown · COGS priority: ShipGoods → Sheet
+                  {sorted.length} products shown · COGS comes from ShipGoods first, then the Sheet
                 </div>
               </div>
             )}

@@ -40,7 +40,7 @@ interface Summary {
 
 const STATUS_BADGE: Record<string, { label: string; tone: "red" | "amber" | "green" | "grey" }> = {
   address_error: { label: "Address error", tone: "red" },
-  waiting_process: { label: "Waiting", tone: "amber" },
+  waiting_process: { label: "Waiting to be processed", tone: "amber" },
   trace_added: { label: "Shipped", tone: "green" },
 }
 
@@ -100,12 +100,12 @@ export default function OrderIssuesPage() {
     <PageShell
       title="Order Issues"
       breadcrumb="Supply Chain → Order Issues"
-      description="Orders with problems from ShipGoods: address errors, stuck processing, quote pending. Only LUMEGLASSES is fulfilled through ShipGoods (Blinky stopped on 26 Nov 2026)."
+      description="ShipGoods orders with a problem: wrong address, stuck in processing, or waiting for a price quote. Only LUMEGLASSES ships through ShipGoods now (Blinky stopped on 26 Nov 2026)."
       stats={[
         { label: "Open issues", value: summary ? String(orders.length) : "—" },
         { label: "Address errors", value: summary ? String(summary.address_errors) : "—" },
-        { label: "Stuck (>48h)", value: summary ? String(stuck) : "—" },
-        { label: "Quote pending", value: summary ? String(summary.quote_pending) : "—" },
+        { label: "Stuck (over 48h)", value: summary ? String(stuck) : "—" },
+        { label: "Waiting for quote", value: summary ? String(summary.quote_pending) : "—" },
       ]}
       actions={
         <Button onClick={() => fetchData()} disabled={loading}>
@@ -139,7 +139,7 @@ export default function OrderIssuesPage() {
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Status</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Problem</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Amount</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Age</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Time since order</th>
               </tr>
             </thead>
             <tbody>
@@ -183,11 +183,11 @@ export default function OrderIssuesPage() {
       )}
 
       {!loading && orders.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No issues match these filters">Clear the store or status filter.</EmptyState>
+        <EmptyState title="No issues match these filters">Remove the store or status filter.</EmptyState>
       )}
 
       {!loading && orders.length === 0 && !error && (
-        <EmptyState title="No order issues">All recent ShipGoods orders are on track.</EmptyState>
+        <EmptyState title="No order issues">All recent ShipGoods orders are fine.</EmptyState>
       )}
 
       {/* Store breakdown */}

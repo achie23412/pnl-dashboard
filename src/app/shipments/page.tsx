@@ -89,9 +89,9 @@ export default function ShipmentsPage() {
     <PageShell
       title="Shipments"
       breadcrumb="Supply Chain → Shipments"
-      description="Orders shipped by ShipGoods with tracking numbers. All stores fulfilled through ShipGoods."
+      description="Orders that ShipGoods has shipped, with their tracking numbers. Shows every store that ships through ShipGoods. Click a row for more details."
       stats={[
-        { label: "Shipments (30d)", value: summary ? String(summary.trace_added) : "—" },
+        { label: "Shipments (last 30 days)", value: summary ? String(summary.trace_added) : "—" },
         { label: "Items shipped", value: summary ? String(totalItems) : "—" },
         { label: "Total value", value: summary ? `$${totalValue.toFixed(0)}` : "—" },
         { label: "Carriers", value: summary ? String(Object.keys(summary.carriers).length) : "—" },
@@ -121,7 +121,7 @@ export default function ShipmentsPage() {
           <table className="w-full text-[11px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Shipped</th>
+                <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Shipped on</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Order</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Tracking</th>
@@ -215,7 +215,7 @@ export default function ShipmentsPage() {
       )}
 
       {!loading && shipments.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No shipments match these filters">Clear the store or carrier filter.</EmptyState>
+        <EmptyState title="No shipments match these filters">Remove the store or carrier filter.</EmptyState>
       )}
 
       {!loading && shipments.length === 0 && !error && (
@@ -230,7 +230,7 @@ export default function ShipmentsPage() {
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Carrier</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Shipments</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Share</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>% of shipments</th>
               </tr>
             </thead>
             <tbody>

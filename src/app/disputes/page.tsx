@@ -65,22 +65,22 @@ export default function DisputesPage() {
     <PageShell
       title="Disputes / Chargebacks"
       breadcrumb="Disputes & Chargebacks → Disputes / Chargebacks"
-      description="Payment disputes from Shopify Payments for every store, with the respond-by date. Chargeback: don't refund, submit evidence before the deadline. Inquiry: a full refund closes it; the CS Manager decides (CS playbook E5)."
+      description="Bank disputes from Shopify Payments for every store, with the deadline to respond. Chargeback: do not refund. Send evidence before the deadline. Inquiry: a full refund closes it. The CS Manager decides (CS playbook E5)."
       stats={[
-        { label: "To act", value: disputes ? String(toAct.length) : "—", sub: urgent.length ? `${urgent.length} due within 3 days` : "need a response", color: toAct.length ? "var(--red)" : undefined },
+        { label: "Action needed", value: disputes ? String(toAct.length) : "—", sub: urgent.length ? `${urgent.length} due within 3 days` : "need an answer from us", color: toAct.length ? "var(--red)" : undefined },
         { label: "Waiting", value: disputes ? String(list.filter((d) => ["review", "submitted"].includes(stateOf(d))).length) : "—", sub: "evidence sent / under review" },
-        { label: "Won (90d)", value: disputes ? String(list.filter((d) => stateOf(d) === "won" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10)).length) : "—", color: "var(--green)" },
-        { label: "Lost (90d)", value: disputes ? String(list.filter((d) => stateOf(d) === "lost" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10)).length) : "—" },
+        { label: "Won (90 days)", value: disputes ? String(list.filter((d) => stateOf(d) === "won" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10)).length) : "—", color: "var(--green)" },
+        { label: "Lost (90 days)", value: disputes ? String(list.filter((d) => stateOf(d) === "lost" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10)).length) : "—" },
       ]}
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load disputes: {error}.</Notice>}
-      {needsScope && <Notice tone="warning">Reason, amount and respond-by date are missing until the read_shopify_payments_disputes permission is released in the store&apos;s Shopify app and approved in the store. Until then the list comes from the dispute status on each order (last 90 days).</Notice>}
+      {needsScope && <Notice tone="warning">Reason, amount and deadline are missing. The store&apos;s Shopify app needs the read_shopify_payments_disputes permission, approved in the store. Until then, this list uses the dispute status on each order (last 90 days).</Notice>}
 
       {stores.length > 0 && (
-        <Panel title="Dispute rate per store" sub="Disputes opened in the last 90 days ÷ orders in the last 90 days. Card networks start monitoring around 0.65–1%." className="mb-4" pad={false}>
+        <Panel title="Dispute rate per store" sub="Disputes in the last 90 days ÷ orders in the last 90 days. Card companies start watching a store at about 0.65–1%." className="mb-4" pad={false}>
           <table className="w-full whitespace-nowrap">
-            <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-right`}>Disputes (90d)</th><th className={`${TH} text-right`}>Orders (90d)</th><th className={`${TH} text-right`}>Rate</th><th className={`${TH} text-left`}>Source</th></tr></thead>
+            <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-right`}>Disputes (90 days)</th><th className={`${TH} text-right`}>Orders (90 days)</th><th className={`${TH} text-right`}>Rate</th><th className={`${TH} text-left`}>Source</th></tr></thead>
             <tbody>
               {stores.map((s) => {
                 const rate = s.orders90d ? s.disputes90d / s.orders90d : null
@@ -102,7 +102,7 @@ export default function DisputesPage() {
       <FilterBar>
         <FilterSelect label="Store" options={Array.from(new Set(list.map((d) => d.store))).map((s) => ({ value: s, count: list.filter((d) => d.store === s).length }))} value={fStore} onChange={setFStore} />
         <FilterSelect label="State" options={[
-          { value: "act", label: "To act", count: toAct.length },
+          { value: "act", label: "Action needed", count: toAct.length },
           { value: "submitted", label: "Evidence sent", count: list.filter((d) => stateOf(d) === "submitted").length },
           { value: "review", label: "Under review", count: list.filter((d) => stateOf(d) === "review").length },
           { value: "won", label: "Won", count: list.filter((d) => stateOf(d) === "won").length },
@@ -112,13 +112,13 @@ export default function DisputesPage() {
       </FilterBar>
 
       {!disputes && !error && <Loading>Loading disputes from Shopify…</Loading>}
-      {disputes && shown.length === 0 && <EmptyState title={list.length ? "Nothing in this view" : "No disputes"}>{list.length ? "Change the filters to see other disputes." : "No disputes or chargebacks found on the stores' Shopify Payments accounts."}</EmptyState>}
+      {disputes && shown.length === 0 && <EmptyState title={list.length ? "No disputes match these filters" : "No disputes"}>{list.length ? "Change the filters to see other disputes." : "No disputes or chargebacks found in the stores' Shopify Payments."}</EmptyState>}
       {disputes && shown.length > 0 && (
         <Panel pad={false} className="mb-4">
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap">
               <thead><tr style={{ color: "var(--text-dim)" }}>
-                <th className={`${TH} text-left`}>Order</th><th className={`${TH} text-left`}>Type</th><th className={`${TH} text-left`}>Reason</th><th className={`${TH} text-right`}>Amount</th><th className={`${TH} text-left`}>Respond by</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Our decision</th>
+                <th className={`${TH} text-left`}>Order</th><th className={`${TH} text-left`}>Type</th><th className={`${TH} text-left`}>Reason</th><th className={`${TH} text-right`}>Amount</th><th className={`${TH} text-left`}>Deadline</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Our decision</th>
               </tr></thead>
               <tbody>
                 {shown.map((d) => {
@@ -139,8 +139,8 @@ export default function DisputesPage() {
                         <tr><td colSpan={7} className="px-3 pb-3 whitespace-normal text-[11px]" style={{ color: "var(--text-muted)" }}>
                           <div className="mb-2">
                             {/INQUIRY/i.test(d.type)
-                              ? "Inquiry: a full refund closes it. A partial refund can still turn into a full chargeback. The CS Manager decides (playbook E5)."
-                              : "Chargeback: do not refund (Shopify would pay out twice). The CS Manager submits evidence in Shopify before the respond-by date: the full conversation, tracking and proof of delivery, and the offers made. Tag the order dispute-open (playbook 1.5 / E5)."}
+                              ? "Inquiry: a full refund closes it. A partial refund can still become a full chargeback. The CS Manager decides (playbook E5)."
+                              : "Chargeback: do not refund (Shopify would pay the money out twice). The CS Manager sends evidence in Shopify before the deadline: the full conversation, tracking, proof of delivery and the offers made. Tag the order dispute-open (playbook 1.5 / E5)."}
                           </div>
                           {!/INQUIRY/i.test(d.type) && <DisputeEvidence store={d.store} disputeId={d.id} />}
                           <div className="flex flex-wrap gap-2 mb-2">
@@ -156,7 +156,7 @@ export default function DisputesPage() {
                             </div>
                           )}
                           <div className="flex flex-wrap items-center gap-2">
-                            <input value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Note (what was sent, CommsLayer link…)" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[220px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
+                            <input value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Note (what you sent, CommsLayer link…)" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[220px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
                             <Button size="sm" onClick={() => save(d)}>Save</Button>
                             {st === "act" && <Button size="sm" variant="primary" onClick={() => save(d, true)}>Evidence sent</Button>}
                             {d.submitted_at && <span className="text-[10px]">Sent {d.submitted_at.slice(0, 10)}</span>}
@@ -173,7 +173,7 @@ export default function DisputesPage() {
         </Panel>
       )}
       <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
-        From Shopify Payments (every store with a Shopify app). Lumé&apos;s Whop payments and PayPal disputes are not in this list. Watch for a dispute for 120 days after a chargeback threat (playbook E4).
+        Data from Shopify Payments (every store with a Shopify app). Lumé&apos;s Whop payments and PayPal disputes are not in this list. After a customer threatens a chargeback, watch for a dispute for 120 days (playbook E4).
       </div>
     </PageShell>
   )

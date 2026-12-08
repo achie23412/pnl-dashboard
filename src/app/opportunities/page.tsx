@@ -311,7 +311,7 @@ export default function OpportunitiesPage() {
     <PageShell
       title="Product Opportunities"
       breadcrumb="Front End → Product Opportunities"
-      description="Competitor research → your review → import as draft → adapt with Redo Listing → final check. Nothing is published from here."
+      description="Products our competitors sell that we don't. Steps: 1. Review. 2. Import as draft. 3. Fix the listing with Redo Listing. 4. Final check. Nothing goes live from this page."
       actions={
         <Button variant="primary" onClick={startScan} disabled={scanning || setupNeeded}>
           {scanning ? "Scanning…" : "Scan competitors"}
@@ -322,7 +322,7 @@ export default function OpportunitiesPage() {
         {scanInfo?.last_scan
           ? `Last scan ${scanInfo.last_scan} · ${scanInfo.products_in_window.toLocaleString()} products from ${scanInfo.competitors_in_window} competitors (last 45 days)`
           : "No scan yet."}
-        {" · Updates automatically every morning (06:30); season dates roll forward on their own."}
+        {" · Updates by itself every morning at 06:30. Season dates move to next year by themselves."}
       </div>
 
       <FixBanner />
@@ -343,13 +343,13 @@ export default function OpportunitiesPage() {
       )}
       {error && (
         <Notice tone="error">
-          Couldn&apos;t load or scan opportunities: {error}
-          {setupNeeded && <div className="mt-1" style={{ color: "var(--text-muted)" }}>One-time setup: paste <code>supabase/opportunities.sql</code> into the Supabase SQL editor and run it.</div>}
+          Could not load or scan products: {error}
+          {setupNeeded && <div className="mt-1" style={{ color: "var(--text-muted)" }}>Do this once: 1. Open the Supabase SQL editor. 2. Paste <code>supabase/opportunities.sql</code>. 3. Click Run.</div>}
         </Notice>
       )}
 
       {patterns.length > 0 && (
-        <Panel className="mb-4" title="Patterns across tracked competitors" sub="Observed counts, not sales.">
+        <Panel className="mb-4" title="What many competitors sell" sub="How many stores list it. Not sales numbers.">
           <div className="space-y-1">
             {patterns.map((p) => (
               <div key={p.label} className="text-[10px]">
@@ -376,7 +376,7 @@ export default function OpportunitiesPage() {
       {batch && (
         <Notice tone="success">
           <div className="flex flex-wrap items-center gap-2">
-            <span>Showing the planned batch: {batch.ids.size} products for <b>{batch.store}</b>. Check them, untick any you don&apos;t want, then click <b>Approve</b> in the bar below.</span>
+            <span>You see only the planned batch: {batch.ids.size} products for <b>{batch.store}</b>. 1. Check them. 2. Untick any you don&apos;t want. 3. Click <b>Approve</b> in the bar below.</span>
             <span className="ml-auto">
               <Button variant="ghost" size="sm" onClick={() => { setBatch(null); setSelected(new Set()) }}>Show all again</Button>
             </span>
@@ -422,7 +422,7 @@ export default function OpportunitiesPage() {
               <PillSelect
                 value={bulkStore}
                 onChange={setBulkStore}
-                options={[{ value: "", label: "Store for items without one…" }, ...STORE_NAMES.map((s) => ({ value: s }))]}
+                options={[{ value: "", label: "Store for products without a store…" }, ...STORE_NAMES.map((s) => ({ value: s }))]}
               />
               <Button variant="primary" size="sm" onClick={() => bulk("approved")}>Approve</Button>
               <Button size="sm" onClick={() => bulk("saved")}>Save for later</Button>
@@ -436,10 +436,10 @@ export default function OpportunitiesPage() {
       )}
 
       {loading ? (
-        <Loading>Loading opportunities…</Loading>
+        <Loading>Loading products…</Loading>
       ) : visible.length === 0 ? (
         opps.length === 0 ? (
-          <EmptyState title="No opportunities yet">Run &ldquo;Scan competitors&rdquo; to read your tracked competitors&apos; catalogues.</EmptyState>
+          <EmptyState title="No products yet">Click &ldquo;Scan competitors&rdquo;. It reads all products of the competitors we track.</EmptyState>
         ) : (
           <EmptyState title="Nothing here with these filters">Try another tab or clear a filter.</EmptyState>
         )
@@ -463,7 +463,7 @@ export default function OpportunitiesPage() {
         </div>
       )}
       <div className="text-[9px] mt-4" style={{ color: "var(--text-dim)" }}>
-        * currency assumed from the competitor&apos;s market. Evidence = what the scan shows; Potential = timing, catalogue gap and market fit (inferences). Rejected items only come back if 2+ more competitors start listing them.
+        * = currency is a guess, based on the competitor&apos;s country. Evidence = what the scan found. Potential = our guess from timing, missing products in our store and market fit. A rejected product only comes back if 2 or more extra competitors start selling it.
       </div>
     </PageShell>
   )
@@ -525,13 +525,13 @@ function OpportunityCard(props: {
             <Badge tone={o.status === "failed" ? "red" : "grey"}>{STATUS_LABEL[o.status]}</Badge>
           </div>
           <div className="text-[10px] mt-0.5" style={{ color: "var(--text-muted)" }}>
-            {[o.gender, o.category].filter(Boolean).join(" · ") || "Uncategorised"} · {o.competitor_count} competitor{o.competitor_count === 1 ? "" : "s"} · Evidence {o.evidence_score ?? "—"}/100 · Potential {o.commercial_score ?? "—"}/100
+            {[o.gender, o.category].filter(Boolean).join(" · ") || "No category"} · {o.competitor_count} competitor{o.competitor_count === 1 ? "" : "s"} · Evidence {o.evidence_score ?? "—"}/100 · Potential {o.commercial_score ?? "—"}/100
           </div>
           <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
             {o.event_label || o.season || "No season"}
             {o.event_date ? ` (${o.event_date})` : ""}
             {o.launch_by ? ` · launch by ${o.launch_by}${daysLeft != null ? ` (${daysLeft >= 0 ? `${daysLeft} days left` : `${-daysLeft} days late`}, ${tz})` : ""}` : ""}
-            {o.timing_source === "assumed" ? " · timing assumed" : ""}
+            {o.timing_source === "assumed" ? " · timing is a guess" : ""}
           </div>
           {o.catalogue_match && <div className="text-[10px] mt-0.5" style={{ color: "var(--orange)" }}>Possible duplicate: {o.catalogue_match}</div>}
         </div>
@@ -606,9 +606,9 @@ function OpportunityCard(props: {
                 size="sm"
                 disabled={missing.length > 0}
                 onClick={() => go("ready_for_review")}
-                title={missing.length ? `Still open: ${missing.join("; ")}` : ""}
+                title={missing.length ? `Still to do: ${missing.join("; ")}` : ""}
               >
-                Ready for final review {missing.length ? `(${missing.length} open)` : ""}
+                Ready for final review {missing.length ? `(${missing.length} still to do)` : ""}
               </Button>
             )}
             {o.status === "ready_for_review" && (
@@ -630,7 +630,7 @@ function OpportunityCard(props: {
             <table className="w-full text-[10px]">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
-                  <th className="text-left py-1 pr-2">Use</th>
+                  <th className="text-left py-1 pr-2" title="Pick which competitor version to import">Use</th>
                   <th className="text-left py-1 pr-2">Competitor product</th>
                   <th className="text-right py-1 pr-2">Price</th>
                   <th className="text-right py-1 pr-2">Best-seller #</th>
@@ -669,11 +669,11 @@ function OpportunityCard(props: {
           </div>
           <div className="grid md:grid-cols-2 gap-3 text-[10px]">
             <div>
-              <div className="font-semibold mb-1" style={{ color: "var(--text)" }}>Observed</div>
+              <div className="font-semibold mb-1" style={{ color: "var(--text)" }}>What we saw</div>
               {(d.observations || []).map((x, i) => <div key={i} style={{ color: "var(--text-muted)" }}>• {x}</div>)}
             </div>
             <div>
-              <div className="font-semibold mb-1" style={{ color: "var(--text)" }}>Inferred (not proven)</div>
+              <div className="font-semibold mb-1" style={{ color: "var(--text)" }}>Our guess (not proven)</div>
               {(d.inferences || []).map((x, i) => <div key={i} style={{ color: "var(--text-muted)" }}>• {x}</div>)}
               {d.timing_note && <div style={{ color: "var(--text-muted)" }}>• {d.timing_note}</div>}
             </div>
@@ -682,7 +682,7 @@ function OpportunityCard(props: {
               <div style={{ color: "var(--text-muted)" }}>{d.priority_reason || "Loading priority…"}</div>
             </div>
             <div>
-              <div className="font-semibold mb-1" style={{ color: "var(--orange)" }}>Data gaps & risks</div>
+              <div className="font-semibold mb-1" style={{ color: "var(--orange)" }}>Missing data and risks</div>
               {(d.data_gaps || []).map((x, i) => <div key={i} style={{ color: "var(--text-muted)" }}>• {x}</div>)}
             </div>
           </div>

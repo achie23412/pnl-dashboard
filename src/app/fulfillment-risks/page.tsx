@@ -100,11 +100,11 @@ export default function FulfillmentRisksPage() {
     <PageShell
       title="Fulfillment Risks"
       breadcrumb="Supply Chain → Fulfillment Risks"
-      description="Products and stores at risk: low stock, address errors, stuck orders, stale products. Data from ShipGoods."
+      description="Products and stores that may cause shipping problems: low stock, wrong addresses, stuck orders, products not updated for a long time. Data from ShipGoods."
       stats={[
         { label: "High risk products", value: loading ? "—" : String(highCount) },
-        { label: "Medium risk", value: loading ? "—" : String(medCount) },
-        { label: "Issue rate (30d)", value: loading ? "—" : `${issueRate}%` },
+        { label: "Medium risk products", value: loading ? "—" : String(medCount) },
+        { label: "Issue rate (last 30 days)", value: loading ? "—" : `${issueRate}%` },
         { label: "ShipGoods balance", value: summary ? `$${summary.balance_usd.toFixed(2)}` : "—" },
       ]}
       actions={
@@ -134,7 +134,7 @@ export default function FulfillmentRisksPage() {
               color: summary.waiting_process > 3 ? "var(--red)" : summary.waiting_process > 0 ? "var(--orange)" : "var(--green)",
             },
             {
-              label: "Quote pending",
+              label: "Waiting for quote",
               value: summary.quote_pending,
               total: summary.total_orders,
               color: summary.quote_pending > 0 ? "var(--orange)" : "var(--green)",
@@ -163,7 +163,7 @@ export default function FulfillmentRisksPage() {
 
       {/* Store risk summary */}
       {summary && Object.keys(summary.stores).length > 0 && (
-        <Panel title="Store fulfillment health" pad={false}>
+        <Panel title="Shipping health per store" pad={false}>
           <table className="w-full text-[11px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
@@ -220,7 +220,7 @@ export default function FulfillmentRisksPage() {
                                 {storeIssues.length} issue{storeIssues.length !== 1 ? "s" : ""} for {store}
                               </div>
                               {storeIssues.length === 0 ? (
-                                <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>No issue details available.</div>
+                                <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>No details for these issues.</div>
                               ) : (
                                 <table className="w-full text-[10px]">
                                   <thead>
@@ -228,7 +228,7 @@ export default function FulfillmentRisksPage() {
                                       <th className="text-left py-1 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Order</th>
                                       <th className="text-left py-1 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Problem</th>
                                       <th className="text-right py-1 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Amount</th>
-                                      <th className="text-right py-1 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Age</th>
+                                      <th className="text-right py-1 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Time since order</th>
                                       <th className="text-left py-1 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Tracking</th>
                                     </tr>
                                   </thead>
@@ -303,10 +303,10 @@ export default function FulfillmentRisksPage() {
                   <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
                   <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Variant</th>
                   <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Stock</th>
-                  <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Unit price</th>
+                  <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Price per unit</th>
                   <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Countries</th>
                   <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Reasons</th>
-                  <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Updated</th>
+                  <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Last updated</th>
                 </tr>
               </thead>
               <tbody>
@@ -357,20 +357,20 @@ export default function FulfillmentRisksPage() {
       )}
 
       {!loading && products.length === 0 && !error && (
-        <EmptyState title="No fulfillment risks">All ShipGoods products have healthy stock levels and no issues.</EmptyState>
+        <EmptyState title="No shipping risks">All ShipGoods products have enough stock and no issues.</EmptyState>
       )}
 
       {/* Balance warning */}
       {summary && summary.balance_usd < -500 && (
         <Notice tone="warning">
-          ShipGoods balance is ${summary.balance_usd.toFixed(2)} USD. Consider topping up to avoid fulfillment delays.
+          ShipGoods balance is ${summary.balance_usd.toFixed(2)} USD. Top up the balance so orders do not get delayed.
         </Notice>
       )}
 
       <div className="text-[9px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
-        <div>• Risk is based on stock levels and data freshness from ShipGoods products endpoint.</div>
-        <div>• High risk: out of stock or &le;5 units. Medium risk: &le;20 units or not updated in 30+ days.</div>
-        <div>• Issue rate = (address errors + stuck orders) / total orders in the last 30 days.</div>
+        <div>• Risk is based on stock and on when ShipGoods last updated the product.</div>
+        <div>• High risk: out of stock, or 5 units or less. Medium risk: 20 units or less, or not updated for 30+ days.</div>
+        <div>• Issue rate = (wrong addresses + stuck orders) ÷ all orders in the last 30 days.</div>
       </div>
     </PageShell>
   )

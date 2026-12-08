@@ -183,7 +183,7 @@ export function KPICards({
         icon={ICONS.roas}
         value={`${data.roas.toFixed(2)}x`}
         sub={be > 0
-          ? `BE: ${be.toFixed(2)}x · ${data.roas >= be ? "Above breakeven" : data.roas >= 1 ? "Break-even zone" : "Below break-even"}`
+          ? `Break-even: ${be.toFixed(2)}x · ${data.roas >= be ? "Above break-even" : data.roas >= 1 ? "Break-even zone" : "Below break-even"}`
           : data.roas >= 1 ? "Break-even zone" : "Below break-even"}
         valueColor={roasColor}
         accentColor={roasColor === "var(--green)" ? "#34d399" : roasColor === "var(--orange)" ? "#D4903A" : "#f87171"}
@@ -205,8 +205,8 @@ export function KPICards({
         icon={ICONS.cvr}
         value={data.cvr !== null ? `${data.cvr.toFixed(2)}%` : "—"}
         sub={data.cvr !== null
-          ? `Orders ÷ ${fmt(data.sessions)} human sessions`
-          : "Waiting for Shopify sessions (daily refresh)"}
+          ? `Orders ÷ ${fmt(data.sessions)} visits (bots not counted)`
+          : "No Shopify visits yet. They come with the daily update."}
         valueColor="var(--text)"
         accentColor="#8B6BB0"
         delta={data.cvr !== null && prevData?.cvr != null ? <Delta current={data.cvr} previous={prevData.cvr} /> : undefined}
@@ -215,7 +215,7 @@ export function KPICards({
         title="COGS"
         icon={ICONS.cogs}
         value={`€${fmt(data.cogs + data.estCogs)}`}
-        sub={`${data.cogsPercent.toFixed(1)}% of rev · <span style="color:${confColor}">${confLabel}</span>${estLabel}`}
+        sub={`${data.cogsPercent.toFixed(1)}% of revenue · <span style="color:${confColor}">${confLabel}</span>${estLabel}`}
         valueColor="var(--orange)"
         accentColor="#D4903A"
         href="/supplier-costs"

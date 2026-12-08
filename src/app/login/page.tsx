@@ -25,7 +25,7 @@ export default function LoginPage() {
       const { role } = await res.json().catch(() => ({ role: null }))
       router.push(role === "cs" ? "/inbox-queue" : "/")
     } else {
-      setError("Invalid username or password")
+      setError("Wrong username or password. Please try again.")
     }
     setLoading(false)
   }

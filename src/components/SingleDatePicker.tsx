@@ -84,7 +84,7 @@ export function SingleDatePicker({
   const quick = [
     { label: "Today", v: today },
     { label: "Tomorrow", v: iso(plus(now, 1)) },
-    { label: "Next Mon", v: nextMonday },
+    { label: "Next Monday", v: nextMonday },
     { label: "In a week", v: iso(plus(now, 7)) },
     ...(allowEmpty ? [{ label: "No date", v: "" }] : []),
   ]

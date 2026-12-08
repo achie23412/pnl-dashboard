@@ -103,7 +103,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
         <div>
           <div className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>Plan the next upload</div>
           <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
-            How many products to upload and which mix, worked out from your data. Pre-selects them below; nothing is approved until you click Approve.
+            How many products to upload, and which ones, based on your data. It selects them in the list below. Nothing is approved until you click Approve.
           </div>
         </div>
         <span className="text-[11px]" style={{ color: "#a5b4fc" }}>{open ? "Hide" : "Open"}</span>
@@ -114,7 +114,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <PillSelect label="Store" value={store} onChange={(v) => { setStore(v); setPlan(null) }} options={Object.keys(STORES)} />
             <PillSelect
-              label="Cover"
+              label="Plan for"
               value={String(days)}
               onChange={(v) => { setDays(Number(v)); setPlan(null) }}
               options={[1, 3, 7, 14].map((d) => ({ value: String(d), label: `next ${d} day${d === 1 ? "" : "s"}` }))}
@@ -131,7 +131,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                 {[
                   { l: "Upload now", v: String(plan.amount), s: `products for ${plan.store}` },
                   { l: "Capacity", v: String(plan.capacity), s: `${PUBLISH_PER_DAY}/day × ${plan.days} day${plan.days === 1 ? "" : "s"} (Drafting SOP)` },
-                  { l: "Already in pipeline", v: String(plan.pipeline), s: "approved → ready, not live yet" },
+                  { l: "Already in progress", v: String(plan.pipeline), s: "approved, not live yet" },
                   { l: "Good candidates", v: String(plan.available), s: "high + medium priority, not in store yet" },
                 ].map((k) => (
                   <div key={k.l} className="rounded-lg p-3" style={box}>
@@ -157,8 +157,8 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                         <th className="text-left font-medium pb-1">Category</th>
                         <th className="text-right font-medium pb-1 px-2">Upload</th>
                         <th className="text-right font-medium pb-1 px-2">Candidates</th>
-                        <th className="text-right font-medium pb-1 px-2">Your live</th>
-                        <th className="text-right font-medium pb-1 px-2">Your 30d spend → sales</th>
+                        <th className="text-right font-medium pb-1 px-2">Live now</th>
+                        <th className="text-right font-medium pb-1 px-2">Your ad spend → sales (30 days)</th>
                         <th className="text-left font-medium pb-1 pl-2">Why</th>
                       </tr>
                     </thead>
@@ -181,7 +181,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                     </div>
                   )}
                   <div className="mt-1 text-[10px]" style={{ color: "var(--text-dim)" }}>
-                    Your sales per product come from Shopify orders (last 30 days); spend from Google Ads per product. Rules: ROAS ≥ 2.5 (OAK target) → more, spend with no sales → fewer, no live products in a category → small boost, a category above 30% of the store → less, max 40% of the batch per category.
+                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Max 40% of the batch per category.
                   </div>
                 </div>
               )}
@@ -192,7 +192,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                     Select these {plan.picks.length} for {plan.store}
                   </button>
                   <span style={{ color: "var(--text-dim)" }}>
-                    Shows only this batch in the list below with the store set; then click Approve in the bar.
+                    1. Click to show only this batch below, with the store filled in. 2. Then click Approve in the bar.
                   </span>
                 </div>
               ) : (
@@ -230,8 +230,8 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   )
   const available = cands.length
   const amount = Math.max(0, Math.min(capacity - pipeline, available))
-  if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are already between approved and ready — that covers the next ${days} day(s) at ${PUBLISH_PER_DAY}/day, so finish those first.`)
-  if (available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}; low-priority ones are left out on purpose. Run a new competitor scan to find more.`)
+  if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day(s) at ${PUBLISH_PER_DAY}/day. Finish those first.`)
+  if (available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Low-priority ones are left out on purpose. Run a new competitor scan to find more.`)
 
   // Your own results per category (last 30 days)
   const own = new Map<string, { spend: number; revenue: number }>()
@@ -242,7 +242,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     o.revenue += p.sales_revenue || 0
     own.set(c, o)
   }
-  if (!a.catalog.some((p) => p.store === store && (p.ad_spend || 0) > 0)) notes.push("No per-product ad data for this store came back, so your own results don't weigh in this time.")
+  if (!a.catalog.some((p) => p.store === store && (p.ad_spend || 0) > 0)) notes.push("No ad data per product came back for this store. So your own results are not used this time.")
   // Live coverage per category
   const liveCount = new Map<string, number>()
   const liveStore = a.live.filter((l) => l.store === store)
@@ -266,10 +266,10 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       else if (roas !== null && roas < 1.8) { mult *= 0.8; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
       else why.push(`your ROAS ${roas?.toFixed(1)}x, ok`)
     } else why.push("not enough of your own data yet")
-    if (live === 0) { mult *= 1.2; why.push("gap: none live yet") }
-    else if (live / liveTotal >= 0.3) { mult *= 0.8; why.push(`already ${Math.round((live / liveTotal) * 100)}% of the store`) }
+    if (live === 0) { mult *= 1.2; why.push("none live yet → a few more") }
+    else if (live / liveTotal >= 0.3) { mult *= 0.8; why.push(`already ${Math.round((live / liveTotal) * 100)}% of the store → fewer`) }
     const urgent = list.filter((o) => o.launch_by && o.launch_by <= windowEnd).length
-    if (urgent) why.push(`${urgent} with a launch deadline in the window`)
+    if (urgent) why.push(`${urgent} with a launch deadline in this period`)
     const comp = list.reduce((s, o) => s + o.competitor_count, 0)
     why.unshift(`${comp} competitor listings`)
     cats.push({ category, slots: 0, candidates: list.length, urgent, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, why })
@@ -318,7 +318,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
 
   const women = picks.filter((p) => p.gender === "women").length
   const men = picks.filter((p) => p.gender === "men").length
-  if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by <= windowEnd).length} have a season deadline inside the window and go first.`)
+  if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by <= windowEnd).length} have a season deadline in this period and go first.`)
 
   return { store, days, capacity, pipeline, available, amount, cats, picks, notes }
 }

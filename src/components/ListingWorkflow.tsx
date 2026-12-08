@@ -189,7 +189,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   const deleteSelected = async () => {
     const ids = picked.filter((j) => DELETABLE.includes(j.status)).map((j) => j.id)
     if (!ids.length) return
-    if (!confirm(`Delete ${ids.length} product${ids.length === 1 ? "" : "s"} from the workflow? Nothing in Shopify is touched.`)) return
+    if (!confirm(`Delete ${ids.length} product${ids.length === 1 ? "" : "s"} from this list? Nothing changes in Shopify.`)) return
     setBulk({ label: "Deleting", done: 0, total: ids.length })
     let deleted = 0
     for (let i = 0; i < ids.length; i += 200) {
@@ -203,7 +203,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     }
     setBulk(null)
     setSelected(new Set())
-    setBulkMsg(deleted === ids.length ? `Deleted ${deleted}.` : `Deleted ${deleted} of ${ids.length}; reload to see what's left.`)
+    setBulkMsg(deleted === ids.length ? `Deleted ${deleted}.` : `Deleted ${deleted} of ${ids.length}. Reload the page to see what is left.`)
     load()
   }
 
@@ -243,7 +243,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       {/* Step strip */}
       <div className="glass rounded-xl p-4">
         <div className="flex flex-wrap items-center gap-2 text-[10px] mb-3" style={{ color: "var(--text-dim)" }}>
-          {["1 Paste product links", "2 New listing (Ascend SOP)", "3 GMC check", "4 You check before / after", "5 Shopify draft", "6 Publish (max 10/day)"].map((s, i) => (
+          {["1 Paste product links", "2 Write new listing (Ascend SOP)", "3 GMC check", "4 You compare before and after", "5 Shopify draft", "6 Publish (max 10/day)"].map((s, i) => (
             <span key={i} className="flex items-center gap-2">
               <span className="px-2 py-1 rounded-md" style={{ background: "rgba(99,102,241,0.1)", color: "#a5b4fc" }}>{s}</span>
               {i < 5 && <span>→</span>}
@@ -274,17 +274,17 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             className="px-4 py-2 rounded-lg text-[11px] font-semibold disabled:opacity-50"
             style={{ background: "linear-gradient(135deg, #6366f1, #8b5cf6)", color: "#fff" }}
           >
-            {running ? `Working… ${running.done}/${running.total}` : "Run workflow"}
+            {running ? `Working… ${running.done}/${running.total}` : "Write listings"}
           </button>
         </div>
         <div className="text-[10px] mt-2" style={{ color: "var(--text-dim)" }}>
-          Nothing goes to Shopify until you approve it. Approved products go in as a draft first; publishing is a separate click, max {limit} per store per day.
+          Nothing goes to Shopify until you approve it. Approved products go in as a draft first. Publishing is a separate click, max {limit} per store per day.
         </div>
       </div>
 
       {loadError && (
         <div className="rounded-lg px-3 py-2 text-[11px]" style={{ background: "rgba(239,68,68,0.1)", color: "#f87171" }}>
-          Couldn&apos;t load the workflow: {loadError}
+          Could not load the list: {loadError}
         </div>
       )}
 
@@ -322,7 +322,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               className="px-3 py-1.5 rounded-lg text-[11px] font-semibold disabled:opacity-50"
               style={{ background: "#0ea5e9", color: "#fff" }}
             >
-              {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Push all drafts (${approvedJobs.length})`}
+              {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Put all in Shopify as draft (${approvedJobs.length})`}
             </button>
           )}
           <div className="ml-auto text-[10px]" style={{ color: "var(--text-dim)" }}>
@@ -360,7 +360,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                 <>
                   {stage === "review" && (
                     <>
-                      <button onClick={() => runSelected("approve", "Approving", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected are GMC ok with a price" : ""} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "#10b981", color: "#fff" }}>
+                      <button onClick={() => runSelected("approve", "Approving", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected products pass the GMC check and have a price" : ""} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "#10b981", color: "#fff" }}>
                         Approve ({pickedReady})
                       </button>
                       <button onClick={() => runSelected("reject", "Rejecting", "Rejected")} className="px-3 py-1 rounded-lg font-medium" style={{ background: "rgba(148,163,184,0.12)", color: "#cbd5e1" }}>
@@ -370,7 +370,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                   )}
                   {stage === "approved" && (
                     <button onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft")} className="px-3 py-1 rounded-lg font-semibold" style={{ background: "#0ea5e9", color: "#fff" }}>
-                      Push to Shopify as draft ({picked.length})
+                      Put in Shopify as draft ({picked.length})
                     </button>
                   )}
                   {(stage === "approved" || stage === "rejected") && (
@@ -384,7 +384,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                 </>
               )}
             </div>
-            {bulkMsg && !bulk && <div className="w-full text-[10px]" style={{ color: "var(--text-dim)" }}>{bulkMsg} Deleting only removes products from this list; nothing in Shopify is touched.</div>}
+            {bulkMsg && !bulk && <div className="w-full text-[10px]" style={{ color: "var(--text-dim)" }}>{bulkMsg} Delete only removes products from this list. Nothing changes in Shopify.</div>}
           </div>
         )}
         {visible.length === 0 && (
@@ -513,7 +513,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
     await act(next)
   }
   const remove = async () => {
-    if (!confirm("Delete this product from the workflow? (Nothing in Shopify is touched.)")) return
+    if (!confirm("Delete this product from the list? Nothing changes in Shopify.")) return
     await fetch(`/api/listing-workflow?id=${job.id}`, { method: "DELETE" })
     onReload()
   }
@@ -566,7 +566,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
                     <span className={field} style={{ color: "var(--text-dim)", marginBottom: 0 }}>Your price</span>
                     <input value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} inputMode="decimal" className="w-24 rounded-md px-2 py-1" style={input} />
                     <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>
-                      Starts at the source price. Coach rule: competitor-based (median of lookalike stores), UK ends in .95. Other variants keep the source&apos;s price gaps.
+                      Starts at the source price. Coach rule: use the middle price (median) of similar stores. UK prices end in .95. Other variants keep the same price gaps as the source.
                     </span>
                   </div>
                 </>
@@ -580,7 +580,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
           {job.after && (
             <div className="rounded-lg p-3 mb-3" style={{ ...box, border: `1px solid ${ready ? "rgba(52,211,153,0.25)" : "rgba(248,113,113,0.3)"}` }}>
               <div className={field} style={{ color: ready ? "#34d399" : "#f87171" }}>
-                GMC pre-launch check · {ready ? "ready to list" : "fix the red items before approving"}
+                GMC check before launch · {ready ? "ready to list" : "fix the red items before you approve"}
               </div>
               {liveIssues.length === 0 ? (
                 <div style={{ color: "#34d399" }}>No issues found.</div>
@@ -595,7 +595,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
                 </ul>
               )}
               <div className="text-[9px] mt-2" style={{ color: "var(--text-dim)" }}>
-                Checked here: text, title, price, images. Not checked: GTIN/brand, shipping settings, landing page — Merchant Center checks those after the feed syncs.
+                Checked here: text, title, price, images. Not checked here: GTIN/brand, shipping settings, landing page. Merchant Center checks those after the feed updates.
               </div>
             </div>
           )}

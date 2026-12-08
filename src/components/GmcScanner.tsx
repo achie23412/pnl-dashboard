@@ -36,11 +36,11 @@ export function GmcScanner() {
   const scanLink = async () => {
     setError(null)
     const jsonUrl = productJsonUrl(url)
-    if (!jsonUrl) return setError("That isn't a product link. It should contain /products/… (a Shopify product page).")
+    if (!jsonUrl) return setError("This is not a product link. Use a Shopify product page link with /products/… in it.")
     setBusy(true)
     try {
       const res = await fetch(jsonUrl)
-      if (!res.ok) throw new Error(`The store answered ${res.status}. Only Shopify stores work here; for others, use "Type it in".`)
+      if (!res.ok) throw new Error(`The store gave error ${res.status}. Only Shopify stores work here. For other stores, use "Type it in".`)
       const { product: p } = await res.json()
       const input: LiveProductInput = {
         title: p.title || "",
@@ -64,7 +64,7 @@ export function GmcScanner() {
 
   const scanManual = () => {
     setError(null)
-    if (!manual.title.trim()) return setError("Add at least a title.")
+    if (!manual.title.trim()) return setError("Add a title first.")
     const input: LiveProductInput = {
       title: manual.title,
       descriptionText: manual.description,
@@ -108,7 +108,7 @@ export function GmcScanner() {
             {tab("manual", "Type it in")}
           </div>
           <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
-            Making a listing in "New listings"? It runs this check for you. Already live? See{" "}
+            Making a listing in &quot;New listings&quot;? That page runs this check for you. Product already live? See{" "}
             <Link href="/listings" className="underline">Listings</Link>.
           </div>
         </div>

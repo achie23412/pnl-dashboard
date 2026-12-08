@@ -8,7 +8,7 @@ import { Badge, Button, Notice } from "@/components/ui"
 import type { EvidencePack } from "@/lib/dispute-evidence"
 
 const FIELD_LABELS: { key: "uncategorizedText" | "accessActivityLog" | "refundRefusalExplanation" | "refundPolicyDisclosure"; label: string; rows: number }[] = [
-  { key: "uncategorizedText", label: "Response: executive summary → timeline → evidence → conclusion (main evidence text)", rows: 22 },
+  { key: "uncategorizedText", label: "Main response text: summary → timeline → evidence → conclusion", rows: 22 },
   { key: "accessActivityLog", label: "Activity log (order, payment, shipping scans)", rows: 7 },
   { key: "refundRefusalExplanation", label: "Why no refund was given", rows: 2 },
   { key: "refundPolicyDisclosure", label: "Refund policy disclosure", rows: 2 },
@@ -39,12 +39,12 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
     setBusy(true); setMsg(null)
     const r = await fetch("/api/disputes/evidence", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, id: pack.disputeId, fields }) })
     const j = await r.json().catch(() => ({}))
-    setMsg(j.ok ? { tone: "success", text: "Saved in Shopify's evidence form. Open the order in Shopify, check it and click Submit response before the deadline." } : { tone: "error", text: j.error || `HTTP ${r.status}` })
+    setMsg(j.ok ? { tone: "success", text: "Saved in Shopify's evidence form. Next: 1. Open the order in Shopify. 2. Check the text. 3. Click Submit response before the deadline." } : { tone: "error", text: j.error || `HTTP ${r.status}` })
     setBusy(false)
   }
   const writeWithClaude = async () => {
     if (!pack || !fields) return
-    if (/\S/.test(fields.uncategorizedText) && !confirm("Claude rewrites the response text from the facts above. Your edits in that box will be replaced. Continue?")) return
+    if (/\S/.test(fields.uncategorizedText) && !confirm("Claude will rewrite the response text from the facts above. Your edits in that box will be lost. Continue?")) return
     setWriting(true); setMsg(null)
     try {
       const r = await fetch("/api/disputes/write", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pack: { ...pack, fields } }) })
@@ -70,7 +70,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
   if (!pack || !fields) return (
     <div className="mb-2">
       <Button size="sm" variant="primary" onClick={build} disabled={busy}>{busy ? "Collecting evidence…" : "Build evidence pack"}</Button>
-      <span className="ml-2 text-[10px]" style={{ color: "var(--text-dim)" }}>Pulls the payment checks, addresses, tracking, delivery scans and customer history from Shopify and writes the rebuttal.</span>
+      <span className="ml-2 text-[10px]" style={{ color: "var(--text-dim)" }}>Gets payment checks, addresses, tracking, delivery scans and customer history from Shopify. Then it writes the reply to the dispute.</span>
       {msg && <div className="mt-2"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
     </div>
   )
@@ -84,8 +84,8 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
         {pack.reason && <span className="text-[10px]">Reason: {pack.reason.replace(/_/g, " ").toLowerCase()}</span>}
         {pack.shopifyEvidence?.submitted && <Badge tone="blue">Already submitted in Shopify</Badge>}
       </div>
-      {!pack.open && <Notice tone="info">This dispute is {String(pack.status || "closed").replace(/_/g, " ").toLowerCase()}, so evidence can&apos;t be sent anymore. The pack is shown for reference.</Notice>}
-      {pack.missing.length > 0 && <Notice tone="warning">Not readable: {pack.missing.join("; ")}.</Notice>}
+      {!pack.open && <Notice tone="info">This dispute is {String(pack.status || "closed").replace(/_/g, " ").toLowerCase()}, so you can no longer send evidence. The pack is shown only so you can look at it.</Notice>}
+      {pack.missing.length > 0 && <Notice tone="warning">Could not read: {pack.missing.join("; ")}.</Notice>}
 
       <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1 my-2">
         {pack.checks.map((c) => (
@@ -112,7 +112,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
 
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <Button size="sm" variant="primary" onClick={writeWithClaude} disabled={busy || writing}>{writing ? "Claude is writing…" : "Write response with Claude"}</Button>
-        <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Uses only the facts above; anything missing stays a [CS: …] line.</span>
+        <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Uses only the facts above. Anything missing stays as a [CS: …] line.</span>
       </div>
 
       {FIELD_LABELS.map((f) => (
@@ -133,11 +133,11 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
       )}
       {placeholders > 0 && <Notice tone="warning">{placeholders} field{placeholders > 1 ? "s" : ""} still contain a [CS: …] line. Fill it in with what really happened, or delete it, before saving.</Notice>}
       <div className="flex flex-wrap items-center gap-2 mt-2">
-        {pack.canSave && <Button size="sm" variant="primary" onClick={save} disabled={busy || placeholders > 0}>{busy ? "Saving…" : "Save to Shopify (doesn't submit)"}</Button>}
+        {pack.canSave && <Button size="sm" variant="primary" onClick={save} disabled={busy || placeholders > 0}>{busy ? "Saving…" : "Save to Shopify (does not submit)"}</Button>}
         <Button size="sm" onClick={copyAll}>Copy texts</Button>
-        <Button size="sm" variant="ghost" onClick={build} disabled={busy}>Rebuild</Button>
+        <Button size="sm" variant="ghost" onClick={build} disabled={busy}>Build again</Button>
         {pack.adminDisputeUrl && <a href={pack.adminDisputeUrl} target="_blank" rel="noreferrer" className="underline text-[10px]" style={{ color: "#a5b4fc" }}>Open order in Shopify to submit</a>}
-        {pack.open && !pack.shopifyEvidence && <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Shopify&apos;s evidence form couldn&apos;t be read for this dispute (see the note above), so copy the texts into Shopify.</span>}
+        {pack.open && !pack.shopifyEvidence && <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Could not read Shopify&apos;s evidence form for this dispute (see the note above). Copy the texts into Shopify yourself.</span>}
       </div>
       {msg && <div className="mt-2"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
     </div>

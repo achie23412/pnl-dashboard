@@ -127,7 +127,7 @@ export default function ProductAlertsPage() {
     <PageShell
       title="Product Alerts"
       breadcrumb="Front End → Product Alerts"
-      description="Each alert says what the issue is, why (the numbers) and how to fix it: GMC-disapproved products first, then the Ascend Drafting System SOP (last 30 / 14 / 7 days)."
+      description="Each alert shows the problem, why (the numbers) and how to fix it. First products Google (GMC) rejected, then the Ascend Drafting System rules (last 30 / 14 / 7 days)."
       stats={[
         { label: "Open alerts", value: loading ? "—" : String(open.length) },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
@@ -149,18 +149,18 @@ export default function ProductAlertsPage() {
         />
       </FilterBar>
 
-      {error && <Notice tone="error">Couldn&apos;t load product data: {error}.</Notice>}
+      {error && <Notice tone="error">Could not load product data: {error}.</Notice>}
       {warnings.length > 0 && (
-        <Notice tone="warning">Some data didn&apos;t load, so alerts may be incomplete: {warnings.join("; ")}</Notice>
+        <Notice tone="warning">Some data did not load, so some alerts may be missing: {warnings.join("; ")}</Notice>
       )}
 
       {loading ? (
         <Loading>Checking products against the drafting rules…</Loading>
       ) : visible.length === 0 ? (
         done.length ? (
-          <EmptyState title="All alerts handled">Done alerts come back if their numbers change.</EmptyState>
+          <EmptyState title="All alerts done">A done alert comes back if its numbers change.</EmptyState>
         ) : (
-          <EmptyState title="No alerts">Nothing crosses a drafting rule or breakeven right now.</EmptyState>
+          <EmptyState title="No alerts">No product breaks a drafting rule or goes below breakeven right now.</EmptyState>
         )
       ) : (
         <div className="space-y-2">
@@ -227,8 +227,8 @@ export default function ProductAlertsPage() {
         </div>
       )}
       <div className="text-[9px] mt-4" style={{ color: "var(--text-dim)" }}>
-        Done alerts come back automatically if their numbers change (for example, a product that keeps spending after you marked it done).
-        Product rules apply to Google stores (per-product spend from Google Shopping). Meta/TikTok stores get a store-level alert. Not covered yet: single-variant rule and live-date rules 2–3 (need Shopify product data), refund spikes (refunds arrive with the nightly refresh), competitor price changes.
+        A done alert comes back by itself if its numbers change (for example, a product keeps spending after you marked it done).
+        Product rules are for Google stores (spend per product from Google Shopping). Meta/TikTok stores get one alert per store. Not checked yet: single-variant rule, live-date rules 2–3 (need Shopify product data), sudden rise in refunds (refunds come in with the nightly update), competitor price changes.
       </div>
     </PageShell>
   )

@@ -88,13 +88,13 @@ export default function PriceDeductionsPage() {
     <PageShell
       title="Price Deductions"
       breadcrumb="Customer Service → Price Deductions"
-      description={`Volume tiers with the supplier, from ShipGoods units in the last 30 days: ask for a volume discount at ${TIERS[0]} units, a bigger one at ${TIERS[1]}. Log what you asked and the agreed price to see the saving.`}
+      description={`Ask the supplier for a lower price when we sell more. Units come from ShipGoods (last 30 days). At ${TIERS[0]} units, ask for a volume discount. At ${TIERS[1]} units, ask for a bigger one. Save what you asked and the agreed price. Then you see the saving.`}
       stats={[
-        { label: "Products tracked", value: products ? String(rows.length) : "—", sub: "5+ units in 30 days" },
+        { label: "Products", value: products ? String(rows.length) : "—", sub: "5+ units in 30 days" },
         { label: `At tier 1 (${TIERS[0]})`, value: String(rows.filter((r) => r.tier === 1).length) },
         { label: `At tier 2 (${TIERS[1]})`, value: String(rows.filter((r) => r.tier === 2).length) },
-        { label: "Near next tier", value: String(rows.filter((r) => r.near).length), sub: `${NEAR * 100}%+ of the way` },
-        { label: "Saving agreed", value: `$${Math.round(savings)}`, sub: "per 30 days at current volume, USD" },
+        { label: "Close to next tier", value: String(rows.filter((r) => r.near).length), sub: `${NEAR * 100}%+ of the way there` },
+        { label: "Saving agreed", value: `$${Math.round(savings)}`, sub: "per 30 days at today's volume, USD" },
       ]}
     >
       <FixBanner />
@@ -104,19 +104,19 @@ export default function PriceDeductionsPage() {
         <FilterSelect label="Tier" options={[
           { value: "tier2", label: `Tier 2 (${TIERS[1]}+)`, count: rows.filter((r) => r.tier === 2).length },
           { value: "tier1", label: `Tier 1 (${TIERS[0]}+)`, count: rows.filter((r) => r.tier === 1).length },
-          { value: "near", label: "Near tier 1", count: rows.filter((r) => r.tier === 0 && r.near).length },
-          { value: "below", label: "Below", count: rows.filter((r) => r.tier === 0 && !r.near).length },
+          { value: "near", label: "Close to tier 1", count: rows.filter((r) => r.tier === 0 && r.near).length },
+          { value: "below", label: "Not close yet", count: rows.filter((r) => r.tier === 0 && !r.near).length },
         ]} value={fTier} onChange={setFTier} />
       </FilterBar>
 
       {!products && !error && <Loading>Loading ShipGoods units and costs…</Loading>}
-      {products && shown.length === 0 && <EmptyState title="No products in this view">Products show once they have 5+ units shipped through ShipGoods in the last 30 days.</EmptyState>}
+      {products && shown.length === 0 && <EmptyState title="No products in this view">A product shows here after 5+ units shipped through ShipGoods in the last 30 days.</EmptyState>}
       {products && shown.length > 0 && (
         <Panel pad={false} className="mb-4">
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap">
               <thead><tr style={{ color: "var(--text-dim)" }}>
-                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Units (30d)</th><th className={`${TH} text-left`}>Progress</th><th className={`${TH} text-right`}>Avg cost</th><th className={`${TH} text-right`}>Quote</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}>Saving / 30d</th>
+                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Units (30 days)</th><th className={`${TH} text-left`}>Progress</th><th className={`${TH} text-right`}>Avg cost (USD)</th><th className={`${TH} text-right`}>Quoted price</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}>Saving per 30 days</th>
               </tr></thead>
               <tbody>
                 {shown.map((r) => {
@@ -141,10 +141,10 @@ export default function PriceDeductionsPage() {
                       </tr>
                       {open === r.key && (
                         <tr><td colSpan={7} className="px-3 pb-3 whitespace-normal text-[11px]" style={{ color: "var(--text-muted)" }}>
-                          <div className="mb-2">{r.tier ? `${r.qty} units in 30 days at ${usd(r.avg)} average. Ask the supplier for a tier ${r.tier} price on this volume; every $0.50 off saves ${usd(0.5 * r.qty)} a month.` : `${r.qty} of ${TIERS[0]} units for tier 1. Ask once it passes ${TIERS[0]}.`}</div>
+                          <div className="mb-2">{r.tier ? `${r.qty} units in 30 days. Average cost ${usd(r.avg)}. Ask the supplier for a tier ${r.tier} price for this volume. Every $0.50 off saves ${usd(0.5 * r.qty)} a month.` : `${r.qty} of ${TIERS[0]} units for tier 1. Ask the supplier when it passes ${TIERS[0]}.`}</div>
                           <div className="flex flex-wrap items-center gap-2">
                             <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Agreed unit price (USD)" className="px-2 py-1 rounded-md text-[11px] w-[160px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
-                            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (who, when, conditions)" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[200px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
+                            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (who, when, any conditions)" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[200px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
                             {STATUSES.map((s) => <Button key={s.value} size="sm" variant={r.flag?.status === s.value ? "primary" : "secondary"} disabled={s.value === "agreed" && !(Number(price.replace(",", ".")) > 0)} onClick={() => save(r, s.value)}>{s.label}</Button>)}
                           </div>
                         </td></tr>
@@ -158,7 +158,7 @@ export default function PriceDeductionsPage() {
         </Panel>
       )}
       <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
-        Units and costs from ShipGoods order costs (USD), last 30 days, same data as Supplier Costs. Tiers: {TIERS[0]} units (Supplier Costs&apos; &quot;request volume discount&quot;) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days.
+        Units and costs come from ShipGoods order costs (USD), last 30 days. Same data as Supplier Costs. Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days.
       </div>
     </PageShell>
   )

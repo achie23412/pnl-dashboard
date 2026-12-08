@@ -179,7 +179,7 @@ export default function ProfitLossPage() {
     { key: "roas", label: "ROAS", fmt: (l) => xr(l.roas) },
     { key: "groas", label: "Gross ROAS", fmt: (l) => xr(l.grossRoas) },
     { key: "ppct", label: "Profit %", fmt: (l) => pct(l.profitPct), color: (l) => (l.profitPct === null ? undefined : l.profitPct >= 0 ? "var(--green)" : "var(--red)") },
-    { key: "cpct", label: "COG %", fmt: (l) => pct(l.cogPct) },
+    { key: "cpct", label: "COGS %", fmt: (l) => pct(l.cogPct) },
   ]
 
   const table = (head: string, rows: { label: string; line: Line; dim?: boolean }[], total?: { label: string; line: Line }) => (
@@ -218,7 +218,7 @@ export default function ProfitLossPage() {
     <PageShell
       title="Profit & Loss"
       breadcrumb="Finance → Profit & Loss"
-      description="Built on the Ascend profit sheet: same columns, same fees (Google stores: transaction fee 6% of gross revenue; media buyer fee from its start date in Store Settings). Filled automatically from Shopify revenue, Windsor ad spend, refunds and COGS. All amounts in EUR."
+      description="Profit per store, per day and per month. Same columns and fees as the Ascend profit sheet. Google stores pay a 6% transaction fee on gross revenue. The media buyer fee starts on the date set in Store Settings. The numbers fill in by themselves from Shopify, Windsor (ad spend), refunds and COGS. All amounts are in EUR."
       stats={raw ? [
         { label: `Gross revenue · ${monthLabel(month)}`, value: eur0(t.gross), sub: `${t.orders} orders · ${scopeLabel}` },
         { label: "Ad spend", value: eur0(t.ad), sub: `+ ${eur0(t.mb)} media buyer fee` },
@@ -250,7 +250,7 @@ export default function ProfitLossPage() {
         />
       </FilterBar>
 
-      {error && <Notice tone="error">Couldn&apos;t load profit data: {error}.</Notice>}
+      {error && <Notice tone="error">Could not load the profit numbers: {error}.</Notice>}
       {!raw && !error && <Loading>Loading revenue, ad spend, refunds and COGS…</Loading>}
 
       {raw && (
@@ -302,10 +302,10 @@ export default function ProfitLossPage() {
           </Panel>
 
           <div className="text-[10px] space-y-1" style={{ color: "var(--text-dim)" }}>
-            <div>Same formulas as the Ascend profit sheet: net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = net ÷ ad spend · gross ROAS = gross ÷ ad spend.</div>
-            <div>Fees: transaction 6% of gross revenue on the Google stores (Setup tab); media buyer fee (% of ad spend) only from the start date set in Store Settings. LUMEGLASSES (and Blinky until it stopped on 25 Nov): transaction fee {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}%.</div>
-            <div>* Cost of goods with a star includes an estimate (average COGS per order) for days without ShipGoods COGS. The sheet currently types a flat 30%.</div>
-            <div>Differences vs the sheet: amounts use the daily ECB rate (the sheet one rate per month); ad spend is the full Google Ads day from Windsor (the sheet&apos;s daily split is typed by hand). Dashboard data starts {firstData ? new Date(firstData + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "late Oct 2026"}, so September only exists in the sheet.</div>
+            <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = net ÷ ad spend · gross ROAS = gross ÷ ad spend.</div>
+            <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. LUMEGLASSES (and Blinky until it stopped on 25 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
+            <div>* A star on cost of goods means part of it is an estimate. On days without ShipGoods COGS we use the average COGS per order. The sheet uses a flat 30% for now.</div>
+            <div>Differences with the sheet: 1. We use the ECB exchange rate of each day. The sheet uses one rate per month. 2. Ad spend is the full Google Ads day from Windsor. In the sheet the daily split is typed by hand. 3. Dashboard data starts {firstData ? new Date(firstData + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "late Oct 2026"}, so September only exists in the sheet.</div>
           </div>
         </>
       )}

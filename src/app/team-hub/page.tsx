@@ -156,8 +156,8 @@ export default function TeamHubPage() {
       breadcrumb="Team Hub"
       description={
         teamData
-          ? `${teamData.org_name} — Team activity from Hubstaff.`
-          : "Team members, time tracking and activity from Hubstaff."
+          ? `${teamData.org_name}: who is working, how many hours, and their tasks (from Hubstaff).`
+          : "Who is working, how many hours, and their tasks (from Hubstaff)."
       }
       stats={[
         {
@@ -183,7 +183,7 @@ export default function TeamHubPage() {
         </Button>
       }
     >
-      {error && <Notice tone="error">Couldn&apos;t load team data: {error}</Notice>}
+      {error && <Notice tone="error">Could not load the team data: {error}</Notice>}
       {loading && !data && <Loading>Loading team data from Hubstaff…</Loading>}
 
       {/* Not connected state */}
@@ -191,7 +191,7 @@ export default function TeamHubPage() {
         <EmptyState title="Hubstaff not connected">
           <div className="space-y-3">
             <p>
-              Add your Hubstaff API token to see team activity here.
+              Add a Hubstaff token to see the team here.
             </p>
             <div
               className="text-left text-[11px] p-3 rounded-lg space-y-2"
@@ -202,17 +202,17 @@ export default function TeamHubPage() {
               </div>
               <ol className="list-decimal pl-4 space-y-1" style={{ color: "var(--text-muted)" }}>
                 <li>Go to <strong>developer.hubstaff.com</strong> → Account → Personal Access Tokens</li>
-                <li>Create a token with scopes: openid, hubstaff:read, tasks:read</li>
+                <li>Create a token with these permissions (scopes): openid, hubstaff:read, tasks:read</li>
                 <li>Add the refresh token to Vercel: <code className="px-1 py-0.5 rounded text-[10px]" style={{ background: "rgba(255,255,255,0.06)" }}>HUBSTAFF_REFRESH_TOKEN=your_token</code></li>
-                <li>Optional: <code className="px-1 py-0.5 rounded text-[10px]" style={{ background: "rgba(255,255,255,0.06)" }}>HUBSTAFF_ORG_ID=your_org_id</code> (auto-detected if not set)</li>
-                <li>Redeploy the dashboard</li>
+                <li>Optional: <code className="px-1 py-0.5 rounded text-[10px]" style={{ background: "rgba(255,255,255,0.06)" }}>HUBSTAFF_ORG_ID=your_org_id</code> (found automatically if you leave it out)</li>
+                <li>Deploy the dashboard again (Redeploy in Vercel)</li>
               </ol>
             </div>
           </div>
         </EmptyState>
       )}
 
-      {/* Connected — show tabs */}
+      {/* Connected: show tabs */}
       {connected && teamData && (
         <>
           {/* Tab switcher */}
@@ -258,7 +258,7 @@ export default function TeamHubPage() {
                         <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Status</th>
                         <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Role</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Today</th>
-                        <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Activity</th>
+                        <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Activity %</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>This week</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Tasks</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Last active</th>
@@ -323,7 +323,7 @@ export default function TeamHubPage() {
               )}
 
               {filteredMembers.length === 0 && members.length > 0 && (
-                <EmptyState title="No members match these filters">Clear the filters to see all team members.</EmptyState>
+                <EmptyState title="Nobody matches these filters">Clear the filters to see the whole team.</EmptyState>
               )}
 
               {/* Activity summary */}
@@ -331,7 +331,7 @@ export default function TeamHubPage() {
                 <Panel title="Activity overview">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <div>
-                      <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>Avg activity today</div>
+                      <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>Average activity today</div>
                       <div className="text-lg font-semibold tabular-nums" style={{ color: activityColor(teamData.stats.avg_activity_today) }}>
                         {teamData.stats.avg_activity_today}%
                       </div>
@@ -409,7 +409,7 @@ export default function TeamHubPage() {
                   </table>
                 </Panel>
               ) : (
-                <EmptyState title="No active tasks">No tasks found in Hubstaff. Create tasks in Hubstaff to see them here.</EmptyState>
+                <EmptyState title="No open tasks">There are no tasks in Hubstaff. Add tasks in Hubstaff and they show up here.</EmptyState>
               )}
 
               {/* Projects list */}
@@ -449,7 +449,7 @@ export default function TeamHubPage() {
           <TimeproofPanel />
 
           <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>
-            Data from Hubstaff API, cached 5 minutes. Activity % = active input time / tracked time.
+            Data comes from Hubstaff and updates every 5 minutes. Activity % = time with mouse or keyboard use ÷ tracked time.
           </div>
         </>
       )}

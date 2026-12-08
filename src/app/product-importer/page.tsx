@@ -16,10 +16,10 @@ interface ParsedListing {
 }
 
 const TABS = [
-  { key: "listings", label: "New listings", desc: "Paste links → AI listing → GMC check → Shopify" },
-  { key: "import", label: "Quick import", desc: "Bulk import products as drafts (Kopy-style)" },
-  { key: "ai", label: "AI listing tool", desc: "Generate a listing from product details" },
-  { key: "gmc", label: "GMC check", desc: "Check any product link against Google's rules" },
+  { key: "listings", label: "New listings", desc: "Paste links → AI writes listing → GMC check → Shopify" },
+  { key: "import", label: "Quick import", desc: "Import many products at once as drafts (like Kopy)" },
+  { key: "ai", label: "AI listing tool", desc: "Write a listing from product details" },
+  { key: "gmc", label: "GMC check", desc: "Check a product link against Google's rules" },
 ] as const
 type Tab = typeof TABS[number]["key"]
 
@@ -105,7 +105,7 @@ export default function ProductImporterPage() {
     <PageShell
       title="Product Importer"
       breadcrumb="Front End → Product Importer"
-      description="Import products, write the listing, check it against Google Merchant Center rules, then send it to Shopify."
+      description="1. Import products. 2. Write the listing. 3. Check it against Google Merchant Center (GMC) rules. 4. Send it to Shopify."
       stats={[
         { label: "Ready to check", value: stats ? String(stats.review) : "—" },
         { label: "Approved", value: stats ? String(stats.approved) : "—" },
@@ -148,13 +148,13 @@ export default function ProductImporterPage() {
           <Panel title="Generate listing (Ascend SOP)" right={<Badge tone="accent">AI</Badge>} className="mb-4">
             {fromOpportunity && (
               <div className="rounded-lg px-3 py-2 mb-3 text-[10px]" style={{ background: "rgba(99,102,241,0.12)", color: "var(--text)" }}>
-                Adapting <b>{fromOpportunity.title}</b> (opportunity #{fromOpportunity.id}).
+                Rewriting <b>{fromOpportunity.title}</b> (opportunity #{fromOpportunity.id}).
                 {fromOpportunity.adminUrl && <> Draft: <a href={fromOpportunity.adminUrl} target="_blank" rel="noreferrer" className="underline">open in Shopify</a>.</>}{" "}
-                Paste the results into the draft, then tick the listing checks on <Link href="/opportunities" className="underline">Product opportunities</Link>.
+                Paste the results into the draft. Then tick the listing checks on <Link href="/opportunities" className="underline">Product opportunities</Link>.
               </div>
             )}
             <p className="text-[10px] mb-3" style={{ color: "var(--text-muted)" }}>
-              Generate a GMC-compliant listing for freshly imported products. Paste the product details below.
+              Write a listing that follows Google&apos;s (GMC) rules for newly imported products. Paste the product details below.
             </p>
             <div className="space-y-3 mb-3">
               <div>
@@ -163,7 +163,7 @@ export default function ProductImporterPage() {
                   className="w-full bg-transparent border rounded-lg px-3 py-2 text-[11px] resize-none"
                   style={{ borderColor: "rgba(255,255,255,0.08)", color: "var(--text)" }}
                   rows={3}
-                  placeholder="Paste the existing title, description or any product details…"
+                  placeholder="Paste the current title, description or any product details…"
                   value={productInfo}
                   onChange={(e) => setProductInfo(e.target.value)}
                 />
@@ -200,12 +200,12 @@ export default function ProductImporterPage() {
               onClick={handleRedo}
               disabled={loading || (!productInfo && !competitorUrl && !imageDesc)}
             >
-              {loading ? "Generating…" : "Generate listing"}
+              {loading ? "Writing…" : "Write listing"}
             </Button>
 
             {error && (
               <div className="mt-3 -mb-4">
-                <Notice tone="error">Couldn&apos;t generate the listing: {error}.</Notice>
+                <Notice tone="error">Could not write the listing: {error}.</Notice>
               </div>
             )}
           </Panel>
@@ -213,7 +213,7 @@ export default function ProductImporterPage() {
 
           {result && (
             <Panel
-              title="Generated listing"
+              title="New listing"
               className="mb-4"
               right={
                 <Button size="sm" onClick={() => copyToClipboard(rawResult, "all")}>

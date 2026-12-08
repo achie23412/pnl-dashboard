@@ -40,7 +40,7 @@ export default function CoachReportPage() {
   const ready = !!data && data.slack.token && data.slack.channel
 
   async function sendNow() {
-    if (!data || !confirm(`Post these ${data.messages.length} messages to the coach's Slack channel now? The automatic post at 09:00 still goes out every day.`)) return
+    if (!data || !confirm(`Post these ${data.messages.length} messages to the coach's Slack channel now? The automatic 09:00 post still goes out every day.`)) return
     setSending(true)
     setResult(null)
     try {
@@ -57,14 +57,14 @@ export default function CoachReportPage() {
     <PageShell
       title="Coach Report"
       breadcrumb="Finance → Coach Report"
-      description="Every day at 09:00 (Amsterdam) the dashboard posts to the coach's Slack channel: first the Main Hub (Google stores only, last 30 days up to yesterday), then per Google store “27 November | Walsh & Farley” with the Profit & Loss Day by day table for the month up to and including yesterday."
+      description="Every day at 09:00 (Amsterdam time) the dashboard posts to the coach's Slack channel. First the Main Hub: Google stores only, last 30 days up to yesterday. Then one post per Google store (for example “27 November | Walsh & Farley”). Each post shows the Day by day profit table for this month, up to and including yesterday."
       actions={<Button variant="primary" onClick={sendNow} disabled={!ready || sending}>{sending ? "Sending…" : "Send to Slack now"}</Button>}
     >
       {error && <Notice tone="error">Couldn&apos;t build the report: {error}</Notice>}
       {result && <Notice tone={result.startsWith("Sent") && !result.includes("Failed") ? "success" : "error"}>{result}</Notice>}
       {data && !ready && (
         <Notice tone="warning">
-          Slack isn&apos;t connected yet, so nothing is posted. Missing in Vercel:{" "}
+          Slack is not connected yet, so nothing gets posted. Add this setting in Vercel:{" "}
           {[!data.slack.token && "SLACK_BOT_TOKEN", !data.slack.channel && "SLACK_COACH_CHANNEL"].filter(Boolean).join(" and ")}.
         </Notice>
       )}

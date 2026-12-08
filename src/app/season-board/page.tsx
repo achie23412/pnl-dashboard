@@ -75,7 +75,7 @@ function Spark({ months, now }: { months: number[]; now: number }) {
         ) : (
           <>
             {MONTHS[now]} {months[now].toLocaleString("en-GB")}
-            <span className="block text-[9px]">hover for other months</span>
+            <span className="block text-[9px]">move mouse here for other months</span>
           </>
         )}
       </span>
@@ -229,7 +229,7 @@ export default function SeasonBoardPage() {
     if (!sug.keyword.trim()) return
     const res = await fetch("/api/season", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "suggest", ...sug }) })
     if (res.ok) { setSug({ keyword: "", country, category: "", why: "" }); load() }
-    else setError((await res.json()).error || "Couldn't save the suggestion")
+    else setError((await res.json()).error || "Could not save the suggestion")
   }
   const decide = async (id: number, status: string) => {
     const note = prompt("Note (optional)") || ""
@@ -245,7 +245,7 @@ export default function SeasonBoardPage() {
   })
   const rising = (catalog?.products || []).filter((p) => (p.roas || 0) > 2.5 && p.units_sold >= 3 && (p.ad_spend || 0) > 20).sort((a, b) => (b.roas || 0) - (a.roas || 0)).slice(0, 6)
   const declining = (catalog?.products || []).filter((p) => (p.ad_spend || 0) >= 20 && p.roas != null && p.roas > 0 && ((p.be_roas && p.roas < p.be_roas) || (p.roas < 1.5 && p.units_sold <= 1))).sort((a, b) => (a.roas || 0) - (b.roas || 0)).slice(0, 6)
-  const movers: [string, CatalogProduct[], string][] = [["Rising (ROAS > 2.5, 3+ sales)", rising, "var(--green)"], ["Losing steam (below breakeven)", declining, "#f87171"]]
+  const movers: [string, CatalogProduct[], string][] = [["Going up (ROAS > 2.5, 3+ sales)", rising, "var(--green)"], ["Going down (below breakeven)", declining, "#f87171"]]
 
   const hasData = (data?.keywords.length || 0) > 0
   const fromTrends = (data?.keywords || []).some((kw) => kw.source === "keyword_planner+trends")
@@ -257,21 +257,21 @@ export default function SeasonBoardPage() {
     <PageShell
       title="Season Board"
       breadcrumb="Front End → Season Board"
-      description="What customers search for per country and month, which keywords to list before demand climbs, and which stores still miss them. Source: Google Ads Keyword Planner export per country. Dates match the Calendar and the to-do list."
+      description="What customers search for, per country and month. Shows which keywords to list before searches go up, and which stores still miss them. Data: a Google Ads Keyword Planner file per country. Dates are the same as on the Calendar and the to-do list."
       actions={
         <>
           <PillSelect label="Country" value={country} onChange={(v) => { setCountry(v); setSug((s) => ({ ...s, country: v })) }} options={COUNTRY_OPTIONS} align="right" />
           <label className="inline-flex items-center px-3 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer hover:opacity-90" style={{ background: "var(--accent)", color: "#fff", opacity: busy ? 0.5 : 1 }}>
-            {busy ? "Uploading…" : "Upload export"}
+            {busy ? "Uploading…" : "Upload Keyword Planner file"}
             <input type="file" accept=".csv,.tsv,.txt" className="hidden" disabled={busy} onChange={(e) => { onFile(e.target.files?.[0] || null); e.currentTarget.value = "" }} />
           </label>
           <Button onClick={() => setShowSettings(!showSettings)}>Settings</Button>
         </>
       }
       stats={[
-        { label: "List now", value: String(counts.list_now || 0), sub: "list and get indexed before the climb" },
-        { label: "Push budget", value: String(counts.push_budget || 0), sub: "demand is climbing: should be live" },
-        { label: "Phase out", value: String(counts.phase_out || 0), sub: "past peak: wind down spend" },
+        { label: "List now", value: String(counts.list_now || 0), sub: "list now so Google knows them before searches go up" },
+        { label: "Push budget", value: String(counts.push_budget || 0), sub: "searches are going up: should be live" },
+        { label: "Phase out", value: String(counts.phase_out || 0), sub: "past the top: spend less" },
         { label: "Keywords", value: String(rows.length), sub: `${country}${data?.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}` : ""}` },
       ]}
     >
@@ -286,18 +286,18 @@ export default function SeasonBoardPage() {
       )}
       <PeakAlerts data={visits.data} market={country} />
       {msg && <Notice tone="success">{msg}</Notice>}
-      {error && <Notice tone="error">Couldn&apos;t load the Season Board: {error}.</Notice>}
+      {error && <Notice tone="error">Could not load the Season Board: {error}.</Notice>}
 
       {fromTrends && (
         <Notice tone="info">
-          Estimated months: the Google Ads accounts only get rounded averages from Keyword Planner, so each keyword&apos;s average volume (Keyword Planner) is spread over the year with the Google Trends pattern of its main clothing term (e.g. &quot;wool coat&quot;, &quot;maxi dress&quot;), last 12 months, per country. US: a shared April–May jump across almost all US clothing searches was removed and replaced by the UK&apos;s shared pattern. Timing is reliable per clothing type; exact numbers are estimates (Keyword Planner rounds volumes to 50 / 500 / 5K / 50K / 500K for these accounts).{data?.hidden ? ` ${data.hidden} brand or non-clothing searches are hidden.` : ""}
+          The months are estimates. Keyword Planner only gives our Google Ads accounts rounded averages. So we take each keyword&apos;s average (Keyword Planner) and spread it over the year with the Google Trends line of its main clothing word (e.g. &quot;wool coat&quot;, &quot;maxi dress&quot;). Last 12 months, per country. US: almost all US clothing searches had the same jump in April and May. We removed it and used the UK line instead. The timing per clothing type is reliable. The exact numbers are estimates (Keyword Planner rounds to 50 / 500 / 5K / 50K / 500K for these accounts).{data?.hidden ? ` ${data.hidden} brand or non-clothing searches are hidden.` : ""}
         </Notice>
       )}
 
       <VisitorLinesPanel data={visits.data} error={visits.error} market={country} onReload={visits.reload} />
 
       {/* Year strip */}
-      <Panel className="mb-4" title="The year" sub={`Click a month to plan ahead. Store for ${country}: ${stores.join(", ") || "none"}; coverage is checked against its live products.`}>
+      <Panel className="mb-4" title="The year" sub={`Click a month to plan ahead. Store for ${country}: ${stores.join(", ") || "none"}. We check its live products for each keyword.`}>
         <div className="grid grid-cols-12 gap-1">
           {MONTHS.map((m, i) => (
             <button key={m} onClick={() => { setMonth(i); setPage(0) }} className="rounded-md py-1.5 text-[10px] font-medium" style={{
@@ -314,7 +314,7 @@ export default function SeasonBoardPage() {
           <span style={{ color: SEASON_COLOR[thisSeason] }}>{thisSeason}</span>
           {nextSeason !== thisSeason && <><span style={{ color: "var(--text-dim)" }}>›</span><span style={{ color: SEASON_COLOR[nextSeason] }}>{nextSeason}</span></>}
           <span style={{ color: "var(--text-muted)" }}>
-            Acting in <b>{MONTHS[month]}</b>: list the &quot;List now&quot; keywords so they get indexed, then push budget as {nextSeason.toLowerCase()} demand climbs.
+            What to do in <b>{MONTHS[month]}</b>: 1. List the &quot;List now&quot; keywords so Google picks them up. 2. Spend more when {nextSeason.toLowerCase()} searches go up.
           </span>
           {listNow.length > 0 && <span className="ml-auto"><Button size="sm" onClick={copyPlan}>Copy list plan</Button></span>}
         </div>
@@ -338,25 +338,25 @@ export default function SeasonBoardPage() {
       {!data && !error && <Loading>Loading keywords…</Loading>}
 
       {data && !hasData && (
-        <Panel className="mb-4" title={`No keyword data for ${country} yet`} sub="Upload a Keyword Planner export to fill the board.">
+        <Panel className="mb-4" title={`No keyword data for ${country} yet`} sub="Upload a Keyword Planner file to fill this page.">
           <ol className="list-decimal pl-5 space-y-1 text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
             <li>Google Ads → Tools → <b>Keyword Planner</b> → <b>Discover new keywords</b>.</li>
             <li>Enter seed words for what you sell (e.g. coat, dress, boots, knitwear, jeans), up to 10 at a time.</li>
             <li>Set the location to <b>{countryName}</b> and the date range to the <b>last 12 months</b>.</li>
-            <li><b>Download keyword ideas</b> as CSV, then click <b>Upload export</b> at the top (country = {country}).</li>
+            <li><b>Download keyword ideas</b> as CSV. Then click <b>Upload Keyword Planner file</b> at the top (country = {country}).</li>
           </ol>
-          <div className="mt-2 text-[11px]" style={{ color: "var(--text-dim)" }}>Repeat per country: US for Susan & Allen, UK for Carter & Collins, IE for Walsh & Farley, AU for Helen Downey.</div>
+          <div className="mt-2 text-[11px]" style={{ color: "var(--text-dim)" }}>Do this for each country: US for Susan & Allen, UK for Carter & Collins, IE for Walsh & Farley, AU for Helen Downey.</div>
         </Panel>
       )}
 
       {data && hasData && (
         <>
           {/* List now */}
-          <Panel className="mb-4" pad={false} title={`List now: ${MONTHS[month]} · ${country}`} sub="Keywords whose demand starts climbing next month. Missing = the store has no live product matching every word.">
-            {listNow.length === 0 ? <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No keyword starts its climb next month.</div> : (
+          <Panel className="mb-4" pad={false} title={`List now: ${MONTHS[month]} · ${country}`} sub="Keywords whose searches start going up next month. Missing = the store has no live product with all the words of the keyword.">
+            {listNow.length === 0 ? <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No keyword starts going up next month.</div> : (
               <div className="overflow-x-auto">
                 <table className="w-full whitespace-nowrap">
-                  <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Push budget from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Store coverage</th></tr></thead>
+                  <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Spend more from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Live in stores</th></tr></thead>
                   <tbody>
                     {listNow.map((r) => (
                       <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
@@ -373,7 +373,7 @@ export default function SeasonBoardPage() {
           </Panel>
 
           {/* All keywords */}
-          <Panel className="mb-4" title="All keywords" sub="How timing works: a keyword's climb starts in the first month its searches are 15% of the way from their low point to their peak (Dashboard Guide §7 uses 15% of peak; same result when the off-season is near zero). List by = one month before (get indexed, low spend). Push budget = from the climb month. Evergreen = the quietest month is still 60%+ of the peak. Phase out doesn't mean delete: stop spending on it. Source: Dashboard Guide §7.">
+          <Panel className="mb-4" title="All keywords" sub="How the timing works. Climb month = the first month searches are 15% of the way from the lowest month to the top month (Dashboard Guide §7 says 15% of the top; same result when the quiet months are near zero). List by = one month before the climb (Google picks it up, low spend). Push budget = spend more from the climb month. Evergreen = even the quietest month has 60%+ of the top. Phase out does not mean delete: just stop spending on it. Source: Dashboard Guide §7.">
             <FilterBar>
               <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} placeholder="Search keywords…" className="px-3 py-1.5 rounded-lg text-[11px] w-[220px]" style={field} />
               {(["all", "list_now", "indexing", "push_budget", "at_peak", "phase_out", "evergreen", "off_season"] as const).map((f) => (
@@ -385,7 +385,7 @@ export default function SeasonBoardPage() {
             <div className="overflow-x-auto -mx-4">
               <table className="w-full whitespace-nowrap">
                 <thead><tr style={{ color: "var(--text-dim)" }}>
-                  <th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>12-month trend</th><th className={`${TH} text-right`}>Avg / month</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>List → push</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Coverage</th>
+                  <th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>12-month trend</th><th className={`${TH} text-right`}>Avg / month</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`} title="List by this month → spend more from this month">List → push</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`} title="Stores with a live product for this keyword">Coverage</th>
                 </tr></thead>
                 <tbody>
                   {filtered.slice(page * PAGE, page * PAGE + PAGE).map((r) => {
@@ -413,11 +413,11 @@ export default function SeasonBoardPage() {
           </Panel>
 
           {/* What to list next */}
-          <Panel className="mb-4" pad={false} title="What to list next" sub="Keyword demand for the coming weeks per clothing type, with what the store has live and how the type sells for us. Test and learn (Dashboard Guide §7): list a small batch (15), let it run, then the hit rate decides. Scale = +20 similar to the winners, Mixed = +10 in other styles, Stop = find better products. Click a row for the numbers.">
-            {nextList.length === 0 ? <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No category is in its listing or push window in {MONTHS[month]}.</div> : (
+          <Panel className="mb-4" pad={false} title="What to list next" sub="Searches for the coming weeks per clothing type. Also shows what each store has live and how this type sells for us. Test and learn (Dashboard Guide §7): 1. List a small batch (15). 2. Let it run. 3. The hit rate decides. Scale = add 20 like the winners. Mixed = add 10 in other styles. Stop = find better products. Click a row to see the numbers.">
+            {nextList.length === 0 ? <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No clothing type needs listing or more spend in {MONTHS[month]}.</div> : (
               <div className="overflow-x-auto">
                 <table className="w-full whitespace-nowrap">
-                  <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Category</th><th className={`${TH} text-left`}>Priority</th><th className={`${TH} text-right`}>Searches now → next</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Add per store</th></tr></thead>
+                  <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Clothing type</th><th className={`${TH} text-left`}>Priority</th><th className={`${TH} text-right`}>Searches now → next</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Add per store</th></tr></thead>
                   <tbody>
                     {nextList.map((c) => (
                       <Fragment key={c.category}>
@@ -441,19 +441,19 @@ export default function SeasonBoardPage() {
                 </table>
               </div>
             )}
-            <div className="px-4 py-3 text-[9px]" style={{ color: "var(--text-dim)" }}>Priority = next month&apos;s searches × growth, scaled to 100. Hit rate = products in that category at or above breakeven ROAS with a sale ÷ products with €10+ ad spend (last 30 days, product catalog).</div>
+            <div className="px-4 py-3 text-[9px]" style={{ color: "var(--text-dim)" }}>Priority = next month&apos;s searches × growth, on a scale of 0 to 100. Hit rate = products of this type with ROAS at or above breakeven and at least 1 sale ÷ products with €10+ ad spend (last 30 days, product catalog).</div>
           </Panel>
         </>
       )}
 
       {/* Keyword suggestions */}
       {data && (
-        <Panel className="mb-4" title={<>Keyword suggestions {pendingSug.length > 0 && <Badge tone="amber">{pendingSug.length} to review</Badge>}</>} sub="New keywords the team recommends. Approved ones are a reminder to add them as seed words in that country's next Keyword Planner export.">
+        <Panel className="mb-4" title={<>Keyword suggestions {pendingSug.length > 0 && <Badge tone="amber">{pendingSug.length} to review</Badge>}</>} sub="New keywords the team suggests. When approved: add it as a start word in that country's next Keyword Planner download.">
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <input value={sug.keyword} onChange={(e) => setSug({ ...sug, keyword: e.target.value })} placeholder="e.g. wool wrap coat" className="px-3 py-1.5 rounded-lg text-[11px] flex-1 min-w-[160px]" style={field} />
             <PillSelect label="Country" value={sug.country} onChange={(v) => setSug({ ...sug, country: v })} options={COUNTRIES.map((c) => c.code)} />
             <input value={sug.category} onChange={(e) => setSug({ ...sug, category: e.target.value })} placeholder="Category (optional)" className="px-3 py-1.5 rounded-lg text-[11px] w-[150px]" style={field} />
-            <input value={sug.why} onChange={(e) => setSug({ ...sug, why: e.target.value })} placeholder="Where you saw it, why it could sell" className="px-3 py-1.5 rounded-lg text-[11px] flex-1 min-w-[200px]" style={field} />
+            <input value={sug.why} onChange={(e) => setSug({ ...sug, why: e.target.value })} placeholder="Where did you see it? Why could it sell?" className="px-3 py-1.5 rounded-lg text-[11px] flex-1 min-w-[200px]" style={field} />
             <Button variant="primary" onClick={suggest} disabled={!sug.keyword.trim()}>Suggest</Button>
           </div>
           {pendingSug.map((s) => (
@@ -474,7 +474,7 @@ export default function SeasonBoardPage() {
       )}
 
       {/* Store budget board + product movers */}
-      <Panel className="mb-4" title="Store budget board" sub="Last 30 days. Scale above 1.3× breakeven ROAS, cut below breakeven.">
+      <Panel className="mb-4" title="Store budget board" sub="Last 30 days. Scale = ROAS above 1.3× breakeven. Cut = ROAS below breakeven.">
         {!catalog ? <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>Loading store data…</div> : budget.length === 0 ? <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>No stores with ad spend in the last 30 days.</div> : (
           <div className="space-y-1.5">
             {budget.map((s) => (

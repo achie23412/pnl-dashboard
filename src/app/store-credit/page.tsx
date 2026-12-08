@@ -177,17 +177,17 @@ export default function StoreCreditPage() {
     <PageShell
       title="Store Credit"
       breadcrumb="Customer Service → Store Credit"
-      description="A log of store credits given instead of a refund. Create the credit in Shopify, then log it here."
+      description="Store credit we gave instead of a refund. 1. Make the credit (gift card or code) in Shopify. 2. Log it here."
       stats={[
-        { label: "Logged (30d)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length) },
-        { label: "Value issued (30d)", value: loading ? "—" : sumBy(rows.filter((r) => r.issue_date >= since)) },
+        { label: "Logged (last 30 days)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length) },
+        { label: "Value given (last 30 days)", value: loading ? "—" : sumBy(rows.filter((r) => r.issue_date >= since)) },
         { label: "Not used yet", value: loading ? "—" : String(open.length), sub: loading ? undefined : sumBy(open) },
         { label: "Used", value: loading ? "—" : String(rows.filter((r) => r.status === "used").length) },
       ]}
     >
       {loadError && <Notice tone="error">Couldn&apos;t load the store credit log: {loadError}</Notice>}
 
-      <Panel title="Log a store credit" sub="Goodwill ladder: 60% → 80% → 100% store credit (or 10 / 20 / 30% refund). The customer picks one per stage." className="mb-4">
+      <Panel title="Log a store credit" sub="Goodwill ladder: Stage 1 = 60% store credit OR 10% refund. Stage 2 = 80% OR 20%. Stage 3 = 100% OR 30%. The customer picks one option per stage." className="mb-4">
         <div className="grid gap-3 md:grid-cols-4 mb-3">
           <Field label="Store">
             <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null) }} options={STORES} placeholder="Pick store" />
@@ -198,7 +198,7 @@ export default function StoreCreditPage() {
           <Field
             label="Order number"
             hintError={!!findError}
-            hint={findError || (order ? `${order.order_number} · total ${money(order.total, order.currency)}${order.refunded ? ` · already refunded ${money(order.refunded, order.currency)}` : ""}` : "Find fills in the email and the amount")}
+            hint={findError || (order ? `${order.order_number} · total ${money(order.total, order.currency)}${order.refunded ? ` · already refunded ${money(order.refunded, order.currency)}` : ""}` : "Click Find to fill in the email and amount")}
           >
             <div className="flex gap-1.5">
               <input
@@ -231,7 +231,7 @@ export default function StoreCreditPage() {
             </div>
           </Field>
           <Field label={`Credit amount (${currency})`}>
-            <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" placeholder={order ? "Pick a percentage" : ""} />
+            <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" placeholder={order ? "Pick a percentage first" : ""} />
           </Field>
           <Field label="Gift card / code">
             <input value={code} onChange={(e) => setCode(e.target.value)} className={inputCls} style={inputStyle} placeholder="Optional" />
@@ -266,7 +266,7 @@ export default function StoreCreditPage() {
         <Loading>Loading store credits…</Loading>
       ) : filtered.length === 0 ? (
         <EmptyState title={rows.length ? "No store credits match these filters" : "No store credits logged yet"}>
-          {rows.length ? "Clear a filter to see more." : "Log the first one with the form above."}
+          {rows.length ? "Remove a filter to see more." : "Use the form above to log the first one."}
         </EmptyState>
       ) : (
         <Panel pad={false}>

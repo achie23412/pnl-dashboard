@@ -35,31 +35,31 @@ interface DraftingResponse {
 const HARD_RULES = [
   {
     id: 1,
-    situation: "No sale since live, and ad spend since live ≥ spend threshold (€30 or 70% of AOV).",
+    situation: "No sale since it went live, and ad spend since live is at or above the spend threshold (€30 or 70% of AOV).",
     action: "Draft now",
     when: "Any day",
   },
   {
     id: 2,
-    situation: "Live 90+ days, and fewer than 2 sales in the last 90 days.",
+    situation: "Live for 90+ days, and fewer than 2 sales in the last 90 days.",
     action: "Draft",
     when: "Any day",
   },
   {
     id: 3,
-    situation: "Live 60+ days, and no ad spend and no sale in the last 60 days.",
+    situation: "Live for 60+ days, with no ad spend and no sale in the last 60 days.",
     action: "Draft",
     when: "Any day",
   },
   {
     id: 4,
-    situation: "Has sold, but ad spend since live ≥ €50 and ROAS since live < 1.",
+    situation: "Has sold, but ad spend since live is €50 or more and ROAS since live is below 1.",
     action: "Draft",
     when: "Any day",
   },
   {
     id: 5,
-    situation: "Has sold before, but in the last 30d: spend ≥ €10, ROAS < 1, CPC > €1.05, and no sale in the last 14d.",
+    situation: "Has sold before. Last 30 days: spend €10 or more, ROAS below 1, CPC above €1.05. And no sale in the last 14 days.",
     action: "Draft",
     when: "Any day",
   },
@@ -68,31 +68,31 @@ const HARD_RULES = [
 const REVIEW_RULES = [
   {
     id: 6,
-    situation: "Uptrend: ROAS rises from 30d → 14d → 7d (e.g. 1.7 → 2.5 → 3.5).",
+    situation: "Going up: ROAS rises from 30d → 14d → 7d (e.g. 1.7 → 2.5 → 3.5).",
     action: "Keep",
-    note: "Re-check next week",
+    note: "Check again next week",
   },
   {
     id: 7,
-    situation: "ROAS < 2 over 7d or 14d, with ≥ €100 spend in that window.",
+    situation: "ROAS below 2 over 7d or 14d, with €100 or more spend in that period.",
     action: "Draft",
-    note: "Exception: keep 7 more days, then draft if ROAS still < 2",
+    note: "Exception: keep 7 more days. Then draft if ROAS is still below 2",
   },
   {
     id: 8,
-    situation: "30-day ROAS < 1.7.",
+    situation: "ROAS over the last 30 days is below 1.7.",
     action: "Draft",
     note: "",
   },
   {
     id: 9,
-    situation: "Downtrend: ROAS falls from 30d → 14d → 7d, and 30d ROAS is 1.7–2.2.",
+    situation: "Going down: ROAS falls from 30d → 14d → 7d, and 30d ROAS is 1.7–2.2.",
     action: "Price +10%",
-    note: "Once. Re-check after 7d: draft if ROAS didn't go up",
+    note: "Only once. Check again after 7 days: draft if ROAS did not go up",
   },
   {
     id: 10,
-    situation: "No sale in 14d, and 7d spend ≤ previous 7d spend.",
+    situation: "No sale in 14 days, and spend in the last 7 days is the same or lower than the 7 days before.",
     action: "Draft",
     note: "",
   },
@@ -100,17 +100,17 @@ const REVIEW_RULES = [
     id: 11,
     situation: "None of the above.",
     action: "Keep",
-    note: "Re-check next week",
+    note: "Check again next week",
   },
 ]
 
 const WEEKLY_STEPS = [
-  "Open Adgain and note the store’s spend threshold.",
+  "Open Adgain and write down the store’s spend threshold.",
   "Apply hard rules 1–5 to all live products.",
-  "Filter the review list (30d spend ≥ threshold, 30d ROAS ≤ 2.2) and apply rules 6–11.",
-  "Re-check last week’s price raises and 7-day extensions. No second extension.",
-  "Draft in bulk (max 50/store/day). Log product, date and rule number.",
-  "Check live product count. Keep adding 10 new products a day.",
+  "Make the review list (30d spend at or above the threshold, 30d ROAS 2.2 or lower). Apply rules 6–11.",
+  "Check last week’s price raises and 7-day extensions again. No second extension.",
+  "Draft in bulk (max 50 per store per day). Write down product, date and rule number.",
+  "Check how many products are live. Keep adding 10 new products a day.",
 ]
 
 function RuleRow({ id, situation, action, extra, actionTone }: {
@@ -240,7 +240,7 @@ export default function DraftingSystemPage() {
     <PageShell
       title="Drafting System"
       breadcrumb="Front End → Drafting System"
-      description="Decide when a product is set to draft. Check from top to bottom: the first rule that matches decides."
+      description="When to set a product to draft (take it offline). Check the rules from top to bottom. The first rule that matches decides."
       stats={[
         { label: "Hard rules", value: "5" },
         { label: "Review rules", value: "6" },
@@ -253,15 +253,15 @@ export default function DraftingSystemPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-[11px]">
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>When</div>
-            <div style={{ color: "var(--text-muted)" }}>One cleanup a week per store. Rules 1–5 can be applied any day.</div>
+            <div style={{ color: "var(--text-muted)" }}>One cleanup a week per store. Rules 1–5 can be used any day.</div>
           </div>
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>Daily limit</div>
-            <div style={{ color: "var(--text-muted)" }}>Max 50 drafts per store per day. Start with the worst performers.</div>
+            <div style={{ color: "var(--text-muted)" }}>Max 50 drafts per store per day. Start with the worst products.</div>
           </div>
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>Spend threshold</div>
-            <div style={{ color: "var(--text-muted)" }}>€30, or 70% of the store’s AOV (last 30 days). Choose one per store and keep it.</div>
+            <div style={{ color: "var(--text-muted)" }}>€30, or 70% of the store’s AOV (average order value, last 30 days). Choose one per store and keep it.</div>
           </div>
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>New products</div>
@@ -279,13 +279,13 @@ export default function DraftingSystemPage() {
           </div>
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>Catalogue size</div>
-            <div style={{ color: "var(--text-muted)" }}>Start with 300–500 live products. Keep the feed from growing too big.</div>
+            <div style={{ color: "var(--text-muted)" }}>Start with 300–500 live products. Don’t let the feed grow too big.</div>
           </div>
         </div>
       </Panel>
 
       {/* Hard rules 1-5 */}
-      <Panel title="Hard rules (1–5) — always draft, no exceptions" pad={false}>
+      <Panel title="Hard rules (1–5): always draft, no exceptions" pad={false}>
         <table className="w-full text-[11px]">
           <thead>
             <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
@@ -312,11 +312,11 @@ export default function DraftingSystemPage() {
 
       {/* Review rules 6-11 */}
       <Panel
-        title="Review rules (6–11) — only products on the review list"
+        title="Review rules (6–11): only for products on the review list"
         pad={false}
       >
         <div className="px-3 py-2 text-[10px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-          Review list = 30d spend ≥ threshold AND 30d ROAS ≤ 2.2
+          Review list = products with 30d spend at or above the threshold AND 30d ROAS of 2.2 or lower
         </div>
         <table className="w-full text-[11px]">
           <thead>
@@ -358,8 +358,8 @@ export default function DraftingSystemPage() {
         )}
         {error && (
           <div className="p-3 text-[11px]" style={{ color: "var(--red)" }}>
-            Failed to load: {error}{" "}
-            <button onClick={fetchProducts} className="underline" style={{ color: "var(--accent)" }}>Retry</button>
+            Could not load: {error}{" "}
+            <button onClick={fetchProducts} className="underline" style={{ color: "var(--accent)" }}>Try again</button>
           </div>
         )}
         {data && data.summary.actionable === 0 && !loading && (
@@ -371,7 +371,7 @@ export default function DraftingSystemPage() {
               <span>{data.period.from} — {data.period.to}</span>
               <Badge tone="red">{data.summary.draft} draft</Badge>
               {data.summary.raise_price > 0 && <Badge tone="amber">{data.summary.raise_price} price raise</Badge>}
-              <span>{data.summary.total_products} products evaluated</span>
+              <span>{data.summary.total_products} products checked</span>
               <button onClick={fetchProducts} className="ml-auto underline decoration-dotted hover:decoration-solid" style={{ color: "var(--accent)" }}>
                 Refresh
               </button>
@@ -418,7 +418,7 @@ export default function DraftingSystemPage() {
       <div className="glass rounded-xl p-3">
         <div className="text-[11px] font-medium mb-1" style={{ color: "var(--text)" }}>Single variants</div>
         <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-          A variant with ≥€30 ad spend since live and ROAS since live &lt; 0.7 is taken out on its own with an Adgain automation. The rest of the product stays live and follows rules 1–11.
+          A variant (one size or colour) with €30 or more ad spend since live and ROAS since live below 0.7 is taken out on its own with an Adgain automation. The rest of the product stays live and follows rules 1–11.
         </div>
       </div>
 
@@ -431,15 +431,15 @@ export default function DraftingSystemPage() {
           </div>
           <div>
             <span className="font-medium" style={{ color: "var(--text)" }}>Trending / in-demand niche:</span>{" "}
-            <span style={{ color: "var(--text-muted)" }}>May stay 7 more days where rules 7–10 say draft. Once. Log the reason.</span>
+            <span style={{ color: "var(--text-muted)" }}>May stay 7 more days when rules 7–10 say draft. Only once. Write down the reason.</span>
           </div>
           <div>
-            <span className="font-medium" style={{ color: "var(--text)" }}>Seasonal out of season:</span>{" "}
-            <span style={{ color: "var(--text-muted)" }}>Draft even with good numbers. Goes live again when season starts. Keep a season calendar.</span>
+            <span className="font-medium" style={{ color: "var(--text)" }}>Seasonal product, out of season:</span>{" "}
+            <span style={{ color: "var(--text-muted)" }}>Draft it, even with good numbers. Put it live again when the season starts. Keep a season calendar.</span>
           </div>
           <div>
-            <span className="font-medium" style={{ color: "var(--text)" }}>Store-wide CPC &gt; €1 for 7 days:</span>{" "}
-            <span style={{ color: "var(--text-muted)" }}>Don’t use rule 5. The problem is the store, not the product: Domain Switch advised.</span>
+            <span className="font-medium" style={{ color: "var(--text)" }}>Store-wide CPC above €1 for 7 days:</span>{" "}
+            <span style={{ color: "var(--text-muted)" }}>Don’t use rule 5. The problem is the store, not the product. We advise a Domain Switch.</span>
           </div>
         </div>
       </Panel>
@@ -481,7 +481,7 @@ export default function DraftingSystemPage() {
       </Panel>
 
       {/* Adgain reference */}
-      <Panel title="Adgain — where to find each number">
+      <Panel title="Adgain: where to find each number">
         <div className="overflow-x-auto">
           <table className="w-full text-[11px]">
             <thead>
@@ -527,9 +527,9 @@ export default function DraftingSystemPage() {
       </Panel>
 
       <div className="text-[9px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
-        <div>• Two rules: decide on numbers, not on feeling, and write down the reason for every draft or exception.</div>
+        <div>• Two rules: decide on numbers, not on feeling. Write down the reason for every draft or exception.</div>
         <div>• Check rules top to bottom. The first rule that matches decides. Stop there.</div>
-        <div>• Source: Ascend E-commerce — Drafting System SOP.</div>
+        <div>• Source: Ascend E-commerce, Drafting System SOP.</div>
       </div>
     </PageShell>
   )

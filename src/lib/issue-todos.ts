@@ -9,7 +9,7 @@ export type IssueInput = {
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
     products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number }[]
-    invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean }[]
+    invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string }[]
   } | null
   priceFlags?: { store: string; product_title: string }[] // price-deduction flags already logged
   supplyChain?: {
@@ -19,6 +19,9 @@ export type IssueInput = {
   disputes?: { key: string; store: string; id: string; status: string; order_name: string | null; amount: number | null; currency: string | null; evidence_due_by: string | null; submitted_at: string | null }[] | null
   inbox?: { store: string; display_id: string | number; subject: string | null; sla_breached: boolean; waiting_on_us: boolean; priority: string | null; status: string }[] | null
   qualityFlags?: { store: string; product_title: string; status: string }[]
+  gmcIssues?: { store: string; offer_id: string; title: string | null; issue_code: string; description: string | null }[] | null
+  priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null }[] | null
+  priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean }[] | null
 }
 
 const hash = (s: string) => {
@@ -213,6 +216,20 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
         hrefLabel: "COGS Invoices",
       })
     }
+    const underQuote = ours(input.supplier.invoices).filter((i) => i.quote_status === "under")
+    for (const [store, xs] of Array.from(byStore(underQuote))) {
+      out.push({
+        key: keyOf("under-quote", store, xs.map((i) => i.id)),
+        title: `Supplier charged less than the quote on ${plural(xs.length, "order")}`,
+        why: `Orders ${list(xs.map((i) => i.order_number))}. The quote or the bill is wrong.`,
+        source: "COGS Invoices: charged below quote",
+        priority: "normal",
+        store,
+        fix: "1. Open COGS Invoices. 2. Copy the message. 3. Ask the supplier which price is right.",
+        href: "/cogs-invoices",
+        hrefLabel: "COGS Invoices",
+      })
+    }
     out.push(...cogsHighTodos(input.supplier.products))
     // Price deductions: 20+ units in 30 days and nothing asked yet
     const asked = new Set((input.priceFlags || []).map((f) => `${f.store}|${f.product_title.trim().toLowerCase()}`))
@@ -329,6 +346,54 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       fix: "On Quality Checks, order a test unit or send it to the supplier, then mark it resolved or drafted.",
       href: "/quality-checks",
       hrefLabel: "Quality Checks",
+    })
+  }
+
+  // ---- Google Merchant Center: products Google turned down ----
+  for (const [store, xs] of Array.from(byStore(input.gmcIssues || []))) {
+    const products = Array.from(new Set(xs.map((i) => i.title || i.offer_id)))
+    out.push({
+      key: keyOf("gmc", store, xs.map((i) => `${i.offer_id}|${i.issue_code}`)),
+      title: `Fix ${plural(products.length, "product")} Google turned down`,
+      why: `Not shown on Google Shopping: ${list(products)}.`,
+      source: "GMC Health: disapproved products",
+      priority: "high",
+      store,
+      fix: "1. Open GMC Health. 2. Click the product. 3. Do the fix it shows.",
+      href: "/gmc-health",
+      hrefLabel: "GMC Health",
+    })
+  }
+
+  // ---- Price suggestions waiting for a decision ----
+  const sugg = (input.priceSuggestions || []).filter((x) => x.priority === "high" && !x.cooldown_until)
+  for (const [store, xs] of Array.from(byStore(sugg))) {
+    out.push({
+      key: keyOf("price-suggest", store, xs.map((x) => x.product_name)),
+      title: `Check ${plural(xs.length, "price change")}`,
+      why: `The system suggests a new price for ${list(xs.map((x) => x.product_name))}.`,
+      source: "Price Suggestions",
+      priority: "normal",
+      store,
+      fix: "1. Open Price Suggestions. 2. Read why. 3. Apply or skip each one.",
+      href: "/price-suggestions",
+      hrefLabel: "Price Suggestions",
+    })
+  }
+
+  // ---- Price ladders ready for the next step ----
+  const ready = (input.priceLadders || []).filter((l) => l.status === "active" && l.can_advance && !l.is_last)
+  for (const [store, xs] of Array.from(byStore(ready))) {
+    out.push({
+      key: keyOf("ladder", store, xs.map((l) => l.product_name)),
+      title: `Raise the price one step on ${plural(xs.length, "product")}`,
+      why: `Ready for the next price step: ${list(xs.map((l) => l.product_name))}.`,
+      source: "Price Ladder",
+      priority: "normal",
+      store,
+      fix: "1. Open Price Ladder. 2. Press Next step on each ready product.",
+      href: "/price-ladder",
+      hrefLabel: "Price Ladder",
     })
   }
 

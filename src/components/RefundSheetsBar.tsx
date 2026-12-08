@@ -10,7 +10,7 @@ export function RefundSheetsBar({ result, syncing, onSync }: { result: SheetSync
       <span className="font-semibold" style={{ color: "var(--text)" }}>Linked sheets</span>
       <a href={sheetUrl(ASCEND_SHEET_ID, ASCEND_TABS[0])} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Ascend refund sheet (Store 1–10)</a>
       <a href={sheetUrl(LUME_SHEET_ID, LUME_TAB)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Lumé refund sheet</a>
-      <span style={{ color: "var(--text-dim)" }}>Read every hour and each morning · Lumé from {LUME_FROM}</span>
+      <span style={{ color: "var(--text-dim)" }}>Updated every hour and each morning · Lumé from {LUME_FROM}</span>
       <button type="button" onClick={onSync} disabled={syncing} className="underline disabled:opacity-50" style={{ color: "var(--text-muted)" }}>
         {syncing ? "Reading sheets…" : "Read sheets now"}
       </button>

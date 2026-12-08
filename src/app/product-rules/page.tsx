@@ -91,7 +91,7 @@ function classifyProducts(
     if (!st || !st.product_level_spend || p.ad_spend == null) {
       if (p.units_sold === 0) return { ...base, verdict: "new", rule: "No sales yet" }
       if (p.be_roas != null && p.roas != null && p.roas < p.be_roas)
-        return { ...base, verdict: "review", rule: "Below breakeven (store-level)" }
+        return { ...base, verdict: "review", rule: "Below breakeven (whole store)" }
       return base
     }
 
@@ -139,18 +139,18 @@ function classifyProducts(
       const noSale14 = (r14?.units_sold ?? 0) === 0
       const prevSpend = prev?.ad_spend ?? 0
       if (noSale14 && spend7 <= prevSpend)
-        return { ...base, verdict: "draft", rule: "SOP rule 10: 0 sales in 14d, stagnating" }
+        return { ...base, verdict: "draft", rule: "SOP rule 10: 0 sales in 14 days, spend not growing" }
 
       // Rule 6: improving ROAS → review (keep, check next week)
       if (up)
-        return { ...base, verdict: "review", rule: "SOP rule 6: low ROAS but improving" }
+        return { ...base, verdict: "review", rule: "SOP rule 6: low ROAS but going up" }
 
       // Rule 9: falling ROAS >= 1.7 → review (raise price)
       if (down && roas30 >= 1.7)
-        return { ...base, verdict: "review", rule: "SOP rule 9: ROAS falling, raise price" }
+        return { ...base, verdict: "review", rule: "SOP rule 9: ROAS going down, raise price" }
 
       // Generic review: near breakeven
-      return { ...base, verdict: "review", rule: `ROAS ${x(roas30)} ≤ 2.2x: monitor` }
+      return { ...base, verdict: "review", rule: `ROAS ${x(roas30)} is 2.2x or lower: keep an eye on it` }
     }
 
     // Below breakeven ROAS
@@ -159,11 +159,11 @@ function classifyProducts(
 
     // === SCALE: strong performers ===
     if (spend >= th && roas30 != null && roas30 > 2.2 && p.units_sold >= 3)
-      return { ...base, verdict: "scale", rule: `ROAS ${x(roas30)}: scale candidate` }
+      return { ...base, verdict: "scale", rule: `ROAS ${x(roas30)}: can scale` }
 
     // No spend but selling → live
     if (p.units_sold > 0 && spend < 1)
-      return { ...base, verdict: "live", rule: "Selling (no ad spend tracked)" }
+      return { ...base, verdict: "live", rule: "Selling (no ad spend found)" }
 
     // Default: live
     return base
@@ -267,7 +267,7 @@ export default function ProductRulesPage() {
     <PageShell
       title="Product Rules"
       breadcrumb="Front End → Product Rules"
-      description="Every product is classified against the Ascend Drafting SOP. Draft = take offline, Review = needs attention, Live = healthy, Scale = winning."
+      description="Each product gets a status from the Ascend Drafting SOP. Draft = take offline. Review = check it. Live = fine. Scale = winning."
       stats={[
         { label: "Live products", value: loading ? "—" : String(count("live")) },
         { label: "To review", value: loading ? "—" : String(count("review")), color: !loading && count("review") > 0 ? "var(--orange)" : undefined },
@@ -329,15 +329,15 @@ export default function ProductRulesPage() {
         />
       </FilterBar>
 
-      {error && <Notice tone="error">Couldn&apos;t load product data: {error}.</Notice>}
+      {error && <Notice tone="error">Could not load product data: {error}.</Notice>}
       {warnings.length > 0 && (
-        <Notice tone="warning">Some data didn&apos;t load, so verdicts may be incomplete: {warnings.join("; ")}</Notice>
+        <Notice tone="warning">Some data did not load, so some statuses may be wrong or missing: {warnings.join("; ")}</Notice>
       )}
 
       {loading ? (
-        <Loading>Classifying products against the drafting rules…</Loading>
+        <Loading>Checking products against the drafting rules…</Loading>
       ) : visible.length === 0 ? (
-        <EmptyState title="No products match the current filters">Clear the store or status filter to see all products.</EmptyState>
+        <EmptyState title="No products match the filters">Clear the store or status filter to see all products.</EmptyState>
       ) : (
         <div className="glass rounded-xl overflow-x-auto">
           <table className="w-full text-[11px]" style={{ color: "var(--text)" }}>
@@ -432,7 +432,7 @@ export default function ProductRulesPage() {
                     <td
                       className={`${TD} text-right tabular-nums`}
                       style={{ color: roasColor }}
-                      title={p.roas == null ? (p.ad_spend == null ? "No per-product ad spend for this store (Meta/TikTok: store level only)" : "No ad spend on this product in this period, so no ROAS") : undefined}
+                      title={p.roas == null ? (p.ad_spend == null ? "No ad spend per product for this store (Meta/TikTok: only per store)" : "No ad spend on this product in this period, so no ROAS") : undefined}
                     >
                       {p.roas != null ? x(p.roas) : p.ad_spend === 0 ? <span className="text-[9px]">no spend</span> : "—"}
                     </td>
@@ -441,9 +441,9 @@ export default function ProductRulesPage() {
                       style={{ color: "var(--text-dim)" }}
                       title={
                         p.be_roas != null
-                          ? `COGS from ${p.cogs_source === "shipgoods" ? "ShipGoods charges" : p.cogs_source === "quote" ? "the launch sheet quote (COG $)" : p.cogs_source === "catalog" ? "the ShipGoods catalog price (not charged yet)" : p.cogs_source === "estimate" ? "an ESTIMATE: this store's average COGS % (no ShipGoods charge or supplier quote yet)" : "the COGS sheet"}`
+                          ? `COGS (what we pay the supplier) from ${p.cogs_source === "shipgoods" ? "ShipGoods charges" : p.cogs_source === "quote" ? "the launch sheet quote (COG $)" : p.cogs_source === "catalog" ? "the ShipGoods catalog price (not charged yet)" : p.cogs_source === "estimate" ? "an ESTIMATE: this store's average COGS % (no ShipGoods charge or supplier quote yet)" : "the COGS sheet"}`
                           : p.cogs_usd == null
-                            ? "No COGS yet: ShipGoods hasn't charged this product, it isn't in the ShipGoods catalog and has no COG $ in the launch sheet. Add the COG $ in the launch sheet."
+                            ? "No COGS yet. ShipGoods has not charged this product, it is not in the ShipGoods catalog and has no COG $ in the launch sheet. Add the COG $ in the launch sheet."
                             : "No sales in this period"
                       }
                     >
@@ -456,7 +456,7 @@ export default function ProductRulesPage() {
                       title={
                         p.margin == null
                           ? p.cogs_usd == null ? "No COGS known for this product" : "No sales in this period"
-                          : `Profit ${money(p.profit!, STORE_CURRENCY[p.store] || "EUR")} on ${money(p.sales_revenue, STORE_CURRENCY[p.store] || "EUR")} revenue${p.margin_basis === "before_ads" ? " (before ads: no per-product spend for this store)" : ""}`
+                          : `Profit ${money(p.profit!, STORE_CURRENCY[p.store] || "EUR")} on ${money(p.sales_revenue, STORE_CURRENCY[p.store] || "EUR")} revenue${p.margin_basis === "before_ads" ? " (before ads: this store has no ad spend per product)" : ""}`
                       }
                     >
                       {p.margin != null ? `${p.margin.toFixed(1)}%` : p.cogs_usd == null ? <span className="text-[9px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
@@ -473,16 +473,16 @@ export default function ProductRulesPage() {
 
       {/* Legend */}
       <Panel className="mt-4">
-        <SectionLabel>How verdicts are decided (Ascend Drafting SOP)</SectionLabel>
+        <SectionLabel>How each status is decided (Ascend Drafting SOP)</SectionLabel>
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[10px]" style={{ color: "var(--text-muted)" }}>
-          <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: SOP rules 1, 4, 7, 8, 10: no sales + spend, ROAS &lt; 1, high spend low ROAS, 30d ROAS &lt; 1.7, stagnating</div>
-          <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: SOP rules 6, 9: improving or falling ROAS, below breakeven but not draft-worthy yet</div>
-          <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS &gt; 2.2x with 3+ sales and spend above threshold: add budget</div>
-          <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: healthy product, no action needed</div>
+          <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: SOP rules 1, 4, 7, 8, 10: spend but no sales, ROAS below 1, high spend with low ROAS, 30d ROAS below 1.7, spend not growing</div>
+          <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: SOP rules 6, 9: ROAS going up or down, or below breakeven but not bad enough to draft yet</div>
+          <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS above 2.2x with 3+ sales and spend above the threshold: add budget</div>
+          <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: product is fine, nothing to do</div>
         </div>
         <div className="text-[9px] mt-2" style={{ color: "var(--text-dim)" }}>
-          Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen) have per-product ad spend from Google Shopping. The Meta store (LUMEGLASSES) only gets store-level and margin-based verdicts. Click a row to see the rule.
-          {" "}Margin = (revenue − COGS − ad spend − media buyer fee − transaction fee) ÷ revenue, as on the profit sheet (Google stores: 6% transaction fee; media buyer fee from its start date in Store Settings). Meta stores show it before ads (pre-ads). Revenue and spend are in the store&apos;s own currency. Green = above the 20% net profit gate (Simo), orange = 0–20%, red = losing money.
+          Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen) have ad spend per product from Google Shopping. The Meta store (LUMEGLASSES) only gets a status based on the whole store and on margin. Click a row to see the rule.
+          {" "}Margin = (revenue − COGS − ad spend − media buyer fee − transaction fee) ÷ revenue, same as the profit sheet. Google stores: 6% transaction fee. Media buyer fee counts from its start date in Store Settings. Meta stores show margin before ads (pre-ads). Revenue and spend are in the store&apos;s own currency. Green = above the 20% net profit rule (Simo), orange = 0–20%, red = losing money.
         </div>
       </Panel>
     </PageShell>

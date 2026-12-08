@@ -94,10 +94,10 @@ export default function SupplierCasesPage() {
         aggregated.push({
           type: "address_error",
           store,
-          description: `${count} order${count > 1 ? "s" : ""} with invalid addresses need correction`,
+          description: `${count} order${count > 1 ? "s have" : " has"} a wrong address that must be fixed`,
           affected_orders: count,
           severity: count >= 3 ? "high" : "medium",
-          action: "Fix addresses in ShipGoods dashboard",
+          action: "Fix the address in the ShipGoods dashboard",
         })
       }
 
@@ -136,10 +136,10 @@ export default function SupplierCasesPage() {
           aggregated.push({
             type: "overcharged",
             store,
-            description: `${products.length} product${products.length > 1 ? "s" : ""} charged above quote`,
+            description: `${products.length} product${products.length > 1 ? "s" : ""} charged more than the quote`,
             affected_orders: products.reduce((a, p) => a + p.total_qty, 0),
             severity: products.length >= 3 ? "high" : "medium",
-            action: "Renegotiate with supplier or update quotes",
+            action: "Ask the supplier for the quoted price, or update the quote",
           })
         }
         setOverchargedProducts(overcharged)
@@ -175,11 +175,11 @@ export default function SupplierCasesPage() {
     <PageShell
       title="Supplier Cases"
       breadcrumb="Supply Chain → Supplier Cases"
-      description="Aggregated supplier issues: overcharged COGS, address problems, stuck orders. Built from ShipGoods orders and COGS invoice data."
+      description="Supplier problems in one list: COGS (what we pay the supplier) above the quote, wrong addresses and stuck orders. Built from ShipGoods orders and invoices."
       stats={[
-        { label: "Active cases", value: loading ? "—" : String(cases.length) },
-        { label: "High severity", value: loading ? "—" : String(highCount) },
-        { label: "Medium severity", value: loading ? "—" : String(medCount) },
+        { label: "Open cases", value: loading ? "—" : String(cases.length) },
+        { label: "High priority", value: loading ? "—" : String(highCount) },
+        { label: "Medium priority", value: loading ? "—" : String(medCount) },
         { label: "Overcharged products", value: loading ? "—" : String(overchargedProducts.length) },
       ]}
       actions={
@@ -207,12 +207,12 @@ export default function SupplierCasesPage() {
           <table className="w-full text-[11px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Severity</th>
+                <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Priority</th>
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Type</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>
-                <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Description</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Affected</th>
-                <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Action</th>
+                <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Problem</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Orders affected</th>
+                <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>What to do</th>
               </tr>
             </thead>
             <tbody>
@@ -245,21 +245,21 @@ export default function SupplierCasesPage() {
       )}
 
       {!loading && cases.length === 0 && !error && (
-        <EmptyState title="No supplier cases">No overcharged products, address errors or stuck orders found.</EmptyState>
+        <EmptyState title="No supplier cases">No overcharged products, wrong addresses or stuck orders.</EmptyState>
       )}
 
       {/* Overcharged products detail */}
       {!loading && overchargedProducts.length > 0 && (
-        <Panel title="Overcharged products" pad={false}>
+        <Panel title="Overcharged products (charged more than the quote)" pad={false}>
           <table className="w-full text-[11px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Avg COGS</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Quote</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Avg. COGS</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Quoted price</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>COGS %</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Qty (30d)</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Qty (30 days)</th>
               </tr>
             </thead>
             <tbody>
@@ -292,9 +292,9 @@ export default function SupplierCasesPage() {
       )}
 
       <div className="text-[9px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
-        <div>• Cases are auto-generated from ShipGoods order data and COGS invoice comparisons.</div>
-        <div>• ShipGoods has no tickets API, so manual cases aren&apos;t tracked here yet.</div>
-        <div>• &quot;Overcharged&quot; means ShipGoods charged more than the launch sheet COG $ for that product.</div>
+        <div>• Cases are made automatically from ShipGoods orders and by comparing COGS invoices.</div>
+        <div>• ShipGoods has no ticket API, so cases you open by hand are not shown here yet.</div>
+        <div>• &quot;Overcharged&quot; = ShipGoods charged more than the COG $ in the launch sheet for that product.</div>
       </div>
     </PageShell>
   )

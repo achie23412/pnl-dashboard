@@ -55,7 +55,7 @@ export function FixBanner({ onApply }: { onApply?: (ctx: FixContext) => void }) 
         onClick={() => setDismissed(true)}
         className="absolute top-3 right-3 w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/10 transition-colors"
         style={{ color: "var(--text-dim)" }}
-        aria-label="Dismiss fix banner"
+        aria-label="Close this box"
       >
         ✕
       </button>
@@ -133,7 +133,7 @@ export function FixBanner({ onApply }: { onApply?: (ctx: FixContext) => void }) 
           className="px-3 py-1.5 rounded-lg text-[11px]"
           style={{ color: "var(--text-dim)" }}
         >
-          Dismiss
+          Close
         </button>
         <div className="ml-auto text-[9px]" style={{ color: "var(--text-dim)" }}>
           {ctx.source.split(":")[0]}

@@ -112,16 +112,16 @@ export function TimeproofPanel() {
   )
 
   return (
-    <Panel title="OnlineJobs.ph Timeproof" sub="Hours from OnlineJobs.ph next to Hubstaff. Synced every day at 08:00 by a Claude task in your Chrome (stay signed in to OnlineJobs.ph); pasting still works as a backup." right={right}>
+    <Panel title="OnlineJobs.ph Timeproof" sub="Hours from OnlineJobs.ph next to Hubstaff. A Claude task in your Chrome syncs them every day at 08:00 (stay signed in to OnlineJobs.ph). Pasting still works as a backup." right={right}>
       {/* The extension reads this to connect itself (Owner only, never shown) */}
       {syncKey && <span hidden data-timeproof-sync-key={syncKey} />}
       {syncKey && (
         <div className="mb-3 text-[10px] flex flex-wrap items-center gap-2" style={{ color: "var(--text-muted)" }}>
           <Badge tone={syncAgeH != null && syncAgeH < 30 ? "green" : "amber"}>
-            {syncAgeH == null ? "Auto-sync: no hours yet" : syncAgeH < 30 ? `Auto-sync OK · last ${Math.round(syncAgeH)}h ago` : `Last sync ${Math.round(syncAgeH / 24)}d ago`}
+            {syncAgeH == null ? "Auto-sync: no hours yet" : syncAgeH < 30 ? `Auto-sync OK · last ${Math.round(syncAgeH)} hours ago` : `Last sync ${Math.round(syncAgeH / 24)} days ago`}
           </Badge>
           <span>
-            Daily sync at 08:00: a Claude task opens each worker&apos;s Timeproof in your Chrome (Mac on, Claude app open, signed in to OnlineJobs.ph). Optional instead: the <b>Timeproof sync</b> extension (<a className="underline" href="/timeproof-sync-extension.zip" download>download</a>).
+            Daily sync at 08:00: a Claude task opens each worker&apos;s Timeproof in your Chrome. It needs: Mac on, Claude app open, signed in to OnlineJobs.ph. Other option: the <b>Timeproof sync</b> extension (<a className="underline" href="/timeproof-sync-extension.zip" download>download</a>).
           </span>
         </div>
       )}
@@ -178,7 +178,7 @@ export function TimeproofPanel() {
             <span style={{ color: "var(--text-dim)" }}>Last import {new Date(data.workers[activeWorker].imported_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
             {missingDays > 0 && <Badge tone="amber">{missingDays} day{missingDays > 1 ? "s" : ""} not imported</Badge>}
           </div>
-          {data.hubstaffError && <div className="mb-2"><Notice tone="warning">Hubstaff couldn&apos;t be read: {data.hubstaffError}</Notice></div>}
+          {data.hubstaffError && <div className="mb-2"><Notice tone="warning">Could not read Hubstaff: {data.hubstaffError}</Notice></div>}
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead><tr style={{ color: "var(--text-dim)" }}>

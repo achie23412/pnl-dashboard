@@ -128,7 +128,7 @@ export default function CompetitorFinderPage() {
       body: JSON.stringify({ action: "add", domain: s.domain, name: s.name, market, niche: f.niche, keyword: activeKw, monthly_visits: f.visits, tp_reviews: f.tp, products: s.products }),
     })
     const j = await r.json()
-    setForms((x) => ({ ...x, [s.domain]: { ...f, busy: false, done: r.ok ? (j.passes ? "Added · passes the rule" : "Added · check visits / reviews") : `Couldn't add: ${j.error}` } }))
+    setForms((x) => ({ ...x, [s.domain]: { ...f, busy: false, done: r.ok ? (j.passes ? "Added · passes the rule" : "Added · check visits and reviews") : `Couldn't add: ${j.error}` } }))
     if (r.ok) setStores((x) => x.map((y) => (y.domain === s.domain ? { ...y, tracked: true, trackedStatus: "new" } : y)))
   }
 
@@ -139,34 +139,34 @@ export default function CompetitorFinderPage() {
     <PageShell
       title="Competitor Finder"
       breadcrumb="Front End → Competitor Finder"
-      description="Find stores you don't track yet: search keywords that sell well but few tracked competitors cover, then check and add the stores you find."
+      description="Find stores we don't track yet. 1. Pick a keyword with many searches but few tracked competitors. 2. Search it. 3. Paste the stores you find, check them and add them."
       stats={[
         { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: m.label },
         { label: "Not covered yet", value: data ? String(gaps) : "—", sub: "no tracked competitor sells it" },
         { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", sub: `in ${market}` },
-        { label: "Searched", value: String(searched.size), sub: "keywords you opened" },
+        { label: "Searched", value: String(searched.size), sub: "keywords you already opened" },
       ]}
       actions={<PillSelect label="Market" value={market} onChange={(v) => { setMarket(v); setLimit(60) }} options={MARKETS.map((x) => ({ value: x.code, label: x.label }))} align="right" />}
     >
-      {error && <Notice tone="error">Couldn&apos;t load keywords: {error}</Notice>}
+      {error && <Notice tone="error">Could not load keywords: {error}</Notice>}
       {data && data.plannerCount === 0 && (
         <Notice tone="info">
-          No Keyword Planner data for {market} yet, so volumes come from the keyword list. Upload a Keyword Planner export on the{" "}
-          <Link href="/season-board" className="underline">Season Board</Link> for real {market} volumes.
+          No Keyword Planner data for {market} yet. The search numbers now come from the general keyword list. For real {market} numbers, upload a Keyword Planner file on the{" "}
+          <Link href="/season-board" className="underline">Season Board</Link>.
         </Notice>
       )}
 
-      <Panel title="1. Pick a keyword and search it" sub="Gap score = search demand ÷ how many tracked competitors already sell it. Start at the top." pad={false} className="mb-4">
+      <Panel title="1. Pick a keyword and search it" sub="Gap score = searches ÷ number of tracked competitors that already sell it. High = many searches, few competitors. Start at the top." pad={false} className="mb-4">
         <div className="px-4 pb-3">
           <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
-            <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "gaps", label: "Gaps (≤2 tracked sellers)" }, { value: "new", label: "Not searched yet" }, { value: "all", label: "All" }]} />
-            <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "score", label: "Gap score" }, { value: "volume", label: "Search volume" }, { value: "sellers", label: "Fewest sellers" }]} />
+            <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "gaps", label: "Gaps (2 or fewer tracked sellers)" }, { value: "new", label: "Not searched yet" }, { value: "all", label: "All" }]} />
+            <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "score", label: "Gap score" }, { value: "volume", label: "Searches" }, { value: "sellers", label: "Fewest sellers" }]} />
             <FilterSelect label="Source" options={Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label }))} value={sources} onChange={setSources} />
           </FilterBar>
         </div>
         {loading && !data ? (
-          <div className="px-4 pb-4"><Loading>Building keywords for {m.label}…</Loading></div>
+          <div className="px-4 pb-4"><Loading>Loading keywords for {m.label}…</Loading></div>
         ) : list.length === 0 ? (
           <div className="px-4 pb-4"><EmptyState title="No keywords match">Change the filters or pick another market.</EmptyState></div>
         ) : (
@@ -174,9 +174,9 @@ export default function CompetitorFinderPage() {
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Keyword</th>
-                <th className={`${TH} text-right`}>Searches / mo</th>
-                <th className={`${TH} text-right`}>Tracked sellers</th>
-                <th className={`${TH} text-left`}>From</th>
+                <th className={`${TH} text-right`}>Searches / month</th>
+                <th className={`${TH} text-right`} title="Tracked competitors that sell this">Tracked sellers</th>
+                <th className={`${TH} text-left`}>Source</th>
                 <th className={`${TH} text-right`}>Search in {market}</th>
               </tr>
             </thead>
@@ -200,7 +200,7 @@ export default function CompetitorFinderPage() {
                       <span className="inline-flex gap-1">
                         <a href={l.shopping} target="_blank" rel="noreferrer" onClick={() => markSearched(k.keyword)}><Button size="sm" variant="primary">Shopping</Button></a>
                         <a href={l.shopify} target="_blank" rel="noreferrer" onClick={() => markSearched(k.keyword)} title="Google results that are product pages (mostly Shopify stores)"><Button size="sm">Shopify stores</Button></a>
-                        <a href={l.meta} target="_blank" rel="noreferrer" onClick={() => markSearched(k.keyword)} title="Meta Ad Library: who runs ads on this"><Button size="sm">Meta ads</Button></a>
+                        <a href={l.meta} target="_blank" rel="noreferrer" onClick={() => markSearched(k.keyword)} title="Meta Ad Library: who runs ads for this"><Button size="sm">Meta ads</Button></a>
                       </span>
                     </td>
                   </tr>
@@ -218,13 +218,13 @@ export default function CompetitorFinderPage() {
 
       <Panel
         title="2. Paste the stores you found"
-        sub={`Store links or domains, one per line or separated by spaces. ${activeKw ? `They'll be noted as found via "${activeKw}".` : ""}`}
+        sub={`Store links or domains. One per line, or with spaces between them. ${activeKw ? `We save that you found them with "${activeKw}".` : ""}`}
         className="mb-4"
       >
         <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} className={`${inputCls} w-full mb-2`} style={inputStyle} placeholder={"storename.com\nhttps://another-store.co.uk/products/wool-coat"} />
         <div className="flex items-center gap-2">
           <Button variant="primary" onClick={check} disabled={checking}>{checking ? "Checking…" : "Check stores"}</Button>
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Checks: already tracked, Shopify, country, currency, product count. Max 30 at a time.</span>
+          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>We check: already tracked? Shopify? Country, currency and number of products. Max 30 at a time.</span>
         </div>
         {checkError && <div className="mt-2"><Notice tone="warning">{checkError}</Notice></div>}
       </Panel>
@@ -232,7 +232,7 @@ export default function CompetitorFinderPage() {
       {stores.length > 0 && (
         <Panel
           title="3. Check and add"
-          sub="Rule (competitor-check): add a store when it has 20k+ monthly visits OR 50+ Trustpilot reviews and is a Shopify fashion store for this market. Fill in what you find, then add."
+          sub="Rule (competitor-check): add a store when it is a Shopify fashion store for this market AND has 20k+ visits a month OR 50+ Trustpilot reviews. 1. Fill in what you find. 2. Click Add to tracker."
           pad={false}
         >
           <table className="w-full">
@@ -242,7 +242,7 @@ export default function CompetitorFinderPage() {
                 <th className={`${TH} text-left`}>Shopify</th>
                 <th className={`${TH} text-left`}>Country · currency</th>
                 <th className={`${TH} text-right`}>Products</th>
-                <th className={`${TH} text-left`}>Visits / TP reviews</th>
+                <th className={`${TH} text-left`}>Visits / Trustpilot reviews</th>
                 <th className={`${TH} text-left`}>Niche</th>
                 <th className={`${TH} text-right`}></th>
               </tr>
@@ -268,10 +268,10 @@ export default function CompetitorFinderPage() {
                         <Badge tone="blue">already tracked ({s.trackedStatus})</Badge>
                       ) : (
                         <div className="flex items-center gap-1.5">
-                          <input value={f?.visits || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, visits: e.target.value } }))} placeholder="visits/mo" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
-                          <input value={f?.tp || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, tp: e.target.value } }))} placeholder="TP reviews" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
+                          <input value={f?.visits || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, visits: e.target.value } }))} placeholder="visits/month" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
+                          <input value={f?.tp || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, tp: e.target.value } }))} placeholder="Trustpilot reviews" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
                           <a href={`https://www.trustpilot.com/review/${s.domain}`} target="_blank" rel="noreferrer" className="text-[9px] underline" style={{ color: "var(--text-dim)" }}>Trustpilot</a>
-                          {(visits > 0 || tp > 0) && <Badge tone={passes ? "green" : "red"}>{passes ? "passes" : "below rule"}</Badge>}
+                          {(visits > 0 || tp > 0) && <Badge tone={passes ? "green" : "red"}>{passes ? "passes the rule" : "below the rule"}</Badge>}
                         </div>
                       )}
                     </td>

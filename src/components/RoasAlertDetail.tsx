@@ -125,7 +125,7 @@ export function analyseRoasDrop(p: Props) {
   const ordersCh = pct(B.orders, R.orders)
   const spendLine = `Spend per day ${eur(B.spend)} → ${eur(R.spend)} (${fmtPct(spendCh)}), orders per day ${B.orders.toFixed(1)} → ${R.orders.toFixed(1)} (${fmtPct(ordersCh)}).`
   if (spendCh >= 15 && ordersCh < spendCh - 10) {
-    why.push(`How: budget went up but sales didn't keep pace. ${spendLine} The extra spend bought fewer sales per euro.`)
+    why.push(`How: budget went up, but sales did not grow as fast. ${spendLine} Each extra euro brought fewer sales.`)
   } else if (Math.abs(spendCh) < 15 && ordersCh <= -15) {
     why.push(`How: same budget, fewer sales. ${spendLine}`)
   } else if (spendCh <= -15 && ordersCh < spendCh) {
@@ -155,7 +155,7 @@ export function analyseRoasDrop(p: Props) {
 
   if (missingRecent.length > 0) {
     why.push(
-      `No revenue or spend rows at all for ${missingRecent.join(", ")}: either ads were off with no sales, or that day hasn't synced yet. Those days still count in the per-day averages.`,
+      `No revenue or spend data for ${missingRecent.join(", ")}. Either ads were off and nothing sold, or the data has not come in yet. These days still count in the daily averages.`,
     )
   }
 
@@ -169,7 +169,7 @@ export function analyseRoasDrop(p: Props) {
     ? "Break-even ROAS unknown (no COGS data)."
     : R.roas < be
       ? `At ${R.roas.toFixed(2)}x the store is below its break-even of ${be.toFixed(2)}x, so ads are losing money right now.`
-      : `At ${R.roas.toFixed(2)}x the store is still above its break-even of ${be.toFixed(2)}x (${((R.roas / be - 1) * 100).toFixed(0)}% headroom), so it's still profitable.`
+      : `At ${R.roas.toFixed(2)}x the store is still above its break-even of ${be.toFixed(2)}x (${((R.roas / be - 1) * 100).toFixed(0)}% above it), so it still makes a profit.`
 
   const isGoogle = GOOGLE_STORES.includes(p.store)
   const drop = B.roas > 0 ? (1 - R.roas / B.roas) * 100 : 0
@@ -184,7 +184,7 @@ export function analyseRoasDrop(p: Props) {
   if (missingRecent.length > 0) {
     fixes.push({
       action: `First check whether ads ran on ${missingRecent.join(", ")}.`,
-      because: `There are no spend or revenue rows for ${missingRecent.length === 1 ? "that day" : "those days"}. If ads did run, the data hasn't synced yet and today's numbers are off, so wait for the next refresh before changing budgets.`,
+      because: `There is no spend or revenue data for ${missingRecent.length === 1 ? "that day" : "those days"}. If ads did run, the data has not come in yet, so the numbers are wrong. Wait for the next update before you change budgets.`,
       source: "Data check (dashboard, not an SOP rule)",
     })
   }
@@ -206,26 +206,26 @@ export function analyseRoasDrop(p: Props) {
     if (belowBe || cpaUp) {
       fixes.push({
         action:
-          "Run product exclusions: Google Ads → Products → last 30 days (and last 7), filter cost ≥ $25 and ROAS < 1.8, exclude those Item IDs in Listing groups. Also exclude CPC > $1.50 after $5 spent, unless it sells profitably. Products at 1.8–2.2: optimise first.",
+          "Exclude products: 1. Google Ads → Products → last 30 days (and last 7). 2. Filter cost ≥ $25 and ROAS < 1.8. 3. Exclude those Item IDs in Listing groups. 4. Also exclude CPC > $1.50 after $5 spent, unless it sells with profit. Products at ROAS 1.8–2.2: improve them first.",
         because: belowBe
           ? `The store is below break-even (${R.roas.toFixed(2)}x vs ${be.toFixed(2)}x), so some products are spending without enough sales.`
           : `Cost per order rose from ${eur(B.cpa)} to ${eur(R.cpa)}.`,
         source: "OAK × Ascend Google Ads SOP, step 5",
       })
       fixes.push({
-        action: "Check the store's average CPC in Google Ads. Above ~$1.50 (or above €1 store-wide for 7 days): don't scale, and talk to the coach about a domain switch.",
-        because: `Cost per order went ${Number.isFinite(B.cpa) ? eur(B.cpa) : "n/a"} → ${Number.isFinite(R.cpa) ? eur(R.cpa) : "n/a"}. The dashboard doesn't have CPC, so this needs a look in Google Ads.`,
+        action: "Check the store's average CPC in Google Ads. Above ~$1.50 (or above €1 for the whole store for 7 days)? Then do not scale, and talk to the coach about a domain switch.",
+        because: `Cost per order went ${Number.isFinite(B.cpa) ? eur(B.cpa) : "n/a"} → ${Number.isFinite(R.cpa) ? eur(R.cpa) : "n/a"}. The dashboard has no CPC data, so check it in Google Ads.`,
         source: "OAK SOP step 3 + Ascend Drafting SOP (store-wide CPC exception)",
       })
       fixes.push({
         action: "Run drafting hard rules 1–5 on the store's products with the Adgain numbers (max 50 drafts per day).",
-        because: "Products that never sell keep eating spend in the shopping feed even after exclusions.",
+        because: "Products that never sell keep using ad money in the Shopping feed, even after exclusions.",
         source: "Ascend Drafting SOP, rules 1–5",
       })
     }
     fixes.push({
-      action: "Re-check the excluded products list and remove exclusions that are back above target with sales.",
-      because: "Google attributes some sales days late, so a product excluded earlier may now be profitable.",
+      action: "Check the list of excluded products again. Remove the exclusion for products that are back above target with sales.",
+      because: "Google counts some sales a few days late. So a product you excluded earlier may now make a profit.",
       source: "OAK × Ascend Google Ads SOP, step 6",
     })
   } else {
@@ -255,7 +255,7 @@ export function analyseRoasDrop(p: Props) {
     if (belowBe) {
       fixes.push({
         action: "Replace what you kill with new tests set up the standard way: 1 Sales campaign per product, $30/day CBO, 1 ad set, 2 creatives, Purchase event, broad, launch next day 8:30am.",
-        because: "Killing losers alone lowers spend; new tests are how the store finds the next winner.",
+        because: "Killing losers only lowers spend. New tests are how the store finds the next winner.",
         source: "Simo test setup (your chosen setup)",
       })
     }
@@ -271,7 +271,7 @@ export function analyseRoasDrop(p: Props) {
 
   if (r.orders > 0 && r.orders < 6) {
     fixes.push({
-      action: "Look again after tomorrow's refresh before making bigger cuts beyond the rules above.",
+      action: "Look again after tomorrow's update before you cut more than the rules above.",
       because: `Only ${r.orders} order${r.orders === 1 ? "" : "s"} in ${p.recentDays} days. One more average order (${eur(R.aov)}) would lift the ${p.recentDays}-day ROAS by about +${r.spend > 0 ? (R.aov / r.spend).toFixed(2) : "?"}x.`,
       source: "Sample size (dashboard, not an SOP rule)",
     })
@@ -350,7 +350,7 @@ export function RoasAlertDetail(props: Props & { color: string }) {
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className="text-left font-medium pb-1"></th>
                 <th className="text-right font-medium pb-1 px-3">Before</th>
-                <th className="text-right font-medium pb-1 px-3">Last {props.recentDays}d</th>
+                <th className="text-right font-medium pb-1 px-3">Last {props.recentDays} days</th>
                 <th className="text-right font-medium pb-1 pl-3">Change</th>
               </tr>
             </thead>
@@ -430,8 +430,8 @@ export function RoasAlertDetail(props: Props & { color: string }) {
             </tbody>
           </table>
           <div className="mt-2 text-[10px]" style={{ color: "var(--text-dim)" }}>
-            • = last {props.recentDays} days. Today is left out because it isn&apos;t over yet. ROAS here is blended: all Shopify
-            revenue ÷ all ad spend for this store, not per campaign.
+            • = last {props.recentDays} days. Today is left out because it is not over yet. ROAS here is for the whole store: all Shopify
+            revenue ÷ all ad spend, not per campaign.
           </div>
         </div>
       </div>

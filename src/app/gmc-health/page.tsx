@@ -62,17 +62,17 @@ function fixFor(r: Issue): FixAction {
   const t = `${r.issue_code} ${r.description || ""} ${r.attribute || ""}`.toLowerCase()
   const v = variantOf(r.title)
   const forV = v ? ` (variant ${v})` : ""
-  if (r.counterfeit) return { step: "Counterfeit strike: draft this product. Don't appeal unless you can prove it's genuine.", label: "Draft it →", to: "draft" }
-  if (/image/.test(t)) return { step: `Replace the photo${forV} with a clean one (no text, logo, watermark or border, 250×250 px+): click Fix and pick the photo, or do it in Shopify → Media. Google re-checks within a few days.`, label: "Open in Shopify →", to: "admin", photo: true }
-  if (/price/.test(t) && /mismatch|differ|incorrect/.test(t)) return { step: `Check the price and compare-at price${forV} in Shopify match the product page, then let Simprosys re-sync.`, label: "Check price →", to: "admin" }
-  if (/availability|out of stock|stock/.test(t)) return { step: `Check the stock${forV} in Shopify; the page and the feed must say the same.`, label: "Check stock →", to: "admin" }
-  if (/gtin|identifier|mpn|brand/.test(t)) return { step: "Add brand + MPN, or set identifier_exists = no in Simprosys for this product.", label: "Open product →", to: "admin" }
-  if (/landing|crawl|url|redirect|page/.test(t)) return { step: "Open the product page: it must load, not be password-protected and not redirect.", label: "Open page →", to: "page" }
-  if (/shipping|delivery/.test(t)) return { step: `Shipping is missing for ${(r.countries || []).join(", ") || "this country"}: fix the shipping settings in Merchant Center.`, label: "Merchant Center →", to: "gmc" }
-  if (/size|color|colour|gender|age_group|age group|apparel/.test(t)) return { step: `Fill the missing ${r.attribute || "apparel attribute"}${forV} (size, colour, gender, age group) in Shopify / Simprosys.`, label: "Add attributes →", to: "admin" }
-  if (/title|description|capital|promotional/.test(t)) return { step: "Rewrite the title/description: no promo words, ALL CAPS or claims.", label: "Edit title →", to: "admin" }
-  if (/policy|misrepresentation|claim|restricted|adult|dangerous/.test(t)) return { step: "Fix the product page or listing as Google describes, then request a review in Merchant Center.", label: "Request review →", to: "gmc" }
-  return { step: r.resolution || "See Google's note above, fix it, then request a review in Merchant Center.", label: "Merchant Center →", to: "gmc" }
+  if (r.counterfeit) return { step: "Flagged as counterfeit (fake brand): draft this product. Only appeal if you can prove it is genuine.", label: "Draft it →", to: "draft" }
+  if (/image/.test(t)) return { step: `Replace the photo${forV} with a clean one: no text, logo, watermark or border, at least 250×250 px. Click Fix and pick the photo, or do it in Shopify → Media. Google checks it again within a few days.`, label: "Open in Shopify →", to: "admin", photo: true }
+  if (/price/.test(t) && /mismatch|differ|incorrect/.test(t)) return { step: `1. Check that the price and compare-at price${forV} in Shopify match the product page. 2. Let Simprosys sync again.`, label: "Check price →", to: "admin" }
+  if (/availability|out of stock|stock/.test(t)) return { step: `Check the stock${forV} in Shopify. The page and the feed must show the same.`, label: "Check stock →", to: "admin" }
+  if (/gtin|identifier|mpn|brand/.test(t)) return { step: "Add brand and MPN (part number). Or set identifier_exists = no in Simprosys for this product.", label: "Open product →", to: "admin" }
+  if (/landing|crawl|url|redirect|page/.test(t)) return { step: "Open the product page. It must load, have no password and not send you to another page.", label: "Open page →", to: "page" }
+  if (/shipping|delivery/.test(t)) return { step: `Shipping is missing for ${(r.countries || []).join(", ") || "this country"}. Fix the shipping settings in Merchant Center.`, label: "Merchant Center →", to: "gmc" }
+  if (/size|color|colour|gender|age_group|age group|apparel/.test(t)) return { step: `Fill in the missing ${r.attribute || "clothing detail"}${forV} (size, colour, gender, age group) in Shopify or Simprosys.`, label: "Add attributes →", to: "admin" }
+  if (/title|description|capital|promotional/.test(t)) return { step: "Rewrite the title and description. No promo words, no ALL CAPS, no claims.", label: "Edit title →", to: "admin" }
+  if (/policy|misrepresentation|claim|restricted|adult|dangerous/.test(t)) return { step: "1. Fix the product page or listing as Google says. 2. Request a review in Merchant Center.", label: "Request review →", to: "gmc" }
+  return { step: r.resolution || "1. Read Google's note above and fix it. 2. Request a review in Merchant Center.", label: "Merchant Center →", to: "gmc" }
 }
 const gmcLink = (merchantId: string | null | undefined) => (merchantId ? `https://merchants.google.com/mc/products/diagnostics?a=${merchantId}` : "https://merchants.google.com/")
 
@@ -123,7 +123,7 @@ export default function GmcHealthPage() {
     const res = (j.results as { status: string; error?: string; planned_for?: string }[]) || []
     const n = (s: string) => res.filter((r) => r.status === s).length
     const fails = res.filter((r) => r.status === "failed").map((r) => r.error).filter(Boolean)
-    return `${n("applied")} done now, ${n("queued")} queued for tomorrow (daily limit), ${n("failed")} failed${n("skipped") ? `, ${n("skipped")} already queued` : ""}${j.skipped ? `, ${j.skipped} not allowed` : ""}.${fails.length ? ` ${fails.slice(0, 3).join("; ")}` : ""}`
+    return `${n("applied")} done now, ${n("queued")} waiting for tomorrow (daily limit), ${n("failed")} failed${n("skipped") ? `, ${n("skipped")} already queued` : ""}${j.skipped ? `, ${j.skipped} not allowed` : ""}.${fails.length ? ` ${fails.slice(0, 3).join("; ")}` : ""}`
   }
 
   // ---- Photo fixes (image disapprovals). Every new photo goes through replace-image, which first
@@ -170,7 +170,7 @@ export default function GmcHealthPage() {
       let { res, j } = await api(body)
       if (res.status === 409 && j.code === "overlay" && window.confirm(`${j.error}\n\nUpload it anyway?`)) ({ res, j } = await api({ ...body, override: true }))
       if (!res.ok || j.error) throw new Error(j.error || `HTTP ${res.status}`)
-      setMsg({ tone: "success", text: `Fixed: "${filename}" is now the photo for ${j.variants} variant${j.variants === 1 ? "" : "s"} (${((j.colours as string[]) || []).join(", ")}) of ${j.title}. Simprosys sends it to Merchant Center and Google re-reviews it; the product leaves this list after approval (synced hourly).` })
+      setMsg({ tone: "success", text: `Fixed: "${filename}" is now the photo for ${j.variants} variant${j.variants === 1 ? "" : "s"} (${((j.colours as string[]) || []).join(", ")}) of ${j.title}. Simprosys sends it to Merchant Center and Google checks it again. The product leaves this list after approval (updated every hour).` })
       await load()
       window.dispatchEvent(new Event("pnl-refreshed"))
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
@@ -183,7 +183,7 @@ export default function GmcHealthPage() {
     if (!file) return
     try {
       const after = await toJpeg(file)
-      setPreview({ r, before: "", after, note: `Your photo "${file.name}". It's checked for text, logos and watermarks before it goes live.`, title: nameOf(r) })
+      setPreview({ r, before: "", after, note: `Your photo "${file.name}". We check it for text, logos and watermarks before it goes live.`, title: nameOf(r) })
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
   }
 
@@ -199,7 +199,7 @@ export default function GmcHealthPage() {
       const { res, j } = await api({ action: "generate-image", store: r.store, title: nameOf(r), colour: colour.trim() || null, image: source.split(",")[1] })
       if (!res.ok || j.error) throw new Error(j.error || `HTTP ${res.status}`)
       const after = await toJpeg(await (await fetch(`data:${j.mime};base64,${j.data}`)).blob())
-      setPreview({ r, before: source, after, note: `AI photo made from your "${file.name}"${colour ? ` in ${colour}` : ""}. Check the garment matches your product exactly before you apply it.`, title: nameOf(r), generated: true })
+      setPreview({ r, before: source, after, note: `AI photo made from your "${file.name}"${colour ? ` in ${colour}` : ""}. Check that the garment looks exactly like your product before you apply it.`, title: nameOf(r), generated: true })
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     finally { setBusy(null) }
   }
@@ -218,7 +218,7 @@ export default function GmcHealthPage() {
       }
       const src = `${j.src}${String(j.src).includes("?") ? "&" : "?"}width=2048`
       const after = await toJpeg(await (await fetch(src)).blob(), 2048, j.crop)
-      setPreview({ r, before: src, after, note: `Found: ${j.overlay}. The crop removes it; check the product is fully visible.`, title: j.title })
+      setPreview({ r, before: src, after, note: `Found: ${j.overlay}. The crop removes it. Check that the whole product is still visible.`, title: j.title })
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     finally { setBusy(null) }
   }
@@ -242,7 +242,7 @@ export default function GmcHealthPage() {
       return true
     }).map((r) => ({ store: r.store, product_id: r.product_id, title: nameOf(r) }))
     if (!items.length) return
-    if (!window.confirm(`Draft ${items.length} disapproved product${items.length === 1 ? "" : "s"} with 0 sales in 30 days?\n\n${items.map((i) => `• ${i.title} (${short(i.store)})`).join("\n")}\n\nThey are set to draft in Shopify (not deleted) and leave Google Shopping. Counts toward the daily draft and 10% feed limits; extra ones are queued for tomorrow.`)) return
+    if (!window.confirm(`Draft ${items.length} disapproved product${items.length === 1 ? "" : "s"} with 0 sales in 30 days?\n\n${items.map((i) => `• ${i.title} (${short(i.store)})`).join("\n")}\n\nThey are set to draft in Shopify (not deleted) and leave Google Shopping. This counts toward the daily draft limit and the 10% feed limit. Extra ones wait until tomorrow.`)) return
     post("draft0", { action: "draft-disapproved", items }, (j) => `${summarize(j)}${((j.skipped_reasons as string[]) || []).length ? ` Not drafted: ${(j.skipped_reasons as string[]).join("; ")}.` : ""}`)
   }
 
@@ -273,7 +273,7 @@ export default function GmcHealthPage() {
     <PageShell
       title="GMC Health"
       breadcrumb="Front End → GMC Health"
-      description="Google stores (S&A, C&C, W&F): disapproved products every week, counterfeit drafts, Google's lower-price suggestions and the 10% daily feed change limit."
+      description="Google stores (S&A, C&C, W&F). Shows products Google rejected (disapproved), counterfeit drafts, Google's lower-price suggestions and the 10% daily feed change limit."
       actions={owner && data?.configured ? <Button size="sm" onClick={() => post("sync", { action: "sync" }, (j) => `Synced: ${((j.results as { store: string; error?: string; open_issues?: number }[]) || []).map((r) => `${short(r.store)} ${r.error ? `error (${r.error})` : `${r.open_issues} issues`}`).join(", ")}`)} disabled={!!busy}>{busy === "sync" ? "Syncing…" : "Sync now"}</Button> : undefined}
     >
       {err ? <Notice tone="error">{err}</Notice> : !data ? <Loading /> : (
@@ -288,7 +288,7 @@ export default function GmcHealthPage() {
                   {preview.before && <div><div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>{preview.generated ? "Your photo (source)" : "Now (disapproved)"}</div><img src={preview.before} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>}
                   <div><div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>New photo for Google</div><img src={preview.after} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>
                 </div>
-                <div className="text-[9px] mt-2" style={{ color: "var(--text-dim)" }}>Apply: checked for text, logos and watermarks, saved as &quot;{fileFor(preview.r, preview.title)}&quot;, swapped on every variant of this colour; the flagged photo is deleted and Google re-reviews.</div>
+                <div className="text-[9px] mt-2" style={{ color: "var(--text-dim)" }}>When you apply: we check for text, logos and watermarks, save it as &quot;{fileFor(preview.r, preview.title)}&quot; and put it on every variant of this colour. The flagged photo is deleted and Google checks again.</div>
                 <div className="flex justify-end gap-2 mt-3">
                   <Button size="sm" variant="ghost" onClick={() => setPreview(null)}>Cancel</Button>
                   <Button size="sm" onClick={applyPreview}>Apply: swap photo in Shopify</Button>
@@ -298,12 +298,12 @@ export default function GmcHealthPage() {
           )}
 
           {needsSetup && (
-            <Panel title="Setup" sub="GMC Health reads Google's Merchant API with a service account. Steps 1–3 are yours (keys never go through chat); then fill in the IDs here." className="mb-3">
+            <Panel title="Setup" sub="GMC Health reads Google's Merchant API with a service account. You do steps 1–3 yourself (keys never go through chat). Then fill in the IDs here." className="mb-3">
               <ol className="text-[11px] list-decimal pl-4 space-y-1 mb-3" style={{ color: "var(--text-muted)" }}>
                 <li className={data.configured ? "line-through opacity-60" : ""}>Google Cloud console: create a project (or use one), turn on <b>Merchant API</b>, create a <b>service account</b> and download its JSON key.</li>
                 <li className={data.configured ? "line-through opacity-60" : ""}>Vercel → pnl-dashboard → Settings → Environment Variables: add <code>GOOGLE_MERCHANT_SA_JSON</code> with the whole JSON file as the value, then redeploy.</li>
                 <li>Merchant Center (each of the 3 accounts) → Settings → People and access: add {data.service_account ? <code>{data.service_account}</code> : "the service account's email"} with <b>Standard</b> access.</li>
-                <li>Fill in each store&apos;s Merchant Center ID below, then <b>Register API access</b> once per store with your Google login email, then <b>Sync now</b>.</li>
+                <li>Fill in each store&apos;s Merchant Center ID below. Then click <b>Register API access</b> once per store with your Google login email. Then click <b>Sync now</b>.</li>
               </ol>
               <div className="grid sm:grid-cols-3 gap-2">
                 {stores.map((s) => (
@@ -319,7 +319,7 @@ export default function GmcHealthPage() {
                     <div className="text-[10px] mt-1" style={{ color: s.last_sync_error ? "var(--red)" : "var(--text-dim)" }}>
                       {s.last_sync_error ? s.last_sync_error : s.last_sync_at ? `Last sync ${new Date(s.last_sync_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "Not synced yet"}
                     </div>
-                    {s.write_products === false && <div className="text-[10px] mt-1" style={{ color: "var(--amber, #fbbf24)" }}>The Shopify app has no write_products permission, so drafts and prices can&apos;t be changed yet.</div>}
+                    {s.write_products === false && <div className="text-[10px] mt-1" style={{ color: "var(--amber, #fbbf24)" }}>The Shopify app has no write_products permission. So drafts and prices can&apos;t be changed yet.</div>}
                   </div>
                 ))}
               </div>
@@ -345,9 +345,9 @@ export default function GmcHealthPage() {
                     {s.limit ? `${s.changed} / ${s.limit}` : "— / —"}
                   </div>
                   <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
-                    {s.limit ? `feed changes used today (${s.feed_change_pct}% of ${s.feed_products} products)` : "limit known after the first sync"}
+                    {s.limit ? `feed changes used today (${s.feed_change_pct}% of ${s.feed_products} products)` : "limit shows after the first sync"}
                     {" · "}drafts {s.drafts} / {s.max_drafts_per_day}
-                    {s.outside > 0 && <>{" · "}incl. {s.outside} published in Shopify itself (e.g. Kopy drafts)</>}
+                    {s.outside > 0 && <>{" · "}incl. {s.outside} published in Shopify directly (e.g. Kopy drafts)</>}
                   </div>
                 </div>
               )
@@ -372,7 +372,7 @@ export default function GmcHealthPage() {
           {tab === "disapproved" && (
             <>
               <div className="text-[10px] mb-2" style={{ color: "var(--text-dim)" }}>
-                Only disapprovals that block Shopping ads or free listings (same as Merchant Center&apos;s count). Synced every hour; <b>New this week</b> = first seen since Monday {dayLabel(data.monday)}. Spend and sales are the last 30 days (spend from Google Ads, revenue converted to EUR).
+                Only disapprovals that block Shopping ads or free listings (same count as Merchant Center). Updated every hour. <b>New this week</b> = first seen since Monday {dayLabel(data.monday)}. Spend and sales are for the last 30 days (spend from Google Ads, revenue in EUR).
               </div>
               {productFilter && (
                 <div className="mb-2"><Notice tone="info">Showing one product. <button className="underline" onClick={() => { setProductFilter(null); window.history.replaceState(null, "", "/gmc-health") }}>Show all disapproved products</button></Notice></div>
@@ -383,8 +383,8 @@ export default function GmcHealthPage() {
                 if (!data.stats_error && !zero && !withSales) return null
                 return (
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-[10px]" style={{ color: "var(--text-muted)" }}>
-                    <span><b style={{ color: "var(--text)" }}>Rule (coach Kevin):</b> disapproved + 0 sales → draft, never delete · has sales → fix the photo.</span>
-                    {data.stats_error ? <Badge tone="amber">Sales didn&apos;t load: nothing is marked 0 sales</Badge> : <>
+                    <span><b style={{ color: "var(--text)" }}>Rule (coach Kevin):</b> disapproved and 0 sales → draft it, never delete · has sales → fix the photo.</span>
+                    {data.stats_error ? <Badge tone="amber">Sales did not load, so nothing is marked 0 sales</Badge> : <>
                       <Badge tone="red">{zero} to draft</Badge><Badge tone="blue">{withSales} to fix</Badge>
                       {owner && zero > 0 && <Button size="sm" onClick={() => draftZero(issues.filter((r) => !r.counterfeit))} disabled={!!busy}>{busy === "draft0" ? "Drafting…" : `Draft all ${zero} with 0 sales`}</Button>}
                     </>}
@@ -430,7 +430,7 @@ export default function GmcHealthPage() {
                                     const btnStyle = { background: "rgba(99,102,241,0.18)", color: "#c7d2fe" }
                                     return (
                                       <div className="text-[10px] leading-snug" style={{ color: "var(--text-muted)" }}>
-                                        <div className="mb-1">{f.to !== "draft" && zeroSales(r) ? "No sales in the last 30 days → draft it (coach Kevin: don't fix, don't delete). It leaves Google Shopping." : f.to !== "draft" && f.photo ? `Has sales → fix the photo. ${f.step}` : f.step}{r.detail && f.to !== "draft" ? <span style={{ color: "var(--text-dim)" }}> Google: {r.detail}</span> : null}</div>
+                                        <div className="mb-1">{f.to !== "draft" && zeroSales(r) ? "No sales in the last 30 days → draft it (coach Kevin: don't fix it, don't delete it). It leaves Google Shopping." : f.to !== "draft" && f.photo ? `Has sales → fix the photo. ${f.step}` : f.step}{r.detail && f.to !== "draft" ? <span style={{ color: "var(--text-dim)" }}> Google: {r.detail}</span> : null}</div>
                                         <span className="inline-flex flex-wrap gap-1.5">
                                           {f.to !== "draft" && zeroSales(r) && (() => {
                                             const d = draftLog(r)
@@ -438,7 +438,7 @@ export default function GmcHealthPage() {
                                               <Badge tone="green">{d.status === "queued" ? `Draft queued for ${dayLabel(d.planned_for)}` : "Drafted · leaves Google"}</Badge>
                                             ) : owner ? (
                                               <button className={btn} style={{ background: "rgba(239,68,68,0.2)", color: "#fecaca" }} onClick={() => draftZero([r])} disabled={!!busy}
-                                                title="Coach Kevin: disapproved with 0 sales → draft it (never delete). Only products with sales get their photo fixed.">
+                                                title="Coach Kevin: disapproved with 0 sales → draft it (never delete). We only fix the photo of products with sales.">
                                                 {busy === "draft0" ? "Drafting…" : "Draft (0 sales)"}
                                               </button>
                                             ) : <Badge tone="red">0 sales → draft</Badge>
@@ -456,18 +456,18 @@ export default function GmcHealthPage() {
                                                   <>
                                                     <Badge tone="amber" title={noAuto[`${r.store}|${r.product_id}`]}>Needs a new photo</Badge>
                                                     <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => generatePhoto(r)} disabled={!!busy}
-                                                      title="Pick a photo you own (sample shot or your supplier's clean photo): Gemini makes an on-model studio shot in this colour. Preview first.">
+                                                      title="Pick a photo you own (sample shot or your supplier's clean photo). Gemini makes a studio photo on a model in this colour. You see a preview first.">
                                                       {busy === `gen-${r.offer_id}` ? "Generating…" : "Generate photo"}
                                                     </button>
                                                   </>
                                                 ) : (
                                                   <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => autoFix(r)} disabled={!!busy}
-                                                    title="Claude checks the photo and crops off supplier codes, promo text, badges or borders (preview first). Brand watermarks are never removed.">
+                                                    title="Claude checks the photo and cuts off supplier codes, promo text, badges or borders. You see a preview first. Brand watermarks are never removed.">
                                                     {busy === `auto-${r.offer_id}` ? "Checking photo…" : "Fix automatically"}
                                                   </button>
                                                 )}
                                                 <button className={btn} style={{ background: "rgba(99,102,241,0.18)", color: "#c7d2fe" }} onClick={() => uploadPhoto(r)} disabled={!!busy}
-                                                  title="Pick a clean photo: it goes on every variant that shows the flagged photo, and the flagged photo is deleted">
+                                                  title="Pick a clean photo. It goes on every variant that shows the flagged photo. The flagged photo is deleted.">
                                                   {busy === `img-${r.offer_id}` ? "Uploading…" : "Upload clean photo"}
                                                 </button>
                                               </>
@@ -476,12 +476,12 @@ export default function GmcHealthPage() {
                                           {f.to === "draft" ? (
                                             <button className={btn} style={btnStyle} onClick={() => setTab("draft")}>{f.label}</button>
                                           ) : f.to === "gmc" ? (
-                                            <a className={btn} style={btnStyle} href={gmcLink(st?.merchant_id)} target="_blank" rel="noreferrer" onClick={() => navigator.clipboard?.writeText(r.offer_id)} title="Opens Merchant Center; the item ID is copied so you can paste it in the search">{f.label}</a>
+                                            <a className={btn} style={btnStyle} href={gmcLink(st?.merchant_id)} target="_blank" rel="noreferrer" onClick={() => navigator.clipboard?.writeText(r.offer_id)} title="Opens Merchant Center. The item ID is copied, so you can paste it in the search.">{f.label}</a>
                                           ) : (
                                             <a className={btn} style={btnStyle} href={productHref(r.store, name, r.product_id, f.to === "admin")} target="_blank" rel="noreferrer">{f.label}</a>
                                           )}
                                           {f.to !== "gmc" && (
-                                            <a className={btn} style={{ color: "var(--text-dim)", border: "1px solid rgba(255,255,255,0.1)" }} href={gmcLink(st?.merchant_id)} target="_blank" rel="noreferrer" onClick={() => navigator.clipboard?.writeText(r.offer_id)} title="Opens Merchant Center; the item ID is copied so you can paste it in the search">GMC</a>
+                                            <a className={btn} style={{ color: "var(--text-dim)", border: "1px solid rgba(255,255,255,0.1)" }} href={gmcLink(st?.merchant_id)} target="_blank" rel="noreferrer" onClick={() => navigator.clipboard?.writeText(r.offer_id)} title="Opens Merchant Center. The item ID is copied, so you can paste it in the search.">GMC</a>
                                           )}
                                         </span>
                                       </div>
@@ -501,7 +501,7 @@ export default function GmcHealthPage() {
           )}
 
           {tab === "draft" && (
-            <Panel title="Draft now: live products disapproved for counterfeit" sub="You confirm each one. Drafting sets the product to draft in Shopify and logs product, date and reason (GMC: counterfeit). Max drafts per store per day and the 10% feed limit apply; the rest is queued for tomorrow." pad={false}>
+            <Panel title="Draft now: live products disapproved for counterfeit" sub="You confirm each one. Drafting sets the product to draft in Shopify and saves product, date and reason (GMC: counterfeit). The daily draft limit per store and the 10% feed limit apply. The rest waits until tomorrow." pad={false}>
               {data.status_error && <div className="px-4 pb-2"><Notice tone="warning">Shopify status couldn&apos;t be read: {data.status_error}</Notice></div>}
               {counterfeit.length === 0 ? <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-muted)" }}>No products are disapproved for counterfeit.</div> : (
                 <>
@@ -546,7 +546,7 @@ export default function GmcHealthPage() {
           )}
 
           {tab === "price" && (
-            <Panel title="Google's lower-price suggestions" sub={`OK to apply only when the new price keeps COG% at or below the store's max (${stores.map((s) => `${short(s.store)} ${s.max_cog_pct}%`).join(", ")}). COGS from the 90-day product catalog, converted to the price's currency at today's ECB rate. Price incl. VAT, like the other pages.`} pad={false}
+            <Panel title="Google's lower-price suggestions" sub={`Only OK to apply when COG% (supplier cost as % of price) stays at or below the store's max with the new price (${stores.map((s) => `${short(s.store)} ${s.max_cog_pct}%`).join(", ")}). COGS come from the 90-day product catalog, converted to the price's currency at today's ECB rate. Prices include VAT, like the other pages.`} pad={false}
               right={<select value={priceFilter} onChange={(e) => setPriceFilter(e.target.value as typeof priceFilter)} className="px-2 py-1 rounded-md text-[10px]" style={box}>
                 <option value="all">All</option><option value="ok">OK to apply</option><option value="blocked">Blocked</option><option value="no_cogs">No COGS</option>
               </select>}>
@@ -592,7 +592,7 @@ export default function GmcHealthPage() {
                         if (!confirm(`Change ${items.length} price${items.length > 1 ? "s" : ""} in Shopify to Google's suggestion?`)) return
                         post("price", { action: "price", items }, summarize).then(() => setSelPrice({}))
                       }}>{busy === "price" ? "Applying…" : `Apply selected (${Object.values(selPrice).filter(Boolean).length})`}</Button>
-                      <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Changes the variant&apos;s price in Shopify and logs it in Price Suggestions (7-day cooldown).</span>
+                      <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Changes the variant&apos;s price in Shopify and saves it in Price Suggestions. Then wait 7 days before the next change.</span>
                     </div>
                   )}
                 </>
@@ -601,7 +601,7 @@ export default function GmcHealthPage() {
           )}
 
           {tab === "log" && (
-            <Panel title="Feed change log (last 14 days)" sub="Every price, title, draft and publish made from the dashboard. Queued = over the daily limit; it runs the next morning." pad={false}>
+            <Panel title="Feed change log (last 14 days)" sub="Every price, title, draft and publish change made from the dashboard. Queued = over the daily limit. It runs the next morning." pad={false}>
               {changes.length === 0 ? <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-muted)" }}>No changes yet.</div> : (
                 <div className="overflow-x-auto">
                   <table className="w-full">

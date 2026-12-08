@@ -12,17 +12,17 @@ const eur = (n: number | null | undefined) =>
 const fmtDay = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
 
 function processorStatus(name: string, data: CashflowData): { connected: boolean; how: string } {
-  if (name === "Shopify Payments") return { connected: true, how: "Read straight from each store's Shopify app (payouts, pending balance, fees); Windsor only as a fallback." }
+  if (name === "Shopify Payments") return { connected: true, how: "Read from each store's Shopify app (payouts, pending money, fees). Windsor is only a backup." }
   if (name === "Whop") {
     const unc = data.whop_uncovered || []
     const w = data.whop_eur
-    if (w) return { connected: unc.length === 0, how: `Live from Whop: ${eur(w.total)} (available ${eur(w.available)} · pending ${eur(w.pending)} · reserve ${eur(w.reserve)})${unc.length ? ` · no Whop account connected for ${unc.join(", ")}, so their Whop money is missing` : ""}` }
+    if (w) return { connected: unc.length === 0, how: `Live from Whop: ${eur(w.total)} (available ${eur(w.available)} · pending ${eur(w.pending)} · reserve ${eur(w.reserve)})${unc.length ? ` · ${unc.join(", ")} has no Whop account connected, so that Whop money is missing` : ""}` }
     if (data.whop_balance?.available) return { connected: unc.length === 0, how: `Balance $${data.whop_balance.balance_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })}` }
     if (data.whop_error) {
       const m = data.whop_error.match(/not authorized for the ([\w:]+) scope/i)
-      return { connected: false, how: m ? `Whop key is missing the "${m[1]}" permission: in Whop → Developer → API keys, give the key that permission.` : `Whop API error: ${data.whop_error.slice(0, 160)}` }
+      return { connected: false, how: m ? `The Whop key is missing the "${m[1]}" permission. Go to Whop → Developer → API keys and give the key this permission.` : `Whop API error: ${data.whop_error.slice(0, 160)}` }
     }
-    return { connected: false, how: "Add WHOP_API_KEY in Vercel (Whop → Developer → API keys)." }
+    return { connected: false, how: "Not connected. Add WHOP_API_KEY in Vercel (find the key in Whop → Developer → API keys)." }
   }
   if (name === "PayPal" && data.paypal?.eur) {
     const e = data.paypal.eur
@@ -32,10 +32,10 @@ function processorStatus(name: string, data: CashflowData): { connected: boolean
     const k = data.paypal.tracked
     const base = k.anchor
       ? `${eur(k.anchor.balance)} you typed in on ${fmtDay(k.anchor.at.slice(0, 10))} + ${eur(k.since_anchor)} since`
-      : "last 30 days' net, assuming nothing was withdrawn"
-    return { connected: true, how: `Tracked from PayPal orders: ${eur(k.estimate)} (${base}). 30 days: ${k.orders_30d} orders, in ${eur(k.gross_30d)} − PayPal fees ${eur(k.fees_30d)} − refunds ${eur(k.refunds_30d)} = ${eur(k.net_30d)}.` }
+      : "money in over the last 30 days, if nothing was taken out"
+    return { connected: true, how: `Estimate from PayPal orders: ${eur(k.estimate)} (${base}). Last 30 days: ${k.orders_30d} orders, in ${eur(k.gross_30d)} − PayPal fees ${eur(k.fees_30d)} − refunds ${eur(k.refunds_30d)} = ${eur(k.net_30d)}.` }
   }
-  if (name === "Whale Checkout" && data.whop_eur) return { connected: true, how: "Paid out into the stores' Whop accounts: already counted in the Whop balance." }
+  if (name === "Whale Checkout" && data.whop_eur) return { connected: true, how: "Paid out into the stores' Whop accounts. Already counted in the Whop balance." }
   // Manual-entry processors show saved balance instead of setup instructions
   if (name === "PayPal" || name === "Whale Checkout" || name === "Other") return { connected: false, how: "" }
   return { connected: false, how: "Unknown gateway." }
@@ -94,7 +94,7 @@ function ManualBalanceCell({ processor, saved, onSave }: { processor: string; sa
   if (saved) {
     const age = Math.round((Date.now() - Date.parse(saved.date + "T12:00:00")) / 86400000)
     return (
-      <button onClick={() => { setInput(String(saved.balance)); setEditing(true) }} className="text-left group" title="Click to update">
+      <button onClick={() => { setInput(String(saved.balance)); setEditing(true) }} className="text-left group" title="Click to change the balance">
         <span className="tabular-nums" style={{ color: "var(--green)" }}>€{saved.balance.toLocaleString("en-IE", { maximumFractionDigits: 2 })}</span>
         <span className="text-[9px] ml-1" style={{ color: age > 7 ? "var(--orange)" : "var(--text-dim)" }}>({age === 0 ? "today" : `${age}d ago`})</span>
         <span className="text-[9px] ml-1 opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }}>update</span>
@@ -104,7 +104,7 @@ function ManualBalanceCell({ processor, saved, onSave }: { processor: string; sa
 
   return (
     <button onClick={() => setEditing(true)} className="text-[10px] underline decoration-dotted underline-offset-2 hover:decoration-solid" style={{ color: "var(--orange)" }}>
-      No API: enter the balance
+      No live link: type in the balance
     </button>
   )
 }
@@ -224,19 +224,19 @@ export default function CashflowPage() {
     <PageShell
       title="Cashflow & Balance"
       breadcrumb="Finance → Cashflow & Balance"
-      description="Your cash right now (bank + Shopify Payments + Whop + PayPal + Whale Checkout), money coming in per processor and money going out (ads, COGS, refunds, fees). All in EUR."
+      description="How much cash we have right now (bank + Shopify Payments + Whop + PayPal + Whale Checkout). Also shows money coming in per payment processor and money going out (ads, COGS, refunds, fees). All amounts in EUR."
       stats={[
         {
           label: "Total cash (bank + processors)",
           value: t ? eur(totalCash) : "—",
           sub: t ? `Bank ${eur(bankTotal)} · Shopify ${eur(t.balance_known)}${whopEur != null ? ` · Whop ${eur(whopEur)}` : ""}${paypalEur != null ? ` · PayPal ${eur(paypalEur)}` : ""}${manualTotal ? ` · typed in ${eur(manualTotal)}` : ""}${missingBal.length ? ` · missing: ${missingBal.join(", ")}` : ""}` : undefined,
         },
-        { label: "Incoming (7d)", value: t ? eur(t.incoming_7d) : "—" },
-        { label: "Outgoing (7d)", value: t ? eur(t.outgoing_7d) : "—" },
-        { label: "Net flow (7d)", value: t ? eur(t.net_7d) : "—" },
+        { label: "Money in (7 days)", value: t ? eur(t.incoming_7d) : "—" },
+        { label: "Money out (7 days)", value: t ? eur(t.outgoing_7d) : "—" },
+        { label: "In minus out (7 days)", value: t ? eur(t.net_7d) : "—" },
       ]}
     >
-      {error && <Notice tone="error">Couldn&apos;t load cashflow: {error}.</Notice>}
+      {error && <Notice tone="error">Could not load the cashflow: {error}.</Notice>}
       {loading && !data && <Loading>Loading payouts and balances…</Loading>}
 
       {data && t && (
@@ -248,9 +248,9 @@ export default function CashflowPage() {
                 <tr style={{ color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`}>Store</th>
                   <th className={`${TH} text-right`}>Pending</th>
-                  <th className={`${TH} text-right`}>In transit</th>
-                  <th className={`${TH} text-right`}>Paid out (30d)</th>
-                  <th className={`${TH} text-right`}>Fees (30d)</th>
+                  <th className={`${TH} text-right`}>On the way to bank</th>
+                  <th className={`${TH} text-right`}>Paid out (30 days)</th>
+                  <th className={`${TH} text-right`}>Fees (30 days)</th>
                   <th className={`${TH} text-right`}>Last payout</th>
                 </tr>
               </thead>
@@ -262,9 +262,9 @@ export default function CashflowPage() {
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />
                         {s.store}
                         {s.source === "live" ? (
-                          <span className="text-[9px] font-normal" style={{ color: "var(--green)" }} title="Read live from Shopify Payments: exact">live</span>
+                          <span className="text-[9px] font-normal" style={{ color: "var(--green)" }} title="Read live from Shopify Payments. This number is exact.">live</span>
                         ) : (
-                          <span className="text-[9px] font-normal" style={{ color: "var(--orange)" }} title={`Couldn't read Shopify Payments live${s.error ? ` (${s.error})` : ""}: added up from the last 30 days of transactions, so older unpaid sales may be missing.`}>30-day estimate</span>
+                          <span className="text-[9px] font-normal" style={{ color: "var(--orange)" }} title={`Could not read Shopify Payments live${s.error ? ` (${s.error})` : ""}. This is added up from the last 30 days of sales, so older unpaid sales may be missing.`}>30-day estimate</span>
                         )}
                       </span>
                     </td>
@@ -276,7 +276,7 @@ export default function CashflowPage() {
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{eur(s.paid_out_30d)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(s.fees_30d)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
-                      {s.last_payout ? `${eur(s.last_payout.amount)} · ${fmtDay(s.last_payout.date)}` : s.pending + s.in_transit > 0 ? <span style={{ color: "var(--orange)" }} title="Shopify hasn't paid this store out yet: payouts are on hold at Shopify (business details sent, waiting for Shopify). The money is counted in the balance; it arrives once Shopify releases the hold.">first payout on hold at Shopify</span> : s.source === "live" ? "no payout yet" : "none in 30 days"}
+                      {s.last_payout ? `${eur(s.last_payout.amount)} · ${fmtDay(s.last_payout.date)}` : s.pending + s.in_transit > 0 ? <span style={{ color: "var(--orange)" }} title="Shopify has not paid this store yet. Payouts are on hold at Shopify (business details sent, waiting for Shopify). The money is already counted in the balance. It arrives when Shopify releases the hold.">first payout on hold at Shopify</span> : s.source === "live" ? "no payout yet" : "none in 30 days"}
                     </td>
                   </tr>
                 ))}
@@ -294,7 +294,7 @@ export default function CashflowPage() {
                 {[
                   { label: "Available (withdrawable)", value: eur(data.whop_eur?.available ?? null), color: "var(--green)" },
                   { label: "Pending", value: eur(data.whop_eur?.pending ?? null), color: "var(--orange)" },
-                  { label: "Reserve (held by Whop)", value: eur(data.whop_eur?.reserve ?? null), color: "var(--text-muted)" },
+                  { label: "Reserve (Whop holds this back)", value: eur(data.whop_eur?.reserve ?? null), color: "var(--text-muted)" },
                   { label: "Total", value: whopEur != null ? eur(whopEur) : "—", color: "var(--text)" },
                 ].map((s) => (
                   <div key={s.label}>
@@ -305,7 +305,7 @@ export default function CashflowPage() {
               </div>
               {(data.whop_uncovered || []).length > 0 && (
                 <div className="mt-2 text-[10px]" style={{ color: "var(--orange)" }}>
-                  {data.whop_uncovered.join(", ")} took Whop payments but has no Whop account connected here, so that money isn&apos;t in this balance.
+                  {data.whop_uncovered.join(", ")} took Whop payments but has no Whop account connected here. That money is not in this balance.
                 </div>
               )}
               {(data.whop_accounts?.length || 0) > 1 && (
@@ -352,9 +352,9 @@ export default function CashflowPage() {
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`}>Processor</th>
-                  <th className={`${TH} text-right`}>Incoming (7d)</th>
-                  <th className={`${TH} text-right`}>Incoming (30d)</th>
-                  <th className={`${TH} text-right`}>Share (30d)</th>
+                  <th className={`${TH} text-right`}>Money in (7 days)</th>
+                  <th className={`${TH} text-right`}>Money in (30 days)</th>
+                  <th className={`${TH} text-right`}>Share (30 days)</th>
                   <th className={`${TH} text-left`}>Stores</th>
                   <th className={`${TH} text-left`}>Balance</th>
                 </tr>
@@ -374,7 +374,7 @@ export default function CashflowPage() {
                         {st.how ? st.how : <ManualBalanceCell processor={p.processor} saved={manual[p.processor]} onSave={saveManual} />}
                         {p.processor === "PayPal" && !data.paypal?.eur && data.paypal?.tracked && (
                           <div className="text-[9px] mt-1 flex items-center gap-1.5" style={{ color: "var(--text-dim)" }}>
-                            <span>{data.paypal.tracked.anchor ? "Real PayPal balance:" : "Make it exact: type in today's PayPal balance once"}</span>
+                            <span>{data.paypal.tracked.anchor ? "Real PayPal balance:" : "To make this exact, type in today's PayPal balance once:"}</span>
                             <ManualBalanceCell processor="PayPal" saved={manual.PayPal} onSave={saveManual} />
                           </div>
                         )}
@@ -393,7 +393,7 @@ export default function CashflowPage() {
           <Panel title="Bank accounts" right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>typed in · {eur(bankTotal)}</span>}>
             <div className="space-y-1">
               {bankRows.length === 0 && (
-                <div className="text-[10px]" style={{ color: "var(--orange)" }}>No bank balance yet: add each business account so the total cash is complete.</div>
+                <div className="text-[10px]" style={{ color: "var(--orange)" }}>No bank balance yet. Add each business bank account below, so the total cash is complete.</div>
               )}
               {bankRows.map(([key, v]) => (
                 <div key={key} className="flex items-center justify-between text-[11px]">
@@ -405,7 +405,7 @@ export default function CashflowPage() {
                 </div>
               ))}
               <AddBankAccount onAdd={(name, v) => saveManual(`${BANK_PREFIX}${name}`, v)} />
-              <div className="text-[9px] pt-1" style={{ color: "var(--text-dim)" }}>Enter in EUR. Payouts still &quot;in transit&quot; above are not in the bank yet, so they are not double counted.</div>
+              <div className="text-[9px] pt-1" style={{ color: "var(--text-dim)" }}>Type amounts in EUR. Payouts still &quot;on the way to bank&quot; are not in the bank yet, so they are not counted twice.</div>
             </div>
           </Panel>
 
@@ -413,12 +413,12 @@ export default function CashflowPage() {
           <Panel
             title="Daily cash flow"
             pad={false}
-            right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>30 days: in {eur(t.incoming_30d)} · out {eur(t.outgoing_30d)} · net {eur(t.net_30d)}</span>}
+            right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Last 30 days: in {eur(t.incoming_30d)} · out {eur(t.outgoing_30d)} · net {eur(t.net_30d)}</span>}
           >
             <table className="w-full text-[11px]">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
-                  {["Date", "Incoming (paid)", "Ad spend", "COGS", "Refunds", "Fees", "Net"].map((h, i) => (
+                  {["Date", "Money in (paid)", "Ad spend", "COGS", "Refunds", "Fees", "Net"].map((h, i) => (
                     <th key={h} className={`${TH} ${i === 0 ? "text-left" : "text-right"}`}>{h}</th>
                   ))}
                 </tr>
@@ -466,7 +466,7 @@ export default function CashflowPage() {
 
           <div className="text-[9px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
             {data.notes.map((n) => <div key={n}>• {n}</div>)}
-            <div>Updated {new Date(data.generated_at).toLocaleString()} (refreshes every 30 minutes).</div>
+            <div>Updated {new Date(data.generated_at).toLocaleString()}. Refreshes every 30 minutes.</div>
           </div>
         </div>
       )}

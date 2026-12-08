@@ -66,11 +66,11 @@ export function KopyImporter() {
     try {
       if (mode === "collection") {
         const list = await listCollectionProducts(input.trim())
-        if (!list.length) throw new Error("No products found at that store/collection URL")
+        if (!list.length) throw new Error("No products found at this store or collection link")
         setRows(list.map((p) => ({ ...p, selected: false, state: "idle" })))
       } else {
         const urls = (mode === "single" ? [input.trim()] : input.split(/\s+/)).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u))
-        if (!urls.length) throw new Error("Paste at least one product URL")
+        if (!urls.length) throw new Error("Paste at least one product link")
         const out: Row[] = []
         for (const url of Array.from(new Set(urls))) {
           try {
@@ -109,7 +109,7 @@ export function KopyImporter() {
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
-        const msg = json.already_imported ? "already imported" : json.existed ? "already in store (linked)" : "imported as draft"
+        const msg = json.already_imported ? "already imported" : json.existed ? "already in the store (linked)" : "imported as draft"
         setRows((rs) => rs.map((x, j) => (j === i ? { ...x, state: "done", message: msg } : x)))
       } catch (e: unknown) {
         setRows((rs) => rs.map((x, j) => (j === i ? { ...x, state: "error", message: e instanceof Error ? e.message : String(e) } : x)))
@@ -132,7 +132,7 @@ export function KopyImporter() {
       <div className="glass rounded-xl p-4 mb-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>Import products (Kopy-style)</div>
-          <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>Always imported as <b>draft</b>. Publishing stays manual in Shopify.</div>
+          <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>Products always come in as <b>draft</b>. You publish them yourself in Shopify.</div>
         </div>
         <div className="flex flex-wrap gap-1 mb-3">
           {([["single", "Single product"], ["multiple", "Multiple product links"], ["collection", "Store or collection"]] as [Mode, string][]).map(([m, label]) => (
@@ -144,7 +144,7 @@ export function KopyImporter() {
         <div className="grid md:grid-cols-[1fr_200px_auto] gap-3 items-end">
           <div>
             <label className="text-[10px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>
-              {mode === "single" ? "Product URL" : mode === "multiple" ? "Product URLs (one per line)" : "Store or collection URL"}
+              {mode === "single" ? "Product link" : mode === "multiple" ? "Product links (one per line)" : "Store or collection link"}
             </label>
             {mode === "multiple" ? (
               <textarea className={`w-full ${field}`} style={border} rows={4} value={input} onChange={(e) => setInput(e.target.value)} placeholder={"https://store.com/products/a\nhttps://store.com/products/b"} />
@@ -157,8 +157,8 @@ export function KopyImporter() {
             <PillSelect fullWidth value={store} onChange={setStore} options={STORES} />
             {room && room.limit > 0 && (
               <div className="text-[10px] mt-1" style={{ color: room.changed >= room.limit ? "var(--red)" : "var(--text-dim)" }}>
-                Google feed today: {room.changed}/{room.limit} products changed (max 10%). Imports land as drafts and don&apos;t count;
-                publishing them does, so publish at most {Math.max(0, room.limit - room.changed)} more today.
+                Google feed today: {room.changed}/{room.limit} products changed (max 10% per day). Drafts do not count.
+                Publishing does. So publish at most {Math.max(0, room.limit - room.changed)} more today.
               </div>
             )}
           </div>
@@ -177,7 +177,7 @@ export function KopyImporter() {
                 onChange={(v) => setRule(v as Rule)}
                 options={[
                   { value: "keep", label: "keep competitor price" },
-                  { value: "multiply", label: "× multiplier" },
+                  { value: "multiply", label: "multiply by" },
                   { value: "fixed", label: "fixed price" },
                 ]}
               />

@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   const cookie = req.headers.get("cookie") || ""
   const db = getServiceClient()
 
-  const [refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox] = await Promise.all([
+  const [refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders] = await Promise.all([
     db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat").gte("refund_date", daysAgo(45)),
     db.from("refunds").select("store,order_id,amount,date").eq("source", "shopify").gte("date", daysAgo(14)),
     db.from("cs_refunds").select("shopify_order_id").gte("refund_date", daysAgo(30)),
@@ -44,6 +44,9 @@ export async function GET(req: NextRequest) {
     pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000),
     pageData<{ disputes: IssueInput["disputes"] }>(origin, cookie, "/api/disputes", 45000),
     pageData<{ rows?: IssueInput["inbox"] }>(origin, cookie, "/api/inbox", 20000),
+    pageData<{ issues?: IssueInput["gmcIssues"] }>(origin, cookie, "/api/gmc-health", 45000),
+    pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000),
+    pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000),
   ])
 
   const loggedIds = new Set((logged.data || []).map((r) => digits(r.shopify_order_id)).filter(Boolean))
@@ -58,9 +61,12 @@ export async function GET(req: NextRequest) {
     disputes: disputes?.disputes || null,
     inbox: inbox?.rows || null,
     qualityFlags: qualityFlags.data || [],
+    gmcIssues: gmc?.issues || null,
+    priceSuggestions: suggestions?.suggestions || null,
+    priceLadders: ladders?.ladders || null,
   })
 
   const doneKeys = new Set((todos.data || []).map((t) => t.auto_key))
-  const missing = [!supplier && "Supplier Costs", !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue"].filter(Boolean)
+  const missing = [!supplier && "Supplier Costs", !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder"].filter(Boolean)
   return NextResponse.json({ auto: auto.map((t) => ({ ...t, done: doneKeys.has(t.key) })), missing })
 }

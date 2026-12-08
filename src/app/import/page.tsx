@@ -70,7 +70,7 @@ export default function ImportPage() {
     <PageShell
       title="Product Import"
       breadcrumb="Front End → Product Import"
-      description="Paste a competitor product URL to scrape it and import it to your Shopify store."
+      description="Paste a competitor's product link. We copy the product and you can add it to your Shopify store."
     >
       <Panel className="mb-4">
         <form onSubmit={handleScrape} className="flex flex-col sm:flex-row gap-3">
@@ -79,12 +79,12 @@ export default function ImportPage() {
             className="flex-1 px-3 py-1.5 rounded-lg text-[11px] outline-none"
             style={inputStyle} />
           <Button type="submit" variant="primary" disabled={loading}>
-            {loading ? "Scraping…" : "Scrape product"}
+            {loading ? "Copying…" : "Copy product"}
           </Button>
         </form>
       </Panel>
 
-      {error && <Notice tone="error">Couldn&apos;t scrape the product: {error}</Notice>}
+      {error && <Notice tone="error">Could not copy the product: {error}</Notice>}
 
       {loading && <Loading>Loading product…</Loading>}
 
@@ -157,14 +157,14 @@ export default function ImportPage() {
               className="flex-1 w-full px-3 py-1.5 rounded-lg text-[11px] outline-none"
               style={inputStyle} />
             <Button variant="primary" onClick={handleImport} disabled={!targetStore || importStatus === "importing"}>
-              {importStatus === "importing" ? "Importing…" : importStatus === "done" ? "Imported" : "Import to Shopify"}
+              {importStatus === "importing" ? "Adding…" : importStatus === "done" ? "Added" : "Add to Shopify"}
             </Button>
           </div>
           {importStatus === "done" && (
-            <div className="mt-3"><Notice tone="success">Product imported. Check it in your Shopify admin.</Notice></div>
+            <div className="mt-3"><Notice tone="success">Product added. Check it in your Shopify admin.</Notice></div>
           )}
           {importStatus === "error" && (
-            <div className="mt-3"><Notice tone="error">Couldn&apos;t import the product. Make sure the store has a Shopify API token set up.</Notice></div>
+            <div className="mt-3"><Notice tone="error">Could not add the product. Check that the store has a Shopify API token set up.</Notice></div>
           )}
         </Panel>
       )}
@@ -173,13 +173,13 @@ export default function ImportPage() {
       {!product && !loading && (
         <Panel title="How it works">
           <ol className="space-y-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
-            <li>1. Paste a product URL from any Shopify store.</li>
-            <li>2. We scrape the product data from its /products/handle.json endpoint.</li>
-            <li>3. Preview the product: title, images, price and variants.</li>
-            <li>4. Import it to your store through the Shopify Admin API.</li>
+            <li>1. Paste a product link from any Shopify store.</li>
+            <li>2. We copy the product data from its /products/handle.json page.</li>
+            <li>3. Check the product: title, images, price and variants.</li>
+            <li>4. Add it to your store through the Shopify Admin API.</li>
           </ol>
           <p className="text-[10px] mt-4" style={{ color: "var(--text-dim)" }}>
-            Importing needs a Shopify Admin API token for the target store. Set SHOPIFY_TOKEN_storename in your environment variables.
+            To add products, the target store needs a Shopify Admin API token. Set SHOPIFY_TOKEN_storename in your environment variables.
           </p>
         </Panel>
       )}

@@ -88,12 +88,12 @@ export default function RiskyProductsPage() {
     <PageShell
       title="Risky Products"
       breadcrumb="Customer Service → Risky Products"
-      description={`Products refunded too often (refund rate per product, net refund loss), and an early warning for products with ${RISKY_COMPLAINTS}+ complaints in ${RISKY_DAYS} days, from the refund log and Inbox Queue tickets marked as a product complaint. Tell the supplier the same day.`}
+      description={`Products that get refunded too often (refund rate and net loss per product). Also a warning list: products with ${RISKY_COMPLAINTS}+ complaints in ${RISKY_DAYS} days (from refunds and Inbox Queue complaint tickets). Tell the supplier the same day.`}
       stats={[
         { label: "Risky now", value: events ? String(riskyNow) : "—", color: riskyNow ? "var(--red)" : undefined },
-        { label: "Supplier notified", value: String(told), sub: `of ${riskyNow} risky now` },
-        { label: "Cleared (30d)", value: String(cleared30) },
-        { label: "Threshold", value: `${RISKY_COMPLAINTS}+ in ${RISKY_DAYS} days`, sub: "complaints per product" },
+        { label: "Supplier told", value: String(told), sub: `of ${riskyNow} risky now` },
+        { label: "Cleared (last 30 days)", value: String(cleared30) },
+        { label: "Warning limit", value: `${RISKY_COMPLAINTS}+ in ${RISKY_DAYS} days`, sub: "complaints per product" },
       ]}
     >
       <FixBanner />
@@ -107,7 +107,7 @@ export default function RiskyProductsPage() {
       {!events && !error && <Loading>Loading complaints…</Loading>}
       {events && shown.length === 0 && (
         <EmptyState title={`No product has ${RISKY_COMPLAINTS}+ complaints in the last ${RISKY_DAYS} days`}>
-          Complaints count from refunds logged with a product reason (defect, not as described, damaged, wrong item, size) and Inbox Queue tickets marked as a product complaint. {events.length} complaints logged so far.
+          Complaints come from refunds with a product reason (defect, not as described, damaged, wrong item, size) and Inbox Queue tickets marked as a product complaint. {events.length} complaints logged so far.
         </EmptyState>
       )}
       {events && shown.length > 0 && (
@@ -115,7 +115,7 @@ export default function RiskyProductsPage() {
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap">
               <thead><tr style={{ color: "var(--text-dim)" }}>
-                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Complaints ({RISKY_DAYS}d)</th><th className={`${TH} text-left`}>Reasons</th><th className={`${TH} text-left`}>Last</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}></th>
+                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Complaints ({RISKY_DAYS} days)</th><th className={`${TH} text-left`}>Reasons</th><th className={`${TH} text-left`}>Last complaint</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}></th>
               </tr></thead>
               <tbody>
                 {shown.map((r) => (
@@ -139,7 +139,7 @@ export default function RiskyProductsPage() {
                         {r.events.map((e, i) => (
                           <div key={i}>{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
                         ))}
-                        {r.flag?.status === "supplier_told" && <div className="mt-1">Supplier told on {String(r.flag.data?.supplier_told_at || r.flag.updated_at).slice(0, 10)}. Follow up weekly; no answer after 14 days goes to the Supply Chain Manager (CS playbook 9.5).</div>}
+                        {r.flag?.status === "supplier_told" && <div className="mt-1">Supplier told on {String(r.flag.data?.supplier_told_at || r.flag.updated_at).slice(0, 10)}. Follow up every week. No answer after 14 days? Pass it to the Supply Chain Manager (CS playbook 9.5).</div>}
                       </td></tr>
                     )}
                   </Fragment>
@@ -150,7 +150,7 @@ export default function RiskyProductsPage() {
         </Panel>
       )}
       <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
-        Complaint = a refund logged with reason defect, not as described, damaged, wrong item or size, per product on the order, or an Inbox Queue ticket marked &quot;product complaint&quot;. Tell the supplier with photos and order numbers in the supplier WhatsApp group and log it in the inbound sheet (CS playbook 9.5). &quot;Clear&quot; hides it until a new complaint comes in. A product that also has a high quality refund rate shows on Quality Checks.
+        Complaint = a refund with reason defect, not as described, damaged, wrong item or size (counted per product on the order), or an Inbox Queue ticket marked &quot;product complaint&quot;. What to do: 1. Tell the supplier in the supplier WhatsApp group, with photos and order numbers. 2. Log it in the inbound sheet (CS playbook 9.5). &quot;Clear&quot; hides the product until a new complaint comes in. Products with a high quality refund rate also show on Quality Checks.
       </div>
     </PageShell>
   )

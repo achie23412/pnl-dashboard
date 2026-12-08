@@ -12,14 +12,14 @@ import { useLiveReload } from "@/lib/live"
 // Read-only: it tells you what to do; you make every change in Google Ads yourself.
 
 const STEPS = [
-  { n: 1, title: "Tracking", text: "WeTracked purchase = primary conversion, confirmed with a 99% test order", video: "https://www.loom.com/share/3b1d687d0a47478f876ffec38844941d" },
-  { n: 2, title: "Test campaign", text: "2 full days, GMC must stay live", video: "https://www.loom.com/share/78e45e32b16c41f7acdd0828161988dd" },
-  { n: 3, title: "PMax", text: "Launch day 3 · days 1–4 change nothing · CPC > ~$1.50 = talk to coach", video: "https://www.loom.com/share/3b6f80f2eeb44347ba01cf95c4d9b4aa" },
-  { n: 4, title: "Scale budget", text: "2–3 days ≥ 2.5 ROAS → +20% (small: 50→80→120→180) · 50% dip → −15%" },
-  { n: 5, title: "Exclude", text: "$25 + ROAS < 1.8 · CPC > $1.50 after $5 · 0 Shopify sales" },
-  { n: 6, title: "Re-check", text: "Excluded items back above target → include again" },
-  { n: 7, title: "Winners", text: "From ~€250/day · ROAS ≥ 2.2 · 14 days · ≥ 3 conversions" },
-  { n: 8, title: "Brand search", text: "Google-only stores from ~$400/day" },
+  { n: 1, title: "Tracking", text: "WeTracked purchase is the main conversion. Check it with a 99% test order", video: "https://www.loom.com/share/3b1d687d0a47478f876ffec38844941d" },
+  { n: 2, title: "Test campaign", text: "Run 2 full days. GMC must stay live", video: "https://www.loom.com/share/78e45e32b16c41f7acdd0828161988dd" },
+  { n: 3, title: "PMax", text: "Launch on day 3 · days 1–4: change nothing · CPC above ~$1.50: talk to the coach", video: "https://www.loom.com/share/3b6f80f2eeb44347ba01cf95c4d9b4aa" },
+  { n: 4, title: "Scale budget", text: "2–3 days at ROAS 2.5 or more → +20% (small: 50→80→120→180) · ROAS drops 50% → −15%" },
+  { n: 5, title: "Exclude", text: "$25 spent and ROAS below 1.8 · CPC above $1.50 after $5 · 0 Shopify sales" },
+  { n: 6, title: "Re-check", text: "Excluded item back above target → add it back" },
+  { n: 7, title: "Winners", text: "From ~€250/day · ROAS 2.2 or more · 14 days · 3+ conversions" },
+  { n: 8, title: "Brand search", text: "For Google-only stores, from ~$400/day" },
 ]
 
 const LEVEL: Record<Level, { tone: "green" | "red" | "amber" | "grey"; label: string }> = {
@@ -106,7 +106,7 @@ function ProductTable({ rows, show14 = false }: { rows: ProductRow[]; show14?: b
             <th className={`${TH} text-right`}>ROAS 7d</th>
             {show14 && <th className={`${TH} text-right`}>ROAS 14d</th>}
             {show14 && <th className={`${TH} text-right`}>Conv. 14d</th>}
-            <th className={`${TH} text-right`} title="Units sold in Shopify in the last 30 days (whole product, all variants)">Shopify 30d</th>
+            <th className={`${TH} text-right`} title="Units sold in Shopify in the last 30 days (whole product, all sizes and colours)">Shopify 30d</th>
             <th className={`${TH} text-left`}>Why</th>
           </tr>
         </thead>
@@ -140,7 +140,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
   return (
     <div className="space-y-4">
       {/* 1. What to do today */}
-      <Panel title="Do this today" sub={`${s.store} · ${s.stage} · every change is made by you in Google Ads`}>
+      <Panel title="Do this today" sub={`${s.store} · ${s.stage} · you make every change yourself in Google Ads`}>
         <div className="space-y-2">
           {s.actions.map((a, i) => (
             <div key={i} className="rounded-lg p-3" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}>
@@ -178,7 +178,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       </Panel>
 
       {/* 3. Last 14 days */}
-      <Panel title="Last 14 days (whole account)" sub={`Target ROAS 2.5 · scaling counts only full days of the main campaign after its last budget change · ${s.budgetHistory ? "budget = the daily budget set on that day (from Google Ads change history)" : "budget history not available right now, so only today's budget is shown"}`} pad={false}>
+      <Panel title="Last 14 days (whole account)" sub={`Target ROAS 2.5 · for scaling we only count full days of the main campaign since its last budget change · ${s.budgetHistory ? "Budget = the daily budget on that day (from Google Ads change history)" : "Budget history is not available right now. Only today's budget is shown"}`} pad={false}>
         <div className="overflow-x-auto">
           <table className="w-full text-[11px]">
             <thead>
@@ -220,7 +220,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       </Panel>
 
       {/* 4. Campaigns */}
-      <Panel title="Campaigns" sub='Names with "TEST" count as the test campaign, unless it is the only PMax and has run more than 2 full days: then it is the main campaign. "WINNER" = winner campaign, "BRAND" or Search = brand search, any other PMax = main campaign' pad={false}>
+      <Panel title="Campaigns" sub='A name with "TEST" is the test campaign. But if it is the only PMax and ran more than 2 full days, it is the main campaign. "WINNER" = winner campaign. "BRAND" or Search = brand search. Any other PMax = main campaign.' pad={false}>
         <div className="overflow-x-auto">
           <table className="w-full text-[11px]">
             <thead>
@@ -250,7 +250,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       {/* 5. Exclude */}
       <Panel
         title={`Exclude (${s.exclude.length})`}
-        sub={`SOP 5 · €${th.excludeSpend.toFixed(2)} ($25) spent and ROAS < 1.8 · CPC > €${th.cpcMax.toFixed(2)} ($1.50) after €${th.cpcMinSpend.toFixed(2)} ($5), unless ROAS ≥ 2.5 · 0 Shopify sales · last 30 full days · check daily, exclude every 2 days`}
+        sub={`SOP 5 · €${th.excludeSpend.toFixed(2)} ($25) spent and ROAS below 1.8 · CPC above €${th.cpcMax.toFixed(2)} ($1.50) after €${th.cpcMinSpend.toFixed(2)} ($5), unless ROAS is 2.5 or more · 0 Shopify sales · last 30 full days · check every day, exclude every 2 days`}
         right={
           <>
             <Button size="sm" onClick={() => setShowHow((v) => !v)}>{showHow ? "Hide how" : "How to exclude"}</Button>
@@ -261,9 +261,9 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       >
         {showHow && (
           <ol className="px-4 pb-3 text-[11px] list-decimal list-inside space-y-1" style={{ color: "var(--text-muted)" }}>
-            <li>Campaigns → Products → All campaigns. Date range: last 30 days (check the last 7 days as well).</li>
-            <li>Filter: Cost ≥ $25 and ROAS &lt; 2. Rows per page: 100.</li>
-            <li>1.8–2.2 ROAS: optimise first. Under 1.8: exclude.</li>
+            <li>Go to Campaigns → Products → All campaigns. Date range: last 30 days. Also check the last 7 days.</li>
+            <li>Filter: Cost $25 or more and ROAS below 2. Rows per page: 100.</li>
+            <li>ROAS 1.8–2.2: improve the product first. ROAS under 1.8: exclude.</li>
             <li>One product: double-click the Item ID → copy → Listing groups → add Item ID → Exclude → Save.</li>
             <li>Many products: open the campaign in a new tab → Asset groups → View listing groups → subdivide by Item ID → Bulk add → paste the IDs (button above) → Save.</li>
             <li>Google adds them as Included. Select all → Exclude the pasted IDs → Include &quot;Everything else in All products&quot; → Save.</li>
@@ -274,20 +274,20 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
 
       {/* 5b. Optimise */}
       {s.optimise.length > 0 && (
-        <Panel title={`Optimise first, don't exclude yet (${s.optimise.length})`} sub="SOP 5 · ROAS between 1.8 and 2.2 after €25+: give them a chance (title, images, price)" pad={false}>
+        <Panel title={`Optimise first, don't exclude yet (${s.optimise.length})`} sub="SOP 5 · ROAS between 1.8 and 2.2 after €25+ spend. Give them a chance: improve title, images, price" pad={false}>
           <ProductTable rows={s.optimise} />
         </Panel>
       )}
 
       {/* 6. Re-check */}
-      <Panel title={`Re-check exclusions (${s.recheck.length})`} sub="SOP 6 · had sales and are above 2.5 ROAS over 30 days, but got no spend in the last 3 days. If one is on your excluded list in the asset group, remove the exclusion." pad={false}>
+      <Panel title={`Re-check exclusions (${s.recheck.length})`} sub="SOP 6 · These had sales and ROAS above 2.5 over 30 days, but no spend in the last 3 days. If one is excluded in the asset group, remove the exclusion." pad={false}>
         {s.recheck.length ? <ProductTable rows={s.recheck} /> : <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>Nothing to re-check right now.</div>}
       </Panel>
 
       {/* 7. Winners */}
       <Panel
         title={`Winners (${s.winners.length})`}
-        sub={`SOP 7 · ROAS ≥ 2.2, last 14 days, ≥ 3 conversions · winner campaign from ~€250/day: you're at €${Math.round(s.avgSpend3)}/day (3-day average) · add new winners every 4 days, remove a SKU only on ≥ 2 days of data`}
+        sub={`SOP 7 · ROAS 2.2 or more, last 14 days, 3+ conversions · winner campaign from ~€250/day. You spend €${Math.round(s.avgSpend3)}/day (3-day average) · add new winners every 4 days. Remove a SKU only with 2+ days of data`}
         right={
           <>
             <Badge tone={s.winnerReady ? "green" : "grey"}>{s.winnerReady ? "Ready for a winner campaign" : `Not yet: €${Math.round(s.avgSpend3)} of €250/day`}</Badge>
@@ -296,13 +296,13 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
         }
         pad={false}
       >
-        {s.winners.length ? <ProductTable rows={s.winners} show14 /> : <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No product meets ROAS ≥ 2.2 with 3+ conversions over 14 days yet.</div>}
+        {s.winners.length ? <ProductTable rows={s.winners} show14 /> : <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No product has ROAS 2.2 or more with 3+ conversions over 14 days yet.</div>}
       </Panel>
 
       {/* 8. Brand search */}
       <Panel
         title="Brand search"
-        sub={`SOP 8 · Google-only store: worth it from ~$400/day (≈ €${th.brandSpend}). You average €${Math.round(s.avgSpend7)}/day over 7 days. Paste the prompt into Claude; it asks you which collections to feature before it builds.`}
+        sub={`SOP 8 · For a Google-only store, worth it from ~$400/day (≈ €${th.brandSpend}). You spend €${Math.round(s.avgSpend7)}/day on average over 7 days. 1. Copy the prompt. 2. Paste it into Claude. 3. Claude asks which collections to show, then builds it.`}
         right={
           <>
             <Badge tone={s.brandReady ? "green" : "grey"}>{s.brandReady ? "Ready" : "Not yet"}</Badge>
@@ -350,11 +350,11 @@ export default function GoogleScalingPage() {
     <PageShell
       title="Google Ads Scaling"
       breadcrumb="Home → Front End → Google Ads Scaling"
-      description="What to do today in each Google store's ad account, following the OAK Media × Ascend SOP: tracking, test campaign, PMax, scaling the budget, exclusions, winners and brand search. Data from Google Ads (read live through the Google Ads API), Shopify and Merchant Center. This page changes nothing; you make every change in Google Ads yourself."
+      description="What to do today in each Google store's ad account. Follows the OAK Media × Ascend SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. Data comes live from Google Ads, Shopify and Merchant Center. This page changes nothing. You make every change in Google Ads yourself."
       stats={s ? [
         { label: "Stage", value: s.stage || "—", sub: `SOP step ${s.stageStep} of 8` },
         { label: "Main budget", value: s.main?.budget != null ? `€${Math.round(s.main.budget)}/day` : "—", sub: s.main?.nextBudget ? `Next step: €${s.main.nextBudget}` : undefined },
-        { label: "On-target days", value: s.main ? `${s.main.streak} of 2–3` : "—", sub: "ROAS ≥ 2.5, in a row", color: s.main && s.main.streak >= 2 ? "var(--green)" : undefined },
+        { label: "On-target days", value: s.main ? `${s.main.streak} of 2–3` : "—", sub: "ROAS 2.5 or more, in a row", color: s.main && s.main.streak >= 2 ? "var(--green)" : undefined },
         { label: "Spend / day", value: `€${Math.round(s.avgSpend3)}`, sub: "3-day average" },
         { label: "CPC (3 days)", value: s.cpc3 != null ? `€${s.cpc3.toFixed(2)}` : "—", sub: data ? `limit €${data.thresholds.cpcMax.toFixed(2)} ($1.50)` : undefined, color: s.cpc3 != null && data && s.cpc3 > data.thresholds.cpcMax ? "var(--red)" : undefined },
       ] : undefined}
@@ -384,7 +384,7 @@ export default function GoogleScalingPage() {
         <>
           <StoreView s={s} th={data!.thresholds} today={data!.today} />
           <div className="text-[9px] mt-4" style={{ color: "var(--text-dim)" }}>
-            The Google Ads accounts run in EUR, so the SOP&apos;s dollar amounts are converted at today&apos;s ECB rate (1 EUR = {data!.usdPerEur.toFixed(4)} USD). Days follow the ad accounts&apos; Amsterdam time; today is never counted as a full day. Google data can be a few hours behind and conversions land late, so ROAS of the last 1–2 days can still rise.
+            The Google Ads accounts run in EUR. So the SOP&apos;s dollar amounts are converted at today&apos;s ECB rate (1 EUR = {data!.usdPerEur.toFixed(4)} USD). Days use Amsterdam time. Today never counts as a full day. Google data can be a few hours behind and conversions come in late. So ROAS of the last 1–2 days can still go up.
           </div>
         </>
       )}

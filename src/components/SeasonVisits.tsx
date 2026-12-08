@@ -85,7 +85,7 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
                       </div>
                     ))
                   ) : (
-                    <div>No scanned best-sellers yet (Opportunities scans competitors daily).</div>
+                    <div>No best-sellers found yet. Product Opportunities scans competitors every day.</div>
                   )}
                   <Link href="/opportunities" className="underline" style={{ color: "var(--accent)" }}>All opportunities</Link>
                 </div>
@@ -151,7 +151,7 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
     const r = await fetch("/api/season-visits", { method: "POST" }).catch(() => null)
     const j = r ? await r.json().catch(() => null) : null
     setBusy(false)
-    if (!r?.ok) return setMsg(j?.error || "Couldn't read TrendTrack")
+    if (!r?.ok) return setMsg(j?.error || "Could not read TrendTrack")
     setMsg(`${j.refreshed} stores refreshed (${j.month})${j.histories ? `, history copied for ${j.histories}` : ""}${j.remaining ? `, ${j.remaining} left for the next run` : ""}${j.historySkipped ? ` · history skipped: ${j.historySkipped}` : ""}${j.errors?.length ? ` · ${j.errors[0]}` : ""}`)
     onReload()
   }
@@ -160,14 +160,14 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
     <Panel
       className="mb-4"
       title={`Competitor visitors · ${market}`}
-      sub={`Monthly visitors of the tracked competitors per clothing type (TrendTrack), saved every month so the line builds history. Hover a point for the numbers. ${data?.lastSnapshot ? `Last read ${new Date(data.lastSnapshot).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.` : "Not read from TrendTrack yet."}`}
+      sub={`Monthly visitors of tracked competitors per clothing type (TrendTrack). Saved every month, so the line grows over time. Hover over a point to see the numbers. ${data?.lastSnapshot ? `Last read ${new Date(data.lastSnapshot).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.` : "Not read from TrendTrack yet."}`}
       right={<Button size="sm" onClick={snapshot} disabled={busy}>{busy ? "Reading TrendTrack…" : "Read TrendTrack now"}</Button>}
     >
       {msg && <div className="text-[10px] mb-2" style={{ color: "var(--text-muted)" }}>{msg}</div>}
-      {error && <Notice tone="error">Couldn&apos;t load competitor visitors: {error}</Notice>}
+      {error && <Notice tone="error">Could not load competitor visitors: {error}</Notice>}
       {!data && !error && <Loading>Loading competitor visitors…</Loading>}
       {data && !mine.length && (
-        <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>No competitor in {market} has visitor numbers yet. Add competitors for this market on the Competitor Tracker; TrendTrack is read every morning.</div>
+        <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>No competitor in {market} has visitor numbers yet. Add competitors for this market on the Competitor Tracker. TrendTrack is read every morning.</div>
       )}
       {mine.length > 0 && (
         <>

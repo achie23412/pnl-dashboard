@@ -7,11 +7,11 @@ import { Panel, Badge, Notice } from "@/components/ui"
 type Status = { client: boolean; connected: boolean; connected_at: string | null; test: { account: string; spend: number }[] | null; error: string | null }
 
 const RESULT: Record<string, { tone: "success" | "error"; text: string }> = {
-  connected: { tone: "success", text: "Google Ads connected. Spend now comes live from Google at every refresh." },
+  connected: { tone: "success", text: "Google Ads connected. Spend now comes straight from Google at every refresh." },
   declined: { tone: "error", text: "Google access was not given." },
   expired: { tone: "error", text: "The connect link expired. Click Connect Google Ads again." },
-  failed: { tone: "error", text: "Google didn't return access. Check the OAuth client's redirect URI and try again." },
-  save_failed: { tone: "error", text: "Couldn't save the connection. Run supabase/google-ads-auth.sql once in Supabase." },
+  failed: { tone: "error", text: "Google did not give access. Check the OAuth client's redirect URI and try again." },
+  save_failed: { tone: "error", text: "Could not save the connection. Run supabase/google-ads-auth.sql once in Supabase." },
   not_owner: { tone: "error", text: "Only the Owner login can connect Google Ads." },
 }
 
@@ -33,13 +33,13 @@ export function GoogleAdsConnect() {
     <div className="mb-4">
     <Panel
       title="Google Ads: live ad spend"
-      sub="Read-only. The dashboard only reads spend, clicks and impressions; it never changes campaigns, budgets or products."
-      right={st.connected ? <Badge tone="green">Connected</Badge> : <Badge tone="grey">Not connected (Windsor used)</Badge>}
+      sub="Read-only. The dashboard only reads spend, clicks and impressions. It never changes campaigns, budgets or products."
+      right={st.connected ? <Badge tone="green">Connected</Badge> : <Badge tone="grey">Not connected (using Windsor)</Badge>}
     >
       {r && <Notice tone={r.tone}>{r.text}</Notice>}
       {!st.client ? (
         <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-          Add <code>GOOGLE_ADS_CLIENT_ID</code> and <code>GOOGLE_ADS_CLIENT_SECRET</code> in Vercel (OAuth &quot;Web application&quot; client in the Google Cloud project that has the Google Ads API on), redeploy, then come back here.
+          Add <code>GOOGLE_ADS_CLIENT_ID</code> and <code>GOOGLE_ADS_CLIENT_SECRET</code> in Vercel (OAuth &quot;Web application&quot; client in the Google Cloud project that has the Google Ads API on). Then redeploy and come back here.
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
@@ -57,7 +57,7 @@ export function GoogleAdsConnect() {
           )}
         </div>
       )}
-      {st.error && <p className="text-[11px] mt-2" style={{ color: "var(--red)" }}>Google Ads API: {st.error}. Windsor is used until this works.</p>}
+      {st.error && <p className="text-[11px] mt-2" style={{ color: "var(--red)" }}>Google Ads API: {st.error}. Until this works, the data comes from Windsor.</p>}
       {st.test && (
         <p className="text-[11px] mt-2" style={{ color: "var(--text-muted)" }}>
           Live from Google today: {st.test.length ? st.test.map((t) => `${t.account} ${t.spend.toFixed(2)}`).join(" · ") : "no spend yet"}

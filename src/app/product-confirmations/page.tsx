@@ -18,7 +18,7 @@ interface Confirmation {
 }
 
 const STATUS_BADGE: Record<string, { label: string; tone: "red" | "amber" | "green" | "grey" }> = {
-  pending: { label: "Pending", tone: "red" },
+  pending: { label: "Needs reply", tone: "red" },
   replied: { label: "Replied", tone: "green" },
   shipped: { label: "Shipped", tone: "grey" },
 }
@@ -104,25 +104,25 @@ export default function ProductConfirmationsPage() {
     <PageShell
       title="Product Confirmations"
       breadcrumb="Supply Chain / Product Confirmations"
-      description="To-do list for ShipGoods product confirmations that need a reply"
+      description="To-do list: ShipGoods questions about a product that need our reply. 1. Add the question. 2. Reply. 3. Mark it shipped."
       stats={[
         { label: "Total", value: String(counts.all) },
-        { label: "Pending", value: String(counts.pending), color: counts.pending > 0 ? "var(--red)" : "var(--green)" },
+        { label: "Waiting for reply", value: String(counts.pending), color: counts.pending > 0 ? "var(--red)" : "var(--green)" },
         { label: "Replied", value: String(counts.replied), color: "var(--green)" },
         { label: "Shipped", value: String(counts.shipped) },
       ]}
       actions={
         <Button onClick={() => setShowForm(!showForm)}>
-          {showForm ? "Cancel" : "+ Add Item"}
+          {showForm ? "Cancel" : "+ Add question"}
         </Button>
       }
     >
       {/* Add form */}
       {showForm && (
-        <Panel title="Add Confirmation Item" className="mb-4">
+        <Panel title="Add a ShipGoods question" className="mb-4">
           <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>PID</label>
+              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>PID (product ID)</label>
               <input className={INPUT} placeholder="e.g. 15850045145414" value={form.pid} onChange={e => setForm({ ...form, pid: e.target.value })} style={{ color: "var(--text)" }} />
             </div>
             <div>
@@ -137,7 +137,7 @@ export default function ProductConfirmationsPage() {
               </select>
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Product Title</label>
+              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Product name</label>
               <input className={INPUT} placeholder="Men's Wool Blend Overcoat..." value={form.product_title} onChange={e => setForm({ ...form, product_title: e.target.value })} required style={{ color: "var(--text)" }} />
             </div>
             <div>
@@ -145,7 +145,7 @@ export default function ProductConfirmationsPage() {
               <input className={INPUT} placeholder="Black / L" value={form.variant} onChange={e => setForm({ ...form, variant: e.target.value })} style={{ color: "var(--text)" }} />
             </div>
             <div>
-              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Supplier Message</label>
+              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>What the supplier asked</label>
               <input className={INPUT} placeholder="ship / size m / find exact..." value={form.supplier_message} onChange={e => setForm({ ...form, supplier_message: e.target.value })} required style={{ color: "var(--text)" }} />
             </div>
             <div className="md:col-span-2 flex justify-end">
@@ -177,7 +177,7 @@ export default function ProductConfirmationsPage() {
       {loading ? (
         <Loading />
       ) : filtered.length === 0 ? (
-        <EmptyState title={filter === "all" ? "No product confirmations yet. Add one above." : `No ${filter} items.`} />
+        <EmptyState title={filter === "all" ? "No questions yet. Add one with the button above." : `No ${filter} items.`} />
       ) : (
         <div className="space-y-2">
           {filtered.map(item => {
@@ -216,7 +216,7 @@ export default function ProductConfirmationsPage() {
                           className="px-2 py-1 rounded text-[10px] font-medium"
                           style={{ background: "rgba(52,211,153,0.12)", color: "var(--green)", border: "1px solid rgba(52,211,153,0.3)" }}
                         >
-                          Mark Shipped
+                          Mark shipped
                         </button>
                       )}
                       {item.status !== "pending" && (
@@ -264,7 +264,7 @@ export default function ProductConfirmationsPage() {
                     <div className="mt-2 flex gap-2">
                       <input
                         className={`${INPUT} flex-1`}
-                        placeholder="Type your reply..."
+                        placeholder="Type your reply…"
                         value={replyText}
                         onChange={e => setReplyText(e.target.value)}
                         onKeyDown={e => { if (e.key === "Enter" && replyText.trim()) handleReply(item.id) }}

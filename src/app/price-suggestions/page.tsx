@@ -129,7 +129,7 @@ export default function PriceSuggestionsPage() {
         setApplyResult(prev => ({ ...prev, [key]: { ok: false, msg: data.error || "Failed" } }))
       } else {
         await logGoogleFeedChange({ store: s.store, product: s.product_name, oldValue: s.current_price, newValue: s.suggested_price, reason: `Price Suggestions: ${s.rule}` })
-        setApplyResult(prev => ({ ...prev, [key]: { ok: true, msg: data.message || "Logged. Shopify push coming when tokens are set up." } }))
+        setApplyResult(prev => ({ ...prev, [key]: { ok: true, msg: data.message || "Saved. Sending to Shopify will work once the tokens are set up." } }))
       }
     } catch (e) {
       setApplyResult(prev => ({ ...prev, [key]: { ok: false, msg: e instanceof Error ? e.message : String(e) } }))
@@ -160,7 +160,7 @@ export default function PriceSuggestionsPage() {
     <PageShell
       title="Price Suggestions"
       breadcrumb="Front End → Price Suggestions"
-      description="Data-driven pricing suggestions based on ROAS, break-even, COGS% and margin rules. Review before applying."
+      description="Price changes the system suggests, based on ROAS, break-even, COGS% and margin. Check each one before you apply it."
       stats={[
         { label: "Suggestions", value: summary ? String(summary.total) : "—" },
         { label: "Price increases", value: summary ? String(summary.increases) : "—" },
@@ -181,17 +181,17 @@ export default function PriceSuggestionsPage() {
 
       {error && <Notice tone="error">Couldn&apos;t load price suggestions: {error}.</Notice>}
 
-      {loading && !suggestions.length && <Loading>Loading product data and price suggestions…</Loading>}
+      {loading && !suggestions.length && <Loading>Loading products and price suggestions…</Loading>}
 
       {/* Rules legend */}
       {!loading && suggestions.length > 0 && (
-        <Panel className="mb-4" title="Rules applied" sub="7-day cooldown per product after each price change. Only products with €5+ ad spend are evaluated. Max +10% per step (like Price Ladder).">
+        <Panel className="mb-4" title="Rules we use" sub="After a price change, a product waits 7 days. We only check products with €5+ ad spend. Max +10% per step (same as Price Ladder).">
           <div className="flex flex-wrap gap-2">
-            <Badge tone="red">Thin margin: margin &lt; 25% → raise to 35%</Badge>
-            <Badge tone="amber">ROAS downtrend: 1.0–2.2 → +10% (SOP rule 9)</Badge>
-            <Badge tone="red">Below breakeven: ROAS &lt; BE ROAS → raise proportionally</Badge>
-            <Badge tone="amber">COGS% too high: &gt;40% of price → target 30%</Badge>
-            <Badge tone="blue">Possibly overpriced: ROAS &gt;5 but ≤2 sales → −8%</Badge>
+            <Badge tone="red">Low margin: margin under 25% → raise to 35%</Badge>
+            <Badge tone="amber">ROAS going down: 1.0–2.2 → +10% (SOP rule 9)</Badge>
+            <Badge tone="red">Losing money: ROAS under BE ROAS (break-even) → raise by the same gap</Badge>
+            <Badge tone="amber">COGS% too high: over 40% of price → aim for 30%</Badge>
+            <Badge tone="blue">Maybe too expensive: ROAS over 5 but 2 sales or less → −8%</Badge>
           </div>
         </Panel>
       )}
@@ -206,8 +206,8 @@ export default function PriceSuggestionsPage() {
                 <th className={`${TH} text-left`}>Product</th>
                 <th className={`${TH} text-left`}>Store</th>
                 <th className={`${TH} text-left`}>Rule</th>
-                <th className={`${TH} text-right`}>Current</th>
-                <th className={`${TH} text-right`}>Suggested</th>
+                <th className={`${TH} text-right`}>Price now</th>
+                <th className={`${TH} text-right`}>New price</th>
                 <th className={`${TH} text-right`}>Change</th>
                 <th className={`${TH} text-right`}>
                   <div>COGS%</div>
@@ -257,7 +257,7 @@ export default function PriceSuggestionsPage() {
                           {s.all_steps && s.all_steps.length > 1 && (
                             <div className="mt-3 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                               <div className="text-[10px] font-medium mb-2" style={{ color: "var(--text)" }}>
-                                Price Ladder — {s.all_steps.length} steps to {money(s.target_price!, s.store)}
+                                Price Ladder: {s.all_steps.length} steps to {money(s.target_price!, s.store)}
                               </div>
                               <div className="flex flex-col gap-0">
                                 {/* Start: current price */}
@@ -285,7 +285,7 @@ export default function PriceSuggestionsPage() {
                                 ))}
                               </div>
                               <div className="mt-1.5 text-[8px]" style={{ color: "var(--text-dim)" }}>
-                                Each step auto-advances after 7-day cooldown. Max +10% per step.
+                                Each step waits 7 days, then moves to the next. Max +10% per step.
                               </div>
                             </div>
                           )}
@@ -328,12 +328,12 @@ export default function PriceSuggestionsPage() {
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.metrics.roas.toFixed(2)}x</td>
                     <td className={`${TD} text-center`} onClick={e => e.stopPropagation()}>
                       {isOnCooldown ? (
-                        <Badge tone="grey">Cooldown</Badge>
+                        <Badge tone="grey">Waiting 7 days</Badge>
                       ) : result?.ok ? (
                         <Badge tone="green">Done</Badge>
                       ) : (
                         <Button size="sm" onClick={() => handleApply(s)} disabled={applying === key}>
-                          {applying === key ? "Applying…" : (s.all_steps && s.all_steps.length > 1 ? "Start Ladder" : "Apply")}
+                          {applying === key ? "Applying…" : (s.all_steps && s.all_steps.length > 1 ? "Start ladder" : "Apply")}
                         </Button>
                       )}
                     </td>
@@ -347,7 +347,7 @@ export default function PriceSuggestionsPage() {
       )}
 
       {!loading && suggestions.length === 0 && !error && (
-        <EmptyState title="No price suggestions">All products are within healthy pricing ranges, or none have enough ad spend (€5+) for analysis.</EmptyState>
+        <EmptyState title="No price suggestions">All prices look fine. Or no product has €5+ ad spend yet.</EmptyState>
       )}
     </PageShell>
   )

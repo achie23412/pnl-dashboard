@@ -127,15 +127,15 @@ export default function InboxQueuePage() {
 
   if (data && !data.configured) {
     return (
-      <PageShell title="Inbox Queue" breadcrumb="Customer Service → Inbox Queue" description="Live CommsLayer conversations across the stores, with urgency and the 2-hour first-reply target.">
-        <Panel title="Connect CommsLayer" sub="One-time setup. The page fills in by itself once the token is saved.">
+      <PageShell title="Inbox Queue" breadcrumb="Customer Service → Inbox Queue" description="All CommsLayer tickets from every store, sorted by how urgent they are. Goal: first reply within 2 hours.">
+        <Panel title="Connect CommsLayer" sub="You only do this once. The page fills in by itself after the token is saved.">
           <ol className="list-decimal pl-5 space-y-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-            <li>In CommsLayer go to <b>Settings → Integration tokens</b> and create a token named &quot;pnl-dashboard&quot;. (The API is on the Plus plan.)</li>
+            <li>In CommsLayer go to <b>Settings → Integration tokens</b> and make a token called &quot;pnl-dashboard&quot;. (You need the Plus plan for this.)</li>
             <li>Give it these read scopes: <b>conversations:read, messages:read, contacts:read, reports:read</b>. Nothing with &quot;write&quot;.</li>
-            <li>Copy the token. In Vercel → pnl-dashboard → Settings → Environment Variables, add <b>COMMSLAYER_TOKEN</b> with the token as value (Production), save and redeploy.</li>
-            <li>Several CommsLayer accounts (one per store)? Add one variable per account: COMMSLAYER_TOKEN_SA, COMMSLAYER_TOKEN_CC, COMMSLAYER_TOKEN_WF…</li>
+            <li>Copy the token. Go to Vercel → pnl-dashboard → Settings → Environment Variables. Add <b>COMMSLAYER_TOKEN</b> with the token as value (Production). Save and redeploy.</li>
+            <li>One CommsLayer account per store? Then add one variable for each account: COMMSLAYER_TOKEN_SA, COMMSLAYER_TOKEN_CC, COMMSLAYER_TOKEN_WF…</li>
           </ol>
-          <div className="mt-3 text-[10px]" style={{ color: "var(--text-dim)" }}>The dashboard only reads conversations; it never sends or changes anything in CommsLayer.</div>
+          <div className="mt-3 text-[10px]" style={{ color: "var(--text-dim)" }}>The dashboard only reads tickets. It never sends or changes anything in CommsLayer.</div>
         </Panel>
       </PageShell>
     )
@@ -145,13 +145,13 @@ export default function InboxQueuePage() {
     <PageShell
       title="Inbox Queue"
       breadcrumb="Customer Service → Inbox Queue"
-      description={`Live CommsLayer conversations across the stores. Waiting = the customer wrote last and we haven't replied. Target: first reply within ${data?.slaHours ?? 2} hours (CS playbook internal standard; the websites say 24 hours). P1/P2/P3 follow the playbook's urgency rules.`}
+      description={`All CommsLayer tickets from every store. "Waiting" = the customer wrote last and we did not reply yet. Goal: first reply within ${data?.slaHours ?? 2} hours (our own CS playbook rule; the websites promise 24 hours). P1/P2/P3 = how urgent, from the playbook.`}
       actions={<Button onClick={() => load(true)} disabled={loading}>{loading ? "Refreshing…" : "Refresh"}</Button>}
       stats={[
         { label: "Open tickets", value: data ? String(rows.filter((r) => r.status === "open").length) : "—", sub: `${rows.filter((r) => r.status !== "open").length} pending` },
         { label: "Waiting on us", value: data ? String(waiting.length) : "—", sub: medianWait != null ? `median wait ${ago(new Date(Date.now() - medianWait).toISOString())}` : "" },
-        { label: "SLA breached", value: data ? String(breached.length) : "—", sub: `waiting over ${data?.slaHours ?? 2}h`, color: breached.length ? "var(--red)" : undefined },
-        { label: "P1 open", value: data ? String(p1.length) : "—", sub: "dispute, legal, AMEX", color: p1.length ? "var(--red)" : undefined },
+        { label: "Too late (SLA)", value: data ? String(breached.length) : "—", sub: `no reply for over ${data?.slaHours ?? 2}h`, color: breached.length ? "var(--red)" : undefined },
+        { label: "P1 open", value: data ? String(p1.length) : "—", sub: "dispute, lawyer, AMEX", color: p1.length ? "var(--red)" : undefined },
         { label: "Resolved today", value: data ? String(data.resolvedToday ?? 0) : "—" },
       ]}
     >
@@ -159,11 +159,11 @@ export default function InboxQueuePage() {
       {data?.errors?.length ? <Notice tone="warning">Some data is missing: {data.errors.join(" · ")}</Notice> : null}
       {data?.configured && (data.pending || data.contactsPending) ? (
         <Notice tone="info">
-          Reading messages: {data.pending ? `${data.pending} of ${rows.length} conversations not checked yet` : "all conversations checked"}{data.contactsPending ? `, ${data.contactsPending} customer names to load` : ""}. CommsLayer allows 60 calls a minute, so the rest loads in batches{nextAt ? `; next batch in ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))}s` : ""}. &quot;Waiting on us&quot; counts only checked conversations until then. This browser remembers them, so next time only changed conversations are read.
+          Still loading: {data.pending ? `${data.pending} of ${rows.length} tickets not checked yet` : "all tickets checked"}{data.contactsPending ? `, ${data.contactsPending} customer names to load` : ""}. CommsLayer allows 60 calls a minute, so the rest comes in batches{nextAt ? `. Next batch in ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))}s` : ""}. Until then, &quot;Waiting on us&quot; only counts checked tickets. This browser remembers them, so next time it only reads tickets that changed.
         </Notice>
       ) : null}
 
-      <FilterBar right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer, order, subject…" className="px-2.5 py-1 rounded-lg text-[10px] w-56 outline-none" style={field} />}>
+      <FilterBar right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer, order or subject…" className="px-2.5 py-1 rounded-lg text-[10px] w-56 outline-none" style={field} />}>
         <FilterSelect label="Store" options={Array.from(new Set(rows.map((r) => r.store || "Unknown"))).map((s) => ({ value: s, count: rows.filter((r) => (r.store || "Unknown") === s).length }))} value={fStore} onChange={setFStore} />
         <FilterSelect label="Priority" options={(["P1", "P2", "P3"] as const).map((p) => ({ value: p, count: rows.filter((r) => r.priority === p).length }))} value={fPrio} onChange={setFPrio} />
         <FilterSelect label="State" options={[
@@ -174,8 +174,8 @@ export default function InboxQueuePage() {
         ]} value={fState} onChange={setFState} />
       </FilterBar>
 
-      {!data && !error && <Loading>Loading CommsLayer conversations…</Loading>}
-      {data && shown.length === 0 && <EmptyState title={rows.length ? "Nothing in this view" : "Inbox zero"}>{rows.length ? "Change the filters to see other tickets." : "No open or pending conversations in CommsLayer."}</EmptyState>}
+      {!data && !error && <Loading>Loading CommsLayer tickets…</Loading>}
+      {data && shown.length === 0 && <EmptyState title={rows.length ? "No tickets match these filters" : "No tickets: all done"}>{rows.length ? "Change the filters to see other tickets." : "There are no open or pending tickets in CommsLayer."}</EmptyState>}
       {data && shown.length > 0 && (
         <Panel pad={false} className="mb-4">
           <div className="overflow-x-auto">
@@ -211,16 +211,16 @@ export default function InboxQueuePage() {
                           <PillSelect label="Priority" value={form.priority || ""} onChange={(v) => setForm({ ...form, priority: (v || undefined) as InboxRow["priority"] })} options={[{ value: "", label: `auto (${r.priority_source === "rule" ? r.priority : "rule"})` }, { value: "P1", label: "P1 now" }, { value: "P2", label: "P2 same shift" }, { value: "P3", label: "P3" }]} fullWidth />
                           <input value={form.owner || ""} onChange={(e) => setForm({ ...form, owner: e.target.value })} placeholder="Owner" className="px-2 py-1 rounded-md text-[11px]" style={field} />
                           <input value={form.order_number || ""} onChange={(e) => setForm({ ...form, order_number: e.target.value })} placeholder="Order number (#1042)" className="px-2 py-1 rounded-md text-[11px]" style={field} />
-                          <input value={form.scenario || ""} onChange={(e) => setForm({ ...form, scenario: e.target.value })} placeholder="Playbook scenario (e.g. D6, E4)" className="px-2 py-1 rounded-md text-[11px]" style={field} />
+                          <input value={form.scenario || ""} onChange={(e) => setForm({ ...form, scenario: e.target.value })} placeholder="Playbook case (e.g. D6, E4)" className="px-2 py-1 rounded-md text-[11px]" style={field} />
                           <input value={form.product_title || ""} onChange={(e) => setForm({ ...form, product_title: e.target.value })} placeholder="Product (as on the order)" className="px-2 py-1 rounded-md text-[11px]" style={field} />
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <label className="flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={!!form.complaint} onChange={(e) => setForm({ ...form, complaint: e.target.checked })} /> Product complaint (counts for Risky Products / Quality Checks)</label>
+                          <label className="flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={!!form.complaint} onChange={(e) => setForm({ ...form, complaint: e.target.checked })} /> Product complaint (also shows on Risky Products and Quality Checks)</label>
                           <input value={form.note || ""} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Note" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[200px]" style={field} />
                           <Button size="sm" variant="primary" disabled={saving || (!!form.complaint && (!form.product_title || !(form.store || r.store)))} onClick={() => save(r)}>{saving ? "Saving…" : "Save"}</Button>
                           <Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Close</Button>
                         </div>
-                        {r.priority === "P1" && <div className="mt-2 text-[10px]" style={{ color: "var(--red)" }}>P1: check Disputes / Chargebacks first. Never refund while a chargeback is open; the CS Manager owns it (playbook 1.5 / E4–E5).</div>}
+                        {r.priority === "P1" && <div className="mt-2 text-[10px]" style={{ color: "var(--red)" }}>P1: check Disputes / Chargebacks first. Never refund while a chargeback is open. The CS Manager handles it (playbook 1.5 / E4–E5).</div>}
                       </td></tr>
                     )}
                   </Fragment>
@@ -230,7 +230,7 @@ export default function InboxQueuePage() {
           </div>
         </Panel>
       )}
-      {data?.fetchedAt && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>From CommsLayer, {new Date(data.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Priority by rule: P1 = chargeback, dispute, bank, legal or AMEX; P2 = cancel/address change, not received, wrong, missing or defective item; P3 = the rest (CS playbook section 2). Set it by hand per ticket when the rule is wrong.</div>}
+      {data?.fetchedAt && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>Loaded from CommsLayer at {new Date(data.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Priority rules (CS playbook section 2): P1 = chargeback, dispute, bank, lawyer or AMEX. P2 = cancel, address change, not received, wrong, missing or defective item. P3 = everything else. If the rule is wrong, set the priority by hand on the ticket.</div>}
     </PageShell>
   )
 }

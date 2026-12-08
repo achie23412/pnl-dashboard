@@ -112,12 +112,12 @@ export default function PriceLadderPage() {
 
   const handleCreate = async () => {
     if (!formStore || !formProduct || !formTarget) {
-      setFormError("Fill in all fields")
+      setFormError("Please fill in all fields")
       return
     }
     const target = parseFloat(formTarget)
     if (!target || target <= 0) {
-      setFormError("Invalid target price")
+      setFormError("Target price is not a valid number")
       return
     }
     // Two confirmations; Google stores also show today's 10% feed counter
@@ -214,22 +214,22 @@ export default function PriceLadderPage() {
     <PageShell
       title="Price Ladder"
       breadcrumb="Front End → Price Ladder"
-      description="Raise prices in slow steps instead of one big jump. Track orders/day between steps — advance only when performance holds."
+      description="Raise a price in small steps, not one big jump. Check orders per day after each step. Only go to the next step if orders stay about the same."
       stats={[
         { label: "Active ladders", value: summary ? String(summary.active) : "—" },
-        { label: "Ready to advance", value: summary ? String(summary.ready) : "—", color: summary && summary.ready > 0 ? "var(--green)" : undefined },
+        { label: "Ready for next step", value: summary ? String(summary.ready) : "—", color: summary && summary.ready > 0 ? "var(--green)" : undefined },
         { label: "Completed", value: summary ? String(summary.completed) : "—" },
       ]}
       actions={
         <div className="flex gap-2">
-          <Button onClick={handleShowForm}>{showForm ? "Cancel" : "New Ladder"}</Button>
+          <Button onClick={handleShowForm}>{showForm ? "Cancel" : "New ladder"}</Button>
           <Button onClick={() => fetchLadders()} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>
         </div>
       }
     >
       {setupNeeded && (
         <Notice tone="warning">
-          The price_ladders table doesn&apos;t exist yet. Run the migration SQL in the Supabase SQL editor (see the API route source for the SQL).
+          The price_ladders table is missing in the database. Ask the developer to set it up in Supabase. The SQL is in the API route file.
         </Notice>
       )}
 
@@ -237,7 +237,7 @@ export default function PriceLadderPage() {
 
       {/* New Ladder form */}
       {showForm && (
-        <Panel title="Create Price Ladder" sub="Pick a product and target price. Steps are auto-generated with .95 endings.">
+        <Panel title="New price ladder" sub="1. Pick a store and product. 2. Type the target price. The steps are made for you, with .95 endings.">
           <div className="flex flex-wrap gap-3 items-end">
             <div>
               <label className="block text-[9px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Store</label>
@@ -289,7 +289,7 @@ export default function PriceLadderPage() {
               />
             </div>
             <Button variant="primary" onClick={handleCreate} disabled={creating}>
-              {creating ? "Creating…" : "Create Ladder"}
+              {creating ? "Creating…" : "Create ladder"}
             </Button>
           </div>
           {formError && <div className="mt-2 text-[10px]" style={{ color: "var(--red, #f87171)" }}>{formError}</div>}
@@ -310,12 +310,12 @@ export default function PriceLadderPage() {
 
       {/* How it works */}
       {!loading && ladders.length > 0 && (
-        <Panel className="mb-4" title="How it works" sub="Suggestions only — never changes Shopify prices automatically.">
+        <Panel className="mb-4" title="How it works" sub="This page only suggests. It never changes Shopify prices by itself.">
           <div className="flex flex-wrap gap-2 text-[10px]" style={{ color: "var(--text-muted)" }}>
-            <Badge tone="green">1. Create a ladder with start → target price</Badge>
-            <Badge tone="blue">2. Steps auto-generated (.95 endings, ~3€ apart)</Badge>
-            <Badge tone="amber">3. Advance only when orders/day held (default: &lt;15% drop)</Badge>
-            <Badge tone="grey">4. Every step logged — change Shopify price yourself</Badge>
+            <Badge tone="green">1. Create a ladder: start price → target price</Badge>
+            <Badge tone="blue">2. Steps are made for you (.95 endings, about 3€ apart)</Badge>
+            <Badge tone="amber">3. Go to the next step only if orders per day drop less than 15%</Badge>
+            <Badge tone="grey">4. Every step is saved here. You change the price in Shopify yourself</Badge>
           </div>
         </Panel>
       )}
@@ -330,8 +330,8 @@ export default function PriceLadderPage() {
                   <th className={`${TH} text-left`}>Product</th>
                   <th className={`${TH} text-left`}>Store</th>
                   <th className={`${TH} text-center`}>Step</th>
-                  <th className={`${TH} text-right`}>Current</th>
-                  <th className={`${TH} text-right`}>Next</th>
+                  <th className={`${TH} text-right`}>Price now</th>
+                  <th className={`${TH} text-right`}>Next price</th>
                   <th className={`${TH} text-right`}>Target</th>
                   <th className={`${TH} text-right`}>
                     <div>COGS%</div>
@@ -342,14 +342,14 @@ export default function PriceLadderPage() {
                     <div className="text-[8px] font-normal normal-case">next</div>
                   </th>
                   <th className={`${TH} text-right`}>
-                    <div>Orders/d</div>
+                    <div>Orders/day</div>
                     <div className="text-[8px] font-normal normal-case">now</div>
                   </th>
                   <th className={`${TH} text-right`}>
-                    <div>Orders/d</div>
-                    <div className="text-[8px] font-normal normal-case">prev step</div>
+                    <div>Orders/day</div>
+                    <div className="text-[8px] font-normal normal-case">last step</div>
                   </th>
-                  <th className={`${TH} text-right`}>Drop</th>
+                  <th className={`${TH} text-right`}>Orders change</th>
                   <th className={`${TH} text-center`}>Action</th>
                 </tr>
               </thead>
@@ -404,7 +404,7 @@ export default function PriceLadderPage() {
                               {l.last_step_date && (
                                 <span> · Last step: {new Date(l.last_step_date).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}</span>
                               )}
-                              {l.max_drop_pct !== 15 && <span> · Threshold: {l.max_drop_pct}%</span>}
+                              {l.max_drop_pct !== 15 && <span> · Max drop allowed: {l.max_drop_pct}%</span>}
                             </div>
                             {l.status === "active" && !l.is_last && (
                               <div className="flex gap-2 mt-2">
@@ -473,7 +473,7 @@ export default function PriceLadderPage() {
                             onClick={() => handleAction(l.id, "advance")}
                             disabled={acting === l.id}
                           >
-                            {acting === l.id ? "…" : "Advance"}
+                            {acting === l.id ? "…" : "Next step"}
                           </Button>
                         ) : l.is_last ? (
                           <Badge tone="green">Target</Badge>
@@ -494,7 +494,7 @@ export default function PriceLadderPage() {
 
       {!loading && ladders.length === 0 && !error && !setupNeeded && (
         <EmptyState title="No price ladders yet">
-          Click &quot;New Ladder&quot; to start raising a product&apos;s price in slow steps.
+          Click &quot;New ladder&quot; to raise a product&apos;s price in small steps.
         </EmptyState>
       )}
     </PageShell>

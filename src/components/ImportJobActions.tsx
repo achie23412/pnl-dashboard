@@ -52,7 +52,7 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
-      onDone(json.existed ? "Already in the store: linked, nothing duplicated." : json.already_imported ? "Already imported." : "Imported as a draft.")
+      onDone(json.existed ? "Already in the store. Linked to it, no copy made." : json.already_imported ? "Already imported." : "Imported as a draft.")
     } catch (e: unknown) {
       setMsg(e instanceof Error ? e.message : String(e))
       onDone("")
@@ -96,7 +96,7 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
           onChange={(v) => setRule(v as Rule)}
           options={[
             { value: "keep", label: "keep competitor price" },
-            { value: "multiply", label: "× multiplier" },
+            { value: "multiply", label: "multiply by" },
             { value: "fixed", label: "fixed price" },
           ]}
         />

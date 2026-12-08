@@ -106,8 +106,8 @@ export default function ResearchPage() {
       title="Product ROAS Sheet"
       breadcrumb="Front End → Product ROAS Sheet"
       description={tab === "testing"
-        ? "Products in test and their numbers. Switch to Research to log the validation checks before a test."
-        : "Log the validation checks before a test: Google Trends, top best-sellers, 25+ active ads and the TSA reach-for-age table."}
+        ? "Products we are testing and their numbers. Before a new test, go to Research and fill in the checks."
+        : "Fill in the checks before you test a product: Google Trends, top best-sellers, 25+ active ads and reach for the ad's age (TSA table)."}
       stats={tab === "research" ? [
         { label: "Researched", value: String(entries.length) },
         { label: "Test", value: String(passCount), color: "var(--green)" },
@@ -152,7 +152,7 @@ export default function ResearchPage() {
               onSubmit={handleSubmit}
               className="glass rounded-xl p-4 mb-4 space-y-3"
             >
-              <SectionLabel>Validation flow</SectionLabel>
+              <SectionLabel>Checks before a test</SectionLabel>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -180,13 +180,13 @@ export default function ResearchPage() {
               <div>
                 <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>2. Top-3 best-sellers (TrendTrack + Claude)</label>
                 <textarea value={form.top_sellers} onChange={(e) => setForm({ ...form, top_sellers: e.target.value })} rows={2}
-                  placeholder="e.g. Brand A — product X, Brand B — product Y"
+                  placeholder="e.g. Brand A: product X, Brand B: product Y"
                   className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
               </div>
 
               <div>
                 <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>
-                  3. Competitor active ads (need 25+)
+                  3. Active ads of the competitor (need 25+)
                 </label>
                 <input type="number" value={form.active_ads ?? ""} onChange={(e) => setForm({ ...form, active_ads: e.target.value ? parseInt(e.target.value) : null })}
                   placeholder="Number of active ads"
@@ -214,7 +214,7 @@ export default function ResearchPage() {
                 <div>
                   <label className="flex items-center gap-2 text-[9px] mt-5" style={{ color: "var(--text-muted)" }}>
                     <input type="checkbox" checked={isCollection} onChange={(e) => setIsCollection(e.target.checked)} />
-                    Collection ad (2x threshold)
+                    Collection ad (needs 2x the reach)
                   </label>
                 </div>
               </div>
@@ -227,7 +227,7 @@ export default function ResearchPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>5a. New ads/day</label>
+                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>5a. New ads per day</label>
                   <input type="text" value={form.new_ads_per_day} onChange={(e) => setForm({ ...form, new_ads_per_day: e.target.value })}
                     placeholder="e.g. 3-5/day"
                     className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
@@ -241,7 +241,7 @@ export default function ResearchPage() {
                 <div>
                   <label className="flex items-center gap-2 text-[9px] mt-5" style={{ color: "var(--text-muted)" }}>
                     <input type="checkbox" checked={form.sold_by_multiple} onChange={(e) => setForm({ ...form, sold_by_multiple: e.target.checked })} />
-                    5c. Sold by multiple stores
+                    5c. Sold by more than one store
                   </label>
                 </div>
               </div>
@@ -273,7 +273,7 @@ export default function ResearchPage() {
             <Loading>Loading research…</Loading>
           ) : entries.length === 0 ? (
             !showForm && (
-              <EmptyState title="No research logged yet">Click New research to log the checks for a product.</EmptyState>
+              <EmptyState title="No research saved yet">Click New research to fill in the checks for a product.</EmptyState>
             )
           ) : (
             <Panel pad={false}>
@@ -282,10 +282,10 @@ export default function ResearchPage() {
                 <thead>
                   <tr style={{ color: "var(--text-dim)" }}>
                     <th className={`${TH} text-left`}>Product</th>
-                    <th className={`${TH} text-left`}>Trends</th>
+                    <th className={`${TH} text-left`}>Google Trends</th>
                     <th className={`${TH} text-right`}>Ads</th>
                     <th className={`${TH} text-right`}>Reach</th>
-                    <th className={`${TH} text-left`}>Reach check</th>
+                    <th className={`${TH} text-left`} title="Is the reach high enough for the ad's age? (TSA table)">Reach check</th>
                     <th className={`${TH} text-left`}>Verdict</th>
                   </tr>
                 </thead>

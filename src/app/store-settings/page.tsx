@@ -74,15 +74,15 @@ export default function StoreSettingsPage() {
     <PageShell
       title="Store Settings"
       breadcrumb="Settings → Store Settings"
-      description="Switch the media buyer fee on per store. Until the start date the fee is €0; from that date it's taken off profit automatically on Daily Report, Main Hub, Profit & Loss and the break-even ROAS."
+      description="Turn the media buyer fee on for each store. Before the start date the fee is €0. From that date it is taken off profit by itself. This shows on Daily Report, Main Hub, Profit & Loss and the break-even ROAS."
     >
-      {error && <Notice tone="error">Couldn&apos;t read the settings: {error}. Run supabase/store-settings.sql once in Supabase.</Notice>}
+      {error && <Notice tone="error">Couldn&apos;t load the settings: {error}. Fix: run supabase/store-settings.sql once in Supabase.</Notice>}
       <GoogleAdsConnect />
       <TikTokConnect />
       {loading ? (
         <Loading>Loading store settings…</Loading>
       ) : (
-        <Panel title="Media buyer fee" sub="% of ad spend, from the start date onwards" pad={false}>
+        <Panel title="Media buyer fee" sub="% of ad spend, from the start date on" pad={false}>
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
@@ -91,7 +91,7 @@ export default function StoreSettingsPage() {
                   <th className={`${TH} text-left`}>Media buyer fee</th>
                   <th className={`${TH} text-left`}>Fee %</th>
                   <th className={`${TH} text-left`}>Starts on</th>
-                  <th className={`${TH} text-left`}>Now</th>
+                  <th className={`${TH} text-left`}>Saved now</th>
                   <th className={`${TH} text-left`}>Transaction fee</th>
                   <th className={`${TH} text-right`} />
                 </tr>
@@ -131,7 +131,7 @@ export default function StoreSettingsPage() {
             </table>
           </div>
           <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-            Only the Owner can save. Days before the start date keep €0 media buyer fee, so past profit doesn&apos;t change.
+            Only the Owner can save. Days before the start date stay at €0 media buyer fee. So past profit does not change.
           </div>
         </Panel>
       )}

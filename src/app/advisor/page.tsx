@@ -63,14 +63,14 @@ export default function AdvisorPage() {
     <PageShell
       title="Advisor"
       breadcrumb="Advisor"
-      description={`Live checks of the data, refreshes and setup. Each item is something that's missing or broken right now${checkedAt ? ` (checked ${new Date(checkedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})` : ""}.`}
+      description={`The dashboard checks its data, refreshes and setup. Each card below is something missing or broken right now${checkedAt ? ` (checked ${new Date(checkedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})` : ""}.`}
       stats={[
         { label: "High priority", value: String(highCount), color: highCount ? "var(--red)" : undefined },
         { label: "Medium priority", value: String(medCount) },
         { label: "Low priority", value: String(lowCount) },
       ]}
     >
-      <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{visible.length} suggestion{visible.length !== 1 ? "s" : ""}</span>}>
+      <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{visible.length} problem{visible.length !== 1 ? "s" : ""}</span>}>
         <FilterSelect
           label="Priority"
           options={[
@@ -83,7 +83,7 @@ export default function AdvisorPage() {
         />
       </FilterBar>
 
-      {error && <Notice tone="error">Couldn't run the checks: {error}</Notice>}
+      {error && <Notice tone="error">Could not run the checks: {error}</Notice>}
       {loading && <Notice tone="info">Running checks…</Notice>}
 
       {/* Suggestion cards */}
@@ -120,26 +120,26 @@ export default function AdvisorPage() {
                     </div>
                   )}
                   <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
-                    <span className="font-semibold">Impact:</span> {s.impact}
+                    <span className="font-semibold">Why it matters:</span> {s.impact}
                   </div>
                 </div>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => setDismissed((prev) => { const next = new Set(Array.from(prev)); next.add(s.id); return next })}
-                  title="Dismiss"
+                  title="Hide this card until the next visit"
                 >
-                  Dismiss
+                  Hide
                 </Button>
               </div>
             </Panel>
           )
         })}
         {!loading && !error && visible.length === 0 && (
-          <EmptyState title={dismissed.size > 0 ? "All suggestions dismissed" : "No suggestions"}>
+          <EmptyState title={dismissed.size > 0 ? "All cards hidden" : "Nothing to fix"}>
             {dismissed.size > 0
-              ? "Dismissed items come back on the next visit if they're still a problem."
-              : "All checks pass: data is fresh and the setup is complete."}
+              ? "Hidden cards come back on your next visit if the problem is still there."
+              : "All checks pass. The data is up to date and the setup is complete."}
           </EmptyState>
         )}
       </div>

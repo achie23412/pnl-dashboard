@@ -147,11 +147,11 @@ export default function RefundReportPage() {
     <PageShell
       title="Refund Report"
       breadcrumb="Finance → Refund Report"
-      description="Refund rate per store against the 5% target, why customers get refunded (from the CS refund log) and which products cause it."
+      description="How much we refund per store (goal: under 5% of revenue). Also why customers get a refund and which products cause it. Reasons come from the CS refund log."
       stats={[
-        { label: `Refund rate (${days}d)`, value: loading ? "—" : pct(totals.rate), color: rateTone, sub: `target below ${TARGET}% of revenue` },
-        { label: `Refunded (${days}d)`, value: loading ? "—" : `€${Math.round(totals.refunded).toLocaleString("en-IE")}`, sub: `${refunds.length} refunds in Shopify` },
-        { label: "Logged by CS", value: loading ? "—" : `${loggedTotal} / ${shopifyRefunds.length}`, sub: "refunds with a reason" },
+        { label: `Refund rate (${days} days)`, value: loading ? "—" : pct(totals.rate), color: rateTone, sub: `goal: under ${TARGET}% of revenue` },
+        { label: `Refunded (${days} days)`, value: loading ? "—" : `€${Math.round(totals.refunded).toLocaleString("en-IE")}`, sub: `${refunds.length} refunds in Shopify` },
+        { label: "Logged by CS", value: loading ? "—" : `${loggedTotal} / ${shopifyRefunds.length}`, sub: "refunds with a reason filled in" },
         { label: "Top reason", value: loading ? "—" : byReason[0] ? reasonLabel(byReason[0][0]) : "—", sub: byReason[0] ? `${byReason[0][1].n} of ${loggedTotal} logged` : undefined },
       ]}
       actions={<PillSelect label="Period" value={days} onChange={setDays} options={[{ value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]} align="right" />}
@@ -162,15 +162,15 @@ export default function RefundReportPage() {
         <Loading>Loading refunds…</Loading>
       ) : (
         <>
-          <Panel title="Refund rate per store" sub="Refunded value ÷ revenue, in each store's own currency. Refund amounts come from Shopify (daily sync)." pad={false} className="mb-4">
+          <Panel title="Refund rate per store" sub="Refund rate = refunded amount ÷ revenue. Each store in its own currency. Refund amounts come from Shopify (updated daily)." pad={false} className="mb-4">
             <table className="w-full">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`}>Store</th>
                   <th className={`${TH} text-right`}>Revenue</th>
                   <th className={`${TH} text-right`}>Orders</th>
-                  <th className={`${TH} text-right`}>Refunded</th>
-                  <th className={`${TH} text-right`}>Refunds</th>
+                  <th className={`${TH} text-right`}>Refunded amount</th>
+                  <th className={`${TH} text-right`}>Number of refunds</th>
                   <th className={`${TH} text-right`}>Refund rate</th>
                   <th className={`${TH} text-right`}>Logged by CS</th>
                 </tr>
@@ -199,15 +199,15 @@ export default function RefundReportPage() {
           <div className="grid gap-4 lg:grid-cols-2 mb-4">
             <Panel title="Why customers get refunded" sub="From the CS refund log." pad={false}>
               {byReason.length === 0 ? (
-                <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No refunds logged in this period yet. CS logs them under Customer Service → Refunds.</div>
+                <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No refunds logged in this period yet. CS logs them in Customer Service → Refunds.</div>
               ) : (
                 <table className="w-full">
                   <thead>
                     <tr style={{ color: "var(--text-dim)" }}>
                       <th className={`${TH} text-left`}>Reason</th>
                       <th className={`${TH} text-right`}>Refunds</th>
-                      <th className={`${TH} text-right`}>Share</th>
-                      <th className={`${TH} text-right`}>Full</th>
+                      <th className={`${TH} text-right`}>% of all</th>
+                      <th className={`${TH} text-right`}>Full refunds</th>
                       <th className={`${TH} text-right`}>Value (EUR)</th>
                     </tr>
                   </thead>
@@ -226,7 +226,7 @@ export default function RefundReportPage() {
               )}
             </Panel>
 
-            <Panel title="Most refunded products" sub="From the CS refund log. Check quality or the listing for products at the top." pad={false}>
+            <Panel title="Most refunded products" sub="From the CS refund log. For the products at the top, check the quality or the product page." pad={false}>
               {byProduct.length === 0 ? (
                 <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No products logged in this period yet.</div>
               ) : (
@@ -262,10 +262,10 @@ export default function RefundReportPage() {
 
           <FilterBar>
             <span className="text-[11px] font-semibold" style={{ color: "var(--text)" }}>Refunds in Shopify without a reason</span>
-            <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Log these so the report knows why.</span>
+            <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Log the reason for each one, so this report knows why.</span>
           </FilterBar>
           {unlogged.length === 0 ? (
-            <EmptyState title="Every Shopify refund in this period is logged">Nothing to catch up on.</EmptyState>
+            <EmptyState title="Every Shopify refund in this period has a reason">Nothing to do here.</EmptyState>
           ) : (
             <Panel pad={false}>
               <table className="w-full">
@@ -273,7 +273,7 @@ export default function RefundReportPage() {
                   <tr style={{ color: "var(--text-dim)" }}>
                     <th className={`${TH} text-left`}>Date</th>
                     <th className={`${TH} text-left`}>Store</th>
-                    <th className={`${TH} text-left`}>Shopify order id</th>
+                    <th className={`${TH} text-left`}>Shopify order ID</th>
                     <th className={`${TH} text-right`}>Amount</th>
                     <th className={`${TH} text-right`}></th>
                   </tr>

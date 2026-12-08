@@ -292,10 +292,13 @@ const NAV_SECTIONS: NavSection[] = [
       // 1. Find products
       { href: "/competitors", label: "Competitor Tracker", icon: <CompetitorIcon /> },
       { href: "/keyword-maker", label: "Competitor Finder", icon: <ScannerIcon /> },
+      { href: "/keywords", label: "Keyword Research", icon: <ScannerIcon /> },
       { href: "/season-board", label: "Season Board", icon: <SeasonIcon /> },
       { href: "/opportunities", label: "Product Opportunities", icon: <ProductsIcon /> },
+      { href: "/research", label: "Product ROAS Sheet", icon: <ProductsIcon /> },
       // 2. List them
       { href: "/product-importer", label: "Product Importer", icon: <ImportIcon /> },
+      { href: "/import", label: "Copy a Product", icon: <ImportIcon /> },
       { href: "/listings", label: "Listings", icon: <ListIcon /> },
       // 3. Measure and act on what's live
       { href: "/product-performance", label: "Product Performance", icon: <PerfIcon /> },
@@ -383,7 +386,7 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
   const n = (v: number) => v.toLocaleString("en-GB")
   const tip = s
     ? s.perStore
-        .map((r) => (r.error ? `${r.store}: couldn't load` : `${r.store}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.disapproved ? ` · ${n(r.disapproved)} disapproved product${r.disapproved === 1 ? "" : "s"} in GMC` : ""}${r.gmc != null ? ` · ${n(r.gmc)} in GMC feed` : ""}`))
+        .map((r) => (r.error ? `${r.store}: could not load` : `${r.store}: ${n(r.live || 0)} live of ${n(r.products || 0)}${r.disapproved ? ` · ${n(r.disapproved)} disapproved product${r.disapproved === 1 ? "" : "s"} in GMC` : ""}${r.gmc != null ? ` · ${n(r.gmc)} in GMC feed` : ""}`))
         .join("\n")
     : undefined
   return (
@@ -408,7 +411,7 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
           {s && s.disapproved > 0 && (
             <>
               {" · "}
-              <a href="/gmc-health" className="underline" style={{ color: "var(--red)" }} title="Open GMC Health to fix them">
+              <a href="/gmc-health" className="underline" style={{ color: "var(--red)" }} title="Open GMC Health to fix these products">
                 {n(s.disapproved)} disapproved product{s.disapproved === 1 ? "" : "s"}
               </a>
             </>
@@ -835,7 +838,7 @@ export function NavBar() {
           }}
         >
           {lastRefresh && (
-            <div className="flex items-center gap-1.5 text-[9px]" title={canSync ? "Shopify, ads, COGS, sessions and GMC are synced every 10 minutes while the dashboard is open, and every hour when it's closed" : "Data is synced every hour"}>
+            <div className="flex items-center gap-1.5 text-[9px]" title={canSync ? "Last data update. Shopify, ads, COGS, sessions and GMC update every 10 minutes while the dashboard is open. When it is closed: every hour." : "Last data update. Data updates every hour."}>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={syncing ? "#a5b4fc" : "var(--text-dim)"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
               <span style={{ color: "var(--text-dim)" }}>
                 {syncing
@@ -845,13 +848,13 @@ export function NavBar() {
             </div>
           )}
           {live && lastRead && (
-            <div className="flex items-center gap-1.5 text-[9px]" title="Pages re-read their data every minute while open">
+            <div className="flex items-center gap-1.5 text-[9px]" title="When this page last loaded its data. Open pages reload every minute.">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
-              <span style={{ color: "var(--text-dim)" }}>Page {ago(now - lastRead)}</span>
+              <span style={{ color: "var(--text-dim)" }}>Page loaded {ago(now - lastRead)}</span>
             </div>
           )}
           {canSync && Object.keys(laneAt).length > 0 && (
-            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[8px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Fast sync while the dashboard is open: Shopify every 3 min, Google Ads every 5, GMC every 10">
+            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[8px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Last update per source. While the dashboard is open: Shopify every 3 min, Google Ads every 5 min, GMC every 10 min.">
               {([["shopify", "Shop"], ["google", "Ads"], ["gmc", "GMC"]] as const)
                 .filter(([k]) => laneAt[k])
                 .map(([k, label]) => (
@@ -871,7 +874,7 @@ export function NavBar() {
             disabled={refreshing}
             className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition-colors hover:bg-[rgba(99,102,241,0.25)] disabled:opacity-60"
             style={{ background: "rgba(99,102,241,0.12)", color: "#a5b4fc", border: "1px solid rgba(99,102,241,0.2)" }}
-            title="Fetch the latest Shopify, ads, COGS and sessions data now (same as the hourly refresh)"
+            title="Get the newest Shopify, ads, COGS and sessions data now. Same as the hourly update."
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={refreshing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
             {refreshing ? "Refreshing…" : "Refresh now"}

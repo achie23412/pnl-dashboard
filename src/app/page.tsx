@@ -525,7 +525,7 @@ export default function Dashboard() {
           <h1 className="text-[18px] font-bold tracking-tight pl-10 md:pl-0" style={{ color: "var(--text)" }}>Main Hub</h1>
           <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
             {lastRefresh
-              ? `Last refresh: ${new Date(lastRefresh).toLocaleString()}`
+              ? `Start every day here · Last data refresh: ${new Date(lastRefresh).toLocaleString()}`
               : "Start every day here."}
           </div>
         </div>
@@ -566,7 +566,7 @@ export default function Dashboard() {
               style={{ border: "2px solid rgba(255,255,255,0.06)", borderTopColor: "var(--accent)" }}
             />
           </div>
-          <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>Loading</span>
+          <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>Loading…</span>
         </div>
       ) : (
         <>
@@ -580,14 +580,14 @@ export default function Dashboard() {
                 <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
               </svg>
               <span className="text-[11px] font-medium" style={{ color: "var(--orange)" }}>
-                ECB rate service unreachable — using fallback rates (€1 = $1.11 / £0.835). Amounts may differ slightly from actual.
+                Could not get today&apos;s ECB exchange rates. We use backup rates (€1 = $1.11 / £0.835), so amounts can be a little off.
               </span>
             </div>
           )}
 
           <div className="mb-5">
             <div className="flex items-center justify-end gap-1.5 mb-2.5">
-              <span className="text-[9px] uppercase tracking-wider font-medium" style={{ color: "var(--text-dim)" }} title="Transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (10% of Google ad spend), as in the profit sheet">Fees (profit sheet)</span>
+              <span className="text-[9px] uppercase tracking-wider font-medium" style={{ color: "var(--text-dim)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (10% of Google ad spend)">Fees (profit sheet)</span>
               <button
                 onClick={() => setIncludeTxnFees(!includeTxnFees)}
                 className="relative w-7 h-4 rounded-full transition-all"
@@ -635,7 +635,7 @@ export default function Dashboard() {
                       <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" /><polyline points="17 18 23 18 23 12" />
                     </svg>
                     <span className="text-[11px] font-medium flex-1" style={{ color: tone.color }}>
-                      {a.store} ROAS down {a.drop.toFixed(0)}% — last 3 days {a.recentRoas.toFixed(2)}x vs {a.baselineRoas.toFixed(2)}x the 7 days before
+                      {a.store}: ROAS down {a.drop.toFixed(0)}%. Last 3 days {a.recentRoas.toFixed(2)}x, the 7 days before {a.baselineRoas.toFixed(2)}x
                       <span style={{ opacity: 0.75 }}> · {tone.label} (break-even {be})</span>
                     </span>
                     <span className="shrink-0 text-[10px] flex items-center gap-1" style={{ color: tone.color, opacity: 0.8 }}>
@@ -652,7 +652,7 @@ export default function Dashboard() {
                         e.stopPropagation()
                         dismissAlert(a.store)
                       }}
-                      aria-label={`Dismiss ${a.store} alert`}
+                      aria-label={`Hide ${a.store} alert`}
                       title="Hide for today"
                       className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center transition-opacity opacity-60 hover:opacity-100"
                       style={{ color: tone.color }}
@@ -694,7 +694,7 @@ export default function Dashboard() {
 
           <div className="mb-5">
             <div className="text-[9px] font-semibold uppercase tracking-wider mb-2.5" style={{ color: "var(--text-dim)" }}>
-              Per-day breakdown
+              Day by day
             </div>
             <DailyTable data={dailyBriefing} />
           </div>
@@ -716,12 +716,12 @@ export default function Dashboard() {
             className="text-center text-[9px] py-3"
             style={{ color: "var(--text-dim)" }}
           >
-            All amounts in EUR · Lumé &amp; S&amp;A revenue converted from USD, C&amp;C from GBP, COGS from USD at the daily ECB rate
+            All amounts in EUR · Lumé &amp; S&amp;A revenue is converted from USD, C&amp;C from GBP, and COGS from USD, with the ECB rate of each day
             {rates.fallback
-              ? " (rate service unreachable: using €1 = $1.11 / £0.835)"
+              ? " (could not get ECB rates, using €1 = $1.11 / £0.835)"
               : ` (latest €1 = $${rates.byDate[rates.dates[rates.dates.length - 1]].USD.toFixed(4)} / £${rates.byDate[rates.dates[rates.dates.length - 1]].GBP.toFixed(4)})`}
             {kpi.estCogs > 0 && (
-              <span style={{ color: "var(--orange)" }}> · Estimated COGS active for missing data</span>
+              <span style={{ color: "var(--orange)" }}> · Some COGS are estimated, because real costs are missing</span>
             )}
           </div>
         </>

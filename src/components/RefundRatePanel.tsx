@@ -34,7 +34,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
   }, [])
   useLiveReload(() => load(true))
 
-  if (error) return <Notice tone="error">Couldn&apos;t load refund rates: {error}</Notice>
+  if (error) return <Notice tone="error">Could not load refund rates: {error}</Notice>
   if (!data) return <Loading>Loading refund rates per product…</Loading>
   const { rule } = data
   const inStore = data.products.filter((p) => passes(fStore, p.store))
@@ -48,7 +48,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
   return (
     <Panel
       title={`Refund rate per product · ${inStore.filter((p) => p.risky).length} risky`}
-      sub={`Risky = more than ${rule.rate}% of orders refunded, with at least ${rule.minOrders} orders and ${rule.minRefunds} refunds (last 30 days or all-time). Sorted by net refund loss.`}
+      sub={`Risky = more than ${rule.rate}% of orders refunded, with at least ${rule.minOrders} orders and ${rule.minRefunds} refunds (last 30 days or all-time). Sorted by money lost on refunds.`}
       pad={false}
       className="mb-4"
       right={
@@ -65,10 +65,10 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Product</th>
-                <th className={`${TH} text-right`}>Refund rate 30d</th>
+                <th className={`${TH} text-right`}>Refund rate (30 days)</th>
                 <th className={`${TH} text-right`}>All-time</th>
                 <th className={`${TH} text-left`}>Reasons</th>
-                <th className={`${TH} text-right`}>Net loss 30d</th>
+                <th className={`${TH} text-right`}>Net loss (30 days)</th>
                 <th className={`${TH} text-right`}>Net loss all-time</th>
                 <th className={`${TH} text-left`} />
               </tr>

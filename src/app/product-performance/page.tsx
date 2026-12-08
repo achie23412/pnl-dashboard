@@ -207,7 +207,7 @@ export default function ProductPerformancePage() {
     <PageShell
       title="Product Performance"
       breadcrumb="Front End → Product Performance"
-      description={`Every product with its ROAS against its breakeven ROAS. ${dateFrom} → ${dateTo}.`}
+      description={`Each product's ROAS next to its breakeven ROAS (the ROAS where you make no profit and no loss). ${dateFrom} → ${dateTo}.`}
       stats={[
         { label: "Products", value: loading ? "—" : summary.total.toString() },
         { label: "With sales", value: loading ? "—" : summary.withSales.toString() },
@@ -242,8 +242,8 @@ export default function ProductPerformancePage() {
 
       {!loading && (loadError || dataErrors.length > 0) && (
         <Notice tone="warning">
-          <div className="font-semibold mb-1">Some product data couldn&apos;t be loaded.</div>
-          {loadError && <div className="text-[10px]">Couldn&apos;t load products: {loadError}.</div>}
+          <div className="font-semibold mb-1">Some product data could not be loaded.</div>
+          {loadError && <div className="text-[10px]">Could not load products: {loadError}.</div>}
           {dataErrors.map((e) => (
             <div key={e} className="text-[10px]">{e}</div>
           ))}
@@ -252,7 +252,7 @@ export default function ProductPerformancePage() {
 
       {/* ROAS vs breakeven per store (revenue + ad spend as on the Main Hub, all channels) */}
       {!loading && storeSummaries.length > 0 && (
-        <Panel pad={false} className="mb-4" title="ROAS vs breakeven per store" sub="Revenue and ad spend from all channels, as on the Main Hub.">
+        <Panel pad={false} className="mb-4" title="ROAS vs breakeven per store" sub="Revenue and ad spend from all channels, same as on the Main Hub.">
           <div className="overflow-x-auto">
             <table className="w-full text-[11px]">
               <thead>
@@ -282,7 +282,7 @@ export default function ProductPerformancePage() {
                         <td className={`${TD} text-right`}>
                           {above == null ? <span style={{ color: "var(--text-dim)" }}>—</span> : above ? <Badge tone="green">Above breakeven</Badge> : <Badge tone="red">Below breakeven</Badge>}
                         </td>
-                        <td className={`${TD} text-right text-[10px]`} style={{ color: "var(--text-dim)" }}>{s.product_level_spend ? "Yes (Google)" : "No (Meta/TikTok: store level only)"}</td>
+                        <td className={`${TD} text-right text-[10px]`} style={{ color: "var(--text-dim)" }}>{s.product_level_spend ? "Yes (Google)" : "No (Meta/TikTok: only per store)"}</td>
                       </tr>
                     )
                   })}
@@ -319,7 +319,7 @@ export default function ProductPerformancePage() {
                   <SortHeader label="ROAS" k="roas" />
                   <SortHeader label="BE ROAS" k="be" />
                   <SortHeader label="COGS/unit" k="cogs" />
-                  <th className={`${TH} text-right`} style={thStyle} title="Refunded on this product in the period (refund log), taken off profit">Refunds</th>
+                  <th className={`${TH} text-right`} style={thStyle} title="Money refunded on this product in this period (from the refund log). Taken off the profit.">Refunds</th>
                   <SortHeader label="Profit" k="profit" />
                   <SortHeader label="Margin" k="margin" />
                   <th className={`${TH} text-right`} style={thStyle}>Source</th>
@@ -378,7 +378,7 @@ export default function ProductPerformancePage() {
             </table>
           </div>
           <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-            {filtered.length} products · Revenue and ad spend in store currency, COGS/unit in USD · ROAS per product = Google Shopping spend (Meta/TikTok stores show — ; see the store table) · BE ROAS = 1 ÷ (1 − COGS% − transaction fee%) · Green = ROAS at or above breakeven · SG = ShipGoods actual, Sheet = launch sheet
+            {filtered.length} products · Revenue and ad spend in store currency. COGS/unit (what we pay the supplier) in USD · ROAS per product uses Google Shopping spend only (Meta/TikTok stores show —, see the store table) · BE ROAS (breakeven ROAS) = 1 ÷ (1 − COGS% − transaction fee%) · Green = ROAS at or above breakeven · SG = real ShipGoods cost, Sheet = launch sheet
             {Object.keys(salesSources).length > 0 && (
               <> · Sales from: {Object.entries(salesSources).map(([s, src]) => `${s} ${src === "shopify" ? "Shopify" : src === "shipgoods" ? "ShipGoods (fulfilled orders)" : "none"}`).join(", ")}</>
             )}

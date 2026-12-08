@@ -104,12 +104,12 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description="Quality refund rate per product: refunds for a defect or not-as-described ÷ units sold, last 90 days. Flagged products get a test unit or a supplier check."
+      description="How often each product is refunded for quality (defect or not as described), compared to units sold in the last 90 days. For flagged products: order a test unit or check with the supplier."
       stats={[
-        { label: "Flagged products", value: catalog ? String(flagged) : "—", sub: "10%+ quality refunds, 20+ sold", color: flagged ? "var(--red)" : undefined },
-        { label: "Awaiting supplier", value: String(awaiting) },
-        { label: "Resolved (30d)", value: String(resolved30) },
-        { label: "Min units to flag", value: String(QUALITY_MIN_UNITS), sub: `at ${QUALITY_RATE * 100}%+ quality refunds` },
+        { label: "Flagged products", value: catalog ? String(flagged) : "—", sub: "10%+ quality refunds and 20+ sold", color: flagged ? "var(--red)" : undefined },
+        { label: "Waiting for supplier", value: String(awaiting) },
+        { label: "Resolved (last 30 days)", value: String(resolved30) },
+        { label: "Min. sold before flag", value: String(QUALITY_MIN_UNITS), sub: `at ${QUALITY_RATE * 100}%+ quality refunds` },
       ]}
     >
       <FixBanner />
@@ -122,7 +122,7 @@ export default function QualityChecksPage() {
       {!catalog && !error && <Loading>Loading refunds and units sold…</Loading>}
       {catalog && shown.length === 0 && (
         <EmptyState title="No quality problems in this view">
-          Products show up here once the refund log has refunds for a defect or not-as-described (Customer Service → Refunds), or a ticket in the Inbox Queue is marked as a product complaint.
+          A product shows up here when: 1. a refund is logged for a defect or not as described (Customer Service → Refunds), or 2. an Inbox Queue ticket is marked as a product complaint.
         </EmptyState>
       )}
       {catalog && shown.length > 0 && (
@@ -130,7 +130,7 @@ export default function QualityChecksPage() {
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap">
               <thead><tr style={{ color: "var(--text-dim)" }}>
-                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Sold (90d)</th><th className={`${TH} text-right`}>Quality refunds</th><th className={`${TH} text-right`}>Rate</th><th className={`${TH} text-right`}>Size</th><th className={`${TH} text-right`}>Other</th><th className={`${TH} text-left`}>Level</th><th className={`${TH} text-left`}>Follow-up</th>
+                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Sold (90 days)</th><th className={`${TH} text-right`}>Quality refunds</th><th className={`${TH} text-right`} title="Quality refunds ÷ units sold">Rate</th><th className={`${TH} text-right`} title="Size / fit complaints">Size</th><th className={`${TH} text-right`} title="Other complaints">Other</th><th className={`${TH} text-left`}>Level</th><th className={`${TH} text-left`}>Follow-up</th>
               </tr></thead>
               <tbody>
                 {shown.map((r) => (
@@ -148,10 +148,10 @@ export default function QualityChecksPage() {
                     {open === r.key && (
                       <tr><td colSpan={8} className="px-3 pb-3 whitespace-normal text-[11px]" style={{ color: "var(--text-muted)" }}>
                         <div className="mb-2">
-                          {r.level === "flag" ? "Over the limit: order a test unit to see the problem yourself, then send the photos and order numbers to the supplier and ask for a fix or a COGS refund (playbook 9.5). If it can't be fixed, draft the product."
-                            : r.level === "watch" ? "Close to the limit or too few sales to judge. Keep an eye on new refunds; check the photos customers sent."
+                          {r.level === "flag" ? "Over the limit. 1. Order a test unit and see the problem yourself. 2. Send the photos and order numbers to the supplier. 3. Ask for a fix or a COGS refund (playbook 9.5). If it cannot be fixed, draft the product."
+                            : r.level === "watch" ? "Close to the limit, or too few sales to judge. Watch for new refunds. Check the photos customers sent."
                               : "Within the limit."}
-                          {r.size > 0 && ` ${r.size} size refund${r.size > 1 ? "s" : ""}: check the size chart and the fit wording on the product page.`}
+                          {r.size > 0 && ` ${r.size} size refund${r.size > 1 ? "s" : ""}: check the size chart and the fit text on the product page.`}
                         </div>
                         <div className="space-y-0.5 mb-2">
                           {r.events.slice(0, 12).map((e, i) => (
@@ -172,7 +172,7 @@ export default function QualityChecksPage() {
         </Panel>
       )}
       <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
-        Quality refunds = refund log reasons &quot;Quality / defect&quot; and &quot;Not as expected / described&quot;. Units sold from Shopify (product catalog), last 90 days. Rule: flag at {QUALITY_RATE * 100}%+ with {QUALITY_MIN_UNITS}+ units sold (dashboard rule); watch at {QUALITY_RATE * 100}%+ with fewer sales, or {QUALITY_RATE * 50}%+ with 2+ quality refunds. Supplier claims follow the CS playbook section 9.5.
+        Quality refunds = refunds with reason &quot;Quality / defect&quot; or &quot;Not as expected / described&quot;. Units sold come from Shopify (product catalog), last 90 days. Flagged = {QUALITY_RATE * 100}%+ with {QUALITY_MIN_UNITS}+ units sold (dashboard rule). Watch = {QUALITY_RATE * 100}%+ with fewer sales, or {QUALITY_RATE * 50}%+ with 2+ quality refunds. For supplier claims, follow CS playbook section 9.5.
       </div>
     </PageShell>
   )
