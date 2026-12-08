@@ -3,13 +3,13 @@ import "./globals.css"
 import { NavBar } from "@/components/NavBar"
 
 export const metadata: Metadata = {
-  title: "PNL — Main Hub",
+  title: "Dashboard",
   description: "E-commerce Profit & Loss Dashboard",
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" style={{ colorScheme: "dark" }}>
       <head>
         <link
           href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
@@ -18,7 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <NavBar />
-        <div className="md:ml-[200px]">{children}</div>
+        <div className="md:ml-[232px]">{children}</div>
       </body>
     </html>
   )

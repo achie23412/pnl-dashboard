@@ -217,7 +217,7 @@ export default function ProductPerformancePage() {
       ]}
       actions={
         <>
-          {refreshing && <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Updating…</span>}
+          {refreshing && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Updating…</span>}
           <DatePicker
             preset={preset}
             customFrom={customFrom}
@@ -243,9 +243,9 @@ export default function ProductPerformancePage() {
       {!loading && (loadError || dataErrors.length > 0) && (
         <Notice tone="warning">
           <div className="font-semibold mb-1">Some product data could not be loaded.</div>
-          {loadError && <div className="text-[10px]">Could not load products: {loadError}.</div>}
+          {loadError && <div className="text-[11.5px]">Could not load products: {loadError}.</div>}
           {dataErrors.map((e) => (
-            <div key={e} className="text-[10px]">{e}</div>
+            <div key={e} className="text-[11.5px]">{e}</div>
           ))}
         </Notice>
       )}
@@ -254,7 +254,7 @@ export default function ProductPerformancePage() {
       {!loading && storeSummaries.length > 0 && (
         <Panel pad={false} className="mb-4" title="ROAS vs breakeven per store" sub="Revenue and ad spend from all channels, same as on the Main Hub.">
           <div className="overflow-x-auto">
-            <table className="w-full text-[11px]">
+            <table className="w-full text-[12.5px]">
               <thead>
                 <tr>
                   {["Store", "Revenue", "Ad spend", "ROAS", "Breakeven ROAS", "Status", "Product-level spend"].map((h, i) => (
@@ -282,7 +282,7 @@ export default function ProductPerformancePage() {
                         <td className={`${TD} text-right`}>
                           {above == null ? <span style={{ color: "var(--text-dim)" }}>—</span> : above ? <Badge tone="green">Above breakeven</Badge> : <Badge tone="red">Below breakeven</Badge>}
                         </td>
-                        <td className={`${TD} text-right text-[10px]`} style={{ color: "var(--text-dim)" }}>{s.product_level_spend ? "Yes (Google)" : "No (Meta/TikTok: only per store)"}</td>
+                        <td className={`${TD} text-right text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{s.product_level_spend ? "Yes (Google)" : "No (Meta/TikTok: only per store)"}</td>
                       </tr>
                     )
                   })}
@@ -308,7 +308,7 @@ export default function ProductPerformancePage() {
       ) : (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-            <table className="w-full text-[11px]">
+            <table className="w-full text-[12.5px]">
               <thead>
                 <tr>
                   <th className={`${TH} text-left`} style={thStyle}>Product</th>
@@ -327,7 +327,7 @@ export default function ProductPerformancePage() {
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
-                  <tr><td colSpan={12} className="text-center py-12 text-[11px]" style={{ color: "var(--text-dim)" }}>No products with sales or ad spend in this period. Pick a longer date range or another store.</td></tr>
+                  <tr><td colSpan={12} className="text-center py-12 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No products with sales or ad spend in this period. Pick a longer date range or another store.</td></tr>
                 ) : filtered.map((p, i) => {
                   const totalCogs = p.cogs_usd != null ? p.cogs_usd * p.units_sold : null
                   const profit = totalCogs != null ? p.sales_revenue - totalCogs - (p.refunds || 0) : null
@@ -342,11 +342,11 @@ export default function ProductPerformancePage() {
                       style={ROW_BORDER}
                     >
                       <td className={`${TD} max-w-[200px]`}>
-                        <ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} className="text-[11px] font-medium" maxWidth={200} />
-                        {p.category && <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>{p.category}</span>}
+                        <ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} className="text-[12.5px] font-medium" maxWidth={200} />
+                        {p.category && <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.category}</span>}
                       </td>
                       <td className={TD}>
-                        <span className="inline-flex items-center gap-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
+                        <span className="inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                           <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[p.store] || "#666" }} />
                           {p.store}
                         </span>
@@ -377,7 +377,7 @@ export default function ProductPerformancePage() {
               </tbody>
             </table>
           </div>
-          <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
             {filtered.length} products · Revenue and ad spend in store currency. COGS/unit (what we pay the supplier) in USD · ROAS per product uses Google Shopping spend only (Meta/TikTok stores show —, see the store table) · BE ROAS (breakeven ROAS) = 1 ÷ (1 − COGS% − transaction fee%) · Green = ROAS at or above breakeven · SG = real ShipGoods cost, Sheet = launch sheet
             {Object.keys(salesSources).length > 0 && (
               <> · Sales from: {Object.entries(salesSources).map(([s, src]) => `${s} ${src === "shopify" ? "Shopify" : src === "shipgoods" ? "ShipGoods (fulfilled orders)" : "none"}`).join(", ")}</>

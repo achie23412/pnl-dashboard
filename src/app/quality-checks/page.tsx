@@ -114,7 +114,7 @@ export default function QualityChecksPage() {
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load quality data: {error}.</Notice>}
-      <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
+      <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: rows.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
         <FilterSelect label="Level" options={[{ value: "flag", label: "Flagged", count: rows.filter((r) => r.level === "flag").length }, { value: "watch", label: "Watch", count: rows.filter((r) => r.level === "watch").length }, { value: "ok", label: "OK", count: rows.filter((r) => r.level === "ok").length }]} value={fLevel} onChange={setFLevel} />
       </FilterBar>
@@ -136,17 +136,17 @@ export default function QualityChecksPage() {
                 {shown.map((r) => (
                   <Fragment key={r.key}>
                     <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setNoteDraft(r.flag?.note || "") }}>
-                      <td className={TD}><ProductLink store={r.store} name={r.product} productId={r.productId} maxWidth={280} /><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                      <td className={TD}><ProductLink store={r.store} name={r.product} productId={r.productId} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
                       <td className={`${TD} text-right tabular-nums`}>{r.sold || "—"}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.quality}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: r.level === "flag" ? "var(--red)" : r.level === "watch" ? "var(--orange)" : "var(--text-muted)" }}>{r.rate != null ? `${(r.rate * 100).toFixed(1)}%` : "—"}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.size || "—"}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.other || "—"}</td>
                       <td className={TD}><Badge tone={r.level === "flag" ? "red" : r.level === "watch" ? "amber" : "green"}>{r.level === "flag" ? "Flagged" : r.level === "watch" ? "Watch" : "OK"}</Badge></td>
-                      <td className={TD}>{r.flag ? <Badge tone={statusMeta(r.flag.status).tone}>{statusMeta(r.flag.status).label}</Badge> : <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>—</span>}</td>
+                      <td className={TD}>{r.flag ? <Badge tone={statusMeta(r.flag.status).tone}>{statusMeta(r.flag.status).label}</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}</td>
                     </tr>
                     {open === r.key && (
-                      <tr><td colSpan={8} className="px-3 pb-3 whitespace-normal text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      <tr><td colSpan={8} className="px-3 pb-3 whitespace-normal text-[12.5px]" style={{ color: "var(--text-muted)" }}>
                         <div className="mb-2">
                           {r.level === "flag" ? "Over the limit. 1. Order a test unit and see the problem yourself. 2. Send the photos and order numbers to the supplier. 3. Ask for a fix or a COGS refund (playbook 9.5). If it cannot be fixed, draft the product."
                             : r.level === "watch" ? "Close to the limit, or too few sales to judge. Watch for new refunds. Check the photos customers sent."
@@ -155,11 +155,11 @@ export default function QualityChecksPage() {
                         </div>
                         <div className="space-y-0.5 mb-2">
                           {r.events.slice(0, 12).map((e, i) => (
-                            <div key={i} className="text-[10px]">{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
+                            <div key={i} className="text-[11.5px]">{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
                           ))}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <input value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} placeholder="Note (test unit result, supplier answer…)" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[220px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
+                          <input value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} placeholder="Note (test unit result, supplier answer…)" className="px-2 py-1 rounded-md text-[12.5px] flex-1 min-w-[220px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
                           {STATUSES.map((s) => <Button key={s.value} size="sm" variant={r.flag?.status === s.value ? "primary" : "secondary"} onClick={() => setStatus(r, s.value, noteDraft)}>{s.label}</Button>)}
                         </div>
                       </td></tr>
@@ -171,7 +171,7 @@ export default function QualityChecksPage() {
           </div>
         </Panel>
       )}
-      <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
         Quality refunds = refunds with reason &quot;Quality / defect&quot; or &quot;Not as expected / described&quot;. Units sold come from Shopify (product catalog), last 90 days. Flagged = {QUALITY_RATE * 100}%+ with {QUALITY_MIN_UNITS}+ units sold (dashboard rule). Watch = {QUALITY_RATE * 100}%+ with fewer sales, or {QUALITY_RATE * 50}%+ with 2+ quality refunds. For supplier claims, follow CS playbook section 9.5.
       </div>
     </PageShell>

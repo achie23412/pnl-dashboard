@@ -61,7 +61,7 @@ function Breakdown({ title, sub, rows, label }: { title: string; sub?: string; r
   return (
     <Panel title={title} sub={sub} pad={false}>
       {rows.length === 0 ? (
-        <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>Nothing logged in this period.</div>
+        <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing logged in this period.</div>
       ) : (
         <table className="w-full">
           <thead>
@@ -233,22 +233,22 @@ export default function CSReportsPage() {
             <div className="flex items-end gap-2 h-[110px]">
               {weeks.map((w) => (
                 <div key={w.label} className="flex-1 flex flex-col items-center gap-1">
-                  <span className="text-[9px] tabular-nums" style={{ color: "var(--text-muted)" }}>{w.n || ""}</span>
+                  <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-muted)" }}>{w.n || ""}</span>
                   <div className="w-full rounded-t flex flex-col justify-end overflow-hidden" style={{ height: `${(w.n / maxWeek) * 70}px` }}>
-                    <div style={{ height: `${w.n ? (w.unlogged / w.n) * 100 : 0}%`, background: "#64748b" }} />
+                    <div style={{ height: `${w.n ? (w.unlogged / w.n) * 100 : 0}%`, background: "#8e8e93" }} />
                     <div style={{ height: `${w.n ? ((w.n - w.unlogged - w.kept) / w.n) * 100 : 0}%`, background: "#b4505a" }} />
                     <div style={{ height: `${w.n ? (w.kept / w.n) * 100 : 0}%`, background: "#3fae6a" }} />
                   </div>
-                  <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>{w.label}</span>
+                  <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{w.label}</span>
                 </div>
               ))}
             </div>
           </Panel>
-          <div className="grid gap-4 lg:grid-cols-2 mb-4">
+          <div className="grid lg:grid-cols-2 mb-4 gap-std">
             <Breakdown title="By reason" rows={byReason} label={reasonName} />
             <Breakdown title="By store" sub="Refunds as a % of revenue: see the Refund Report." rows={byStore} label={(k) => k} />
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid lg:grid-cols-2 gap-std">
             <Breakdown title="By product type" sub="Based on the products ticked on each refund." rows={byType} label={(k) => k.charAt(0).toUpperCase() + k.slice(1)} />
             <Breakdown title="By team member" sub="Based on the “Logged by” name on each case." rows={byPerson} label={(k) => k} />
           </div>

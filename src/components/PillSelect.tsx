@@ -84,7 +84,7 @@ export function PillSelect({
         disabled={disabled}
         title={title}
         onClick={() => setOpen((o) => !o)}
-        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] whitespace-nowrap transition-colors ${fullWidth ? "w-full justify-between py-1.5" : "max-w-[260px]"}`}
+        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] whitespace-nowrap transition-colors ${fullWidth ? "w-full justify-between py-1.5" : "max-w-[260px]"}`}
         style={{
           background: "rgba(255,255,255,0.04)",
           border: `1px solid ${open ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.1)"}`,
@@ -116,12 +116,12 @@ export function PillSelect({
                 setHi(0)
               }}
               placeholder={`Search${label ? " " + label.toLowerCase() : ""}…`}
-              className="w-full mb-1.5 px-2 py-1 rounded-md text-[10px] outline-none"
+              className="w-full mb-1.5 px-2 py-1 rounded-md text-[11.5px] outline-none"
               style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "var(--text)" }}
             />
           )}
           <div className="max-h-[260px] overflow-y-auto" role="listbox">
-            {shown.length === 0 && <div className="text-[10px] px-2 py-1.5" style={{ color: "var(--text-dim)" }}>No matches</div>}
+            {shown.length === 0 && <div className="text-[11.5px] px-2 py-1.5" style={{ color: "var(--text-dim)" }}>No matches</div>}
             {shown.map((o, i) => {
               const sel = o.value === value
               return (
@@ -132,21 +132,21 @@ export function PillSelect({
                   aria-selected={sel}
                   onClick={() => pick(o.value)}
                   onMouseEnter={() => setHi(i)}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[11px] text-left transition-colors"
-                  style={{ color: sel ? "#c7d2fe" : "var(--text)", background: i === hi ? "rgba(255,255,255,0.06)" : sel ? "rgba(99,102,241,0.12)" : "transparent" }}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-left transition-colors"
+                  style={{ color: sel ? "#cfe6ff" : "var(--text)", background: i === hi ? "rgba(255,255,255,0.06)" : sel ? "rgba(10,132,255,0.12)" : "transparent" }}
                 >
                   <span className="w-3 flex-shrink-0">
                     {sel && (
-                      <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="#818cf8" strokeWidth={3.5}>
+                      <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="#409cff" strokeWidth={3.5}>
                         <polyline points="20 6 9 17 4 12" />
                       </svg>
                     )}
                   </span>
                   <span className="flex-1 min-w-0">
                     <span className="block truncate">{o.label || o.value}</span>
-                    {o.hint && <span className="block text-[9px] truncate" style={{ color: "var(--text-dim)" }}>{o.hint}</span>}
+                    {o.hint && <span className="block text-[10.5px] truncate" style={{ color: "var(--text-dim)" }}>{o.hint}</span>}
                   </span>
-                  {o.count != null && <span className="text-[9px] tabular-nums" style={{ color: "var(--text-dim)" }}>{o.count}</span>}
+                  {o.count != null && <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{o.count}</span>}
                 </button>
               )
             })}

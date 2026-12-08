@@ -99,7 +99,7 @@ export default function PriceDeductionsPage() {
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load ShipGoods data: {error}.</Notice>}
-      <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
+      <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: rows.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
         <FilterSelect label="Tier" options={[
           { value: "tier2", label: `Tier 2 (${TIERS[1]}+)`, count: rows.filter((r) => r.tier === 2).length },
@@ -126,25 +126,25 @@ export default function PriceDeductionsPage() {
                   return (
                     <Fragment key={r.key}>
                       <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setPrice(r.agreed ? String(r.agreed) : ""); setNote(r.flag?.note || "") }}>
-                        <td className={TD}><ProductLink store={r.store} name={r.title} maxWidth={260} /><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                        <td className={TD}><ProductLink store={r.store} name={r.title} maxWidth={260} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
                         <td className={`${TD} text-right tabular-nums`}>{r.qty}</td>
                         <td className={TD}>
                           <div className="flex items-center gap-2">
-                            <div className="w-24 h-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}><div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: r.tier ? "var(--green)" : r.near ? "#fbbf24" : "#a5b4fc" }} /></div>
+                            <div className="w-24 h-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}><div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: r.tier ? "var(--green)" : r.near ? "#fbbf24" : "#64b5ff" }} /></div>
                             <Badge tone={r.tier === 2 ? "green" : r.tier === 1 ? "green" : r.near ? "amber" : "grey"}>{r.tier === 2 ? "Tier 2" : r.tier === 1 ? `Tier 1 · ${TIERS[1] - r.qty} to tier 2` : `${target - r.qty} to tier 1`}</Badge>
                           </div>
                         </td>
                         <td className={`${TD} text-right tabular-nums`}>{usd(r.avg)}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.quote != null ? usd(r.quote) : "—"}</td>
-                        <td className={TD}>{meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="red">Ask supplier</Badge> : <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>—</span>}</td>
+                        <td className={TD}>{meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="red">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: r.saving ? "var(--green)" : "var(--text-dim)" }}>{r.saving ? usd(r.saving) : "—"}</td>
                       </tr>
                       {open === r.key && (
-                        <tr><td colSpan={7} className="px-3 pb-3 whitespace-normal text-[11px]" style={{ color: "var(--text-muted)" }}>
+                        <tr><td colSpan={7} className="px-3 pb-3 whitespace-normal text-[12.5px]" style={{ color: "var(--text-muted)" }}>
                           <div className="mb-2">{r.tier ? `${r.qty} units in 30 days. Average cost ${usd(r.avg)}. Ask the supplier for a tier ${r.tier} price for this volume. Every $0.50 off saves ${usd(0.5 * r.qty)} a month.` : `${r.qty} of ${TIERS[0]} units for tier 1. Ask the supplier when it passes ${TIERS[0]}.`}</div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Agreed unit price (USD)" className="px-2 py-1 rounded-md text-[11px] w-[160px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
-                            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (who, when, any conditions)" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[200px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
+                            <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Agreed unit price (USD)" className="px-2 py-1 rounded-md text-[12.5px] w-[160px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
+                            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (who, when, any conditions)" className="px-2 py-1 rounded-md text-[12.5px] flex-1 min-w-[200px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
                             {STATUSES.map((s) => <Button key={s.value} size="sm" variant={r.flag?.status === s.value ? "primary" : "secondary"} disabled={s.value === "agreed" && !(Number(price.replace(",", ".")) > 0)} onClick={() => save(r, s.value)}>{s.label}</Button>)}
                           </div>
                         </td></tr>
@@ -157,7 +157,7 @@ export default function PriceDeductionsPage() {
           </div>
         </Panel>
       )}
-      <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
         Units and costs come from ShipGoods order costs (USD), last 30 days. Same data as Supplier Costs. Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days.
       </div>
     </PageShell>

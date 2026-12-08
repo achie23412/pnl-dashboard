@@ -31,53 +31,45 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-4">
-      <div
-        className="w-full max-w-sm rounded-xl p-8 border"
-        style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}
-      >
-        <h1 className="text-xl font-bold text-center mb-6">P&L Dashboard</h1>
+    // Fixed to the full window so the menu's left margin doesn't push it off-centre
+    <main className="fixed inset-0 flex items-center justify-center p-4">
+      <div className="page-enter w-full max-w-[380px] text-center">
+        <div
+          className="mx-auto mb-6 w-16 h-16 rounded-[18px] flex items-center justify-center text-[26px] font-semibold"
+          style={{ background: "linear-gradient(180deg, #3a3a3c, #1c1c1e)", color: "#f5f5f7", boxShadow: "0 0 0 0.5px rgba(255,255,255,0.18) inset, 0 10px 30px rgba(0,0,0,0.5)" }}
+        >
+          D
+        </div>
+        <h1 className="text-[28px] font-semibold tracking-[-0.025em]">Sign in to Dashboard</h1>
+        <p className="text-[15px] mt-1.5 mb-8" style={{ color: "var(--text-muted)" }}>Profit, stores and team in one place.</p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm mb-1" style={{ color: "var(--text-muted)" }}>
-              Username
-            </label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              autoFocus
-              className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-blue-500"
-              style={{
-                background: "var(--bg)",
-                borderColor: "var(--border)",
-                color: "var(--text)",
-              }}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm mb-1" style={{ color: "var(--text-muted)" }}>
-              Password
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full px-3 py-2 rounded-lg border text-sm outline-none focus:ring-2 focus:ring-blue-500"
-              style={{
-                background: "var(--bg)",
-                borderColor: "var(--border)",
-                color: "var(--text)",
-              }}
-            />
-          </div>
+        <form onSubmit={handleSubmit} className="space-y-3 text-left">
+          <input
+            type="text"
+            aria-label="Username"
+            placeholder="Username"
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            autoFocus
+            className="w-full px-4 py-3 rounded-xl border text-[15px] outline-none"
+              style={{ background: "rgba(118,118,128,0.18)", borderColor: "rgba(255,255,255,0.08)", color: "var(--text)" }}
+          />
+          <input
+            type="password"
+            aria-label="Password"
+            placeholder="Password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            className="w-full px-4 py-3 rounded-xl border text-[15px] outline-none"
+              style={{ background: "rgba(118,118,128,0.18)", borderColor: "rgba(255,255,255,0.08)", color: "var(--text)" }}
+          />
 
           {error && (
-            <p className="text-sm" style={{ color: "var(--red)" }}>
+            <p className="text-[13px] text-center pt-1" style={{ color: "var(--red)" }}>
               {error}
             </p>
           )}
@@ -85,13 +77,10 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2 rounded-lg text-sm font-medium transition-colors"
-            style={{
-              background: loading ? "var(--border)" : "#4E6AA7",
-              color: "#fff",
-            }}
+            className="w-full mt-2 py-3 rounded-xl text-[15px] font-medium transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+            style={{ background: "var(--accent)", color: "#fff" }}
           >
-            {loading ? "Signing in..." : "Sign in"}
+            {loading ? "Signing in…" : "Sign in"}
           </button>
         </form>
       </div>

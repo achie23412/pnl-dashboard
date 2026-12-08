@@ -70,7 +70,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
   if (!pack || !fields) return (
     <div className="mb-2">
       <Button size="sm" variant="primary" onClick={build} disabled={busy}>{busy ? "Collecting evidence…" : "Build evidence pack"}</Button>
-      <span className="ml-2 text-[10px]" style={{ color: "var(--text-dim)" }}>Gets payment checks, addresses, tracking, delivery scans and customer history from Shopify. Then it writes the reply to the dispute.</span>
+      <span className="ml-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>Gets payment checks, addresses, tracking, delivery scans and customer history from Shopify. Then it writes the reply to the dispute.</span>
       {msg && <div className="mt-2"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
     </div>
   )
@@ -81,7 +81,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <span className="font-semibold" style={{ color: "var(--text)" }}>Evidence pack</span>
         {win && <Badge tone={win === "High" ? "green" : win === "Medium" ? "amber" : "red"}>Win chance: {win}</Badge>}
-        {pack.reason && <span className="text-[10px]">Reason: {pack.reason.replace(/_/g, " ").toLowerCase()}</span>}
+        {pack.reason && <span className="text-[11.5px]">Reason: {pack.reason.replace(/_/g, " ").toLowerCase()}</span>}
         {pack.shopifyEvidence?.submitted && <Badge tone="blue">Already submitted in Shopify</Badge>}
       </div>
       {!pack.open && <Notice tone="info">This dispute is {String(pack.status || "closed").replace(/_/g, " ").toLowerCase()}, so you can no longer send evidence. The pack is shown only so you can look at it.</Notice>}
@@ -89,7 +89,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
 
       <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1 my-2">
         {pack.checks.map((c) => (
-          <div key={c.label} className="flex gap-1.5 text-[11px]">
+          <div key={c.label} className="flex gap-1.5 text-[12.5px]">
             <span style={{ color: c.ok === true ? "var(--green)" : c.ok === false ? "var(--red)" : "var(--text-dim)" }}>{c.ok === true ? "✓" : c.ok === false ? "✗" : "–"}</span>
             <span><span style={{ color: "var(--text)" }}>{c.label}:</span> {c.detail}</span>
           </div>
@@ -97,38 +97,38 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
       </div>
 
       {pack.comms.found ? (
-        <details className="mb-2 text-[11px]">
+        <details className="mb-2 text-[12.5px]">
           <summary className="cursor-pointer" style={{ color: "var(--text)" }}>Customer emails in CommsLayer ({pack.comms.threads.reduce((a, t) => a + t.messages.length, 0)} messages)</summary>
           {pack.comms.threads.map((t) => (
             <div key={t.url} className="mt-1.5 pl-2" style={{ borderLeft: "2px solid rgba(255,255,255,0.08)" }}>
-              <a href={safeHref(t.url)} target="_blank" rel="noreferrer" className="underline text-[10px]" style={{ color: "#a5b4fc" }}>{t.subject || "Conversation"} · {t.createdAt.slice(0, 10)}</a>
+              <a href={safeHref(t.url)} target="_blank" rel="noreferrer" className="underline text-[11.5px]" style={{ color: "#64b5ff" }}>{t.subject || "Conversation"} · {t.createdAt.slice(0, 10)}</a>
               {t.messages.map((m, i) => (
-                <div key={i} className="text-[10px] mt-0.5"><span style={{ color: m.from === "customer" ? "#fbbf24" : "var(--text-dim)" }}>{m.at.slice(0, 10)} {m.from === "customer" ? "customer" : "us"}:</span> {m.text}</div>
+                <div key={i} className="text-[11.5px] mt-0.5"><span style={{ color: m.from === "customer" ? "#fbbf24" : "var(--text-dim)" }}>{m.at.slice(0, 10)} {m.from === "customer" ? "customer" : "us"}:</span> {m.text}</div>
               ))}
             </div>
           ))}
         </details>
-      ) : pack.comms.note ? <div className="text-[10px] mb-2" style={{ color: "var(--text-dim)" }}>Customer emails: {pack.comms.note}</div> : null}
+      ) : pack.comms.note ? <div className="text-[11.5px] mb-2" style={{ color: "var(--text-dim)" }}>Customer emails: {pack.comms.note}</div> : null}
 
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <Button size="sm" variant="primary" onClick={writeWithClaude} disabled={busy || writing}>{writing ? "Claude is writing…" : "Write response with Claude"}</Button>
-        <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Uses only the facts above. Anything missing stays as a [CS: …] line.</span>
+        <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Uses only the facts above. Anything missing stays as a [CS: …] line.</span>
       </div>
 
       {FIELD_LABELS.map((f) => (
         <label key={f.key} className="block mb-2">
-          <span className="block text-[10px] mb-0.5" style={{ color: "var(--text-dim)" }}>{f.label}</span>
-          <textarea value={fields[f.key]} rows={f.rows} onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })} className="w-full px-2 py-1.5 rounded-md text-[11px] font-mono" style={box} />
+          <span className="block text-[11.5px] mb-0.5" style={{ color: "var(--text-dim)" }}>{f.label}</span>
+          <textarea value={fields[f.key]} rows={f.rows} onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })} className="w-full px-2 py-1.5 rounded-md text-[12.5px] font-mono" style={box} />
         </label>
       ))}
       {files.length > 0 && (
-        <div className="mb-2 text-[11px]">
+        <div className="mb-2 text-[12.5px]">
           <div className="flex items-center gap-2 mb-0.5">
             <span style={{ color: "var(--text)" }}>Evidence files to upload in Shopify</span>
             <Button size="sm" variant="ghost" onClick={copyFiles}>Copy list</Button>
           </div>
           <ul className="list-disc pl-5 space-y-0.5" style={{ color: "var(--text-muted)" }}>{files.map((f) => <li key={f}>{f}</li>)}</ul>
-          <div className="text-[10px] mt-1" style={{ color: "var(--text-dim)" }}>Files can only be added in Shopify admin, on the dispute.</div>
+          <div className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>Files can only be added in Shopify admin, on the dispute.</div>
         </div>
       )}
       {placeholders > 0 && <Notice tone="warning">{placeholders} field{placeholders > 1 ? "s" : ""} still contain a [CS: …] line. Fill it in with what really happened, or delete it, before saving.</Notice>}
@@ -136,8 +136,8 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
         {pack.canSave && <Button size="sm" variant="primary" onClick={save} disabled={busy || placeholders > 0}>{busy ? "Saving…" : "Save to Shopify (does not submit)"}</Button>}
         <Button size="sm" onClick={copyAll}>Copy texts</Button>
         <Button size="sm" variant="ghost" onClick={build} disabled={busy}>Build again</Button>
-        {pack.adminDisputeUrl && <a href={pack.adminDisputeUrl} target="_blank" rel="noreferrer" className="underline text-[10px]" style={{ color: "#a5b4fc" }}>Open order in Shopify to submit</a>}
-        {pack.open && !pack.shopifyEvidence && <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Could not read Shopify&apos;s evidence form for this dispute (see the note above). Copy the texts into Shopify yourself.</span>}
+        {pack.adminDisputeUrl && <a href={pack.adminDisputeUrl} target="_blank" rel="noreferrer" className="underline text-[11.5px]" style={{ color: "#64b5ff" }}>Open order in Shopify to submit</a>}
+        {pack.open && !pack.shopifyEvidence && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Could not read Shopify&apos;s evidence form for this dispute (see the note above). Copy the texts into Shopify yourself.</span>}
       </div>
       {msg && <div className="mt-2"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
     </div>

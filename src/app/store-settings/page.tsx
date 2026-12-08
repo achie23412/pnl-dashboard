@@ -113,15 +113,15 @@ export default function StoreSettingsPage() {
                         </label>
                       </td>
                       <td className={TD}>
-                        <input value={d.pct} disabled={!d.on} onChange={(e) => setDraft({ ...draft, [s]: { ...d, pct: e.target.value } })} inputMode="decimal" className="w-16 rounded-lg px-2 py-1 text-[11px] outline-none disabled:opacity-40" style={inputStyle} />
+                        <input value={d.pct} disabled={!d.on} onChange={(e) => setDraft({ ...draft, [s]: { ...d, pct: e.target.value } })} inputMode="decimal" className="w-16 rounded-lg px-2 py-1 text-[12.5px] outline-none disabled:opacity-40" style={inputStyle} />
                       </td>
                       <td className={TD}>
-                        <input type="date" value={d.from} disabled={!d.on} onChange={(e) => setDraft({ ...draft, [s]: { ...d, from: e.target.value } })} className="rounded-lg px-2 py-1 text-[11px] outline-none disabled:opacity-40" style={inputStyle} />
+                        <input type="date" value={d.from} disabled={!d.on} onChange={(e) => setDraft({ ...draft, [s]: { ...d, from: e.target.value } })} className="rounded-lg px-2 py-1 text-[12.5px] outline-none disabled:opacity-40" style={inputStyle} />
                       </td>
                       <td className={TD}>{status}</td>
                       <td className={TD} style={{ color: "var(--text-dim)" }}>{((TRANSACTION_FEE_RATE[s] ?? 0.035) * 100).toFixed(1)}% of revenue</td>
                       <td className={`${TD} text-right whitespace-nowrap`}>
-                        {msg[s] && <span className="mr-2 text-[10px]" style={{ color: msg[s].ok ? "var(--green)" : "var(--red)" }}>{msg[s].text}</span>}
+                        {msg[s] && <span className="mr-2 text-[11.5px]" style={{ color: msg[s].ok ? "var(--green)" : "var(--red)" }}>{msg[s].text}</span>}
                         <Button size="sm" variant="primary" onClick={() => save(s)}>Save</Button>
                       </td>
                     </tr>
@@ -130,7 +130,7 @@ export default function StoreSettingsPage() {
               </tbody>
             </table>
           </div>
-          <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
             Only the Owner can save. Days before the start date stay at €0 media buyer fee. So past profit does not change.
           </div>
         </Panel>

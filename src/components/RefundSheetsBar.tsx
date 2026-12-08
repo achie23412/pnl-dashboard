@@ -6,7 +6,7 @@ export type SheetSync = { enriched: number; added: number; credits: number; note
 
 export function RefundSheetsBar({ result, syncing, onSync }: { result: SheetSync; syncing: boolean; onSync: () => void }) {
   return (
-    <div className="glass rounded-xl px-4 py-2.5 mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
+    <div className="glass rounded-2xl px-4 py-2.5 mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
       <span className="font-semibold" style={{ color: "var(--text)" }}>Linked sheets</span>
       <a href={sheetUrl(ASCEND_SHEET_ID, ASCEND_TABS[0])} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Ascend refund sheet (Store 1–10)</a>
       <a href={sheetUrl(LUME_SHEET_ID, LUME_TAB)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Lumé refund sheet</a>

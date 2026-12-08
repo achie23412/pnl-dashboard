@@ -118,16 +118,16 @@ function getDaysRunning(launchDate: string): number {
 
 function StatusBadge({ status }: { status: ProductTest["status"] }) {
   const colors: Record<string, { bg: string; text: string }> = {
-    testing: { bg: "rgba(212,144,58,0.15)", text: "var(--orange)" },
-    killed: { bg: "rgba(248,113,113,0.15)", text: "var(--red)" },
-    scaling: { bg: "rgba(99,102,241,0.15)", text: "var(--accent)" },
-    winner: { bg: "rgba(52,211,153,0.15)", text: "var(--green)" },
+    testing: { bg: "rgba(255,159,10,0.15)", text: "var(--orange)" },
+    killed: { bg: "rgba(255,69,58,0.15)", text: "var(--red)" },
+    scaling: { bg: "rgba(10,132,255,0.15)", text: "var(--accent)" },
+    winner: { bg: "rgba(48,209,88,0.15)", text: "var(--green)" },
     paused: { bg: "rgba(100,116,139,0.15)", text: "var(--text-muted)" },
   }
   const c = colors[status] || colors.testing
   return (
     <span
-      className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide"
+      className="px-2 py-0.5 rounded text-[11.5px] font-semibold uppercase tracking-wide"
       style={{ background: c.bg, color: c.text }}
     >
       {status}
@@ -141,7 +141,7 @@ function KillRuleBar({ test }: { test: ProductTest }) {
     return (
       <div className="flex items-center gap-1.5">
         <div className="w-full h-1 rounded-full" style={{ background: "var(--red)" }} />
-        <span className="text-[9px] whitespace-nowrap" style={{ color: "var(--red)" }}>
+        <span className="text-[10.5px] whitespace-nowrap" style={{ color: "var(--red)" }}>
           {test.kill_reason || kill.rule}
         </span>
       </div>
@@ -151,7 +151,7 @@ function KillRuleBar({ test }: { test: ProductTest }) {
     return (
       <div className="flex items-center gap-1.5">
         <div className="w-full h-1 rounded-full" style={{ background: "var(--red)" }} />
-        <span className="text-[9px] whitespace-nowrap" style={{ color: "var(--red)" }}>
+        <span className="text-[10.5px] whitespace-nowrap" style={{ color: "var(--red)" }}>
           KILL: {kill.rule}
         </span>
       </div>
@@ -165,7 +165,7 @@ function KillRuleBar({ test }: { test: ProductTest }) {
           style={{ width: `${kill.progress * 100}%`, background: kill.progress > 0.7 ? "var(--orange)" : "var(--accent)" }}
         />
       </div>
-      <span className="text-[9px] whitespace-nowrap" style={{ color: "var(--text-dim)" }}>
+      <span className="text-[10.5px] whitespace-nowrap" style={{ color: "var(--text-dim)" }}>
         ${test.total_spend.toFixed(0)}/${kill.nextThreshold}
       </span>
     </div>
@@ -183,12 +183,12 @@ function ScaleGateDots({ test }: { test: ProductTest }) {
           title={`${g.label}: ${g.value}`}
           style={{
             background: g.pass ? "var(--green)" : "rgba(255,255,255,0.1)",
-            boxShadow: g.pass ? "0 0 4px rgba(52,211,153,0.4)" : "none",
+            boxShadow: g.pass ? "0 0 4px rgba(48,209,88,0.4)" : "none",
           }}
         />
       ))}
       {canScale && (
-        <span className="text-[9px] font-semibold ml-1" style={{ color: "var(--green)" }}>
+        <span className="text-[10.5px] font-semibold ml-1" style={{ color: "var(--green)" }}>
           SCALE
         </span>
       )}
@@ -377,8 +377,8 @@ export function ProductTesting() {
 
   if (tableError) {
     return (
-      <div className="glass rounded-xl p-6 text-center">
-        <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+      <div className="glass rounded-2xl p-6 text-center">
+        <div className="text-[12.5px] font-medium" style={{ color: "var(--text-muted)" }}>
           The product_tests table is missing. Create it in the Supabase SQL editor.
         </div>
       </div>
@@ -388,15 +388,15 @@ export function ProductTesting() {
   return (
     <div className="space-y-4">
       {/* KPI Summary */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
         {[
           { label: "ACTIVE TESTS", value: activeTests.length.toString(), color: "var(--orange)" },
           { label: "AVERAGE ROAS", value: avgRoas.toFixed(2) + "x", color: avgRoas >= 2 ? "var(--green)" : "var(--red)" },
           { label: "KILL RATE", value: killRate.toFixed(0) + "%", color: "var(--red)" },
           { label: "SCALING", value: scalingTests.length.toString(), color: "var(--green)" },
         ].map((kpi) => (
-          <div key={kpi.label} className="glass rounded-xl px-3 py-2.5">
-            <div className="text-[9px] font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>
+          <div key={kpi.label} className="glass rounded-2xl px-3 py-2.5">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>
               {kpi.label}
             </div>
             <div className="text-[18px] font-bold" style={{ color: kpi.color }}>
@@ -408,7 +408,7 @@ export function ProductTesting() {
 
       {/* Add Product Test */}
       <div className="flex items-center justify-between">
-        <div className="text-[9px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
+        <div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
           PRODUCT TESTS
         </div>
         <button
@@ -417,7 +417,7 @@ export function ProductTesting() {
             setShowAddForm(next)
             if (next) loadCogsProducts(form.store)
           }}
-          className="glass px-3 py-1 rounded-lg text-[10px] font-semibold transition-colors hover:bg-[rgba(255,255,255,0.06)]"
+          className="glass px-3 py-1 rounded-lg text-[11.5px] font-semibold transition-colors hover:bg-[rgba(255,255,255,0.06)]"
           style={{ color: showAddForm ? "var(--red)" : "var(--accent)" }}
         >
           {showAddForm ? "Cancel" : "+ Add Test"}
@@ -425,10 +425,10 @@ export function ProductTesting() {
       </div>
 
       {showAddForm && (
-        <form onSubmit={handleAdd} className="glass rounded-xl p-4 space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <form onSubmit={handleAdd} className="glass rounded-2xl p-4 space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Store</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Store</label>
               <PillSelect
                 fullWidth
                 value={form.store}
@@ -441,7 +441,7 @@ export function ProductTesting() {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>
                 Product name
                 {hasSheetTab && (
                   <a
@@ -483,108 +483,108 @@ export function ProductTesting() {
                   required
                   value={form.product_name}
                   onChange={(e) => setForm({ ...form, product_name: e.target.value })}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                  className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                   style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
                   placeholder={cogsLoading ? "Loading products..." : "Enter product name"}
                 />
               )}
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Launch date</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Launch date</label>
               <input
                 type="date"
                 value={form.launch_date}
                 onChange={(e) => setForm({ ...form, launch_date: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
               />
             </div>
           </div>
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-std">
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Budget per day</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Budget per day</label>
               <input
                 type="number"
                 step="1"
                 value={form.daily_budget}
                 onChange={(e) => setForm({ ...form, daily_budget: parseFloat(e.target.value) || 0 })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
               />
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>COGS per order</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>COGS per order</label>
               <input
                 type="number"
                 step="0.01"
                 value={form.cogs_per_order}
                 onChange={(e) => setForm({ ...form, cogs_per_order: parseFloat(e.target.value) || 0 })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
               />
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Spend</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Spend</label>
               <input
                 type="number"
                 step="0.01"
                 value={form.total_spend || ""}
                 onChange={(e) => setForm({ ...form, total_spend: parseFloat(e.target.value) || 0 })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
               />
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Avg CPC</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Avg CPC</label>
               <input
                 type="number"
                 step="0.01"
                 value={form.avg_cpc || ""}
                 onChange={(e) => setForm({ ...form, avg_cpc: parseFloat(e.target.value) || 0 })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
               />
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>ATC (add to cart)</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>ATC (add to cart)</label>
               <input
                 type="number"
                 value={form.total_atc || ""}
                 onChange={(e) => setForm({ ...form, total_atc: parseInt(e.target.value) || 0 })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
               />
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Orders</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Orders</label>
               <input
                 type="number"
                 value={form.total_orders || ""}
                 onChange={(e) => setForm({ ...form, total_orders: parseInt(e.target.value) || 0 })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-std">
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Revenue</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Revenue</label>
               <input
                 type="number"
                 step="0.01"
                 value={form.total_revenue || ""}
                 onChange={(e) => setForm({ ...form, total_revenue: parseFloat(e.target.value) || 0 })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
               />
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Notes</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>Notes</label>
               <input
                 type="text"
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium"
+                className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
                 placeholder="Optional notes..."
               />
@@ -592,7 +592,7 @@ export function ProductTesting() {
           </div>
           <button
             type="submit"
-            className="w-full px-4 py-2 rounded-lg text-[11px] font-semibold transition-colors"
+            className="w-full px-4 py-2 rounded-lg text-[12.5px] font-semibold transition-colors"
             style={{ background: "var(--accent)", color: "#fff" }}
           >
             Add Product Test
@@ -602,13 +602,13 @@ export function ProductTesting() {
 
       {/* Product Tests Table */}
       {tests.length === 0 ? (
-        <div className="glass rounded-xl p-8 text-center">
-          <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+        <div className="glass rounded-2xl p-8 text-center">
+          <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
             No product tests yet. Click &quot;+ Add Test&quot; to start tracking.
           </div>
         </div>
       ) : (
-        <div className="glass rounded-xl overflow-hidden">
+        <div className="glass rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
@@ -616,7 +616,7 @@ export function ProductTesting() {
                   {["Product", "Days", "Spend", "CPC", "ATC", "Orders", "Revenue", "ROAS", "Kill Progress", "Scale", "Status", ""].map((h) => (
                     <th
                       key={h}
-                      className="text-left px-3 py-2.5 text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap"
+                      className="text-left px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider whitespace-nowrap"
                       style={{ color: "var(--text-dim)" }}
                     >
                       {h}
@@ -643,40 +643,40 @@ export function ProductTesting() {
                             <div className="flex items-center gap-1.5 min-w-0">
                               <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: color }} />
                               <div className="min-w-0">
-                                <div className="text-[11px] font-semibold truncate" style={{ color: "var(--text)" }}>
+                                <div className="text-[12.5px] font-semibold truncate" style={{ color: "var(--text)" }}>
                                   {t.product_name}
                                 </div>
-                                <div className="text-[9px] truncate" style={{ color: "var(--text-dim)" }}>
+                                <div className="text-[10.5px] truncate" style={{ color: "var(--text-dim)" }}>
                                   {t.store}
                                 </div>
                               </div>
                             </div>
                             {/* Days */}
-                            <div className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
+                            <div className="text-[12.5px] font-mono" style={{ color: "var(--text-muted)" }}>
                               {days}d
                             </div>
                             {/* Spend */}
-                            <div className="text-[11px] font-mono font-medium" style={{ color: "var(--text)" }}>
+                            <div className="text-[12.5px] font-mono font-medium" style={{ color: "var(--text)" }}>
                               ${t.total_spend.toFixed(0)}
                             </div>
                             {/* CPC */}
-                            <div className="text-[11px] font-mono" style={{ color: t.avg_cpc > 1 ? "var(--red)" : "var(--text-muted)" }}>
+                            <div className="text-[12.5px] font-mono" style={{ color: t.avg_cpc > 1 ? "var(--red)" : "var(--text-muted)" }}>
                               ${t.avg_cpc.toFixed(2)}
                             </div>
                             {/* ATC */}
-                            <div className="text-[11px] font-mono" style={{ color: t.total_atc === 0 && t.total_spend >= 10 ? "var(--red)" : "var(--text-muted)" }}>
+                            <div className="text-[12.5px] font-mono" style={{ color: t.total_atc === 0 && t.total_spend >= 10 ? "var(--red)" : "var(--text-muted)" }}>
                               {t.total_atc}
                             </div>
                             {/* Orders */}
-                            <div className="text-[11px] font-mono" style={{ color: t.total_orders === 0 && t.total_spend >= 30 ? "var(--red)" : "var(--text-muted)" }}>
+                            <div className="text-[12.5px] font-mono" style={{ color: t.total_orders === 0 && t.total_spend >= 30 ? "var(--red)" : "var(--text-muted)" }}>
                               {t.total_orders}
                             </div>
                             {/* Revenue */}
-                            <div className="text-[11px] font-mono font-medium" style={{ color: "var(--text)" }}>
+                            <div className="text-[12.5px] font-mono font-medium" style={{ color: "var(--text)" }}>
                               ${t.total_revenue.toFixed(0)}
                             </div>
                             {/* ROAS */}
-                            <div className="text-[11px] font-mono font-semibold" style={{ color: roas >= 2 ? "var(--green)" : roas > 0 ? "var(--orange)" : "var(--text-dim)" }}>
+                            <div className="text-[12.5px] font-mono font-semibold" style={{ color: roas >= 2 ? "var(--green)" : roas > 0 ? "var(--orange)" : "var(--text-dim)" }}>
                               {roas.toFixed(2)}x
                             </div>
                             {/* Kill Progress */}
@@ -715,7 +715,7 @@ export function ProductTesting() {
                                     })
                                   }
                                 }}
-                                className="text-[9px] font-semibold px-1.5 py-0.5 rounded"
+                                className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded"
                                 style={{ color: isEditing ? "var(--red)" : "var(--accent)" }}
                               >
                                 {isEditing ? "Close" : "Edit"}
@@ -726,7 +726,7 @@ export function ProductTesting() {
                           {/* Expandable Edit Row */}
                           {isEditing && (
                             <div className="px-3 pb-3 pt-1 space-y-2" style={{ background: "rgba(255,255,255,0.02)" }}>
-                              <div className="text-[9px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
+                              <div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
                                 UPDATE NUMBERS
                               </div>
                               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
@@ -739,19 +739,19 @@ export function ProductTesting() {
                                   ["total_clicks", "Total Clicks"],
                                 ] as const).map(([key, label]) => (
                                   <div key={key}>
-                                    <label className="block text-[8px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{label}</label>
+                                    <label className="block text-[9.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{label}</label>
                                     <input
                                       type="number"
                                       step={key === "total_atc" || key === "total_orders" || key === "total_clicks" ? "1" : "0.01"}
                                       value={(editForm as Record<string, number>)[key] ?? ""}
                                       onChange={(e) => setEditForm({ ...editForm, [key]: parseFloat(e.target.value) || 0 })}
-                                      className="w-full px-2 py-1 rounded text-[10px] font-mono"
+                                      className="w-full px-2 py-1 rounded text-[11.5px] font-mono"
                                       style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
                                     />
                                   </div>
                                 ))}
                               </div>
-                              <div className="text-[9px] font-semibold uppercase tracking-wider pt-1" style={{ color: "var(--text-dim)" }}>
+                              <div className="text-[10.5px] font-semibold uppercase tracking-wider pt-1" style={{ color: "var(--text-dim)" }}>
                                 TODAY & YESTERDAY (for scale gates)
                               </div>
                               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
@@ -764,13 +764,13 @@ export function ProductTesting() {
                                   ["yesterday_orders", "Yesterday Orders"],
                                 ] as const).map(([key, label]) => (
                                   <div key={key}>
-                                    <label className="block text-[8px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{label}</label>
+                                    <label className="block text-[9.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{label}</label>
                                     <input
                                       type="number"
                                       step={key.includes("orders") ? "1" : "0.01"}
                                       value={(editForm as Record<string, number>)[key] ?? ""}
                                       onChange={(e) => setEditForm({ ...editForm, [key]: parseFloat(e.target.value) || 0 })}
-                                      className="w-full px-2 py-1 rounded text-[10px] font-mono"
+                                      className="w-full px-2 py-1 rounded text-[11.5px] font-mono"
                                       style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
                                     />
                                   </div>
@@ -779,7 +779,7 @@ export function ProductTesting() {
                               <div className="flex items-center gap-2 pt-1">
                                 <button
                                   onClick={() => handleUpdate(t.id!)}
-                                  className="px-3 py-1 rounded-lg text-[10px] font-semibold"
+                                  className="px-3 py-1 rounded-lg text-[11.5px] font-semibold"
                                   style={{ background: "var(--accent)", color: "#fff" }}
                                 >
                                   Save
@@ -798,7 +798,7 @@ export function ProductTesting() {
                                 />
                                 <button
                                   onClick={() => handleDelete(t.id!)}
-                                  className="px-2 py-1 rounded-lg text-[10px] font-semibold ml-auto"
+                                  className="px-2 py-1 rounded-lg text-[11.5px] font-semibold ml-auto"
                                   style={{ color: "var(--red)" }}
                                 >
                                   Delete
@@ -808,7 +808,7 @@ export function ProductTesting() {
                               {/* Scale Gates Detail */}
                               {t.total_spend > 30 && (
                                 <div className="pt-1">
-                                  <div className="text-[9px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-dim)" }}>
+                                  <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-dim)" }}>
                                     SCALE GATE STATUS
                                   </div>
                                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -816,17 +816,17 @@ export function ProductTesting() {
                                       <div
                                         key={g.label}
                                         className="flex items-center gap-1.5 px-2 py-1 rounded"
-                                        style={{ background: g.pass ? "rgba(52,211,153,0.08)" : "rgba(255,255,255,0.03)" }}
+                                        style={{ background: g.pass ? "rgba(48,209,88,0.08)" : "rgba(255,255,255,0.03)" }}
                                       >
                                         <div
                                           className="w-2 h-2 rounded-full flex-shrink-0"
                                           style={{ background: g.pass ? "var(--green)" : "rgba(255,255,255,0.1)" }}
                                         />
                                         <div>
-                                          <div className="text-[9px]" style={{ color: g.pass ? "var(--green)" : "var(--text-dim)" }}>
+                                          <div className="text-[10.5px]" style={{ color: g.pass ? "var(--green)" : "var(--text-dim)" }}>
                                             {g.label}
                                           </div>
-                                          <div className="text-[10px] font-mono font-semibold" style={{ color: g.pass ? "var(--green)" : "var(--text-muted)" }}>
+                                          <div className="text-[11.5px] font-mono font-semibold" style={{ color: g.pass ? "var(--green)" : "var(--text-muted)" }}>
                                             {g.value}
                                           </div>
                                         </div>
@@ -870,14 +870,14 @@ export function ProductTesting() {
         return (
           <>
             <div className="flex items-center justify-between mt-6 mb-2">
-              <div className="text-[9px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>
                 PRODUCT CATALOG
               </div>
               <a
                 href={`https://docs.google.com/spreadsheets/d/${COGS_SHEET_ID}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="glass px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors hover:bg-[rgba(255,255,255,0.06)]"
+                className="glass px-2 py-1 rounded-lg text-[11.5px] font-semibold transition-colors hover:bg-[rgba(255,255,255,0.06)]"
                 style={{ color: "var(--accent)", textDecoration: "none" }}
               >
                 ↗ COGS Sheet
@@ -894,9 +894,9 @@ export function ProductTesting() {
                   { label: "COGS Source", value: `${catalogMeta.sgCount} ShipGoods`, sub: `${catalogMeta.sheetCount} from Sheet`, color: "var(--orange)" },
                 ].map((s) => (
                   <div key={s.label} className="glass rounded-lg px-3 py-2">
-                    <div className="text-[8px] font-semibold uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{s.label}</div>
-                    <div className="text-[13px] font-bold truncate" style={{ color: s.color }}>{s.value}</div>
-                    {s.sub && <div className="text-[9px] font-mono" style={{ color: "var(--text-dim)" }}>{s.sub}</div>}
+                    <div className="text-[9.5px] font-semibold uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{s.label}</div>
+                    <div className="text-[14.5px] font-bold truncate" style={{ color: s.color }}>{s.value}</div>
+                    {s.sub && <div className="text-[10.5px] font-mono" style={{ color: "var(--text-dim)" }}>{s.sub}</div>}
                   </div>
                 ))}
               </div>
@@ -908,7 +908,7 @@ export function ProductTesting() {
                 <button
                   key={s}
                   onClick={() => setCatalogFilter(s)}
-                  className="px-2.5 py-1 rounded-full text-[10px] font-semibold transition-all"
+                  className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold transition-all"
                   style={{
                     background: catalogFilter === s ? "var(--accent)" : "rgba(255,255,255,0.05)",
                     color: catalogFilter === s ? "#fff" : "var(--text-muted)",
@@ -924,7 +924,7 @@ export function ProductTesting() {
                   placeholder="Search products..."
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
-                  className="pl-7 pr-2 py-1 rounded-lg text-[10px] w-48"
+                  className="pl-7 pr-2 py-1 rounded-lg text-[11.5px] w-48"
                   style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
                 />
                 <svg className="absolute left-2 top-1/2 -translate-y-1/2" width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth={2}><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -932,18 +932,18 @@ export function ProductTesting() {
             </div>
 
             {catalogLoading ? (
-              <div className="glass rounded-xl p-6 flex items-center justify-center">
+              <div className="glass rounded-2xl p-6 flex items-center justify-center">
                 <div className="w-5 h-5 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--accent)", borderTopColor: "transparent" }} />
-                <span className="ml-2 text-[10px]" style={{ color: "var(--text-dim)" }}>Loading all products &amp; sales...</span>
+                <span className="ml-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>Loading all products &amp; sales...</span>
               </div>
             ) : sorted.length === 0 ? (
-              <div className="glass rounded-xl p-6 text-center">
-                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+              <div className="glass rounded-2xl p-6 text-center">
+                <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
                   {catalogSearch ? "No products match your search." : "No products found."}
                 </div>
               </div>
             ) : (
-              <div className="glass rounded-xl overflow-hidden">
+              <div className="glass rounded-2xl overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full">
                     <thead>
@@ -958,7 +958,7 @@ export function ProductTesting() {
                         ].map((h) => (
                           <th
                             key={h.label}
-                            className={`text-left px-3 py-2.5 text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap ${h.key ? "cursor-pointer hover:text-white select-none" : ""}`}
+                            className={`text-left px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider whitespace-nowrap ${h.key ? "cursor-pointer hover:text-white select-none" : ""}`}
                             style={{ color: "var(--text-dim)" }}
                             onClick={() => h.key && toggleSort(h.key)}
                           >
@@ -975,29 +975,29 @@ export function ProductTesting() {
                           style={{ borderBottom: "1px solid var(--border)" }}
                         >
                           <td className="px-3 py-2 max-w-[240px]">
-                            <div className="text-[11px]">
+                            <div className="text-[12.5px]">
                               <ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} maxWidth={240} />
                             </div>
                             {p.category && (
-                              <div className="text-[8px] mt-0.5" style={{ color: "var(--text-dim)" }}>{p.category}</div>
+                              <div className="text-[9.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{p.category}</div>
                             )}
                           </td>
                           <td className="px-3 py-2">
                             <span
-                              className="px-1.5 py-0.5 rounded text-[9px] font-semibold"
+                              className="px-1.5 py-0.5 rounded text-[10.5px] font-semibold"
                               style={{ background: `${STORE_COLORS[p.store] || "var(--accent)"}22`, color: STORE_COLORS[p.store] || "var(--accent)" }}
                             >
                               {p.store}
                             </span>
                           </td>
-                          <td className="px-3 py-2 text-[11px] font-mono font-medium" style={{ color: p.cogs_usd !== null ? "var(--text)" : "var(--text-dim)" }}>
+                          <td className="px-3 py-2 text-[12.5px] font-mono font-medium" style={{ color: p.cogs_usd !== null ? "var(--text)" : "var(--text-dim)" }}>
                             {p.cogs_usd !== null ? `$${p.cogs_usd.toFixed(2)}` : "—"}
                           </td>
                           <td className="px-3 py-2">
                             <span
-                              className="px-1.5 py-0.5 rounded text-[8px] font-semibold uppercase"
+                              className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase"
                               style={{
-                                background: p.cogs_source === "shipgoods" ? "rgba(99,102,241,0.15)" : p.cogs_source === "sheet" ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.03)",
+                                background: p.cogs_source === "shipgoods" ? "rgba(10,132,255,0.15)" : p.cogs_source === "sheet" ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.03)",
                                 color: p.cogs_source === "shipgoods" ? "var(--accent)" : p.cogs_source === "sheet" ? "var(--orange)" : "var(--text-dim)",
                               }}
                             >
@@ -1006,20 +1006,20 @@ export function ProductTesting() {
                           </td>
                           <td className="px-3 py-2">
                             {p.units_sold > 0 ? (
-                              <span className="text-[11px] font-mono font-semibold" style={{ color: "var(--green)" }}>
+                              <span className="text-[12.5px] font-mono font-semibold" style={{ color: "var(--green)" }}>
                                 {p.units_sold}
                               </span>
                             ) : (
-                              <span className="text-[11px] font-mono" style={{ color: "var(--text-dim)" }}>0</span>
+                              <span className="text-[12.5px] font-mono" style={{ color: "var(--text-dim)" }}>0</span>
                             )}
                           </td>
                           <td className="px-3 py-2">
                             {p.sales_revenue > 0 ? (
-                              <span className="text-[11px] font-mono font-medium" style={{ color: "var(--green)" }}>
+                              <span className="text-[12.5px] font-mono font-medium" style={{ color: "var(--green)" }}>
                                 ${p.sales_revenue.toFixed(0)}
                               </span>
                             ) : (
-                              <span className="text-[11px] font-mono" style={{ color: "var(--text-dim)" }}>—</span>
+                              <span className="text-[12.5px] font-mono" style={{ color: "var(--text-dim)" }}>—</span>
                             )}
                           </td>
                         </tr>
@@ -1027,7 +1027,7 @@ export function ProductTesting() {
                     </tbody>
                   </table>
                 </div>
-                <div className="px-3 py-2 text-[9px] font-mono" style={{ color: "var(--text-dim)", borderTop: "1px solid var(--border)" }}>
+                <div className="px-3 py-2 text-[10.5px] font-mono" style={{ color: "var(--text-dim)", borderTop: "1px solid var(--border)" }}>
                   {sorted.length} products shown · COGS comes from ShipGoods first, then the Sheet
                 </div>
               </div>

@@ -196,10 +196,10 @@ export default function RefundReportPage() {
             </table>
           </Panel>
 
-          <div className="grid gap-4 lg:grid-cols-2 mb-4">
+          <div className="grid lg:grid-cols-2 mb-4 gap-std">
             <Panel title="Why customers get refunded" sub="From the CS refund log." pad={false}>
               {byReason.length === 0 ? (
-                <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No refunds logged in this period yet. CS logs them in Customer Service → Refunds.</div>
+                <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No refunds logged in this period yet. CS logs them in Customer Service → Refunds.</div>
               ) : (
                 <table className="w-full">
                   <thead>
@@ -228,7 +228,7 @@ export default function RefundReportPage() {
 
             <Panel title="Most refunded products" sub="From the CS refund log. For the products at the top, check the quality or the product page." pad={false}>
               {byProduct.length === 0 ? (
-                <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No products logged in this period yet.</div>
+                <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No products logged in this period yet.</div>
               ) : (
                 <table className="w-full">
                   <thead>
@@ -246,7 +246,7 @@ export default function RefundReportPage() {
                         <tr key={`${p.store}${p.title}`} className="row-hover" style={ROW_BORDER}>
                           <td className={`${TD} max-w-[220px]`}>
                             <div className="truncate" style={{ color: "var(--text)" }}>{p.title}</div>
-                            <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
+                            <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.refunds}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{p.qty}</td>
@@ -261,8 +261,8 @@ export default function RefundReportPage() {
           </div>
 
           <FilterBar>
-            <span className="text-[11px] font-semibold" style={{ color: "var(--text)" }}>Refunds in Shopify without a reason</span>
-            <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Log the reason for each one, so this report knows why.</span>
+            <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>Refunds in Shopify without a reason</span>
+            <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Log the reason for each one, so this report knows why.</span>
           </FilterBar>
           {unlogged.length === 0 ? (
             <EmptyState title="Every Shopify refund in this period has a reason">Nothing to do here.</EmptyState>
@@ -282,11 +282,11 @@ export default function RefundReportPage() {
                   {unlogged.slice(0, 50).map((r, i) => (
                     <tr key={i} className="row-hover" style={ROW_BORDER}>
                       <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.date)}</td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
-                      <td className={`${TD} text-[10px] tabular-nums`} style={{ color: "var(--text-muted)" }}>{digits(r.order_id)}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
+                      <td className={`${TD} text-[11.5px] tabular-nums`} style={{ color: "var(--text-muted)" }}>{digits(r.order_id)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{money(Number(r.amount), cur(r.store))}</td>
                       <td className={`${TD} text-right`}>
-                        <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order_id=${digits(r.order_id)}`} className="text-[10px] underline" style={{ color: "var(--accent)" }}>Log it</Link>
+                        <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order_id=${digits(r.order_id)}`} className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Log it</Link>
                       </td>
                     </tr>
                   ))}

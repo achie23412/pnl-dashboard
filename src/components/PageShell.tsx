@@ -1,5 +1,6 @@
 "use client"
 import { PageGuide } from "@/components/PageGuide"
+import { StatTile } from "@/components/ui"
 
 interface StatCard {
   label: string
@@ -21,15 +22,15 @@ interface PageShellProps {
 
 export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children }: PageShellProps) {
   return (
-    <div className="px-3 py-3 md:p-6 min-h-screen" style={{ background: "var(--bg)" }}>
+    <div className="page-enter page-pad min-h-screen max-w-[1600px]">
       {/* Breadcrumb — left-pad on mobile to clear hamburger */}
-      <div className="text-[10px] mb-1 pl-10 md:pl-0" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[12px] font-medium mb-1.5" style={{ color: "var(--text-dim)" }}>
         {breadcrumb}
       </div>
 
       {/* Title row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 md:gap-3 mb-2">
-        <h1 className="text-[18px] md:text-[20px] font-bold pl-10 md:pl-0" style={{ color: "var(--text)" }}>
+      <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
+        <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>
           {title}
         </h1>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -38,7 +39,7 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
       <PageGuide />
 
       {description && (
-        <p className="text-[11px] mb-4 max-w-3xl" style={{ color: "var(--text-dim)" }}>
+        <p className="text-[13px] leading-relaxed mb-4 max-w-3xl" style={{ color: "var(--text-dim)" }}>
           <span className="font-semibold">More detail: </span>
           {description}
         </p>
@@ -46,51 +47,33 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
 
       {/* Stats row — 2 cols on phone, 3 on tablet, full row on desktop */}
       {stats && stats.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 md:gap-3 mb-5">
+        <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
           {stats.map((s) => (
-            <div
-              key={s.label}
-              className="stat-card rounded-xl px-3 py-2.5 md:px-4 md:py-3"
-              style={{
-                background: "var(--bg-card)",
-                border: "1px solid var(--border)",
-              }}
-            >
-              <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>
-                {s.label}
-              </div>
-              <div className="text-[18px] font-bold" style={{ color: s.color || "var(--text)" }}>
-                {s.value}
-              </div>
-              {s.sub && (
-                <div className="text-[9px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-                  {s.sub}
-                </div>
-              )}
-            </div>
+            <StatTile key={s.label} title={s.label} value={s.value} valueColor={s.color} sub={s.sub} />
           ))}
         </div>
       )}
 
       {/* Tabs — horizontally scrollable on mobile */}
       {tabs && tabs.length > 0 && (
-        <div className="flex gap-1 mb-4 p-0.5 rounded-lg overflow-x-auto" style={{ background: "rgba(255,255,255,0.03)", scrollbarWidth: "none" } as React.CSSProperties}>
+        <div className="inline-flex gap-0.5 mb-4 p-[3px] rounded-[10px] overflow-x-auto max-w-full" style={{ background: "rgba(118,118,128,0.24)", scrollbarWidth: "none" } as React.CSSProperties}>
           {tabs.map((t) => (
             <button
               key={t.label}
-              className="px-3 py-1.5 rounded-md text-[11px] font-medium transition-all shrink-0"
+              className="px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-all shrink-0"
               style={{
-                background: t.active ? "rgba(255,255,255,0.08)" : "transparent",
+                background: t.active ? "#636366" : "transparent",
+                boxShadow: t.active ? "0 1px 3px rgba(0,0,0,0.3)" : "none",
                 color: t.active ? "var(--text)" : "var(--text-muted)",
               }}
             >
               {t.label}
               {t.count !== undefined && (
                 <span
-                  className="ml-1.5 px-1.5 py-0.5 rounded-full text-[9px]"
+                  className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10.5px]"
                   style={{
-                    background: t.active ? "rgba(99,102,241,0.2)" : "rgba(255,255,255,0.05)",
-                    color: t.active ? "#6366f1" : "var(--text-dim)",
+                    background: t.active ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.05)",
+                    color: t.active ? "#0a84ff" : "var(--text-dim)",
                   }}
                 >
                   {t.count}
@@ -105,7 +88,7 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
       {children ? (
         <div>{children}</div>
       ) : (
-        <div className="glass rounded-xl">
+        <div className="glass rounded-2xl">
           <PlaceholderTable />
         </div>
       )}
@@ -124,10 +107,10 @@ function PlaceholderTable() {
             <line x1="9" y1="21" x2="9" y2="9" />
           </svg>
         </div>
-        <div className="text-[13px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>
+        <div className="text-[14.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>
           No data connected yet
         </div>
-        <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+        <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
           This page will show data once the data sources are connected.
         </div>
       </div>
@@ -144,7 +127,7 @@ interface GlassTableProps {
 export function GlassTable({ headers, rows, emptyMessage }: GlassTableProps) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-[11px]">
+      <table className="w-full text-[12.5px]">
         <thead>
           <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
             {headers.map((h) => (

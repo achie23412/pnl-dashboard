@@ -47,7 +47,7 @@ export function ProductLink({ store, name, productId, className, style, maxWidth
         onClick={stop}
         title="Open in Shopify admin"
         aria-label={`Open ${name} in Shopify admin`}
-        className="shrink-0 text-[9px] opacity-50 hover:opacity-100"
+        className="shrink-0 text-[10.5px] opacity-50 hover:opacity-100"
         style={{ color: "#7dd3fc" }}
       >
         ↗

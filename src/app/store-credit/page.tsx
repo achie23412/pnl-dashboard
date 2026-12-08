@@ -14,7 +14,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 import { REFUND_REASONS, GOODWILL_LADDER, reasonLabel, money, type CsStoreCredit, type OrderLookup } from "@/lib/cs-log"
 
 const STORES = Object.keys(SHOPIFY_STORES)
-const inputCls = "w-full rounded-lg px-3 py-1.5 text-[11px] outline-none"
+const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
 const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 const today = () => new Date().toISOString().slice(0, 10)
 const fmtDay = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
@@ -22,9 +22,9 @@ const fmtDay = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-G
 function Field({ label, children, hint, hintError }: { label: string; children: React.ReactNode; hint?: string; hintError?: boolean }) {
   return (
     <div>
-      <span className="block text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>{label}</span>
+      <span className="block text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>{label}</span>
       {children}
-      {hint && <span className="block text-[9px] mt-1" style={{ color: hintError ? "var(--red)" : "var(--text-dim)" }}>{hint}</span>}
+      {hint && <span className="block text-[10.5px] mt-1" style={{ color: hintError ? "var(--red)" : "var(--text-dim)" }}>{hint}</span>}
     </div>
   )
 }
@@ -188,7 +188,7 @@ export default function StoreCreditPage() {
       {loadError && <Notice tone="error">Couldn&apos;t load the store credit log: {loadError}</Notice>}
 
       <Panel title="Log a store credit" sub="Goodwill ladder: Stage 1 = 60% store credit OR 10% refund. Stage 2 = 80% OR 20%. Stage 3 = 100% OR 30%. The customer picks one option per stage." className="mb-4">
-        <div className="grid gap-3 md:grid-cols-4 mb-3">
+        <div className="grid md:grid-cols-4 mb-4 gap-std">
           <Field label="Store">
             <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null) }} options={STORES} placeholder="Pick store" />
           </Field>
@@ -216,7 +216,7 @@ export default function StoreCreditPage() {
             <input value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} style={inputStyle} placeholder="name@email.com" />
           </Field>
         </div>
-        <div className="grid gap-3 md:grid-cols-4 mb-3">
+        <div className="grid md:grid-cols-4 mb-4 gap-std">
           <Field label="Reason">
             <PillSelect fullWidth value={reason} onChange={setReason} options={REFUND_REASONS.map((r) => ({ value: r.value, label: r.label }))} />
           </Field>
@@ -237,7 +237,7 @@ export default function StoreCreditPage() {
             <input value={code} onChange={(e) => setCode(e.target.value)} className={inputCls} style={inputStyle} placeholder="Optional" />
           </Field>
         </div>
-        <div className="grid gap-3 md:grid-cols-4">
+        <div className="grid md:grid-cols-4 gap-std">
           <div className="md:col-span-2">
             <Field label="CommsLayer conversation">
               <input value={convo} onChange={(e) => setConvo(e.target.value)} className={inputCls} style={inputStyle} placeholder="Paste the conversation link" />
@@ -253,11 +253,11 @@ export default function StoreCreditPage() {
         <div className="flex flex-wrap items-center gap-2 mt-3">
           <Button variant="primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Log store credit"}</Button>
           <Button variant="ghost" onClick={reset}>Clear</Button>
-          {saveMsg && <span className="text-[11px]" style={{ color: saveMsg.tone === "success" ? "var(--green)" : "var(--red)" }}>{saveMsg.text}</span>}
+          {saveMsg && <span className="text-[12.5px]" style={{ color: saveMsg.tone === "success" ? "var(--green)" : "var(--red)" }}>{saveMsg.text}</span>}
         </div>
       </Panel>
 
-      <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{filtered.length} credits</span>}>
+      <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{filtered.length} credits</span>}>
         <FilterSelect label="Store" options={STORES} value={fStore} onChange={setFStore} />
         <FilterSelect label="Status" options={[{ value: "issued", label: "Not used yet" }, { value: "used", label: "Used" }, { value: "expired", label: "Expired" }]} value={fStatus} onChange={setFStatus} />
       </FilterBar>
@@ -289,13 +289,13 @@ export default function StoreCreditPage() {
               {filtered.map((r) => (
                 <tr key={r.id} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.issue_date)}</td>
-                  <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
+                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
                   <td className={TD} style={{ color: "var(--text)" }}>{r.order_number || "—"}</td>
-                  <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.customer_email || "—"}</td>
+                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.customer_email || "—"}</td>
                   <td className={TD} style={{ color: "var(--text)" }} title={r.reason_note || undefined}>{reasonLabel(r.reason)}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.percentage != null ? `${r.percentage}%` : "—"}</td>
                   <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>{money(Number(r.amount), r.currency)}</td>
-                  <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.code || "—"}</td>
+                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.code || "—"}</td>
                   <td className={TD}>
                     <PillSelect
                       value={r.status}
@@ -305,7 +305,7 @@ export default function StoreCreditPage() {
                   </td>
                   <td className={`${TD} text-right whitespace-nowrap`}>
                     {r.conversation_url && (
-                      <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline text-[10px] mr-2" style={{ color: "var(--accent)" }}>Conversation</a>
+                      <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline text-[11.5px] mr-2" style={{ color: "var(--accent)" }}>Conversation</a>
                     )}
                     <Button size="sm" variant="ghost" onClick={() => remove(r.id)}>Delete</Button>
                   </td>

@@ -104,7 +104,7 @@ export default function ShipmentsPage() {
     >
       <FilterBar
         right={
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {filtered.length} shipments
           </span>
         }
@@ -118,7 +118,7 @@ export default function ShipmentsPage() {
 
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Shipped on</th>
@@ -144,7 +144,7 @@ export default function ShipmentsPage() {
                     <td className={`${TD} tabular-nums`} style={{ color: "var(--text)" }}>
                       {fmtDate(o.updated_at)}
                       {isExpanded && (
-                        <div className="mt-1 text-[10px]" style={{ color: "var(--text-dim)" }}>
+                        <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                           Created {fmtDay(o.created_at)}
                         </div>
                       )}
@@ -181,7 +181,7 @@ export default function ShipmentsPage() {
                                 href={safeHref(t.tracking_url)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="hover:underline tabular-nums text-[10px]"
+                                className="hover:underline tabular-nums text-[11.5px]"
                                 style={{ color: "var(--blue, #60a5fa)" }}
                                 onClick={(e) => e.stopPropagation()}
                               >
@@ -207,7 +207,7 @@ export default function ShipmentsPage() {
             </tbody>
           </table>
           {filtered.length > 100 && (
-            <div className="text-center py-2 text-[10px]" style={{ color: "var(--text-dim)" }}>
+            <div className="text-center py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               Showing 100 of {filtered.length} shipments
             </div>
           )}
@@ -225,7 +225,7 @@ export default function ShipmentsPage() {
       {/* Carrier breakdown */}
       {summary && Object.keys(summary.carriers).length > 0 && (
         <Panel title="Carriers" pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Carrier</th>

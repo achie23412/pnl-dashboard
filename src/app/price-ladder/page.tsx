@@ -240,11 +240,11 @@ export default function PriceLadderPage() {
         <Panel title="New price ladder" sub="1. Pick a store and product. 2. Type the target price. The steps are made for you, with .95 endings.">
           <div className="flex flex-wrap gap-3 items-end">
             <div>
-              <label className="block text-[9px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Store</label>
+              <label className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Store</label>
               <select
                 value={formStore}
                 onChange={(e) => { setFormStore(e.target.value); setFormProduct("") }}
-                className="rounded-lg px-2 py-1.5 text-[11px] outline-none"
+                className="rounded-lg px-2 py-1.5 text-[12.5px] outline-none"
                 style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", minWidth: 160 }}
               >
                 <option value="">Select store…</option>
@@ -254,12 +254,12 @@ export default function PriceLadderPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[9px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Product</label>
+              <label className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Product</label>
               <select
                 value={formProduct}
                 onChange={(e) => setFormProduct(e.target.value)}
                 disabled={!formStore}
-                className="rounded-lg px-2 py-1.5 text-[11px] outline-none"
+                className="rounded-lg px-2 py-1.5 text-[12.5px] outline-none"
                 style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", minWidth: 240, maxWidth: 320 }}
               >
                 <option value="">{catalogLoading ? "Loading…" : "Select product…"}</option>
@@ -270,21 +270,21 @@ export default function PriceLadderPage() {
             </div>
             {currentFormPrice !== null && (
               <div>
-                <label className="block text-[9px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Current price</label>
-                <div className="text-[11px] py-1.5" style={{ color: "var(--text-muted)" }}>
+                <label className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Current price</label>
+                <div className="text-[12.5px] py-1.5" style={{ color: "var(--text-muted)" }}>
                   {money(currentFormPrice, formStore)}
                 </div>
               </div>
             )}
             <div>
-              <label className="block text-[9px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Target price</label>
+              <label className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Target price</label>
               <input
                 type="number"
                 step="0.01"
                 value={formTarget}
                 onChange={(e) => setFormTarget(e.target.value)}
                 placeholder="89.95"
-                className="rounded-lg px-2 py-1.5 text-[11px] outline-none w-24"
+                className="rounded-lg px-2 py-1.5 text-[12.5px] outline-none w-24"
                 style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }}
               />
             </div>
@@ -292,9 +292,9 @@ export default function PriceLadderPage() {
               {creating ? "Creating…" : "Create ladder"}
             </Button>
           </div>
-          {formError && <div className="mt-2 text-[10px]" style={{ color: "var(--red, #f87171)" }}>{formError}</div>}
+          {formError && <div className="mt-2 text-[11.5px]" style={{ color: "var(--red, #ff453a)" }}>{formError}</div>}
           {currentFormPrice !== null && formTarget && parseFloat(formTarget) > currentFormPrice && (
-            <div className="mt-2 text-[10px]" style={{ color: "var(--text-dim)" }}>
+            <div className="mt-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               Preview: {money(currentFormPrice, formStore)} → {money(parseFloat(formTarget), formStore)} in ~{Math.max(2, Math.round(Math.abs(parseFloat(formTarget) - currentFormPrice) / 3) + 2)} steps
             </div>
           )}
@@ -311,7 +311,7 @@ export default function PriceLadderPage() {
       {/* How it works */}
       {!loading && ladders.length > 0 && (
         <Panel className="mb-4" title="How it works" sub="This page only suggests. It never changes Shopify prices by itself.">
-          <div className="flex flex-wrap gap-2 text-[10px]" style={{ color: "var(--text-muted)" }}>
+          <div className="flex flex-wrap gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
             <Badge tone="green">1. Create a ladder: start price → target price</Badge>
             <Badge tone="blue">2. Steps are made for you (.95 endings, about 3€ apart)</Badge>
             <Badge tone="amber">3. Go to the next step only if orders per day drop less than 15%</Badge>
@@ -324,7 +324,7 @@ export default function PriceLadderPage() {
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-            <table className="w-full text-[11px]">
+            <table className="w-full text-[12.5px]">
               <thead>
                 <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`}>Product</th>
@@ -335,19 +335,19 @@ export default function PriceLadderPage() {
                   <th className={`${TH} text-right`}>Target</th>
                   <th className={`${TH} text-right`}>
                     <div>COGS%</div>
-                    <div className="text-[8px] font-normal normal-case">now</div>
+                    <div className="text-[9.5px] font-normal normal-case">now</div>
                   </th>
                   <th className={`${TH} text-right`}>
                     <div>COGS%</div>
-                    <div className="text-[8px] font-normal normal-case">next</div>
+                    <div className="text-[9.5px] font-normal normal-case">next</div>
                   </th>
                   <th className={`${TH} text-right`}>
                     <div>Orders/day</div>
-                    <div className="text-[8px] font-normal normal-case">now</div>
+                    <div className="text-[9.5px] font-normal normal-case">now</div>
                   </th>
                   <th className={`${TH} text-right`}>
                     <div>Orders/day</div>
-                    <div className="text-[8px] font-normal normal-case">last step</div>
+                    <div className="text-[9.5px] font-normal normal-case">last step</div>
                   </th>
                   <th className={`${TH} text-right`}>Orders change</th>
                   <th className={`${TH} text-center`}>Action</th>
@@ -375,17 +375,17 @@ export default function PriceLadderPage() {
                           </span>
                         </div>
                         {isExpanded && (
-                          <div className="mt-2 p-2 rounded-lg text-[10px] leading-relaxed" style={{ background: "rgba(255,255,255,0.02)", color: "var(--text-muted)" }}>
+                          <div className="mt-2 p-2 rounded-lg text-[11.5px] leading-relaxed" style={{ background: "rgba(255,255,255,0.02)", color: "var(--text-muted)" }}>
                             <div className="mb-1.5 font-medium" style={{ color: "var(--text)" }}>Ladder steps</div>
                             <div className="flex flex-wrap gap-1 mb-2">
                               {l.steps.map((step, i) => (
                                 <span
                                   key={i}
-                                  className="px-2 py-0.5 rounded text-[9px]"
+                                  className="px-2 py-0.5 rounded text-[10.5px]"
                                   style={{
-                                    background: i === l.current_step ? "rgba(99,102,241,0.2)" : i < l.current_step ? "rgba(74,222,128,0.1)" : "rgba(255,255,255,0.04)",
-                                    color: i === l.current_step ? "#c7d2fe" : i < l.current_step ? "#4ade80" : "var(--text-dim)",
-                                    border: i === l.current_step ? "1px solid rgba(99,102,241,0.4)" : "1px solid transparent",
+                                    background: i === l.current_step ? "rgba(10,132,255,0.2)" : i < l.current_step ? "rgba(74,222,128,0.1)" : "rgba(255,255,255,0.04)",
+                                    color: i === l.current_step ? "#cfe6ff" : i < l.current_step ? "#4ade80" : "var(--text-dim)",
+                                    border: i === l.current_step ? "1px solid rgba(10,132,255,0.4)" : "1px solid transparent",
                                   }}
                                 >
                                   {money(step, l.store)}
@@ -399,7 +399,7 @@ export default function PriceLadderPage() {
                                 style={{ width: `${progress}%`, background: l.is_last ? "var(--green)" : "var(--accent)" }}
                               />
                             </div>
-                            <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>
+                            <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
                               {l.advance_reason}
                               {l.last_step_date && (
                                 <span> · Last step: {new Date(l.last_step_date).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}</span>
@@ -429,7 +429,7 @@ export default function PriceLadderPage() {
                           </div>
                         )}
                       </td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{l.store}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{l.store}</td>
                       <td className={`${TD} text-center tabular-nums`} style={{ color: "var(--text-muted)" }}>
                         {l.current_step + 1}/{l.total_steps}
                       </td>

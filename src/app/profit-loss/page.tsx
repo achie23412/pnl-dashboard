@@ -186,7 +186,7 @@ export default function ProfitLossPage() {
 
   const table = (head: string, rows: { label: string; line: Line; dim?: boolean }[], total?: { label: string; line: Line }) => (
     <div className="overflow-x-auto">
-      <table className="w-full text-[11px] whitespace-nowrap">
+      <table className="w-full text-[12.5px] whitespace-nowrap">
         <thead>
           <tr style={{ color: "var(--text-dim)" }}>
             <th className={`${TH} text-left`}>{head}</th>
@@ -275,7 +275,7 @@ export default function ProfitLossPage() {
             {storesInScope.length > 1 && (
               <div className="overflow-x-auto mt-4">
                 <SectionLabel>Profit by store</SectionLabel>
-                <table className="w-full text-[11px] whitespace-nowrap">
+                <table className="w-full text-[12.5px] whitespace-nowrap">
                   <thead>
                     <tr style={{ color: "var(--text-dim)" }}>
                       <th className={`${TH} text-left`}>Month</th>
@@ -303,7 +303,7 @@ export default function ProfitLossPage() {
             )}
           </Panel>
 
-          <div className="text-[10px] space-y-1" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[11.5px] space-y-1" style={{ color: "var(--text-dim)" }}>
             <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = net ÷ ad spend · gross ROAS = gross ÷ ad spend.</div>
             <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. LUMEGLASSES (and Blinky until it stopped on 25 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
             <div>* A star on cost of goods means part of it is an estimate. On days without ShipGoods COGS we use the average COGS per order. The sheet uses a flat 30% for now.</div>

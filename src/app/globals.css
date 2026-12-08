@@ -3,32 +3,40 @@
 @tailwind utilities;
 
 :root {
-  --bg: #060a14;
-  --bg-surface: #0a0f1e;
-  --bg-card: rgba(255, 255, 255, 0.035);
-  --bg-card-hover: rgba(255, 255, 255, 0.06);
-  --bg-card-solid: #111827;
+  /* Apple-style dark palette (system colours from Apple's Human Interface Guidelines, dark mode) */
+  --bg: #000000;
+  --bg-surface: #0b0b0d;
+  --bg-card: rgba(23, 23, 26, 0.82);
+  --bg-card-hover: rgba(34, 34, 38, 0.88);
+  --bg-card-solid: #1c1c1e;
+  --bg-elevated: #2c2c2e;
   --border: rgba(255, 255, 255, 0.06);
-  --border-light: rgba(255, 255, 255, 0.1);
-  --text: #e2e8f0;
-  --text-muted: #64748b;
-  --text-dim: #3e4a6a;
-  --green: #34d399;
-  --red: #f87171;
-  --orange: #D4903A;
-  --blue: #4E6AA7;
-  --accent: #6366f1;
-  --sidebar-w: 200px;
+  --border-light: rgba(255, 255, 255, 0.12);
+  --text: #f5f5f7;
+  --text-muted: rgba(235, 235, 245, 0.62);
+  --text-dim: rgba(235, 235, 245, 0.38);
+  --green: #30d158;
+  --red: #ff453a;
+  --orange: #ff9f0a;
+  --blue: #0a84ff;
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.16);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 12px 32px rgba(0, 0, 0, 0.4);
+  --hero-gradient: linear-gradient(135deg, #e9f3ff 0%, #b9d7fb 38%, #7fb2ee 72%, #9cc8f7 100%);
+  --hero-text: #0b1220;
+  --radius-card: 24px;
+  --sidebar-w: 232px;
   --sidebar-w-collapsed: 56px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.08) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
 }
 
 ::selection {
-  background: rgba(99, 102, 241, 0.3);
+  background: rgba(10, 132, 255, 0.35);
   color: #fff;
 }
 
@@ -41,35 +49,53 @@ body {
   overflow-x: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font);
+  font-feature-settings: "cv11", "ss01";
+  letter-spacing: -0.003em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
+/* Quiet, near-black backdrop with one soft light at the top, like apple.com product pages */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(ellipse 70% 50% at 5% 15%, rgba(78, 106, 167, 0.1), transparent 50%),
-    radial-gradient(ellipse 50% 40% at 85% 75%, rgba(99, 102, 241, 0.07), transparent 50%),
-    radial-gradient(ellipse 40% 30% at 50% 50%, rgba(52, 211, 153, 0.03), transparent 50%),
-    linear-gradient(180deg, #060a14 0%, #0a0f1e 100%);
+    radial-gradient(ellipse 110% 55% at 50% -18%, rgba(120, 160, 215, 0.42), rgba(60, 90, 140, 0.16) 45%, transparent 72%),
+    radial-gradient(ellipse 45% 35% at 100% 100%, rgba(10, 132, 255, 0.08), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 0% 70%, rgba(90, 120, 200, 0.06), transparent 70%),
+    #050506;
+}
+
+/* Headings: tighter tracking, like SF Pro Display */
+h1, h2, h3 {
+  letter-spacing: -0.022em;
+}
+
+/* Numbers line up in columns everywhere */
+table, .tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .glass {
   background: var(--bg-card);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
   border: 1px solid var(--border);
-  transition: border-color 0.2s ease, background 0.2s ease;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+}
+.glass.rounded-xl, .glass.rounded-2xl {
+  border-radius: var(--radius-card);
 }
 
 .glass-strong {
-  background: rgba(255, 255, 255, 0.055);
-  backdrop-filter: blur(32px);
-  -webkit-backdrop-filter: blur(32px);
+  background: rgba(44, 44, 46, 0.72);
+  backdrop-filter: saturate(180%) blur(32px);
+  -webkit-backdrop-filter: saturate(180%) blur(32px);
   border: 1px solid var(--border-light);
   transition: border-color 0.2s ease, background 0.2s ease;
 }
@@ -84,17 +110,19 @@ tr.row-hover {
   transition: background 0.15s ease;
 }
 tr.row-hover:hover {
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(255, 255, 255, 0.035);
 }
 
 /* Smooth stat cards */
 .stat-card {
-  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  border-radius: var(--radius-card) !important;
+  box-shadow: var(--shadow-card);
+  transition: background 0.25s ease, border-color 0.25s ease, transform 0.25s cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 .stat-card:hover {
   background: var(--bg-card-hover);
   border-color: var(--border-light);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 /* Animated loading pulse */
@@ -108,19 +136,19 @@ tr.row-hover:hover {
 
 /* Mobile: tables scroll horizontally, narrower padding */
 @media (max-width: 639px) {
-  table { font-size: 10px; }
+  table { font-size: 11px; }
   .stat-card { padding: 8px 10px; }
 }
 
 /* Recharts */
 .recharts-cartesian-grid-horizontal line,
 .recharts-cartesian-grid-vertical line {
-  stroke: rgba(255, 255, 255, 0.04);
+  stroke: rgba(255, 255, 255, 0.06);
 }
 
 .recharts-text {
   fill: var(--text-dim);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .recharts-tooltip-cursor {
@@ -129,8 +157,8 @@ tr.row-hover:hover {
 
 /* Scrollbar */
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -138,23 +166,115 @@ tr.row-hover:hover {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 /* Focus ring */
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
-  outline: 1px solid rgba(99, 102, 241, 0.5);
-  outline-offset: 1px;
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.45);
+}
+
+/* Form fields: soft filled look, blue ring on focus */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus, textarea:focus {
+  border-color: rgba(10, 132, 255, 0.6) !important;
+}
+input::placeholder, textarea::placeholder {
+  color: rgba(235, 235, 245, 0.3);
+}
+input[type="checkbox"], input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+/* Gentle page entrance */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.page-enter {
+  animation: rise 0.45s cubic-bezier(0.25, 0.1, 0.25, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .stat-card { animation: none; transition: none; }
 }
 
 /* Smooth link transitions everywhere */
 a {
   transition: color 0.15s ease, opacity 0.15s ease;
 }
+
+/* ---- One spacing system for every page ----
+   page edge 16px (phone) / 32px (laptop+) · gap between cards 16px · card padding 20px / 24px
+   Sizes of big numbers and titles follow the window width (clamp), so nothing needs zooming. */
+:root {
+  --space-page: 16px;
+  --space-gap: 16px;
+  --space-card: 20px;
+}
+@media (min-width: 768px) {
+  :root { --space-page: 32px; --space-card: 24px; }
+}
+.card-pad { padding: var(--space-card); }
+@media (min-width: 768px) { .stat-grid-wide { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important; } }
+.page-pad { padding: var(--space-page); padding-top: 64px; } /* phone: room for the menu button above the title */
+@media (min-width: 768px) { .page-pad { padding-top: calc(var(--space-page) + 8px); } }
+/* Phone: an odd last number card takes the full row instead of leaving a hole */
+@media (max-width: 767px) {
+  .stat-grid-wide > :last-child:nth-child(odd), .kpi-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+.gap-std { gap: var(--space-gap); }
+
+/* Hero card: the one bright card per page (light-blue glass, dark text) */
+.hero-card {
+  background: var(--hero-gradient);
+  color: var(--hero-text);
+  border-radius: var(--radius-card);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35) inset, 0 20px 50px rgba(80, 140, 220, 0.25);
+  position: relative;
+  overflow: hidden;
+}
+.hero-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 60% 80% at 15% 0%, rgba(255, 255, 255, 0.55), transparent 60%);
+  pointer-events: none;
+}
+
+/* Round arrow button in a card corner (opens the page behind the card) */
+.card-arrow {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  transition: background 0.2s ease, transform 0.2s ease;
+  flex-shrink: 0;
+}
+.card-arrow:hover, a:hover > .card-arrow, .group:hover .card-arrow {
+  background: rgba(255, 255, 255, 0.14);
+  transform: rotate(45deg);
+}
+.hero-card .card-arrow {
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--hero-text);
+}
+
+/* Big number with smaller, dimmer decimals ("€25,230.00") */
+.num-big { font-variant-numeric: tabular-nums; letter-spacing: -0.03em; font-weight: 500; line-height: 1; }
+.num-big .num-dec { font-size: 0.55em; opacity: 0.5; letter-spacing: 0; }

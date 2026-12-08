@@ -22,26 +22,26 @@ export function PageGuide() {
 
   if (hidden) {
     return (
-      <button onClick={toggle} className="text-[10px] mb-3 pl-10 md:pl-0 hover:underline" style={{ color: "#a5b4fc" }}>
+      <button onClick={toggle} className="text-[11.5px] mb-3 pl-10 md:pl-0 hover:underline" style={{ color: "#64b5ff" }}>
         ⓘ What is this page?
       </button>
     )
   }
   return (
-    <div className="rounded-xl px-4 py-3 mb-4 max-w-3xl" style={{ background: "rgba(99,102,241,0.07)", border: "1px solid rgba(99,102,241,0.25)" }}>
+    <div className="glass rounded-2xl card-pad mb-4 max-w-3xl">
       <div className="flex items-start justify-between gap-3">
-        <div className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>{guide.what}</div>
-        <button onClick={toggle} className="text-[10px] shrink-0 hover:underline" style={{ color: "var(--text-dim)" }} title="Fold this box away (it remembers)">
+        <div className="text-[14.5px] font-semibold" style={{ color: "var(--text)" }}>{guide.what}</div>
+        <button onClick={toggle} className="text-[11.5px] shrink-0 hover:underline" style={{ color: "var(--text-dim)" }} title="Fold this box away (it remembers)">
           Hide
         </button>
       </div>
-      <div className="mt-2 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>What to do</div>
-      <ol className="list-decimal pl-5 mt-1 space-y-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>
+      <div className="mt-3 text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--text-dim)" }}>What to do</div>
+      <ol className="list-decimal pl-5 mt-1.5 space-y-1 text-[13.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
         {guide.steps.map((s, i) => <li key={i}>{s}</li>)}
       </ol>
-      <div className="flex flex-wrap gap-2 mt-2.5 text-[10px]">
-        <span className="px-2 py-0.5 rounded-full" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>When: {guide.when}</span>
-        {guide.who && <span className="px-2 py-0.5 rounded-full" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>Who: {guide.who}</span>}
+      <div className="flex flex-wrap gap-2 mt-3 text-[12px]">
+        <span className="px-2.5 py-[3px] rounded-full" style={{ background: "rgba(118,118,128,0.24)", color: "var(--text-muted)" }}>When: {guide.when}</span>
+        {guide.who && <span className="px-2.5 py-[3px] rounded-full" style={{ background: "rgba(118,118,128,0.24)", color: "var(--text-muted)" }}>Who: {guide.who}</span>}
       </div>
     </div>
   )

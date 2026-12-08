@@ -86,8 +86,8 @@ export function GmcScanner() {
     <button
       type="button"
       onClick={() => setMode(m)}
-      className="px-3 py-1 rounded-md text-[10px] font-semibold"
-      style={{ background: mode === m ? "rgba(99,102,241,0.22)" : "transparent", color: mode === m ? "#c7d2fe" : "var(--text-dim)" }}
+      className="px-3 py-1 rounded-md text-[11.5px] font-semibold"
+      style={{ background: mode === m ? "rgba(10,132,255,0.22)" : "transparent", color: mode === m ? "#cfe6ff" : "var(--text-dim)" }}
     >
       {label}
     </button>
@@ -95,7 +95,7 @@ export function GmcScanner() {
 
   return (
     <>
-      <div className="flex flex-wrap gap-2 mb-3 text-[10px]" style={{ color: "var(--text-dim)" }}>
+      <div className="flex flex-wrap gap-2 mb-3 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
         <Badge tone="grey">{results.length} checked</Badge>
         <Badge tone={stats.critical ? "red" : "grey"}>{stats.critical} must fix</Badge>
         <Badge tone={stats.issues ? "amber" : "grey"}>{stats.issues} issues</Badge>
@@ -107,7 +107,7 @@ export function GmcScanner() {
             {tab("link", "Paste a product link")}
             {tab("manual", "Type it in")}
           </div>
-          <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             Making a listing in &quot;New listings&quot;? That page runs this check for you. Product already live? See{" "}
             <Link href="/listings" className="underline">Listings</Link>.
           </div>
@@ -119,7 +119,7 @@ export function GmcScanner() {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && scanLink()}
-              className="flex-1 rounded-lg px-3 py-2 text-[11px] outline-none"
+              className="flex-1 rounded-lg px-3 py-2 text-[12.5px] outline-none"
               style={inputStyle}
               placeholder="https://store.com/products/product-name"
             />
@@ -129,11 +129,11 @@ export function GmcScanner() {
           </div>
         ) : (
           <div className="grid gap-2 sm:grid-cols-4">
-            <input value={manual.title} onChange={(e) => setManual({ ...manual, title: e.target.value })} className="sm:col-span-4 rounded-lg px-3 py-2 text-[11px] outline-none" style={inputStyle} placeholder="Title" />
-            <textarea value={manual.description} onChange={(e) => setManual({ ...manual, description: e.target.value })} rows={3} className="sm:col-span-4 rounded-lg px-3 py-2 text-[11px] outline-none" style={inputStyle} placeholder="Description" />
-            <input value={manual.price} onChange={(e) => setManual({ ...manual, price: e.target.value })} className="rounded-lg px-3 py-2 text-[11px] outline-none" style={inputStyle} placeholder="Price" />
-            <input value={manual.images} onChange={(e) => setManual({ ...manual, images: e.target.value })} className="rounded-lg px-3 py-2 text-[11px] outline-none" style={inputStyle} placeholder="Number of images" />
-            <input value={manual.productType} onChange={(e) => setManual({ ...manual, productType: e.target.value })} className="rounded-lg px-3 py-2 text-[11px] outline-none" style={inputStyle} placeholder="Product type (e.g. Dresses)" />
+            <input value={manual.title} onChange={(e) => setManual({ ...manual, title: e.target.value })} className="sm:col-span-4 rounded-lg px-3 py-2 text-[12.5px] outline-none" style={inputStyle} placeholder="Title" />
+            <textarea value={manual.description} onChange={(e) => setManual({ ...manual, description: e.target.value })} rows={3} className="sm:col-span-4 rounded-lg px-3 py-2 text-[12.5px] outline-none" style={inputStyle} placeholder="Description" />
+            <input value={manual.price} onChange={(e) => setManual({ ...manual, price: e.target.value })} className="rounded-lg px-3 py-2 text-[12.5px] outline-none" style={inputStyle} placeholder="Price" />
+            <input value={manual.images} onChange={(e) => setManual({ ...manual, images: e.target.value })} className="rounded-lg px-3 py-2 text-[12.5px] outline-none" style={inputStyle} placeholder="Number of images" />
+            <input value={manual.productType} onChange={(e) => setManual({ ...manual, productType: e.target.value })} className="rounded-lg px-3 py-2 text-[12.5px] outline-none" style={inputStyle} placeholder="Product type (e.g. Dresses)" />
             <Button variant="primary" onClick={scanManual}>
               Check
             </Button>
@@ -158,8 +158,8 @@ export function GmcScanner() {
                 <div className="flex items-start gap-3 mb-2">
                   {r.image && <img src={r.image} alt="" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" />}
                   <div className="flex-1 min-w-0">
-                    <div className="text-[12px] font-semibold truncate" style={{ color: "var(--text)" }}>{r.input.title}</div>
-                    <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+                    <div className="text-[13.5px] font-semibold truncate" style={{ color: "var(--text)" }}>{r.input.title}</div>
+                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                       {r.input.title.length} characters · {r.input.images} images · {r.input.variants.length} variants
                       {r.url && (
                         <>
@@ -173,9 +173,9 @@ export function GmcScanner() {
                     {critical.length ? `${critical.length} must fix` : "Ready to list"}
                   </Badge>
                 </div>
-                {r.issues.length === 0 && <div className="text-[11px]" style={{ color: "var(--green)" }}>No issues found.</div>}
+                {r.issues.length === 0 && <div className="text-[12.5px]" style={{ color: "var(--green)" }}>No issues found.</div>}
                 {[...critical, ...tips].map((x, j) => (
-                  <div key={j} className="flex gap-2 py-1.5 text-[11px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                  <div key={j} className="flex gap-2 py-1.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
                     <span className="w-16 flex-shrink-0 pt-0.5">
                       <Badge tone={x.level === "critical" ? "red" : "amber"}>{x.level === "critical" ? "Must fix" : "Tip"}</Badge>
                     </span>
@@ -185,7 +185,7 @@ export function GmcScanner() {
                         {x.message}
                       </div>
                       <div style={{ color: "var(--text-muted)" }}>Fix: {x.fix}</div>
-                      <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>Source: {x.source}</div>
+                      <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>Source: {x.source}</div>
                     </div>
                   </div>
                 ))}

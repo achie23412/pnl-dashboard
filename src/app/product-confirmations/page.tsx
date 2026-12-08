@@ -98,7 +98,7 @@ export default function ProductConfirmationsPage() {
     shipped: items.filter(i => i.status === "shipped").length,
   }
 
-  const INPUT = "w-full px-2.5 py-1.5 rounded-md text-[11px] bg-[rgba(255,255,255,0.06)] border border-[rgba(255,255,255,0.1)] focus:border-[rgba(99,102,241,0.5)] outline-none"
+  const INPUT = "w-full px-2.5 py-1.5 rounded-md text-[12.5px] bg-[rgba(255,255,255,0.06)] border border-[rgba(255,255,255,0.1)] focus:border-[rgba(10,132,255,0.5)] outline-none"
 
   return (
     <PageShell
@@ -120,13 +120,13 @@ export default function ProductConfirmationsPage() {
       {/* Add form */}
       {showForm && (
         <Panel title="Add a ShipGoods question" className="mb-4">
-          <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-2 gap-std">
             <div>
-              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>PID (product ID)</label>
+              <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>PID (product ID)</label>
               <input className={INPUT} placeholder="e.g. 15850045145414" value={form.pid} onChange={e => setForm({ ...form, pid: e.target.value })} style={{ color: "var(--text)" }} />
             </div>
             <div>
-              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Store</label>
+              <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Store</label>
               <select className={INPUT} value={form.store} onChange={e => setForm({ ...form, store: e.target.value })} style={{ color: "var(--text)" }}>
                 <option>Walsh & Farley</option>
                 <option>Carter & Collins</option>
@@ -137,15 +137,15 @@ export default function ProductConfirmationsPage() {
               </select>
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Product name</label>
+              <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Product name</label>
               <input className={INPUT} placeholder="Men's Wool Blend Overcoat..." value={form.product_title} onChange={e => setForm({ ...form, product_title: e.target.value })} required style={{ color: "var(--text)" }} />
             </div>
             <div>
-              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Variant (color / size)</label>
+              <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Variant (color / size)</label>
               <input className={INPUT} placeholder="Black / L" value={form.variant} onChange={e => setForm({ ...form, variant: e.target.value })} style={{ color: "var(--text)" }} />
             </div>
             <div>
-              <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>What the supplier asked</label>
+              <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>What the supplier asked</label>
               <input className={INPUT} placeholder="ship / size m / find exact..." value={form.supplier_message} onChange={e => setForm({ ...form, supplier_message: e.target.value })} required style={{ color: "var(--text)" }} />
             </div>
             <div className="md:col-span-2 flex justify-end">
@@ -161,11 +161,11 @@ export default function ProductConfirmationsPage() {
           <button
             key={f}
             onClick={() => setFilter(f)}
-            className="px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors"
+            className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors"
             style={{
-              background: filter === f ? "rgba(99,102,241,0.2)" : "rgba(255,255,255,0.05)",
-              color: filter === f ? "#c7d2fe" : "var(--text-muted)",
-              border: `1px solid ${filter === f ? "rgba(99,102,241,0.4)" : "rgba(255,255,255,0.08)"}`,
+              background: filter === f ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.05)",
+              color: filter === f ? "#cfe6ff" : "var(--text-muted)",
+              border: `1px solid ${filter === f ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.08)"}`,
             }}
           >
             {f.charAt(0).toUpperCase() + f.slice(1)} ({counts[f]})
@@ -189,12 +189,12 @@ export default function ProductConfirmationsPage() {
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>
+                        <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
                           {item.product_title}
                         </span>
                         <Badge tone={badge.tone}>{badge.label}</Badge>
                       </div>
-                      <div className="flex items-center gap-3 mt-1 text-[10px]" style={{ color: "var(--text-dim)" }}>
+                      <div className="flex items-center gap-3 mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                         <span>{item.store}</span>
                         {item.pid && <span>PID {item.pid}</span>}
                         {item.variant && <span>{item.variant}</span>}
@@ -204,8 +204,8 @@ export default function ProductConfirmationsPage() {
                       {item.status === "pending" && (
                         <button
                           onClick={() => { setEditingReply(editingReply === item.id ? null : item.id); setReplyText(item.my_reply || "") }}
-                          className="px-2 py-1 rounded text-[10px] font-medium"
-                          style={{ background: "rgba(99,102,241,0.15)", color: "#c7d2fe", border: "1px solid rgba(99,102,241,0.3)" }}
+                          className="px-2 py-1 rounded text-[11.5px] font-medium"
+                          style={{ background: "rgba(10,132,255,0.15)", color: "#cfe6ff", border: "1px solid rgba(10,132,255,0.3)" }}
                         >
                           Reply
                         </button>
@@ -213,8 +213,8 @@ export default function ProductConfirmationsPage() {
                       {item.status === "replied" && (
                         <button
                           onClick={() => toggleStatus(item, "shipped")}
-                          className="px-2 py-1 rounded text-[10px] font-medium"
-                          style={{ background: "rgba(52,211,153,0.12)", color: "var(--green)", border: "1px solid rgba(52,211,153,0.3)" }}
+                          className="px-2 py-1 rounded text-[11.5px] font-medium"
+                          style={{ background: "rgba(48,209,88,0.12)", color: "var(--green)", border: "1px solid rgba(48,209,88,0.3)" }}
                         >
                           Mark shipped
                         </button>
@@ -222,7 +222,7 @@ export default function ProductConfirmationsPage() {
                       {item.status !== "pending" && (
                         <button
                           onClick={() => toggleStatus(item, "pending")}
-                          className="px-2 py-1 rounded text-[10px] font-medium"
+                          className="px-2 py-1 rounded text-[11.5px] font-medium"
                           style={{ background: "rgba(255,255,255,0.05)", color: "var(--text-muted)", border: "1px solid rgba(255,255,255,0.08)" }}
                         >
                           Reopen
@@ -230,7 +230,7 @@ export default function ProductConfirmationsPage() {
                       )}
                       <button
                         onClick={() => handleDelete(item.id)}
-                        className="px-2 py-1 rounded text-[10px]"
+                        className="px-2 py-1 rounded text-[11.5px]"
                         style={{ color: "var(--text-dim)" }}
                         title="Delete"
                       >
@@ -241,20 +241,20 @@ export default function ProductConfirmationsPage() {
 
                   {/* Supplier message */}
                   <div
-                    className="rounded-lg px-3 py-2 text-[11px]"
-                    style={{ background: "rgba(212,144,58,0.08)", border: "1px solid rgba(212,144,58,0.2)", color: "var(--orange)" }}
+                    className="rounded-lg px-3 py-2 text-[12.5px]"
+                    style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.2)", color: "var(--orange)" }}
                   >
-                    <span className="font-semibold text-[10px]" style={{ color: "var(--text-dim)" }}>Supplier: </span>
+                    <span className="font-semibold text-[11.5px]" style={{ color: "var(--text-dim)" }}>Supplier: </span>
                     {item.supplier_message}
                   </div>
 
                   {/* My reply (if exists) */}
                   {item.my_reply && item.status !== "pending" && (
                     <div
-                      className="rounded-lg px-3 py-2 mt-2 text-[11px]"
-                      style={{ background: "rgba(52,211,153,0.08)", border: "1px solid rgba(52,211,153,0.2)", color: "var(--green)" }}
+                      className="rounded-lg px-3 py-2 mt-2 text-[12.5px]"
+                      style={{ background: "rgba(48,209,88,0.08)", border: "1px solid rgba(48,209,88,0.2)", color: "var(--green)" }}
                     >
-                      <span className="font-semibold text-[10px]" style={{ color: "var(--text-dim)" }}>My reply: </span>
+                      <span className="font-semibold text-[11.5px]" style={{ color: "var(--text-dim)" }}>My reply: </span>
                       {item.my_reply}
                     </div>
                   )}
@@ -274,8 +274,8 @@ export default function ProductConfirmationsPage() {
                       <button
                         onClick={() => handleReply(item.id)}
                         disabled={!replyText.trim()}
-                        className="px-3 py-1.5 rounded text-[10px] font-medium"
-                        style={{ background: "rgba(99,102,241,0.2)", color: "#c7d2fe", border: "1px solid rgba(99,102,241,0.3)", opacity: replyText.trim() ? 1 : 0.4 }}
+                        className="px-3 py-1.5 rounded text-[11.5px] font-medium"
+                        style={{ background: "rgba(10,132,255,0.2)", color: "#cfe6ff", border: "1px solid rgba(10,132,255,0.3)", opacity: replyText.trim() ? 1 : 0.4 }}
                       >
                         Save
                       </button>

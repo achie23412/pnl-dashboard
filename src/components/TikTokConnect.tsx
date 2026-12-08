@@ -38,28 +38,28 @@ export function TikTokConnect() {
     >
       {r && <Notice tone={r.tone}>{r.text}</Notice>}
       {!st.client ? (
-        <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+        <p className="text-[12.5px]" style={{ color: "var(--text-muted)" }}>
           Add <code>TIKTOK_APP_ID</code> and <code>TIKTOK_APP_SECRET</code> in Vercel (from your app on business-api.tiktok.com, redirect URL <code>/api/tiktok/callback</code>). Then redeploy and come back here.
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
           <a
             href="/api/tiktok/connect"
-            className="px-3 py-1.5 rounded-lg text-[11px] font-semibold"
-            style={{ background: "rgba(99,102,241,0.9)", color: "#fff" }}
+            className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold"
+            style={{ background: "rgba(10,132,255,0.9)", color: "#fff" }}
           >
             {st.connected ? "Reconnect TikTok Ads" : "Connect TikTok Ads"}
           </a>
           {st.connected_at && (
-            <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+            <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               Connected {new Date(st.connected_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
             </span>
           )}
         </div>
       )}
-      {st.error && <p className="text-[11px] mt-2" style={{ color: "var(--red)" }}>TikTok API: {st.error}. Until this works, the data comes from Windsor.</p>}
+      {st.error && <p className="text-[12.5px] mt-2" style={{ color: "var(--red)" }}>TikTok API: {st.error}. Until this works, the data comes from Windsor.</p>}
       {st.test && (
-        <p className="text-[11px] mt-2" style={{ color: "var(--text-muted)" }}>
+        <p className="text-[12.5px] mt-2" style={{ color: "var(--text-muted)" }}>
           Live from TikTok today: {st.test.length ? st.test.map((t) => `${t.account} ${t.spend.toFixed(2)}`).join(" · ") : "no spend yet"}
         </p>
       )}

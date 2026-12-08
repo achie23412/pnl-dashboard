@@ -29,14 +29,14 @@ export function QuoteMismatchBanner({ rows }: { rows: Row[] | null | undefined }
   )
   return (
     <div
-      className="rounded-lg px-3 py-2 mb-3 text-[11px] flex items-start gap-2 flex-wrap"
+      className="rounded-lg px-3 py-2 mb-3 text-[12.5px] flex items-start gap-2 flex-wrap"
       style={{ background: "rgba(245,158,11,0.08)", borderLeft: "2px solid #f59e0b", color: "var(--text)" }}
     >
       <span className="font-semibold" style={{ color: "#f59e0b" }}>ShipGoods billed differently from the quote</span>
       <span className="flex-1" style={{ color: "var(--text-muted)" }}>
         {parts.join(" · ")}. COGS here use the quote. Let the supplier know.
       </span>
-      <Link href="/cogs-invoices" className="font-semibold" style={{ color: "#a5b4fc" }}>
+      <Link href="/cogs-invoices" className="font-semibold" style={{ color: "#64b5ff" }}>
         Message supplier →
       </Link>
     </div>

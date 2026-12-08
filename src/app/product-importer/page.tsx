@@ -119,15 +119,15 @@ export default function ProductImporterPage() {
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className="flex-1 px-4 py-2.5 rounded-lg text-[11px] font-medium transition-all"
+            className="flex-1 px-4 py-2.5 rounded-lg text-[12.5px] font-medium transition-all"
             style={{
-              background: tab === t.key ? "rgba(99,102,241,0.15)" : "transparent",
-              color: tab === t.key ? "#c7d2fe" : "var(--text-muted)",
-              border: tab === t.key ? "1px solid rgba(99,102,241,0.3)" : "1px solid transparent",
+              background: tab === t.key ? "rgba(10,132,255,0.15)" : "transparent",
+              color: tab === t.key ? "#cfe6ff" : "var(--text-muted)",
+              border: tab === t.key ? "1px solid rgba(10,132,255,0.3)" : "1px solid transparent",
             }}
           >
             <div>{t.label}</div>
-            <div className="text-[9px] font-normal mt-0.5" style={{ color: tab === t.key ? "rgba(199,210,254,0.6)" : "var(--text-dim)" }}>{t.desc}</div>
+            <div className="text-[10.5px] font-normal mt-0.5" style={{ color: tab === t.key ? "rgba(199,210,254,0.6)" : "var(--text-dim)" }}>{t.desc}</div>
           </button>
         ))}
       </div>
@@ -147,20 +147,20 @@ export default function ProductImporterPage() {
           <div id="redo-listing">
           <Panel title="Generate listing (Ascend SOP)" right={<Badge tone="accent">AI</Badge>} className="mb-4">
             {fromOpportunity && (
-              <div className="rounded-lg px-3 py-2 mb-3 text-[10px]" style={{ background: "rgba(99,102,241,0.12)", color: "var(--text)" }}>
+              <div className="rounded-lg px-3 py-2 mb-3 text-[11.5px]" style={{ background: "rgba(10,132,255,0.12)", color: "var(--text)" }}>
                 Rewriting <b>{fromOpportunity.title}</b> (opportunity #{fromOpportunity.id}).
                 {fromOpportunity.adminUrl && <> Draft: <a href={fromOpportunity.adminUrl} target="_blank" rel="noreferrer" className="underline">open in Shopify</a>.</>}{" "}
                 Paste the results into the draft. Then tick the listing checks on <Link href="/opportunities" className="underline">Product opportunities</Link>.
               </div>
             )}
-            <p className="text-[10px] mb-3" style={{ color: "var(--text-muted)" }}>
+            <p className="text-[11.5px] mb-3" style={{ color: "var(--text-muted)" }}>
               Write a listing that follows Google&apos;s (GMC) rules for newly imported products. Paste the product details below.
             </p>
             <div className="space-y-3 mb-3">
               <div>
-                <label className="text-[10px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Product info / existing listing</label>
+                <label className="text-[11.5px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Product info / existing listing</label>
                 <textarea
-                  className="w-full bg-transparent border rounded-lg px-3 py-2 text-[11px] resize-none"
+                  className="w-full bg-transparent border rounded-lg px-3 py-2 text-[12.5px] resize-none"
                   style={{ borderColor: "rgba(255,255,255,0.08)", color: "var(--text)" }}
                   rows={3}
                   placeholder="Paste the current title, description or any product details…"
@@ -168,11 +168,11 @@ export default function ProductImporterPage() {
                   onChange={(e) => setProductInfo(e.target.value)}
                 />
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-std">
                 <div>
-                  <label className="text-[10px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Competitor URL (optional)</label>
+                  <label className="text-[11.5px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Competitor URL (optional)</label>
                   <input
-                    className="w-full bg-transparent border rounded-lg px-3 py-2 text-[11px]"
+                    className="w-full bg-transparent border rounded-lg px-3 py-2 text-[12.5px]"
                     style={{ borderColor: "rgba(255,255,255,0.08)", color: "var(--text)" }}
                     placeholder="https://competitor.com/product…"
                     value={competitorUrl}
@@ -180,9 +180,9 @@ export default function ProductImporterPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Image description (optional)</label>
+                  <label className="text-[11.5px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Image description (optional)</label>
                   <input
-                    className="w-full bg-transparent border rounded-lg px-3 py-2 text-[11px]"
+                    className="w-full bg-transparent border rounded-lg px-3 py-2 text-[12.5px]"
                     style={{ borderColor: "rgba(255,255,255,0.08)", color: "var(--text)" }}
                     placeholder="Describe what the product looks like…"
                     value={imageDesc}
@@ -190,7 +190,7 @@ export default function ProductImporterPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Target store</label>
+                  <label className="text-[11.5px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Target store</label>
                   <PillSelect fullWidth value={store} onChange={setStore} options={["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]} />
                 </div>
               </div>
@@ -224,39 +224,39 @@ export default function ProductImporterPage() {
 
               <div className="mb-4">
                 <div className="flex items-center justify-between mb-1">
-                  <div className="text-[10px] font-medium" style={{ color: "var(--text-muted)" }}>Title</div>
+                  <div className="text-[11.5px] font-medium" style={{ color: "var(--text-muted)" }}>Title</div>
                   <Button size="sm" variant="ghost" onClick={() => copyToClipboard(result.title, "title")}>
                     {copied === "title" ? "Copied" : "Copy"}
                   </Button>
                 </div>
-                <div className="text-[12px] font-medium px-3 py-2 rounded-lg" style={{ background: "rgba(255,255,255,0.03)", color: "var(--text)" }}>
+                <div className="text-[13.5px] font-medium px-3 py-2 rounded-lg" style={{ background: "rgba(255,255,255,0.03)", color: "var(--text)" }}>
                   {result.title}
                 </div>
-                <div className="text-[9px] mt-1" style={{ color: "var(--text-dim)" }}>{result.title.length} characters</div>
+                <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{result.title.length} characters</div>
               </div>
 
               <div className="mb-4">
                 <div className="flex items-center justify-between mb-1">
-                  <div className="text-[10px] font-medium" style={{ color: "var(--text-muted)" }}>Description</div>
+                  <div className="text-[11.5px] font-medium" style={{ color: "var(--text-muted)" }}>Description</div>
                   <Button size="sm" variant="ghost" onClick={() => copyToClipboard(result.description, "desc")}>
                     {copied === "desc" ? "Copied" : "Copy"}
                   </Button>
                 </div>
-                <div className="text-[11px] px-3 py-2 rounded-lg leading-relaxed" style={{ background: "rgba(255,255,255,0.03)", color: "var(--text)" }}>
+                <div className="text-[12.5px] px-3 py-2 rounded-lg leading-relaxed" style={{ background: "rgba(255,255,255,0.03)", color: "var(--text)" }}>
                   {result.description}
                 </div>
               </div>
 
               <div className="mb-4">
                 <div className="flex items-center justify-between mb-1">
-                  <div className="text-[10px] font-medium" style={{ color: "var(--text-muted)" }}>Key features</div>
+                  <div className="text-[11.5px] font-medium" style={{ color: "var(--text-muted)" }}>Key features</div>
                   <Button size="sm" variant="ghost" onClick={() => copyToClipboard(result.features.join("\n"), "feat")}>
                     {copied === "feat" ? "Copied" : "Copy"}
                   </Button>
                 </div>
                 <div className="space-y-1">
                   {result.features.map((f, i) => (
-                    <div key={i} className="text-[11px] px-3 py-1.5 rounded-lg" style={{ background: "rgba(255,255,255,0.03)", color: "var(--text)" }}>
+                    <div key={i} className="text-[12.5px] px-3 py-1.5 rounded-lg" style={{ background: "rgba(255,255,255,0.03)", color: "var(--text)" }}>
                       {f}
                     </div>
                   ))}
@@ -265,14 +265,14 @@ export default function ProductImporterPage() {
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <div className="text-[10px] font-medium" style={{ color: "var(--text-muted)" }}>File names ({result.fileNames.length})</div>
+                  <div className="text-[11.5px] font-medium" style={{ color: "var(--text-muted)" }}>File names ({result.fileNames.length})</div>
                   <Button size="sm" variant="ghost" onClick={() => copyToClipboard(result.fileNames.join("\n"), "files")}>
                     {copied === "files" ? "Copied" : "Copy"}
                   </Button>
                 </div>
                 <div className="max-h-[160px] overflow-y-auto rounded-lg px-3 py-2" style={{ background: "rgba(255,255,255,0.03)" }}>
                   {result.fileNames.map((f, i) => (
-                    <div key={i} className="text-[10px] font-mono py-0.5" style={{ color: "var(--text-dim)" }}>
+                    <div key={i} className="text-[11.5px] font-mono py-0.5" style={{ color: "var(--text-dim)" }}>
                       {f}
                     </div>
                   ))}

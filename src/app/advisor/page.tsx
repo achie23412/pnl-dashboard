@@ -70,7 +70,7 @@ export default function AdvisorPage() {
         { label: "Low priority", value: String(lowCount) },
       ]}
     >
-      <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{visible.length} problem{visible.length !== 1 ? "s" : ""}</span>}>
+      <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{visible.length} problem{visible.length !== 1 ? "s" : ""}</span>}>
         <FilterSelect
           label="Priority"
           options={[
@@ -98,18 +98,18 @@ export default function AdvisorPage() {
                     <Badge tone={prio.tone}>{prio.label}</Badge>
                     <Badge>{CATEGORY_LABEL[s.category]}</Badge>
                   </div>
-                  <h3 className="text-[13px] font-semibold mb-1" style={{ color: "var(--text)" }}>
+                  <h3 className="text-[14.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>
                     {s.title}
                   </h3>
-                  <p className="text-[11px] mb-2" style={{ color: "var(--text-muted)" }}>
+                  <p className="text-[12.5px] mb-2" style={{ color: "var(--text-muted)" }}>
                     {s.description}
                   </p>
                   {s.action && (
                     <div
-                      className="text-[11px] px-3 py-2 rounded-lg mb-2"
+                      className="text-[12.5px] px-3 py-2 rounded-lg mb-2"
                       style={{
-                        background: "rgba(99,102,241,0.08)",
-                        border: "1px solid rgba(99,102,241,0.15)",
+                        background: "rgba(10,132,255,0.08)",
+                        border: "1px solid rgba(10,132,255,0.15)",
                         color: "var(--text-muted)",
                       }}
                     >
@@ -119,7 +119,7 @@ export default function AdvisorPage() {
                       {s.action}
                     </div>
                   )}
-                  <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+                  <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                     <span className="font-semibold">Why it matters:</span> {s.impact}
                   </div>
                 </div>

@@ -119,7 +119,7 @@ export default function FulfillmentRisksPage() {
 
       {/* Risk overview cards */}
       {summary && !loading && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
           {[
             {
               label: "Address errors",
@@ -146,14 +146,14 @@ export default function FulfillmentRisksPage() {
               color: "var(--text)",
             },
           ].map((card) => (
-            <div key={card.label} className="glass rounded-xl p-3">
-              <div className="text-[9px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>
+            <div key={card.label} className="glass rounded-2xl p-3">
+              <div className="text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>
                 {card.label}
               </div>
               <div className="text-[18px] font-bold tabular-nums" style={{ color: card.color }}>
                 {card.value}
               </div>
-              <div className="text-[9px] tabular-nums" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>
                 of {card.total} {card.label === "Active stores" ? "stores" : "orders"}
               </div>
             </div>
@@ -164,7 +164,7 @@ export default function FulfillmentRisksPage() {
       {/* Store risk summary */}
       {summary && Object.keys(summary.stores).length > 0 && (
         <Panel title="Shipping health per store" pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>
@@ -216,13 +216,13 @@ export default function FulfillmentRisksPage() {
                         <tr>
                           <td colSpan={6} className="px-3 pb-3">
                             <div className="rounded-lg p-3 mt-1" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                              <div className="text-[10px] font-medium mb-2" style={{ color: "var(--text-muted)" }}>
+                              <div className="text-[11.5px] font-medium mb-2" style={{ color: "var(--text-muted)" }}>
                                 {storeIssues.length} issue{storeIssues.length !== 1 ? "s" : ""} for {store}
                               </div>
                               {storeIssues.length === 0 ? (
-                                <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>No details for these issues.</div>
+                                <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>No details for these issues.</div>
                               ) : (
-                                <table className="w-full text-[10px]">
+                                <table className="w-full text-[11.5px]">
                                   <thead>
                                     <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                                       <th className="text-left py-1 px-2 font-medium" style={{ color: "var(--text-dim)" }}>Order</th>
@@ -273,7 +273,7 @@ export default function FulfillmentRisksPage() {
         <>
           <FilterBar
             right={
-              <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+              <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                 {filtered.length} products at risk
               </span>
             }
@@ -283,7 +283,7 @@ export default function FulfillmentRisksPage() {
                 <button
                   key={r}
                   onClick={() => setRiskFilter(r)}
-                  className="px-2 py-0.5 rounded text-[10px] transition-colors"
+                  className="px-2 py-0.5 rounded text-[11.5px] transition-colors"
                   style={{
                     background: riskFilter === r ? "rgba(255,255,255,0.1)" : "transparent",
                     color: riskFilter === r ? "var(--text)" : "var(--text-muted)",
@@ -296,7 +296,7 @@ export default function FulfillmentRisksPage() {
           </FilterBar>
 
           <Panel title="Products at risk" pad={false}>
-            <table className="w-full text-[11px]">
+            <table className="w-full text-[12.5px]">
               <thead>
                 <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                   <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Risk</th>
@@ -318,7 +318,7 @@ export default function FulfillmentRisksPage() {
                     <td className={TD}>
                       <div className="max-w-[200px] truncate" style={{ color: "var(--text)" }}>{p.name}</div>
                     </td>
-                    <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>
                       <div className="max-w-[120px] truncate">{p.variant || "—"}</div>
                     </td>
                     <td
@@ -330,17 +330,17 @@ export default function FulfillmentRisksPage() {
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
                       ${p.unit_price.toFixed(2)}
                     </td>
-                    <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>
                       {p.countries.join(", ") || "—"}
                     </td>
                     <td className={TD}>
-                      <div className="text-[10px] space-y-0.5">
+                      <div className="text-[11.5px] space-y-0.5">
                         {p.reasons.map((r, j) => (
                           <div key={j} style={{ color: p.risk === "high" ? "var(--red)" : "var(--orange)" }}>{r}</div>
                         ))}
                       </div>
                     </td>
-                    <td className={`${TD} tabular-nums text-[10px]`} style={{ color: "var(--text-dim)" }}>
+                    <td className={`${TD} tabular-nums text-[11.5px]`} style={{ color: "var(--text-dim)" }}>
                       {fmtDay(p.updated_at)}
                     </td>
                   </tr>
@@ -348,7 +348,7 @@ export default function FulfillmentRisksPage() {
               </tbody>
             </table>
             {filtered.length > 50 && (
-              <div className="text-center py-2 text-[10px]" style={{ color: "var(--text-dim)" }}>
+              <div className="text-center py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                 Showing 50 of {filtered.length} products
               </div>
             )}
@@ -367,7 +367,7 @@ export default function FulfillmentRisksPage() {
         </Notice>
       )}
 
-      <div className="text-[9px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
         <div>• Risk is based on stock and on when ShipGoods last updated the product.</div>
         <div>• High risk: out of stock, or 5 units or less. Medium risk: 20 units or less, or not updated for 30+ days.</div>
         <div>• Issue rate = (wrong addresses + stuck orders) ÷ all orders in the last 30 days.</div>

@@ -135,13 +135,13 @@ export default function InboxQueuePage() {
     return (
       <PageShell title="Inbox Queue" breadcrumb="Customer Service → Inbox Queue" description="All CommsLayer tickets from every store, sorted by how urgent they are. Goal: first reply within 2 hours.">
         <Panel title="Connect CommsLayer" sub="You only do this once. The page fills in by itself after the token is saved.">
-          <ol className="list-decimal pl-5 space-y-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+          <ol className="list-decimal pl-5 space-y-1.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
             <li>In CommsLayer go to <b>Settings → Integration tokens</b> and make a token called &quot;pnl-dashboard&quot;. (You need the Plus plan for this.)</li>
             <li>Give it these read scopes: <b>conversations:read, messages:read, contacts:read, reports:read</b>. Nothing with &quot;write&quot;.</li>
             <li>Copy the token. Go to Vercel → pnl-dashboard → Settings → Environment Variables. Add <b>COMMSLAYER_TOKEN</b> with the token as value (Production). Save and redeploy.</li>
             <li>One CommsLayer account per store? Then add one variable for each account: COMMSLAYER_TOKEN_SA, COMMSLAYER_TOKEN_CC, COMMSLAYER_TOKEN_WF…</li>
           </ol>
-          <div className="mt-3 text-[10px]" style={{ color: "var(--text-dim)" }}>The dashboard only reads tickets. It never sends or changes anything in CommsLayer.</div>
+          <div className="mt-3 text-[11.5px]" style={{ color: "var(--text-dim)" }}>The dashboard only reads tickets. It never sends or changes anything in CommsLayer.</div>
         </Panel>
       </PageShell>
     )
@@ -169,7 +169,7 @@ export default function InboxQueuePage() {
         </Notice>
       ) : null}
 
-      <FilterBar right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer, order or subject…" className="px-2.5 py-1 rounded-lg text-[10px] w-56 outline-none" style={field} />}>
+      <FilterBar right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer, order or subject…" className="px-2.5 py-1 rounded-lg text-[11.5px] w-56 outline-none" style={field} />}>
         <FilterSelect label="Store" options={Array.from(new Set(rows.map((r) => r.store || "Unknown"))).map((s) => ({ value: s, count: rows.filter((r) => (r.store || "Unknown") === s).length }))} value={fStore} onChange={setFStore} />
         <FilterSelect label="Priority" options={(["P1", "P2", "P3"] as const).map((p) => ({ value: p, count: rows.filter((r) => r.priority === p).length }))} value={fPrio} onChange={setFPrio} />
         <FilterSelect label="State" options={[
@@ -193,8 +193,8 @@ export default function InboxQueuePage() {
                 {shown.map((r) => (
                   <Fragment key={r.key}>
                     <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => openRow(r)}>
-                      <td className={`${TD} whitespace-nowrap`}><a href={safeHref(r.url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#a5b4fc" }}>#{r.display_id}</a></td>
-                      <td className={TD}><div style={{ color: "var(--text)" }}>{r.customer || "—"}</div><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.email}</div></td>
+                      <td className={`${TD} whitespace-nowrap`}><a href={safeHref(r.url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>#{r.display_id}</a></td>
+                      <td className={TD}><div style={{ color: "var(--text)" }}>{r.customer || "—"}</div><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.email}</div></td>
                       <td className={TD}>
                         <div className="max-w-[360px] truncate" style={{ color: "var(--text)" }} title={r.last_customer_message}>{r.subject}</div>
                         <div className="flex flex-wrap gap-1 mt-0.5">
@@ -204,29 +204,29 @@ export default function InboxQueuePage() {
                           {r.complaint && <Badge tone="red">Product complaint</Badge>}
                         </div>
                       </td>
-                      <td className={`${TD} text-[10px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.store || r.inbox}</td>
+                      <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.store || r.inbox}</td>
                       <td className={TD}><Badge tone={P_TONE[r.priority]}>{r.priority}{r.priority_source === "manual" ? " ·set" : ""}</Badge></td>
                       <td className={`${TD} text-right tabular-nums whitespace-nowrap`} style={{ color: r.sla_breached ? "var(--red)" : r.waiting_on_us ? "#fbbf24" : "var(--text-dim)" }}>{r.waiting_on_us ? ago(r.waiting_since) : r.details === "pending" ? "checking…" : r.status === "open" ? "replied" : r.status}</td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.owner || "—"}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.owner || "—"}</td>
                     </tr>
                     {open === r.key && (
-                      <tr><td colSpan={7} className="px-3 pb-3 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        {r.last_customer_message && <div className="mb-2 p-2 rounded-lg text-[11px]" style={{ background: "rgba(255,255,255,0.03)" }}>Customer: “{r.last_customer_message}”</div>}
+                      <tr><td colSpan={7} className="px-3 pb-3 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
+                        {r.last_customer_message && <div className="mb-2 p-2 rounded-lg text-[12.5px]" style={{ background: "rgba(255,255,255,0.03)" }}>Customer: “{r.last_customer_message}”</div>}
                         <div className="grid gap-2 sm:grid-cols-3 mb-2">
                           <PillSelect label="Store" value={form.store || ""} onChange={(v) => setForm({ ...form, store: v || null })} options={[{ value: "", label: "auto" }, ...STORES.map((s) => ({ value: s }))]} fullWidth />
                           <PillSelect label="Priority" value={form.priority || ""} onChange={(v) => setForm({ ...form, priority: (v || undefined) as InboxRow["priority"] })} options={[{ value: "", label: `auto (${r.priority_source === "rule" ? r.priority : "rule"})` }, { value: "P1", label: "P1 now" }, { value: "P2", label: "P2 same shift" }, { value: "P3", label: "P3" }]} fullWidth />
-                          <input value={form.owner || ""} onChange={(e) => setForm({ ...form, owner: e.target.value })} placeholder="Owner" className="px-2 py-1 rounded-md text-[11px]" style={field} />
-                          <input value={form.order_number || ""} onChange={(e) => setForm({ ...form, order_number: e.target.value })} placeholder="Order number (#1042)" className="px-2 py-1 rounded-md text-[11px]" style={field} />
-                          <input value={form.scenario || ""} onChange={(e) => setForm({ ...form, scenario: e.target.value })} placeholder="Playbook case (e.g. D6, E4)" className="px-2 py-1 rounded-md text-[11px]" style={field} />
-                          <input value={form.product_title || ""} onChange={(e) => setForm({ ...form, product_title: e.target.value })} placeholder="Product (as on the order)" className="px-2 py-1 rounded-md text-[11px]" style={field} />
+                          <input value={form.owner || ""} onChange={(e) => setForm({ ...form, owner: e.target.value })} placeholder="Owner" className="px-2 py-1 rounded-md text-[12.5px]" style={field} />
+                          <input value={form.order_number || ""} onChange={(e) => setForm({ ...form, order_number: e.target.value })} placeholder="Order number (#1042)" className="px-2 py-1 rounded-md text-[12.5px]" style={field} />
+                          <input value={form.scenario || ""} onChange={(e) => setForm({ ...form, scenario: e.target.value })} placeholder="Playbook case (e.g. D6, E4)" className="px-2 py-1 rounded-md text-[12.5px]" style={field} />
+                          <input value={form.product_title || ""} onChange={(e) => setForm({ ...form, product_title: e.target.value })} placeholder="Product (as on the order)" className="px-2 py-1 rounded-md text-[12.5px]" style={field} />
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <label className="flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={!!form.complaint} onChange={(e) => setForm({ ...form, complaint: e.target.checked })} /> Product complaint (also shows on Risky Products and Quality Checks)</label>
-                          <input value={form.note || ""} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Note" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[200px]" style={field} />
+                          <label className="flex items-center gap-1.5 text-[12.5px]"><input type="checkbox" checked={!!form.complaint} onChange={(e) => setForm({ ...form, complaint: e.target.checked })} /> Product complaint (also shows on Risky Products and Quality Checks)</label>
+                          <input value={form.note || ""} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Note" className="px-2 py-1 rounded-md text-[12.5px] flex-1 min-w-[200px]" style={field} />
                           <Button size="sm" variant="primary" disabled={saving || (!!form.complaint && (!form.product_title || !(form.store || r.store)))} onClick={() => save(r)}>{saving ? "Saving…" : "Save"}</Button>
                           <Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Close</Button>
                         </div>
-                        {r.priority === "P1" && <div className="mt-2 text-[10px]" style={{ color: "var(--red)" }}>P1: check Disputes / Chargebacks first. Never refund while a chargeback is open. The CS Manager handles it (playbook 1.5 / E4–E5).</div>}
+                        {r.priority === "P1" && <div className="mt-2 text-[11.5px]" style={{ color: "var(--red)" }}>P1: check Disputes / Chargebacks first. Never refund while a chargeback is open. The CS Manager handles it (playbook 1.5 / E4–E5).</div>}
                       </td></tr>
                     )}
                   </Fragment>
@@ -236,7 +236,7 @@ export default function InboxQueuePage() {
           </div>
         </Panel>
       )}
-      {data?.fetchedAt && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>Loaded from CommsLayer at {new Date(data.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Priority rules (CS playbook section 2): P1 = chargeback, dispute, bank, lawyer or AMEX. P2 = cancel, address change, not received, wrong, missing or defective item. P3 = everything else. If the rule is wrong, set the priority by hand on the ticket.</div>}
+      {data?.fetchedAt && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Loaded from CommsLayer at {new Date(data.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Priority rules (CS playbook section 2): P1 = chargeback, dispute, bank, lawyer or AMEX. P2 = cancel, address change, not received, wrong, missing or defective item. P3 = everything else. If the rule is wrong, set the priority by hand on the ticket.</div>}
     </PageShell>
   )
 }

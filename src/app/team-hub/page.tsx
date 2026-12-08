@@ -70,7 +70,7 @@ function fmtTime(iso: string | null) {
 function activityColor(pct: number) {
   if (pct >= 70) return "var(--green, #4ade80)"
   if (pct >= 40) return "var(--amber, #fbbf24)"
-  if (pct > 0) return "var(--red, #f87171)"
+  if (pct > 0) return "var(--red, #ff453a)"
   return "var(--text-dim)"
 }
 
@@ -92,7 +92,7 @@ function ActivityBar({ pct }: { pct: number }) {
           }}
         />
       </div>
-      <span className="tabular-nums text-[10px]" style={{ color: activityColor(pct) }}>
+      <span className="tabular-nums text-[11.5px]" style={{ color: activityColor(pct) }}>
         {pct}%
       </span>
     </div>
@@ -194,7 +194,7 @@ export default function TeamHubPage() {
               Add a Hubstaff token to see the team here.
             </p>
             <div
-              className="text-left text-[11px] p-3 rounded-lg space-y-2"
+              className="text-left text-[12.5px] p-3 rounded-lg space-y-2"
               style={{ background: "rgba(255,255,255,0.04)" }}
             >
               <div className="font-medium" style={{ color: "var(--text)" }}>
@@ -203,8 +203,8 @@ export default function TeamHubPage() {
               <ol className="list-decimal pl-4 space-y-1" style={{ color: "var(--text-muted)" }}>
                 <li>Go to <strong>developer.hubstaff.com</strong> → Account → Personal Access Tokens</li>
                 <li>Create a token with these permissions (scopes): openid, hubstaff:read, tasks:read</li>
-                <li>Add the refresh token to Vercel: <code className="px-1 py-0.5 rounded text-[10px]" style={{ background: "rgba(255,255,255,0.06)" }}>HUBSTAFF_REFRESH_TOKEN=your_token</code></li>
-                <li>Optional: <code className="px-1 py-0.5 rounded text-[10px]" style={{ background: "rgba(255,255,255,0.06)" }}>HUBSTAFF_ORG_ID=your_org_id</code> (found automatically if you leave it out)</li>
+                <li>Add the refresh token to Vercel: <code className="px-1 py-0.5 rounded text-[11.5px]" style={{ background: "rgba(255,255,255,0.06)" }}>HUBSTAFF_REFRESH_TOKEN=your_token</code></li>
+                <li>Optional: <code className="px-1 py-0.5 rounded text-[11.5px]" style={{ background: "rgba(255,255,255,0.06)" }}>HUBSTAFF_ORG_ID=your_org_id</code> (found automatically if you leave it out)</li>
                 <li>Deploy the dashboard again (Redeploy in Vercel)</li>
               </ol>
             </div>
@@ -224,7 +224,7 @@ export default function TeamHubPage() {
               <button
                 key={t}
                 onClick={() => setTab(t)}
-                className="px-3 py-1 rounded-md text-[11px] font-medium transition-colors capitalize"
+                className="px-3 py-1 rounded-md text-[12.5px] font-medium transition-colors capitalize"
                 style={{
                   background: tab === t ? "rgba(255,255,255,0.08)" : "transparent",
                   color: tab === t ? "var(--text)" : "var(--text-dim)",
@@ -240,7 +240,7 @@ export default function TeamHubPage() {
             <>
               <FilterBar
                 right={
-                  <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+                  <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                     {filteredMembers.length} members
                   </span>
                 }
@@ -251,7 +251,7 @@ export default function TeamHubPage() {
 
               {filteredMembers.length > 0 && (
                 <Panel pad={false}>
-                  <table className="w-full text-[11px]">
+                  <table className="w-full text-[12.5px]">
                     <thead>
                       <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                         <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Member</th>
@@ -272,7 +272,7 @@ export default function TeamHubPage() {
                               <div className="font-medium" style={{ color: "var(--text)" }}>
                                 {m.name}
                               </div>
-                              <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+                              <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                                 {m.timezone}
                               </div>
                             </div>
@@ -288,7 +288,7 @@ export default function TeamHubPage() {
                                 }}
                               />
                               <span
-                                className="text-[10px]"
+                                className="text-[11.5px]"
                                 style={{
                                   color: m.online ? "var(--green, #4ade80)" : "var(--text-dim)",
                                 }}
@@ -312,7 +312,7 @@ export default function TeamHubPage() {
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
                             {m.active_tasks > 0 ? m.active_tasks : "—"}
                           </td>
-                          <td className={`${TD} text-right text-[10px]`} style={{ color: "var(--text-dim)" }}>
+                          <td className={`${TD} text-right text-[11.5px]`} style={{ color: "var(--text-dim)" }}>
                             {fmtTime(m.last_active)}
                           </td>
                         </tr>
@@ -329,27 +329,27 @@ export default function TeamHubPage() {
               {/* Activity summary */}
               {members.length > 0 && (
                 <Panel title="Activity overview">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
                     <div>
-                      <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>Average activity today</div>
+                      <div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>Average activity today</div>
                       <div className="text-lg font-semibold tabular-nums" style={{ color: activityColor(teamData.stats.avg_activity_today) }}>
                         {teamData.stats.avg_activity_today}%
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>Online / Total</div>
+                      <div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>Online / Total</div>
                       <div className="text-lg font-semibold tabular-nums" style={{ color: "var(--text)" }}>
                         {teamData.stats.online_now} / {teamData.stats.total_members}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>Total hours today</div>
+                      <div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>Total hours today</div>
                       <div className="text-lg font-semibold tabular-nums" style={{ color: "var(--text)" }}>
                         {teamData.stats.total_hours_today}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>Active tasks</div>
+                      <div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>Active tasks</div>
                       <div className="text-lg font-semibold tabular-nums" style={{ color: "var(--text)" }}>
                         {teamData.stats.active_tasks}
                       </div>
@@ -365,7 +365,7 @@ export default function TeamHubPage() {
             <>
               {tasks.length > 0 ? (
                 <Panel pad={false}>
-                  <table className="w-full text-[11px]">
+                  <table className="w-full text-[12.5px]">
                     <thead>
                       <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                         <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Task</th>
@@ -415,7 +415,7 @@ export default function TeamHubPage() {
               {/* Projects list */}
               {projects.length > 0 && (
                 <Panel title="Projects" pad={false}>
-                  <table className="w-full text-[11px]">
+                  <table className="w-full text-[12.5px]">
                     <thead>
                       <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                         <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Project</th>
@@ -448,7 +448,7 @@ export default function TeamHubPage() {
           {/* OnlineJobs.ph Timeproof */}
           <TimeproofPanel />
 
-          <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
             Data comes from Hubstaff and updates every 5 minutes. Activity % = time with mouse or keyboard use ÷ tracked time.
           </div>
         </>

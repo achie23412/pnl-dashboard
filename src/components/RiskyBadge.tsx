@@ -11,8 +11,8 @@ export function RiskyBadge({ risk }: { risk: ProductRisk | null }) {
       href="/risky-products"
       onClick={(e) => e.stopPropagation()}
       title={`${rate}% refunded (${orders}) · €${risk.net_loss_eur.toFixed(0)} lost on refunds. Click to open Risky Products.`}
-      className="shrink-0 inline-flex items-center rounded px-1.5 py-0.5 ml-1.5 align-middle text-[9px] font-semibold whitespace-nowrap"
-      style={{ background: "rgba(248,113,113,0.15)", color: "var(--red)", border: "1px solid rgba(248,113,113,0.3)" }}
+      className="shrink-0 inline-flex items-center rounded px-1.5 py-0.5 ml-1.5 align-middle text-[10.5px] font-semibold whitespace-nowrap"
+      style={{ background: "rgba(255,69,58,0.15)", color: "var(--red)", border: "1px solid rgba(255,69,58,0.3)" }}
     >
       Risky {rate}%
     </a>

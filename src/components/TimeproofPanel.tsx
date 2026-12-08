@@ -105,9 +105,9 @@ export function TimeproofPanel() {
 
   const right = (
     <>
-      <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="px-2 py-1 rounded-md text-[10px]" style={box} />
+      <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="px-2 py-1 rounded-md text-[11.5px]" style={box} />
       <Button size="sm" variant={showImport ? "secondary" : "primary"} onClick={() => { setShowImport(!showImport); setMsg(null) }}>{showImport ? "Close" : "Import hours"}</Button>
-      <a href={OJ_WORKERS_URL} target="_blank" rel="noopener noreferrer" className="text-[10px] underline" style={{ color: "#a5b4fc" }}>Open OnlineJobs.ph</a>
+      <a href={OJ_WORKERS_URL} target="_blank" rel="noopener noreferrer" className="text-[11.5px] underline" style={{ color: "#64b5ff" }}>Open OnlineJobs.ph</a>
     </>
   )
 
@@ -116,7 +116,7 @@ export function TimeproofPanel() {
       {/* The extension reads this to connect itself (Owner only, never shown) */}
       {syncKey && <span hidden data-timeproof-sync-key={syncKey} />}
       {syncKey && (
-        <div className="mb-3 text-[10px] flex flex-wrap items-center gap-2" style={{ color: "var(--text-muted)" }}>
+        <div className="mb-3 text-[11.5px] flex flex-wrap items-center gap-2" style={{ color: "var(--text-muted)" }}>
           <Badge tone={syncAgeH != null && syncAgeH < 30 ? "green" : "amber"}>
             {syncAgeH == null ? "Auto-sync: no hours yet" : syncAgeH < 30 ? `Auto-sync OK · last ${Math.round(syncAgeH)} hours ago` : `Last sync ${Math.round(syncAgeH / 24)} days ago`}
           </Badge>
@@ -127,23 +127,23 @@ export function TimeproofPanel() {
       )}
       {showImport && (
         <div className="mb-3 rounded-lg p-3" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
-          <ol className="text-[10px] mb-2 list-decimal pl-4 space-y-0.5" style={{ color: "var(--text-muted)" }}>
+          <ol className="text-[11.5px] mb-2 list-decimal pl-4 space-y-0.5" style={{ color: "var(--text-muted)" }}>
             <li>On OnlineJobs.ph, open <b>My Account → Your Workers → Show Timeproof</b> for the worker and pick the month.</li>
             <li>Press <b>Cmd+A</b>, then <b>Cmd+C</b>, and paste the whole page below. Lines like <code>2026-11-01 08:55</code> work too.</li>
             <li>Click <b>Read paste</b>, check the days, then <b>Save</b>. Saving again replaces the same days.</li>
           </ol>
-          <textarea value={text} onChange={(e) => { setText(e.target.value); setPreview(null) }} rows={6} placeholder="Paste the Timeproof calendar here" className="w-full px-2 py-1.5 rounded-md text-[11px] font-mono" style={box} />
+          <textarea value={text} onChange={(e) => { setText(e.target.value); setPreview(null) }} rows={6} placeholder="Paste the Timeproof calendar here" className="w-full px-2 py-1.5 rounded-md text-[12.5px] font-mono" style={box} />
           <div className="flex flex-wrap items-center gap-2 mt-2">
             <Button size="sm" onClick={read} disabled={busy || !text.trim()}>{busy && !preview ? "Reading…" : "Read paste"}</Button>
             {preview && preview.days.length > 0 && (
               <>
-                <input value={importName} onChange={(e) => setImportName(e.target.value)} placeholder="Worker name" className="px-2 py-1 rounded-md text-[10px]" style={box} />
+                <input value={importName} onChange={(e) => setImportName(e.target.value)} placeholder="Worker name" className="px-2 py-1 rounded-md text-[11.5px]" style={box} />
                 <Button size="sm" variant="primary" onClick={save} disabled={busy || !importName.trim()}>{busy ? "Saving…" : `Save ${preview.days.length} days`}</Button>
               </>
             )}
           </div>
           {preview && (
-            <div className="mt-2 text-[10px]" style={{ color: "var(--text-muted)" }}>
+            <div className="mt-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
               {preview.days.length > 0 ? (
                 <>
                   Read <b>{preview.days.length} days</b>{preview.month ? ` of ${preview.month}` : ""}, total <b>{fmtMinutes(preview.parsedTotal)}</b>
@@ -160,10 +160,10 @@ export function TimeproofPanel() {
       )}
       {msg && <div className="mb-2"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
       {err ? <Notice tone="error">{err}</Notice> : !data ? <Loading /> : workerNames.length === 0 ? (
-        <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>No Timeproof hours saved for {month} yet. Click <b>Import hours</b> to paste them.</div>
+        <div className="text-[12.5px]" style={{ color: "var(--text-muted)" }}>No Timeproof hours saved for {month} yet. Click <b>Import hours</b> to paste them.</div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2 mb-2 text-[10px]">
+          <div className="flex flex-wrap items-center gap-2 mb-2 text-[11.5px]">
             {workerNames.length > 1 && (
               <select value={activeWorker} onChange={(e) => { setWorker(e.target.value); setHsUser("") }} className="px-2 py-1 rounded-md" style={box}>
                 {workerNames.map((w) => <option key={w} value={w}>{w}</option>)}
@@ -209,7 +209,7 @@ export function TimeproofPanel() {
               </tbody>
             </table>
           </div>
-          <div className="text-[9px] mt-2" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
             OnlineJobs.ph shows days in your timezone; Hubstaff uses the worker&apos;s, so hours can shift to the day before or after. Compare the totals. Differences over 30 minutes are amber.
           </div>
         </>

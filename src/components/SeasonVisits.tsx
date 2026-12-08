@@ -51,15 +51,15 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
   const list = data.alerts.filter((a) => !market || a.market === market)
   if (!list.length) return null
   return (
-    <div className="glass rounded-xl p-3 mb-4" style={{ border: "1px solid rgba(251,191,36,0.35)", background: "rgba(251,191,36,0.06)" }}>
+    <div className="glass rounded-2xl p-3 mb-4" style={{ border: "1px solid rgba(251,191,36,0.35)", background: "rgba(251,191,36,0.06)" }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-        <span className="text-[12px] font-semibold" style={{ color: "var(--orange)" }}>Peak starting · {list.length}</span>
-        {compact && <Link href="/season-board" className="text-[10px] underline" style={{ color: "var(--accent)" }}>Open Season Board</Link>}
+        <span className="text-[13.5px] font-semibold" style={{ color: "var(--orange)" }}>Peak starting · {list.length}</span>
+        {compact && <Link href="/season-board" className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Open Season Board</Link>}
       </div>
       {list.slice(0, compact ? 4 : 20).map((a) => {
         const key = `${a.market}|${a.category}`
         return (
-          <div key={key} className="py-1.5 text-[11px]" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+          <div key={key} className="py-1.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
             <div className="flex flex-wrap items-center gap-2 cursor-pointer" onClick={() => setOpen(open === key ? null : key)}>
               <Badge tone={a.kind === "rising" ? "red" : "amber"}>{a.kind === "rising" ? "Rising" : "Peak soon"}</Badge>
               <span className="font-medium" style={{ color: "var(--text)" }}>{a.category} · {a.market}</span>
@@ -70,7 +70,7 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
               </span>
             </div>
             {!compact && open === key && (
-              <div className="grid gap-3 md:grid-cols-2 mt-2 pl-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
+              <div className="grid gap-3 md:grid-cols-2 mt-2 pl-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                 <div>
                   <div className="font-semibold mb-0.5" style={{ color: "var(--text)" }}>Push budget on (live in your store)</div>
                   {a.ourExamples.length ? a.ourExamples.map((t) => <div key={t} className="truncate">{t}</div>) : <div>None live: list a test batch of 15 (see What to list next below).</div>}
@@ -94,12 +94,12 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
           </div>
         )
       })}
-      {compact && list.length > 4 && <div className="text-[10px] mt-1" style={{ color: "var(--text-dim)" }}>+{list.length - 4} more on the Season Board</div>}
+      {compact && list.length > 4 && <div className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>+{list.length - 4} more on the Season Board</div>}
     </div>
   )
 }
 
-const PALETTE = ["#a5b4fc", "#fbbf24", "#34d399", "#f472b6", "#60a5fa", "#fb923c", "#c084fc", "#2dd4bf"]
+const PALETTE = ["#64b5ff", "#fbbf24", "#30d158", "#f472b6", "#60a5fa", "#fb923c", "#c084fc", "#2dd4bf"]
 
 function LineChart({ lines, months }: { lines: SeasonLine[]; months: string[] }) {
   const W = 720
@@ -163,11 +163,11 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
       sub={`Monthly visitors of tracked competitors per clothing type (TrendTrack). Saved every month, so the line grows over time. Hover over a point to see the numbers. ${data?.lastSnapshot ? `Last read ${new Date(data.lastSnapshot).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.` : "Not read from TrendTrack yet."}`}
       right={<Button size="sm" onClick={snapshot} disabled={busy}>{busy ? "Reading TrendTrack…" : "Read TrendTrack now"}</Button>}
     >
-      {msg && <div className="text-[10px] mb-2" style={{ color: "var(--text-muted)" }}>{msg}</div>}
+      {msg && <div className="text-[11.5px] mb-2" style={{ color: "var(--text-muted)" }}>{msg}</div>}
       {error && <Notice tone="error">Could not load competitor visitors: {error}</Notice>}
       {!data && !error && <Loading>Loading competitor visitors…</Loading>}
       {data && !mine.length && (
-        <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>No competitor in {market} has visitor numbers yet. Add competitors for this market on the Competitor Tracker. TrendTrack is read every morning.</div>
+        <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>No competitor in {market} has visitor numbers yet. Add competitors for this market on the Competitor Tracker. TrendTrack is read every morning.</div>
       )}
       {mine.length > 0 && (
         <>
@@ -182,7 +182,7 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
                     const cur = picked || mine.slice(0, 5).map((x) => x.category)
                     setPicked(cur.includes(l.category) ? cur.filter((x) => x !== l.category) : [...cur, l.category])
                   }}
-                  className="rounded-md px-2 py-0.5 text-[10px]"
+                  className="rounded-md px-2 py-0.5 text-[11.5px]"
                   style={{ border: `1px solid ${on ? c : "rgba(255,255,255,0.1)"}`, color: on ? "var(--text)" : "var(--text-dim)" }}
                   title={`${l.stores} stores`}
                 >
@@ -195,7 +195,7 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
             })}
           </div>
           <LineChart lines={shown} months={months} />
-          <div className="text-[9px] mt-1" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
             % = latest month vs the month before, same stores. &quot;All fashion&quot; = every tracked competitor in {market}. A store&apos;s category comes from its niche on the Competitor Tracker (general stores count only in All fashion).
             Peak starting = visitors up more than {data?.rule.risePct}% month-over-month (at least {k(data?.rule.minVisits || 0)} visits, {data?.rule.minStores} stores) or within {data?.rule.peakWeeks} weeks of last year&apos;s peak month.
           </div>

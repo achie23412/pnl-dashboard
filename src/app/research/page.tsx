@@ -120,7 +120,7 @@ export default function ResearchPage() {
               <button
                 key={t.key}
                 onClick={() => setTab(t.key)}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-md text-[10px] font-semibold transition-all"
+                className="flex items-center gap-1.5 px-3 py-1 rounded-md text-[11.5px] font-semibold transition-all"
                 style={{
                   background: tab === t.key ? "rgba(255,255,255,0.08)" : "transparent",
                   color: tab === t.key ? "var(--text)" : "var(--text-dim)",
@@ -150,25 +150,25 @@ export default function ResearchPage() {
           {showForm && (
             <form
               onSubmit={handleSubmit}
-              className="glass rounded-xl p-4 mb-4 space-y-3"
+              className="glass rounded-2xl p-4 mb-4 space-y-3"
             >
               <SectionLabel>Checks before a test</SectionLabel>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-std">
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Product name</label>
+                  <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Product name</label>
                   <input type="text" required value={form.product_name} onChange={(e) => setForm({ ...form, product_name: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Niche / category</label>
+                  <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Niche / category</label>
                   <input type="text" value={form.niche} onChange={(e) => setForm({ ...form, niche: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>1. Google Trends category check</label>
+                <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>1. Google Trends category check</label>
                 <PillSelect
                   fullWidth
                   value={form.google_trends}
@@ -178,77 +178,77 @@ export default function ResearchPage() {
               </div>
 
               <div>
-                <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>2. Top-3 best-sellers (TrendTrack + Claude)</label>
+                <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>2. Top-3 best-sellers (TrendTrack + Claude)</label>
                 <textarea value={form.top_sellers} onChange={(e) => setForm({ ...form, top_sellers: e.target.value })} rows={2}
                   placeholder="e.g. Brand A: product X, Brand B: product Y"
-                  className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                  className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
               </div>
 
               <div>
-                <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>
+                <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>
                   3. Active ads of the competitor (need 25+)
                 </label>
                 <input type="number" value={form.active_ads ?? ""} onChange={(e) => setForm({ ...form, active_ads: e.target.value ? parseInt(e.target.value) : null })}
                   placeholder="Number of active ads"
-                  className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                  className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
                 {form.active_ads !== null && (
-                  <div className="text-[9px] mt-1" style={{ color: form.active_ads >= 25 ? "var(--green)" : "var(--red)" }}>
+                  <div className="text-[10.5px] mt-1" style={{ color: form.active_ads >= 25 ? "var(--green)" : "var(--red)" }}>
                     {form.active_ads >= 25 ? "Pass" : "Fail"}: {form.active_ads} active ads {form.active_ads >= 25 ? "(25+ required)" : "(need 25+)"}
                   </div>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-std">
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>4. Reach</label>
+                  <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>4. Reach</label>
                   <input type="number" value={form.reach ?? ""} onChange={(e) => setForm({ ...form, reach: e.target.value ? parseInt(e.target.value) : null })}
                     placeholder="e.g. 150000"
-                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Ad age (days)</label>
+                  <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Ad age (days)</label>
                   <input type="number" value={form.reach_age_days ?? ""} onChange={(e) => setForm({ ...form, reach_age_days: e.target.value ? parseInt(e.target.value) : null })}
                     placeholder="e.g. 10"
-                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
                 </div>
                 <div>
-                  <label className="flex items-center gap-2 text-[9px] mt-5" style={{ color: "var(--text-muted)" }}>
+                  <label className="flex items-center gap-2 text-[10.5px] mt-5" style={{ color: "var(--text-muted)" }}>
                     <input type="checkbox" checked={isCollection} onChange={(e) => setIsCollection(e.target.checked)} />
                     Collection ad (needs 2x the reach)
                   </label>
                 </div>
               </div>
               {reachResult && (
-                <div className="text-[9px]" style={{ color: reachResult.pass ? "var(--green)" : "var(--red)" }}>
+                <div className="text-[10.5px]" style={{ color: reachResult.pass ? "var(--green)" : "var(--red)" }}>
                   {reachResult.pass ? "Pass" : "Fail"}: reach {(form.reach ?? 0).toLocaleString()} vs required {reachResult.required.toLocaleString()}
                   {" "}(TSA table: {form.reach_age_days}d{isCollection ? ", collection 2x" : ""})
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-std">
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>5a. New ads per day</label>
+                  <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>5a. New ads per day</label>
                   <input type="text" value={form.new_ads_per_day} onChange={(e) => setForm({ ...form, new_ads_per_day: e.target.value })}
                     placeholder="e.g. 3-5/day"
-                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>5b. Momentum</label>
+                  <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>5b. Momentum</label>
                   <input type="text" value={form.momentum} onChange={(e) => setForm({ ...form, momentum: e.target.value })}
                     placeholder="e.g. increasing, peaking"
-                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
                 </div>
                 <div>
-                  <label className="flex items-center gap-2 text-[9px] mt-5" style={{ color: "var(--text-muted)" }}>
+                  <label className="flex items-center gap-2 text-[10.5px] mt-5" style={{ color: "var(--text-muted)" }}>
                     <input type="checkbox" checked={form.sold_by_multiple} onChange={(e) => setForm({ ...form, sold_by_multiple: e.target.checked })} />
                     5c. Sold by more than one store
                   </label>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-std">
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Verdict</label>
+                  <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Verdict</label>
                   <PillSelect
                     fullWidth
                     value={form.verdict}
@@ -257,9 +257,9 @@ export default function ResearchPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Notes</label>
+                  <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-dim)" }}>Notes</label>
                   <input type="text" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium" style={INPUT_STYLE} />
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium" style={INPUT_STYLE} />
                 </div>
               </div>
 
@@ -294,7 +294,7 @@ export default function ResearchPage() {
                     <tr key={e.id || i} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>
                         <div className="font-semibold" style={{ color: "var(--text)" }}>{e.product_name}</div>
-                        <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{e.niche}</div>
+                        <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{e.niche}</div>
                       </td>
                       <td className={TD}>
                         <Badge tone={e.google_trends === "rising" ? "green" : e.google_trends === "declining" ? "red" : "grey"}>

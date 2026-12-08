@@ -52,7 +52,7 @@ const VERDICT_META: Record<Verdict, { label: string; color: string; bg: string; 
   scale: { label: "Scale", color: "#4ade80", bg: "rgba(74,222,128,0.12)", tone: "green" },
   live: { label: "Live", color: "#60a5fa", bg: "rgba(96,165,250,0.12)", tone: "blue" },
   review: { label: "Review", color: "#fbbf24", bg: "rgba(251,191,36,0.12)", tone: "amber" },
-  draft: { label: "Draft", color: "#f87171", bg: "rgba(239,68,68,0.12)", tone: "red" },
+  draft: { label: "Draft", color: "#ff453a", bg: "rgba(255,69,58,0.12)", tone: "red" },
   new: { label: "New", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
   done: { label: "Done", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
 }
@@ -216,7 +216,7 @@ export default function ProductRulesPage() {
               <button
                 key={v}
                 onClick={() => setFVerdict(active ? "all" : v)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-all"
                 style={{
                   background: active ? meta.bg : "rgba(255,255,255,0.03)",
                   border: `1px solid ${active ? meta.color : "rgba(255,255,255,0.08)"}`,
@@ -235,7 +235,7 @@ export default function ProductRulesPage() {
       {/* Filters */}
       <FilterBar
         right={
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {visible.length} of {products.length} products
           </span>
         }
@@ -264,8 +264,8 @@ export default function ProductRulesPage() {
       ) : visible.length === 0 ? (
         <EmptyState title="No products match the filters">Clear the store or status filter to see all products.</EmptyState>
       ) : (
-        <div className="glass rounded-xl overflow-x-auto">
-          <table className="w-full text-[11px]" style={{ color: "var(--text)" }}>
+        <div className="glass rounded-2xl overflow-x-auto">
+          <table className="w-full text-[12.5px]" style={{ color: "var(--text)" }}>
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${thStyle} text-left`} style={{ color: "var(--text-dim)" }} onClick={() => toggleSort("verdict")}>
@@ -335,14 +335,14 @@ export default function ProductRulesPage() {
                           ) : p.product_name}
                         </span>
                         {isExpanded && (
-                          <span className="text-[9px] mt-0.5" style={{ color: vm.color }}>
+                          <span className="text-[10.5px] mt-0.5" style={{ color: vm.color }}>
                             {p.rule}
                           </span>
                         )}
                       </div>
                     </td>
                     <td className={TD}>
-                      <span className="inline-flex items-center gap-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
+                      <span className="inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[p.store] || "#666" }} />
                         {p.store}
                       </span>
@@ -359,7 +359,7 @@ export default function ProductRulesPage() {
                       style={{ color: roasColor }}
                       title={p.roas == null ? (p.ad_spend == null ? "No ad spend per product for this store (Meta/TikTok: only per store)" : "No ad spend on this product in this period, so no ROAS") : undefined}
                     >
-                      {p.roas != null ? x(p.roas) : p.ad_spend === 0 ? <span className="text-[9px]">no spend</span> : "—"}
+                      {p.roas != null ? x(p.roas) : p.ad_spend === 0 ? <span className="text-[10.5px]">no spend</span> : "—"}
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
@@ -372,8 +372,8 @@ export default function ProductRulesPage() {
                             : "No sales in this period"
                       }
                     >
-                      {p.be_roas != null ? x(p.be_roas) : p.cogs_usd == null ? <span className="text-[9px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
-                      {p.cogs_source === "estimate" && <span className="text-[8px] ml-1" style={{ color: "var(--orange)" }}>est.</span>}
+                      {p.be_roas != null ? x(p.be_roas) : p.cogs_usd == null ? <span className="text-[10.5px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
+                      {p.cogs_source === "estimate" && <span className="text-[9.5px] ml-1" style={{ color: "var(--orange)" }}>est.</span>}
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
@@ -384,9 +384,9 @@ export default function ProductRulesPage() {
                           : `Profit ${money(p.profit!, STORE_CURRENCY[p.store] || "EUR")} on ${money(p.sales_revenue, STORE_CURRENCY[p.store] || "EUR")} revenue${p.margin_basis === "before_ads" ? " (before ads: this store has no ad spend per product)" : ""}`
                       }
                     >
-                      {p.margin != null ? `${p.margin.toFixed(1)}%` : p.cogs_usd == null ? <span className="text-[9px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
-                      {p.cogs_source === "estimate" && <span className="text-[8px] ml-1" style={{ color: "var(--orange)" }}>est.</span>}
-                      {p.margin_basis === "before_ads" && <span className="text-[8px] ml-1" style={{ color: "var(--text-dim)" }}>pre-ads</span>}
+                      {p.margin != null ? `${p.margin.toFixed(1)}%` : p.cogs_usd == null ? <span className="text-[10.5px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
+                      {p.cogs_source === "estimate" && <span className="text-[9.5px] ml-1" style={{ color: "var(--orange)" }}>est.</span>}
+                      {p.margin_basis === "before_ads" && <span className="text-[9.5px] ml-1" style={{ color: "var(--text-dim)" }}>pre-ads</span>}
                     </td>
                   </tr>
                 )
@@ -399,13 +399,13 @@ export default function ProductRulesPage() {
       {/* Legend */}
       <Panel className="mt-4">
         <SectionLabel>How each status is decided (Ascend Drafting SOP)</SectionLabel>
-        <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[10px]" style={{ color: "var(--text-muted)" }}>
+        <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
           <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: SOP rules 1, 4, 7, 8, 10: spend but no sales, ROAS below 1, high spend with low ROAS, 30d ROAS below 1.7, spend not growing</div>
           <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: SOP rules 6, 9: ROAS going up or down, or below breakeven but not bad enough to draft yet</div>
           <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS above 2.2x with 3+ sales and spend above the threshold: add budget</div>
           <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: product is fine, nothing to do</div>
         </div>
-        <div className="text-[9px] mt-2" style={{ color: "var(--text-dim)" }}>
+        <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
           Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen) have ad spend per product from Google Shopping. The Meta store (LUMEGLASSES) only gets a status based on the whole store and on margin. Click a row to see the rule.
           {" "}Margin = (revenue − COGS − ad spend − media buyer fee − transaction fee) ÷ revenue, same as the profit sheet. Google stores: 6% transaction fee. Media buyer fee counts from its start date in Store Settings. Meta stores show margin before ads (pre-ads). Revenue and spend are in the store&apos;s own currency. Green = above the 20% net profit rule (Simo), orange = 0–20%, red = losing money.
         </div>

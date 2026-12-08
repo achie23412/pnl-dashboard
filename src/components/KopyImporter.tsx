@@ -23,9 +23,9 @@ interface Row {
   message?: string
 }
 
-const field = "bg-transparent border rounded-lg px-3 py-2 text-[11px]"
+const field = "bg-transparent border rounded-lg px-3 py-2 text-[12.5px]"
 const border = { borderColor: "rgba(255,255,255,0.08)", color: "var(--text)" }
-const btn = "px-3 py-1.5 rounded-lg text-[11px] font-medium"
+const btn = "px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
 
 export function KopyImporter() {
   const [mode, setMode] = useState<Mode>("single")
@@ -129,21 +129,21 @@ export function KopyImporter() {
 
   return (
     <>
-      <div className="glass rounded-xl p-4 mb-4">
+      <div className="glass rounded-2xl p-4 mb-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>Import products (Kopy-style)</div>
-          <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>Products always come in as <b>draft</b>. You publish them yourself in Shopify.</div>
+          <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Import products (Kopy-style)</div>
+          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Products always come in as <b>draft</b>. You publish them yourself in Shopify.</div>
         </div>
         <div className="flex flex-wrap gap-1 mb-3">
           {([["single", "Single product"], ["multiple", "Multiple product links"], ["collection", "Store or collection"]] as [Mode, string][]).map(([m, label]) => (
-            <button key={m} onClick={() => { setMode(m); setRows([]); setError(null) }} className="px-3 py-1.5 rounded-lg text-[11px] font-semibold" style={{ background: mode === m ? "rgba(255,255,255,0.08)" : "transparent", color: mode === m ? "#fff" : "var(--text-dim)" }}>
+            <button key={m} onClick={() => { setMode(m); setRows([]); setError(null) }} className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold" style={{ background: mode === m ? "rgba(255,255,255,0.08)" : "transparent", color: mode === m ? "#fff" : "var(--text-dim)" }}>
               {label}
             </button>
           ))}
         </div>
-        <div className="grid md:grid-cols-[1fr_200px_auto] gap-3 items-end">
+        <div className="grid md:grid-cols-[1fr_200px_auto] items-end gap-std">
           <div>
-            <label className="text-[10px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>
+            <label className="text-[11.5px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>
               {mode === "single" ? "Product link" : mode === "multiple" ? "Product links (one per line)" : "Store or collection link"}
             </label>
             {mode === "multiple" ? (
@@ -153,10 +153,10 @@ export function KopyImporter() {
             )}
           </div>
           <div>
-            <label className="text-[10px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Into store</label>
+            <label className="text-[11.5px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Into store</label>
             <PillSelect fullWidth value={store} onChange={setStore} options={STORES} />
             {room && room.limit > 0 && (
-              <div className="text-[10px] mt-1" style={{ color: room.changed >= room.limit ? "var(--red)" : "var(--text-dim)" }}>
+              <div className="text-[11.5px] mt-1" style={{ color: room.changed >= room.limit ? "var(--red)" : "var(--text-dim)" }}>
                 Google feed today: {room.changed}/{room.limit} products changed (max 10% per day). Drafts do not count.
                 Publishing does. So publish at most {Math.max(0, room.limit - room.changed)} more today.
               </div>
@@ -166,12 +166,12 @@ export function KopyImporter() {
             {busy && rows.length === 0 ? "Loading…" : "Load products"}
           </button>
         </div>
-        {error && <div className="text-[11px] mt-2" style={{ color: "var(--red)" }}>{error}</div>}
+        {error && <div className="text-[12.5px] mt-2" style={{ color: "var(--red)" }}>{error}</div>}
 
         {rows.length > 0 && (
           <div className="mt-3">
             <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Price:</span>
+              <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Price:</span>
               <PillSelect
                 value={rule}
                 onChange={(v) => setRule(v as Rule)}
@@ -183,7 +183,7 @@ export function KopyImporter() {
               />
               {rule !== "keep" && <input className={`${field} w-20`} style={border} value={ruleValue} onChange={(e) => setRuleValue(e.target.value)} />}
               {mode === "collection" && (
-                <button className="text-[10px] underline" style={{ color: "var(--text-muted)" }} onClick={() => setRows((rs) => rs.map((r) => ({ ...r, selected: !rs.every((x) => x.selected) })))}>select all / none</button>
+                <button className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }} onClick={() => setRows((rs) => rs.map((r) => ({ ...r, selected: !rs.every((x) => x.selected) })))}>select all / none</button>
               )}
               <button disabled={busy || selectedCount === 0} onClick={importSelected} className={btn} style={{ background: "var(--accent)", color: "#fff", opacity: busy || selectedCount === 0 ? 0.5 : 1 }}>
                 {busy ? "Importing…" : `Import ${selectedCount} as draft into ${store}`}
@@ -191,7 +191,7 @@ export function KopyImporter() {
             </div>
             <div className="max-h-[360px] overflow-y-auto space-y-1">
               {rows.map((r, i) => (
-                <label key={r.url} className="flex items-center gap-2 text-[10px] py-1" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                <label key={r.url} className="flex items-center gap-2 text-[11.5px] py-1" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
                   <input type="checkbox" checked={r.selected} disabled={r.state === "done" || (!r.title && r.state === "error")} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, selected: e.target.checked } : x)))} />
                   {r.image ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -209,26 +209,26 @@ export function KopyImporter() {
         )}
       </div>
 
-      <div className="glass rounded-xl p-4 mb-4">
+      <div className="glass rounded-2xl p-4 mb-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>Import queue <span className="font-normal" style={{ color: "var(--text-dim)" }}>(approved on Product Opportunities)</span></div>
+          <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Import queue <span className="font-normal" style={{ color: "var(--text-dim)" }}>(approved on Product Opportunities)</span></div>
           <div className="flex flex-wrap gap-2">
             {kopyLists.map(([s, urls]) => (
-              <button key={s} className="text-[10px] underline" style={{ color: "var(--text-muted)" }} onClick={() => navigator.clipboard.writeText(urls.join("\n"))}>
+              <button key={s} className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }} onClick={() => navigator.clipboard.writeText(urls.join("\n"))}>
                 Copy {urls.length} URL{urls.length === 1 ? "" : "s"} for Kopy ({s})
               </button>
             ))}
           </div>
         </div>
         {queued.length === 0 ? (
-          <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
             Nothing waiting. Approve products on <Link href="/opportunities" className="underline">Product Opportunities</Link> and send them here.
           </div>
         ) : (
           <div className="space-y-3">
             {queued.map((j) => (
               <div key={j.id} className="pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
-                <div className="text-[10px] mb-1" style={{ color: "var(--text-muted)" }}>
+                <div className="text-[11.5px] mb-1" style={{ color: "var(--text-muted)" }}>
                   <b style={{ color: "var(--text)" }}>{j.store}</b> ·{" "}
                   <a href={safeHref(j.source_url)} target="_blank" rel="noreferrer" className="underline">{j.source_url}</a>
                   {j.opportunity_id && <> · <Link href="/opportunities" className="underline">opportunity #{j.opportunity_id}</Link></>}
@@ -241,10 +241,10 @@ export function KopyImporter() {
         )}
         {jobs.some((j) => j.status === "imported") && (
           <details className="mt-3">
-            <summary className="text-[10px] cursor-pointer" style={{ color: "var(--text-dim)" }}>Recently imported ({jobs.filter((j) => j.status === "imported").length})</summary>
+            <summary className="text-[11.5px] cursor-pointer" style={{ color: "var(--text-dim)" }}>Recently imported ({jobs.filter((j) => j.status === "imported").length})</summary>
             <div className="mt-1 space-y-0.5">
               {jobs.filter((j) => j.status === "imported").slice(0, 50).map((j) => (
-                <div key={j.id} className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                <div key={j.id} className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                   {j.store} · {j.admin_url ? <a href={j.admin_url} target="_blank" rel="noreferrer" className="underline">draft {j.shopify_product_id}</a> : j.shopify_product_id} · from {j.source_url}
                   {j.opportunity_id && <> · <Link href={`/product-importer?opportunity=${j.opportunity_id}`} className="underline">redo listing</Link></>}
                 </div>

@@ -259,7 +259,7 @@ export default function ListingsPage() {
 
           {/* Filters */}
           <FilterBar
-            right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products…" className="px-3 py-1.5 rounded-lg text-[11px] w-[200px]" style={inputStyle} />}
+            right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products…" className="px-3 py-1.5 rounded-lg text-[12.5px] w-[200px]" style={inputStyle} />}
           >
             <FilterSelect
               label="Store"
@@ -297,17 +297,17 @@ export default function ListingsPage() {
                     <div key={k} className="rounded-lg overflow-hidden" style={{ background: "rgba(255,255,255,0.03)" }}>
                       <button
                         onClick={() => setOpenIssue(isOpen ? null : k)}
-                        className="w-full px-3 py-2 text-[11px] text-left flex items-center gap-2 hover:bg-white/[0.02] transition-colors"
+                        className="w-full px-3 py-2 text-[12.5px] text-left flex items-center gap-2 hover:bg-white/[0.02] transition-colors"
                       >
                         <span style={{ color: v.level === "critical" ? "var(--red)" : "var(--orange)" }}>{v.level === "critical" ? "●" : "○"}</span>
                         <span className="font-medium flex-1 min-w-0 truncate" style={{ color: "var(--text)" }}>{k}</span>
-                        <span className="text-[10px] px-1.5 rounded shrink-0" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{v.count}×</span>
-                        <span className="text-[10px] shrink-0" style={{ color: "var(--text-dim)" }}>{isOpen ? "▲" : "▼"}</span>
+                        <span className="text-[11.5px] px-1.5 rounded shrink-0" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{v.count}×</span>
+                        <span className="text-[11.5px] shrink-0" style={{ color: "var(--text-dim)" }}>{isOpen ? "▲" : "▼"}</span>
                       </button>
 
                       {isOpen && (
                         <div className="px-3 pb-3" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
-                          <div className="text-[10px] mt-2 mb-2" style={{ color: "var(--text-dim)" }}>Fix: {v.fix}</div>
+                          <div className="text-[11.5px] mt-2 mb-2" style={{ color: "var(--text-dim)" }}>Fix: {v.fix}</div>
 
                           {canAutoFix && unfixedProducts.length > 0 && (
                             <div className="mb-2">
@@ -320,7 +320,7 @@ export default function ListingsPage() {
                             </div>
                           )}
                           {canAutoFix && unfixedProducts.length === 0 && v.products.length > 0 && (
-                            <div className="mb-2 text-[10px] font-semibold" style={{ color: "var(--green)" }}>
+                            <div className="mb-2 text-[11.5px] font-semibold" style={{ color: "var(--green)" }}>
                               All {v.products.length} products fixed
                             </div>
                           )}
@@ -333,22 +333,22 @@ export default function ListingsPage() {
                               const changed = preview && preview !== p.title
 
                               return (
-                                <div key={pKey} className="flex items-start gap-2 rounded-md px-2 py-1.5" style={{ background: isFixed ? "rgba(52,211,153,0.06)" : "rgba(255,255,255,0.02)" }}>
+                                <div key={pKey} className="flex items-start gap-2 rounded-md px-2 py-1.5" style={{ background: isFixed ? "rgba(48,209,88,0.06)" : "rgba(255,255,255,0.02)" }}>
                                   {p.image ? (
                                     <img src={`${p.image}${p.image.includes("?") ? "&" : "?"}width=64`} alt="" className="w-8 h-8 rounded-md object-cover shrink-0 mt-0.5" loading="lazy" />
                                   ) : (
                                     <div className="w-8 h-8 rounded-md shrink-0 mt-0.5" style={{ background: "rgba(255,255,255,0.05)" }} />
                                   )}
                                   <div className="flex-1 min-w-0">
-                                    <div className="text-[11px] truncate" style={{ color: isFixed ? "var(--green)" : "var(--text)" }}>
+                                    <div className="text-[12.5px] truncate" style={{ color: isFixed ? "var(--green)" : "var(--text)" }}>
                                       {isFixed ? "✓ " : ""}{p.title}
                                     </div>
                                     {changed && !isFixed && (
-                                      <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+                                      <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
                                         → <span style={{ color: "var(--green)" }}>{preview}</span>
                                       </div>
                                     )}
-                                    <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
+                                    <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
                                   </div>
                                   <div className="flex items-center gap-1 shrink-0">
                                     {canAutoFix && !isFixed && changed && (
@@ -362,10 +362,10 @@ export default function ListingsPage() {
                                     {(() => {
                                       const gl = p.issues.find((x) => x.link && k.startsWith(`${x.field}:`))?.link
                                       return gl ? (
-                                        <a href={gl.href} onClick={(e) => e.stopPropagation()} className="px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: "rgba(239,68,68,0.15)", color: "#fecaca" }}>Fix →</a>
+                                        <a href={gl.href} onClick={(e) => e.stopPropagation()} className="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold" style={{ background: "rgba(255,69,58,0.15)", color: "#fecaca" }}>Fix →</a>
                                       ) : null
                                     })()}
-                                    <a href={p.adminUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="px-2.5 py-1 rounded-lg text-[10px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "var(--text)", border: "1px solid rgba(255,255,255,0.1)" }}>
+                                    <a href={p.adminUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="px-2.5 py-1 rounded-lg text-[11.5px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "var(--text)", border: "1px solid rgba(255,255,255,0.1)" }}>
                                       Shopify ↗
                                     </a>
                                   </div>
@@ -386,7 +386,7 @@ export default function ListingsPage() {
           {rows.length === 0 ? (
             <EmptyState title="No products match">Pick another store or &ldquo;Show&rdquo; option, or empty the search box.</EmptyState>
           ) : (
-          <div className="glass rounded-xl p-2">
+          <div className="glass rounded-2xl p-2">
             {rows.slice(0, limit).map((l) => {
               const key = `${l.store}-${l.id}`
               const c = l.issues.filter((i) => i.level === "critical").length
@@ -402,10 +402,10 @@ export default function ListingsPage() {
                       <div className="w-10 h-10 rounded-md shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />
                     )}
                     <div className="flex-1 min-w-0">
-                      <div className="text-[12px] truncate" style={{ color: isFixed ? "var(--green)" : "var(--text)" }}>
+                      <div className="text-[13.5px] truncate" style={{ color: isFixed ? "var(--green)" : "var(--text)" }}>
                         {isFixed ? "✓ " : ""}{l.title}
                       </div>
-                      <div className="text-[10px] truncate" style={{ color: "var(--text-dim)" }}>
+                      <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
                         {l.store} · {l.price.toFixed(2)}{l.compareAt ? ` (was ${l.compareAt.toFixed(2)})` : ""} · {l.inStock}/{l.variants} in stock
                         {l.alsoOn.length ? ` · also on ${l.alsoOn.join(", ")}` : ""}
                       </div>
@@ -415,7 +415,7 @@ export default function ListingsPage() {
                     {l.issues.length === 0 && <Badge tone="green">OK</Badge>}
                   </button>
                   {isOpen && (
-                    <div className="px-3 pb-3 pl-[60px] text-[11px]">
+                    <div className="px-3 pb-3 pl-[60px] text-[12.5px]">
                       {l.issues.length === 0 ? (
                         <div style={{ color: "var(--green)" }}>No issues found by these checks.</div>
                       ) : (
@@ -438,11 +438,11 @@ export default function ListingsPage() {
                                     How to fix: {i.fix} <span style={{ color: "var(--text-dim)" }}>({i.source})</span>
                                   </div>
                                   {i.link && (
-                                    <a href={i.link.href} className="inline-block mt-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: "rgba(239,68,68,0.15)", color: "#fecaca" }}>{i.link.label}</a>
+                                    <a href={i.link.href} className="inline-block mt-1 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold" style={{ background: "rgba(255,69,58,0.15)", color: "#fecaca" }}>{i.link.label}</a>
                                   )}
                                   {issueFixType && changed && !isFixed && (
                                     <div className="flex items-center gap-2 mt-1">
-                                      <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>→ <span style={{ color: "var(--green)" }}>{preview}</span></span>
+                                      <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>→ <span style={{ color: "var(--green)" }}>{preview}</span></span>
                                       <Button size="sm" onClick={() => requestFixSingle(l, issueFixType)}>
                                         Check &amp; fix
                                       </Button>
@@ -473,7 +473,7 @@ export default function ListingsPage() {
           </div>
           )}
 
-          <div className="text-[10px] mt-3" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[11.5px] mt-3" style={{ color: "var(--text-dim)" }}>
             Live = published on the online store. Read from each store&apos;s public product feed, updated every 15 min (loaded {new Date(data.fetchedAt).toLocaleTimeString()}).
             Auto-fix works for: repeated words, colour in title, size in title. Every fix first opens a window to check the changes. Nothing goes to Shopify until you confirm.
           </div>
@@ -487,8 +487,8 @@ export default function ListingsPage() {
             {/* Header */}
             <div className="px-5 py-4 flex items-center gap-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
               <div className="flex-1">
-                <div className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>Check the title changes</div>
-                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+                <div className="text-[14.5px] font-semibold" style={{ color: "var(--text)" }}>Check the title changes</div>
+                <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
                   {pendingFixes.length} product{pendingFixes.length !== 1 ? "s" : ""} · untick the ones you don&apos;t want to change
                 </div>
               </div>
@@ -499,7 +499,7 @@ export default function ListingsPage() {
 
             {/* Select all / none */}
             <div className="px-5 py-2 flex items-center gap-3" style={{ background: "rgba(255,255,255,0.02)" }}>
-              <label className="flex items-center gap-2 text-[11px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
+              <label className="flex items-center gap-2 text-[12.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
                 <input
                   type="checkbox"
                   checked={checkedCount === pendingFixes.length}
@@ -518,8 +518,8 @@ export default function ListingsPage() {
                   key={`${f.store}-${f.productId}`}
                   className="flex items-start gap-3 rounded-lg px-3 py-2 cursor-pointer transition-colors hover:bg-white/[0.02]"
                   style={{
-                    background: f.checked ? "rgba(99,102,241,0.06)" : "rgba(255,255,255,0.01)",
-                    border: `1px solid ${f.checked ? "rgba(99,102,241,0.2)" : "rgba(255,255,255,0.05)"}`,
+                    background: f.checked ? "rgba(10,132,255,0.06)" : "rgba(255,255,255,0.01)",
+                    border: `1px solid ${f.checked ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.05)"}`,
                     opacity: f.checked ? 1 : 0.5,
                   }}
                 >
@@ -536,13 +536,13 @@ export default function ListingsPage() {
                     <div className="w-8 h-8 rounded-md shrink-0 mt-0.5" style={{ background: "rgba(255,255,255,0.05)" }} />
                   )}
                   <div className="flex-1 min-w-0">
-                    <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+                    <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
                       <span style={{ textDecoration: "line-through", opacity: 0.6 }}>{f.oldTitle}</span>
                     </div>
-                    <div className="text-[11px] mt-0.5" style={{ color: "var(--green)" }}>
+                    <div className="text-[12.5px] mt-0.5" style={{ color: "var(--green)" }}>
                       → {f.newTitle}
                     </div>
-                    <div className="text-[9px] mt-0.5" style={{ color: "var(--text-dim)" }}>{f.store}</div>
+                    <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{f.store}</div>
                   </div>
                 </label>
               ))}
@@ -567,7 +567,7 @@ export default function ListingsPage() {
               <Button variant="primary" onClick={confirmAndPush} disabled={pushing || checkedCount === 0}>
                 {pushing ? "Saving to Shopify…" : `Confirm and save ${checkedCount} change${checkedCount !== 1 ? "s" : ""} to Shopify`}
               </Button>
-              <div className="ml-auto text-[10px]" style={{ color: "var(--text-dim)" }}>
+              <div className="ml-auto text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                 Changes go live on Shopify right away.
               </div>
             </div>

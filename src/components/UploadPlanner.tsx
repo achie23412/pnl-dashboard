@@ -98,19 +98,19 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
   const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
 
   return (
-    <div className="glass rounded-xl p-4 mb-4" style={{ border: "1px solid rgba(99,102,241,0.25)" }}>
+    <div className="glass rounded-2xl p-4 mb-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
       <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between text-left" aria-expanded={open}>
         <div>
-          <div className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>Plan the next upload</div>
-          <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Plan the next upload</div>
+          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             How many products to upload, and which ones, based on your data. It selects them in the list below. Nothing is approved until you click Approve.
           </div>
         </div>
-        <span className="text-[11px]" style={{ color: "#a5b4fc" }}>{open ? "Hide" : "Open"}</span>
+        <span className="text-[12.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</span>
       </button>
 
       {open && (
-        <div className="mt-3 text-[11px]" style={{ color: "var(--text)" }}>
+        <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <PillSelect label="Store" value={store} onChange={(v) => { setStore(v); setPlan(null) }} options={Object.keys(STORES)} />
             <PillSelect
@@ -119,11 +119,11 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
               onChange={(v) => { setDays(Number(v)); setPlan(null) }}
               options={[1, 3, 7, 14].map((d) => ({ value: String(d), label: `next ${d} day${d === 1 ? "" : "s"}` }))}
             />
-            <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#6366f1,#8b5cf6)", color: "#fff" }}>
+            <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
               {busy ? "Reading your data… (~20s)" : "Build batch"}
             </button>
           </div>
-          {err && <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(239,68,68,0.1)", color: "#f87171" }}>{err}</div>}
+          {err && <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
 
           {plan && (
             <>
@@ -135,9 +135,9 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                   { l: "Good candidates", v: String(plan.available), s: "high + medium priority, not in store yet" },
                 ].map((k) => (
                   <div key={k.l} className="rounded-lg p-3" style={box}>
-                    <div className="text-[9px] uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>{k.l}</div>
+                    <div className="text-[10.5px] uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>{k.l}</div>
                     <div className="text-[18px] font-bold">{k.v}</div>
-                    <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{k.s}</div>
+                    <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{k.s}</div>
                   </div>
                 ))}
               </div>
@@ -150,7 +150,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
 
               {plan.cats.length > 0 && (
                 <div className="rounded-lg p-3 mb-3 overflow-x-auto" style={box}>
-                  <div className="text-[9px] font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-dim)" }}>The mix, and why</div>
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-dim)" }}>The mix, and why</div>
                   <table className="w-full">
                     <thead>
                       <tr style={{ color: "var(--text-dim)" }}>
@@ -166,7 +166,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                       {plan.cats.filter((c) => c.slots > 0).map((c) => (
                         <tr key={c.category} style={{ borderTop: "1px solid rgba(255,255,255,0.05)", opacity: c.slots ? 1 : 0.5 }}>
                           <td className="py-1.5 pr-2 font-medium">{c.category}</td>
-                          <td className="py-1.5 px-2 text-right font-bold" style={{ color: c.slots ? "#34d399" : "var(--text-dim)" }}>{c.slots}</td>
+                          <td className="py-1.5 px-2 text-right font-bold" style={{ color: c.slots ? "#30d158" : "var(--text-dim)" }}>{c.slots}</td>
                           <td className="py-1.5 px-2 text-right">{c.candidates}{c.urgent ? <span style={{ color: "#f97316" }}> ({c.urgent} deadline)</span> : ""}</td>
                           <td className="py-1.5 px-2 text-right">{c.live}</td>
                           <td className="py-1.5 px-2 text-right">{c.ownSpend > 0 ? `${eur(c.ownSpend)} → ${eur(c.ownRevenue)}${c.ownRoas !== null ? ` (${c.ownRoas.toFixed(1)}x)` : ""}` : "—"}</td>
@@ -176,11 +176,11 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                     </tbody>
                   </table>
                   {plan.cats.some((c) => c.slots === 0) && (
-                    <div className="mt-2 text-[10px]" style={{ color: "var(--text-dim)" }}>
+                    <div className="mt-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                       Not picked this time (weaker demand or results): {plan.cats.filter((c) => c.slots === 0).map((c) => `${c.category} (${c.candidates})`).join(", ")}
                     </div>
                   )}
-                  <div className="mt-1 text-[10px]" style={{ color: "var(--text-dim)" }}>
+                  <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                     Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Max 40% of the batch per category.
                   </div>
                 </div>

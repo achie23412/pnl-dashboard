@@ -79,16 +79,16 @@ export function FilterSelect({
     onChange({ ...value, values: has ? value.values.filter((x) => x !== v) : [...value.values, v] })
   }
   const shown = q ? opts.filter((o) => (o.label || o.value).toLowerCase().includes(q.toLowerCase())) : opts
-  const accent = value.mode === "exclude" ? "#f87171" : "#818cf8"
+  const accent = value.mode === "exclude" ? "#ff453a" : "#409cff"
 
   return (
     <div className="relative" ref={ref}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] whitespace-nowrap transition-colors max-w-[260px]"
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] whitespace-nowrap transition-colors max-w-[260px]"
         style={{
-          background: active ? (value.mode === "exclude" ? "rgba(248,113,113,0.1)" : "rgba(99,102,241,0.12)") : "rgba(255,255,255,0.04)",
+          background: active ? (value.mode === "exclude" ? "rgba(255,69,58,0.1)" : "rgba(10,132,255,0.12)") : "rgba(255,255,255,0.04)",
           border: `1px solid ${active ? accent + "66" : open ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.1)"}`,
           color: "var(--text)",
         }}
@@ -111,10 +111,10 @@ export function FilterSelect({
                   key={m}
                   type="button"
                   onClick={() => onChange({ ...value, mode: m })}
-                  className="py-1 rounded-md text-[10px] font-semibold capitalize transition-colors"
+                  className="py-1 rounded-md text-[11.5px] font-semibold capitalize transition-colors"
                   style={{
-                    background: value.mode === m ? (m === "exclude" ? "rgba(248,113,113,0.18)" : "rgba(99,102,241,0.22)") : "transparent",
-                    color: value.mode === m ? (m === "exclude" ? "#fca5a5" : "#c7d2fe") : "var(--text-dim)",
+                    background: value.mode === m ? (m === "exclude" ? "rgba(255,69,58,0.18)" : "rgba(10,132,255,0.22)") : "transparent",
+                    color: value.mode === m ? (m === "exclude" ? "#fca5a5" : "#cfe6ff") : "var(--text-dim)",
                   }}
                 >
                   {m === "include" ? "Only show" : "Hide"}
@@ -128,12 +128,12 @@ export function FilterSelect({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={`Search ${label.toLowerCase()}…`}
-              className="w-full mb-1.5 px-2 py-1 rounded-md text-[10px] outline-none"
+              className="w-full mb-1.5 px-2 py-1 rounded-md text-[11.5px] outline-none"
               style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "var(--text)" }}
             />
           )}
           <div className="max-h-[240px] overflow-y-auto" role="listbox" aria-multiselectable>
-            {shown.length === 0 && <div className="text-[10px] px-2 py-1.5" style={{ color: "var(--text-dim)" }}>No matches</div>}
+            {shown.length === 0 && <div className="text-[11.5px] px-2 py-1.5" style={{ color: "var(--text-dim)" }}>No matches</div>}
             {shown.map((o) => {
               const checked = value.values.includes(o.value)
               return (
@@ -143,7 +143,7 @@ export function FilterSelect({
                   role="option"
                   aria-selected={checked}
                   onClick={() => toggle(o.value)}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[11px] text-left transition-colors hover:bg-[rgba(255,255,255,0.06)]"
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-left transition-colors hover:bg-[rgba(255,255,255,0.06)]"
                   style={{ color: "var(--text)" }}
                 >
                   <span
@@ -157,16 +157,16 @@ export function FilterSelect({
                     )}
                   </span>
                   <span className="flex-1 truncate">{o.label || o.value}</span>
-                  {o.count != null && <span className="text-[9px] tabular-nums" style={{ color: "var(--text-dim)" }}>{o.count}</span>}
+                  {o.count != null && <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{o.count}</span>}
                 </button>
               )
             })}
           </div>
           <div className="flex items-center justify-between mt-1.5 pt-1.5" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-            <button type="button" onClick={() => onChange({ ...value, values: opts.map((o) => o.value) })} className="text-[10px] px-1.5 py-0.5 rounded hover:bg-[rgba(255,255,255,0.06)]" style={{ color: "var(--text-muted)" }}>
+            <button type="button" onClick={() => onChange({ ...value, values: opts.map((o) => o.value) })} className="text-[11.5px] px-1.5 py-0.5 rounded hover:bg-[rgba(255,255,255,0.06)]" style={{ color: "var(--text-muted)" }}>
               Select all
             </button>
-            <button type="button" onClick={() => onChange(EMPTY_FILTER)} className="text-[10px] px-1.5 py-0.5 rounded hover:bg-[rgba(255,255,255,0.06)]" style={{ color: active ? "var(--text)" : "var(--text-dim)" }}>
+            <button type="button" onClick={() => onChange(EMPTY_FILTER)} className="text-[11.5px] px-1.5 py-0.5 rounded hover:bg-[rgba(255,255,255,0.06)]" style={{ color: active ? "var(--text)" : "var(--text-dim)" }}>
               Clear
             </button>
           </div>

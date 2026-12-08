@@ -109,10 +109,10 @@ export function SingleDatePicker({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] whitespace-nowrap transition-colors ${fullWidth ? "w-full" : ""}`}
+        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] whitespace-nowrap transition-colors ${fullWidth ? "w-full" : ""}`}
         style={{
-          background: open ? "rgba(99,102,241,0.12)" : "rgba(255,255,255,0.05)",
-          border: `1px solid ${open ? "rgba(99,102,241,0.4)" : "rgba(255,255,255,0.1)"}`,
+          background: open ? "rgba(10,132,255,0.12)" : "rgba(255,255,255,0.05)",
+          border: `1px solid ${open ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.1)"}`,
           color: value ? "var(--text)" : "var(--text-dim)",
         }}
         aria-haspopup="dialog"
@@ -138,10 +138,10 @@ export function SingleDatePicker({
                   key={q.label}
                   type="button"
                   onClick={() => pick(q.v)}
-                  className="px-2 py-1 rounded-md text-[10px] font-medium transition-colors"
+                  className="px-2 py-1 rounded-md text-[11.5px] font-medium transition-colors"
                   style={{
-                    background: active ? "rgba(99,102,241,0.25)" : "rgba(255,255,255,0.05)",
-                    color: active ? "#c7d2fe" : "var(--text-muted)",
+                    background: active ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.05)",
+                    color: active ? "#cfe6ff" : "var(--text-muted)",
                   }}
                 >
                   {q.label}
@@ -152,13 +152,13 @@ export function SingleDatePicker({
 
           <div className="flex items-center justify-between mb-2">
             <button type="button" onClick={() => shift(-1)} className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-[rgba(255,255,255,0.06)]" style={{ color: "var(--text-muted)" }} aria-label="Previous month">‹</button>
-            <div className="text-[11px] font-semibold" style={{ color: "var(--text)" }}>{MONTHS[view.m]} {view.y}</div>
+            <div className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>{MONTHS[view.m]} {view.y}</div>
             <button type="button" onClick={() => shift(1)} className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-[rgba(255,255,255,0.06)]" style={{ color: "var(--text-muted)" }} aria-label="Next month">›</button>
           </div>
 
           <div className="grid grid-cols-7 gap-0.5 mb-1">
             {DAYS.map((d) => (
-              <div key={d} className="text-center text-[9px] font-semibold uppercase" style={{ color: "var(--text-dim)" }}>{d}</div>
+              <div key={d} className="text-center text-[10.5px] font-semibold uppercase" style={{ color: "var(--text-dim)" }}>{d}</div>
             ))}
           </div>
           <div className="grid grid-cols-7 gap-0.5">
@@ -172,12 +172,12 @@ export function SingleDatePicker({
                   key={c}
                   type="button"
                   onClick={() => pick(c)}
-                  className="h-7 rounded-md text-[10px] tabular-nums transition-colors hover:bg-[rgba(255,255,255,0.08)]"
+                  className="h-7 rounded-md text-[11.5px] tabular-nums transition-colors hover:bg-[rgba(255,255,255,0.08)]"
                   style={{
-                    background: selected ? "#6366f1" : "transparent",
+                    background: selected ? "#0a84ff" : "transparent",
                     color: selected ? "#fff" : past ? "var(--text-dim)" : "var(--text)",
                     fontWeight: selected || isToday ? 600 : 400,
-                    boxShadow: isToday && !selected ? "inset 0 0 0 1px rgba(99,102,241,0.6)" : undefined,
+                    boxShadow: isToday && !selected ? "inset 0 0 0 1px rgba(10,132,255,0.6)" : undefined,
                   }}
                   aria-label={fromIso(c).toDateString()}
                   aria-pressed={selected}

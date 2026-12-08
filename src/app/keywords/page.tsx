@@ -161,7 +161,7 @@ export default function KeywordsPage() {
     >
       <FilterBar>
         <input
-          className="min-w-[200px] px-2.5 py-1 rounded-lg text-[10px] outline-none"
+          className="min-w-[200px] px-2.5 py-1 rounded-lg text-[11.5px] outline-none"
           style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }}
           type="text"
           placeholder="Search keywords…"
@@ -205,12 +205,12 @@ export default function KeywordsPage() {
       {selected.size > 0 && (
         <Panel className="mb-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>Compare (max 5):</span>
+            <span className="text-[12.5px] font-medium" style={{ color: "var(--text-muted)" }}>Compare (max 5):</span>
             {Array.from(selected).map((kw) => (
               <span
                 key={kw}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium"
-                style={{ background: "rgba(99,102,241,0.18)", color: "#c7d2fe" }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium"
+                style={{ background: "rgba(10,132,255,0.18)", color: "#cfe6ff" }}
               >
                 {kw}
                 <button onClick={() => removeSelected(kw)} className="opacity-80 hover:opacity-100 ml-0.5" aria-label={`Remove ${kw}`}>×</button>
@@ -220,7 +220,7 @@ export default function KeywordsPage() {
               href={compareUrl(Array.from(selected), activeGeo, linkMode)}
               target="_blank"
               rel="noopener noreferrer"
-              className="ml-auto inline-flex items-center px-3 py-1.5 rounded-lg text-[11px] font-medium hover:opacity-90"
+              className="ml-auto inline-flex items-center px-3 py-1.5 rounded-lg text-[12.5px] font-medium hover:opacity-90"
               style={{ background: "var(--accent)", color: "#fff" }}
             >
               {linkMode === "trends" ? "Compare in Google Trends" : linkMode === "shopping" ? "Search Google Shopping" : "Search Ads Library"}
@@ -275,7 +275,7 @@ export default function KeywordsPage() {
                   return (
                     <tr
                       key={d.k}
-                      style={{ ...ROW_BORDER, background: isSelected ? "rgba(99,102,241,0.08)" : undefined }}
+                      style={{ ...ROW_BORDER, background: isSelected ? "rgba(10,132,255,0.08)" : undefined }}
                       className="hover:bg-white/[0.02]"
                     >
                       <td className={`${TD} text-center`}>
@@ -321,7 +321,7 @@ export default function KeywordsPage() {
           >
             Previous
           </Button>
-          <span className="text-[11px] tabular-nums" style={{ color: "var(--text-muted)" }}>
+          <span className="text-[12.5px] tabular-nums" style={{ color: "var(--text-muted)" }}>
             {page + 1} / {totalPages}
           </span>
           <Button
@@ -370,7 +370,7 @@ function KeywordLink({ keyword, geo, mode }: { keyword: string; geo: string; mod
       href={getKeywordUrl(keyword, geo, mode)}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-block px-1.5 py-0.5 rounded text-[9px] font-semibold transition-colors hover:!text-[var(--accent)] hover:!border-[var(--accent)]"
+      className="inline-block px-1.5 py-0.5 rounded text-[10.5px] font-semibold transition-colors hover:!text-[var(--accent)] hover:!border-[var(--accent)]"
       style={{ border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-muted)", textDecoration: "none" }}
     >
       {geo}

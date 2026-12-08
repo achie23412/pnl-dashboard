@@ -163,11 +163,11 @@ export default function ProductAlertsPage() {
             const sev = SEV[a.severity]
             const link = shopifyLink(a)
             return (
-              <div key={a.id} className="glass rounded-xl px-4 py-3" style={{ borderLeft: `3px solid ${sev.color}` }}>
+              <div key={a.id} className="glass rounded-2xl px-4 py-3" style={{ borderLeft: `3px solid ${sev.color}` }}>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={sev.tone}>{sev.label}</Badge>
-                  <span className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>{a.issue}</span>
-                  <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>· {a.rule}</span>
+                  <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.issue}</span>
+                  <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>· {a.rule}</span>
                   <span className="ml-auto">
                     <Button size="sm" onClick={() => setDone(a, true)} title="Hide this alert. It comes back if its numbers change.">
                       <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3}><polyline points="20 6 9 17 4 12" /></svg>
@@ -175,27 +175,27 @@ export default function ProductAlertsPage() {
                     </Button>
                   </span>
                 </div>
-                <div className="text-[11px] mt-1" style={{ color: "var(--text)" }}>
+                <div className="text-[12.5px] mt-1" style={{ color: "var(--text)" }}>
                   <span className="inline-flex items-center gap-1 mr-1.5" style={{ color: "var(--text-muted)" }}>
                     <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[a.store] || "#666" }} />
                     {a.store}
                   </span>
                   {a.product && (link ? <a href={link} target="_blank" rel="noreferrer" className="underline">{a.product}</a> : a.product)}
                 </div>
-                <div className="grid md:grid-cols-[1fr_1fr] gap-3 mt-2">
+                <div className="grid md:grid-cols-[1fr_1fr] mt-2 gap-std">
                   <div>
                     <SectionLabel>Why</SectionLabel>
-                    {a.why.map((w, i) => <div key={i} className="text-[10px]" style={{ color: "var(--text-muted)" }}>• {w}</div>)}
+                    {a.why.map((w, i) => <div key={i} className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>• {w}</div>)}
                   </div>
                   <div>
                     <SectionLabel>How to fix</SectionLabel>
-                    <div className="text-[10px]" style={{ color: "var(--text)" }}>{a.fix}</div>
+                    <div className="text-[11.5px]" style={{ color: "var(--text)" }}>{a.fix}</div>
                     {a.action && (
-                      <a href={a.action.href} className="inline-block mt-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold" style={{ background: "rgba(239,68,68,0.15)", color: "#fecaca" }}>{a.action.label}</a>
+                      <a href={a.action.href} className="inline-block mt-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold" style={{ background: "rgba(255,69,58,0.15)", color: "#fecaca" }}>{a.action.label}</a>
                     )}
                   </div>
                 </div>
-                {a.caveat && <div className="text-[9px] mt-1.5" style={{ color: "var(--text-dim)" }}>Note: {a.caveat}</div>}
+                {a.caveat && <div className="text-[10.5px] mt-1.5" style={{ color: "var(--text-dim)" }}>Note: {a.caveat}</div>}
               </div>
             )
           })}
@@ -209,9 +209,9 @@ export default function ProductAlertsPage() {
           {showDone && (
             <div className="space-y-1.5 mt-2">
               {visibleDone.map((a) => (
-                <div key={a.id} className="glass rounded-xl px-3 py-2 flex items-center gap-2">
+                <div key={a.id} className="glass rounded-2xl px-3 py-2 flex items-center gap-2">
                   <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth={3}><polyline points="20 6 9 17 4 12" /></svg>
-                  <span className="text-[10px] line-through" style={{ color: "var(--text-dim)" }}>
+                  <span className="text-[11.5px] line-through" style={{ color: "var(--text-dim)" }}>
                     {a.issue} · {a.store}{a.product ? ` · ${a.product}` : ""}
                   </span>
                   <span className="ml-auto"><Button variant="ghost" size="sm" onClick={() => setDone(a, false)}>Undo</Button></span>
@@ -221,7 +221,7 @@ export default function ProductAlertsPage() {
           )}
         </div>
       )}
-      <div className="text-[9px] mt-4" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
         A done alert comes back by itself if its numbers change (for example, a product keeps spending after you marked it done).
         Product rules are for Google stores (spend per product from Google Shopping). Meta/TikTok stores get one alert per store. Not checked yet: single-variant rule, live-date rules 2–3 (need Shopify product data), sudden rise in refunds (refunds come in with the nightly update), competitor price changes.
       </div>

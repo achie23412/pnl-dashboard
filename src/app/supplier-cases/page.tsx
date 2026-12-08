@@ -190,7 +190,7 @@ export default function SupplierCasesPage() {
     >
       <FilterBar
         right={
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {filtered.length} cases
           </span>
         }
@@ -204,7 +204,7 @@ export default function SupplierCasesPage() {
 
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Priority</th>
@@ -236,7 +236,7 @@ export default function SupplierCasesPage() {
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
                     {c.affected_orders} orders
                   </td>
-                  <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{c.action}</td>
+                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{c.action}</td>
                 </tr>
               ))}
             </tbody>
@@ -251,7 +251,7 @@ export default function SupplierCasesPage() {
       {/* Overcharged products detail */}
       {!loading && overchargedProducts.length > 0 && (
         <Panel title="Overcharged products (charged more than the quote)" pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
@@ -269,7 +269,7 @@ export default function SupplierCasesPage() {
                     <div className="max-w-[250px] truncate">{p.title}</div>
                   </td>
                   <td className={TD}>
-                    <span className="inline-flex items-center gap-1.5 text-[10px]" style={{ color: "var(--text-muted)" }}>
+                    <span className="inline-flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[p.store] || "#666" }} />
                       {p.store}
                     </span>
@@ -291,7 +291,7 @@ export default function SupplierCasesPage() {
         </Panel>
       )}
 
-      <div className="text-[9px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
         <div>• Cases are made automatically from ShipGoods orders and by comparing COGS invoices.</div>
         <div>• ShipGoods has no ticket API, so cases you open by hand are not shown here yet.</div>
         <div>• &quot;Overcharged&quot; = ShipGoods charged more than the COG $ in the launch sheet for that product.</div>

@@ -283,7 +283,7 @@ export default function CompetitorsPage() {
       ]}
       actions={
         <>
-          {refreshMsg && <span className="text-[10px] self-center" style={{ color: "var(--text-muted)" }}>{refreshMsg}</span>}
+          {refreshMsg && <span className="text-[11.5px] self-center" style={{ color: "var(--text-muted)" }}>{refreshMsg}</span>}
           <Button onClick={refreshNow} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh from TrendTrack"}</Button>
           <Button href="/keyword-maker">Find new competitors</Button>
           <Button variant="primary" onClick={() => setShowForm(!showForm)}>
@@ -292,9 +292,9 @@ export default function CompetitorsPage() {
         </>
       }
     >
-      <FilterBar right={<span className="text-[10px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {competitors.length}</span>}>
+      <FilterBar right={<span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {competitors.length}</span>}>
         <input type="text" placeholder="Search domain, name, niche…" value={search} onChange={(e) => setSearch(e.target.value)}
-          className="px-2.5 py-1 rounded-lg text-[10px] w-48 outline-none" style={inputStyle} />
+          className="px-2.5 py-1 rounded-lg text-[11.5px] w-48 outline-none" style={inputStyle} />
         <FilterSelect label="Status" options={["new", "watching", "scaling", "dead"]} value={statusFilter} onChange={setStatusFilter} />
         <FilterSelect label="Country" options={allCountries} value={countryFilter} onChange={setCountryFilter} />
         <FilterSelect label="Niche" options={allNiches.map((n) => String(n))} value={nicheFilter} onChange={setNicheFilter} />
@@ -333,13 +333,13 @@ export default function CompetitorsPage() {
 
       {showForm && (
         <Panel title="Add competitor" className="mb-4">
-          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-4 gap-std">
             <input type="text" required placeholder="domain.com" value={form.domain} onChange={(e) => setForm({ ...form, domain: e.target.value })}
-              className="px-3 py-1.5 rounded-lg text-[11px] outline-none" style={inputStyle} />
+              className="px-3 py-1.5 rounded-lg text-[12.5px] outline-none" style={inputStyle} />
             <input type="text" placeholder="Store name (optional)" value={form.store_name} onChange={(e) => setForm({ ...form, store_name: e.target.value })}
-              className="px-3 py-1.5 rounded-lg text-[11px] outline-none" style={inputStyle} />
+              className="px-3 py-1.5 rounded-lg text-[12.5px] outline-none" style={inputStyle} />
             <input type="text" placeholder="Niche" value={form.niche} onChange={(e) => setForm({ ...form, niche: e.target.value })}
-              className="px-3 py-1.5 rounded-lg text-[11px] outline-none" style={inputStyle} />
+              className="px-3 py-1.5 rounded-lg text-[12.5px] outline-none" style={inputStyle} />
             <Button type="submit" variant="primary" disabled={saving}>
               {saving ? "Saving…" : "Add"}
             </Button>
@@ -429,7 +429,7 @@ function CompetitorRow({
             className="hover:underline font-medium" style={{ color: "var(--accent)" }}>
             {c.domain || c.store_name}
           </a>
-          {c.niche && <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>{c.niche}</div>}
+          {c.niche && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{c.niche}</div>}
         </td>
         <td className={`${TD} text-right tabular-nums`}>{fmt(c.monthly_visits)}</td>
         <td className={`${TD} text-right tabular-nums`}>
@@ -482,10 +482,10 @@ function CompetitorRow({
           <button
             type="button"
             onClick={onToggleExpand}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] transition-colors hover:opacity-80"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11.5px] transition-colors hover:opacity-80"
             style={{
               background: cov && cov.total > 0
-                ? cov.covered === cov.total ? "rgba(52,211,153,0.15)" : cov.covered > 0 ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.05)"
+                ? cov.covered === cov.total ? "rgba(48,209,88,0.15)" : cov.covered > 0 ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.05)"
                 : "rgba(255,255,255,0.05)",
               color: cov && cov.total > 0
                 ? cov.covered === cov.total ? "var(--green)" : cov.covered > 0 ? "var(--orange)" : "var(--text-muted)"
@@ -544,11 +544,11 @@ function CoverageDetail({
   onVerify: (cpId: number, verified: boolean) => void
   onSetStatus: (cpId: number, status: string) => void
 }) {
-  if (loading) return <div className="p-4 text-[11px]" style={{ color: "var(--text-dim)" }}>Loading best-sellers…</div>
+  if (loading) return <div className="p-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Loading best-sellers…</div>
 
   if (products.length === 0) {
     return (
-      <div className="p-4 text-[11px]" style={{ color: "var(--text-dim)" }}>
+      <div className="p-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>
         No best-sellers saved for {domain} yet. First scan this competitor on the Product Opportunities page.
       </div>
     )
@@ -557,7 +557,7 @@ function CoverageDetail({
   return (
     <div className="p-3">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-[11px] font-medium" style={{ color: "var(--text)" }}>
+        <span className="text-[12.5px] font-medium" style={{ color: "var(--text)" }}>
           Best-sellers of {domain}
         </span>
         <Button size="sm" onClick={onAutoMatch} disabled={autoMatchLoading}>
@@ -575,26 +575,26 @@ function CoverageDetail({
               )}
               <div className="flex-1 min-w-0">
                 <a href={safeHref(p.url)} target="_blank" rel="noopener noreferrer"
-                  className="text-[11px] font-medium hover:underline truncate block" style={{ color: "var(--text)" }}>
+                  className="text-[12.5px] font-medium hover:underline truncate block" style={{ color: "var(--text)" }}>
                   {p.title}
                 </a>
                 <div className="flex items-center gap-2 mt-0.5">
                   {p.price != null && (
-                    <span className="text-[10px] tabular-nums" style={{ color: "var(--text-dim)" }}>
+                    <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>
                       {p.currency || ""}{p.price.toFixed(2)}
                     </span>
                   )}
                   {p.bestseller_rank != null && (
-                    <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>#{p.bestseller_rank}</span>
+                    <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>#{p.bestseller_rank}</span>
                   )}
                   {p.product_type && (
-                    <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{p.product_type}</span>
+                    <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.product_type}</span>
                   )}
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {cov?.own_product_title && (
-                  <span className="text-[10px] max-w-[200px] truncate" style={{ color: "var(--text-dim)" }} title={cov.own_product_title}>
+                  <span className="text-[11.5px] max-w-[200px] truncate" style={{ color: "var(--text-dim)" }} title={cov.own_product_title}>
                     ↔ {cov.own_product_title}
                   </span>
                 )}
@@ -603,9 +603,9 @@ function CoverageDetail({
                   <button
                     type="button"
                     onClick={() => onVerify(p.id, !cov.verified)}
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] transition-colors"
+                    className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11.5px] transition-colors"
                     style={{
-                      background: cov.verified ? "rgba(52,211,153,0.15)" : "rgba(255,255,255,0.05)",
+                      background: cov.verified ? "rgba(48,209,88,0.15)" : "rgba(255,255,255,0.05)",
                       color: cov.verified ? "var(--green)" : "var(--text-muted)",
                     }}
                     title={cov.verified ? "Checked. Click to undo." : "Click when you have checked this match is right"}

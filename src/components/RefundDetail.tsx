@@ -6,7 +6,7 @@ import { PillSelect } from "@/components/PillSelect"
 import { Badge, Button, SectionLabel } from "@/components/ui"
 import { REFUND_REASONS, REFUND_TYPES, reasonLabel, money, type CsRefund, type RefundHistory } from "@/lib/cs-log"
 
-const inputCls = "w-full rounded-lg px-3 py-1.5 text-[11px] outline-none"
+const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
 const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 const FIELD_LABEL: Record<string, string> = {
@@ -114,7 +114,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-3 py-2">
+    <div className="grid lg:grid-cols-3 py-2 gap-std">
       <div className="lg:col-span-2">
         <SectionLabel>Edit</SectionLabel>
         <div className="grid gap-2 md:grid-cols-4">
@@ -128,27 +128,27 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
           <input value={form.conversation_url} onChange={(e) => setForm({ ...form, conversation_url: e.target.value })} className={`${inputCls} md:col-span-2`} style={inputStyle} placeholder="CommsLayer conversation link" />
           <input value={form.reason_note} onChange={(e) => setForm({ ...form, reason_note: e.target.value })} className={`${inputCls} md:col-span-2`} style={inputStyle} placeholder="Note" />
         </div>
-        <label className="flex items-center gap-2 mt-2 text-[10px]" style={{ color: "var(--text-muted)" }}>
+        <label className="flex items-center gap-2 mt-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
           <input type="checkbox" checked={form.threat} onChange={(e) => setForm({ ...form, threat: e.target.checked })} />
           Customer threatens a chargeback, bank dispute or lawyer
         </label>
         <div className="flex flex-wrap items-center gap-2 mt-3">
           <Button variant="primary" size="sm" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
           <Button variant="danger" size="sm" onClick={onDelete}>Delete</Button>
-          {msg && <span className="text-[10px]" style={{ color: msg.ok ? "var(--green)" : "var(--red)" }}>{msg.text}</span>}
+          {msg && <span className="text-[11.5px]" style={{ color: msg.ok ? "var(--green)" : "var(--red)" }}>{msg.text}</span>}
         </div>
 
         <div className="mt-4">
           <SectionLabel>Evidence</SectionLabel>
           <div className="flex flex-wrap items-center gap-2">
             {row.attachments.map((a) => (
-              <span key={a.path} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+              <span key={a.path} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
                 <a href={`/api/cs-evidence?path=${encodeURIComponent(a.path)}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>{a.name}</a>
                 <span style={{ color: "var(--text-dim)" }}>{Math.round(a.size / 1024)} KB</span>
                 <button type="button" onClick={() => removeFile(a.path)} style={{ color: "var(--text-dim)" }} title="Remove file">×</button>
               </span>
             ))}
-            <label className="text-[10px] underline cursor-pointer" style={{ color: "var(--text-muted)" }}>
+            <label className="text-[11.5px] underline cursor-pointer" style={{ color: "var(--text-muted)" }}>
               + Add photo or PDF (max 4 MB)
               <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
             </label>
@@ -158,7 +158,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
 
       <div>
         <SectionLabel>Shopify</SectionLabel>
-        <div className="text-[10px] space-y-0.5 mb-3" style={{ color: "var(--text-muted)" }}>
+        <div className="text-[11.5px] space-y-0.5 mb-3" style={{ color: "var(--text-muted)" }}>
           <div>Amount logged: {money(Number(row.amount), row.currency)}{row.amount_eur != null && row.currency !== "EUR" ? ` (€${Number(row.amount_eur).toFixed(2)})` : ""}</div>
           <div>Refunded in Shopify: {row.shopify_refunded != null ? money(Number(row.shopify_refunded), row.currency) : "not checked yet"}{row.shopify_refunded_at ? ` · ${when(row.shopify_refunded_at)}` : ""}</div>
           {row.shopify_checked_at && <div style={{ color: "var(--text-dim)" }}>Last checked {when(row.shopify_checked_at)}</div>}
@@ -171,13 +171,13 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
         </div>
         <SectionLabel>History</SectionLabel>
         {history == null ? (
-          <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>Loading…</div>
+          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Loading…</div>
         ) : history.length === 0 ? (
-          <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>No changes yet.</div>
+          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>No changes yet.</div>
         ) : (
           <div className="space-y-1.5 max-h-[220px] overflow-y-auto">
             {history.map((h) => (
-              <div key={h.id} className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+              <div key={h.id} className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                 <span style={{ color: "var(--text)" }}>{h.changed_by || "someone"}</span> · {h.action.replace(/_/g, " ")} · <span style={{ color: "var(--text-dim)" }}>{when(h.changed_at)}</span>
                 {h.action === "edited" && (
                   <div style={{ color: "var(--text-dim)" }}>

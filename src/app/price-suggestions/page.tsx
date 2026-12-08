@@ -201,7 +201,7 @@ export default function PriceSuggestionsPage() {
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Product</th>
@@ -212,11 +212,11 @@ export default function PriceSuggestionsPage() {
                 <th className={`${TH} text-right`}>Change</th>
                 <th className={`${TH} text-right`}>
                   <div>COGS%</div>
-                  <div className="text-[8px] font-normal normal-case">now</div>
+                  <div className="text-[9.5px] font-normal normal-case">now</div>
                 </th>
                 <th className={`${TH} text-right`}>
                   <div>COGS%</div>
-                  <div className="text-[8px] font-normal normal-case">after</div>
+                  <div className="text-[9.5px] font-normal normal-case">after</div>
                 </th>
                 <th className={`${TH} text-right`}>ROAS</th>
                 <th className={`${TH} text-center`}>Action</th>
@@ -244,9 +244,9 @@ export default function PriceSuggestionsPage() {
                         <ProductLink store={s.store} name={s.product_name} maxWidth={220} />
                       </div>
                       {isExpanded && (
-                        <div className="mt-2 p-2 rounded-lg text-[10px] leading-relaxed" style={{ background: "rgba(255,255,255,0.02)", color: "var(--text-muted)" }}>
+                        <div className="mt-2 p-2 rounded-lg text-[11.5px] leading-relaxed" style={{ background: "rgba(255,255,255,0.02)", color: "var(--text-muted)" }}>
                           <div className="mb-1">{s.reason}</div>
-                          <div className="flex flex-wrap gap-4 mt-1 text-[9px]" style={{ color: "var(--text-dim)" }}>
+                          <div className="flex flex-wrap gap-4 mt-1 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
                             <span>Sold: {s.metrics.units_sold}</span>
                             <span>Spend: {eur(s.metrics.ad_spend)}</span>
                             {s.metrics.be_roas && <span>BE ROAS: {s.metrics.be_roas.toFixed(2)}x</span>}
@@ -257,18 +257,18 @@ export default function PriceSuggestionsPage() {
                           {/* Price Ladder Steps */}
                           {s.all_steps && s.all_steps.length > 1 && (
                             <div className="mt-3 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                              <div className="text-[10px] font-medium mb-2" style={{ color: "var(--text)" }}>
+                              <div className="text-[11.5px] font-medium mb-2" style={{ color: "var(--text)" }}>
                                 Price Ladder: {s.all_steps.length} steps to {money(s.target_price!, s.store)}
                               </div>
                               <div className="flex flex-col gap-0">
                                 {/* Start: current price */}
-                                <div className="flex items-center gap-2 text-[9px] py-0.5">
+                                <div className="flex items-center gap-2 text-[10.5px] py-0.5">
                                   <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: "var(--text-dim)", border: "2px solid var(--text-muted)" }} />
                                   <span className="tabular-nums" style={{ color: "var(--text-muted)", minWidth: 48 }}>Now</span>
                                   <span className="tabular-nums font-medium" style={{ color: "var(--text)" }}>{money(s.current_price, s.store)}</span>
                                 </div>
                                 {s.all_steps.map((step, si) => (
-                                  <div key={si} className="flex items-center gap-2 text-[9px] py-0.5">
+                                  <div key={si} className="flex items-center gap-2 text-[10.5px] py-0.5">
                                     <span className="w-3 h-3 rounded-full flex-shrink-0" style={{
                                       background: si === s.all_steps.length - 1 ? "var(--green)" : "var(--orange)",
                                       border: si === s.all_steps.length - 1 ? "2px solid var(--green)" : "2px solid var(--orange)",
@@ -285,20 +285,20 @@ export default function PriceSuggestionsPage() {
                                   </div>
                                 ))}
                               </div>
-                              <div className="mt-1.5 text-[8px]" style={{ color: "var(--text-dim)" }}>
+                              <div className="mt-1.5 text-[9.5px]" style={{ color: "var(--text-dim)" }}>
                                 Each step waits 7 days, then moves to the next. Max +10% per step.
                               </div>
                             </div>
                           )}
                           {result && (
-                            <div className="mt-2 text-[10px]" style={{ color: result.ok ? "var(--green)" : "var(--red)" }}>
+                            <div className="mt-2 text-[11.5px]" style={{ color: result.ok ? "var(--green)" : "var(--red)" }}>
                               {result.msg}
                             </div>
                           )}
                         </div>
                       )}
                     </td>
-                    <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{s.store}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{s.store}</td>
                     <td className={TD}>
                       <Badge tone={ruleTone}>{s.rule}</Badge>
                     </td>
@@ -306,7 +306,7 @@ export default function PriceSuggestionsPage() {
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: s.change_pct > 0 ? "var(--green)" : "var(--blue)" }}>
                       {money(s.suggested_price, s.store)}
                       {s.steps_info && (
-                        <div className="text-[8px] font-normal" style={{ color: "var(--text-dim)" }}>{s.steps_info}</div>
+                        <div className="text-[9.5px] font-normal" style={{ color: "var(--text-dim)" }}>{s.steps_info}</div>
                       )}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: s.change_pct > 0 ? "var(--green)" : "var(--blue)" }}>

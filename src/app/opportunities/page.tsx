@@ -318,7 +318,7 @@ export default function OpportunitiesPage() {
         </Button>
       }
     >
-      <div className="text-[10px] -mt-2 mb-4" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[11.5px] -mt-2 mb-4" style={{ color: "var(--text-dim)" }}>
         {scanInfo?.last_scan
           ? `Last scan ${scanInfo.last_scan} · ${scanInfo.products_in_window.toLocaleString()} products from ${scanInfo.competitors_in_window} competitors (last 45 days)`
           : "No scan yet."}
@@ -328,7 +328,7 @@ export default function OpportunitiesPage() {
       <FixBanner />
 
       {scan && (
-        <div className="glass rounded-xl px-4 py-2.5 mb-4 text-[11px]" style={{ color: "var(--text-muted)" }}>
+        <div className="glass rounded-2xl px-4 py-2.5 mb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
           Scanning {scan.done}/{scan.total} · {scan.current} · {scan.products.toLocaleString()} products read
           {scan.failed.length > 0 && ` · ${scan.failed.length} unreadable`}
           <div className="h-1 mt-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
@@ -337,7 +337,7 @@ export default function OpportunitiesPage() {
         </div>
       )}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-lg px-4 py-2 text-[11px]" style={{ background: "#1f2937", color: "#fff", border: "1px solid rgba(255,255,255,0.1)" }}>
+        <div className="fixed bottom-5 right-5 z-50 rounded-lg px-4 py-2 text-[12.5px]" style={{ background: "#2c2c2e", color: "#fff", border: "1px solid rgba(255,255,255,0.1)" }}>
           {toast}
         </div>
       )}
@@ -352,7 +352,7 @@ export default function OpportunitiesPage() {
         <Panel className="mb-4" title="What many competitors sell" sub="How many stores list it. Not sales numbers.">
           <div className="space-y-1">
             {patterns.map((p) => (
-              <div key={p.label} className="text-[10px]">
+              <div key={p.label} className="text-[11.5px]">
                 <span style={{ color: "var(--text-muted)" }}>{p.label}: </span>
                 <span style={{ color: "var(--text)" }}>{p.detail}</span>
               </div>
@@ -385,7 +385,7 @@ export default function OpportunitiesPage() {
       )}
 
       {/* Tabs */}
-      <div className="glass rounded-xl p-1.5 inline-flex gap-1 overflow-x-auto mb-4">
+      <div className="glass rounded-2xl p-1.5 inline-flex gap-1 overflow-x-auto mb-4">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -393,7 +393,7 @@ export default function OpportunitiesPage() {
               setTab(t.key)
               setSelected(new Set())
             }}
-            className="px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap"
+            className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold whitespace-nowrap"
             style={{ background: tab === t.key ? "rgba(255,255,255,0.08)" : "transparent", color: tab === t.key ? "var(--text)" : "var(--text-dim)" }}
           >
             {t.label} <span style={{ color: "var(--text-dim)" }}>{counts[t.key] || 0}</span>
@@ -413,7 +413,7 @@ export default function OpportunitiesPage() {
 
       {/* Bulk bar */}
       {selected.size > 0 && (
-        <div className="glass rounded-xl px-3 py-2 mb-4 flex flex-wrap items-center gap-2 text-[11px]" style={{ color: "var(--text)" }}>
+        <div className="glass rounded-2xl px-3 py-2 mb-4 flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--text)" }}>
           <span>{selected.size} selected</span>
           {tab === "approved" ? (
             <Button variant="primary" size="sm" onClick={() => queue(Array.from(selected))}>Send to importer</Button>
@@ -462,7 +462,7 @@ export default function OpportunitiesPage() {
           ))}
         </div>
       )}
-      <div className="text-[9px] mt-4" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
         * = currency is a guess, based on the competitor&apos;s country. Evidence = what the scan found. Potential = our guess from timing, missing products in our store and market fit. A rejected product only comes back if 2 or more extra competitors start selling it.
       </div>
     </PageShell>
@@ -504,7 +504,7 @@ function OpportunityCard(props: {
   const lockedStore = ["queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"].includes(o.status)
 
   return (
-    <div className="glass rounded-xl p-3">
+    <div className="glass rounded-2xl p-3">
       <div className="flex gap-3 items-start">
         <input type="checkbox" checked={props.selected} onChange={props.onSelect} className="mt-1" disabled={!["new", "under_review", "saved", "approved"].includes(o.status)} />
         {o.image ? (
@@ -515,25 +515,25 @@ function OpportunityCard(props: {
         )}
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <button onClick={props.onExpand} className="text-[12px] font-semibold text-left truncate max-w-[520px]" style={{ color: "var(--text)" }}>{o.title}</button>
+            <button onClick={props.onExpand} className="text-[13.5px] font-semibold text-left truncate max-w-[520px]" style={{ color: "var(--text)" }}>{o.title}</button>
             {(o.source_url || o.first_source_url) && (
-              <a href={safeHref(o.source_url || o.first_source_url)} target="_blank" rel="noreferrer" title="Open the competitor's product page" className="text-[10px] opacity-60 hover:opacity-100" style={{ color: "var(--accent)" }}>↗</a>
+              <a href={safeHref(o.source_url || o.first_source_url)} target="_blank" rel="noreferrer" title="Open the competitor's product page" className="text-[11.5px] opacity-60 hover:opacity-100" style={{ color: "var(--accent)" }}>↗</a>
             )}
             {o.priority && (
               <Badge tone={PRIORITY_TONE[o.priority]}>{PRIORITY_LABEL[o.priority]}</Badge>
             )}
             <Badge tone={o.status === "failed" ? "red" : "grey"}>{STATUS_LABEL[o.status]}</Badge>
           </div>
-          <div className="text-[10px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
             {[o.gender, o.category].filter(Boolean).join(" · ") || "No category"} · {o.competitor_count} competitor{o.competitor_count === 1 ? "" : "s"} · Evidence {o.evidence_score ?? "—"}/100 · Potential {o.commercial_score ?? "—"}/100
           </div>
-          <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
             {o.event_label || o.season || "No season"}
             {o.event_date ? ` (${o.event_date})` : ""}
             {o.launch_by ? ` · launch by ${o.launch_by}${daysLeft != null ? ` (${daysLeft >= 0 ? `${daysLeft} days left` : `${-daysLeft} days late`}, ${tz})` : ""}` : ""}
             {o.timing_source === "assumed" ? " · timing is a guess" : ""}
           </div>
-          {o.catalogue_match && <div className="text-[10px] mt-0.5" style={{ color: "var(--orange)" }}>Possible duplicate: {o.catalogue_match}</div>}
+          {o.catalogue_match && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--orange)" }}>Possible duplicate: {o.catalogue_match}</div>}
         </div>
         <div className="flex flex-col items-end gap-1.5">
           <PillSelect
@@ -570,7 +570,7 @@ function OpportunityCard(props: {
       {/* Import step */}
       {["queued", "importing", "failed"].includes(o.status) && job && (
         <div className="mt-3 pl-[88px]">
-          <div className="text-[10px] mb-1.5" style={{ color: "var(--text-muted)" }}>
+          <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-muted)" }}>
             Import into <b>{job.store}</b> from{" "}
             <a href={safeHref(job.source_url)} target="_blank" rel="noreferrer" className="underline">{job.source_url}</a>
           </div>
@@ -582,13 +582,13 @@ function OpportunityCard(props: {
       {["adapting", "ready_for_review", "ready_to_publish"].includes(o.status) && (
         <div className="mt-3 pl-[88px]">
           {job?.admin_url && (
-            <div className="text-[10px] mb-1.5" style={{ color: "var(--text-muted)" }}>
+            <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-muted)" }}>
               Draft in Shopify: <a href={job.admin_url} target="_blank" rel="noreferrer" className="underline">open product</a>
             </div>
           )}
           <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1">
             {ADAPT_CHECKS.map((c) => (
-              <label key={c.key} className="flex items-center gap-2 text-[10px]" style={{ color: "var(--text)" }}>
+              <label key={c.key} className="flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text)" }}>
                 <input
                   type="checkbox"
                   checked={!!o.adapt_checks?.[c.key]}
@@ -618,7 +618,7 @@ function OpportunityCard(props: {
               </>
             )}
             {o.status === "ready_to_publish" && (
-              <span className="text-[10px]" style={{ color: "var(--green)" }}>Ready. The product stays a draft until you publish it yourself in Shopify.</span>
+              <span className="text-[11.5px]" style={{ color: "var(--green)" }}>Ready. The product stays a draft until you publish it yourself in Shopify.</span>
             )}
           </div>
         </div>
@@ -627,7 +627,7 @@ function OpportunityCard(props: {
       {props.expanded && (
         <div className="mt-3 pl-[88px] space-y-3">
           <div className="overflow-x-auto">
-            <table className="w-full text-[10px]">
+            <table className="w-full text-[11.5px]">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
                   <th className="text-left py-1 pr-2" title="Pick which competitor version to import">Use</th>
@@ -667,7 +667,7 @@ function OpportunityCard(props: {
               </tbody>
             </table>
           </div>
-          <div className="grid md:grid-cols-2 gap-3 text-[10px]">
+          <div className="grid md:grid-cols-2 gap-3 text-[11.5px]">
             <div>
               <div className="font-semibold mb-1" style={{ color: "var(--text)" }}>What we saw</div>
               {(d.observations || []).map((x, i) => <div key={i} style={{ color: "var(--text-muted)" }}>• {x}</div>)}
@@ -687,20 +687,20 @@ function OpportunityCard(props: {
             </div>
           </div>
           <div>
-            <div className="text-[10px] font-semibold mb-1" style={{ color: "var(--text)" }}>Notes</div>
-            <textarea className="w-full bg-transparent border rounded-lg px-2 py-1.5 text-[10px]" style={border} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <div className="text-[11.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>Notes</div>
+            <textarea className="w-full bg-transparent border rounded-lg px-2 py-1.5 text-[11.5px]" style={border} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
             {notes !== (o.notes || "") && (
               <div className="mt-1.5"><Button size="sm" onClick={() => patch(o.id, { notes })}>Save notes</Button></div>
             )}
           </div>
           <div>
-            <div className="text-[10px] font-semibold mb-1" style={{ color: "var(--text)" }}>History</div>
+            <div className="text-[11.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>History</div>
             {(history || []).map((h) => (
-              <div key={h.id} className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+              <div key={h.id} className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                 {new Date(h.at).toLocaleString()} — {h.from_status || h.to_status ? `${h.from_status ? STATUS_LABEL[h.from_status as OppStatus] || h.from_status : "—"} → ${h.to_status ? STATUS_LABEL[h.to_status as OppStatus] || h.to_status : "—"} · ` : ""}{h.note}
               </div>
             ))}
-            {history === null && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>Loading history…</div>}
+            {history === null && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Loading history…</div>}
           </div>
           {["new", "saved", "approved"].includes(o.status) && (
             <Button size="sm" onClick={() => go("under_review")}>Mark under review</Button>

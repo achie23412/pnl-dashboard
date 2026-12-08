@@ -30,7 +30,7 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
 
   if (job.status === "imported") {
     return (
-      <div className="text-[10px]" style={{ color: "var(--green)" }}>
+      <div className="text-[11.5px]" style={{ color: "var(--green)" }}>
         Imported as draft{job.method === "kopy" ? " (via Kopy)" : ""} ·{" "}
         {job.admin_url ? <a href={job.admin_url} target="_blank" rel="noreferrer" className="underline">open in Shopify</a> : job.shopify_product_id}
       </div>
@@ -80,17 +80,17 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
     }
   }
 
-  const field = "bg-transparent border rounded-md px-2 py-1 text-[10px]"
+  const field = "bg-transparent border rounded-md px-2 py-1 text-[11.5px]"
   const border = { borderColor: "rgba(255,255,255,0.1)", color: "var(--text)" }
   return (
     <div className="space-y-2">
       {job.status === "failed" && job.error && (
-        <div className="text-[10px] rounded-md px-2 py-1" style={{ background: "rgba(248,113,113,0.1)", color: "var(--red)" }}>
+        <div className="text-[11.5px] rounded-md px-2 py-1" style={{ background: "rgba(255,69,58,0.1)", color: "var(--red)" }}>
           Last attempt failed ({job.attempts}×): {job.error}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Price:</span>
+        <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Price:</span>
         <PillSelect
           value={rule}
           onChange={(v) => setRule(v as Rule)}
@@ -101,20 +101,20 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
           ]}
         />
         {rule !== "keep" && <input className={`${field} w-16`} style={border} value={value} onChange={(e) => setValue(e.target.value)} />}
-        <button disabled={busy} onClick={runImport} className="px-2.5 py-1 rounded-md text-[10px] font-semibold" style={{ background: "var(--accent)", color: "#fff", opacity: busy ? 0.5 : 1 }}>
+        <button disabled={busy} onClick={runImport} className="px-2.5 py-1 rounded-md text-[11.5px] font-semibold" style={{ background: "var(--accent)", color: "#fff", opacity: busy ? 0.5 : 1 }}>
           {busy ? "Working…" : job.status === "failed" ? "Retry import (draft)" : "Import now (draft)"}
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <a href="https://app.kopy.app/" target="_blank" rel="noreferrer" className="text-[10px] underline" style={{ color: "var(--text-muted)" }}>
+        <a href="https://app.kopy.app/" target="_blank" rel="noreferrer" className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }}>
           or import in Kopy
         </a>
         <input className={`${field} flex-1 min-w-[200px]`} style={border} placeholder="then paste the Shopify admin product link" value={adminUrl} onChange={(e) => setAdminUrl(e.target.value)} />
-        <button disabled={busy || !adminUrl.trim()} onClick={markKopy} className="px-2.5 py-1 rounded-md text-[10px] font-medium" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text)", opacity: busy || !adminUrl.trim() ? 0.5 : 1 }}>
+        <button disabled={busy || !adminUrl.trim()} onClick={markKopy} className="px-2.5 py-1 rounded-md text-[11.5px] font-medium" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text)", opacity: busy || !adminUrl.trim() ? 0.5 : 1 }}>
           Mark imported
         </button>
       </div>
-      {msg && <div className="text-[10px]" style={{ color: "var(--red)" }}>{msg}</div>}
+      {msg && <div className="text-[11.5px]" style={{ color: "var(--red)" }}>{msg}</div>}
     </div>
   )
 }

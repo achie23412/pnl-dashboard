@@ -126,12 +126,12 @@ function RuleRow({ id, situation, action, extra, actionTone }: {
         {id}
       </td>
       <td className={TD}>
-        <div className="text-[11px]" style={{ color: "var(--text)" }}>{situation}</div>
+        <div className="text-[12.5px]" style={{ color: "var(--text)" }}>{situation}</div>
       </td>
       <td className={`${TD} text-center`} style={{ width: 100 }}>
         <Badge tone={actionTone}>{action}</Badge>
       </td>
-      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)", width: 180 }}>
+      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)", width: 180 }}>
         {extra || "—"}
       </td>
     </tr>
@@ -155,10 +155,10 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
           {c.rule_number}
         </td>
         <td className={TD}>
-          <div className="text-[11px] font-medium" style={{ color: "var(--text)" }}>
+          <div className="text-[12.5px] font-medium" style={{ color: "var(--text)" }}>
             {c.product_title}
           </div>
-          <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
             {c.reason}
           </div>
         </td>
@@ -180,7 +180,7 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
       {open && (
         <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.03)" }}>
           <td colSpan={6} className="px-3 py-2">
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 text-[10px]">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 text-[11.5px]">
               {[
                 ["Spend 7d", `€${m.spend_7d.toFixed(0)}`],
                 ["Spend 14d", `€${m.spend_14d.toFixed(0)}`],
@@ -250,7 +250,7 @@ export default function DraftingSystemPage() {
     >
       {/* Basics */}
       <Panel title="The basics">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-[11px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-[12.5px]">
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>When</div>
             <div style={{ color: "var(--text-muted)" }}>One cleanup a week per store. Rules 1–5 can be used any day.</div>
@@ -286,7 +286,7 @@ export default function DraftingSystemPage() {
 
       {/* Hard rules 1-5 */}
       <Panel title="Hard rules (1–5): always draft, no exceptions" pad={false}>
-        <table className="w-full text-[11px]">
+        <table className="w-full text-[12.5px]">
           <thead>
             <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
               <th className={`${TH} text-center`} style={{ color: "var(--text-dim)", width: 40 }}>#</th>
@@ -315,10 +315,10 @@ export default function DraftingSystemPage() {
         title="Review rules (6–11): only for products on the review list"
         pad={false}
       >
-        <div className="px-3 py-2 text-[10px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+        <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
           Review list = products with 30d spend at or above the threshold AND 30d ROAS of 2.2 or lower
         </div>
-        <table className="w-full text-[11px]">
+        <table className="w-full text-[12.5px]">
           <thead>
             <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
               <th className={`${TH} text-center`} style={{ color: "var(--text-dim)", width: 40 }}>#</th>
@@ -357,7 +357,7 @@ export default function DraftingSystemPage() {
           <div className="p-6"><Loading /></div>
         )}
         {error && (
-          <div className="p-3 text-[11px]" style={{ color: "var(--red)" }}>
+          <div className="p-3 text-[12.5px]" style={{ color: "var(--red)" }}>
             Could not load: {error}{" "}
             <button onClick={fetchProducts} className="underline" style={{ color: "var(--accent)" }}>Try again</button>
           </div>
@@ -367,7 +367,7 @@ export default function DraftingSystemPage() {
         )}
         {data && data.summary.actionable > 0 && (
           <>
-            <div className="px-3 py-2 flex flex-wrap items-center gap-3 text-[10px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            <div className="px-3 py-2 flex flex-wrap items-center gap-3 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
               <span>{data.period.from} — {data.period.to}</span>
               <Badge tone="red">{data.summary.draft} draft</Badge>
               {data.summary.raise_price > 0 && <Badge tone="amber">{data.summary.raise_price} price raise</Badge>}
@@ -378,10 +378,10 @@ export default function DraftingSystemPage() {
             </div>
             {Object.entries(data.by_store).map(([store, candidates]) => (
               <div key={store}>
-                <div className="px-3 py-1.5 text-[10px] font-medium" style={{ color: "var(--accent)", background: "rgba(255,255,255,0.02)" }}>
+                <div className="px-3 py-1.5 text-[11.5px] font-medium" style={{ color: "var(--accent)", background: "rgba(255,255,255,0.02)" }}>
                   {store} ({candidates.length})
                 </div>
-                <table className="w-full text-[11px]">
+                <table className="w-full text-[12.5px]">
                   <thead>
                     <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                       <th className={`${TH} text-center`} style={{ color: "var(--text-dim)", width: 40 }}>Rule</th>
@@ -401,12 +401,12 @@ export default function DraftingSystemPage() {
               </div>
             ))}
             {data.errors.length > 0 && (
-              <div className="px-3 py-2 text-[10px]" style={{ color: "var(--text-dim)" }}>
+              <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                 {data.errors.map((e, i) => <div key={i}>⚠ {e}</div>)}
               </div>
             )}
             {data.notes.length > 0 && (
-              <div className="px-3 py-2 text-[10px] space-y-0.5" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.03)" }}>
+              <div className="px-3 py-2 text-[11.5px] space-y-0.5" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.03)" }}>
                 {data.notes.map((n, i) => <div key={i}>• {n}</div>)}
               </div>
             )}
@@ -415,16 +415,16 @@ export default function DraftingSystemPage() {
       </Panel>
 
       {/* Single variants */}
-      <div className="glass rounded-xl p-3">
-        <div className="text-[11px] font-medium mb-1" style={{ color: "var(--text)" }}>Single variants</div>
-        <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+      <div className="glass rounded-2xl p-3">
+        <div className="text-[12.5px] font-medium mb-1" style={{ color: "var(--text)" }}>Single variants</div>
+        <div className="text-[12.5px]" style={{ color: "var(--text-muted)" }}>
           A variant (one size or colour) with €30 or more ad spend since live and ROAS since live below 0.7 is taken out on its own with an Adgain automation. The rest of the product stays live and follows rules 1–11.
         </div>
       </div>
 
       {/* Exceptions */}
       <Panel title="Exceptions">
-        <div className="space-y-3 text-[11px]">
+        <div className="space-y-3 text-[12.5px]">
           <div className="flex gap-2">
             <Badge tone="red">No exceptions</Badge>
             <span style={{ color: "var(--text-muted)" }}>Rules 1–4 always mean draft.</span>
@@ -467,7 +467,7 @@ export default function DraftingSystemPage() {
                 )}
               </div>
               <span
-                className="text-[11px]"
+                className="text-[12.5px]"
                 style={{
                   color: checklist[i] ? "var(--text-dim)" : "var(--text)",
                   textDecoration: checklist[i] ? "line-through" : "none",
@@ -483,7 +483,7 @@ export default function DraftingSystemPage() {
       {/* Adgain reference */}
       <Panel title="Adgain: where to find each number">
         <div className="overflow-x-auto">
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className="text-left py-1.5 px-2 font-medium" style={{ color: "var(--text-dim)" }}>What you need</th>
@@ -515,7 +515,7 @@ export default function DraftingSystemPage() {
             href="https://app.adgain.io"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors hover:brightness-110"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors hover:brightness-110"
             style={{ background: "rgba(255,255,255,0.08)", color: "var(--text)" }}
           >
             Open Adgain
@@ -526,7 +526,7 @@ export default function DraftingSystemPage() {
         </div>
       </Panel>
 
-      <div className="text-[9px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
         <div>• Two rules: decide on numbers, not on feeling. Write down the reason for every draft or exception.</div>
         <div>• Check rules top to bottom. The first rule that matches decides. Stop there.</div>
         <div>• Source: Ascend E-commerce, Drafting System SOP.</div>

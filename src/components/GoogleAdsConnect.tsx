@@ -38,28 +38,28 @@ export function GoogleAdsConnect() {
     >
       {r && <Notice tone={r.tone}>{r.text}</Notice>}
       {!st.client ? (
-        <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+        <p className="text-[12.5px]" style={{ color: "var(--text-muted)" }}>
           Add <code>GOOGLE_ADS_CLIENT_ID</code> and <code>GOOGLE_ADS_CLIENT_SECRET</code> in Vercel (OAuth &quot;Web application&quot; client in the Google Cloud project that has the Google Ads API on). Then redeploy and come back here.
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
           <a
             href="/api/google-ads/connect"
-            className="px-3 py-1.5 rounded-lg text-[11px] font-semibold"
-            style={{ background: "rgba(99,102,241,0.9)", color: "#fff" }}
+            className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold"
+            style={{ background: "rgba(10,132,255,0.9)", color: "#fff" }}
           >
             {st.connected ? "Reconnect Google Ads" : "Connect Google Ads"}
           </a>
           {st.connected_at && (
-            <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+            <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               Connected {new Date(st.connected_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
             </span>
           )}
         </div>
       )}
-      {st.error && <p className="text-[11px] mt-2" style={{ color: "var(--red)" }}>Google Ads API: {st.error}. Until this works, the data comes from Windsor.</p>}
+      {st.error && <p className="text-[12.5px] mt-2" style={{ color: "var(--red)" }}>Google Ads API: {st.error}. Until this works, the data comes from Windsor.</p>}
       {st.test && (
-        <p className="text-[11px] mt-2" style={{ color: "var(--text-muted)" }}>
+        <p className="text-[12.5px] mt-2" style={{ color: "var(--text-muted)" }}>
           Live from Google today: {st.test.length ? st.test.map((t) => `${t.account} ${t.spend.toFixed(2)}`).join(" · ") : "no spend yet"}
         </p>
       )}

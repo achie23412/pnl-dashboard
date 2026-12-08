@@ -98,7 +98,7 @@ export default function RiskyProductsPage() {
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load complaints: {error}.</Notice>}
-      <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
+      <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: risky.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
       </FilterBar>
 
@@ -121,9 +121,9 @@ export default function RiskyProductsPage() {
                 {shown.map((r) => (
                   <Fragment key={r.key}>
                     <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => setOpen(open === r.key ? null : r.key)}>
-                      <td className={TD}><ProductLink store={r.store} name={r.product} maxWidth={280} /><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                      <td className={TD}><ProductLink store={r.store} name={r.product} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--red)" }}>{r.events.length}</td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{Array.from(new Set(r.events.map((e) => e.reasonLabel))).join(", ")}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{Array.from(new Set(r.events.map((e) => e.reasonLabel))).join(", ")}</td>
                       <td className={`${TD} tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.last}</td>
                       <td className={TD}>{!r.active ? <Badge tone="green">Cleared</Badge> : r.flag?.status === "supplier_told" ? <Badge tone="amber">Supplier told</Badge> : <Badge tone="red">Tell supplier</Badge>}</td>
                       <td className={`${TD} text-right`} onClick={(e) => e.stopPropagation()}>
@@ -135,7 +135,7 @@ export default function RiskyProductsPage() {
                       </td>
                     </tr>
                     {open === r.key && (
-                      <tr><td colSpan={6} className="px-3 pb-3 whitespace-normal text-[10px]" style={{ color: "var(--text-muted)" }}>
+                      <tr><td colSpan={6} className="px-3 pb-3 whitespace-normal text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                         {r.events.map((e, i) => (
                           <div key={i}>{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
                         ))}
@@ -149,7 +149,7 @@ export default function RiskyProductsPage() {
           </div>
         </Panel>
       )}
-      <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
         Complaint = a refund with reason defect, not as described, damaged, wrong item or size (counted per product on the order), or an Inbox Queue ticket marked &quot;product complaint&quot;. What to do: 1. Tell the supplier in the supplier WhatsApp group, with photos and order numbers. 2. Log it in the inbound sheet (CS playbook 9.5). &quot;Clear&quot; hides the product until a new complaint comes in. Products with a high quality refund rate also show on Quality Checks.
       </div>
     </PageShell>

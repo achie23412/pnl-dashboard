@@ -90,7 +90,7 @@ export default function DisputesPage() {
                     <td className={`${TD} text-right tabular-nums`}>{s.disputes90d}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{s.orders90d ?? "—"}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: rate != null && rate >= 0.0065 ? "var(--red)" : "var(--text)" }}>{rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}</td>
-                    <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)" }}>{s.source === "payments" ? "Shopify Payments" : s.source === "orders" ? "order status" : "—"}{s.error ? ` · ${s.error}` : ""}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{s.source === "payments" ? "Shopify Payments" : s.source === "orders" ? "order status" : "—"}{s.error ? ` · ${s.error}` : ""}</td>
                   </tr>
                 )
               })}
@@ -127,16 +127,16 @@ export default function DisputesPage() {
                   return (
                     <Fragment key={d.key}>
                       <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === d.key ? null : d.key); setDraft({ decision: d.decision, evidence: d.evidence || {}, note: d.note || "" }) }}>
-                        <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#a5b4fc" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{d.store}</div></td>
+                        <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{d.store}</div></td>
                         <td className={TD}><Badge tone={/INQUIRY/i.test(d.type) ? "blue" : "red"}>{/INQUIRY/i.test(d.type) ? "Inquiry" : "Chargeback"}</Badge></td>
-                        <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{d.reason ? label(d.reason) : "—"}</td>
+                        <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{d.reason ? label(d.reason) : "—"}</td>
                         <td className={`${TD} text-right tabular-nums`}>{money(d.amount, d.currency)}</td>
                         <td className={`${TD} tabular-nums`} style={{ color: left != null && left <= 3 && st === "act" ? "var(--red)" : "var(--text-muted)" }}>{d.evidence_due_by ? `${d.evidence_due_by.slice(0, 10)}${st === "act" && left != null ? ` · ${left}d left` : ""}` : "—"}</td>
                         <td className={TD}><Badge tone={st === "act" ? "red" : st === "won" ? "green" : st === "lost" ? "grey" : "amber"}>{st === "act" ? "Needs response" : st === "submitted" ? "Evidence sent" : label(d.status)}</Badge></td>
-                        <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{d.decision === "fight" ? "Fight" : d.decision === "accept" ? "Accept" : d.decision === "refund_inquiry" ? "Refund inquiry" : "—"}</td>
+                        <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{d.decision === "fight" ? "Fight" : d.decision === "accept" ? "Accept" : d.decision === "refund_inquiry" ? "Refund inquiry" : "—"}</td>
                       </tr>
                       {open === d.key && (
-                        <tr><td colSpan={7} className="px-3 pb-3 whitespace-normal text-[11px]" style={{ color: "var(--text-muted)" }}>
+                        <tr><td colSpan={7} className="px-3 pb-3 whitespace-normal text-[12.5px]" style={{ color: "var(--text-muted)" }}>
                           <div className="mb-2">
                             {/INQUIRY/i.test(d.type)
                               ? "Inquiry: a full refund closes it. A partial refund can still become a full chargeback. The CS Manager decides (playbook E5)."
@@ -151,16 +151,16 @@ export default function DisputesPage() {
                           {draft.decision === "fight" && (
                             <div className="grid sm:grid-cols-2 gap-1 mb-2">
                               {EVIDENCE.map((e) => (
-                                <label key={e.key} className="flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={!!draft.evidence[e.key]} onChange={(x) => setDraft({ ...draft, evidence: { ...draft.evidence, [e.key]: x.target.checked } })} /> {e.label}</label>
+                                <label key={e.key} className="flex items-center gap-1.5 text-[12.5px]"><input type="checkbox" checked={!!draft.evidence[e.key]} onChange={(x) => setDraft({ ...draft, evidence: { ...draft.evidence, [e.key]: x.target.checked } })} /> {e.label}</label>
                               ))}
                             </div>
                           )}
                           <div className="flex flex-wrap items-center gap-2">
-                            <input value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Note (what you sent, CommsLayer link…)" className="px-2 py-1 rounded-md text-[11px] flex-1 min-w-[220px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
+                            <input value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Note (what you sent, CommsLayer link…)" className="px-2 py-1 rounded-md text-[12.5px] flex-1 min-w-[220px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
                             <Button size="sm" onClick={() => save(d)}>Save</Button>
                             {st === "act" && <Button size="sm" variant="primary" onClick={() => save(d, true)}>Evidence sent</Button>}
-                            {d.submitted_at && <span className="text-[10px]">Sent {d.submitted_at.slice(0, 10)}</span>}
-                            {d.admin_url && <a href={d.admin_url} target="_blank" rel="noreferrer" className="underline text-[10px]">Open order in Shopify</a>}
+                            {d.submitted_at && <span className="text-[11.5px]">Sent {d.submitted_at.slice(0, 10)}</span>}
+                            {d.admin_url && <a href={d.admin_url} target="_blank" rel="noreferrer" className="underline text-[11.5px]">Open order in Shopify</a>}
                           </div>
                         </td></tr>
                       )}
@@ -172,7 +172,7 @@ export default function DisputesPage() {
           </div>
         </Panel>
       )}
-      <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
         Data from Shopify Payments (every store with a Shopify app). Lumé&apos;s Whop payments and PayPal disputes are not in this list. After a customer threatens a chargeback, watch for a dispute for 120 days (playbook E4).
       </div>
     </PageShell>

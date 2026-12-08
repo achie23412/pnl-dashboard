@@ -63,7 +63,7 @@ const agoText = (iso: string) => {
 }
 
 const STORES = Object.keys(SHOPIFY_STORES)
-const inputCls = "w-full rounded-lg px-3 py-1.5 text-[11px] outline-none"
+const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
 const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 const today = () => new Date().toISOString().slice(0, 10)
 const fmtDay = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
@@ -74,9 +74,9 @@ type Picked = OrderItem & { picked: boolean; refundQty: number }
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
     <div>
-      <span className="block text-[10px] mb-1" style={{ color: "var(--text-dim)" }}>{label}</span>
+      <span className="block text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>{label}</span>
       {children}
-      {hint && <span className="block text-[9px] mt-1" style={{ color: "var(--text-dim)" }}>{hint}</span>}
+      {hint && <span className="block text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{hint}</span>}
     </div>
   )
 }
@@ -346,7 +346,7 @@ export default function RefundsPage() {
       ]}
       actions={
         <span className="inline-flex items-center gap-2">
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }} title={lastSync ? new Date(lastSync).toLocaleString("en-GB") : undefined}>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title={lastSync ? new Date(lastSync).toLocaleString("en-GB") : undefined}>
             {lastSync ? `Last checked with Shopify ${agoText(lastSync)}` : "Not checked with Shopify yet"}
           </span>
           <Button onClick={runCheck} disabled={checking}>{checking ? "Checking Shopify…" : "Check Shopify now"}</Button>
@@ -389,13 +389,13 @@ export default function RefundsPage() {
                       return (
                         <tr key={r.id} className="row-hover" style={ROW_BORDER}>
                           <td className={TD} style={{ color: "var(--text)" }}>{r.order_number}</td>
-                          <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
+                          <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
                           <td className={TD} style={{ color: "var(--text-muted)" }}>{reasonLabel(r.reason)} · {typeLabel(r.refund_type)}</td>
                           <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
                             {money(Number(r.amount), r.currency)}{r.amount_eur != null && r.currency !== "EUR" ? ` (€${Number(r.amount_eur).toFixed(0)})` : ""}
                           </td>
                           <td className={TD}>{a && <Badge tone={a.tone}>{a.label}</Badge>}</td>
-                          <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)" }}>{r.logged_by || ""}</td>
+                          <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{r.logged_by || ""}</td>
                           <td className={`${TD} text-right whitespace-nowrap`}>
                             {role === "owner" ? (
                               <span className="inline-flex gap-1">
@@ -403,7 +403,7 @@ export default function RefundsPage() {
                                 {r.approval_status === "waiting" && <Button size="sm" variant="danger" onClick={() => decide(r, "reject")}>Reject</Button>}
                               </span>
                             ) : (
-                              <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{role ? "The Owner decides" : "Log in again as Owner to decide"}</span>
+                              <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{role ? "The Owner decides" : "Log in again as Owner to decide"}</span>
                             )}
                           </td>
                         </tr>
@@ -418,7 +418,7 @@ export default function RefundsPage() {
       })()}
 
       <Panel title="Log a refund" sub="Up to €100: log it, then refund it in Shopify. Above €100: log it, then wait for the Owner to approve." className="mb-4">
-        <div className="grid gap-3 md:grid-cols-4 mb-3">
+        <div className="grid md:grid-cols-4 mb-4 gap-std">
           <Field label="Store">
             <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null); setItems([]) }} options={STORES} placeholder="Pick store" />
           </Field>
@@ -440,34 +440,34 @@ export default function RefundsPage() {
 
         {order && (
           <div className="rounded-lg p-3 mb-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-            <div className="flex flex-wrap items-center gap-2 mb-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
+            <div className="flex flex-wrap items-center gap-2 mb-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
               <span className="font-semibold" style={{ color: "var(--text)" }}>{order.order_number}</span>
               <span>{fmtDay(order.created_at.slice(0, 10))}</span>
               <span>· paid {money(order.total, order.currency)}</span>
               {order.refunded > 0 && <Badge tone="amber">already refunded {money(order.refunded, order.currency)}</Badge>}
               <Badge tone="grey">{order.financial_status.replace(/_/g, " ")}</Badge>
               {order.customer_email && <span>· {order.customer_email}</span>}
-              <a href={order.admin_url} target="_blank" rel="noreferrer" className="ml-auto underline text-[10px]">Open in Shopify</a>
+              <a href={order.admin_url} target="_blank" rel="noreferrer" className="ml-auto underline text-[11.5px]">Open in Shopify</a>
             </div>
             <SectionLabel>Tick the refunded products</SectionLabel>
             {items.map((it, i) => (
-              <div key={i} className="row-hover flex items-center gap-3 py-1.5 text-[11px]" style={ROW_BORDER}>
+              <div key={i} className="row-hover flex items-center gap-3 py-1.5 text-[12.5px]" style={ROW_BORDER}>
                 <input type="checkbox" checked={it.picked} onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, picked: e.target.checked } : y)))} />
                 <span className="flex-1 min-w-0 truncate" style={{ color: "var(--text)" }}>
                   {it.title}
                   {it.variant && <span style={{ color: "var(--text-dim)" }}> · {it.variant}</span>}
                 </span>
-                <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>qty</span>
+                <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>qty</span>
                 <input
                   type="number"
                   min={1}
                   max={it.qty}
                   value={it.refundQty}
                   onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, refundQty: Math.max(1, Math.min(it.qty, parseInt(e.target.value) || 1)) } : y)))}
-                  className="w-12 rounded px-1.5 py-0.5 text-[11px] text-right"
+                  className="w-12 rounded px-1.5 py-0.5 text-[12.5px] text-right"
                   style={inputStyle}
                 />
-                <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>of {it.qty}</span>
+                <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>of {it.qty}</span>
                 <span className="w-20 text-right tabular-nums" style={{ color: "var(--text-muted)" }}>{money(it.price, order.currency)}</span>
               </div>
             ))}
@@ -481,7 +481,7 @@ export default function RefundsPage() {
           </div>
         )}
 
-        <div className="grid gap-3 md:grid-cols-4 mb-3">
+        <div className="grid md:grid-cols-4 mb-4 gap-std">
           <Field label="Refund type">
             <PillSelect fullWidth value={type} onChange={(v) => setType(v as RType)} options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} />
           </Field>
@@ -502,7 +502,7 @@ export default function RefundsPage() {
             <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" />
           </Field>
         </div>
-        <div className="grid gap-3 md:grid-cols-4">
+        <div className="grid md:grid-cols-4 gap-std">
           <div className="md:col-span-3">
             <Field label="Note (optional)">
               <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} style={inputStyle} placeholder="What happened, what was agreed" />
@@ -513,15 +513,15 @@ export default function RefundsPage() {
           </Field>
         </div>
         {fullRemedy && (
-          <div className="text-[10px] mt-2" style={{ color: "var(--orange)" }}>
+          <div className="text-[11.5px] mt-2" style={{ color: "var(--orange)" }}>
             Never use the goodwill ladder for defects, wrong items, non-delivery or disputes. These get the full remedy (CS playbook).
           </div>
         )}
-        <label className="flex items-start gap-2 mt-3 text-[11px]" style={{ color: "var(--text)" }}>
+        <label className="flex items-start gap-2 mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
           <input type="checkbox" className="mt-0.5" checked={threat} onChange={(e) => setThreat(e.target.checked)} />
           <span>
             Customer threatens a chargeback, bank dispute or lawyer
-            <span className="block text-[10px]" style={{ color: "var(--text-dim)" }}>Then you refund in full right away, without waiting for approval. The Owner gets a message. Only tick this for a real threat.</span>
+            <span className="block text-[11.5px]" style={{ color: "var(--text-dim)" }}>Then you refund in full right away, without waiting for approval. The Owner gets a message. Only tick this for a real threat.</span>
           </span>
         </label>
         {order && order.open_disputes?.length > 0 && (
@@ -534,7 +534,7 @@ export default function RefundsPage() {
         <div className="flex flex-wrap items-center gap-2 mt-3">
           <Button variant="primary" onClick={save} disabled={saving || !!order?.open_disputes?.length}>{saving ? "Saving…" : "Log refund"}</Button>
           <Button variant="ghost" onClick={reset}>Clear</Button>
-          {saveMsg && <span className="text-[11px]" style={{ color: saveMsg.tone === "success" ? "var(--green)" : "var(--red)" }}>{saveMsg.text}</span>}
+          {saveMsg && <span className="text-[12.5px]" style={{ color: saveMsg.tone === "success" ? "var(--green)" : "var(--red)" }}>{saveMsg.text}</span>}
         </div>
       </Panel>
 
@@ -548,7 +548,7 @@ export default function RefundsPage() {
             ["can't check", n("unknown"), "var(--text-muted)"],
           ]
           return (
-            <span className="text-[10px] flex flex-wrap gap-x-2" style={{ color: "var(--text-dim)" }}>
+            <span className="text-[11.5px] flex flex-wrap gap-x-2" style={{ color: "var(--text-dim)" }}>
               <span>{filtered.length} refunds</span>
               {parts.filter(([, c]) => c > 0).map(([l, c, col]) => <span key={l}>· <b style={{ color: col }}>{c}</b> {l}</span>)}
             </span>
@@ -590,7 +590,7 @@ export default function RefundsPage() {
                 <Fragment key={r.id}>
                   <tr style={{ ...ROW_BORDER, cursor: "pointer" }} onClick={() => setOpenId(openId === r.id ? null : r.id)}>
                     <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.refund_date)}</td>
-                    <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
                     <td className={TD} style={{ color: "var(--text)" }}>{r.order_number}</td>
                     <td className={`${TD} max-w-[240px] truncate`} style={{ color: "var(--text-muted)" }}>
                       {r.items.length ? r.items.map((i) => `${i.qty}× ${i.title}${i.variant ? ` (${i.variant})` : ""}`).join(", ") : loss[r.id]?.items.length ? loss[r.id].items.map((i) => `${i.qty}× ${i.title}`).join(", ") : "—"}
@@ -604,10 +604,10 @@ export default function RefundsPage() {
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.percentage != null ? `${r.percentage}%` : "—"}</td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
                       {money(Number(r.amount), r.currency)}
-                      {r.amount_eur != null && r.currency !== "EUR" && <span className="block text-[9px] font-normal" style={{ color: "var(--text-dim)" }}>€{Number(r.amount_eur).toFixed(2)}</span>}
+                      {r.amount_eur != null && r.currency !== "EUR" && <span className="block text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>€{Number(r.amount_eur).toFixed(2)}</span>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
-                      {loss[r.id]?.matched ? `€${loss[r.id].cogs_eur.toFixed(2)}` : <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>{loss[r.id] ? "not in ShipGoods" : "—"}</span>}
+                      {loss[r.id]?.matched ? `€${loss[r.id].cogs_eur.toFixed(2)}` : <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{loss[r.id] ? "not in ShipGoods" : "—"}</span>}
                     </td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: loss[r.id] ? "var(--red)" : "var(--text-dim)" }}>
                       {loss[r.id] ? `€${loss[r.id].net_loss_eur.toFixed(2)}` : "—"}
@@ -618,7 +618,7 @@ export default function RefundsPage() {
                         return (
                           <>
                             <Badge tone={st.tone}>{st.label}</Badge>
-                            {st.sub && <span className="block text-[9px] mt-0.5" style={{ color: st.stage === "todo" ? (st.tone === "red" ? "var(--red)" : "var(--amber, #f59e0b)") : "var(--text-dim)" }}>{st.sub}</span>}
+                            {st.sub && <span className="block text-[10.5px] mt-0.5" style={{ color: st.stage === "todo" ? (st.tone === "red" ? "var(--red)" : "var(--amber, #f59e0b)") : "var(--text-dim)" }}>{st.sub}</span>}
                           </>
                         )
                       })()}
@@ -627,7 +627,7 @@ export default function RefundsPage() {
                   {openId === r.id && (
                     <tr>
                       <td colSpan={11} className="px-3 pb-3" style={{ background: "rgba(255,255,255,0.015)" }}>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] pt-2" style={{ color: "var(--text-muted)" }}>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] pt-2" style={{ color: "var(--text-muted)" }}>
                           {r.items.map((i, k) => (
                             <span key={k}>{i.qty}× {i.title}{i.variant ? ` · ${i.variant}` : ""} {i.price ? `@ ${money(i.price, r.currency)}` : ""}</span>
                           ))}
@@ -637,7 +637,7 @@ export default function RefundsPage() {
                           {r.conversation_url && <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Conversation</a>}
                         </div>
                         {loss[r.id] && (
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] pt-1.5" style={{ color: "var(--text-muted)" }}>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] pt-1.5" style={{ color: "var(--text-muted)" }}>
                             {loss[r.id].matched ? (
                               <>
                                 <span style={{ color: "var(--text-dim)" }}>ShipGoods order:</span>

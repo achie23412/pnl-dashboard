@@ -288,7 +288,7 @@ export default function DailyReportPage() {
       <>
         <span style={{ color: "var(--text)" }}>{be.toFixed(2)}x</span>
         {spend > 0 && (
-          <span className="block text-[9px] font-normal" style={{ color: above ? "var(--green)" : "var(--red)" }}>
+          <span className="block text-[10.5px] font-normal" style={{ color: above ? "var(--green)" : "var(--red)" }}>
             {above ? "above" : "below"} ({roas >= be ? "+" : ""}{((roas / be - 1) * 100).toFixed(0)}%)
           </span>
         )}
@@ -337,7 +337,7 @@ export default function DailyReportPage() {
       <FixBanner />
       <QuoteMismatchBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
 
-      <FilterBar right={fStore.values.length ? <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span> : undefined}>
+      <FilterBar right={fStore.values.length ? <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span> : undefined}>
         <FilterSelect label="Store" options={storeOptions} value={fStore} onChange={setFStore} />
       </FilterBar>
 
@@ -353,7 +353,7 @@ export default function DailyReportPage() {
           return (
             <div
               key={s}
-              className="glass flex items-center gap-2 px-3 py-1.5 rounded-lg text-[10px]"
+              className="glass flex items-center gap-2 px-3 py-1.5 rounded-lg text-[11.5px]"
             >
               <span className="font-medium" style={{ color: "var(--text-muted)" }}>{s}</span>
               <span style={{ color: "var(--text-dim)" }}>{market}</span>
@@ -374,7 +374,7 @@ export default function DailyReportPage() {
           ) : (
             <Panel pad={false}>
               <div className="overflow-x-auto">
-                <table className="w-full text-[11px]">
+                <table className="w-full text-[12.5px]">
                   <thead>
                     <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
                       <th className={`${TH} text-left`}>Store</th>
@@ -401,22 +401,22 @@ export default function DailyReportPage() {
                       return (
                         <tr key={s.store} className="row-hover" style={{ ...ROW_BORDER, opacity: isFuture ? 0.5 : 1 }}>
                           <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{s.store}</td>
-                          <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)" }}>
+                          <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>
                             {STORE_MARKET[s.store] || ""}
-                            {isFuture && <span className="ml-1 text-[9px]" style={{ color: "var(--orange)" }} title="This day is not over yet in this store's time zone">(day not over)</span>}
+                            {isFuture && <span className="ml-1 text-[10.5px]" style={{ color: "var(--orange)" }} title="This day is not over yet in this store's time zone">(day not over)</span>}
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{fmt(s.revenue)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.orders}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }} title={s.sessions !== null ? `${s.orders} orders ÷ ${s.sessions.toLocaleString("en-IE")} visits by real people` : "No visit data for this day yet"}>
                             {s.cvr !== null ? `${s.cvr.toFixed(2)}%` : "—"}
-                            {s.sessions !== null && <span className="block text-[9px]" style={{ color: "var(--text-dim)" }}>{s.sessions.toLocaleString("en-IE")} sess.</span>}
+                            {s.sessions !== null && <span className="block text-[10.5px]" style={{ color: "var(--text-dim)" }}>{s.sessions.toLocaleString("en-IE")} sess.</span>}
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.roas >= 2.5 ? "var(--green)" : s.roas >= 1.5 ? "var(--orange)" : "var(--red)" }}>{s.roas.toFixed(2)}x</td>
                           <td className={`${TD} text-right tabular-nums`}>{beCell(s.roas, beRoas(s), s.spend)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
                             {fmt(s.spend)}
                             {Object.keys(s.spendByChannel).length > 1 && (
-                              <span className="block text-[9px]" style={{ color: "var(--text-dim)" }}>
+                              <span className="block text-[10.5px]" style={{ color: "var(--text-dim)" }}>
                                 {Object.entries(s.spendByChannel).sort(([,a],[,b]) => b - a).map(([ch, v]) => `${ch} ${fmt(v)}`).join(" · ")}
                               </span>
                             )}
@@ -426,7 +426,7 @@ export default function DailyReportPage() {
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{fmt(s.refunds)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }} title={`Transaction fee ${fmt(s.txnFee)}${s.mbFee > 0 ? ` + media buyer fee ${fmt(s.mbFee)}` : " · no media buyer fee"}`}>
                             {fmt(s.txnFee + s.mbFee)}
-                            {s.mbFee > 0 && <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>txn {fmt(s.txnFee)} · MB {fmt(s.mbFee)}</div>}
+                            {s.mbFee > 0 && <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>txn {fmt(s.txnFee)} · MB {fmt(s.mbFee)}</div>}
                           </td>
                           <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: s.profit >= 0 ? "var(--green)" : "var(--red)" }}>{fmt(s.profit)}</td>
                           <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: s.profit >= 0 ? "var(--green)" : "var(--red)" }}>{profitPct(s.profit, s.revenue)}</td>
@@ -440,7 +440,7 @@ export default function DailyReportPage() {
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text)" }}>{totals.orders}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text)" }}>
                         {totals.cvr !== null ? `${totals.cvr.toFixed(2)}%` : "—"}
-                        {totals.sessions !== null && <span className="block text-[9px] font-normal" style={{ color: "var(--text-dim)" }}>{totals.sessions.toLocaleString("en-IE")} sess.</span>}
+                        {totals.sessions !== null && <span className="block text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>{totals.sessions.toLocaleString("en-IE")} sess.</span>}
                       </td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.roas >= 2.5 ? "var(--green)" : totals.roas >= 1.5 ? "var(--orange)" : "var(--red)" }}>{totals.roas.toFixed(2)}x</td>
                       <td className={`${TD} text-right tabular-nums font-bold`}>{beCell(totals.roas, totalBe, totals.spend)}</td>
@@ -450,7 +450,7 @@ export default function DailyReportPage() {
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{fmt(totals.refunds)}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text-muted)" }}>
                         {fmt(totals.txnFee + totals.mbFee)}
-                        {totals.mbFee > 0 && <div className="text-[9px] font-normal" style={{ color: "var(--text-dim)" }}>txn {fmt(totals.txnFee)} · MB {fmt(totals.mbFee)}</div>}
+                        {totals.mbFee > 0 && <div className="text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>txn {fmt(totals.txnFee)} · MB {fmt(totals.mbFee)}</div>}
                       </td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.profit >= 0 ? "var(--green)" : "var(--red)" }}>{fmt(totals.profit)}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.profit >= 0 ? "var(--green)" : "var(--red)" }}>{profitPct(totals.profit, totals.revenue)}</td>
@@ -458,7 +458,7 @@ export default function DailyReportPage() {
                   </tbody>
                 </table>
               </div>
-              <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+              <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                 All amounts in EUR · Revenue is converted with the ECB rate of each day{rates.fallback ? " (backup rates)" : ""} · Times are in each store&apos;s own market time zone · Profit = revenue − refunds − ad spend − COGS ({nDays <= 31 ? "ShipGoods price of the orders placed on these days" : "saved daily COGS, because for more than 31 days we don't read ShipGoods per order"}) − transaction fee − media buyer fee (from its start date in Store Settings) · BE ROAS = break-even ROAS for this period, from its COGS % and fees{orderCogs == null ? " · Loading ShipGoods costs…" : totals.cogsPending > 0 ? ` · ${totals.cogsPending} order(s) not billed by ShipGoods yet (no estimate used)` : ""}
               </div>
             </Panel>
@@ -468,7 +468,7 @@ export default function DailyReportPage() {
           {adRows.length > 0 && (
             <Panel title="Ad results" pad={false}>
               <div className="overflow-x-auto">
-                <table className="w-full text-[11px]">
+                <table className="w-full text-[12.5px]">
                   <thead>
                     <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
                       <th className={`${TH} text-left`}>Store</th>
@@ -528,7 +528,7 @@ export default function DailyReportPage() {
                   </tbody>
                 </table>
               </div>
-              <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+              <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                 Spend, clicks, impressions (times the ad was shown), CTR (click rate) and CPC come straight from Google Ads, Meta and TikTok. TikTok comes through Windsor until it&apos;s connected · Days follow the ad account time zone (NL; Meta LUMEGLASSES: Los Angeles), so spend here can be a little different from the store-day spend above · All ad spend in EUR · Updated with the hourly refresh{lastRefresh ? ` of ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}{nDays > 92 ? " · Ad results show only the last 92 days of this range" : ""}
               </div>
             </Panel>
@@ -536,7 +536,7 @@ export default function DailyReportPage() {
 
           <Panel title="Notes">
             <textarea
-              className="w-full bg-transparent border rounded-lg p-3 text-[11px] resize-none"
+              className="w-full bg-transparent border rounded-lg p-3 text-[12.5px] resize-none"
               style={{ borderColor: "rgba(255,255,255,0.08)", color: "var(--text)", minHeight: 80 }}
               placeholder="Notes for today: what happened, what to check tomorrow…"
             />

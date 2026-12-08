@@ -23,7 +23,7 @@ const MARKETS = [
 const HL: Record<string, string> = { US: "en", UK: "en", IE: "en", DE: "de", NL: "nl", IT: "it", AU: "en" }
 const SOURCE_LABEL: Record<string, string> = { planner: "Keyword Planner", competitors: "Competitor products", base: "Keyword list" }
 const NICHES = ["mix clothing", "womens clothing", "mens clothing", "niche"]
-const inputCls = "rounded-lg px-3 py-1.5 text-[11px] outline-none"
+const inputCls = "rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
 const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 const fmtVol = (n: number | null) => (n == null ? "—" : n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n))
 
@@ -158,7 +158,7 @@ export default function CompetitorFinderPage() {
 
       <Panel title="1. Pick a keyword and search it" sub="Gap score = searches ÷ number of tracked competitors that already sell it. High = many searches, few competitors. Start at the top." pad={false} className="mb-4">
         <div className="px-4 pb-3">
-          <FilterBar right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
+          <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
             <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "gaps", label: "Gaps (2 or fewer tracked sellers)" }, { value: "new", label: "Not searched yet" }, { value: "all", label: "All" }]} />
             <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "score", label: "Gap score" }, { value: "volume", label: "Searches" }, { value: "sellers", label: "Fewest sellers" }]} />
@@ -185,17 +185,17 @@ export default function CompetitorFinderPage() {
                 const l = searchLinks(k.keyword, market)
                 const done = searched.has(k.keyword)
                 return (
-                  <tr key={k.keyword} style={{ ...ROW_BORDER, background: activeKw === k.keyword ? "rgba(99,102,241,0.08)" : undefined }}>
+                  <tr key={k.keyword} style={{ ...ROW_BORDER, background: activeKw === k.keyword ? "rgba(10,132,255,0.08)" : undefined }}>
                     <td className={TD}>
                       <span style={{ color: done ? "var(--text-muted)" : "var(--text)" }}>{k.keyword}</span>
-                      {done && <span className="ml-2 text-[9px]" style={{ color: "var(--text-dim)" }}>searched</span>}
+                      {done && <span className="ml-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>searched</span>}
                       {k.bestsellerHits > 0 && <span className="ml-2"><Badge tone="green">best-seller ×{k.bestsellerHits}</Badge></span>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{fmtVol(k.volume)}</td>
                     <td className={`${TD} text-right`} title={k.sellerDomains.join(", ") || "None"}>
                       <Badge tone={k.sellers === 0 ? "green" : k.sellers <= 2 ? "amber" : "grey"}>{k.sellers === 0 ? "none" : k.sellers}</Badge>
                     </td>
-                    <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)" }}>{k.sources.map((s) => SOURCE_LABEL[s]).join(", ")}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{k.sources.map((s) => SOURCE_LABEL[s]).join(", ")}</td>
                     <td className={`${TD} text-right whitespace-nowrap`}>
                       <span className="inline-flex gap-1">
                         <a href={l.shopping} target="_blank" rel="noreferrer" onClick={() => markSearched(k.keyword)}><Button size="sm" variant="primary">Shopping</Button></a>
@@ -224,7 +224,7 @@ export default function CompetitorFinderPage() {
         <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} className={`${inputCls} w-full mb-2`} style={inputStyle} placeholder={"storename.com\nhttps://another-store.co.uk/products/wool-coat"} />
         <div className="flex items-center gap-2">
           <Button variant="primary" onClick={check} disabled={checking}>{checking ? "Checking…" : "Check stores"}</Button>
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>We check: already tracked? Shopify? Country, currency and number of products. Max 30 at a time.</span>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>We check: already tracked? Shopify? Country, currency and number of products. Max 30 at a time.</span>
         </div>
         {checkError && <div className="mt-2"><Notice tone="warning">{checkError}</Notice></div>}
       </Panel>
@@ -257,11 +257,11 @@ export default function CompetitorFinderPage() {
                   <tr key={s.domain} className="row-hover" style={ROW_BORDER}>
                     <td className={`${TD} max-w-[260px]`}>
                       <a href={`https://${s.domain}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{s.name || s.domain}</a>
-                      <div className="text-[9px] truncate" style={{ color: "var(--text-dim)" }}>{s.domain}{s.sampleTitles.length ? ` · ${s.sampleTitles.slice(0, 2).join(" · ")}` : ""}</div>
-                      {s.error && <div className="text-[9px]" style={{ color: "var(--orange)" }}>{s.error}</div>}
+                      <div className="text-[10.5px] truncate" style={{ color: "var(--text-dim)" }}>{s.domain}{s.sampleTitles.length ? ` · ${s.sampleTitles.slice(0, 2).join(" · ")}` : ""}</div>
+                      {s.error && <div className="text-[10.5px]" style={{ color: "var(--orange)" }}>{s.error}</div>}
                     </td>
                     <td className={TD}>{s.shopify ? <Badge tone="green">Shopify</Badge> : <Badge tone="grey">no</Badge>}</td>
-                    <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{[s.country, s.currency].filter(Boolean).join(" · ") || "—"}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{[s.country, s.currency].filter(Boolean).join(" · ") || "—"}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{s.products ?? "—"}</td>
                     <td className={TD}>
                       {s.tracked ? (
@@ -270,7 +270,7 @@ export default function CompetitorFinderPage() {
                         <div className="flex items-center gap-1.5">
                           <input value={f?.visits || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, visits: e.target.value } }))} placeholder="visits/month" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
                           <input value={f?.tp || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, tp: e.target.value } }))} placeholder="Trustpilot reviews" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
-                          <a href={`https://www.trustpilot.com/review/${s.domain}`} target="_blank" rel="noreferrer" className="text-[9px] underline" style={{ color: "var(--text-dim)" }}>Trustpilot</a>
+                          <a href={`https://www.trustpilot.com/review/${s.domain}`} target="_blank" rel="noreferrer" className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }}>Trustpilot</a>
                           {(visits > 0 || tp > 0) && <Badge tone={passes ? "green" : "red"}>{passes ? "passes the rule" : "below the rule"}</Badge>}
                         </div>
                       )}
@@ -280,11 +280,11 @@ export default function CompetitorFinderPage() {
                     </td>
                     <td className={`${TD} text-right whitespace-nowrap`}>
                       {f?.done ? (
-                        <span className="text-[10px]" style={{ color: f.done.startsWith("Couldn") ? "var(--red)" : "var(--green)" }}>{f.done}</span>
+                        <span className="text-[11.5px]" style={{ color: f.done.startsWith("Couldn") ? "var(--red)" : "var(--green)" }}>{f.done}</span>
                       ) : !s.tracked ? (
                         <Button size="sm" variant={passes ? "primary" : "secondary"} disabled={f?.busy || !s.shopify} onClick={() => add(s)}>Add to tracker</Button>
                       ) : (
-                        <Link href="/competitors" className="text-[10px] underline" style={{ color: "var(--accent)" }}>Open tracker</Link>
+                        <Link href="/competitors" className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Open tracker</Link>
                       )}
                     </td>
                   </tr>

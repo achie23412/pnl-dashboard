@@ -21,9 +21,9 @@ type CalendarEvent = {
 
 
 const TYPE_COLORS: Record<CalendarEvent["type"], { bg: string; text: string; label: string }> = {
-  deadline: { bg: "rgba(239,68,68,0.18)", text: "#ef4444", label: "Must-do" },
+  deadline: { bg: "rgba(255,69,58,0.18)", text: "#ff453a", label: "Must-do" },
   sale: { bg: "rgba(34,197,94,0.18)", text: "#22c55e", label: "Sale / peak" },
-  prep: { bg: "rgba(99,102,241,0.18)", text: "#818cf8", label: "Prepare early" },
+  prep: { bg: "rgba(10,132,255,0.18)", text: "#409cff", label: "Prepare early" },
   shipping: { bg: "rgba(249,115,22,0.18)", text: "#f97316", label: "Shipping" },
   season: { bg: "rgba(148,163,184,0.15)", text: "#94a3b8", label: "Season" },
   launch: { bg: "rgba(14,165,233,0.18)", text: "#0ea5e9", label: "Launch" },
@@ -164,24 +164,24 @@ export default function CalendarPage() {
       {/* Add event form */}
       {showAdd && (
         <Panel title="New event" className="mb-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 mb-4 gap-std">
             <div>
-              <label className="text-[10px] block mb-1" style={{ color: "var(--text-dim)" }}>Date *</label>
+              <label className="text-[11.5px] block mb-1" style={{ color: "var(--text-dim)" }}>Date *</label>
               <SingleDatePicker value={addForm.date} onChange={(date) => setAddForm({ ...addForm, date })} align="left" fullWidth allowEmpty={false} placeholder="Pick a date" />
             </div>
             <div>
-              <label className="text-[10px] block mb-1" style={{ color: "var(--text-dim)" }}>Name *</label>
+              <label className="text-[11.5px] block mb-1" style={{ color: "var(--text-dim)" }}>Name *</label>
               <input
                 type="text"
                 placeholder="Event name"
                 value={addForm.label}
                 onChange={(e) => setAddForm({ ...addForm, label: e.target.value })}
-                className="w-full px-3 py-1.5 rounded-lg text-[11px]"
+                className="w-full px-3 py-1.5 rounded-lg text-[12.5px]"
                 style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }}
               />
             </div>
             <div>
-              <label className="text-[10px] block mb-1" style={{ color: "var(--text-dim)" }}>Type</label>
+              <label className="text-[11.5px] block mb-1" style={{ color: "var(--text-dim)" }}>Type</label>
               <PillSelect
                 fullWidth
                 value={addForm.type}
@@ -190,26 +190,26 @@ export default function CalendarPage() {
               />
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 mb-4 gap-std">
             <div>
-              <label className="text-[10px] block mb-1" style={{ color: "var(--text-dim)" }}>Store (optional)</label>
+              <label className="text-[11.5px] block mb-1" style={{ color: "var(--text-dim)" }}>Store (optional)</label>
               <input
                 type="text"
                 placeholder="For example WF, CC, SA"
                 value={addForm.store}
                 onChange={(e) => setAddForm({ ...addForm, store: e.target.value })}
-                className="w-full px-3 py-1.5 rounded-lg text-[11px]"
+                className="w-full px-3 py-1.5 rounded-lg text-[12.5px]"
                 style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }}
               />
             </div>
             <div>
-              <label className="text-[10px] block mb-1" style={{ color: "var(--text-dim)" }}>Note (optional)</label>
+              <label className="text-[11.5px] block mb-1" style={{ color: "var(--text-dim)" }}>Note (optional)</label>
               <input
                 type="text"
                 placeholder="Extra details"
                 value={addForm.note}
                 onChange={(e) => setAddForm({ ...addForm, note: e.target.value })}
-                className="w-full px-3 py-1.5 rounded-lg text-[11px]"
+                className="w-full px-3 py-1.5 rounded-lg text-[12.5px]"
                 style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }}
               />
             </div>
@@ -223,7 +223,7 @@ export default function CalendarPage() {
       {/* Legend */}
       <div className="flex flex-wrap gap-2 mb-4">
         {Object.entries(TYPE_COLORS).map(([key, val]) => (
-          <div key={key} className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[10px]" style={{ background: val.bg, color: val.text }}>
+          <div key={key} className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11.5px]" style={{ background: val.bg, color: val.text }}>
             <span className="w-1.5 h-1.5 rounded-full" style={{ background: val.text }} />
             {val.label}
           </div>
@@ -233,15 +233,15 @@ export default function CalendarPage() {
       <TodoPanel events={allEvents} onCustomChange={setCustomTodos} />
 
       {/* Month nav */}
-      <div className="glass rounded-xl p-4">
+      <div className="glass rounded-2xl p-4">
         <div className="flex items-center justify-between mb-4">
           <Button size="sm" onClick={prevMonth}>&larr; Previous</Button>
-          <div className="text-[13px] font-bold" style={{ color: "var(--text)" }}>{monthName}</div>
+          <div className="text-[14.5px] font-bold" style={{ color: "var(--text)" }}>{monthName}</div>
           <Button size="sm" onClick={nextMonth}>Next &rarr;</Button>
         </div>
         <div className="grid grid-cols-7 gap-px">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-            <div key={d} className="text-[10px] font-semibold text-center py-1" style={{ color: "var(--text-dim)" }}>{d}</div>
+            <div key={d} className="text-[11.5px] font-semibold text-center py-1" style={{ color: "var(--text-dim)" }}>{d}</div>
           ))}
           {Array.from({ length: offset }).map((_, i) => (
             <div key={`e${i}`} />
@@ -257,10 +257,10 @@ export default function CalendarPage() {
               <div
                 key={d}
                 onClick={() => dayEvents.length > 0 ? setSelected(isSelected ? null : key) : undefined}
-                className="rounded-lg p-1.5 min-h-[72px] text-[10px] transition-all"
+                className="rounded-lg p-1.5 min-h-[72px] text-[11.5px] transition-all"
                 style={{
-                  background: isSelected ? "rgba(99,102,241,0.2)" : isToday ? "rgba(99,102,241,0.12)" : "rgba(255,255,255,0.02)",
-                  border: isSelected ? "1px solid var(--accent)" : isToday ? "1px solid rgba(99,102,241,0.4)" : "1px solid rgba(255,255,255,0.04)",
+                  background: isSelected ? "rgba(10,132,255,0.2)" : isToday ? "rgba(10,132,255,0.12)" : "rgba(255,255,255,0.02)",
+                  border: isSelected ? "1px solid var(--accent)" : isToday ? "1px solid rgba(10,132,255,0.4)" : "1px solid rgba(255,255,255,0.04)",
                   color: "var(--text)",
                   opacity: isPast ? 0.4 : 1,
                   cursor: dayEvents.length > 0 ? "pointer" : "default",
@@ -270,14 +270,14 @@ export default function CalendarPage() {
                 {dayEvents.slice(0, 2).map((ev, i) => (
                   <div
                     key={i}
-                    className="rounded px-1 py-0.5 mb-0.5 truncate text-[8px] font-medium leading-tight"
+                    className="rounded px-1 py-0.5 mb-0.5 truncate text-[9.5px] font-medium leading-tight"
                     style={{ background: TYPE_COLORS[ev.type].bg, color: TYPE_COLORS[ev.type].text }}
                   >
                     {ev.label}
                   </div>
                 ))}
                 {dayEvents.length > 2 && (
-                  <div className="text-[8px]" style={{ color: "var(--text-dim)" }}>+{dayEvents.length - 2} more</div>
+                  <div className="text-[9.5px]" style={{ color: "var(--text-dim)" }}>+{dayEvents.length - 2} more</div>
                 )}
               </div>
             )
@@ -287,9 +287,9 @@ export default function CalendarPage() {
 
       {/* Detail panel */}
       {selected && selectedEvents.length > 0 && (
-        <div className="mt-4 glass rounded-xl p-4">
+        <div className="mt-4 glass rounded-2xl p-4">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>
+            <h3 className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
               {new Date(selected + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             </h3>
             <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>Close</Button>
@@ -298,10 +298,10 @@ export default function CalendarPage() {
             {selectedEvents.map((ev, i) => (
               <div key={i} className="rounded-lg p-3" style={{ background: TYPE_COLORS[ev.type].bg, border: `1px solid ${TYPE_COLORS[ev.type].text}22` }}>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold" style={{ background: TYPE_COLORS[ev.type].text, color: "#000" }}>
+                  <span className="px-1.5 py-0.5 rounded text-[10.5px] font-bold" style={{ background: TYPE_COLORS[ev.type].text, color: "#000" }}>
                     {TYPE_COLORS[ev.type].label}
                   </span>
-                  <span className="text-[12px] font-semibold" style={{ color: TYPE_COLORS[ev.type].text }}>{ev.label}</span>
+                  <span className="text-[13.5px] font-semibold" style={{ color: TYPE_COLORS[ev.type].text }}>{ev.label}</span>
                   {ev.store && <Badge>{ev.store}</Badge>}
                   {ev.source === "dynamic" && <Badge tone="accent">Added by us</Badge>}
                   {ev.source === "dynamic" && ev.id && (
@@ -315,7 +315,7 @@ export default function CalendarPage() {
                     </Button>
                   )}
                 </div>
-                {ev.note && <div className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>{ev.note}</div>}
+                {ev.note && <div className="text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>{ev.note}</div>}
               </div>
             ))}
           </div>
@@ -323,8 +323,8 @@ export default function CalendarPage() {
       )}
 
       {/* Upcoming events list */}
-      <div className="mt-4 glass rounded-xl p-4">
-        <h3 className="text-[12px] font-semibold mb-3" style={{ color: "var(--text)" }}>Coming up</h3>
+      <div className="mt-4 glass rounded-2xl p-4">
+        <h3 className="text-[13.5px] font-semibold mb-3" style={{ color: "var(--text)" }}>Coming up</h3>
         <div className="space-y-1.5">
           {allEvents
             .filter((ev) => {
@@ -339,13 +339,13 @@ export default function CalendarPage() {
               const daysAway = Math.round((evDate.getTime() - todayStart.getTime()) / 86400000)
               return (
                 <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.04)" }}>
-                  <div className="w-[52px] text-[10px] tabular-nums shrink-0" style={{ color: "var(--text-dim)" }}>
+                  <div className="w-[52px] text-[11.5px] tabular-nums shrink-0" style={{ color: "var(--text-dim)" }}>
                     {evDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}
                   </div>
                   <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: TYPE_COLORS[ev.type].text }} />
                   <div className="flex-1 min-w-0">
-                    <span className="text-[11px] font-medium" style={{ color: TYPE_COLORS[ev.type].text }}>{ev.label}</span>
-                    {ev.store && <span className="ml-1.5 text-[9px]" style={{ color: "var(--text-dim)" }}>({ev.store})</span>}
+                    <span className="text-[12.5px] font-medium" style={{ color: TYPE_COLORS[ev.type].text }}>{ev.label}</span>
+                    {ev.store && <span className="ml-1.5 text-[10.5px]" style={{ color: "var(--text-dim)" }}>({ev.store})</span>}
                     {ev.source === "dynamic" && <span className="ml-1.5"><Badge tone="accent">Added by us</Badge></span>}
                   </div>
                   <Badge tone={daysAway <= 3 ? "red" : daysAway <= 7 ? "amber" : "grey"}>

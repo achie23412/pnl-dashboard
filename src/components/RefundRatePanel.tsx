@@ -42,7 +42,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
   const rate = (v: number | null, o: number, f: number) =>
     v == null ? "—" : (
       <span style={{ color: o >= rule.minOrders && f >= rule.minRefunds && v > rule.rate ? "var(--red)" : "var(--text-muted)" }}>
-        {v}% <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>({f}/{o})</span>
+        {v}% <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>({f}/{o})</span>
       </span>
     )
   return (
@@ -52,7 +52,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
       pad={false}
       className="mb-4"
       right={
-        <label className="inline-flex items-center gap-1.5 text-[10px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
+        <label className="inline-flex items-center gap-1.5 text-[11.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
           <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show all products with refunds
         </label>
       }
@@ -78,11 +78,11 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
                 <tr key={`${p.store}|${p.product_id || p.title}`} style={ROW_BORDER}>
                   <td className={TD}>
                     <ProductLink store={p.store} name={p.title} productId={p.product_id} maxWidth={280} noRiskBadge />
-                    <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
+                    <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
                   </td>
                   <td className={`${TD} text-right tabular-nums`}>{rate(p.rate_30, p.orders_30, p.refunded_30)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{rate(p.rate_all, p.orders_all, p.refunded_all)}</td>
-                  <td className={`${TD} text-[10px] whitespace-normal`} style={{ color: "var(--text-muted)" }}>
+                  <td className={`${TD} text-[11.5px] whitespace-normal`} style={{ color: "var(--text-muted)" }}>
                     {Object.entries(p.reasons).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${reasonLabel(r)} ${n}`).join(", ")}
                   </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: p.net_loss_30_eur > 0 ? "var(--red)" : "var(--text-dim)" }}>€{p.net_loss_30_eur.toFixed(0)}</td>
@@ -94,7 +94,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
           </table>
         </div>
       )}
-      <div className="px-3 py-2 text-[9px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+      <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         Orders = ShipGoods orders with the product since {data.since} (plus refunded orders that never shipped). Refunds come from the refund log (Shopify refunds are imported automatically; rejected ones don&apos;t count).
         Net loss = refund + COGS not recovered from ShipGoods on full refunds; a partial refund counts the refund only. All in EUR.
       </div>

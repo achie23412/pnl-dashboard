@@ -38,14 +38,14 @@ function ChartBox({
   children: React.ReactNode
 }) {
   return (
-    <div className="glass rounded-xl p-3.5 relative overflow-hidden">
+    <div className="glass rounded-2xl p-3.5 relative overflow-hidden">
       <div
         className="absolute top-0 left-0 w-full h-[2px]"
         style={{ background: `linear-gradient(90deg, ${accentColor}, transparent 60%)` }}
       />
       <div className="flex items-center gap-1.5 mb-3">
         <div className="w-1.5 h-1.5 rounded-full" style={{ background: accentColor }} />
-        <div className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+        <div className="text-[11.5px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
           {title}
         </div>
       </div>
@@ -61,7 +61,7 @@ function CustomLegend({ payload }: { payload?: Array<{ value: string; color: str
       {payload.map((entry) => (
         <div key={entry.value} className="flex items-center gap-1.5">
           <div className="w-2 h-2 rounded-full" style={{ background: entry.color }} />
-          <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>{entry.value}</span>
+          <span className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>{entry.value}</span>
         </div>
       ))}
     </div>
@@ -79,8 +79,8 @@ export function DailyTrendChart({ data }: { data: DailyPnL[] }) {
               <stop offset="100%" stopColor="#4E6AA7" stopOpacity={0} />
             </linearGradient>
             <linearGradient id="gProfit" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#34d399" stopOpacity={0.15} />
-              <stop offset="100%" stopColor="#34d399" stopOpacity={0} />
+              <stop offset="0%" stopColor="#30d158" stopOpacity={0.15} />
+              <stop offset="100%" stopColor="#30d158" stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid {...gridStyle} />
@@ -91,7 +91,7 @@ export function DailyTrendChart({ data }: { data: DailyPnL[] }) {
           <Area type="monotone" dataKey="revenue" stroke="#4E6AA7" fill="url(#gRevenue)" name="Revenue" strokeWidth={1.5} dot={false} />
           <Area type="monotone" dataKey="spend" stroke="#E8456B" fill="transparent" name="Spend" strokeWidth={1.5} dot={false} />
           <Line type="monotone" dataKey="cogs" stroke="#D4903A" name="COGS" strokeWidth={1} dot={false} strokeDasharray="4 3" />
-          <Area type="monotone" dataKey="profit" stroke="#34d399" fill="url(#gProfit)" name="Profit" strokeWidth={1.5} dot={false} />
+          <Area type="monotone" dataKey="profit" stroke="#30d158" fill="url(#gProfit)" name="Profit" strokeWidth={1.5} dot={false} />
         </AreaChart>
       </ResponsiveContainer>
     </ChartBox>
@@ -149,7 +149,7 @@ export function RevenueByStoreChart({ data }: { data: RevenueRow[] }) {
     .sort((a, b) => (a.date as string).localeCompare(b.date as string))
 
   return (
-    <ChartBox title="Revenue by Store" accentColor="#34d399">
+    <ChartBox title="Revenue by Store" accentColor="#30d158">
       <ResponsiveContainer width="100%" height={220}>
         <BarChart data={chartData} barCategoryGap="20%">
           <CartesianGrid {...gridStyle} />

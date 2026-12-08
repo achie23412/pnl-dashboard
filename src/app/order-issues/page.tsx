@@ -116,7 +116,7 @@ export default function OrderIssuesPage() {
       <FixBanner />
       <FilterBar
         right={
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {filtered.length} issues
           </span>
         }
@@ -130,7 +130,7 @@ export default function OrderIssuesPage() {
 
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Created</th>
@@ -193,7 +193,7 @@ export default function OrderIssuesPage() {
       {/* Store breakdown */}
       {summary && Object.keys(summary.stores).length > 0 && (
         <Panel title="Issues by store" pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>

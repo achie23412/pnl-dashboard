@@ -56,10 +56,10 @@ function Spark({ months, now }: { months: number[]; now: number }) {
     <div className="relative inline-flex items-center gap-2" onMouseLeave={() => setHi(null)}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={months.map((v, i) => `${MONTHS[i]} ${v.toLocaleString("en-GB")}`).join(", ")}>
         <line x1={x(now)} y1="0" x2={x(now)} y2={H} stroke="rgba(255,255,255,0.15)" strokeDasharray="2 2" />
-        <polyline points={pts} fill="none" stroke="#a5b4fc" strokeWidth="1.5" />
+        <polyline points={pts} fill="none" stroke="#64b5ff" strokeWidth="1.5" />
         {months.map((v, i) => (
           <g key={i}>
-            <circle cx={x(i)} cy={y(v)} r={hi === i ? 3 : i === peak ? 2 : 0} fill={hi === i ? "#fff" : "#a5b4fc"} />
+            <circle cx={x(i)} cy={y(v)} r={hi === i ? 3 : i === peak ? 2 : 0} fill={hi === i ? "#fff" : "#64b5ff"} />
             {/* hover zone per month */}
             <rect x={x(i) - (W - 6) / 22} y={0} width={(W - 6) / 11} height={H} fill="transparent" onMouseEnter={() => setHi(i)}>
               <title>{`${MONTHS[i]}: ${v.toLocaleString("en-GB")} searches`}</title>
@@ -67,7 +67,7 @@ function Spark({ months, now }: { months: number[]; now: number }) {
           </g>
         ))}
       </svg>
-      <span className="w-[74px] text-[10px] tabular-nums leading-tight" style={{ color: hi != null ? "var(--text)" : "var(--text-dim)" }}>
+      <span className="w-[74px] text-[11.5px] tabular-nums leading-tight" style={{ color: hi != null ? "var(--text)" : "var(--text-dim)" }}>
         {hi != null ? (
           <>
             <span style={{ color: "var(--text-dim)" }}>{MONTHS[hi]}</span> {months[hi].toLocaleString("en-GB")}
@@ -75,7 +75,7 @@ function Spark({ months, now }: { months: number[]; now: number }) {
         ) : (
           <>
             {MONTHS[now]} {months[now].toLocaleString("en-GB")}
-            <span className="block text-[9px]">move mouse here for other months</span>
+            <span className="block text-[10.5px]">move mouse here for other months</span>
           </>
         )}
       </span>
@@ -245,7 +245,7 @@ export default function SeasonBoardPage() {
   })
   const rising = (catalog?.products || []).filter((p) => (p.roas || 0) > 2.5 && p.units_sold >= 3 && (p.ad_spend || 0) > 20).sort((a, b) => (b.roas || 0) - (a.roas || 0)).slice(0, 6)
   const declining = (catalog?.products || []).filter((p) => (p.ad_spend || 0) >= 20 && p.roas != null && p.roas > 0 && ((p.be_roas && p.roas < p.be_roas) || (p.roas < 1.5 && p.units_sold <= 1))).sort((a, b) => (a.roas || 0) - (b.roas || 0)).slice(0, 6)
-  const movers: [string, CatalogProduct[], string][] = [["Going up (ROAS > 2.5, 3+ sales)", rising, "var(--green)"], ["Going down (below breakeven)", declining, "#f87171"]]
+  const movers: [string, CatalogProduct[], string][] = [["Going up (ROAS > 2.5, 3+ sales)", rising, "var(--green)"], ["Going down (below breakeven)", declining, "#ff453a"]]
 
   const hasData = (data?.keywords.length || 0) > 0
   const fromTrends = (data?.keywords || []).some((kw) => kw.source === "keyword_planner+trends")
@@ -261,7 +261,7 @@ export default function SeasonBoardPage() {
       actions={
         <>
           <PillSelect label="Country" value={country} onChange={(v) => { setCountry(v); setSug((s) => ({ ...s, country: v })) }} options={COUNTRY_OPTIONS} align="right" />
-          <label className="inline-flex items-center px-3 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer hover:opacity-90" style={{ background: "var(--accent)", color: "#fff", opacity: busy ? 0.5 : 1 }}>
+          <label className="inline-flex items-center px-3 py-1.5 rounded-lg text-[12.5px] font-medium cursor-pointer hover:opacity-90" style={{ background: "var(--accent)", color: "#fff", opacity: busy ? 0.5 : 1 }}>
             {busy ? "Uploading…" : "Upload Keyword Planner file"}
             <input type="file" accept=".csv,.tsv,.txt" className="hidden" disabled={busy} onChange={(e) => { onFile(e.target.files?.[0] || null); e.currentTarget.value = "" }} />
           </label>
@@ -277,7 +277,7 @@ export default function SeasonBoardPage() {
     >
       {showSettings && (
         <Panel className="mb-4" title="Settings" sub="Saved in this browser.">
-          <label className="flex items-center gap-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
+          <label className="flex items-center gap-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
             Hide keywords under
             <input type="number" value={minVol} onChange={(e) => { const v = Math.max(0, Number(e.target.value) || 0); setMinVol(v); try { localStorage.setItem("season-minvol", String(v)) } catch {} }} className="w-24 px-2 py-1 rounded-md tabular-nums" style={field} />
             searches a month
@@ -300,17 +300,17 @@ export default function SeasonBoardPage() {
       <Panel className="mb-4" title="The year" sub={`Click a month to plan ahead. Store for ${country}: ${stores.join(", ") || "none"}. We check its live products for each keyword.`}>
         <div className="grid grid-cols-12 gap-1">
           {MONTHS.map((m, i) => (
-            <button key={m} onClick={() => { setMonth(i); setPage(0) }} className="rounded-md py-1.5 text-[10px] font-medium" style={{
+            <button key={m} onClick={() => { setMonth(i); setPage(0) }} className="rounded-md py-1.5 text-[11.5px] font-medium" style={{
               borderTop: `3px solid ${SEASON_COLOR[seasonOfMonth(i, country)]}`,
-              background: i === month ? "rgba(99,102,241,0.25)" : "rgba(255,255,255,0.03)",
+              background: i === month ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.03)",
               color: i === month ? "#fff" : "var(--text-muted)",
             }}>
-              {m}{i === nowMonth && <div className="text-[8px] font-bold" style={{ color: "#a5b4fc" }}>NOW</div>}
+              {m}{i === nowMonth && <div className="text-[9.5px] font-bold" style={{ color: "#64b5ff" }}>NOW</div>}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 mt-3 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 mt-3 text-[12.5px]">
           <span style={{ color: SEASON_COLOR[thisSeason] }}>{thisSeason}</span>
           {nextSeason !== thisSeason && <><span style={{ color: "var(--text-dim)" }}>›</span><span style={{ color: SEASON_COLOR[nextSeason] }}>{nextSeason}</span></>}
           <span style={{ color: "var(--text-muted)" }}>
@@ -321,7 +321,7 @@ export default function SeasonBoardPage() {
         <div className="mt-3 pt-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
           <SectionLabel>In the calendar for {MONTHS[month]}</SectionLabel>
           {monthEvents.length === 0 ? (
-            <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>Nothing planned this month.</div>
+            <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing planned this month.</div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {monthEvents.map((e, i) => (
@@ -339,13 +339,13 @@ export default function SeasonBoardPage() {
 
       {data && !hasData && (
         <Panel className="mb-4" title={`No keyword data for ${country} yet`} sub="Upload a Keyword Planner file to fill this page.">
-          <ol className="list-decimal pl-5 space-y-1 text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          <ol className="list-decimal pl-5 space-y-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
             <li>Google Ads → Tools → <b>Keyword Planner</b> → <b>Discover new keywords</b>.</li>
             <li>Enter seed words for what you sell (e.g. coat, dress, boots, knitwear, jeans), up to 10 at a time.</li>
             <li>Set the location to <b>{countryName}</b> and the date range to the <b>last 12 months</b>.</li>
             <li><b>Download keyword ideas</b> as CSV. Then click <b>Upload Keyword Planner file</b> at the top (country = {country}).</li>
           </ol>
-          <div className="mt-2 text-[11px]" style={{ color: "var(--text-dim)" }}>Do this for each country: US for Susan & Allen, UK for Carter & Collins, IE for Walsh & Farley, AU for Helen Downey.</div>
+          <div className="mt-2 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Do this for each country: US for Susan & Allen, UK for Carter & Collins, IE for Walsh & Farley, AU for Helen Downey.</div>
         </Panel>
       )}
 
@@ -353,7 +353,7 @@ export default function SeasonBoardPage() {
         <>
           {/* List now */}
           <Panel className="mb-4" pad={false} title={`List now: ${MONTHS[month]} · ${country}`} sub="Keywords whose searches start going up next month. Missing = the store has no live product with all the words of the keyword.">
-            {listNow.length === 0 ? <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No keyword starts going up next month.</div> : (
+            {listNow.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No keyword starts going up next month.</div> : (
               <div className="overflow-x-auto">
                 <table className="w-full whitespace-nowrap">
                   <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Spend more from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Live in stores</th></tr></thead>
@@ -375,7 +375,7 @@ export default function SeasonBoardPage() {
           {/* All keywords */}
           <Panel className="mb-4" title="All keywords" sub="How the timing works. Climb month = the first month searches are 15% of the way from the lowest month to the top month (Dashboard Guide §7 says 15% of the top; same result when the quiet months are near zero). List by = one month before the climb (Google picks it up, low spend). Push budget = spend more from the climb month. Evergreen = even the quietest month has 60%+ of the top. Phase out does not mean delete: just stop spending on it. Source: Dashboard Guide §7.">
             <FilterBar>
-              <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} placeholder="Search keywords…" className="px-3 py-1.5 rounded-lg text-[11px] w-[220px]" style={field} />
+              <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} placeholder="Search keywords…" className="px-3 py-1.5 rounded-lg text-[12.5px] w-[220px]" style={field} />
               {(["all", "list_now", "indexing", "push_budget", "at_peak", "phase_out", "evergreen", "off_season"] as const).map((f) => (
                 <Button key={f} size="sm" variant={filter === f ? "primary" : "secondary"} onClick={() => { setFilter(f); setPage(0) }}>
                   {f === "all" ? "All" : STATUS_LABEL[f]}{f !== "all" && <span style={{ opacity: 0.6 }}>{counts[f] || 0}</span>}
@@ -392,7 +392,7 @@ export default function SeasonBoardPage() {
                     const missing = r.covered.filter((c) => c.n === 0)
                     return (
                       <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
-                        <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}<div className="text-[9px] font-normal" style={{ color: "var(--text-dim)" }}>{r.category}</div></td>
+                        <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}<div className="text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>{r.category}</div></td>
                         <td className={TD}><Spark months={r.months} now={month} /></td>
                         <td className={`${TD} text-right tabular-nums`}>{k(r.avg_monthly)}</td>
                         <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
@@ -405,7 +405,7 @@ export default function SeasonBoardPage() {
                 </tbody>
               </table>
             </div>
-            <div className="flex items-center justify-center gap-2 mt-3 text-[10px]" style={{ color: "var(--text-muted)" }}>
+            <div className="flex items-center justify-center gap-2 mt-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
               <Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
               Page {page + 1} of {pages}
               <Button size="sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Next</Button>
@@ -414,7 +414,7 @@ export default function SeasonBoardPage() {
 
           {/* What to list next */}
           <Panel className="mb-4" pad={false} title="What to list next" sub="Searches for the coming weeks per clothing type. Also shows what each store has live and how this type sells for us. Test and learn (Dashboard Guide §7): 1. List a small batch (15). 2. Let it run. 3. The hit rate decides. Scale = add 20 like the winners. Mixed = add 10 in other styles. Stop = find better products. Click a row to see the numbers.">
-            {nextList.length === 0 ? <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No clothing type needs listing or more spend in {MONTHS[month]}.</div> : (
+            {nextList.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No clothing type needs listing or more spend in {MONTHS[month]}.</div> : (
               <div className="overflow-x-auto">
                 <table className="w-full whitespace-nowrap">
                   <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Clothing type</th><th className={`${TH} text-left`}>Priority</th><th className={`${TH} text-right`}>Searches now → next</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Add per store</th></tr></thead>
@@ -422,14 +422,14 @@ export default function SeasonBoardPage() {
                     {nextList.map((c) => (
                       <Fragment key={c.category}>
                         <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => setOpenCat(openCat === c.category ? null : c.category)}>
-                          <td className={TD}><span className="font-medium" style={{ color: "var(--text)" }}>{openCat === c.category ? "▾" : "▸"} {c.category}</span> <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge><div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{c.keywords.length} keywords</div></td>
-                          <td className={`${TD} tabular-nums`}><span className="inline-block h-1.5 rounded-full mr-2 align-middle" style={{ width: `${Math.max(4, c.priority * 0.6)}px`, background: "#a5b4fc" }} />{c.priority}</td>
-                          <td className={`${TD} text-right tabular-nums`}>{k(c.now)} → <b>{k(c.next)}</b><div className="text-[9px]" style={{ color: c.growth >= 0 ? "var(--green)" : "#f87171" }}>{c.growth >= 0 ? "+" : ""}{Math.round(c.growth * 100)}%</div></td>
+                          <td className={TD}><span className="font-medium" style={{ color: "var(--text)" }}>{openCat === c.category ? "▾" : "▸"} {c.category}</span> <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{c.keywords.length} keywords</div></td>
+                          <td className={`${TD} tabular-nums`}><span className="inline-block h-1.5 rounded-full mr-2 align-middle" style={{ width: `${Math.max(4, c.priority * 0.6)}px`, background: "#64b5ff" }} />{c.priority}</td>
+                          <td className={`${TD} text-right tabular-nums`}>{k(c.now)} → <b>{k(c.next)}</b><div className="text-[10.5px]" style={{ color: c.growth >= 0 ? "var(--green)" : "#ff453a" }}>{c.growth >= 0 ? "+" : ""}{Math.round(c.growth * 100)}%</div></td>
                           <td className={`${TD} text-right tabular-nums`}>{MONTHS[c.peakM]} · {k(c.peakV)}</td>
                           <td className={TD}><span className="flex flex-wrap gap-1">{c.perStore.map((p) => <Badge key={p.store} tone={p.add === 0 ? "grey" : p.add >= 20 ? "green" : "amber"} title={`${p.why} · ${p.live} live`}>{p.store}: {p.add ? `+${p.add}` : "stop"}</Badge>)}</span></td>
                         </tr>
                         {openCat === c.category && (
-                          <tr><td colSpan={5} className="px-3 pb-3 text-[10px] whitespace-normal" style={{ color: "var(--text-muted)" }}>
+                          <tr><td colSpan={5} className="px-3 pb-3 text-[11.5px] whitespace-normal" style={{ color: "var(--text-muted)" }}>
                             {c.perStore.map((p) => <div key={p.store}>{p.store}: {p.live} live · {p.tested} tested (€10+ spend, last 30 days) · {p.winners} winners → {p.why}</div>)}
                             <div className="mt-1">Keywords: {c.keywords.slice(0, 12).map((r) => r.keyword).join(", ")}{c.keywords.length > 12 ? "…" : ""}</div>
                             <div className="mt-2 flex gap-2"><Button size="sm" href="/opportunities">Upload planner</Button><Button size="sm" href="/product-importer">Product Importer</Button></div>
@@ -441,7 +441,7 @@ export default function SeasonBoardPage() {
                 </table>
               </div>
             )}
-            <div className="px-4 py-3 text-[9px]" style={{ color: "var(--text-dim)" }}>Priority = next month&apos;s searches × growth, on a scale of 0 to 100. Hit rate = products of this type with ROAS at or above breakeven and at least 1 sale ÷ products with €10+ ad spend (last 30 days, product catalog).</div>
+            <div className="px-4 py-3 text-[10.5px]" style={{ color: "var(--text-dim)" }}>Priority = next month&apos;s searches × growth, on a scale of 0 to 100. Hit rate = products of this type with ROAS at or above breakeven and at least 1 sale ÷ products with €10+ ad spend (last 30 days, product catalog).</div>
           </Panel>
         </>
       )}
@@ -450,14 +450,14 @@ export default function SeasonBoardPage() {
       {data && (
         <Panel className="mb-4" title={<>Keyword suggestions {pendingSug.length > 0 && <Badge tone="amber">{pendingSug.length} to review</Badge>}</>} sub="New keywords the team suggests. When approved: add it as a start word in that country's next Keyword Planner download.">
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <input value={sug.keyword} onChange={(e) => setSug({ ...sug, keyword: e.target.value })} placeholder="e.g. wool wrap coat" className="px-3 py-1.5 rounded-lg text-[11px] flex-1 min-w-[160px]" style={field} />
+            <input value={sug.keyword} onChange={(e) => setSug({ ...sug, keyword: e.target.value })} placeholder="e.g. wool wrap coat" className="px-3 py-1.5 rounded-lg text-[12.5px] flex-1 min-w-[160px]" style={field} />
             <PillSelect label="Country" value={sug.country} onChange={(v) => setSug({ ...sug, country: v })} options={COUNTRIES.map((c) => c.code)} />
-            <input value={sug.category} onChange={(e) => setSug({ ...sug, category: e.target.value })} placeholder="Category (optional)" className="px-3 py-1.5 rounded-lg text-[11px] w-[150px]" style={field} />
-            <input value={sug.why} onChange={(e) => setSug({ ...sug, why: e.target.value })} placeholder="Where did you see it? Why could it sell?" className="px-3 py-1.5 rounded-lg text-[11px] flex-1 min-w-[200px]" style={field} />
+            <input value={sug.category} onChange={(e) => setSug({ ...sug, category: e.target.value })} placeholder="Category (optional)" className="px-3 py-1.5 rounded-lg text-[12.5px] w-[150px]" style={field} />
+            <input value={sug.why} onChange={(e) => setSug({ ...sug, why: e.target.value })} placeholder="Where did you see it? Why could it sell?" className="px-3 py-1.5 rounded-lg text-[12.5px] flex-1 min-w-[200px]" style={field} />
             <Button variant="primary" onClick={suggest} disabled={!sug.keyword.trim()}>Suggest</Button>
           </div>
           {pendingSug.map((s) => (
-            <div key={s.id} className="row-hover flex flex-wrap items-center gap-2 py-1.5 text-[11px]" style={ROW_BORDER}>
+            <div key={s.id} className="row-hover flex flex-wrap items-center gap-2 py-1.5 text-[12.5px]" style={ROW_BORDER}>
               <b style={{ color: "var(--text)" }}>{s.keyword}</b><span style={{ color: "var(--text-dim)" }}>{s.country} · {s.category || categoryOf(s.keyword)}</span>
               <span className="flex-1" style={{ color: "var(--text-muted)" }}>{s.why}</span>
               <Button size="sm" variant="primary" onClick={() => decide(s.id, "approved")}>Approve</Button>
@@ -465,7 +465,7 @@ export default function SeasonBoardPage() {
             </div>
           ))}
           {decidedSug.map((s) => (
-            <div key={s.id} className="flex items-center gap-2 text-[10px] py-0.5" style={{ color: "var(--text-dim)" }}>
+            <div key={s.id} className="flex items-center gap-2 text-[11.5px] py-0.5" style={{ color: "var(--text-dim)" }}>
               <Badge tone={s.status === "approved" ? "green" : "red"}>{s.status === "approved" ? "Approved" : "Rejected"}</Badge>
               <b style={{ color: "var(--text-muted)" }}>{s.keyword}</b> · {s.country} · {s.category}{s.note ? ` · "${s.note}"` : ""}
             </div>
@@ -475,11 +475,11 @@ export default function SeasonBoardPage() {
 
       {/* Store budget board + product movers */}
       <Panel className="mb-4" title="Store budget board" sub="Last 30 days. Scale = ROAS above 1.3× breakeven. Cut = ROAS below breakeven.">
-        {!catalog ? <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>Loading store data…</div> : budget.length === 0 ? <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>No stores with ad spend in the last 30 days.</div> : (
+        {!catalog ? <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Loading store data…</div> : budget.length === 0 ? <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>No stores with ad spend in the last 30 days.</div> : (
           <div className="space-y-1.5">
             {budget.map((s) => (
-              <div key={s.store} className="flex flex-wrap items-center gap-3 p-2 rounded-lg text-[10px]" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}>
-                <span className="font-medium text-[11px] w-[130px]" style={{ color: "var(--text)" }}>{s.store}</span>
+              <div key={s.store} className="flex flex-wrap items-center gap-3 p-2 rounded-lg text-[11.5px]" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}>
+                <span className="font-medium text-[12.5px] w-[130px]" style={{ color: "var(--text)" }}>{s.store}</span>
                 <span className="tabular-nums" style={{ color: "var(--text-dim)" }}>ROAS {s.roas ? `${s.roas.toFixed(2)}x` : "—"} · breakeven {s.be_roas ? `${s.be_roas.toFixed(2)}x` : "—"} · {s.winners} winners / {s.losers} losers</span>
                 <span className="ml-auto flex items-center gap-2"><span style={{ color: "var(--text-dim)" }}>{s.advice[2]}</span><Badge tone={s.advice[1]}>{s.advice[0]}</Badge></span>
               </div>
@@ -487,12 +487,12 @@ export default function SeasonBoardPage() {
           </div>
         )}
         {(rising.length > 0 || declining.length > 0) && (
-          <div className="grid gap-3 md:grid-cols-2 mt-4">
+          <div className="grid md:grid-cols-2 mt-4 gap-std">
             {movers.map(([title, list, color]) => (
               <div key={title}>
                 <SectionLabel>{title}</SectionLabel>
                 {list.map((p, i) => (
-                  <div key={i} className="row-hover flex items-center justify-between py-1 text-[10px]" style={ROW_BORDER}>
+                  <div key={i} className="row-hover flex items-center justify-between py-1 text-[11.5px]" style={ROW_BORDER}>
                     <span className="min-w-0 flex items-center gap-1"><ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} maxWidth={220} /><span style={{ color: "var(--text-dim)" }}>{p.store}</span></span>
                     <span className="tabular-nums" style={{ color }}>{(p.roas || 0).toFixed(2)}x</span>
                   </div>
@@ -501,7 +501,7 @@ export default function SeasonBoardPage() {
             ))}
           </div>
         )}
-        <div className="mt-3"><Link href="/product-performance" className="text-[10px] underline" style={{ color: "var(--text-muted)" }}>All products on Product Performance</Link></div>
+        <div className="mt-3"><Link href="/product-performance" className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }}>All products on Product Performance</Link></div>
       </Panel>
     </PageShell>
   )

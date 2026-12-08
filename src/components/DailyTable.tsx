@@ -14,8 +14,8 @@ function fmtDate(d: string) {
 
 const VISIBLE_DAYS = 7
 
-const TH = "px-3 py-2.5 text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap"
-const TD = "px-3 py-2 whitespace-nowrap tabular-nums text-[11px]"
+const TH = "px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider whitespace-nowrap"
+const TD = "px-3 py-2 whitespace-nowrap tabular-nums text-[12.5px]"
 
 export function DailyTable({ data }: { data: DailyBriefingRow[] }) {
   const [expanded, setExpanded] = useState(false)
@@ -26,13 +26,13 @@ export function DailyTable({ data }: { data: DailyBriefingRow[] }) {
   const hidden = sorted.length - rows.length
 
   return (
-    <div className="glass rounded-xl overflow-hidden relative">
+    <div className="glass rounded-2xl overflow-hidden relative">
       <div
         className="absolute top-0 left-0 w-full h-[2px]"
-        style={{ background: "linear-gradient(90deg, rgba(99,102,241,0.5), transparent 60%)" }}
+        style={{ background: "linear-gradient(90deg, rgba(10,132,255,0.5), transparent 60%)" }}
       />
       <div className="overflow-x-auto">
-        <table className="w-full text-[11px]" style={{ borderCollapse: "collapse" }}>
+        <table className="w-full text-[12.5px]" style={{ borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
               <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Date</th>
@@ -78,8 +78,8 @@ export function DailyTable({ data }: { data: DailyBriefingRow[] }) {
                     {fmtDate(row.date)}
                     {row.isToday && (
                       <span
-                        className="ml-1.5 px-1 py-px rounded text-[8px] font-semibold uppercase"
-                        style={{ background: "rgba(212,144,58,0.15)", color: "var(--orange)" }}
+                        className="ml-1.5 px-1 py-px rounded text-[9.5px] font-semibold uppercase"
+                        style={{ background: "rgba(255,159,10,0.15)", color: "var(--orange)" }}
                       >
                         Live
                       </span>
@@ -134,7 +134,7 @@ export function DailyTable({ data }: { data: DailyBriefingRow[] }) {
       {sorted.length > VISIBLE_DAYS && (
         <button
           onClick={() => setExpanded((e) => !e)}
-          className="w-full text-[10px] font-medium py-2 transition-colors hover:bg-[rgba(255,255,255,0.03)]"
+          className="w-full text-[11.5px] font-medium py-2 transition-colors hover:bg-[rgba(255,255,255,0.03)]"
           style={{ color: "var(--text-muted)", borderTop: "1px solid rgba(255,255,255,0.06)" }}
         >
           {expanded ? "Show last 7 days only ▴" : `Show ${hidden} more day${hidden === 1 ? "" : "s"} ▾`}

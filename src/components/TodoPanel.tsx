@@ -299,7 +299,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
       className="shrink-0 w-4 h-4 mt-[1px] rounded flex items-center justify-center transition-all"
       style={{
         border: `1.5px solid ${done ? "var(--green)" : "rgba(255,255,255,0.25)"}`,
-        background: done ? "rgba(52,211,153,0.2)" : "transparent",
+        background: done ? "rgba(48,209,88,0.2)" : "transparent",
       }}
     >
       {done && (
@@ -311,47 +311,47 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
   )
 
   return (
-    <div className="glass rounded-xl p-4 mb-4">
+    <div className="glass rounded-2xl p-4 mb-4">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-[13px] font-bold" style={{ color: "var(--text)" }}>
-          To-do {today && <span className="font-normal text-[11px]" style={{ color: "var(--text-dim)" }}>· {shortDate(today)}</span>}
+        <h3 className="text-[14.5px] font-bold" style={{ color: "var(--text)" }}>
+          To-do {today && <span className="font-normal text-[12.5px]" style={{ color: "var(--text-dim)" }}>· {shortDate(today)}</span>}
         </h3>
         {!loading && !error && (
-          <span className="text-[10px]" style={{ color: openMust ? "#ef4444" : "var(--green)" }}>
+          <span className="text-[11.5px]" style={{ color: openMust ? "#ff453a" : "var(--green)" }}>
             {openMust ? `Must-dos left: ${openMust}` : "All must-dos done"}
           </span>
         )}
       </div>
 
       {error && (
-        <div className="rounded-lg px-3 py-2 mb-3 text-[11px]" style={{ background: "rgba(239,68,68,0.1)", color: "#ef4444" }}>
+        <div className="rounded-lg px-3 py-2 mb-3 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>
           Could not load the to-do list: {error}
         </div>
       )}
-      {loading && <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>Loading…</div>}
+      {loading && <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Loading…</div>}
 
       {!loading && !error && (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid lg:grid-cols-2 gap-std">
           {/* Must do */}
           <div>
-            <div className="text-[9px] font-semibold uppercase tracking-wider mb-2" style={{ color: "#ef4444" }}>
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "#ff453a" }}>
               Must do · from your data, SOPs and other pages
             </div>
             {issuesState === "loading" && (
-              <div className="text-[10px] mb-1.5" style={{ color: "var(--text-dim)" }}>Checking refunds, disputes, supplier costs, orders, stock and inbox…</div>
+              <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-dim)" }}>Checking refunds, disputes, supplier costs, orders, stock and inbox…</div>
             )}
             {issuesState === "done" && refreshing && (
-              <div className="text-[10px] mb-1.5" style={{ color: "var(--text-dim)" }}>Updating…</div>
+              <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-dim)" }}>Updating…</div>
             )}
             {issuesState === "error" && (
-              <div className="text-[10px] mb-1.5" style={{ color: "var(--amber)" }}>Could not check the other pages right now. Try again later.</div>
+              <div className="text-[11.5px] mb-1.5" style={{ color: "var(--amber)" }}>Could not check the other pages right now. Try again later.</div>
             )}
             {issuesState === "done" && issuesMissing.length > 0 && (
-              <div className="text-[10px] mb-1.5" style={{ color: "var(--text-dim)" }}>Could not check (did not load): {issuesMissing.join(", ")}.</div>
+              <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-dim)" }}>Could not check (did not load): {issuesMissing.join(", ")}.</div>
             )}
             <div className="space-y-1">
               {mustDos.length === 0 && (
-                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{issuesState === "loading" ? "Nothing yet…" : "Nothing to do today."}</div>
+                <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>{issuesState === "loading" ? "Nothing yet…" : "Nothing to do today."}</div>
               )}
               {(() => {
                 const groups = groupMustDos(mustDos)
@@ -367,27 +367,27 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                       key={g.id}
                       className="rounded-lg px-2.5 py-1.5"
                       style={{
-                        background: g.high && !g.done ? "rgba(239,68,68,0.06)" : "rgba(255,255,255,0.02)",
-                        borderLeft: `2px solid ${g.high && !g.done ? "#ef4444" : "rgba(255,255,255,0.08)"}`,
+                        background: g.high && !g.done ? "rgba(255,69,58,0.06)" : "rgba(255,255,255,0.02)",
+                        borderLeft: `2px solid ${g.high && !g.done ? "#ff453a" : "rgba(255,255,255,0.08)"}`,
                         opacity: g.done ? 0.5 : 1,
                       }}
                     >
                       <div className="flex items-center gap-2">
                         <Check done={g.done} onClick={() => g.items.filter((i) => i.done === g.done).forEach((i) => toggleAuto(i))} label={g.title} />
                         <button className="flex-1 min-w-0 text-left flex items-center gap-2" onClick={() => setOpenWhy(isOpen ? null : g.id)} aria-expanded={isOpen} title="Click to see why and how to fix">
-                          <span className="truncate text-[11px] font-medium" style={{ color: "var(--text)", textDecoration: g.done ? "line-through" : undefined }}>{g.title}</span>
-                          <span className="shrink-0 text-[9px]" style={{ color: "var(--text-dim)" }}>
+                          <span className="truncate text-[12.5px] font-medium" style={{ color: "var(--text)", textDecoration: g.done ? "line-through" : undefined }}>{g.title}</span>
+                          <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
                             {g.items.length > 1 ? g.items.map((i) => (i.store ? STORE_SHORT[i.store] || i.store : null)).filter(Boolean).join(" · ") : g.first.store ? STORE_SHORT[g.first.store] || g.first.store : g.first.source.split(":")[0]}
                           </span>
                         </button>
                         {href && !g.done && (
-                          <Link href={href} className="shrink-0 text-[10px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(99,102,241,0.15)", color: "#a5b4fc" }} title={g.first.hrefLabel ? `Open ${g.first.hrefLabel}` : "Open"}>
+                          <Link href={href} className="shrink-0 text-[11.5px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(10,132,255,0.15)", color: "#64b5ff" }} title={g.first.hrefLabel ? `Open ${g.first.hrefLabel}` : "Open"}>
                             Fix →
                           </Link>
                         )}
                       </div>
                       {isOpen && (
-                        <div className="mt-1.5 pl-6 text-[10px] leading-relaxed space-y-0.5">
+                        <div className="mt-1.5 pl-6 text-[11.5px] leading-relaxed space-y-0.5">
                           {/* Per-product issues have their own why/fix: shown per item behind "Fix →" */}
                           {g.first.why && !(g.items.length > 1 && g.first.group) && <div style={{ color: "var(--text-muted)" }}><b>Why:</b> {g.first.why}</div>}
                           {g.first.fix && !(g.items.length > 1 && g.first.group) && <div style={{ color: "var(--text)" }}><b>Fix:</b> {g.first.fix}</div>}
@@ -402,7 +402,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                                     <span className="flex-1 truncate" style={{ color: "var(--text-muted)", textDecoration: i.done ? "line-through" : undefined }}>
                                       {i.store ? `${i.store}: ` : ""}{i.title}
                                     </span>
-                                    {h && !i.done && <Link href={h} className="text-[10px] font-semibold" style={{ color: "#a5b4fc" }}>Fix →</Link>}
+                                    {h && !i.done && <Link href={h} className="text-[11.5px] font-semibold" style={{ color: "#64b5ff" }}>Fix →</Link>}
                                   </div>
                                 )
                               })}
@@ -417,12 +417,12 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                   <>
                     {shown.map(row)}
                     {open.length > SHOW && (
-                      <button className="text-[10px] font-medium px-1" style={{ color: "#a5b4fc" }} onClick={() => setShowAllMust(!showAllMust)}>
+                      <button className="text-[11.5px] font-medium px-1" style={{ color: "#64b5ff" }} onClick={() => setShowAllMust(!showAllMust)}>
                         {showAllMust ? "Show fewer" : `Show ${open.length - SHOW} more`}
                       </button>
                     )}
                     {done.length > 0 && (
-                      <button className="block text-[10px] px-1" style={{ color: "var(--text-dim)" }} onClick={() => setShowMustDone(!showMustDone)}>
+                      <button className="block text-[11.5px] px-1" style={{ color: "var(--text-dim)" }} onClick={() => setShowMustDone(!showMustDone)}>
                         {showMustDone ? "Hide done" : `${done.length} done`}
                       </button>
                     )}
@@ -435,7 +435,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
 
           {/* My tasks */}
           <div>
-            <div className="text-[9px] font-semibold uppercase tracking-wider mb-2" style={{ color: "#818cf8" }}>My tasks</div>
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "#409cff" }}>My tasks</div>
             <div className="flex flex-wrap gap-2 mb-2">
               <input
                 type="text"
@@ -443,7 +443,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                 value={form.label}
                 onChange={(e) => setForm({ ...form, label: e.target.value })}
                 onKeyDown={(e) => { if (e.key === "Enter") addCustom() }}
-                className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px]"
+                className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[12.5px]"
                 style={inputStyle}
               />
               <SingleDatePicker value={form.date} onChange={(date) => setForm({ ...form, date })} />
@@ -456,7 +456,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
               <button
                 onClick={addCustom}
                 disabled={saving || !form.label.trim()}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-medium"
+                className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
                 style={{
                   background: form.label.trim() ? "var(--accent)" : "rgba(255,255,255,0.05)",
                   color: form.label.trim() ? "#fff" : "var(--text-dim)",
@@ -469,7 +469,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
 
             <div className="space-y-1.5">
               {openCustom.length === 0 && laterCustom.length === 0 && (
-                <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>No open tasks. Add one above. Give it a date to show it on the calendar.</div>
+                <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>No open tasks. Add one above. Give it a date to show it on the calendar.</div>
               )}
               {[...openCustom, ...laterCustom].map((c) => {
                 const overdue = c.date && c.date < t
@@ -478,9 +478,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                   <div key={c.id} className="group rounded-lg px-3 py-2 flex items-start gap-2" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}>
                     <Check done={c.done} onClick={() => toggleCustom(c)} label={c.label} />
                     <div className="flex-1 min-w-0">
-                      <div className="text-[11px]" style={{ color: "var(--text)" }}>{c.label}</div>
+                      <div className="text-[12.5px]" style={{ color: "var(--text)" }}>{c.label}</div>
                       {(c.date || c.store) && (
-                        <div className="text-[9px] mt-0.5" style={{ color: overdue ? "#ef4444" : later ? "#818cf8" : "var(--text-dim)" }}>
+                        <div className="text-[10.5px] mt-0.5" style={{ color: overdue ? "#ff453a" : later ? "#409cff" : "var(--text-dim)" }}>
                           {c.date && (overdue ? `Overdue · ${shortDate(c.date)}` : later ? `Due ${shortDate(c.date)}` : "Today")}
                           {c.date && c.store ? " · " : ""}
                           {c.store}
@@ -490,8 +490,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                     <button
                       onClick={() => removeCustom(c)}
                       aria-label={`Delete "${c.label}"`}
-                      className="shrink-0 text-[10px] px-1.5 rounded opacity-50 hover:opacity-100"
-                      style={{ color: "#ef4444" }}
+                      className="shrink-0 text-[11.5px] px-1.5 rounded opacity-50 hover:opacity-100"
+                      style={{ color: "#ff453a" }}
                     >
                       ✕
                     </button>
@@ -502,7 +502,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
 
             {doneCustom.length > 0 && (
               <div className="mt-2">
-                <button onClick={() => setShowDone(!showDone)} className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+                <button onClick={() => setShowDone(!showDone)} className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                   {showDone ? "Hide" : "Show"} done ({doneCustom.length})
                 </button>
                 {showDone && (
@@ -510,8 +510,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                     {doneCustom.map((c) => (
                       <div key={c.id} className="rounded-lg px-3 py-1.5 flex items-start gap-2" style={{ opacity: 0.5 }}>
                         <Check done onClick={() => toggleCustom(c)} label={c.label} />
-                        <div className="flex-1 text-[11px] line-through" style={{ color: "var(--text)" }}>{c.label}</div>
-                        <button onClick={() => removeCustom(c)} aria-label={`Delete "${c.label}"`} className="text-[10px] px-1.5" style={{ color: "#ef4444" }}>✕</button>
+                        <div className="flex-1 text-[12.5px] line-through" style={{ color: "var(--text)" }}>{c.label}</div>
+                        <button onClick={() => removeCustom(c)} aria-label={`Delete "${c.label}"`} className="text-[11.5px] px-1.5" style={{ color: "#ff453a" }}>✕</button>
                       </div>
                     ))}
                   </div>

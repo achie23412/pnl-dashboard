@@ -406,11 +406,11 @@ export default function WorkflowsPage() {
                     <tr key={w.name} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>
                         <div className="font-medium" style={{ color: "var(--text)" }}>{w.href ? <Link href={w.href} className="hover:underline">{w.name}</Link> : w.name}</div>
-                        <div className="text-[10px] max-w-[420px]" style={{ color: "var(--text-muted)" }}>{w.what}</div>
+                        <div className="text-[11.5px] max-w-[420px]" style={{ color: "var(--text-muted)" }}>{w.what}</div>
                       </td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)" }}>{w.when}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{w.when}</td>
                       <td className={TD}><Badge tone={w.status[1]}>{w.status[0]}</Badge></td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{w.result}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{w.result}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -426,10 +426,10 @@ export default function WorkflowsPage() {
                     <tr key={w.name} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>
                         <div className="font-medium" style={{ color: "var(--text)" }}>{w.href ? <Link href={w.href} className="hover:underline">{w.name}</Link> : w.name}</div>
-                        <div className="mt-1"><ol className="list-decimal pl-4 space-y-0.5 text-[11px] max-w-[560px]" style={{ color: "var(--text-muted)" }}>{w.steps.map((x, i) => <li key={i}>{x}</li>)}</ol></div>
+                        <div className="mt-1"><ol className="list-decimal pl-4 space-y-0.5 text-[12.5px] max-w-[560px]" style={{ color: "var(--text-muted)" }}>{w.steps.map((x, i) => <li key={i}>{x}</li>)}</ol></div>
                       </td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)" }}>{w.when}</td>
-                      <td className={`${TD} text-[10px] whitespace-nowrap`} style={{ color: "var(--text)" }}>{w.slack}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{w.when}</td>
+                      <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text)" }}>{w.slack}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -445,10 +445,10 @@ export default function WorkflowsPage() {
                     <tr key={m.type} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>
                         <div className="font-medium" style={{ color: "var(--text)" }}>{m.href ? <Link href={m.href} className="hover:underline">{m.type}</Link> : m.type}</div>
-                        <div className="text-[10px] max-w-[260px]" style={{ color: "var(--text-dim)" }}>Looks like: {m.spot}</div>
+                        <div className="text-[11.5px] max-w-[260px]" style={{ color: "var(--text-dim)" }}>Looks like: {m.spot}</div>
                       </td>
-                      <td className={TD}><ol className="list-decimal pl-4 space-y-0.5 text-[11px] max-w-[560px]" style={{ color: "var(--text-muted)" }}>{m.steps.map((x, i) => <li key={i}>{x}</li>)}</ol></td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text)" }}>{m.slack}</td>
+                      <td className={TD}><ol className="list-decimal pl-4 space-y-0.5 text-[12.5px] max-w-[560px]" style={{ color: "var(--text-muted)" }}>{m.steps.map((x, i) => <li key={i}>{x}</li>)}</ol></td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text)" }}>{m.slack}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -462,7 +462,7 @@ export default function WorkflowsPage() {
                   {Object.entries(SLACK).map(([ch, use]) => (
                     <tr key={ch} className="row-hover" style={ROW_BORDER}>
                       <td className={`${TD} font-medium whitespace-nowrap`} style={{ color: "var(--text)" }}>{ch}</td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{use}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{use}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -482,7 +482,7 @@ export default function WorkflowsPage() {
                       <td className={`${TD} text-right tabular-nums`}>{r.revenue_rows ?? "—"}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.spend_rows ?? "—"}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.cogs_rows ?? "—"}</td>
-                      <td className={`${TD} text-[10px] whitespace-normal max-w-[360px]`} style={{ color: "var(--red)" }}>{r.error || ""}</td>
+                      <td className={`${TD} text-[11.5px] whitespace-normal max-w-[360px]`} style={{ color: "var(--red)" }}>{r.error || ""}</td>
                     </tr>
                   ))}
                 </tbody>

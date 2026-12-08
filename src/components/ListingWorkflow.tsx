@@ -29,13 +29,13 @@ const STAGES: { key: string; label: string; statuses: Job["status"][] }[] = [
   { key: "rejected", label: "Rejected", statuses: ["rejected"] },
 ]
 const STATUS_STYLE: Record<Job["status"], { label: string; color: string }> = {
-  working: { label: "Working…", color: "#818cf8" },
+  working: { label: "Working…", color: "#409cff" },
   review: { label: "Ready to check", color: "#facc15" },
-  approved: { label: "Approved", color: "#34d399" },
+  approved: { label: "Approved", color: "#30d158" },
   rejected: { label: "Rejected", color: "#94a3b8" },
   in_shopify: { label: "Draft in Shopify", color: "#0ea5e9" },
   published: { label: "Live", color: "#22c55e" },
-  error: { label: "Error", color: "#f87171" },
+  error: { label: "Error", color: "#ff453a" },
 }
 const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
 const input = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
@@ -233,30 +233,30 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   const pickedReady = picked.filter(gmcReady).length
   const pickedDeletable = picked.filter((j) => DELETABLE.includes(j.status)).length
   const chip = (active: boolean) => ({
-    background: active ? "rgba(99,102,241,0.2)" : "rgba(255,255,255,0.04)",
-    color: active ? "#c7d2fe" : "var(--text-muted)",
-    border: `1px solid ${active ? "rgba(99,102,241,0.4)" : "rgba(255,255,255,0.08)"}`,
+    background: active ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.04)",
+    color: active ? "#cfe6ff" : "var(--text-muted)",
+    border: `1px solid ${active ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.08)"}`,
   })
 
   return (
     <div className="space-y-4">
       {/* Step strip */}
-      <div className="glass rounded-xl p-4">
-        <div className="flex flex-wrap items-center gap-2 text-[10px] mb-3" style={{ color: "var(--text-dim)" }}>
+      <div className="glass rounded-2xl p-4">
+        <div className="flex flex-wrap items-center gap-2 text-[11.5px] mb-3" style={{ color: "var(--text-dim)" }}>
           {["1 Paste product links", "2 Write new listing (Ascend SOP)", "3 GMC check", "4 You compare before and after", "5 Shopify draft", "6 Publish (max 10/day)"].map((s, i) => (
             <span key={i} className="flex items-center gap-2">
-              <span className="px-2 py-1 rounded-md" style={{ background: "rgba(99,102,241,0.1)", color: "#a5b4fc" }}>{s}</span>
+              <span className="px-2 py-1 rounded-md" style={{ background: "rgba(10,132,255,0.1)", color: "#64b5ff" }}>{s}</span>
               {i < 5 && <span>→</span>}
             </span>
           ))}
         </div>
-        <div className="text-[12px] font-semibold mb-2" style={{ color: "var(--text)" }}>New products</div>
+        <div className="text-[13.5px] font-semibold mb-2" style={{ color: "var(--text)" }}>New products</div>
         <textarea
           rows={3}
           value={urls}
           onChange={(e) => setUrls(e.target.value)}
           placeholder={"Paste Shopify product links, one per line\nhttps://store.com/products/linen-midi-dress"}
-          className="w-full rounded-lg px-3 py-2 text-[11px] resize-y mb-2"
+          className="w-full rounded-lg px-3 py-2 text-[12.5px] resize-y mb-2"
           style={input}
         />
         <div className="flex flex-wrap gap-2">
@@ -265,41 +265,41 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Optional notes for the listing (e.g. real fabric: 100% linen)"
-            className="flex-1 min-w-[200px] px-3 py-2 rounded-lg text-[11px]"
+            className="flex-1 min-w-[200px] px-3 py-2 rounded-lg text-[12.5px]"
             style={input}
           />
           <button
             onClick={run}
             disabled={!!running || !urls.trim()}
-            className="px-4 py-2 rounded-lg text-[11px] font-semibold disabled:opacity-50"
-            style={{ background: "linear-gradient(135deg, #6366f1, #8b5cf6)", color: "#fff" }}
+            className="px-4 py-2 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
+            style={{ background: "linear-gradient(135deg, #0a84ff, #8b5cf6)", color: "#fff" }}
           >
             {running ? `Working… ${running.done}/${running.total}` : "Write listings"}
           </button>
         </div>
-        <div className="text-[10px] mt-2" style={{ color: "var(--text-dim)" }}>
+        <div className="text-[11.5px] mt-2" style={{ color: "var(--text-dim)" }}>
           Nothing goes to Shopify until you approve it. Approved products go in as a draft first. Publishing is a separate click, max {limit} per store per day.
         </div>
       </div>
 
       {loadError && (
-        <div className="rounded-lg px-3 py-2 text-[11px]" style={{ background: "rgba(239,68,68,0.1)", color: "#f87171" }}>
+        <div className="rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>
           Could not load the list: {loadError}
         </div>
       )}
 
       {/* Queue */}
-      <div className="glass rounded-xl p-4">
+      <div className="glass rounded-2xl p-4">
         <div className="flex flex-wrap items-center gap-1.5 mb-3">
           {STAGES.map((s) => (
             <button
               key={s.key}
               onClick={() => setStage(s.key)}
-              className="px-3 py-1.5 rounded-lg text-[11px] font-medium"
+              className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
               style={{
-                background: stage === s.key ? "rgba(99,102,241,0.2)" : "rgba(255,255,255,0.03)",
-                color: stage === s.key ? "#c7d2fe" : "var(--text-muted)",
-                border: `1px solid ${stage === s.key ? "rgba(99,102,241,0.4)" : "rgba(255,255,255,0.06)"}`,
+                background: stage === s.key ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.03)",
+                color: stage === s.key ? "#cfe6ff" : "var(--text-muted)",
+                border: `1px solid ${stage === s.key ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.06)"}`,
               }}
             >
               {s.label} <span style={{ opacity: 0.6 }}>{counts[s.key]}</span>
@@ -309,7 +309,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             <button
               onClick={approveAll}
               disabled={!!approving}
-              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
               style={{ background: "#10b981", color: "#fff" }}
             >
               {approving ? `Approving… ${approving.done}/${approving.total}` : `Approve all (${approvable.length})`}
@@ -319,19 +319,19 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             <button
               onClick={pushAllDrafts}
               disabled={!!pushingAll}
-              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
               style={{ background: "#0ea5e9", color: "#fff" }}
             >
               {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Put all in Shopify as draft (${approvedJobs.length})`}
             </button>
           )}
-          <div className="ml-auto text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <div className="ml-auto text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}
           </div>
         </div>
         {/* Selection bar: pick all or some, then delete or run this tab's action on them */}
         {canSelect && visible.length > 0 && (
-          <div className="rounded-lg px-3 py-2 mb-3 flex flex-wrap items-center gap-2 text-[11px]" style={box}>
+          <div className="rounded-lg px-3 py-2 mb-3 flex flex-wrap items-center gap-2 text-[12.5px]" style={box}>
             <label className="flex items-center gap-2 cursor-pointer font-medium" style={{ color: "var(--text)" }}>
               <input type="checkbox" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked }} onChange={() => (allPicked ? setSelected(new Set()) : pick(() => true))} />
               Select all ({visible.length})
@@ -353,9 +353,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             )}
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <span style={{ color: picked.length ? "#c7d2fe" : "var(--text-dim)" }}>{picked.length} selected</span>
+              <span style={{ color: picked.length ? "#cfe6ff" : "var(--text-dim)" }}>{picked.length} selected</span>
               {bulk ? (
-                <span className="font-semibold" style={{ color: "#a5b4fc" }}>{bulk.label}… {bulk.done}/{bulk.total}</span>
+                <span className="font-semibold" style={{ color: "#64b5ff" }}>{bulk.label}… {bulk.done}/{bulk.total}</span>
               ) : picked.length > 0 && (
                 <>
                   {stage === "review" && (
@@ -378,17 +378,17 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                       Back to check ({picked.length})
                     </button>
                   )}
-                  <button onClick={deleteSelected} disabled={!pickedDeletable} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "rgba(239,68,68,0.15)", color: "#f87171", border: "1px solid rgba(239,68,68,0.3)" }}>
+                  <button onClick={deleteSelected} disabled={!pickedDeletable} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "rgba(255,69,58,0.15)", color: "#ff453a", border: "1px solid rgba(255,69,58,0.3)" }}>
                     Delete ({pickedDeletable})
                   </button>
                 </>
               )}
             </div>
-            {bulkMsg && !bulk && <div className="w-full text-[10px]" style={{ color: "var(--text-dim)" }}>{bulkMsg} Delete only removes products from this list. Nothing changes in Shopify.</div>}
+            {bulkMsg && !bulk && <div className="w-full text-[11.5px]" style={{ color: "var(--text-dim)" }}>{bulkMsg} Delete only removes products from this list. Nothing changes in Shopify.</div>}
           </div>
         )}
         {visible.length === 0 && (
-          <div className="text-[11px] py-4" style={{ color: "var(--text-dim)" }}>Nothing here.</div>
+          <div className="text-[12.5px] py-4" style={{ color: "var(--text-dim)" }}>Nothing here.</div>
         )}
         <div className="space-y-2">
           {visible.map((j) => (
@@ -423,7 +423,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
   const warnings = issues.length - critical
 
   return (
-    <div className="rounded-xl" style={{ ...box, ...(checked ? { border: "1px solid rgba(99,102,241,0.45)", background: "rgba(99,102,241,0.06)" } : {}) }}>
+    <div className="rounded-xl" style={{ ...box, ...(checked ? { border: "1px solid rgba(10,132,255,0.45)", background: "rgba(10,132,255,0.06)" } : {}) }}>
       <div className="flex items-center">
       {checked !== undefined && (
         <label className="pl-3 py-3 cursor-pointer flex items-center" title="Select">
@@ -437,22 +437,22 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
           <div className="w-11 h-11 rounded-lg shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />
         )}
         <div className="flex-1 min-w-0">
-          <div className="text-[12px] font-medium truncate" style={{ color: "var(--text)" }}>
+          <div className="text-[13.5px] font-medium truncate" style={{ color: "var(--text)" }}>
             {job.after?.title || job.before?.title || job.source_url}
           </div>
-          <div className="text-[10px] truncate" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
             {job.store} · {job.price ? `price ${job.price}` : "no price"} · {new URL(job.source_url).hostname}
           </div>
         </div>
         {job.after && (
-          <span className="text-[10px] px-2 py-0.5 rounded-full shrink-0" style={{
-            background: critical ? "rgba(248,113,113,0.15)" : "rgba(52,211,153,0.12)",
-            color: critical ? "#f87171" : "#34d399",
+          <span className="text-[11.5px] px-2 py-0.5 rounded-full shrink-0" style={{
+            background: critical ? "rgba(255,69,58,0.15)" : "rgba(48,209,88,0.12)",
+            color: critical ? "#ff453a" : "#30d158",
           }}>
             {critical ? `GMC: ${critical} to fix` : warnings ? `GMC ok · ${warnings} tips` : "GMC ok"}
           </span>
         )}
-        <span className="text-[10px] px-2 py-0.5 rounded-full shrink-0" style={{ background: `${st.color}22`, color: st.color }}>{st.label}</span>
+        <span className="text-[11.5px] px-2 py-0.5 rounded-full shrink-0" style={{ background: `${st.color}22`, color: st.color }}>{st.label}</span>
       </button>
       </div>
       {open && <JobDetail job={job} issues={issues} onChange={onChange} onReload={onReload} />}
@@ -519,12 +519,12 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   }
 
   const b = job.before
-  const field = "text-[9px] font-semibold uppercase tracking-wider mb-1"
+  const field = "text-[10.5px] font-semibold uppercase tracking-wider mb-1"
   const btn = (bg: string, color: string) => ({ background: bg, color })
 
   return (
-    <div className="px-3 pb-3 text-[11px]" style={{ color: "var(--text)" }}>
-      {err && <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(239,68,68,0.1)", color: "#f87171" }}>{err}</div>}
+    <div className="px-3 pb-3 text-[12.5px]" style={{ color: "var(--text)" }}>
+      {err && <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
 
       {b && (
         <>
@@ -533,7 +533,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
             {b.images.slice(0, 12).map((src, i) => (
               <div key={src} className="shrink-0 text-center">
                 <img src={src} alt="" className="w-20 h-20 rounded-lg object-cover" />
-                <div className="text-[8px] mt-0.5 w-20 truncate" style={{ color: "var(--text-dim)" }} title={draft.fileNames[i]}>
+                <div className="text-[9.5px] mt-0.5 w-20 truncate" style={{ color: "var(--text-dim)" }} title={draft.fileNames[i]}>
                   {draft.fileNames[i] || "—"}
                 </div>
               </div>
@@ -541,31 +541,31 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
           </div>
 
           {/* Before / After */}
-          <div className="grid gap-3 md:grid-cols-2 mb-3">
+          <div className="grid md:grid-cols-2 mb-4 gap-std">
             <div className="rounded-lg p-3" style={box}>
               <div className={field} style={{ color: "var(--text-dim)" }}>Before · <a href={safeHref(b.url)} target="_blank" rel="noreferrer" className="underline">source</a></div>
               <div className="font-medium mb-1">{b.title}</div>
-              <div className="text-[9px] mb-2" style={{ color: "var(--text-dim)" }}>{b.title.length} characters</div>
+              <div className="text-[10.5px] mb-2" style={{ color: "var(--text-dim)" }}>{b.title.length} characters</div>
               <div className="leading-relaxed mb-2 max-h-[180px] overflow-y-auto" style={{ color: "var(--text-muted)" }}>{b.description || "(no description)"}</div>
-              <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                 Price {b.price ?? "—"} · {b.variants.length} variant{b.variants.length === 1 ? "" : "s"}
                 {b.options.length ? ` · ${b.options.map((o) => `${o.name}: ${o.values.slice(0, 6).join(", ")}${o.values.length > 6 ? "…" : ""}`).join(" | ")}` : ""}
               </div>
             </div>
 
-            <div className="rounded-lg p-3" style={{ ...box, border: "1px solid rgba(99,102,241,0.3)" }}>
-              <div className={field} style={{ color: "#a5b4fc" }}>After · Ascend SOP {editable ? "(you can edit)" : ""}</div>
+            <div className="rounded-lg p-3" style={{ ...box, border: "1px solid rgba(10,132,255,0.3)" }}>
+              <div className={field} style={{ color: "#64b5ff" }}>After · Ascend SOP {editable ? "(you can edit)" : ""}</div>
               {job.after ? (
                 <>
                   <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={!editable} className="w-full rounded-md px-2 py-1.5 font-medium mb-1" style={input} />
-                  <div className="text-[9px] mb-2" style={{ color: title.length > 100 || title.length < 70 ? "#facc15" : "var(--text-dim)" }}>{title.length} characters (SOP 70–100)</div>
+                  <div className="text-[10.5px] mb-2" style={{ color: title.length > 100 || title.length < 70 ? "#facc15" : "var(--text-dim)" }}>{title.length} characters (SOP 70–100)</div>
                   <textarea value={description} onChange={(e) => setDescription(e.target.value)} disabled={!editable} rows={5} className="w-full rounded-md px-2 py-1.5 leading-relaxed mb-2" style={input} />
                   <div className={field} style={{ color: "var(--text-dim)" }}>Key features (one per line)</div>
                   <textarea value={features} onChange={(e) => setFeatures(e.target.value)} disabled={!editable} rows={3} className="w-full rounded-md px-2 py-1.5 mb-2" style={input} />
                   <div className="flex items-center gap-2">
                     <span className={field} style={{ color: "var(--text-dim)", marginBottom: 0 }}>Your price</span>
                     <input value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} inputMode="decimal" className="w-24 rounded-md px-2 py-1" style={input} />
-                    <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>
+                    <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
                       Starts at the source price. Coach rule: use the middle price (median) of similar stores. UK prices end in .95. Other variants keep the same price gaps as the source.
                     </span>
                   </div>
@@ -578,23 +578,23 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
 
           {/* GMC check */}
           {job.after && (
-            <div className="rounded-lg p-3 mb-3" style={{ ...box, border: `1px solid ${ready ? "rgba(52,211,153,0.25)" : "rgba(248,113,113,0.3)"}` }}>
-              <div className={field} style={{ color: ready ? "#34d399" : "#f87171" }}>
+            <div className="rounded-lg p-3 mb-3" style={{ ...box, border: `1px solid ${ready ? "rgba(48,209,88,0.25)" : "rgba(255,69,58,0.3)"}` }}>
+              <div className={field} style={{ color: ready ? "#30d158" : "#ff453a" }}>
                 GMC check before launch · {ready ? "ready to list" : "fix the red items before you approve"}
               </div>
               {liveIssues.length === 0 ? (
-                <div style={{ color: "#34d399" }}>No issues found.</div>
+                <div style={{ color: "#30d158" }}>No issues found.</div>
               ) : (
                 <ul className="space-y-1">
                   {liveIssues.map((i, k) => (
                     <li key={k} className="flex gap-2">
-                      <span style={{ color: i.level === "critical" ? "#f87171" : "#facc15" }}>{i.level === "critical" ? "●" : "○"}</span>
+                      <span style={{ color: i.level === "critical" ? "#ff453a" : "#facc15" }}>{i.level === "critical" ? "●" : "○"}</span>
                       <span><b>{i.field}:</b> {i.message} <span style={{ color: "var(--text-dim)" }}>({i.source})</span></span>
                     </li>
                   ))}
                 </ul>
               )}
-              <div className="text-[9px] mt-2" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
                 Checked here: text, title, price, images. Not checked here: GTIN/brand, shipping settings, landing page. Merchant Center checks those after the feed updates.
               </div>
             </div>
@@ -605,7 +605,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
       {/* Actions */}
       <div className="flex flex-wrap items-center gap-2">
         {job.status === "error" && (
-          <button onClick={() => act("retry")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(99,102,241,0.2)", "#c7d2fe")}>
+          <button onClick={() => act("retry")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(10,132,255,0.2)", "#cfe6ff")}>
             {busy === "retry" ? "Retrying…" : "Retry"}
           </button>
         )}
@@ -656,9 +656,9 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
           </a>
         )}
         {job.status !== "published" && job.status !== "in_shopify" && (
-          <button onClick={remove} className="ml-auto text-[10px] px-2 py-1 rounded" style={{ color: "#f87171" }}>Delete</button>
+          <button onClick={remove} className="ml-auto text-[11.5px] px-2 py-1 rounded" style={{ color: "#ff453a" }}>Delete</button>
         )}
-        {job.notes && job.status === "published" && <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{job.notes}</span>}
+        {job.notes && job.status === "published" && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{job.notes}</span>}
       </div>
     </div>
   )

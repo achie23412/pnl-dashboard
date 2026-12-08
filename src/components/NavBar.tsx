@@ -399,14 +399,14 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
       }}
     >
       <div
-        className="w-5 h-5 rounded flex items-center justify-center text-[8px] font-bold"
+        className="w-5 h-5 rounded flex items-center justify-center text-[9.5px] font-bold"
         style={{ background: "var(--accent)", color: "#fff" }}
       >
         All
       </div>
       <div>
-        <div className="text-[10px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
-        <div className="text-[8px]" style={{ color: "var(--text-dim)" }}>
+        <div className="text-[11.5px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
+        <div className="text-[9.5px]" style={{ color: "var(--text-dim)" }}>
           {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live` : "Loading…"}
           {s && s.disapproved > 0 && (
             <>
@@ -673,8 +673,8 @@ export function NavBar() {
     <>
       {/* Mobile hamburger */}
       <button
-        className="fixed top-3 left-3 z-[60] w-9 h-9 rounded-lg flex items-center justify-center md:hidden"
-        style={{ background: "rgba(8,11,22,0.85)", border: "1px solid rgba(255,255,255,0.1)" }}
+        className="fixed top-4 left-4 z-[60] w-10 h-10 rounded-full flex items-center justify-center md:hidden"
+        style={{ background: "rgba(28,28,30,0.85)", border: "1px solid rgba(255,255,255,0.1)" }}
         onClick={() => setMobileOpen(!mobileOpen)}
       >
         <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="var(--text)" strokeWidth={2} strokeLinecap="round">
@@ -696,22 +696,23 @@ export function NavBar() {
       className={`fixed top-0 left-0 bottom-0 z-50 flex flex-col transition-transform md:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
       style={{
         width: "var(--sidebar-w)",
-        background: "rgba(8,11,22,0.95)",
-        backdropFilter: "blur(24px)",
-        borderRight: "1px solid rgba(255,255,255,0.06)",
+        background: "rgba(22,22,24,0.72)",
+        backdropFilter: "saturate(180%) blur(30px)",
+        WebkitBackdropFilter: "saturate(180%) blur(30px)",
+        borderRight: "1px solid rgba(255,255,255,0.08)",
       }}
     >
       {/* Logo */}
-      <div className="flex items-center gap-2 px-4 h-14">
+      <div className="flex items-center gap-2.5 px-5 h-16">
         <div
-          className="w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-bold"
-          style={{ background: "linear-gradient(135deg, #4E6AA7, #6366f1)", color: "#fff" }}
+          className="w-8 h-8 rounded-[9px] flex items-center justify-center text-[13px] font-semibold"
+          style={{ background: "linear-gradient(180deg, #3a3a3c, #1c1c1e)", color: "#f5f5f7", boxShadow: "0 0 0 0.5px rgba(255,255,255,0.18) inset, 0 2px 6px rgba(0,0,0,0.4)" }}
         >
           D
         </div>
         <div>
-          <div className="text-[12px] font-bold tracking-tight" style={{ color: "var(--text)" }}>Dashboard</div>
-          <div className="text-[8px] uppercase tracking-widest" style={{ color: "var(--text-dim)" }}>Operations</div>
+          <div className="text-[15px] font-semibold tracking-[-0.02em]" style={{ color: "var(--text)" }}>Dashboard</div>
+          <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>Operations</div>
         </div>
       </div>
 
@@ -744,8 +745,8 @@ export function NavBar() {
             }}
             placeholder="Search pages…  ( / )"
             aria-label="Search pages"
-            className="w-full rounded-lg pl-7 pr-2 py-1.5 text-[11px] outline-none"
-            style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "var(--text)" }}
+            className="w-full rounded-[9px] pl-7 pr-2 py-1.5 text-[13px] outline-none"
+            style={{ background: "rgba(118,118,128,0.24)", border: "1px solid transparent", color: "var(--text)" }}
           />
         </div>
       </div>
@@ -753,14 +754,14 @@ export function NavBar() {
       {/* Nav sections */}
       <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-1" style={{ scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.1) transparent" }}>
         {visibleSections.length === 0 && role !== undefined && (
-          <div className="text-[10px] px-2.5 py-2" style={{ color: "var(--text-dim)" }}>No page matches “{query}”.</div>
+          <div className="text-[11.5px] px-2.5 py-2" style={{ color: "var(--text-dim)" }}>No page matches “{query}”.</div>
         )}
         {visibleSections.map(({ section, items }) => {
           return (
             <div key={section.label || "bottom"}>
               {section.label && (
                 <div
-                  className="text-[9px] font-semibold uppercase tracking-wider px-2.5 mb-0.5 mt-2 select-none"
+                  className="text-[11px] font-semibold px-2.5 mb-1 mt-4 select-none"
                   style={{ color: "var(--text-dim)" }}
                 >
                   {section.label}
@@ -773,29 +774,22 @@ export function NavBar() {
                       key={item.href}
                       href={item.href}
                       onClick={() => { setMobileOpen(false); setQuery("") }}
-                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-all mb-px relative overflow-hidden"
+                      className="flex items-center gap-2.5 px-2.5 py-[6px] rounded-[8px] text-[13px] transition-colors duration-150 mb-px relative overflow-hidden hover:bg-white/[0.05]"
                       style={{
-                        background: active ? "rgba(255,255,255,0.07)" : "transparent",
-                        color: active ? "#fff" : "var(--text-muted)",
+                        background: active ? "var(--accent)" : undefined,
+                        color: active ? "#fff" : "rgba(235,235,245,0.78)",
+                        fontWeight: active ? 500 : 400,
                       }}
                     >
-                      {active && (
-                        <div
-                          className="absolute left-0 top-1/2 -translate-y-1/2 w-[2px] h-3 rounded-full"
-                          style={{ background: "#6366f1" }}
-                        />
-                      )}
-                      <span style={{ opacity: active ? 1 : 0.5 }}>{item.icon}</span>
+                      <span style={{ opacity: active ? 1 : 0.7, color: active ? "#fff" : "var(--accent)" }}>{item.icon}</span>
                       <span className="truncate">{item.label}</span>
                       {!DONE_PAGES.has(item.href) && (
-                        <span className="shrink-0 text-[7px] opacity-50" style={{ color: "var(--text-dim)" }}>
-                          (not done yet)
-                        </span>
+                        <span className="shrink-0 w-1.5 h-1.5 rounded-full ml-auto" title="Not done yet" aria-label="Not done yet" style={{ background: active ? "rgba(255,255,255,0.6)" : "rgba(235,235,245,0.25)" }} />
                       )}
                       {item.badge !== undefined && item.badge > 0 && (
                         <span
-                          className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded-full"
-                          style={{ background: "rgba(239,68,68,0.2)", color: "#ef4444" }}
+                          className="ml-auto text-[10.5px] font-bold px-1.5 py-0.5 rounded-full"
+                          style={{ background: active ? "rgba(255,255,255,0.25)" : "#ff453a", color: "#fff" }}
                         >
                           {item.badge}
                         </span>
@@ -816,13 +810,13 @@ export function NavBar() {
         {/* Store count + live badge */}
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5">
-            <div className="w-1.5 h-1.5 rounded-full" style={{ background: live ? "#34d399" : "rgba(255,255,255,0.2)" }} />
-            <span className="text-[10px] font-semibold" style={{ color: "var(--text-muted)" }}>5 Stores</span>
+            <div className="w-1.5 h-1.5 rounded-full" style={{ background: live ? "#30d158" : "rgba(255,255,255,0.2)" }} />
+            <span className="text-[11.5px] font-semibold" style={{ color: "var(--text-muted)" }}>5 Stores</span>
           </div>
           {live && (
             <span
-              className="text-[8px] font-medium px-1.5 py-0.5 rounded-full"
-              style={{ background: "rgba(52,211,153,0.12)", color: "#34d399" }}
+              className="text-[9.5px] font-medium px-1.5 py-0.5 rounded-full"
+              style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }}
             >
               LIVE
             </span>
@@ -838,8 +832,8 @@ export function NavBar() {
           }}
         >
           {lastRefresh && (
-            <div className="flex items-center gap-1.5 text-[9px]" title={canSync ? "Last data update. Shopify, ads, COGS, sessions and GMC update every 10 minutes while the dashboard is open. When it is closed: every hour." : "Last data update. Data updates every hour."}>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={syncing ? "#a5b4fc" : "var(--text-dim)"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+            <div className="flex items-center gap-1.5 text-[10.5px]" title={canSync ? "Last data update. Shopify, ads, COGS, sessions and GMC update every 10 minutes while the dashboard is open. When it is closed: every hour." : "Last data update. Data updates every hour."}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={syncing ? "#64b5ff" : "var(--text-dim)"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
               <span style={{ color: "var(--text-dim)" }}>
                 {syncing
                   ? "Syncing…"
@@ -848,18 +842,18 @@ export function NavBar() {
             </div>
           )}
           {live && lastRead && (
-            <div className="flex items-center gap-1.5 text-[9px]" title="When this page last loaded its data. Open pages reload every minute.">
+            <div className="flex items-center gap-1.5 text-[10.5px]" title="When this page last loaded its data. Open pages reload every minute.">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
               <span style={{ color: "var(--text-dim)" }}>Page loaded {ago(now - lastRead)}</span>
             </div>
           )}
           {canSync && Object.keys(laneAt).length > 0 && (
-            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[8px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Last update per source. While the dashboard is open: Shopify every 3 min, Google Ads every 5 min, GMC every 10 min.">
+            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[9.5px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Last update per source. While the dashboard is open: Shopify every 3 min, Google Ads every 5 min, GMC every 10 min.">
               {([["shopify", "Shop"], ["google", "Ads"], ["gmc", "GMC"]] as const)
                 .filter(([k]) => laneAt[k])
                 .map(([k, label]) => (
                   <span key={k} className="flex items-center gap-1">
-                    <span className="w-1 h-1 rounded-full" style={{ background: "#34d399" }} />
+                    <span className="w-1 h-1 rounded-full" style={{ background: "#30d158" }} />
                     {label} {ago(now - Date.parse(laneAt[k]))}
                   </span>
                 ))}
@@ -872,21 +866,21 @@ export function NavBar() {
           <button
             onClick={refreshNow}
             disabled={refreshing}
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition-colors hover:bg-[rgba(99,102,241,0.25)] disabled:opacity-60"
-            style={{ background: "rgba(99,102,241,0.12)", color: "#a5b4fc", border: "1px solid rgba(99,102,241,0.2)" }}
+            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11.5px] font-semibold transition-colors hover:bg-[rgba(10,132,255,0.25)] disabled:opacity-60"
+            style={{ background: "rgba(10,132,255,0.12)", color: "#64b5ff", border: "1px solid rgba(10,132,255,0.2)" }}
             title="Get the newest Shopify, ads, COGS and sessions data now. Same as the hourly update."
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={refreshing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
             {refreshing ? "Refreshing…" : "Refresh now"}
           </button>
         )}
-        {refreshMsg && <div className="text-[9px] px-1" style={{ color: refreshMsg.ok ? "var(--green)" : "var(--red)" }}>{refreshMsg.text}</div>}
+        {refreshMsg && <div className="text-[10.5px] px-1" style={{ color: refreshMsg.ok ? "var(--green)" : "var(--red)" }}>{refreshMsg.text}</div>}
 
         {/* Log out */}
         <form action="/api/auth/logout" method="post">
           <button
             type="submit"
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-medium transition-colors hover:bg-[rgba(248,113,113,0.1)]"
+            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium transition-colors hover:bg-[rgba(255,69,58,0.1)]"
             style={{ color: "var(--text-dim)" }}
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>

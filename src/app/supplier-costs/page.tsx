@@ -246,37 +246,37 @@ export default function SupplierCostsPage() {
           title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
           sub="One line per product. Tick it here and it is also ticked in the to-do list (and the other way round). It comes back if a new variant goes above 32%."
           right={
-            <Link href="/calendar" className="text-[10px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(99,102,241,0.15)", color: "#a5b4fc" }}>
+            <Link href="/calendar" className="text-[11.5px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(10,132,255,0.15)", color: "#64b5ff" }}>
               To-do list →
             </Link>
           }
           className="mb-4"
         >
           {supplierMessage && (
-            <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(99,102,241,0.08)", border: "1px solid rgba(99,102,241,0.2)" }}>
+            <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(10,132,255,0.08)", border: "1px solid rgba(10,132,255,0.2)" }}>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] font-semibold flex-1" style={{ color: "var(--text)" }}>
+                <span className="text-[12.5px] font-semibold flex-1" style={{ color: "var(--text)" }}>
                   Message for the supplier: ask for a lower price on {openIssues.length} {openIssues.length === 1 ? "product" : "products"}
                 </span>
-                <button type="button" onClick={() => setShowMessage(!showMessage)} className="text-[10px] font-semibold" style={{ color: "#a5b4fc" }}>
+                <button type="button" onClick={() => setShowMessage(!showMessage)} className="text-[11.5px] font-semibold" style={{ color: "#64b5ff" }}>
                   {showMessage ? "Hide" : "Show"}
                 </button>
-                <button type="button" onClick={copyMessage} className="text-[10px] font-semibold px-2 py-0.5 rounded-md" style={{ background: "rgba(99,102,241,0.2)", color: "#c7d2fe" }}>
+                <button type="button" onClick={copyMessage} className="text-[11.5px] font-semibold px-2 py-0.5 rounded-md" style={{ background: "rgba(10,132,255,0.2)", color: "#cfe6ff" }}>
                   {copied ? "Copied ✓" : "Copy message"}
                 </button>
                 <button
                   type="button"
                   onClick={toggleMessageSent}
-                  className="flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md"
+                  className="flex items-center gap-1 text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
                   style={{
-                    background: messageSent ? "rgba(52,211,153,0.15)" : "rgba(255,255,255,0.06)",
+                    background: messageSent ? "rgba(48,209,88,0.15)" : "rgba(255,255,255,0.06)",
                     color: messageSent ? "var(--green)" : "var(--text-muted)",
-                    border: `1px solid ${messageSent ? "rgba(52,211,153,0.3)" : "rgba(255,255,255,0.1)"}`,
+                    border: `1px solid ${messageSent ? "rgba(48,209,88,0.3)" : "rgba(255,255,255,0.1)"}`,
                   }}
                 >
                   <span className="inline-flex items-center justify-center w-3 h-3 rounded-sm" style={{
                     border: `1.5px solid ${messageSent ? "var(--green)" : "rgba(255,255,255,0.25)"}`,
-                    background: messageSent ? "rgba(52,211,153,0.2)" : "transparent",
+                    background: messageSent ? "rgba(48,209,88,0.2)" : "transparent",
                   }}>
                     {messageSent && (
                       <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
@@ -287,7 +287,7 @@ export default function SupplierCostsPage() {
                   {messageSent ? "Sent" : "Mark as sent"}
                 </button>
               </div>
-              <div className="text-[10px] mt-0.5" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
                 This message changes when the list changes. Target price = the unit price that gives 30% COGS at today&apos;s sale price. When the supplier answers, tick the product below. It then leaves the message.
               </div>
               {showMessage && (
@@ -295,7 +295,7 @@ export default function SupplierCostsPage() {
                   readOnly
                   value={supplierMessage}
                   rows={Math.min(18, supplierMessage.split("\n").length + 1)}
-                  className="w-full mt-2 rounded-md p-2 text-[11px] font-mono"
+                  className="w-full mt-2 rounded-md p-2 text-[12.5px] font-mono"
                   style={{ background: "rgba(0,0,0,0.2)", color: "var(--text)", border: "1px solid rgba(255,255,255,0.08)" }}
                   onFocus={(e) => e.currentTarget.select()}
                 />
@@ -310,8 +310,8 @@ export default function SupplierCostsPage() {
                   key={i.key}
                   className="rounded-lg px-3 py-2"
                   style={{
-                    background: i.priority === "high" && !done ? "rgba(239,68,68,0.06)" : "rgba(255,255,255,0.02)",
-                    borderLeft: `2px solid ${i.priority === "high" && !done ? "#ef4444" : "rgba(255,255,255,0.08)"}`,
+                    background: i.priority === "high" && !done ? "rgba(255,69,58,0.06)" : "rgba(255,255,255,0.02)",
+                    borderLeft: `2px solid ${i.priority === "high" && !done ? "#ff453a" : "rgba(255,255,255,0.08)"}`,
                     opacity: done ? 0.5 : 1,
                   }}
                 >
@@ -320,7 +320,7 @@ export default function SupplierCostsPage() {
                       onClick={() => setIssueDone(i.key, i.title, !done)}
                       aria-label={done ? `Mark "${i.title}" as not done` : `Mark "${i.title}" as done`}
                       className="shrink-0 w-4 h-4 mt-[2px] rounded flex items-center justify-center"
-                      style={{ border: `1.5px solid ${done ? "var(--green)" : "rgba(255,255,255,0.25)"}`, background: done ? "rgba(52,211,153,0.2)" : "transparent" }}
+                      style={{ border: `1.5px solid ${done ? "var(--green)" : "rgba(255,255,255,0.25)"}`, background: done ? "rgba(48,209,88,0.2)" : "transparent" }}
                     >
                       {done && (
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
@@ -331,20 +331,20 @@ export default function SupplierCostsPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         {links[i.key] ? (
-                          <a href={links[i.key]} target="_blank" rel="noopener noreferrer" className="text-[11px] font-semibold hover:underline" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }} title="Open the product in the store">
+                          <a href={links[i.key]} target="_blank" rel="noopener noreferrer" className="text-[12.5px] font-semibold hover:underline" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }} title="Open the product in the store">
                             {i.title} ↗
                           </a>
                         ) : (
-                          <span className="text-[11px] font-semibold" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{i.title}</span>
+                          <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{i.title}</span>
                         )}
-                        <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>{i.store}</span>
+                        <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{i.store}</span>
                         {i.priority === "high" && !done && <Badge tone="red">above 40%</Badge>}
                       </div>
-                      <div className="text-[10px] mt-0.5 leading-relaxed" style={{ color: "var(--text-muted)" }}><b>Why:</b> {i.why}</div>
-                      <div className="text-[10px] leading-relaxed" style={{ color: "var(--text)" }}><b>Fix:</b> {i.fix}</div>
+                      <div className="text-[11.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-muted)" }}><b>Why:</b> {i.why}</div>
+                      <div className="text-[11.5px] leading-relaxed" style={{ color: "var(--text)" }}><b>Fix:</b> {i.fix}</div>
                     </div>
                     {!done && i.store && (
-                      <button type="button" onClick={() => showIssue(i.store!)} className="shrink-0 text-[10px] font-semibold whitespace-nowrap" style={{ color: "#a5b4fc" }}>
+                      <button type="button" onClick={() => showIssue(i.store!)} className="shrink-0 text-[11.5px] font-semibold whitespace-nowrap" style={{ color: "#64b5ff" }}>
                         Show in table
                       </button>
                     )}
@@ -353,7 +353,7 @@ export default function SupplierCostsPage() {
               )
             })}
             {doneIssues.length > 0 && (
-              <button type="button" className="text-[10px] font-medium px-1" style={{ color: "#a5b4fc" }} onClick={() => setShowDoneIssues(!showDoneIssues)}>
+              <button type="button" className="text-[11.5px] font-medium px-1" style={{ color: "#64b5ff" }} onClick={() => setShowDoneIssues(!showDoneIssues)}>
                 {showDoneIssues ? "Hide done" : `Show ${doneIssues.length} done`}
               </button>
             )}
@@ -393,7 +393,7 @@ export default function SupplierCostsPage() {
       <div id="supplier-table" />
       <FilterBar
         right={
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {filtered.length} products
           </span>
         }
@@ -430,7 +430,7 @@ export default function SupplierCostsPage() {
       {/* Product cost table */}
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
@@ -440,11 +440,11 @@ export default function SupplierCostsPage() {
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Avg cost (USD)</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>
                   COGS%
-                  <span className="block text-[8px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>target 28–32%</span>
+                  <span className="block text-[9.5px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>target 28–32%</span>
                 </th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Break-even ROAS. Formula: (1 + media buyer fee) ÷ (1 − COGS% − transaction fee). Google stores: 6% transaction fee + 10% media buyer fee. Meta stores: 2.9% transaction fee. Your ROAS must be above this to make profit.">
                   BE ROAS
-                  <span className="block text-[8px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>ROAS must be higher</span>
+                  <span className="block text-[9.5px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>ROAS must be higher</span>
                 </th>
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Status</th>
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Action</th>
@@ -463,9 +463,9 @@ export default function SupplierCostsPage() {
                     onClick={() => setExpanded(isExpanded ? null : key)}>
                     <td className={TD}>
                       <div><ProductLink store={p.store} name={p.title} maxWidth={220} /></div>
-                      {p.variant_title && <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>{p.variant_title}</div>}
+                      {p.variant_title && <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.variant_title}</div>}
                       {isExpanded && (
-                        <div className="mt-2 p-2 rounded-lg text-[10px] space-y-1" style={{ background: "rgba(255,255,255,0.02)" }}>
+                        <div className="mt-2 p-2 rounded-lg text-[11.5px] space-y-1" style={{ background: "rgba(255,255,255,0.02)" }}>
                           <div className="flex gap-4" style={{ color: "var(--text-muted)" }}>
                             <span>Orders: {p.orders}</span>
                             <span>Total COGS: {usd(p.total_cogs)}</span>
@@ -477,12 +477,12 @@ export default function SupplierCostsPage() {
                             <span>Last order: {p.last_order_date}</span>
                           </div>
                           {p.cogs_alert && (
-                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(239,68,68,0.08)", color: "var(--red)" }}>
+                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(255,69,58,0.08)", color: "var(--red)" }}>
                               {p.cogs_alert}
                             </div>
                           )}
                           {p.cogs_action && (
-                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(99,102,241,0.08)", color: "var(--accent)" }}>
+                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(10,132,255,0.08)", color: "var(--accent)" }}>
                               Next step: {p.cogs_action}
                             </div>
                           )}
@@ -492,14 +492,14 @@ export default function SupplierCostsPage() {
                             </div>
                           )}
                           {p.negotiation_alert && (
-                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(99,102,241,0.08)", color: "var(--accent)" }}>
+                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(10,132,255,0.08)", color: "var(--accent)" }}>
                               {p.negotiation_alert}
                             </div>
                           )}
                         </div>
                       )}
                     </td>
-                    <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{p.store}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{p.store}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.total_qty}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
                       {p.sale_price > 0 ? `${p.sale_currency === "GBP" ? "£" : p.sale_currency === "EUR" ? "€" : p.sale_currency === "AUD" ? "A$" : "$"}${p.sale_price.toFixed(2)}` : "—"}
@@ -513,7 +513,7 @@ export default function SupplierCostsPage() {
                       {badge && (
                         <Badge tone={badge.tone}>{badge.label}</Badge>
                       )}
-                      {!badge && <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>—</span>}
+                      {!badge && <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
                     </td>
                     <td className={`${TD} text-center`}>
                       <div className="flex items-center justify-center gap-1">
@@ -526,7 +526,7 @@ export default function SupplierCostsPage() {
                         {p.negotiation_alert && (
                           <Badge tone="blue" title={p.negotiation_alert}>Discount</Badge>
                         )}
-                        {!hasAnyAlert && <span className="text-[9px]" style={{ color: "var(--text-dim)" }}>—</span>}
+                        {!hasAnyAlert && <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
                       </div>
                     </td>
                   </tr>

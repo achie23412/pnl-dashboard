@@ -53,9 +53,9 @@ function AddBankAccount({ onAdd }: { onAdd: (name: string, v: number) => Promise
   const ok = name.trim() !== "" && amount !== "" && Number.isFinite(v)
   return (
     <div className="flex items-center gap-1.5 pt-1">
-      <input className="bg-transparent border rounded px-1.5 py-0.5 text-[10px] w-40" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }} placeholder="Bank account, e.g. Revolut EUR" value={name} onChange={(e) => setName(e.target.value)} />
-      <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>€</span>
-      <input className="bg-transparent border rounded px-1.5 py-0.5 text-[10px] w-24 tabular-nums" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }} placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,-]/g, ""))} />
+      <input className="bg-transparent border rounded px-1.5 py-0.5 text-[11.5px] w-40" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }} placeholder="Bank account, e.g. Revolut EUR" value={name} onChange={(e) => setName(e.target.value)} />
+      <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>€</span>
+      <input className="bg-transparent border rounded px-1.5 py-0.5 text-[11.5px] w-24 tabular-nums" style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }} placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,-]/g, ""))} />
       <Button variant="ghost" size="sm" disabled={!ok} onClick={async () => { await onAdd(name.trim(), v); setName(""); setAmount("") }}>Add</Button>
     </div>
   )
@@ -73,10 +73,10 @@ function ManualBalanceCell({ processor, saved, onSave }: { processor: string; sa
   if (editing) {
     return (
       <div className="flex items-center gap-1">
-        <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>€</span>
+        <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>€</span>
         <input
           autoFocus
-          className="bg-transparent border rounded px-1.5 py-0.5 text-[10px] w-20 tabular-nums"
+          className="bg-transparent border rounded px-1.5 py-0.5 text-[11.5px] w-20 tabular-nums"
           style={{ borderColor: "rgba(255,255,255,0.15)", color: "var(--text)" }}
           placeholder="0.00"
           value={input}
@@ -96,14 +96,14 @@ function ManualBalanceCell({ processor, saved, onSave }: { processor: string; sa
     return (
       <button onClick={() => { setInput(String(saved.balance)); setEditing(true) }} className="text-left group" title="Click to change the balance">
         <span className="tabular-nums" style={{ color: "var(--green)" }}>€{saved.balance.toLocaleString("en-IE", { maximumFractionDigits: 2 })}</span>
-        <span className="text-[9px] ml-1" style={{ color: age > 7 ? "var(--orange)" : "var(--text-dim)" }}>({age === 0 ? "today" : `${age}d ago`})</span>
-        <span className="text-[9px] ml-1 opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }}>update</span>
+        <span className="text-[10.5px] ml-1" style={{ color: age > 7 ? "var(--orange)" : "var(--text-dim)" }}>({age === 0 ? "today" : `${age}d ago`})</span>
+        <span className="text-[10.5px] ml-1 opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }}>update</span>
       </button>
     )
   }
 
   return (
-    <button onClick={() => setEditing(true)} className="text-[10px] underline decoration-dotted underline-offset-2 hover:decoration-solid" style={{ color: "var(--orange)" }}>
+    <button onClick={() => setEditing(true)} className="text-[11.5px] underline decoration-dotted underline-offset-2 hover:decoration-solid" style={{ color: "var(--orange)" }}>
       No live link: type in the balance
     </button>
   )
@@ -243,7 +243,7 @@ export default function CashflowPage() {
         <div className="space-y-4">
           {/* Shopify Payments per store */}
           <Panel title="Shopify Payments per store" pad={false}>
-            <table className="w-full text-[11px]">
+            <table className="w-full text-[12.5px]">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`}>Store</th>
@@ -262,16 +262,16 @@ export default function CashflowPage() {
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />
                         {s.store}
                         {s.source === "live" ? (
-                          <span className="text-[9px] font-normal" style={{ color: "var(--green)" }} title="Read live from Shopify Payments. This number is exact.">live</span>
+                          <span className="text-[10.5px] font-normal" style={{ color: "var(--green)" }} title="Read live from Shopify Payments. This number is exact.">live</span>
                         ) : (
-                          <span className="text-[9px] font-normal" style={{ color: "var(--orange)" }} title={`Could not read Shopify Payments live${s.error ? ` (${s.error})` : ""}. This is added up from the last 30 days of sales, so older unpaid sales may be missing.`}>30-day estimate</span>
+                          <span className="text-[10.5px] font-normal" style={{ color: "var(--orange)" }} title={`Could not read Shopify Payments live${s.error ? ` (${s.error})` : ""}. This is added up from the last 30 days of sales, so older unpaid sales may be missing.`}>30-day estimate</span>
                         )}
                       </span>
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--orange)" }}>{eur(s.pending)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }} title={(s.upcoming || []).map((p) => `${p.status} ${p.currency} ${p.amount}, arrives ${p.date}`).join(" · ") || undefined}>
                       {eur(s.in_transit)}
-                      {(s.upcoming || []).length > 0 && <div className="text-[9px]" style={{ color: "var(--text-dim)" }}>arrives {fmtDay(s.upcoming[s.upcoming.length - 1].date)}</div>}
+                      {(s.upcoming || []).length > 0 && <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>arrives {fmtDay(s.upcoming[s.upcoming.length - 1].date)}</div>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{eur(s.paid_out_30d)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(s.fees_30d)}</td>
@@ -286,11 +286,11 @@ export default function CashflowPage() {
 
           {/* Whop balance */}
           {data.whop_balance?.available && (
-            <div className="glass rounded-xl p-4">
-              <div className="text-[11px] font-semibold mb-2" style={{ color: "var(--text)" }}>
+            <div className="glass rounded-2xl p-4">
+              <div className="text-[12.5px] font-semibold mb-2" style={{ color: "var(--text)" }}>
                 Whop balance, all currencies in EUR{(data.whop_accounts?.length || 0) > 1 ? ` · ${data.whop_accounts!.length} accounts added up` : data.whop_accounts?.[0] ? ` · ${data.whop_accounts[0].label}` : ""}
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
                 {[
                   { label: "Available (withdrawable)", value: eur(data.whop_eur?.available ?? null), color: "var(--green)" },
                   { label: "Pending", value: eur(data.whop_eur?.pending ?? null), color: "var(--orange)" },
@@ -298,21 +298,21 @@ export default function CashflowPage() {
                   { label: "Total", value: whopEur != null ? eur(whopEur) : "—", color: "var(--text)" },
                 ].map((s) => (
                   <div key={s.label}>
-                    <div className="text-[9px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{s.label}</div>
+                    <div className="text-[10.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{s.label}</div>
                     <div className="text-[14px] font-semibold tabular-nums" style={{ color: s.color }}>{s.value}</div>
                   </div>
                 ))}
               </div>
               {(data.whop_uncovered || []).length > 0 && (
-                <div className="mt-2 text-[10px]" style={{ color: "var(--orange)" }}>
+                <div className="mt-2 text-[11.5px]" style={{ color: "var(--orange)" }}>
                   {data.whop_uncovered.join(", ")} took Whop payments but has no Whop account connected here. That money is not in this balance.
                 </div>
               )}
               {(data.whop_accounts?.length || 0) > 1 && (
                 <div className="mt-3 pt-2 space-y-0.5" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                  <div className="text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Per account</div>
+                  <div className="text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Per account</div>
                   {data.whop_accounts!.map((a) => (
-                    <div key={a.label} className="flex items-center justify-between text-[10px]">
+                    <div key={a.label} className="flex items-center justify-between text-[11.5px]">
                       <span style={{ color: "var(--text-muted)" }}>{a.label}</span>
                       {a.balance?.available ? (
                         <span className="tabular-nums" style={{ color: "var(--text)" }}>
@@ -330,10 +330,10 @@ export default function CashflowPage() {
               )}
               {data.whop_balance.recent_payouts.length > 0 && (
                 <div className="mt-3 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                  <div className="text-[10px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Recent payouts</div>
+                  <div className="text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Recent payouts</div>
                   <div className="space-y-0.5">
                     {data.whop_balance.recent_payouts.slice(0, 5).map((p) => (
-                      <div key={p.id} className="flex items-center justify-between text-[10px]">
+                      <div key={p.id} className="flex items-center justify-between text-[11.5px]">
                         <span style={{ color: "var(--text-muted)" }}>{p.date ? fmtDay(p.date) : "—"}</span>
                         <span className="tabular-nums" style={{ color: p.status === "completed" ? "var(--green)" : "var(--orange)" }}>
                           ${p.amount_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} {p.status !== "completed" ? `(${p.status})` : ""}
@@ -348,7 +348,7 @@ export default function CashflowPage() {
 
           {/* Processors */}
           <Panel title="Money in per payment processor" pad={false}>
-            <table className="w-full text-[11px]">
+            <table className="w-full text-[12.5px]">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`}>Processor</th>
@@ -369,17 +369,17 @@ export default function CashflowPage() {
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{eur(p.incoming_7d)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{eur(p.incoming_30d)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{share.toFixed(1)}%</td>
-                      <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{p.stores.join(", ")}</td>
-                      <td className={`${TD} text-[10px] max-w-[320px]`} style={{ color: st.connected ? "var(--green)" : "var(--orange)" }}>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{p.stores.join(", ")}</td>
+                      <td className={`${TD} text-[11.5px] max-w-[320px]`} style={{ color: st.connected ? "var(--green)" : "var(--orange)" }}>
                         {st.how ? st.how : <ManualBalanceCell processor={p.processor} saved={manual[p.processor]} onSave={saveManual} />}
                         {p.processor === "PayPal" && !data.paypal?.eur && data.paypal?.tracked && (
-                          <div className="text-[9px] mt-1 flex items-center gap-1.5" style={{ color: "var(--text-dim)" }}>
+                          <div className="text-[10.5px] mt-1 flex items-center gap-1.5" style={{ color: "var(--text-dim)" }}>
                             <span>{data.paypal.tracked.anchor ? "Real PayPal balance:" : "To make this exact, type in today's PayPal balance once:"}</span>
                             <ManualBalanceCell processor="PayPal" saved={manual.PayPal} onSave={saveManual} />
                           </div>
                         )}
                         {p.processor === "PayPal" && data.paypal?.error && (
-                          <div className="text-[9px] mt-0.5" style={{ color: "var(--text-dim)" }}>PayPal API: {data.paypal.error.slice(0, 140)}</div>
+                          <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>PayPal API: {data.paypal.error.slice(0, 140)}</div>
                         )}
                       </td>
                     </tr>
@@ -390,22 +390,22 @@ export default function CashflowPage() {
           </Panel>
 
           {/* Bank accounts (typed in, no bank API) */}
-          <Panel title="Bank accounts" right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>typed in · {eur(bankTotal)}</span>}>
+          <Panel title="Bank accounts" right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>typed in · {eur(bankTotal)}</span>}>
             <div className="space-y-1">
               {bankRows.length === 0 && (
-                <div className="text-[10px]" style={{ color: "var(--orange)" }}>No bank balance yet. Add each business bank account below, so the total cash is complete.</div>
+                <div className="text-[11.5px]" style={{ color: "var(--orange)" }}>No bank balance yet. Add each business bank account below, so the total cash is complete.</div>
               )}
               {bankRows.map(([key, v]) => (
-                <div key={key} className="flex items-center justify-between text-[11px]">
+                <div key={key} className="flex items-center justify-between text-[12.5px]">
                   <span style={{ color: "var(--text)" }}>{key.slice(BANK_PREFIX.length)}</span>
                   <span className="flex items-center gap-2">
                     <ManualBalanceCell processor={key} saved={v} onSave={saveManual} />
-                    <button className="text-[9px] underline" style={{ color: "var(--text-dim)" }} onClick={() => removeManual(key)} title="Remove this bank account">remove</button>
+                    <button className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }} onClick={() => removeManual(key)} title="Remove this bank account">remove</button>
                   </span>
                 </div>
               ))}
               <AddBankAccount onAdd={(name, v) => saveManual(`${BANK_PREFIX}${name}`, v)} />
-              <div className="text-[9px] pt-1" style={{ color: "var(--text-dim)" }}>Type amounts in EUR. Payouts still &quot;on the way to bank&quot; are not in the bank yet, so they are not counted twice.</div>
+              <div className="text-[10.5px] pt-1" style={{ color: "var(--text-dim)" }}>Type amounts in EUR. Payouts still &quot;on the way to bank&quot; are not in the bank yet, so they are not counted twice.</div>
             </div>
           </Panel>
 
@@ -413,9 +413,9 @@ export default function CashflowPage() {
           <Panel
             title="Daily cash flow"
             pad={false}
-            right={<span className="text-[10px]" style={{ color: "var(--text-dim)" }}>Last 30 days: in {eur(t.incoming_30d)} · out {eur(t.outgoing_30d)} · net {eur(t.net_30d)}</span>}
+            right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Last 30 days: in {eur(t.incoming_30d)} · out {eur(t.outgoing_30d)} · net {eur(t.net_30d)}</span>}
           >
-            <table className="w-full text-[11px]">
+            <table className="w-full text-[12.5px]">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
                   {["Date", "Money in (paid)", "Ad spend", "COGS", "Refunds", "Fees", "Net"].map((h, i) => (
@@ -449,11 +449,11 @@ export default function CashflowPage() {
           {/* Payouts */}
           <Panel title="Recent Shopify Payments payouts">
             {data.payouts.length === 0 ? (
-              <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>No payouts in the last 30 days.</div>
+              <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>No payouts in the last 30 days.</div>
             ) : (
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1">
                 {data.payouts.map((p, i) => (
-                  <div key={i} className="flex items-center justify-between text-[10px]">
+                  <div key={i} className="flex items-center justify-between text-[11.5px]">
                     <span style={{ color: "var(--text-muted)" }}>{fmtDay(p.date)} · {p.store}</span>
                     <span className="tabular-nums" style={{ color: p.status === "PAID" ? "var(--green)" : "var(--orange)" }}>
                       {p.currency === "EUR" ? "€" : p.currency + " "}{p.amount.toLocaleString("en-IE")} {p.status !== "PAID" ? `(${p.status.toLowerCase()})` : ""}
@@ -464,7 +464,7 @@ export default function CashflowPage() {
             )}
           </Panel>
 
-          <div className="text-[9px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
             {data.notes.map((n) => <div key={n}>• {n}</div>)}
             <div>Updated {new Date(data.generated_at).toLocaleString()}. Refreshes every 30 minutes.</div>
           </div>

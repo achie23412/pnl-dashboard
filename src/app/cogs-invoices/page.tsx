@@ -235,15 +235,15 @@ export default function CogsInvoicesPage() {
                   key={store}
                   className="rounded-lg px-3 py-2"
                   style={{
-                    background: isSent ? "rgba(52,211,153,0.06)" : "rgba(239,68,68,0.06)",
-                    borderLeft: `2px solid ${isSent ? "var(--green)" : "#ef4444"}`,
+                    background: isSent ? "rgba(48,209,88,0.06)" : "rgba(255,69,58,0.06)",
+                    borderLeft: `2px solid ${isSent ? "var(--green)" : "#ff453a"}`,
                   }}
                 >
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
                       onClick={() => markSent(store, !isSent)}
                       className="shrink-0 w-4 h-4 rounded flex items-center justify-center"
-                      style={{ border: `1.5px solid ${isSent ? "var(--green)" : "rgba(255,255,255,0.25)"}`, background: isSent ? "rgba(52,211,153,0.2)" : "transparent" }}
+                      style={{ border: `1.5px solid ${isSent ? "var(--green)" : "rgba(255,255,255,0.25)"}`, background: isSent ? "rgba(48,209,88,0.2)" : "transparent" }}
                       title={isSent ? "Mark as not sent" : "Mark as sent"}
                     >
                       {isSent && (
@@ -252,7 +252,7 @@ export default function CogsInvoicesPage() {
                         </svg>
                       )}
                     </button>
-                    <span className="text-[11px] font-semibold flex-1" style={{ color: "var(--text)", textDecoration: isSent ? "line-through" : undefined }}>
+                    <span className="text-[12.5px] font-semibold flex-1" style={{ color: "var(--text)", textDecoration: isSent ? "line-through" : undefined }}>
                       {store}: {[
                         storeInvs.some((i) => !isUnder(i)) && `${storeInvs.filter((i) => !isUnder(i)).length} above quote (+${usd(storeInvs.filter((i) => !isUnder(i)).reduce((s, inv) => s + (inv.charged_quoted_lines ?? inv.amount) - (inv.quoted_total ?? 0), 0))})`,
                         storeInvs.some(isUnder) && `${storeInvs.filter(isUnder).length} below quote (−${usd(storeInvs.filter(isUnder).reduce((s, inv) => s + (inv.quoted_total ?? 0) - (inv.charged_quoted_lines ?? inv.amount), 0))})`,
@@ -261,22 +261,22 @@ export default function CogsInvoicesPage() {
                     <button
                       type="button"
                       onClick={() => setShowMsg(showMsg === store ? null : store)}
-                      className="text-[10px] font-semibold"
-                      style={{ color: "#a5b4fc" }}
+                      className="text-[11.5px] font-semibold"
+                      style={{ color: "#64b5ff" }}
                     >
                       {showMsg === store ? "Hide" : "Show"}
                     </button>
                     <button
                       type="button"
                       onClick={() => copyMsg(store)}
-                      className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
-                      style={{ background: "rgba(99,102,241,0.2)", color: "#c7d2fe" }}
+                      className="text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
+                      style={{ background: "rgba(10,132,255,0.2)", color: "#cfe6ff" }}
                     >
                       {copied === store ? "Copied" : "Copy message"}
                     </button>
                   </div>
                   {isSent && (
-                    <div className="text-[10px] mt-0.5" style={{ color: "var(--green)" }}>
+                    <div className="text-[11.5px] mt-0.5" style={{ color: "var(--green)" }}>
                       Sent to supplier
                     </div>
                   )}
@@ -285,7 +285,7 @@ export default function CogsInvoicesPage() {
                       readOnly
                       value={overchargeMessage(store, storeInvs)}
                       rows={Math.min(18, overchargeMessage(store, storeInvs).split("\n").length + 1)}
-                      className="w-full mt-2 rounded-md p-2 text-[11px] font-mono"
+                      className="w-full mt-2 rounded-md p-2 text-[12.5px] font-mono"
                       style={{ background: "rgba(0,0,0,0.2)", color: "var(--text)", border: "1px solid rgba(255,255,255,0.08)" }}
                       onFocus={(e) => e.currentTarget.select()}
                     />
@@ -300,13 +300,13 @@ export default function CogsInvoicesPage() {
       {/* Filters */}
       <FilterBar
         right={
-          <span className="text-[10px]" style={{ color: "var(--text-dim)" }}>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {filtered.length} invoices
           </span>
         }
       >
         <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
-        <label className="flex items-center gap-1.5 text-[11px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
+        <label className="flex items-center gap-1.5 text-[12.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
           <input
             type="checkbox"
             checked={showDiscrepancies}
@@ -324,7 +324,7 @@ export default function CogsInvoicesPage() {
       {/* Invoice table */}
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr
                 style={{
@@ -393,7 +393,7 @@ export default function CogsInvoicesPage() {
                       </div>
                       {isExpanded && inv.items.length > 0 && (
                         <div
-                          className="mt-2 p-2 rounded-lg text-[10px]"
+                          className="mt-2 p-2 rounded-lg text-[11.5px]"
                           style={{
                             background: "rgba(255,255,255,0.02)",
                           }}
@@ -464,13 +464,13 @@ export default function CogsInvoicesPage() {
                       )}
                     </td>
                     <td
-                      className={`${TD} text-[10px]`}
+                      className={`${TD} text-[11.5px]`}
                       style={{ color: "var(--text-muted)" }}
                     >
                       {inv.store}
                     </td>
                     <td
-                      className={`${TD} tabular-nums text-[10px]`}
+                      className={`${TD} tabular-nums text-[11.5px]`}
                       style={{ color: "var(--text-muted)" }}
                     >
                       #{inv.order_id_in_shop}
@@ -497,7 +497,7 @@ export default function CogsInvoicesPage() {
                         <>
                           {usd(inv.charged_quoted_lines)}
                           {Math.abs(inv.charged_quoted_lines - inv.amount) > 0.01 && (
-                            <div className="text-[9px] font-normal" style={{ color: "var(--text-dim)" }}>
+                            <div className="text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>
                               of {usd(inv.amount)} invoice
                             </div>
                           )}
@@ -541,7 +541,7 @@ export default function CogsInvoicesPage() {
           </table>
           {filtered.length > 100 && (
             <div
-              className="text-center py-2 text-[10px]"
+              className="text-center py-2 text-[11.5px]"
               style={{ color: "var(--text-dim)" }}
             >
               Showing 100 of {filtered.length} invoices

@@ -95,7 +95,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 function ProductTable({ rows, show14 = false }: { rows: ProductRow[]; show14?: boolean }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-[11px]">
+      <table className="w-full text-[12.5px]">
         <thead>
           <tr style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
             <th className={`${TH} text-left`}>Product · Item ID</th>
@@ -115,7 +115,7 @@ function ProductTable({ rows, show14 = false }: { rows: ProductRow[]; show14?: b
             <tr key={p.itemId} className="row-hover" style={ROW_BORDER}>
               <td className={TD} style={{ color: "var(--text)", maxWidth: 360 }}>
                 <div className="truncate" title={p.title}>{p.title}</div>
-                <div className="font-mono text-[9px]" style={{ color: "var(--text-dim)" }}>{p.itemId}</div>
+                <div className="font-mono text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.itemId}</div>
               </td>
               <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(p.spend30)}</td>
               <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas30) }}>{x(p.roas30)}</td>
@@ -125,7 +125,7 @@ function ProductTable({ rows, show14 = false }: { rows: ProductRow[]; show14?: b
               {show14 && <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas14) }}>{x(p.roas14)}</td>}
               {show14 && <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{Math.round(p.conv14)}</td>}
               <td className={`${TD} text-right tabular-nums`} style={{ color: p.shopifyUnits30 === 0 ? "var(--red)" : "var(--text-muted)" }}>{p.shopifyUnits30 ?? "—"}</td>
-              <td className={`${TD} text-[10px]`} style={{ color: "var(--text-muted)" }}>{p.reason}</td>
+              <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{p.reason}</td>
             </tr>
           ))}
         </tbody>
@@ -146,10 +146,10 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
             <div key={i} className="rounded-lg p-3" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}>
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge tone={LEVEL[a.level].tone}>{LEVEL[a.level].label}</Badge>
-                <span className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>{a.title}</span>
+                <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.title}</span>
               </div>
-              <div className="text-[11px] mt-1.5" style={{ color: "var(--text-muted)" }}>{a.detail}</div>
-              <div className="text-[9px] mt-1" style={{ color: "var(--text-dim)" }}>{a.rule}</div>
+              <div className="text-[12.5px] mt-1.5" style={{ color: "var(--text-muted)" }}>{a.detail}</div>
+              <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{a.rule}</div>
             </div>
           ))}
         </div>
@@ -164,15 +164,15 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
             const current = st.n === s.stageStep
             const done = st.n < s.stageStep && !failing
             return (
-              <div key={st.n} className="rounded-lg p-2.5" style={{ border: `1px solid ${failing ? "rgba(239,68,68,0.5)" : current ? "rgba(99,102,241,0.6)" : "rgba(255,255,255,0.06)"}`, background: failing ? "rgba(239,68,68,0.1)" : current ? "rgba(99,102,241,0.12)" : "transparent", opacity: done ? 0.6 : 1 }}>
-                <div className="text-[10px] font-semibold" style={{ color: failing ? "#f87171" : current ? "#c7d2fe" : "var(--text)" }}>{failing ? "! " : done ? "✓ " : ""}{st.n}. {st.title}{failing ? ": not confirmed" : ""}</div>
-                <div className="text-[9px] mt-1" style={{ color: "var(--text-dim)" }}>{st.text}</div>
-                {st.video && <a href={safeHref(st.video)} target="_blank" rel="noreferrer" className="text-[9px] underline mt-1 inline-block" style={{ color: "var(--text-muted)" }}>Video ▶</a>}
+              <div key={st.n} className="rounded-lg p-2.5" style={{ border: `1px solid ${failing ? "rgba(255,69,58,0.5)" : current ? "rgba(10,132,255,0.6)" : "rgba(255,255,255,0.06)"}`, background: failing ? "rgba(255,69,58,0.1)" : current ? "rgba(10,132,255,0.12)" : "transparent", opacity: done ? 0.6 : 1 }}>
+                <div className="text-[11.5px] font-semibold" style={{ color: failing ? "#ff453a" : current ? "#cfe6ff" : "var(--text)" }}>{failing ? "! " : done ? "✓ " : ""}{st.n}. {st.title}{failing ? ": not confirmed" : ""}</div>
+                <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{st.text}</div>
+                {st.video && <a href={safeHref(st.video)} target="_blank" rel="noreferrer" className="text-[10.5px] underline mt-1 inline-block" style={{ color: "var(--text-muted)" }}>Video ▶</a>}
               </div>
             )
           })}
         </div>
-        <div className="text-[10px] mt-3" style={{ color: "var(--text-dim)" }}>
+        <div className="text-[11.5px] mt-3" style={{ color: "var(--text-dim)" }}>
           Tracking check (last 3 full days): Google counted {s.tracking.googleConv} conversions, Shopify has {s.tracking.shopifyOrders} orders. Merchant Center: {s.gmc.error ? "last sync failed" : s.gmc.lastSync ? `synced ${new Date(s.gmc.lastSync).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "not synced"} · {s.gmc.disapproved} disapproved item(s) (<Link href="/gmc-health" className="underline">GMC Health</Link>).
         </div>
       </Panel>
@@ -180,7 +180,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       {/* 3. Last 14 days */}
       <Panel title="Last 14 days (whole account)" sub={`Target ROAS 2.5 · for scaling we only count full days of the main campaign since its last budget change · ${s.budgetHistory ? "Budget = the daily budget on that day (from Google Ads change history)" : "Budget history is not available right now. Only today's budget is shown"}`} pad={false}>
         <div className="overflow-x-auto">
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 {["Day", "Budget", "Spend", "Clicks", "CPC", "Conv.", "Conv. value", "ROAS", "On target"].map((h, i) => (
@@ -193,13 +193,13 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
                 <tr key={d.date} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>
                     {new Date(d.date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}
-                    {d.date === today && <span className="ml-1 text-[9px]" style={{ color: "var(--orange)" }}>(today, not complete)</span>}
+                    {d.date === today && <span className="ml-1 text-[10.5px]" style={{ color: "var(--orange)" }}>(today, not complete)</span>}
                     {s.main?.lastChange === d.date && <span className="ml-1"><Badge tone="blue">budget changed</Badge></span>}
                     {s.main?.launchDay === d.date && s.main.launchKnown && <span className="ml-1"><Badge tone="accent">PMax launch</Badge></span>}
                   </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
                     {d.budget != null && d.prevBudget != null && Math.abs(d.budget - d.prevBudget) >= 0.5 && (
-                      <span className="mr-1.5 text-[9px]" style={{ color: d.budget > d.prevBudget ? "var(--green)" : "var(--orange)" }}>
+                      <span className="mr-1.5 text-[10.5px]" style={{ color: d.budget > d.prevBudget ? "var(--green)" : "var(--orange)" }}>
                         {d.budget > d.prevBudget ? "↑" : "↓"} from €{Math.round(d.prevBudget)}
                       </span>
                     )}
@@ -222,7 +222,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       {/* 4. Campaigns */}
       <Panel title="Campaigns" sub='A name with "TEST" is the test campaign. But if it is the only PMax and ran more than 2 full days, it is the main campaign. "WINNER" = winner campaign. "BRAND" or Search = brand search. Any other PMax = main campaign.' pad={false}>
         <div className="overflow-x-auto">
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 {["Campaign", "Role", "Status", "First spend", "Budget/day", "Spend 7d", "ROAS 7d"].map((h, i) => (
@@ -234,7 +234,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
               {s.campaigns.map((c) => (
                 <tr key={c.name} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>{c.name}</td>
-                  <td className={TD}><Badge tone={c.kind === "main" ? "accent" : c.kind === "test" ? "amber" : c.kind === "winner" ? "green" : "grey"}>{c.kind}</Badge>{c.namedTest && <span className="ml-1 text-[9px]" style={{ color: "var(--text-dim)" }}>(named TEST, running as main)</span>}</td>
+                  <td className={TD}><Badge tone={c.kind === "main" ? "accent" : c.kind === "test" ? "amber" : c.kind === "winner" ? "green" : "grey"}>{c.kind}</Badge>{c.namedTest && <span className="ml-1 text-[10.5px]" style={{ color: "var(--text-dim)" }}>(named TEST, running as main)</span>}</td>
                   <td className={TD} style={{ color: c.status === "ENABLED" ? "var(--green)" : "var(--text-dim)" }}>{c.status.toLowerCase()}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{c.firstDay}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{c.budget != null ? `€${Math.round(c.budget)}` : "—"}</td>
@@ -260,7 +260,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
         pad={false}
       >
         {showHow && (
-          <ol className="px-4 pb-3 text-[11px] list-decimal list-inside space-y-1" style={{ color: "var(--text-muted)" }}>
+          <ol className="px-4 pb-3 text-[12.5px] list-decimal list-inside space-y-1" style={{ color: "var(--text-muted)" }}>
             <li>Go to Campaigns → Products → All campaigns. Date range: last 30 days. Also check the last 7 days.</li>
             <li>Filter: Cost $25 or more and ROAS below 2. Rows per page: 100.</li>
             <li>ROAS 1.8–2.2: improve the product first. ROAS under 1.8: exclude.</li>
@@ -269,7 +269,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
             <li>Google adds them as Included. Select all → Exclude the pasted IDs → Include &quot;Everything else in All products&quot; → Save.</li>
           </ol>
         )}
-        {s.exclude.length ? <ProductTable rows={s.exclude} /> : <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>Nothing to exclude right now.</div>}
+        {s.exclude.length ? <ProductTable rows={s.exclude} /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing to exclude right now.</div>}
       </Panel>
 
       {/* 5b. Optimise */}
@@ -281,7 +281,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
 
       {/* 6. Re-check */}
       <Panel title={`Re-check exclusions (${s.recheck.length})`} sub="SOP 6 · These had sales and ROAS above 2.5 over 30 days, but no spend in the last 3 days. If one is excluded in the asset group, remove the exclusion." pad={false}>
-        {s.recheck.length ? <ProductTable rows={s.recheck} /> : <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>Nothing to re-check right now.</div>}
+        {s.recheck.length ? <ProductTable rows={s.recheck} /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing to re-check right now.</div>}
       </Panel>
 
       {/* 7. Winners */}
@@ -296,7 +296,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
         }
         pad={false}
       >
-        {s.winners.length ? <ProductTable rows={s.winners} show14 /> : <div className="px-4 pb-4 text-[11px]" style={{ color: "var(--text-dim)" }}>No product has ROAS 2.2 or more with 3+ conversions over 14 days yet.</div>}
+        {s.winners.length ? <ProductTable rows={s.winners} show14 /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No product has ROAS 2.2 or more with 3+ conversions over 14 days yet.</div>}
       </Panel>
 
       {/* 8. Brand search */}
@@ -310,7 +310,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
           </>
         }
       >
-        <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>Store URL in the prompt: {s.url || "[URL] (fill it in yourself)"}</div>
+        <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Store URL in the prompt: {s.url || "[URL] (fill it in yourself)"}</div>
       </Panel>
     </div>
   )
@@ -383,7 +383,7 @@ export default function GoogleScalingPage() {
       ) : (
         <>
           <StoreView s={s} th={data!.thresholds} today={data!.today} />
-          <div className="text-[9px] mt-4" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
             The Google Ads accounts run in EUR. So the SOP&apos;s dollar amounts are converted at today&apos;s ECB rate (1 EUR = {data!.usdPerEur.toFixed(4)} USD). Days use Amsterdam time. Today never counts as a full day. Google data can be a few hours behind and conversions come in late. So ROAS of the last 1–2 days can still go up.
           </div>
         </>

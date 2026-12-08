@@ -121,7 +121,7 @@ export function DatePicker({
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(!open)}
-        className="glass px-3 py-1.5 rounded-lg text-[10px] font-semibold flex items-center gap-1.5 transition-colors hover:bg-[rgba(255,255,255,0.06)]"
+        className="glass px-3 py-1.5 rounded-lg text-[11.5px] font-semibold flex items-center gap-1.5 transition-colors hover:bg-[rgba(255,255,255,0.06)]"
         style={{ color: "var(--text-muted)" }}
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -141,7 +141,7 @@ export function DatePicker({
           {/* Top glow accent */}
           <div style={{
             height: 3,
-            background: "linear-gradient(90deg, transparent 20%, rgba(99,102,241,0.6) 50%, transparent 80%)",
+            background: "linear-gradient(90deg, transparent 20%, rgba(10,132,255,0.6) 50%, transparent 80%)",
             borderRadius: "2px 2px 0 0",
           }} />
 
@@ -154,11 +154,11 @@ export function DatePicker({
                   onChange(p.value, "", "")
                   setOpen(false)
                 }}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors"
+                className="px-2.5 py-1 rounded-lg text-[12.5px] font-medium transition-colors"
                 style={{
-                  background: preset === p.value ? "rgba(99,102,241,0.2)" : "rgba(255,255,255,0.04)",
-                  color: preset === p.value ? "#a5b4fc" : "var(--text-muted)",
-                  border: `1px solid ${preset === p.value ? "rgba(99,102,241,0.3)" : "transparent"}`,
+                  background: preset === p.value ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.04)",
+                  color: preset === p.value ? "#64b5ff" : "var(--text-muted)",
+                  border: `1px solid ${preset === p.value ? "rgba(10,132,255,0.3)" : "transparent"}`,
                 }}
               >
                 {p.label}
@@ -196,7 +196,7 @@ export function DatePicker({
           {/* Day headers */}
           <div className="grid grid-cols-7 px-3">
             {DAYS.map((d) => (
-              <div key={d} className="text-center text-[10px] font-medium uppercase tracking-wider py-1" style={{ color: "var(--text-dim)" }}>
+              <div key={d} className="text-center text-[11.5px] font-medium uppercase tracking-wider py-1" style={{ color: "var(--text-dim)" }}>
                 {d}
               </div>
             ))}
@@ -217,19 +217,19 @@ export function DatePicker({
                   onClick={() => handleDayClick(cell.iso)}
                   onMouseEnter={() => setHoveredDate(cell.iso)}
                   onMouseLeave={() => setHoveredDate(null)}
-                  className="relative h-9 flex items-center justify-center text-[13px] transition-all"
+                  className="relative h-9 flex items-center justify-center text-[14.5px] transition-all"
                   style={{
                     color: isSelected
                       ? "#fff"
                       : !cell.current
                       ? "rgba(255,255,255,0.15)"
                       : isToday
-                      ? "#a5b4fc"
+                      ? "#64b5ff"
                       : inRange
-                      ? "#c7d2fe"
+                      ? "#cfe6ff"
                       : "var(--text-muted)",
                     fontWeight: isSelected || isToday ? 600 : 400,
-                    background: inRange && !isSelected ? "rgba(99,102,241,0.08)" : "transparent",
+                    background: inRange && !isSelected ? "rgba(10,132,255,0.08)" : "transparent",
                     borderRadius: isRangeStart ? "8px 0 0 8px" : isRangeEnd ? "0 8px 8px 0" : "0",
                   }}
                 >
@@ -237,8 +237,8 @@ export function DatePicker({
                     <div
                       className="absolute inset-0 m-auto w-8 h-8 rounded-full"
                       style={{
-                        background: "rgba(99,102,241,0.9)",
-                        boxShadow: "0 0 16px rgba(99,102,241,0.4), 0 0 4px rgba(99,102,241,0.3)",
+                        background: "rgba(10,132,255,0.9)",
+                        boxShadow: "0 0 16px rgba(10,132,255,0.4), 0 0 4px rgba(10,132,255,0.3)",
                       }}
                     />
                   )}
@@ -250,7 +250,7 @@ export function DatePicker({
 
           {/* Range hint */}
           {rangeStart && !rangeEnd && (
-            <div className="text-center text-[11px] pb-3" style={{ color: "var(--text-dim)" }}>
+            <div className="text-center text-[12.5px] pb-3" style={{ color: "var(--text-dim)" }}>
               Click end date to complete range
             </div>
           )}
