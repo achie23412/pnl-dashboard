@@ -166,3 +166,12 @@ export const DATE_PRESETS = [
   { label: "Last month", value: "last_month" },
   { label: "All time", value: "all_time" },
 ] as const
+
+// USAdrop takes over fulfilment for the Google stores from this order date (store's local day).
+// Orders before it stay on ShipGoods. Change the list if a store switches later (or not at all).
+export const USADROP_START = "2026-12-09"
+export const USADROP_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
+// Google Sheet with the USAdrop quotes (product + shipping, USD). Share it as "anyone with the link
+// can view". Columns: A Store · B Product link (…/products/<handle>) · C Variant (blank = all) · D Quote ($).
+export const USADROP_QUOTE_SHEET_ID = ""
+export const USADROP_QUOTE_SHEET_GID = "0"

@@ -1,6 +1,6 @@
 import { COGS_SHEET_ID, STORE_SHEET_TAB, AVG_COGS_PER_ORDER, SHIPGOODS_SHOP_MAP } from "./constants"
 
-function parseCsvRow(row: string): string[] {
+export function parseCsvRow(row: string): string[] {
   const fields: string[] = []
   let current = ""
   let inQuotes = false
@@ -17,7 +17,7 @@ function parseCsvRow(row: string): string[] {
   return fields
 }
 
-function parseNumber(val: string): number {
+export function parseNumber(val: string): number {
   const stripped = val.replace(/[£$€\s]/g, "")
   const hasDot = stripped.includes(".")
   const hasComma = stripped.includes(",")

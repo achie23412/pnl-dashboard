@@ -1,0 +1,151 @@
+// USAdrop supplier costs (COGS) for the Google stores, from USADROP_START.
+// USAdrop has no API, so costs follow the quote-first rule: quote (product + shipping, USD) × quantity
+// for every item that has a quote in the USAdrop quote sheet. An item without a quote uses the store's
+// average cost per order (AVG_COGS_PER_ORDER) and is listed as "missing quote" so someone adds it.
+// Orders come straight from each store's Shopify (line items), counted on the store's local day.
+import { SHOPIFY_STORES, STORE_TIMEZONE, AVG_COGS_PER_ORDER, USADROP_START, USADROP_STORES, USADROP_QUOTE_SHEET_ID, USADROP_QUOTE_SHEET_GID } from "@/lib/constants"
+import { gql } from "@/lib/shopify-direct"
+import { getShopifyToken } from "@/lib/shopify-sessions"
+import { parseCsvRow, parseNumber } from "@/lib/launch-sheet-cogs"
+
+export type UsadropMissing = { store: string; handle: string; title: string; variant: string; qty: number }
+export type UsadropOrderCost = {
+  store: string
+  date: string // store's local day the order was placed
+  order: string // Shopify order name, e.g. #1234
+  cogs_usd: number
+  quoted: number // items with a quote
+  unquoted: number // items costed at the store average
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ")
+const handleOf = (link: string) => {
+  const m = link.match(/\/products\/([^/?#\s]+)/i)
+  return norm(m ? decodeURIComponent(m[1]) : link)
+}
+
+export const usadropSheetUrl = () =>
+  USADROP_QUOTE_SHEET_ID ? `https://docs.google.com/spreadsheets/d/${USADROP_QUOTE_SHEET_ID}/edit#gid=${USADROP_QUOTE_SHEET_GID}` : null
+
+// ---- Quote sheet (cached 10 minutes) ----
+let quoteCache: { at: number; map: Map<string, number> } | null = null
+export async function fetchUsadropQuotes(): Promise<Map<string, number>> {
+  if (quoteCache && Date.now() - quoteCache.at < 10 * 60 * 1000) return quoteCache.map
+  const map = new Map<string, number>()
+  if (USADROP_QUOTE_SHEET_ID) {
+    const url = `https://docs.google.com/spreadsheets/d/${USADROP_QUOTE_SHEET_ID}/gviz/tq?tqx=out:csv&gid=${USADROP_QUOTE_SHEET_GID}`
+    const res = await fetch(url, { cache: "no-store" })
+    if (!res.ok) throw new Error(`USAdrop quote sheet: HTTP ${res.status} (is it shared as "anyone with the link"?)`)
+    const rows = (await res.text()).split("\n").filter((r) => r.trim())
+    for (const row of rows.slice(1)) {
+      const [store, link, variant, quote] = parseCsvRow(row).map((c) => c.trim())
+      const price = parseNumber(quote || "")
+      if (!store || !link || !(price > 0)) continue
+      map.set(`${norm(store)}|${handleOf(link)}|${norm(variant || "")}`, price)
+    }
+  }
+  quoteCache = { at: Date.now(), map }
+  return map
+}
+
+const quoteFor = (quotes: Map<string, number>, store: string, handle: string, variant: string) =>
+  quotes.get(`${norm(store)}|${handle}|${norm(variant)}`) ?? quotes.get(`${norm(store)}|${handle}|`) ?? null
+
+// ---- Shopify orders with line items ----
+const ORDERS_Q = `query($q: String!, $after: String) {
+  orders(first: 50, query: $q, after: $after, sortKey: CREATED_AT) {
+    nodes {
+      name createdAt test cancelledAt
+      lineItems(first: 50) { nodes { title variantTitle quantity product { handle } } }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}`
+type OrderNode = {
+  name: string; createdAt: string; test: boolean; cancelledAt: string | null
+  lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; product: { handle: string } | null }[] }
+}
+type Page = { orders: { nodes: OrderNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
+
+const shiftDay = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10)
+
+let orderCache = new Map<string, { at: number; data: { orders: UsadropOrderCost[]; missing: UsadropMissing[]; errors: string[] } }>()
+
+// Every USAdrop-store order placed from `from` to `to` (store's local days, never before USADROP_START).
+export async function usadropOrderCosts(from: string, to: string): Promise<{ orders: UsadropOrderCost[]; missing: UsadropMissing[]; errors: string[] }> {
+  const start = from > USADROP_START ? from : USADROP_START
+  if (start > to || !USADROP_STORES.length) return { orders: [], missing: [], errors: [] }
+  const ck = `${start}|${to}`
+  const hit = orderCache.get(ck)
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
+  if (orderCache.size > 50) orderCache = new Map()
+
+  const errors: string[] = []
+  const quotes = await fetchUsadropQuotes().catch((e) => {
+    errors.push(e instanceof Error ? e.message : String(e))
+    return new Map<string, number>()
+  })
+  const orders: UsadropOrderCost[] = []
+  const missing = new Map<string, UsadropMissing>()
+
+  await Promise.all(USADROP_STORES.map(async (store) => {
+    const cfg = SHOPIFY_STORES[store]
+    if (!cfg) return
+    try {
+      const token = await getShopifyToken(cfg.domain, cfg.envKey)
+      if (!token) throw new Error("no Shopify credentials")
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: STORE_TIMEZONE[store] || "UTC", year: "numeric", month: "2-digit", day: "2-digit" })
+      const avg = AVG_COGS_PER_ORDER[store] || 0
+      // A day of margin each side covers the timezone; the local day is checked exactly below
+      const q = `created_at:>=${shiftDay(start, -1)} created_at:<=${shiftDay(to, 2)}`
+      let after: string | null = null
+      for (let page = 0; page < 60; page++) {
+        const data: Page = await gql<Page>(cfg.domain, token, ORDERS_Q, { q, after })
+        for (const o of data.orders.nodes) {
+          if (o.test || o.cancelledAt) continue // a cancelled order isn't shipped
+          const d = day.format(new Date(o.createdAt))
+          if (d < start || d > to) continue
+          let cost = 0, quoted = 0, unquoted = 0
+          for (const li of o.lineItems.nodes) {
+            const qty = Number(li.quantity) || 0
+            if (qty <= 0) continue
+            const handle = norm(li.product?.handle || "")
+            const variant = li.variantTitle || ""
+            const quote = handle ? quoteFor(quotes, store, handle, variant) : null
+            if (quote != null) { cost += quote * qty; quoted += qty; continue }
+            cost += avg * qty
+            unquoted += qty
+            const mk = `${store}|${handle}|${norm(variant)}`
+            const m = missing.get(mk) || { store, handle, title: li.title, variant, qty: 0 }
+            m.qty += qty
+            missing.set(mk, m)
+          }
+          orders.push({ store, date: d, order: o.name, cogs_usd: r2(cost), quoted, unquoted })
+        }
+        if (!data.orders.pageInfo.hasNextPage) break
+        after = data.orders.pageInfo.endCursor
+      }
+    } catch (e) {
+      errors.push(`${store}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }))
+
+  const data = { orders, missing: Array.from(missing.values()).sort((a, b) => b.qty - a.qty), errors }
+  orderCache.set(ck, { at: Date.now(), data })
+  return data
+}
+
+// Daily COGS (USD) per store per order day, for daily_cogs.
+export async function usadropDailyCogs(from: string, to: string): Promise<{ rows: { date: string; store: string; cogs: number }[]; errors: string[] }> {
+  const { orders, errors } = await usadropOrderCosts(from, to)
+  const by = new Map<string, number>()
+  for (const o of orders) by.set(`${o.date}|${o.store}`, (by.get(`${o.date}|${o.store}`) || 0) + o.cogs_usd)
+  return {
+    rows: Array.from(by.entries()).map(([k, cogs]) => ({ date: k.split("|")[0], store: k.split("|")[1], cogs: r2(cogs) })),
+    errors,
+  }
+}
+
+// True when this store's orders on this local day are costed by USAdrop, not ShipGoods.
+export const isUsadropDay = (store: string, day: string) => USADROP_STORES.includes(store) && day >= USADROP_START

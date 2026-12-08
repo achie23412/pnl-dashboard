@@ -1,6 +1,7 @@
 import { fetchOrders, type SGOrder } from "@/lib/shipgoods"
 import { quotedLineCosts } from "@/lib/quoted-cogs"
 import { SHIPGOODS_SHOP_MAP, STORE_TIMEZONE } from "@/lib/constants"
+import { usadropOrderCosts, isUsadropDay } from "@/lib/usadrop-cogs"
 
 export interface OrderCogsRow {
   store: string
@@ -44,9 +45,10 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
   const billingEnd = new Date(Date.parse(to + "T00:00:00Z") + 7 * 86400000)
     .toISOString().slice(0, 10)
 
-  const [orders, lineCosts] = await Promise.all([
+  const [orders, lineCosts, usadrop] = await Promise.all([
     fetchOrders(since),
     quotedLineCosts(billingStart, billingEnd),
+    usadropOrderCosts(from, to).catch(() => ({ orders: [], missing: [], errors: [] })),
   ])
   // Per order: quoted COGS (quote for quoted items, billed for the rest) and quote mismatches
   const billedCosts = new Map<string, number>()
@@ -68,12 +70,21 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     const p = billed != null && billed > 0 ? billed : priceOf(o)
     const day = localDay(o.created_at, STORE_TIMEZONE[store] || "UTC")
     if (day < from || day > to) continue
+    if (isUsadropDay(store, day)) continue // USAdrop orders are costed below, from Shopify + USAdrop quotes
     const key = perDay ? `${store}|${day}` : store
     const cur = groups.get(key) || { store, date: perDay ? day : to, priced: [], pending: 0, over: 0, over_usd: 0, under: 0, under_usd: 0 }
     if (p != null) cur.priced.push(p)
     else cur.pending++
     const m = mismatch.get(o.order_id)
     if (m) { cur.over += m.over; cur.over_usd += m.over_usd; cur.under += m.under; cur.under_usd += m.under_usd }
+    groups.set(key, cur)
+  }
+
+  // USAdrop (Google stores from USADROP_START): quote × qty per order, store average for unquoted items
+  for (const o of usadrop.orders) {
+    const key = perDay ? `${o.store}|${o.date}` : o.store
+    const cur = groups.get(key) || { store: o.store, date: perDay ? o.date : to, priced: [], pending: 0, over: 0, over_usd: 0, under: 0, under_usd: 0 }
+    cur.priced.push(o.cogs_usd)
     groups.set(key, cur)
   }
 

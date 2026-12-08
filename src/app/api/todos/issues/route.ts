@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   const cookie = req.headers.get("cookie") || ""
   const db = getServiceClient()
 
-  const [refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders] = await Promise.all([
+  const [refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop] = await Promise.all([
     db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat").gte("refund_date", daysAgo(45)),
     db.from("refunds").select("store,order_id,amount,date").eq("source", "shopify").gte("date", daysAgo(14)),
     db.from("cs_refunds").select("shopify_order_id").gte("refund_date", daysAgo(30)),
@@ -47,6 +47,7 @@ export async function GET(req: NextRequest) {
     pageData<{ issues?: IssueInput["gmcIssues"] }>(origin, cookie, "/api/gmc-health", 45000),
     pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000),
     pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000),
+    pageData<NonNullable<IssueInput["usadrop"]>>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000),
   ])
 
   const loggedIds = new Set((logged.data || []).map((r) => digits(r.shopify_order_id)).filter(Boolean))
@@ -64,6 +65,7 @@ export async function GET(req: NextRequest) {
     gmcIssues: gmc?.issues || null,
     priceSuggestions: suggestions?.suggestions || null,
     priceLadders: ladders?.ladders || null,
+    usadrop: usadrop?.missing ? usadrop : null,
   })
 
   const doneKeys = new Set((todos.data || []).map((t) => t.auto_key))

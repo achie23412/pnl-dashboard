@@ -6,6 +6,7 @@ import { fetchShopifyDirect } from "@/lib/shopify-direct"
 import { fetchShopifySessions, hasAnySessionsCredentials } from "@/lib/shopify-sessions"
 import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
 import { estimateGoogleStoreCogs } from "@/lib/launch-sheet-cogs"
+import { usadropDailyCogs } from "@/lib/usadrop-cogs"
 
 export const maxDuration = 60
 
@@ -82,6 +83,19 @@ export async function GET(req: NextRequest) {
     const tiktokSpend = tiktokResult.status === "fulfilled" ? tiktokResult.value : (errors.push(`TikTok: ${tiktokResult.reason}`), [])
     const googleSpend = googleResult.status === "fulfilled" ? googleResult.value : (errors.push(`Google Ads: ${googleResult.reason}`), [])
     const cogs = cogsResult.status === "fulfilled" ? cogsResult.value : (errors.push(`COGS: ${cogsResult.reason}`), [])
+    // USAdrop (Google stores from USADROP_START): add quote-based costs of the orders placed that day.
+    // ShipGoods rows on those days are bills for older ShipGoods orders, so both are kept and added up.
+    try {
+      const ud = await usadropDailyCogs(from, today)
+      for (const e of ud.errors) errors.push(`USAdrop COGS ${e}`)
+      for (const r of ud.rows) {
+        const hit = cogs.find((c) => c.date === r.date && c.store === r.store)
+        if (hit) hit.cogs = Math.round((hit.cogs + r.cogs) * 100) / 100
+        else cogs.push(r)
+      }
+    } catch (e: unknown) {
+      errors.push(`USAdrop COGS: ${e instanceof Error ? e.message : String(e)}`)
+    }
 
     const spend = [...metaSpend, ...tiktokSpend, ...googleSpend]
 

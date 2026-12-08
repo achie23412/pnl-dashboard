@@ -22,6 +22,7 @@ export type IssueInput = {
   gmcIssues?: { store: string; offer_id: string; title: string | null; issue_code: string; description: string | null }[] | null
   priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null }[] | null
   priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean }[] | null
+  usadrop?: { sheet: string | null; missing: { store: string; handle: string; title: string; variant: string; qty: number }[] } | null
 }
 
 const hash = (s: string) => {
@@ -394,6 +395,23 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       fix: "1. Open Price Ladder. 2. Press Next step on each ready product.",
       href: "/price-ladder",
       hrefLabel: "Price Ladder",
+    })
+  }
+
+  // ---- USAdrop: products sold without a quote (costed at the store average for now) ----
+  for (const [store, xs] of Array.from(byStore(input.usadrop?.missing || []))) {
+    out.push({
+      key: keyOf("usadrop-quote", store, xs.map((m) => `${m.handle}|${m.variant}`)),
+      title: `Add the USAdrop price for ${plural(xs.length, "product")}`,
+      why: `Sold without a USAdrop quote, so the P&L uses a guess: ${list(xs.map((m) => m.title))}.`,
+      source: "USAdrop quote sheet",
+      priority: "normal",
+      store,
+      fix: input.usadrop?.sheet
+        ? "1. Ask the USAdrop agent for the price (product + shipping). 2. Open the quote sheet. 3. Add store, product link, variant and price."
+        : "1. Ask the USAdrop agent for the price (product + shipping). 2. The USAdrop quote sheet isn't set up yet: send the sheet link to Claude.",
+      href: input.usadrop?.sheet || null,
+      hrefLabel: input.usadrop?.sheet ? "USAdrop quote sheet" : undefined,
     })
   }
 
