@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useLiveReload } from "@/lib/live"
 import type { AutoTodo } from "@/lib/todo-rules"
+import { todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
 import { calendarAction } from "@/lib/todo-actions"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { PillSelect } from "@/components/PillSelect"
@@ -76,10 +77,7 @@ function groupMustDos(list: MustDo[]): Group[] {
     return { id, title, items, done: items.every((i) => i.done), high: items.some((i) => i.priority === "high"), first }
   })
 }
-const fixHref = (m: MustDo) =>
-  m.href
-    ? `${m.href}${m.href.includes("?") ? "&" : "?"}fix_title=${encodeURIComponent(m.title)}&fix_why=${encodeURIComponent(m.why)}&fix_action=${encodeURIComponent(m.fix)}&fix_source=${encodeURIComponent(m.source)}${m.store ? `&fix_store=${encodeURIComponent(m.store)}` : ""}`
-    : null
+const fixHref = (m: MustDo) => todoFixHref(m)
 const SHOW = 8
 
 // Last full list, so the panel shows everything at once and then refreshes quietly
@@ -221,6 +219,15 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
   const mustDos = [...auto, ...issues.map((t) => ({ ...t, done: t.done || doneKeys.has(t.key) })), ...calendarTodos].sort(
     (a, b) => Number(a.done) - Number(b.done) || (a.priority === "high" ? 0 : 1) - (b.priority === "high" ? 0 : 1),
   )
+
+  // Tell the menu which pages still have open to-dos (grey dots)
+  const pageCounts = JSON.stringify(todoPageCounts(mustDos))
+  useEffect(() => {
+    if (!today || refreshing) return
+    const v: TodoPages = { today, counts: JSON.parse(pageCounts) }
+    writeCache(TODO_PAGES_CACHE, v)
+    window.dispatchEvent(new CustomEvent(TODO_PAGES_EVENT, { detail: v }))
+  }, [today, refreshing, pageCounts])
 
   const setTick = (key: string, done: boolean) => {
     ticked.current.set(key, { done, at: Date.now() })

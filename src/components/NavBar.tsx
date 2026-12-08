@@ -1,4 +1,6 @@
 "use client"
+import { readCache, writeCache } from "@/lib/cached-state"
+import { todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useState, useEffect, useRef } from "react"
@@ -273,7 +275,6 @@ const SEARCH_WORDS: Record<string, string> = {
   "/google-scaling": "google ads scaling scale budget pmax test campaign exclude exclusions winners winner campaign brand search roas cpc oak ascend sop",
 }
 
-const DONE_PAGES = new Set(["/", "/inbox-queue", "/quality-checks", "/risky-products", "/price-deductions", "/disputes", "/workflows", "/cs-reports", "/cashflow", "/daily-report", "/calendar", "/competitors", "/advisor", "/product-performance", "/opportunities", "/product-importer", "/product-alerts", "/supplier-costs", "/price-suggestions", "/price-ladder", "/listings", "/product-rules", "/gmc-scanner", "/season-board", "/profit-loss", "/cogs-invoices", "/refunds", "/store-credit", "/refund-report", "/order-issues", "/supplier-cases", "/shipments", "/fulfillment-risks", "/product-confirmations", "/team-hub", "/keyword-maker", "/drafting-system", "/store-settings", "/gmc-health", "/google-scaling", "/coach-report", "/real-results"])
 
 const NAV_SECTIONS: NavSection[] = [
   {
@@ -431,6 +432,12 @@ export function NavBar() {
   const [lastRefresh, setLastRefresh] = useState<string | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [supplierBadge, setSupplierBadge] = useState(0)
+  const [todoCounts, setTodoCounts] = useState<Record<string, number>>({})
+  useEffect(() => {
+    const on = (e: Event) => setTodoCounts((e as CustomEvent<TodoPages>).detail.counts)
+    window.addEventListener(TODO_PAGES_EVENT, on)
+    return () => window.removeEventListener(TODO_PAGES_EVENT, on)
+  }, [])
   // undefined = not known yet; "cs" sees only the customer service pages
   const [role, setRole] = useState<string | null | undefined>(undefined)
   const loaded = useRef(false)
@@ -626,6 +633,34 @@ export function NavBar() {
             .catch(() => {})
         badge()
         window.addEventListener("pnl-refreshed", badge) // after every data sync
+        // Grey dots: the To-do list's open items per page. Use today's saved list; else load it once here.
+        const cached = readCache<TodoPages>(TODO_PAGES_CACHE)
+        const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+        if (cached && cached.today === day) setTodoCounts(cached.counts)
+        const loadTodos = () =>
+          Promise.all([
+            fetch("/api/todos", { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)),
+            fetch("/api/todos/issues", { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)),
+          ])
+            .then(([t, i]) => {
+              if (!t?.today) return
+              const done = new Set<string>(t.doneKeys || [])
+              type Item = { key: string; href: string | null; done: boolean }
+              const items = [
+                ...((t.auto || []) as Item[]),
+                ...((i?.auto || []) as Item[]).map((x) => ({ ...x, done: x.done || done.has(x.key) })),
+              ]
+              // Keep pages only the To-do list itself knows (calendar items) if it was opened today
+              const prev = readCache<TodoPages>(TODO_PAGES_CACHE)
+              const counts = todoPageCounts(items)
+              if (prev && prev.today === t.today && (prev.counts["/todos"] || 0) > (counts["/todos"] || 0)) return
+              const v: TodoPages = { today: t.today, counts }
+              writeCache(TODO_PAGES_CACHE, v)
+              setTodoCounts(counts)
+            })
+            .catch(() => {})
+        if (!cached || cached.today !== day) loadTodos()
+        window.addEventListener("pnl-refreshed", loadTodos)
       })
       .catch(() => setRole(null))
     db.from("refresh_log")
@@ -694,7 +729,7 @@ export function NavBar() {
       )}
 
     <aside
-      className={`fixed top-0 left-0 bottom-0 z-50 flex flex-col transition-transform md:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
+      className={`side-nav fixed top-0 left-0 bottom-0 z-50 flex flex-col transition-transform md:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
       style={{
         width: "var(--sidebar-w)",
         background: "rgba(22,22,24,0.72)",
@@ -784,8 +819,13 @@ export function NavBar() {
                     >
                       <span style={{ opacity: active ? 1 : 0.7, color: active ? "#fff" : "var(--accent)" }}>{item.icon}</span>
                       <span className="truncate">{item.label}</span>
-                      {!DONE_PAGES.has(item.href) && (
-                        <span className="shrink-0 w-1.5 h-1.5 rounded-full ml-auto" title="Not done yet" aria-label="Not done yet" style={{ background: active ? "rgba(255,255,255,0.6)" : "rgba(235,235,245,0.25)" }} />
+                      {!item.badge && todoCounts[item.href] > 0 && (
+                        <span
+                          className="shrink-0 w-1.5 h-1.5 rounded-full ml-auto"
+                          title={`${todoCounts[item.href]} open to-do${todoCounts[item.href] === 1 ? "" : "s"}`}
+                          aria-label={`${todoCounts[item.href]} open to-dos`}
+                          style={{ background: active ? "rgba(255,255,255,0.75)" : "rgba(235,235,245,0.45)" }}
+                        />
                       )}
                       {item.badge !== undefined && item.badge > 0 && (
                         <span

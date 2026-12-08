@@ -23,6 +23,16 @@ export function getDateRange(preset: string, customFrom: string, customTo: strin
       d.setDate(d.getDate() - 29)
       return [fmt(d), fmt(today)]
     }
+    case "last_90d": {
+      const d = new Date(today)
+      d.setDate(d.getDate() - 89)
+      return [fmt(d), fmt(today)]
+    }
+    case "last_1y": {
+      const d = new Date(today)
+      d.setDate(d.getDate() - 364)
+      return [fmt(d), fmt(today)]
+    }
     case "this_month": {
       const d = new Date(today.getFullYear(), today.getMonth(), 1)
       return [fmt(d), fmt(today)]

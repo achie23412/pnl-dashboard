@@ -22,7 +22,7 @@ interface PageShellProps {
 
 export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children }: PageShellProps) {
   return (
-    <div className="page-enter page-pad min-h-screen max-w-[1600px]">
+    <div className="page-enter page-pad min-h-screen">
       {/* Breadcrumb — left-pad on mobile to clear hamburger */}
       <div className="text-[12px] font-medium mb-1.5" style={{ color: "var(--text-dim)" }}>
         {breadcrumb}

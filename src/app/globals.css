@@ -278,3 +278,14 @@ a {
 /* Big number with smaller, dimmer decimals ("€25,230.00") */
 .num-big { font-variant-numeric: tabular-nums; letter-spacing: -0.03em; font-weight: 500; line-height: 1; }
 .num-big .num-dec { font-size: 0.55em; opacity: 0.5; letter-spacing: 0; }
+
+/* Big screens: the page fills the width and everything (menu included) grows with the screen,
+   so nothing looks tiny or leaves an empty right half. */
+:root { --ui-zoom: 1; }
+@media (min-width: 1800px) { :root { --ui-zoom: 1.1; } }
+@media (min-width: 2100px) { :root { --ui-zoom: 1.22; } }
+@media (min-width: 2500px) { :root { --ui-zoom: 1.38; } }
+@media (min-width: 2900px) { :root { --ui-zoom: 1.55; } }
+@media (min-width: 3400px) { :root { --ui-zoom: 1.75; } }
+.page-pad, .side-nav { zoom: var(--ui-zoom); }
+@media (min-width: 768px) { .main-offset { margin-left: calc(var(--sidebar-w) * var(--ui-zoom)); } }

@@ -18,7 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <NavBar />
-        <div className="md:ml-[232px]">{children}</div>
+        <div className="main-offset">{children}</div>
       </body>
     </html>
   )

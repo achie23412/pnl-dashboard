@@ -5,6 +5,9 @@ import { db } from "@/lib/db-client"
 import { useLiveReload } from "@/lib/live"
 import { StoreTabs } from "@/components/StoreTabs"
 import { DatePicker } from "@/components/DatePicker"
+import { RangeButtons } from "@/components/RangeButtons"
+import { TrendCard } from "@/components/TrendCard"
+import { NextBestAction } from "@/components/NextBestAction"
 import { FixBanner } from "@/components/FixBanner"
 import { QuoteMismatchBanner } from "@/components/QuoteMismatchBanner"
 import { HomePeakAlerts } from "@/components/SeasonVisits"
@@ -13,17 +16,16 @@ import { StoreComparison } from "@/components/StoreComparison"
 import { DailyTable } from "@/components/DailyTable"
 import { RoasAlertDetail } from "@/components/RoasAlertDetail"
 import {
-  DailyTrendChart,
   SpendByChannelChart,
   RevenueByStoreChart,
   SpendByAccountChart,
 } from "@/components/Charts"
-import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORES, breakEvenRoas, dropStopped, stoppedWithData } from "@/lib/constants"
+import { STORE_COLORS, CHANNEL_COLORS, AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORES, breakEvenRoas, dropStopped, stoppedWithData } from "@/lib/constants"
 import { mediaBuyerRate, mediaBuyerRateNow } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 import type { StoreName } from "@/lib/constants"
 import type {
-  RevenueRow, SpendRow, CogsRow, SessionsRow, DailyPnL, KPIData,
+  RevenueRow, SpendRow, CogsRow, SessionsRow, KPIData,
   RefundRow, StoreKPI, DailyBriefingRow, CogsConfidence,
 } from "@/lib/types"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, FALLBACK_RATES, fetchEurRates, toEur } from "@/lib/currency"
@@ -33,6 +35,12 @@ import { getDateRange } from "@/lib/date-range"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
+
+// "Good morning" etc. by the time in Amsterdam
+function greeting(): string {
+  const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hour: "numeric", hourCycle: "h23" }).format(new Date()))
+  return h < 6 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"
+}
 
 function getPreviousRange(from: string, to: string): [string, string] {
   const f = new Date(from + "T12:00:00")
@@ -181,11 +189,17 @@ export default function Dashboard() {
     toEur(AVG_COGS_PER_ORDER[storeName] || 0, COGS_CURRENCY, date, rates)
 
   const [dateFrom, dateTo] = getDateRange(preset, customFrom, customTo)
-  const [prevFrom, prevTo] = getPreviousRange(dateFrom, dateTo)
   // Browser's own calendar day, the same day the date presets use (not UTC)
   const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
   const todayStr = localDay(new Date())
-  const showComparison = dateTo < todayStr || preset === "yesterday" || preset === "last_month"
+  // Compare with the period before. A range that runs until today compares its full days only
+  // (today is still running), with the same number of full days before it.
+  const live = dateTo >= todayStr && dateFrom < todayStr
+  const yesterdayStr = localDay(new Date(Date.now() - 86400000))
+  const cmpTo = live ? yesterdayStr : dateTo
+  const [prevFrom, prevTo] = getPreviousRange(dateFrom, cmpTo)
+  const showComparison = preset !== "today" && preset !== "all_time"
+  const cmpLabel = `vs the ${Math.round((Date.parse(prevTo) - Date.parse(prevFrom)) / 86400000) + 1} days before${live ? " (full days)" : ""}`
 
   // ShipGoods order costs per store per day for the last 31 days of the range (same source as Daily Report)
   const cogsRange = (from: string, to: string) => {
@@ -228,6 +242,7 @@ export default function Dashboard() {
       prevSpend: spendEur.filter((r) => inPrevRange(r.date) && inStore(r.store)),
       prevCogs: cogsEur.filter((r) => inPrevRange(r.date) && inStore(r.store)),
       prevRefunds: refundsEur.filter((r) => inPrevRange(r.date) && inStore(r.store)),
+      prevSessions: sessions.filter((r) => inPrevRange(r.date) && inStore(r.store)),
     }
   }, [revenueEur, spendEur, cogsEur, sessions, refundsEur, dateFrom, dateTo, prevFrom, prevTo, store])
 
@@ -317,8 +332,15 @@ export default function Dashboard() {
 
   const prevKpi = useMemo((): KPIData | null => {
     if (!showComparison) return null
-    return computeKPI(filtered.prevRevenue, filtered.prevSpend, filtered.prevCogs, [], filtered.prevRefunds)
+    return computeKPI(filtered.prevRevenue, filtered.prevSpend, filtered.prevCogs, filtered.prevSessions, filtered.prevRefunds)
   }, [filtered, showComparison, includeTxnFees, rates, feeSettings])
+
+  // The current numbers the deltas compare: without today while the range is still running
+  const cmpKpi = useMemo((): KPIData => {
+    if (!live) return kpi
+    const full = <T extends { date: string }>(xs: T[]) => xs.filter((r) => r.date <= cmpTo)
+    return computeKPI(full(filtered.revenue), full(filtered.spend), full(filtered.cogs), full(filtered.sessions), full(filtered.refunds))
+  }, [kpi, live, cmpTo, filtered, includeTxnFees, rates, feeSettings])
 
   const storeKPIs = useMemo((): StoreKPI[] => {
     if (store !== "Overall") return []
@@ -363,15 +385,16 @@ export default function Dashboard() {
     }).filter((s) => s.revenue > 0 || s.spend > 0)
   }, [filtered, store, includeTxnFees, rates, feeSettings])
 
-  const dailyBriefing = useMemo((): DailyBriefingRow[] => {
+  type DayRows = { revenue: typeof filtered.revenue; spend: typeof filtered.spend; cogs: typeof filtered.cogs; refunds: typeof filtered.refunds; sessions: typeof filtered.sessions }
+  const dailyRows = (f: DayRows): DailyBriefingRow[] => {
     const dates = new Set([
-      ...filtered.revenue.map((r) => r.date),
-      ...filtered.spend.map((r) => r.date),
-      ...filtered.cogs.map((r) => r.date),
+      ...f.revenue.map((r) => r.date),
+      ...f.spend.map((r) => r.date),
+      ...f.cogs.map((r) => r.date),
     ])
 
     const revByDate = new Map<string, { revenue: number; orders: number }>()
-    for (const r of filtered.revenue) {
+    for (const r of f.revenue) {
       const entry = revByDate.get(r.date) || { revenue: 0, orders: 0 }
       entry.revenue += r.revenue
       entry.orders += r.orders
@@ -379,20 +402,20 @@ export default function Dashboard() {
     }
 
     const spendByDate = new Map<string, number>()
-    for (const r of filtered.spend) spendByDate.set(r.date, (spendByDate.get(r.date) || 0) + r.spend)
+    for (const r of f.spend) spendByDate.set(r.date, (spendByDate.get(r.date) || 0) + r.spend)
 
     const cogsByDate = new Map<string, number>()
     const cogsDateStores = new Set<string>()
-    for (const r of filtered.cogs) {
+    for (const r of f.cogs) {
       cogsByDate.set(r.date, (cogsByDate.get(r.date) || 0) + r.cogs)
       cogsDateStores.add(`${r.date}|${r.store}`)
     }
 
     const refundByDate = new Map<string, number>()
-    for (const r of filtered.refunds) refundByDate.set(r.date, (refundByDate.get(r.date) || 0) + r.amount)
+    for (const r of f.refunds) refundByDate.set(r.date, (refundByDate.get(r.date) || 0) + r.amount)
 
     const sessionsByDate = new Map<string, number>()
-    for (const r of filtered.sessions) sessionsByDate.set(r.date, (sessionsByDate.get(r.date) || 0) + r.sessions)
+    for (const r of f.sessions) sessionsByDate.set(r.date, (sessionsByDate.get(r.date) || 0) + r.sessions)
 
     return Array.from(dates)
       .sort()
@@ -403,7 +426,7 @@ export default function Dashboard() {
         const refAmt = refundByDate.get(date) || 0
 
         let est = 0
-        for (const r of filtered.revenue.filter((x) => x.date === date)) {
+        for (const r of f.revenue.filter((x) => x.date === date)) {
           if (!cogsDateStores.has(`${r.date}|${r.store}`) && AVG_COGS_PER_ORDER[r.store]) {
             est += r.orders * estCogsPerOrderEur(r.store, r.date)
           }
@@ -413,10 +436,10 @@ export default function Dashboard() {
         let txnOnly = 0
         let mbOnly = 0
         if (includeTxnFees) {
-          for (const r of filtered.revenue.filter((x) => x.date === date)) {
+          for (const r of f.revenue.filter((x) => x.date === date)) {
             txnOnly += r.revenue * (TRANSACTION_FEE_RATE[r.store] || 0.035)
           }
-          for (const r of filtered.spend.filter((x) => x.date === date)) {
+          for (const r of f.spend.filter((x) => x.date === date)) {
             mbOnly += r.spend * mbOn(r.store, r.date)
           }
         }
@@ -441,7 +464,17 @@ export default function Dashboard() {
           beRoas: Number.isFinite(be) ? be : null,
         }
       })
-  }, [filtered, includeTxnFees, rates, todayStr, feeSettings])
+  }
+  const dailyBriefing = useMemo(
+    () => dailyRows(filtered),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filtered, includeTxnFees, rates, todayStr, feeSettings],
+  )
+  const prevDaily = useMemo(
+    () => (showComparison ? dailyRows({ revenue: filtered.prevRevenue, spend: filtered.prevSpend, cogs: filtered.prevCogs, refunds: filtered.prevRefunds, sessions: filtered.prevSessions }) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filtered, showComparison, includeTxnFees, rates, feeSettings],
+  )
 
   // ROAS trend alerts: judge trends, not single days. Today (live, partial) is
   // excluded. Compares the last ALERT_RECENT_DAYS complete days with the
@@ -512,30 +545,65 @@ export default function Dashboard() {
   const visibleAlerts = roasAlerts.filter((a) => !dismissedAlerts.includes(a.store))
   const [openAlert, setOpenAlert] = useState<string | null>(null)
 
-  const dailyPnL = useMemo((): DailyPnL[] => {
-    return dailyBriefing.map((row) => ({
-      date: row.date,
-      revenue: row.revenue,
-      spend: row.spend,
-      cogs: row.cogs,
-      estCogs: 0,
-      profit: row.profit,
-      orders: row.orders,
-    }))
-  }, [dailyBriefing])
+  // Trend card: the split row under the chart (per store, per channel, profit parts), each with its change
+  const trendSplits = useMemo(() => {
+    const full = <T extends { date: string }>(xs: T[]) => (live ? xs.filter((r) => r.date <= cmpTo) : xs)
+    const pct = (a: number, b: number | null | undefined) => (showComparison && b ? ((a - b) / Math.abs(b)) * 100 : null)
+    const of = <T extends { store: string }>(xs: T[], s: string) => xs.filter((r) => r.store === s)
+    const names: string[] = store === "Overall" ? [...STORES.filter((s) => s !== "Overall"), ...stoppedWithData(filtered.revenue, filtered.spend)] : []
+    const perStore = names
+      .map((s) => {
+        const cur = { revenue: of(filtered.revenue, s), spend: of(filtered.spend, s), cogs: of(filtered.cogs, s), sessions: of(filtered.sessions, s), refunds: of(filtered.refunds, s) }
+        const k = computeKPI(cur.revenue, cur.spend, cur.cogs, cur.sessions, cur.refunds)
+        const c = live ? computeKPI(full(cur.revenue), full(cur.spend), full(cur.cogs), full(cur.sessions), full(cur.refunds)) : k
+        const p = showComparison ? computeKPI(of(filtered.prevRevenue, s), of(filtered.prevSpend, s), of(filtered.prevCogs, s), of(filtered.prevSessions, s), of(filtered.prevRefunds, s)) : null
+        return { s, k, c, p }
+      })
+      .filter((x) => x.k.revenue > 0 || x.k.spend > 0)
+    const byChannel = (xs: typeof filtered.spend) => {
+      const m: Record<string, number> = {}
+      for (const r of xs) m[r.channel] = (m[r.channel] || 0) + r.spend
+      return m
+    }
+    const chNow = byChannel(filtered.spend), chCmp = byChannel(full(filtered.spend)), chPrev = byChannel(filtered.prevSpend)
+    const channels = Object.keys(chNow).filter((c) => chNow[c] > 0).sort((a, b) => chNow[b] - chNow[a])
+    const k = kpi, c = cmpKpi, p = showComparison ? prevKpi : null
+    const other = (x: KPIData) => x.refundAmount + (x.txnFees || 0) + (x.mediaBuyerFees || 0)
+    return {
+      profit: store === "Overall"
+        ? { title: "Net profit per store", items: perStore.map((x) => ({ label: x.s, value: x.k.profit, pct: pct(x.c.profit, x.p?.profit), good: "up" as const, color: STORE_COLORS[x.s] })) }
+        : { title: "Where the money goes", items: [
+            { label: "Revenue", value: k.revenue, pct: pct(c.revenue, p?.revenue), good: "up" as const },
+            { label: "Ad spend", value: k.spend, pct: pct(c.spend, p?.spend), good: "down" as const },
+            { label: "COGS", value: k.cogs + k.estCogs, pct: pct(c.cogs + c.estCogs, p ? p.cogs + p.estCogs : null), good: "down" as const },
+            { label: "Refunds + fees", value: other(k), pct: pct(other(c), p ? other(p) : null), good: "down" as const },
+          ] },
+      revenue: store === "Overall"
+        ? { title: "Revenue per store", items: perStore.map((x) => ({ label: x.s, value: x.k.revenue, pct: pct(x.c.revenue, x.p?.revenue), good: "up" as const, color: STORE_COLORS[x.s] })) }
+        : { title: "Revenue in parts", items: [
+            { label: "Orders", value: k.orders, money: false, pct: pct(c.orders, p?.orders), good: "up" as const },
+            { label: "Avg. order", value: k.orders ? k.revenue / k.orders : 0, pct: pct(c.orders ? c.revenue / c.orders : 0, p && p.orders ? p.revenue / p.orders : null), good: "up" as const },
+            ...(k.cvr !== null ? [{ label: "CVR", value: Math.round(k.cvr * 100) / 100, money: false, suffix: "%", pct: pct(c.cvr ?? 0, p?.cvr), good: "up" as const }] : []),
+          ] },
+      spend: { title: "Ad spend per channel", items: channels.map((ch) => ({ label: ch, value: chNow[ch], pct: pct(chCmp[ch] || 0, showComparison ? chPrev[ch] : null), good: "down" as const, color: CHANNEL_COLORS[ch] })) },
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtered, kpi, cmpKpi, prevKpi, live, cmpTo, showComparison, store, includeTxnFees, rates, feeSettings])
+
 
   return (
-    <main className="page-enter page-pad min-h-screen max-w-[1600px]">
+    <main className="page-enter page-pad min-h-screen">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
         <div>
-          <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>Main Hub</h1>
-          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-            {lastRefresh
-              ? `Start every day here · Last data refresh: ${new Date(lastRefresh).toLocaleString()}`
-              : "Start every day here."}
+          <div className="text-[12px] mb-1" style={{ color: "var(--text-dim)" }}>Main Hub</div>
+          <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>{greeting()} 👋</h1>
+          <div className="text-[13px] mt-1" style={{ color: "var(--text-muted)" }}>
+            Here&apos;s what&apos;s happening {store === "Overall" ? "across your stores" : `at ${store}`}
+            <span style={{ color: "var(--text-dim)" }}>{lastRefresh ? ` · Last data refresh ${new Date(lastRefresh).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <RangeButtons preset={preset} onChange={setPreset} />
           <DatePicker
             preset={preset}
             customFrom={customFrom}
@@ -549,6 +617,8 @@ export default function Dashboard() {
         </div>
       </div>
       <PageGuide />
+
+      <NextBestAction />
 
       <FixBanner onApply={(ctx) => {
         if (ctx.store) {
@@ -609,7 +679,26 @@ export default function Dashboard() {
                 />
               </button>
             </div>
-            <KPICards data={kpi} prevData={showComparison ? prevKpi : null} includeTxnFees={includeTxnFees} />
+            <KPICards data={kpi} cmpData={cmpKpi} prevData={showComparison ? prevKpi : null} cmpLabel={cmpLabel} includeTxnFees={includeTxnFees} />
+          </div>
+
+          <div className="mb-4">
+            <TrendCard
+              days={dailyBriefing}
+              prevDays={prevDaily}
+              from={dateFrom}
+              to={dateTo > todayStr ? todayStr : dateTo}
+              prevFrom={prevFrom}
+              prevTo={prevTo}
+              cmpTo={cmpTo}
+              cmpLabel={cmpLabel}
+              extra={{
+                profit: kpi.revenue > 0 ? `${((kpi.profit / kpi.revenue) * 100).toFixed(1)}% margin` : "",
+                revenue: `${kpi.orders.toLocaleString("en-US")} orders`,
+                spend: kpi.spend > 0 ? `ROAS ${kpi.roas.toFixed(2)}x` : "",
+              }}
+              splits={trendSplits}
+            />
           </div>
 
           {visibleAlerts.length > 0 && (
@@ -704,10 +793,6 @@ export default function Dashboard() {
               Day by day
             </div>
             <DailyTable data={dailyBriefing} />
-          </div>
-
-          <div className="mb-4">
-            <DailyTrendChart data={dailyPnL} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-std mb-4">
