@@ -18,45 +18,276 @@ type Data = {
 }
 type Tone = "green" | "amber" | "red" | "grey" | "blue"
 
-// Slack channels the team posts in. Proposed names: create them in Slack once, then keep them identical here.
+// Slack channels the team posts in. Create them in Slack with exactly these names.
 const SLACK: Record<string, string> = {
-  "#cs-escalations": "Angry customers, legal threats, negative reviews, anything CS isn't sure about",
-  "#refund-approvals": "Any refund or credit beyond goodwill Stage 3, or a remedy the playbook doesn't cover",
-  "#disputes": "Chargebacks, PayPal claims, \"my bank\" messages: posted the same day",
-  "#supplier-issues": "Defects, wrong items, lost parcels, quote mismatches, stock problems (with photos and order number)",
-  "#store-ops": "Google Merchant Center, Google Ads, Shopify, payment-hold and app notices",
-  "#daily-report": "Coach report and the end-of-shift summary",
+  "#cs-escalations": "Angry customers, legal threats, bad reviews, or when you don't know what to do",
+  "#refund-approvals": "Ask here before you give more than Stage 3 (30% refund or 100% store credit)",
+  "#disputes": "Chargebacks and PayPal claims. Post on the same day",
+  "#supplier-issues": "Broken or wrong items, lost parcels, price problems with ShipGoods",
+  "#store-ops": "Emails from Google, Shopify or apps about the store",
+  "#daily-report": "Your summary at the end of every shift",
 }
 
-// What to do with each type of email a worker may get, and where to post it in Slack.
-const MAIL: { type: string; spot: string; action: string; slack: string; href?: string }[] = [
-  { type: "Where is my order", spot: "\"where is\", \"tracking\", \"not arrived\"", action: "Approve or edit the AI draft with the tracking link. No movement for 7+ days, or 'delivered' but not received: follow Lost / late parcel.", slack: "—", href: "/inbox-queue" },
-  { type: "Cancel before dispatch", spot: "Shopify cancellation request, \"cancel my order\"", action: "Not dispatched yet: cancel in Shopify with a full refund, no fees (published policy). Already dispatched: send the return template. Log it on Refunds.", slack: "—", href: "/refunds" },
-  { type: "Return / money back", spot: "\"return\", \"refund\", \"doesn't fit\", \"don't like it\"", action: "30-day money-back from delivery. No exchanges: return and reorder. For a change of mind, offer the goodwill ladder first (Stage 1 → 2 → 3, move up only after a decline).", slack: "#refund-approvals beyond Stage 3", href: "/refunds" },
-  { type: "Defect / wrong item / damaged", spot: "\"broken\", \"wrong size sent\", \"damaged\", photos", action: "Ask for a photo, then a full remedy. Never use the goodwill ladder here. Log it as a complaint (feeds the Risky product alert).", slack: "#supplier-issues with photo + order no.", href: "/risky-products" },
-  { type: "Chargeback / dispute", spot: "\"my bank\", \"dispute\", \"PayPal claim\", \"chargeback\"", action: "Don't offer goodwill or argue in the email. Tag the conversation, post it, and gather evidence on Disputes before the respond-by date.", slack: "#disputes (same day)", href: "/disputes" },
-  { type: "Legal threat / very angry", spot: "\"lawyer\", \"trading standards\", \"scam\", \"report you\"", action: "Reply only with the holding template (we're looking into it). Promise nothing and post it.", slack: "#cs-escalations", href: "/inbox-queue" },
-  { type: "Negative review", spot: "Trustpilot notification, 1–3 stars", action: "Find the order, fix the problem in the inbox first, then reply to the review within 24h. Never ask to change or remove a review in exchange for anything.", slack: "#cs-escalations" },
-  { type: "Supplier / ShipGoods", spot: "Invoices, quotes, stock, tracking updates from the supplier", action: "Check against the quote sheet. A billed price different from the quote: send the message from COGS Invoices.", slack: "#supplier-issues", href: "/cogs-invoices" },
-  { type: "Google Merchant Center / Ads", spot: "Disapproved products, misrepresentation, suspension, policy warnings", action: "Don't click appeal or change GMC settings. Screenshot and post it. Suspension or misrepresentation = urgent.", slack: "#store-ops (urgent if suspension)", href: "/gmc-health" },
-  { type: "Shopify / payments", spot: "Payout hold, Shopify Payments, app billing, store warnings", action: "Read only. Don't change payment or account settings. Post it for the owner.", slack: "#store-ops" },
-  { type: "Newsletters / no-reply", spot: "Klaviyo, Instagram, TikTok, ChatGPT, Whop, Simprosys updates", action: "Resolve without reply. Nothing to post.", slack: "—" },
-  { type: "Spam / sales pitches", spot: "Agencies, SEO offers, \"collab\" offers from strangers", action: "Mark as spam, no reply. A real influencer or partner request: post it for the owner.", slack: "#store-ops (only real partner requests)" },
+// What to do with each type of email, in steps, and where to post it in Slack.
+const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?: string }[] = [
+  {
+    type: "Where is my order?",
+    spot: "\"Where is my order\", \"tracking\", \"not arrived\"",
+    steps: [
+      "Open the order and check the tracking.",
+      "Tracking is moving: send the tracking link (approve or fix the AI draft).",
+      "No movement for 7 days, or it says delivered but the customer has nothing: follow \"Lost or late parcel\".",
+    ],
+    slack: "Nothing to post",
+    href: "/inbox-queue",
+  },
+  {
+    type: "Cancel my order",
+    spot: "Shopify cancel request, \"cancel my order\"",
+    steps: [
+      "Check in Shopify if the order is shipped.",
+      "Not shipped: cancel it and refund the full amount. No fees.",
+      "Already shipped: send the returns email.",
+      "Write it down on the Refunds page.",
+    ],
+    slack: "Nothing to post",
+    href: "/refunds",
+  },
+  {
+    type: "I want my money back",
+    spot: "\"Return\", \"refund\", \"doesn't fit\", \"don't like it\"",
+    steps: [
+      "Check the order was delivered less than 30 days ago.",
+      "We don't do exchanges. They return it and order again.",
+      "First offer Stage 1: 10% refund OR 60% store credit. They keep the item.",
+      "They say no: offer Stage 2: 20% refund OR 80% store credit.",
+      "They say no again: offer Stage 3: 30% refund OR 100% store credit.",
+      "They still say no: send the returns email for a full refund after return.",
+      "Want to give more than Stage 3? Ask in Slack first.",
+      "Write it down on the Refunds page.",
+    ],
+    slack: "#refund-approvals (only for more than Stage 3)",
+    href: "/refunds",
+  },
+  {
+    type: "Broken, wrong or damaged item",
+    spot: "\"Broken\", \"wrong size sent\", \"damaged\", photos",
+    steps: [
+      "Ask for a photo of the item.",
+      "Do NOT offer Stage 1, 2 or 3. They get a full refund or a new item.",
+      "Write it down as a complaint on the Refunds page.",
+      "Post the photo and order number in Slack.",
+    ],
+    slack: "#supplier-issues",
+    href: "/risky-products",
+  },
+  {
+    type: "Chargeback or PayPal claim",
+    spot: "\"My bank\", \"dispute\", \"PayPal claim\", \"chargeback\"",
+    steps: [
+      "Do not offer money and do not argue in the email.",
+      "Add the \"dispute\" label to the conversation.",
+      "Post the order number in Slack the same day.",
+      "Open the Disputes page and collect tracking, proof of delivery and the emails.",
+      "Send it before the deadline on the Disputes page.",
+    ],
+    slack: "#disputes (same day)",
+    href: "/disputes",
+  },
+  {
+    type: "Very angry or threatens a lawyer",
+    spot: "\"Lawyer\", \"scam\", \"report you\", \"trading standards\"",
+    steps: [
+      "Send only the short reply: \"We are looking into this and will get back to you.\"",
+      "Do not promise anything.",
+      "Post it in Slack and wait for an answer.",
+    ],
+    slack: "#cs-escalations",
+    href: "/inbox-queue",
+  },
+  {
+    type: "Bad review (Trustpilot)",
+    spot: "Trustpilot email, 1 to 3 stars",
+    steps: [
+      "Find the customer's order.",
+      "Fix their problem by email first.",
+      "Reply to the review within 24 hours.",
+      "Never offer anything to change or delete a review.",
+    ],
+    slack: "#cs-escalations",
+  },
+  {
+    type: "Email from the supplier (ShipGoods)",
+    spot: "Invoices, prices, stock, tracking",
+    steps: [
+      "Compare the price with the quote sheet.",
+      "Price is different: open COGS Invoices and send the ready-made message.",
+      "Stock or tracking problem: post it in Slack.",
+    ],
+    slack: "#supplier-issues",
+    href: "/cogs-invoices",
+  },
+  {
+    type: "Email from Google (Merchant Center or Ads)",
+    spot: "Products disapproved, account warning, suspension",
+    steps: [
+      "Do not click anything and do not change settings.",
+      "Take a screenshot.",
+      "Post it in Slack. Account suspended = write URGENT.",
+    ],
+    slack: "#store-ops",
+    href: "/gmc-health",
+  },
+  {
+    type: "Email from Shopify or payments",
+    spot: "Payout on hold, Shopify Payments, app bills, store warnings",
+    steps: [
+      "Do not change anything.",
+      "Post it in Slack for the owner.",
+    ],
+    slack: "#store-ops",
+  },
+  {
+    type: "Newsletters",
+    spot: "Klaviyo, Instagram, TikTok, ChatGPT, Whop, Simprosys",
+    steps: ["Close it. No reply needed."],
+    slack: "Nothing to post",
+  },
+  {
+    type: "Spam and sales offers",
+    spot: "Agencies, SEO offers, strangers asking to \"collab\"",
+    steps: [
+      "Mark it as spam. Don't reply.",
+      "Real influencer or brand asking to work with us: post it in Slack.",
+    ],
+    slack: "#store-ops (only real requests)",
+  },
 ]
 
-// Workflows the team runs by hand, step by step. The dashboard only links the page they work on.
-const TEAM: { name: string; what: string; when: string; slack: string; href?: string }[] = [
-  { name: "Inbox sweep", what: "Open Inbox Queue, oldest first. Approve, edit or reject every AI draft (Susan & Allen, Carter & Collins, Walsh & Farley). Nothing waits more than 2 hours. Use the email routing table below for anything unusual.", when: "Start of shift, then every 2 hours", slack: "—", href: "/inbox-queue" },
-  { name: "Refund and cancellation log", what: "Every refund, store credit or cancellation is logged on Refunds with the reason and goodwill stage, the same day.", when: "After each refund", slack: "—", href: "/refunds" },
-  { name: "Refund approval", what: "Anything beyond goodwill Stage 3, or a remedy the playbook doesn't cover: post order number, amount and reason, wait for a yes, then log it.", when: "When needed", slack: "#refund-approvals", href: "/refunds" },
-  { name: "Lost / late parcel", what: "No tracking movement for 7+ days, or 'delivered' but not received: open a supplier case with the order number and tracking, tell the customer we're on it.", when: "When needed", slack: "#supplier-issues", href: "/supplier-cases" },
-  { name: "Defect and wrong-item complaints", what: "Get the photo, log the complaint, post it. Two complaints on one product in 7 days makes it a risky product: tell the supplier.", when: "When needed", slack: "#supplier-issues", href: "/risky-products" },
-  { name: "Dispute response", what: "Post the dispute the day it comes in. Collect tracking, delivery proof and the email history, then submit evidence before the respond-by date (due in 3 days = top priority).", when: "Daily check", slack: "#disputes", href: "/disputes" },
-  { name: "Quote mismatch message", what: "When the banner says ShipGoods billed differently from the quote, send the prepared message from COGS Invoices and note the answer.", when: "When the banner shows", slack: "#supplier-issues", href: "/cogs-invoices" },
-  { name: "GMC and store notices", what: "Screenshot any Google Merchant Center, Google Ads or Shopify warning and post it. Don't appeal or change settings yourself.", when: "When an email comes in", slack: "#store-ops", href: "/gmc-health" },
-  { name: "Weekly drafting cleanup", what: "Run the Drafting System on Adgain numbers: hard rules 1–5, review rules 6–11, max 50 drafts per store per day. Log product, date and rule number.", when: "Weekly", slack: "#store-ops", href: "/drafting-system" },
-  { name: "Publish new products", what: "New products are imported as draft and published 10 a day per store.", when: "Daily", slack: "—", href: "/products" },
-  { name: "End-of-shift summary", what: "Post: conversations handled, refunds given (count and total), open escalations, anything waiting on the supplier.", when: "End of shift", slack: "#daily-report" },
+// Workflows the team runs by hand, in steps. The link opens the page they work on.
+const TEAM: { name: string; steps: string[]; when: string; slack: string; href?: string }[] = [
+  {
+    name: "Check the inbox",
+    when: "Start of shift, then every 2 hours",
+    steps: [
+      "Open Inbox Queue. Start with the oldest email.",
+      "Read the AI draft. Good: send it. Wrong: fix it, then send. Makes no sense: delete it and write your own.",
+      "Not sure what to do? Look in the email table below.",
+      "No customer should wait more than 2 hours.",
+    ],
+    slack: "Nothing to post",
+    href: "/inbox-queue",
+  },
+  {
+    name: "Write down refunds",
+    when: "After every refund",
+    steps: [
+      "Open the Refunds page.",
+      "Add the order number, amount, reason and stage (1, 2 or 3).",
+      "Do it the same day.",
+    ],
+    slack: "Nothing to post",
+    href: "/refunds",
+  },
+  {
+    name: "Ask before a big refund",
+    when: "When you want to give more than Stage 3",
+    steps: [
+      "Post in Slack: order number, amount, reason.",
+      "Wait for a yes. Don't send anything before that.",
+      "Give the refund and write it down on the Refunds page.",
+    ],
+    slack: "#refund-approvals",
+    href: "/refunds",
+  },
+  {
+    name: "Lost or late parcel",
+    when: "No tracking update for 7 days",
+    steps: [
+      "Open Supplier Cases and add the order number and tracking.",
+      "Post it in Slack.",
+      "Tell the customer we are checking with the delivery company.",
+    ],
+    slack: "#supplier-issues",
+    href: "/supplier-cases",
+  },
+  {
+    name: "Broken or wrong item",
+    when: "When a customer complains",
+    steps: [
+      "Get a photo from the customer.",
+      "Write it down as a complaint.",
+      "Post the photo and order number in Slack.",
+      "Same product, 2 complaints in 7 days: it shows on Risky Products. Tell the supplier.",
+    ],
+    slack: "#supplier-issues",
+    href: "/risky-products",
+  },
+  {
+    name: "Chargeback",
+    when: "Check every day",
+    steps: [
+      "Post the new chargeback in Slack the same day.",
+      "Open Disputes. Collect tracking, proof of delivery and the emails.",
+      "Send it before the deadline. Less than 3 days left = do it first.",
+    ],
+    slack: "#disputes",
+    href: "/disputes",
+  },
+  {
+    name: "Supplier charged a different price",
+    when: "When the orange price banner shows",
+    steps: [
+      "Open COGS Invoices.",
+      "Send the ready-made message to the supplier.",
+      "Write down what they answer.",
+    ],
+    slack: "#supplier-issues",
+    href: "/cogs-invoices",
+  },
+  {
+    name: "Google or Shopify warning",
+    when: "When the email comes in",
+    steps: [
+      "Take a screenshot.",
+      "Post it in Slack.",
+      "Don't click appeal and don't change settings.",
+    ],
+    slack: "#store-ops",
+    href: "/gmc-health",
+  },
+  {
+    name: "Take bad products offline",
+    when: "Once a week",
+    steps: [
+      "Open Drafting System and use the Adgain numbers.",
+      "Follow the rules from top to bottom. The first rule that fits decides.",
+      "Max 50 products offline per store per day.",
+      "Write down product, date and rule number.",
+    ],
+    slack: "#store-ops",
+    href: "/drafting-system",
+  },
+  {
+    name: "Put new products online",
+    when: "Every day",
+    steps: [
+      "New products are added as draft (offline).",
+      "Put 10 per store online each day. Not more.",
+    ],
+    slack: "Nothing to post",
+    href: "/products",
+  },
+  {
+    name: "End of shift",
+    when: "Before you stop",
+    steps: [
+      "Post in Slack: how many emails you handled.",
+      "How many refunds and the total amount.",
+      "What is still open or waiting on the supplier.",
+    ],
+    slack: "#daily-report",
+  },
 ]
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—")
 
@@ -186,16 +417,16 @@ export default function WorkflowsPage() {
               </table>
             </div>
           </Panel>
-          <Panel title="Team workflows (workers use)" pad={false} className="mb-4">
+          <Panel title="Team workflows (workers use): do these in order" pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Workflow</th><th className={`${TH} text-left`}>When</th><th className={`${TH} text-left`}>Slack</th></tr></thead>
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Task and steps</th><th className={`${TH} text-left`}>When</th><th className={`${TH} text-left`}>Post in Slack</th></tr></thead>
                 <tbody>
                   {TEAM.map((w) => (
                     <tr key={w.name} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>
                         <div className="font-medium" style={{ color: "var(--text)" }}>{w.href ? <Link href={w.href} className="hover:underline">{w.name}</Link> : w.name}</div>
-                        <div className="text-[10px] max-w-[520px]" style={{ color: "var(--text-muted)" }}>{w.what}</div>
+                        <div className="mt-1"><ol className="list-decimal pl-4 space-y-0.5 text-[11px] max-w-[560px]" style={{ color: "var(--text-muted)" }}>{w.steps.map((x, i) => <li key={i}>{x}</li>)}</ol></div>
                       </td>
                       <td className={`${TD} text-[10px]`} style={{ color: "var(--text-dim)" }}>{w.when}</td>
                       <td className={`${TD} text-[10px] whitespace-nowrap`} style={{ color: "var(--text)" }}>{w.slack}</td>
@@ -205,18 +436,18 @@ export default function WorkflowsPage() {
               </table>
             </div>
           </Panel>
-          <Panel title="Emails: what to do and where to post" pad={false} className="mb-4">
+          <Panel title="Emails: what to do, step by step" pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Email</th><th className={`${TH} text-left`}>What to do</th><th className={`${TH} text-left`}>Slack</th></tr></thead>
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Email</th><th className={`${TH} text-left`}>Steps</th><th className={`${TH} text-left`}>Post in Slack</th></tr></thead>
                 <tbody>
                   {MAIL.map((m) => (
                     <tr key={m.type} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>
                         <div className="font-medium" style={{ color: "var(--text)" }}>{m.href ? <Link href={m.href} className="hover:underline">{m.type}</Link> : m.type}</div>
-                        <div className="text-[10px] max-w-[260px]" style={{ color: "var(--text-dim)" }}>{m.spot}</div>
+                        <div className="text-[10px] max-w-[260px]" style={{ color: "var(--text-dim)" }}>Looks like: {m.spot}</div>
                       </td>
-                      <td className={`${TD} text-[10px] max-w-[480px]`} style={{ color: "var(--text-muted)" }}>{m.action}</td>
+                      <td className={TD}><ol className="list-decimal pl-4 space-y-0.5 text-[11px] max-w-[560px]" style={{ color: "var(--text-muted)" }}>{m.steps.map((x, i) => <li key={i}>{x}</li>)}</ol></td>
                       <td className={`${TD} text-[10px]`} style={{ color: "var(--text)" }}>{m.slack}</td>
                     </tr>
                   ))}
