@@ -1,12 +1,9 @@
-import { createClient } from "@supabase/supabase-js"
+import { getServiceClient } from "@/lib/supabase"
 
 const BASE = "https://api.hubstaff.com/v2"
 const TOKEN_URL = "https://account.hubstaff.com/access_tokens"
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_KEY!
-)
+const supabase = getServiceClient() // fresh reads (no server cache), same as everywhere else
 
 let cachedAccessToken: string | null = null
 let cachedExpiresAt: number = 0
