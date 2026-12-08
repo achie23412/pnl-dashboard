@@ -83,12 +83,6 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "When adding products",
     who: "Owner / team",
   },
-  "/import": {
-    what: "Copy one competitor product into your Shopify store.",
-    steps: ["Paste the product link.", "Check the copied product.", "Press Add to Shopify."],
-    when: "When you want one product fast",
-    who: "Owner / team",
-  },
   "/listings": {
     what: "All live products in the Google stores, with listing problems and how to fix them.",
     steps: ["Pick a store.", "Open the products with a problem.", "Fix them and confirm before anything changes in Shopify."],
@@ -108,8 +102,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/product-rules": {
-    what: "Every product with its status from the drafting rules: Draft, Review, Live or Scale.",
-    steps: ["Filter on Draft or Review.", "Check the reason.", "Act on it in Shopify or Google Ads."],
+    what: "Every product with its status: Draft, Review, Live, Scale or Done. Same rules and answers as Product Alerts.",
+    steps: ["Filter on Draft or Review.", "Check the reason.", "Act on it in Shopify or Google Ads.", "Mark it done on Product Alerts. It then shows as Done here too."],
     when: "Weekly",
     who: "Owner",
   },

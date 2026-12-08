@@ -7,7 +7,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, disapprovedAlerts, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, disapprovedAlerts, alertDoneKey, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -32,12 +32,7 @@ function shopifyLink(a: Alert) {
 
 // "Done" is stored per alert AND its numbers: if the numbers change (e.g. the
 // product kept spending because it wasn't actually drafted), the alert returns.
-function doneKey(a: Alert): string {
-  const text = `${a.id}|${a.why.join("|")}`
-  let h = 5381
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
-  return `alert:${a.id.slice(0, 120)}:${(h >>> 0).toString(36)}`
-}
+const doneKey = alertDoneKey
 
 export default function ProductAlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([])

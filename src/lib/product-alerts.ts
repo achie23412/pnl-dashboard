@@ -255,3 +255,57 @@ export function buildAlerts(input: AlertInput): Alert[] {
   const order: Record<Severity, number> = { critical: 0, warning: 1, info: 2 }
   return alerts.sort((a, b) => order[a.severity] - order[b.severity] || a.store.localeCompare(b.store))
 }
+
+// ---- Shared with Product Rules, so both pages always give the same answer ----
+
+// The "done" mark of an alert (saved in the todos table). Changes when the numbers change, so a
+// handled alert comes back if the problem comes back.
+export function alertDoneKey(a: Alert): string {
+  const text = `${a.id}|${a.why.join("|")}`
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
+  return `alert:${a.id.slice(0, 120)}:${(h >>> 0).toString(36)}`
+}
+
+export type ProductVerdict = "scale" | "live" | "review" | "draft" | "new"
+export type ProductStatus = { verdict: ProductVerdict; rule: string; alert: Alert | null }
+
+// Status per product (key "store|product"), from the same alerts as Product Alerts:
+// rules 1, 4, 7, 8, 10 = Draft · rule 6, rule 9 and below breakeven = Review · no alert = rule 11 / Live / Scale / New.
+export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string, ProductStatus> {
+  const byProduct = new Map<string, Alert>()
+  for (const a of alerts) {
+    if (!a.product) continue
+    const k = `${a.store}|${a.product}`
+    if (!byProduct.has(k)) byProduct.set(k, a)
+  }
+  const DRAFT = new Set(["r1", "r4", "r7", "r8", "r10"])
+  const storeInfo = new Map(input.stores.map((s) => [s.store, s]))
+  const out = new Map<string, ProductStatus>()
+  for (const p of input.d30) {
+    const k = key(p)
+    const a = byProduct.get(k) || null
+    if (a) {
+      const code = a.id.split("|").pop() || ""
+      out.set(k, { verdict: DRAFT.has(code) ? "draft" : "review", rule: `${a.rule.replace("Drafting SOP", "SOP")}: ${a.issue}`, alert: a })
+      continue
+    }
+    const st = storeInfo.get(p.store)
+    const spend = p.ad_spend
+    const roas30 = p.roas ?? (spend && spend > 0 ? p.sales_revenue / spend : null)
+    if (!st || !st.product_level_spend || spend == null) {
+      // No product-level ad spend for this store (e.g. Meta): judge on sales and breakeven only
+      if (p.units_sold === 0) out.set(k, { verdict: "new", rule: "No sales yet", alert: null })
+      else if (p.be_roas != null && p.roas != null && p.roas < p.be_roas) out.set(k, { verdict: "review", rule: "Below breakeven (whole store)", alert: null })
+      else out.set(k, { verdict: "live", rule: "Active product", alert: null })
+      continue
+    }
+    const th = st.spend_threshold
+    if (spend < 1 && p.units_sold === 0) out.set(k, { verdict: "new", rule: "No spend, no sales", alert: null })
+    else if (spend >= th && roas30 != null && roas30 <= 2.2) out.set(k, { verdict: "review", rule: "SOP rule 11: keep, check again next week", alert: null })
+    else if (spend >= th && roas30 != null && roas30 > 2.2 && p.units_sold >= 3) out.set(k, { verdict: "scale", rule: `ROAS ${x(roas30)}: can scale`, alert: null })
+    else if (p.units_sold > 0 && spend < 1) out.set(k, { verdict: "live", rule: "Selling (no ad spend found)", alert: null })
+    else out.set(k, { verdict: "live", rule: "Active product", alert: null })
+  }
+  return out
+}

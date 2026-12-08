@@ -8,6 +8,7 @@ import { Panel, Badge, Notice, Loading, EmptyState, SectionLabel, TH, TD } from 
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
+import { buildAlerts, productStatuses, alertDoneKey, type AlertInput } from "@/lib/product-alerts"
 
 interface CatalogProduct {
   product_name: string
@@ -39,7 +40,7 @@ interface StoreSummary {
   currency: string
 }
 
-type Verdict = "scale" | "live" | "review" | "draft" | "new"
+type Verdict = "scale" | "live" | "review" | "draft" | "new" | "done"
 
 interface RatedProduct extends CatalogProduct {
   verdict: Verdict
@@ -53,6 +54,7 @@ const VERDICT_META: Record<Verdict, { label: string; color: string; bg: string; 
   review: { label: "Review", color: "#fbbf24", bg: "rgba(251,191,36,0.12)", tone: "amber" },
   draft: { label: "Draft", color: "#f87171", bg: "rgba(239,68,68,0.12)", tone: "red" },
   new: { label: "New", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
+  done: { label: "Done", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
 }
 
 const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
@@ -62,7 +64,7 @@ const x = (r: number | null) => (r == null ? "—" : `${r.toFixed(2)}x`)
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 
 type SortKey = "product" | "store" | "verdict" | "units" | "revenue" | "spend" | "roas" | "be_roas" | "margin"
-const VERDICT_ORDER: Record<Verdict, number> = { draft: 0, review: 1, live: 2, scale: 3, new: 4 }
+const VERDICT_ORDER: Record<Verdict, number> = { draft: 0, review: 1, live: 2, scale: 3, new: 4, done: 5 }
 
 async function loadWindow(from: string, to: string) {
   const res = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
@@ -71,102 +73,23 @@ async function loadWindow(from: string, to: string) {
   return json as { products: CatalogProduct[]; stores: StoreSummary[]; errors?: string[] }
 }
 
+// Same rules and same answer as Product Alerts (shared in lib/product-alerts). An alert marked
+// "Done" there shows here as Done, so a product you already handled doesn't stay on Draft.
 function classifyProducts(
   d30: CatalogProduct[],
   d14: CatalogProduct[],
   d7: CatalogProduct[],
   prev7: CatalogProduct[],
-  stores: StoreSummary[]
+  stores: StoreSummary[],
+  doneKeys: Set<string>,
 ): RatedProduct[] {
-  const storeInfo = new Map(stores.map((s) => [s.store, s]))
-  const keyOf = (p: { store: string; product_name: string }) => `${p.store}|${p.product_name}`
-  const i14 = new Map(d14.map((p) => [keyOf(p), p]))
-  const i7 = new Map(d7.map((p) => [keyOf(p), p]))
-  const iPrev = new Map(prev7.map((p) => [keyOf(p), p]))
-
+  const input = { d30, d14, d7, prev7, stores } as unknown as AlertInput
+  const statuses = productStatuses(input, buildAlerts(input))
   return d30.map((p) => {
-    const st = storeInfo.get(p.store)
-    const base: RatedProduct = { ...p, verdict: "live", rule: "Active product" }
-
-    if (!st || !st.product_level_spend || p.ad_spend == null) {
-      if (p.units_sold === 0) return { ...base, verdict: "new", rule: "No sales yet" }
-      if (p.be_roas != null && p.roas != null && p.roas < p.be_roas)
-        return { ...base, verdict: "review", rule: "Below breakeven (whole store)" }
-      return base
-    }
-
-    const cur = st.currency
-    const th = st.spend_threshold
-    const spend = p.ad_spend
-    const roas30 = p.roas ?? (spend > 0 ? p.sales_revenue / spend : null)
-    const r14 = i14.get(keyOf(p))
-    const r7 = i7.get(keyOf(p))
-    const prev = iPrev.get(keyOf(p))
-    const roas14 = r14?.roas ?? null
-    const roas7 = r7?.roas ?? null
-
-    // No spend and no sales → new
-    if (spend < 1 && p.units_sold === 0) return { ...base, verdict: "new", rule: "No spend, no sales" }
-
-    // === DRAFT rules (critical — act now) ===
-
-    // Rule 1: no sale, spend over threshold
-    if (p.units_sold === 0 && spend >= th)
-      return { ...base, verdict: "draft", rule: `SOP rule 1: ${money(spend, cur)} spent, 0 sales` }
-
-    // Rule 4: sells but ROAS < 1 with meaningful spend
-    const fifty = (th / 30) * 50
-    if (p.units_sold > 0 && spend >= fifty && roas30 != null && roas30 < 1)
-      return { ...base, verdict: "draft", rule: `SOP rule 4: ROAS ${x(roas30)}, losing money` }
-
-    // === REVIEW / DRAFT zone: spend >= threshold and ROAS <= 2.2 ===
-    if (spend >= th && roas30 != null && roas30 <= 2.2) {
-      const up = roas14 != null && roas7 != null && roas30! < roas14 && roas14 < roas7
-      const down = roas14 != null && roas7 != null && roas30! > roas14 && roas14 > roas7
-      const spend7 = r7?.ad_spend ?? 0
-      const spend14 = r14?.ad_spend ?? 0
-      const thX100 = 100 * (th / 30)
-
-      // Rule 7: high spend at low ROAS → draft
-      if ((roas7 != null && roas7 < 2 && spend7 >= thX100) || (roas14 != null && roas14 < 2 && spend14 >= thX100))
-        return { ...base, verdict: "draft", rule: "SOP rule 7: high spend, low ROAS" }
-
-      // Rule 8: 30d ROAS < 1.7 → draft
-      if (roas30 < 1.7)
-        return { ...base, verdict: "draft", rule: `SOP rule 8: ROAS ${x(roas30)} (< 1.70x)` }
-
-      // Rule 10: no sales in 14d + stagnating → draft
-      const noSale14 = (r14?.units_sold ?? 0) === 0
-      const prevSpend = prev?.ad_spend ?? 0
-      if (noSale14 && spend7 <= prevSpend)
-        return { ...base, verdict: "draft", rule: "SOP rule 10: 0 sales in 14 days, spend not growing" }
-
-      // Rule 6: improving ROAS → review (keep, check next week)
-      if (up)
-        return { ...base, verdict: "review", rule: "SOP rule 6: low ROAS but going up" }
-
-      // Rule 9: falling ROAS >= 1.7 → review (raise price)
-      if (down && roas30 >= 1.7)
-        return { ...base, verdict: "review", rule: "SOP rule 9: ROAS going down, raise price" }
-
-      // Generic review: near breakeven
-      return { ...base, verdict: "review", rule: `ROAS ${x(roas30)} is 2.2x or lower: keep an eye on it` }
-    }
-
-    // Below breakeven ROAS
-    if (p.units_sold > 0 && roas30 != null && p.be_roas != null && roas30 < p.be_roas && spend >= th)
-      return { ...base, verdict: "review", rule: `Below breakeven (${x(roas30)} vs ${x(p.be_roas)})` }
-
-    // === SCALE: strong performers ===
-    if (spend >= th && roas30 != null && roas30 > 2.2 && p.units_sold >= 3)
-      return { ...base, verdict: "scale", rule: `ROAS ${x(roas30)}: can scale` }
-
-    // No spend but selling → live
-    if (p.units_sold > 0 && spend < 1)
-      return { ...base, verdict: "live", rule: "Selling (no ad spend found)" }
-
-    // Default: live
-    return base
+    const s = statuses.get(`${p.store}|${p.product_name}`)
+    if (!s) return { ...p, verdict: "live", rule: "Active product" }
+    if (s.alert && doneKeys.has(alertDoneKey(s.alert))) return { ...p, verdict: "done", rule: `${s.rule} (marked done on Product Alerts)` }
+    return { ...p, verdict: s.verdict, rule: s.rule }
   })
 }
 
@@ -197,9 +120,11 @@ export default function ProductRulesPage() {
       loadWindow(day(13), day(0)),
       loadWindow(day(6), day(0)),
       loadWindow(day(13), day(7)),
+      // "Done" marks from Product Alerts (todos table)
+      fetch("/api/todos", { cache: "no-store" }).then((r) => r.json()).then((j) => new Set<string>((j.doneKeys || []) as string[])).catch(() => new Set<string>()),
     ])
-      .then(([d30, d14, d7, prev7]) => {
-        const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores)
+      .then(([d30, d14, d7, prev7, doneKeys]) => {
+        const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys)
         setProducts(rated)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
       })
@@ -283,7 +208,7 @@ export default function ProductRulesPage() {
       {/* Verdict summary pills */}
       {!loading && (
         <div className="flex flex-wrap gap-2 mb-4">
-          {(["draft", "review", "live", "scale", "new"] as Verdict[]).map((v) => {
+          {(["draft", "review", "live", "scale", "new", "done"] as Verdict[]).map((v) => {
             const c = count(v)
             const meta = VERDICT_META[v]
             const active = fVerdict.mode === "include" && fVerdict.values.length === 1 && fVerdict.values[0] === v
@@ -323,7 +248,7 @@ export default function ProductRulesPage() {
         />
         <FilterSelect
           label="Status"
-          options={(["draft", "review", "live", "scale", "new"] as Verdict[]).map((v) => ({ value: v, label: VERDICT_META[v].label, count: count(v) }))}
+          options={(["draft", "review", "live", "scale", "new", "done"] as Verdict[]).map((v) => ({ value: v, label: VERDICT_META[v].label, count: count(v) }))}
           value={fVerdict}
           onChange={setFVerdictF}
         />
