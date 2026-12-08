@@ -280,6 +280,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: "HOME",
     items: [
       { href: "/", label: "Main Hub", icon: <BriefingIcon /> },
+      { href: "/todos", label: "To-do", icon: <ListIcon /> },
       { href: "/daily-report", label: "Daily Report", icon: <ReportIcon /> },
       { href: "/coach-report", label: "Coach Report", icon: <ReportIcon /> },
       { href: "/calendar", label: "Calendar", icon: <CalendarIcon /> },

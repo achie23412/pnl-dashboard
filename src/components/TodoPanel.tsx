@@ -6,6 +6,8 @@ import type { AutoTodo } from "@/lib/todo-rules"
 import { calendarAction } from "@/lib/todo-actions"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { PillSelect } from "@/components/PillSelect"
+import { readCache, writeCache } from "@/lib/cached-state"
+import { useCalendarEvents } from "@/lib/use-calendar-events"
 
 export type CustomTodo = {
   id: number
@@ -20,7 +22,7 @@ export type CustomTodo = {
 type CalEvent = { date: string; label: string; type: string; note?: string; store?: string }
 
 type Props = {
-  events: CalEvent[]
+  events?: CalEvent[] // Calendar page passes its events; elsewhere the panel loads them itself
   onCustomChange?: (todos: CustomTodo[]) => void
 }
 
@@ -80,7 +82,13 @@ const fixHref = (m: MustDo) =>
     : null
 const SHOW = 8
 
-export function TodoPanel({ events, onCustomChange }: Props) {
+// Last full list, so the panel shows everything at once and then refreshes quietly
+const CACHE_KEY = "cache:todos:v1"
+type Snapshot = { today: string; auto: MustDo[]; custom: CustomTodo[]; doneKeys: string[]; issues: MustDo[]; issuesMissing: string[] }
+
+export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
+  const ownEvents = useCalendarEvents()
+  const events = eventsProp ?? ownEvents
   const [today, setToday] = useState<string | null>(null)
   const [auto, setAuto] = useState<MustDo[]>([])
   const [custom, setCustom] = useState<CustomTodo[]>([])
@@ -97,6 +105,22 @@ export function TodoPanel({ events, onCustomChange }: Props) {
   const [issues, setIssues] = useState<MustDo[]>([])
   const [issuesState, setIssuesState] = useState<"loading" | "done" | "error">("loading")
   const [issuesMissing, setIssuesMissing] = useState<string[]>([])
+
+  // Show the last known list straight away; the fresh one replaces it when it arrives
+  const [refreshing, setRefreshing] = useState(true)
+  useEffect(() => {
+    const c = readCache<Snapshot>(CACHE_KEY)
+    if (!c) return
+    setToday(c.today)
+    setAuto(c.auto)
+    setCustom(c.custom)
+    setDoneKeys(new Set(c.doneKeys))
+    setIssues(c.issues)
+    setIssuesMissing(c.issuesMissing)
+    setIssuesState("done")
+    setLoading(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Ticks/removals still being saved: a live reload then would show the old state for a moment, so it waits.
   const writing = useRef(0)
@@ -118,7 +142,7 @@ export function TodoPanel({ events, onCustomChange }: Props) {
     if (!silent) setLoading(false)
   }, [onCustomChange])
 
-  useEffect(() => { load() }, [load])
+  // First load: both requests together, then one update of the screen
 
   const loadIssues = useCallback(
     (silent = false) =>
@@ -133,7 +157,14 @@ export function TodoPanel({ events, onCustomChange }: Props) {
         .catch(() => { if (!silent) setIssuesState("error") }),
     [],
   )
-  useEffect(() => { loadIssues() }, [loadIssues])
+  useEffect(() => {
+    Promise.allSettled([load(), loadIssues()]).finally(() => setRefreshing(false))
+  }, [load, loadIssues])
+  // Save the latest full list for next time
+  useEffect(() => {
+    if (!today || refreshing) return
+    writeCache(CACHE_KEY, { today, auto, custom, doneKeys: Array.from(doneKeys), issues, issuesMissing } satisfies Snapshot)
+  }, [today, auto, custom, doneKeys, issues, issuesMissing, refreshing])
   useLiveReload(() => Promise.all([load(true), loadIssues(true)]))
   const trackWrite = async (p: Promise<unknown>) => {
     writing.current++
@@ -279,6 +310,9 @@ export function TodoPanel({ events, onCustomChange }: Props) {
             </div>
             {issuesState === "loading" && (
               <div className="text-[10px] mb-1.5" style={{ color: "var(--text-dim)" }}>Checking refunds, disputes, supplier costs, orders, stock and inbox…</div>
+            )}
+            {issuesState === "done" && refreshing && (
+              <div className="text-[10px] mb-1.5" style={{ color: "var(--text-dim)" }}>Updating…</div>
             )}
             {issuesState === "error" && (
               <div className="text-[10px] mb-1.5" style={{ color: "var(--amber)" }}>Could not check the other pages right now. Try again later.</div>

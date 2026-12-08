@@ -6,6 +6,7 @@ import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { PillSelect } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
+import { readCache, writeCache } from "@/lib/cached-state"
 import { Panel, Badge, Button } from "@/components/ui"
 
 type CalendarEvent = {
@@ -60,7 +61,9 @@ export default function CalendarPage() {
       const res = await fetch("/api/calendar-events")
       if (!res.ok) return
       const data = await res.json()
-      setDynamicEvents(data.map((e: CalendarEvent & { id: string }) => ({ ...e, source: "dynamic" as const })))
+      const list = data.map((e: CalendarEvent & { id: string }) => ({ ...e, source: "dynamic" as const }))
+      setDynamicEvents(list)
+      writeCache("cache:calendar-dynamic:v1", list)
     } catch { /* ignore */ }
   }, [])
 
@@ -73,11 +76,23 @@ export default function CalendarPage() {
     (silent = false) =>
       fetch("/api/season?view=calendar")
         .then((r) => (r.ok ? r.json() : silent ? null : { events: [] }))
-        .then((d) => { if (d) setSeasonEvents((d.events || []).map((e: CalendarEvent) => ({ ...e, source: "hardcoded" as const }))) })
+        .then((d) => {
+          if (!d) return
+          const list = (d.events || []).map((e: CalendarEvent) => ({ ...e, source: "hardcoded" as const }))
+          setSeasonEvents(list)
+          writeCache("cache:calendar-season:v1", list)
+        })
         .catch(() => {}),
     [],
   )
   useEffect(() => { fetchSeason() }, [fetchSeason])
+  // Show the last known season and added events at once (they used to pop in later)
+  useEffect(() => {
+    const se = readCache<CalendarEvent[]>("cache:calendar-season:v1")
+    if (se) setSeasonEvents((cur) => (cur.length ? cur : se))
+    const dy = readCache<CalendarEvent[]>("cache:calendar-dynamic:v1")
+    if (dy) setDynamicEvents((cur) => (cur.length ? cur : dy))
+  }, [])
   useLiveReload(() => Promise.all([fetchDynamic(), fetchSeason(true)]))
 
   const allEvents: CalendarEvent[] = [
