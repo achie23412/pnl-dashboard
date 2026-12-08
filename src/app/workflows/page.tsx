@@ -1,7 +1,7 @@
 "use client"
 // Workflows, in two segments: automated workflows the dashboard runs (schedule, last run, what it found)
 // and team workflows the workers run by hand, with the email routing and Slack channel for each.
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -18,15 +18,37 @@ type Data = {
 }
 type Tone = "green" | "amber" | "red" | "grey" | "blue"
 
-// Slack channels the team posts in. Create them in Slack with exactly these names.
-const SLACK: Record<string, string> = {
-  "#cs-escalations": "Angry customers, legal threats, bad reviews, or when you don't know what to do",
-  "#refund-approvals": "Ask here before you give more than Stage 3 (30% refund or 100% store credit)",
-  "#disputes": "Chargebacks and PayPal claims. Post on the same day",
-  "#supplier-issues": "Broken or wrong items, lost parcels, price problems with ShipGoods",
-  "#store-ops": "Emails from Google, Shopify or apps about the store",
-  "#daily-report": "Your summary at the end of every shift",
-}
+// The real Slack channels (Lume workspace). Who uses them and what goes in them.
+const SLACK: { group: string; channels: [string, string][] }[] = [
+  {
+    group: "Team",
+    channels: [
+      ["#keano-backend", "Back-end team with Keano: escalations, refunds above Stage 3, chargebacks (same day), Google / Shopify / app emails, and your summary at the end of every shift"],
+      ["#cs-angel", "Customer service with Angel: questions about emails and replies"],
+    ],
+  },
+  {
+    group: "USAdrop (supplier of the Google stores)",
+    channels: [
+      ["#quality-check", "Broken, wrong or damaged items. Post the photo and order number"],
+      ["#order-updates", "Tracking, lost or late parcels"],
+      ["#open-orders", "Orders that are not shipped yet"],
+      ["#address-errors", "Wrong or missing address on an order"],
+      ["#sizing", "Size problems and size charts"],
+      ["#price-deductions", "Price problems and volume discounts"],
+      ["#supplier-payments", "Invoices and payments"],
+      ["#supplier-discussions", "Everything else for the supplier"],
+    ],
+  },
+  {
+    group: "Owner only",
+    channels: [
+      ["#ascend-keano", "Coach Kevin (Ascend)"],
+      ["#oak_keano_walsh-and-farley", "OAK Media, Walsh & Farley ads. The daily P&L image is posted here at 09:00"],
+      ["#keano-saabir", "Meta media buying with Saabir"],
+    ],
+  },
+]
 
 // What to do with each type of email, in steps, and where to post it in Slack.
 const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?: string }[] = [
@@ -66,7 +88,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
       "Want to give more than Stage 3? Ask in Slack first.",
       "Write it down on the Refunds page.",
     ],
-    slack: "#refund-approvals (only for more than Stage 3)",
+    slack: "#keano-backend (only for more than Stage 3)",
     href: "/refunds",
   },
   {
@@ -78,7 +100,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
       "Write it down as a complaint on the Refunds page.",
       "Post the photo and order number in Slack.",
     ],
-    slack: "#supplier-issues",
+    slack: "#quality-check",
     href: "/risky-products",
   },
   {
@@ -91,7 +113,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
       "Open the Disputes page and collect tracking, proof of delivery and the emails.",
       "Send it before the deadline on the Disputes page.",
     ],
-    slack: "#disputes (same day)",
+    slack: "#keano-backend (same day)",
     href: "/disputes",
   },
   {
@@ -102,7 +124,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
       "Do not promise anything.",
       "Post it in Slack and wait for an answer.",
     ],
-    slack: "#cs-escalations",
+    slack: "#keano-backend",
     href: "/inbox-queue",
   },
   {
@@ -114,17 +136,17 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
       "Reply to the review within 24 hours.",
       "Never offer anything to change or delete a review.",
     ],
-    slack: "#cs-escalations",
+    slack: "#keano-backend",
   },
   {
-    type: "Email from the supplier (ShipGoods)",
+    type: "Email from the supplier (USAdrop or ShipGoods)",
     spot: "Invoices, prices, stock, tracking",
     steps: [
       "Compare the price with the quote sheet.",
       "Price is different: open COGS Invoices and send the ready-made message.",
       "Stock or tracking problem: post it in Slack.",
     ],
-    slack: "#supplier-issues",
+    slack: "#supplier-discussions · #order-updates for tracking",
     href: "/cogs-invoices",
   },
   {
@@ -135,7 +157,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
       "Take a screenshot.",
       "Post it in Slack. Account suspended = write URGENT.",
     ],
-    slack: "#store-ops",
+    slack: "#keano-backend",
     href: "/gmc-health",
   },
   {
@@ -145,7 +167,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
       "Do not change anything.",
       "Post it in Slack for the owner.",
     ],
-    slack: "#store-ops",
+    slack: "#keano-backend",
   },
   {
     type: "Newsletters",
@@ -160,7 +182,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
       "Mark it as spam. Don't reply.",
       "Real influencer or brand asking to work with us: post it in Slack.",
     ],
-    slack: "#store-ops (only real requests)",
+    slack: "#keano-backend (only real requests)",
   },
 ]
 
@@ -197,7 +219,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Wait for a yes. Don't send anything before that.",
       "Give the refund and write it down on the Refunds page.",
     ],
-    slack: "#refund-approvals",
+    slack: "#keano-backend",
     href: "/refunds",
   },
   {
@@ -208,7 +230,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Post it in Slack.",
       "Tell the customer we are checking with the delivery company.",
     ],
-    slack: "#supplier-issues",
+    slack: "#order-updates",
     href: "/supplier-cases",
   },
   {
@@ -220,7 +242,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Post the photo and order number in Slack.",
       "Same product, 2 complaints in 7 days: it shows on Risky Products. Tell the supplier.",
     ],
-    slack: "#supplier-issues",
+    slack: "#quality-check",
     href: "/risky-products",
   },
   {
@@ -231,7 +253,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Open Disputes. Collect tracking, proof of delivery and the emails.",
       "Send it before the deadline. Less than 3 days left = do it first.",
     ],
-    slack: "#disputes",
+    slack: "#keano-backend (same day)",
     href: "/disputes",
   },
   {
@@ -242,7 +264,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Send the ready-made message to the supplier.",
       "Write down what they answer.",
     ],
-    slack: "#supplier-issues",
+    slack: "#price-deductions",
     href: "/cogs-invoices",
   },
   {
@@ -253,7 +275,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Post it in Slack.",
       "Don't click appeal and don't change settings.",
     ],
-    slack: "#store-ops",
+    slack: "#keano-backend",
     href: "/gmc-health",
   },
   {
@@ -265,7 +287,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Max 50 products offline per store per day.",
       "Write down product, date and rule number.",
     ],
-    slack: "#store-ops",
+    slack: "#keano-backend",
     href: "/drafting-system",
   },
   {
@@ -286,7 +308,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "How many refunds and the total amount.",
       "What is still open or waiting on the supplier.",
     ],
-    slack: "#daily-report",
+    slack: "#keano-backend",
   },
 ]
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—")
@@ -385,7 +407,7 @@ export default function WorkflowsPage() {
     <PageShell
       title="Workflows"
       breadcrumb="Workflows"
-      description="Top: the jobs the dashboard does by itself. Below: the tasks the team does by hand, what to do with each email, and where to post in Slack."
+      description="Top: the tasks the team does by hand, what to do with each email, and where to post in Slack. Bottom: the jobs the dashboard does by itself."
       stats={[
         { label: "Automatic jobs", value: data ? String(rows.length) : "—", sub: `${TEAM.length} team tasks` },
         { label: "Data refreshes today", value: data ? String(runsToday.length) : "—" },
@@ -397,26 +419,6 @@ export default function WorkflowsPage() {
       {!data && !error && <Loading>Loading the refresh history…</Loading>}
       {data && (
         <>
-          <Panel title="Automatic jobs (the dashboard does these by itself)" pad={false} className="mb-4">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Job</th><th className={`${TH} text-left`}>When it runs</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Last result</th></tr></thead>
-                <tbody>
-                  {rows.map((w) => (
-                    <tr key={w.name} className="row-hover" style={ROW_BORDER}>
-                      <td className={TD}>
-                        <div className="font-medium" style={{ color: "var(--text)" }}>{w.href ? <Link href={w.href} className="hover:underline">{w.name}</Link> : w.name}</div>
-                        <div className="text-[11.5px] max-w-[420px]" style={{ color: "var(--text-muted)" }}>{w.what}</div>
-                      </td>
-                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{w.when}</td>
-                      <td className={TD}><Badge tone={w.status[1]}>{w.status[0]}</Badge></td>
-                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{w.result}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
           <Panel title="Team workflows (workers use): do these in order" pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -455,14 +457,41 @@ export default function WorkflowsPage() {
               </table>
             </div>
           </Panel>
-          <Panel title="Slack channels" pad={false} className="mb-4">
+          <Panel title="Slack channels" sub="Our real channels in the Lume Slack. Lumé ships with ShipGoods, which has no Slack channel: email them." pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
                 <tbody>
-                  {Object.entries(SLACK).map(([ch, use]) => (
-                    <tr key={ch} className="row-hover" style={ROW_BORDER}>
-                      <td className={`${TD} font-medium whitespace-nowrap`} style={{ color: "var(--text)" }}>{ch}</td>
-                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{use}</td>
+                  {SLACK.map((g) => (
+                    <Fragment key={g.group}>
+                      <tr style={ROW_BORDER}>
+                        <td colSpan={2} className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>{g.group}</td>
+                      </tr>
+                      {g.channels.map(([ch, use]) => (
+                        <tr key={ch} className="row-hover" style={ROW_BORDER}>
+                          <td className={`${TD} font-medium whitespace-nowrap`} style={{ color: "var(--text)" }}>{ch}</td>
+                          <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{use}</td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+          <Panel title="Automatic jobs (the dashboard does these by itself)" pad={false} className="mb-4">
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Job</th><th className={`${TH} text-left`}>When it runs</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Last result</th></tr></thead>
+                <tbody>
+                  {rows.map((w) => (
+                    <tr key={w.name} className="row-hover" style={ROW_BORDER}>
+                      <td className={TD}>
+                        <div className="font-medium" style={{ color: "var(--text)" }}>{w.href ? <Link href={w.href} className="hover:underline">{w.name}</Link> : w.name}</div>
+                        <div className="text-[11.5px] max-w-[420px]" style={{ color: "var(--text-muted)" }}>{w.what}</div>
+                      </td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{w.when}</td>
+                      <td className={TD}><Badge tone={w.status[1]}>{w.status[0]}</Badge></td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{w.result}</td>
                     </tr>
                   ))}
                 </tbody>

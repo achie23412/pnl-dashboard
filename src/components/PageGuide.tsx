@@ -1,6 +1,6 @@
 "use client"
 // Box at the top of every page: what the page is for, what to do, when and who. Text lives in
-// src/lib/page-guides.ts. It can be folded away; that choice is remembered per page in this browser.
+// src/lib/page-guides.ts. Hidden by default; opening it is remembered per page in this browser.
 import { useEffect, useState } from "react"
 import { usePathname } from "next/navigation"
 import { PAGE_GUIDES } from "@/lib/page-guides"
@@ -8,16 +8,16 @@ import { PAGE_GUIDES } from "@/lib/page-guides"
 export function PageGuide() {
   const path = usePathname() || "/"
   const guide = PAGE_GUIDES[path]
-  const storeKey = `page-guide-hidden:${path}`
-  const [hidden, setHidden] = useState(false)
+  const storeKey = `page-guide-open:${path}`
+  const [hidden, setHidden] = useState(true)
   useEffect(() => {
-    try { setHidden(localStorage.getItem(storeKey) === "1") } catch { /* private mode */ }
+    try { setHidden(localStorage.getItem(storeKey) !== "1") } catch { /* private mode */ }
   }, [storeKey])
   if (!guide) return null
   const toggle = () => {
     const next = !hidden
     setHidden(next)
-    try { localStorage.setItem(storeKey, next ? "1" : "0") } catch { /* private mode */ }
+    try { localStorage.setItem(storeKey, next ? "0" : "1") } catch { /* private mode */ }
   }
 
   if (hidden) {
@@ -31,7 +31,7 @@ export function PageGuide() {
     <div className="glass rounded-2xl card-pad mb-4 max-w-3xl">
       <div className="flex items-start justify-between gap-3">
         <div className="text-[14.5px] font-semibold" style={{ color: "var(--text)" }}>{guide.what}</div>
-        <button onClick={toggle} className="text-[11.5px] shrink-0 hover:underline" style={{ color: "var(--text-dim)" }} title="Fold this box away (it remembers)">
+        <button onClick={toggle} className="text-[11.5px] shrink-0 hover:underline" style={{ color: "var(--text-dim)" }} title="Fold this box away">
           Hide
         </button>
       </div>
