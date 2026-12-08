@@ -142,13 +142,13 @@ async function slackApi(method: string, body: Record<string, unknown>, json: boo
 }
 
 // Upload one image with its message text into the coach channel (Slack's external upload flow)
-export async function postImage(filename: string, png: ArrayBuffer, text: string) {
+export async function postImage(filename: string, png: ArrayBuffer, text: string, channel = process.env.SLACK_COACH_CHANNEL) {
   const up = await slackApi("files.getUploadURLExternal", { filename, length: png.byteLength }, false)
   const put = await fetch(up.upload_url, { method: "POST", body: png })
   if (!put.ok) throw new Error(`Slack upload: HTTP ${put.status}`)
   await slackApi("files.completeUploadExternal", {
     files: [{ id: up.file_id, title: filename }],
-    channel_id: process.env.SLACK_COACH_CHANNEL,
+    channel_id: channel,
     initial_comment: text,
   }, true)
 }

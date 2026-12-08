@@ -28,7 +28,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/coach-report": {
-    what: "The daily report that is posted to the coach's Slack channel at 09:00.",
+    what: "The daily report posted at 09:00: all Google stores to the coach's Slack channel, and Walsh & Farley also to the OAK Media channel.",
     steps: ["Check the preview.", "Press send if you want to post it now."],
     when: "Only if the 09:00 post failed",
     who: "Owner",
