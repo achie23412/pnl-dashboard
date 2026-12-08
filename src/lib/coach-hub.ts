@@ -55,8 +55,11 @@ export async function buildHub(): Promise<HubReport> {
     for (const o of (await orderCogsByDay(from, to)).filter((x) => COACH_STORES.includes(x.store))) {
       const n = o.priced + o.pending
       if (n <= 0) continue
-      const missing = Math.max(0, (ordersAt.get(`${o.store}|${o.date}`) || 0) - n)
-      shipgoods.set(`${o.store}|${o.date}`, toEur(o.cogs_usd + missing * (o.cogs_usd / n), COGS_CURRENCY, o.date, rates))
+      // Pending in ShipGoods + orders ShipGoods doesn't have yet, at the day's average priced cost
+      // (store average when nothing is priced yet), never at $0
+      const unpriced = Math.max(n, ordersAt.get(`${o.store}|${o.date}`) || 0) - o.priced
+      const avg = o.priced > 0 ? o.cogs_usd / o.priced : AVG_COGS_PER_ORDER[o.store] || 0
+      shipgoods.set(`${o.store}|${o.date}`, toEur(o.cogs_usd + unpriced * avg, COGS_CURRENCY, o.date, rates))
     }
   } catch {
     shipgoods.clear()

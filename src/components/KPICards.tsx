@@ -7,7 +7,7 @@ function fmt(n: number, decimals = 0): string {
 
 function Delta({ current, previous, invert }: { current: number; previous: number | null; invert?: boolean }) {
   if (previous == null || previous === 0) return null
-  const pct = ((current - previous) / previous) * 100
+  const pct = ((current - previous) / Math.abs(previous)) * 100 // abs: from −€100 to −€50 is up, not down
   if (Math.abs(pct) < 0.5) return null
   const up = pct > 0
   const good = invert ? !up : up

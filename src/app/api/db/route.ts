@@ -63,18 +63,54 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ data: null, error: { message: "update/delete needs an eq filter" } }, { status: 400 })
   }
 
-  const table = getServiceClient().from(b.table)
+  const table = () => getServiceClient().from(b.table)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let q: any =
-    b.op === "select" ? table.select(columns)
-    : b.op === "insert" ? table.insert(b.values ?? {})
-    : b.op === "update" ? table.update(b.values ?? {})
-    : table.delete()
-  for (const [op, col, val] of filters) q = op === "in" ? q.in(col, Array.isArray(val) ? val : [val]) : q[op](col, val)
-  if (b.op === "select") {
-    for (const o of b.order || []) if (COLUMN.test(o.column)) q = q.order(o.column, { ascending: o.ascending ?? true, nullsFirst: o.nullsFirst })
-    if (b.limit) q = q.limit(Math.min(Number(b.limit) || 1000, 20000))
+  const withFilters = (q: any) => {
+    for (const [op, col, val] of filters) q = op === "in" ? q.in(col, Array.isArray(val) ? val : [val]) : q[op](col, val)
+    return q
   }
-  const { data, error } = await q
-  return NextResponse.json({ data: data ?? null, error: error ? { message: error.message, code: error.code } : null }, { status: error ? 500 : 200 })
+  const send = (data: unknown, error: { message: string; code?: string } | null) =>
+    NextResponse.json({ data: data ?? null, error: error ? { message: error.message, code: error.code } : null }, { status: error ? 500 : 200 })
+
+  if (b.op !== "select") {
+    const t = table()
+    const q = withFilters(b.op === "insert" ? t.insert(b.values ?? {}) : b.op === "update" ? t.update(b.values ?? {}) : t.delete())
+    const { data, error } = await q
+    return send(data, error)
+  }
+
+  // Supabase sends at most 1000 rows per request, so read in pages of 1000 until the limit.
+  // Pages need a fixed order, so the table's unique columns are added after the asked order.
+  const limit = Math.min(Number(b.limit) || MAX_ROWS, MAX_ROWS)
+  const order = (b.order || []).filter((o) => COLUMN.test(o.column))
+  const read = async (tieBreak: string[]) => {
+    const rows: unknown[] = []
+    const asked = new Set(order.map((o) => o.column))
+    for (let from = 0; from < limit; from += PAGE) {
+      let q = withFilters(table().select(columns))
+      for (const o of order) q = q.order(o.column, { ascending: o.ascending ?? true, nullsFirst: o.nullsFirst })
+      for (const c of tieBreak) if (!asked.has(c)) q = q.order(c, { ascending: true })
+      const { data, error } = await q.range(from, Math.min(from + PAGE, limit) - 1)
+      if (error) return { rows, error }
+      rows.push(...(data || []))
+      if (!data || data.length < Math.min(PAGE, limit - from)) break
+    }
+    return { rows, error: null }
+  }
+  let res = await read(UNIQUE_KEY[b.table] || ["id"])
+  // A table without an id column: read again without the extra order
+  if (res.error?.code === "42703" && !UNIQUE_KEY[b.table]) res = await read([])
+  return send(res.error ? null : res.rows, res.error)
+}
+
+const PAGE = 1000
+const MAX_ROWS = 20000
+// Unique columns per table (see supabase/*.sql); tables not listed are ordered by id
+const UNIQUE_KEY: Record<string, string[]> = {
+  daily_revenue: ["date", "store"],
+  daily_spend: ["date", "channel", "account"],
+  daily_cogs: ["date", "store"],
+  daily_sessions: ["date", "store"],
+  store_settings: ["store"],
+  competitors: ["domain"],
 }

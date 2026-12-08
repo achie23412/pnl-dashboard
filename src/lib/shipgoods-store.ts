@@ -37,7 +37,7 @@ type ApiPage = { data?: { list?: ApiRow[]; pagination?: { total_pages?: number }
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 const addDays = (ymd: string, n: number) => day(Date.parse(`${ymd}T12:00:00Z`) + n * 86400000)
 
-// Reads ShipGoods for [from, to] (≤ 90 days; split into 30-day blocks, 8 pages at a time) and
+// Reads ShipGoods for [from, to] (≤ 90 days; split into 30-day blocks, 4 pages at a time) and
 // saves every row. Stops starting new pages after `budgetMs`; `complete` says whether all arrived.
 export async function syncShipgoods(from: string, to: string, budgetMs = 45000): Promise<{ from: string; to: string; pages: number; totalPages: number; rows: number; complete: boolean; errors: string[] }> {
   const token = process.env.SHIPGOODS_TOKEN
@@ -47,13 +47,20 @@ export async function syncShipgoods(from: string, to: string, budgetMs = 45000):
   const db = getServiceClient()
   const errors: string[] = []
 
-  const fetchPage = async (win: [string, string], page: number, retry = true): Promise<ApiPage> => {
+  const fetchPage = async (win: [string, string], page: number, retry = true, tries429 = 0): Promise<ApiPage> => {
     const res = await fetch(`${base}/api/v1/shop/analytics/order-cost-items?date_from=${win[0]}&date_to=${win[1]}&per_page=100&page=${page}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(25000),
     })
-    if (res.status >= 500 && retry) return fetchPage(win, page, false)
+    // Rate limit: wait (Retry-After, else backoff) and try again, up to 4 times
+    if (res.status === 429 && tries429 < 4) {
+      const ra = Number(res.headers.get("retry-after"))
+      const wait = Math.min(10000, Number.isFinite(ra) && ra > 0 ? ra * 1000 : 1000 * 2 ** tries429)
+      await new Promise((r) => setTimeout(r, wait))
+      return fetchPage(win, page, retry, tries429 + 1)
+    }
+    if (res.status >= 500 && retry) return fetchPage(win, page, false, tries429)
     if (!res.ok) throw new Error(`${win[0]} page ${page}: HTTP ${res.status}`)
     return res.json()
   }
@@ -61,7 +68,7 @@ export async function syncShipgoods(from: string, to: string, budgetMs = 45000):
   let running = 0
   const queue: (() => void)[] = []
   const limited = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
-    if (running >= 8) await new Promise<void>((r) => queue.push(r))
+    if (running >= 4) await new Promise<void>((r) => queue.push(r))
     running++
     try {
       if (Date.now() - started > budgetMs) return null // out of time: don't start more

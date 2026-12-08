@@ -8,6 +8,19 @@ import { dropStopped } from "@/lib/constants"
 
 export const dynamic = "force-dynamic"
 
+// Every row of the todos table. Supabase returns at most 1000 rows per request and every tick adds an
+// "auto" row, so without paging the newest ticks and tasks (sorted last) would silently drop off.
+async function allTodos(db: ReturnType<typeof getServiceClient>) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows: any[] = []
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await db.from("todos").select("*").order("created_at", { ascending: true }).order("id", { ascending: true }).range(i, i + 999)
+    if (error) return { data: null, error }
+    rows.push(...(data || []))
+    if (!data || data.length < 1000) return { data: rows, error: null }
+  }
+}
+
 // GET → { today, auto: AutoTodo & {done}, custom: Todo[] }
 export async function GET() {
   const db = getServiceClient()
@@ -20,7 +33,7 @@ export async function GET() {
     db.from("daily_cogs").select("date,store,cogs").gte("date", from),
     db.from("daily_sessions").select("id").limit(1),
     db.from("refresh_log").select("status,error,completed_at").order("id", { ascending: false }).limit(1),
-    db.from("todos").select("*").order("created_at", { ascending: true }),
+    allTodos(db),
   ])
   // Risky products (2+ complaints in 7 days) not told to the supplier yet
   const [rref, rtix, rflags] = await Promise.all([
@@ -34,7 +47,7 @@ export async function GET() {
     .map((r) => ({ store: r.store, product: r.product, complaints: r.events.length, reasons: Array.from(new Set(r.events.map((e) => e.reasonLabel))).join(", ") }))
   // Latest Season Board keyword upload per country (for the 3-monthly refresh reminder)
   const seasonUpdated: Record<string, string | null> = {}
-  await Promise.all(["US", "UK", "IE"].map(async (c) => {
+  await Promise.all(["US", "UK", "IE", "AU"].map(async (c) => {
     const { data } = await db.from("season_keywords").select("uploaded_at").eq("country", c).order("uploaded_at", { ascending: false }).limit(1)
     seasonUpdated[c] = data?.[0]?.uploaded_at || null
   }))

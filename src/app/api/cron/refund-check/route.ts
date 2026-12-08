@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic"
 // Daily: copy Shopify refunds CS didn't log into the refund log, then compare logged refunds
 // with Shopify even if nobody opens the Refunds page.
 export async function GET(req: NextRequest) {
-  if (process.env.CRON_SECRET && req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   try {

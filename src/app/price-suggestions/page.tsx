@@ -17,6 +17,7 @@ interface Metrics {
   units_sold: number
   ad_spend: number
   cogs_usd: number | null
+  cogs_local?: number | null // COGS in store currency (same currency as the prices)
   margin_pct: number | null
 }
 
@@ -188,7 +189,7 @@ export default function PriceSuggestionsPage() {
         <Panel className="mb-4" title="Rules we use" sub="After a price change, a product waits 7 days. We only check products with €5+ ad spend. Max +10% per step (same as Price Ladder).">
           <div className="flex flex-wrap gap-2">
             <Badge tone="red">Low margin: margin under 25% → raise to 35%</Badge>
-            <Badge tone="amber">ROAS going down: 1.0–2.2 → +10% (SOP rule 9)</Badge>
+            <Badge tone="amber">ROAS going down: 1.7–2.2 → +10% (SOP rule 9)</Badge>
             <Badge tone="red">Losing money: ROAS under BE ROAS (break-even) → raise by the same gap</Badge>
             <Badge tone="amber">COGS% too high: over 40% of price → aim for 30%</Badge>
             <Badge tone="blue">Maybe too expensive: ROAS over 5 but 2 sales or less → −8%</Badge>
@@ -312,16 +313,16 @@ export default function PriceSuggestionsPage() {
                       {s.change_pct > 0 ? "+" : ""}{s.change_pct}%
                     </td>
                     <td className={`${TD} text-right tabular-nums`}>
-                      {s.metrics.cogs_usd !== null && s.current_price > 0 ? (
-                        <span style={{ color: cogsColor((s.metrics.cogs_usd / s.current_price) * 100) }}>
-                          {((s.metrics.cogs_usd / s.current_price) * 100).toFixed(1)}%
+                      {(s.metrics.cogs_local ?? s.metrics.cogs_usd) != null && s.current_price > 0 ? (
+                        <span style={{ color: cogsColor(((s.metrics.cogs_local ?? s.metrics.cogs_usd)! / s.current_price) * 100) }}>
+                          {(((s.metrics.cogs_local ?? s.metrics.cogs_usd)! / s.current_price) * 100).toFixed(1)}%
                         </span>
                       ) : <span style={{ color: "var(--text-dim)" }}>—</span>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`}>
-                      {s.metrics.cogs_usd !== null && s.suggested_price > 0 ? (
-                        <span style={{ color: cogsColor((s.metrics.cogs_usd / s.suggested_price) * 100) }}>
-                          {((s.metrics.cogs_usd / s.suggested_price) * 100).toFixed(1)}%
+                      {(s.metrics.cogs_local ?? s.metrics.cogs_usd) != null && s.suggested_price > 0 ? (
+                        <span style={{ color: cogsColor(((s.metrics.cogs_local ?? s.metrics.cogs_usd)! / s.suggested_price) * 100) }}>
+                          {(((s.metrics.cogs_local ?? s.metrics.cogs_usd)! / s.suggested_price) * 100).toFixed(1)}%
                         </span>
                       ) : <span style={{ color: "var(--text-dim)" }}>—</span>}
                     </td>

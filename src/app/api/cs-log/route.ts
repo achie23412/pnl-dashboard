@@ -23,7 +23,7 @@ const setupHint = (msg: string) =>
     : msg
 const num = (v: unknown) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v))
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null)
-const CURRENCIES: string[] = ["EUR", "USD", "GBP"]
+const CURRENCIES: string[] = ["EUR", "USD", "GBP", "AUD"]
 
 function clean(kind: Kind, b: Record<string, unknown>): { row?: Record<string, unknown>; error?: string } {
   const store = str(b.store)
@@ -34,7 +34,7 @@ function clean(kind: Kind, b: Record<string, unknown>): { row?: Record<string, u
   if (amount == null || amount < 0) return { error: "Enter the amount." }
   // Only the shop currencies: an unknown one would be counted as EUR and could slip under the approval limit
   const currency = (str(b.currency) || "EUR").toUpperCase()
-  if (!CURRENCIES.includes(currency)) return { error: "Pick EUR, USD or GBP." }
+  if (!CURRENCIES.includes(currency)) return { error: "Pick EUR, USD, GBP or AUD." }
   const common = {
     store,
     customer_email: str(b.customer_email),

@@ -119,8 +119,14 @@ export default function InboxQueuePage() {
   }
   const save = async (r: InboxRow) => {
     setSaving(true)
-    await fetch("/api/inbox", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ account_id: r.account_id, conversation_id: r.id, display_id: r.display_id, ...form }) })
+    const res = await fetch("/api/inbox", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ account_id: r.account_id, conversation_id: r.id, display_id: r.display_id, ...form }) }).catch(() => null)
     setSaving(false)
+    // Keep the form open when the note did not save (a complaint not saved never reaches Risky Products)
+    if (!res?.ok) {
+      const j = res ? await res.json().catch(() => null) : null
+      setError(`the ticket note was not saved (${j?.error || (res ? `HTTP ${res.status}` : "network error")})`)
+      return
+    }
     setOpen(null)
     load(true)
   }

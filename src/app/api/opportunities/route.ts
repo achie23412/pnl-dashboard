@@ -21,7 +21,7 @@ const getPatterns = unstable_cache(
     const db = getServiceClient()
     const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
     const [products, scan] = await Promise.all([
-      selectAll<CompetitorProduct>(db, "competitor_products", "competitor_domain,title,product_type,price,currency,published_at,first_seen,last_seen", (q) => q.gte("last_seen", since)),
+      selectAll<CompetitorProduct>(db, "competitor_products", "competitor_domain,title,product_type,price,currency,published_at,first_seen,last_seen", (q) => q.gte("last_seen", since), "id"),
       db.from("competitor_products").select("last_seen").order("last_seen", { ascending: false }).limit(1),
     ])
     return {
@@ -41,7 +41,7 @@ export async function GET() {
   const db = getServiceClient()
   try {
     const [opps, jobs, summary] = await Promise.all([
-      selectAll<Record<string, unknown>>(db, "opportunities", "*", (q) => q.order("updated_at", { ascending: false })),
+      selectAll<Record<string, unknown>>(db, "opportunities", "*", (q) => q.order("updated_at", { ascending: false }), "id"),
       db.from("import_jobs").select("*").order("updated_at", { ascending: false }).limit(300),
       getPatterns(),
     ])

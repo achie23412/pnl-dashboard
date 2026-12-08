@@ -3,6 +3,7 @@ import { fetchGoogleProductDaily } from "@/lib/windsor"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
+import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -150,13 +151,14 @@ function evaluateRules(
   }
 
   // Rule 7: ROAS < 2 over 7d or 14d + >= €100 spend → Draft
-  if ((m.roas_7d < 2 || m.roas_14d < 2) && m.spend_30d >= 100) {
+  // SOP: the €100 spend must be in the same window as the low ROAS
+  if ((m.roas_7d < 2 && m.spend_7d >= 100) || (m.roas_14d < 2 && m.spend_14d >= 100)) {
     results.push({
       ...base,
       rule_number: 7,
       rule_type: "review",
       action: "draft",
-      reason: `ROAS 7d ${m.roas_7d.toFixed(2)} / 14d ${m.roas_14d.toFixed(2)} on €${round2(m.spend_30d)} spend`,
+      reason: `ROAS 7d ${m.roas_7d.toFixed(2)} on €${round2(m.spend_7d)} / 14d ${m.roas_14d.toFixed(2)} on €${round2(m.spend_14d)} spend`,
     })
     return results
   }
@@ -218,8 +220,9 @@ export async function GET() {
   const to = day(0)
   const errors: string[] = []
 
-  const [dailyData, ...storeSales] = await Promise.all([
+  const [dailyData, fx, ...storeSales] = await Promise.all([
     fetchGoogleProductDaily(from30, to),
+    fetchLatestEurRates(),
     ...GOOGLE_STORES.map((s) =>
       fetchStoreSales(s, from30, from14, from7, to).catch((e) => {
         errors.push(`${s}: ${e instanceof Error ? e.message : String(e)}`)
@@ -229,7 +232,12 @@ export async function GET() {
   ])
 
   const salesByStore: Record<string, Map<string, SalesAccum>> = {}
-  GOOGLE_STORES.forEach((s, i) => { salesByStore[s] = storeSales[i] })
+  GOOGLE_STORES.forEach((s, i) => { salesByStore[s] = storeSales[i] as Map<string, SalesAccum> })
+  // Shopify revenue is in store currency, Google spend in EUR: convert revenue to EUR for ROAS
+  const toEur = (store: string, n: number) => {
+    const cur = STORE_CURRENCY[store] || "EUR"
+    return cur === "EUR" ? n : n / fx[cur]
+  }
 
   const products = new Map<string, { store: string; id: string; title: string; days: { date: string; spend: number; clicks: number }[] }>()
   for (const d of dailyData) {
@@ -255,6 +263,9 @@ export async function GET() {
 
     if (spend_30d < 1) continue
 
+    const rev7 = toEur(p.store, sales.revenue_7d)
+    const rev14 = toEur(p.store, sales.revenue_14d)
+    const rev30 = toEur(p.store, sales.revenue_30d)
     const metrics: ProductMetrics = {
       spend_7d: round2(spend_7d),
       spend_14d: round2(spend_14d),
@@ -264,12 +275,12 @@ export async function GET() {
       sales_7d: sales.sales_7d,
       sales_14d: sales.sales_14d,
       sales_30d: sales.sales_30d,
-      revenue_7d: round2(sales.revenue_7d),
-      revenue_14d: round2(sales.revenue_14d),
-      revenue_30d: round2(sales.revenue_30d),
-      roas_7d: spend_7d > 0 ? round2(sales.revenue_7d / spend_7d) : 0,
-      roas_14d: spend_14d > 0 ? round2(sales.revenue_14d / spend_14d) : 0,
-      roas_30d: spend_30d > 0 ? round2(sales.revenue_30d / spend_30d) : 0,
+      revenue_7d: round2(rev7),
+      revenue_14d: round2(rev14),
+      revenue_30d: round2(rev30),
+      roas_7d: spend_7d > 0 ? round2(rev7 / spend_7d) : 0,
+      roas_14d: spend_14d > 0 ? round2(rev14 / spend_14d) : 0,
+      roas_30d: spend_30d > 0 ? round2(rev30 / spend_30d) : 0,
     }
 
     const flags = evaluateRules(p.store, p.id, title, metrics)
@@ -325,8 +336,7 @@ export async function GET() {
     errors,
     notes: [
       "Rules 1-3 need product published date (not available from Windsor/Shopify). Check those manually in Adgain.",
-      "Revenue is in store currency (EUR/GBP/USD). Spend is EUR (all Google accounts billed in EUR).",
-      "ROAS uses store-currency revenue ÷ EUR spend — cross-currency for Carter & Collins (GBP) and Susan & Allen (USD).",
+      "Spend is EUR (all Google accounts billed in EUR). Revenue is converted from store currency to EUR at the latest ECB rate, so ROAS is EUR ÷ EUR.",
     ],
   })
 }

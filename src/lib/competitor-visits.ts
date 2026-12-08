@@ -203,7 +203,7 @@ async function loadVisits(since: string): Promise<VisitRow[]> {
   const db = getServiceClient()
   const out: VisitRow[] = []
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await db.from("competitor_visits").select("domain,month,monthly_visits,source").gte("month", since).order("month").range(i, i + 999)
+    const { data, error } = await db.from("competitor_visits").select("domain,month,monthly_visits,source").gte("month", since).order("month").order("domain").range(i, i + 999)
     if (error) throw new Error(`competitor_visits: ${error.message}`)
     out.push(...((data || []) as VisitRow[]))
     if (!data || data.length < 1000) break
@@ -216,7 +216,10 @@ async function keywordPeaks(): Promise<Map<string, number>> {
   const db = getServiceClient()
   const sums = new Map<string, number[]>()
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await db.from("season_keywords").select("country,keyword,category,months").range(i, i + 999)
+    // only the Season Board markets (the AU sheet alone is 11k+ rows and is never used here);
+    // a stable order so paging doesn't skip or repeat rows
+    const { data, error } = await db.from("season_keywords").select("country,keyword,category,months")
+      .in("country", SEASON_MARKETS as unknown as string[]).order("country").order("keyword").range(i, i + 999)
     if (error) break
     for (const k of (data || []) as { country: string; keyword: string; category: string | null; months: number[] }[]) {
       if (!Array.isArray(k.months) || k.months.length !== 12) continue

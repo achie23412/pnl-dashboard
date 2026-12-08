@@ -1,7 +1,9 @@
 // Shared date-preset logic (Main Hub, Product Performance).
 export function getDateRange(preset: string, customFrom: string, customTo: string): [string, string] {
   const today = new Date()
-  const fmt = (d: Date) => d.toISOString().slice(0, 10)
+  // Browser's own calendar day: toISOString() is UTC, which in Amsterdam (UTC+1/+2) turns local
+  // midnight into the previous day (this month started on the last day of the previous month).
+  const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 
   switch (preset) {
     case "today":
@@ -34,7 +36,10 @@ export function getDateRange(preset: string, customFrom: string, customTo: strin
       return ["2020-01-01", fmt(today)]
     case "custom":
       return [customFrom || fmt(today), customTo || fmt(today)]
-    default:
-      return [fmt(new Date(today.getTime() - 29 * 86400000)), fmt(today)]
+    default: {
+      const d = new Date(today)
+      d.setDate(d.getDate() - 29)
+      return [fmt(d), fmt(today)]
+    }
   }
 }

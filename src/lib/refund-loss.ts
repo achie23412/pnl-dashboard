@@ -64,7 +64,7 @@ const STORE_BY_PREFIX: Record<string, string> = Object.fromEntries(
 
 async function eurConverter() {
   const fx = await fetchLatestEurRates()
-  return (amount: number, cur: string) => (cur === "USD" ? amount / fx.USD : cur === "GBP" ? amount / fx.GBP : amount)
+  return (amount: number, cur: string) => (cur === "USD" ? amount / fx.USD : cur === "GBP" ? amount / fx.GBP : cur === "AUD" ? amount / fx.AUD : amount)
 }
 
 async function loadRefunds(since: string): Promise<RefundRow[]> {

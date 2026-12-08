@@ -88,8 +88,8 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
   const started = Date.now()
   const budget = opts.budgetMs ?? 38000
   const [comps, states] = await Promise.all([
-    selectAll<CompetitorRow>(db, "competitors", "domain,store_name,store_url,markets,status"),
-    selectAll<{ domain: string; last_scanned: string | null }>(db, "competitor_scan_state", "domain,last_scanned"),
+    selectAll<CompetitorRow>(db, "competitors", "domain,store_name,store_url,markets,status", undefined, "id"),
+    selectAll<{ domain: string; last_scanned: string | null }>(db, "competitor_scan_state", "domain,last_scanned", undefined, "domain"),
   ])
   const lastScan = new Map(states.map((s) => [s.domain, s.last_scanned || ""]))
   const queue = Array.from(

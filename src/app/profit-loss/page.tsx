@@ -57,11 +57,13 @@ const monthLabel = (m: string) => new Date(m + "-01T00:00:00Z").toLocaleDateStri
 const eur = (n: number) => (Math.abs(n) < 0.005 ? "–" : `${n < 0 ? "−" : ""}€${Math.abs(n).toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
 const eur0 = (n: number) => `${n < 0 ? "−" : ""}€${Math.abs(Math.round(n)).toLocaleString("en-IE")}`
 const pct = (n: number | null) => (n === null ? "" : `${n.toFixed(1)}%`)
+// Today on this computer's own calendar (toISOString would give the UTC day)
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
 const xr = (n: number | null) => (n === null ? "" : `${n.toFixed(2)}x`)
 
 export default function ProfitLossPage() {
   const feeSettings = useFeeSettings()
-  const thisMonth = new Date().toISOString().slice(0, 7)
+  const thisMonth = localDay().slice(0, 7)
   // Default = the 3 Google stores (the profit sheet). "all" = every store with data.
   const [storeF, setStoreF] = useState<FilterValue>({ mode: "include", values: SHEET_STORES })
   const [month, setMonth] = useState(thisMonth)
@@ -82,7 +84,7 @@ export default function ProfitLossPage() {
       if (err) throw new Error(err.message)
       // Stopped stores (Blinky) count until their stop date, then drop out
       setRaw({ rev: dropStopped(rev.data as Raw["rev"]), sp: dropStopped(sp.data as Raw["sp"]), cg: dropStopped(cg.data as Raw["cg"]), ref: dropStopped(ref.data as Raw["ref"]) })
-      setRates(await fetchEurRates("2026-09-01", new Date().toISOString().slice(0, 10)))
+      setRates(await fetchEurRates("2026-09-01", localDay()))
     } catch (e) {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
     }
@@ -153,7 +155,7 @@ export default function ProfitLossPage() {
   const storeLines = storesInScope.map((s) => ({ store: s, line: lineFor([s], inMonth(month)) }))
   const monthTotal = lineFor(storesInScope, inMonth(month))
   const daysInMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDay()
   const dayLines = Array.from({ length: daysInMonth }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)
     .filter((d) => d <= today)
     .map((d) => ({ date: d, line: lineFor(storesInScope, (v) => v === d) }))

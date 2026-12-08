@@ -363,7 +363,9 @@ export default function RefundsPage() {
       {loadError && <Notice tone="error">Couldn&apos;t load the refund log: {loadError}</Notice>}
 
       {(() => {
-        const queue = rows.filter((r) => (r.approval_status === "waiting" || r.approval_status === "flagged") && r.shopify_status !== "refunded")
+        // Flagged (threat, or above €100 and already paid out) stays until the Owner clicks OK, also after
+        // the money went out in Shopify: that is exactly when these are flagged (same rule as the to-do list).
+        const queue = rows.filter((r) => (r.approval_status === "waiting" && r.shopify_status !== "refunded") || r.approval_status === "flagged")
         const missing = rows.filter((r) => r.shopify_status === "not_refunded")
         return (
           <>

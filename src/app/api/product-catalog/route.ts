@@ -855,7 +855,8 @@ async function buildResponse(req: Request) {
     // Store totals: revenue + spend exactly as the Main Hub (Supabase), BE ROAS
     // from the COGS% of this store's products with known COGS.
     const revenue = (revRes.data || []).filter((x) => x.store === s).reduce((a, x) => a + (Number(x.revenue) || 0), 0)
-    const adSpend = (spendRes.data || []).filter((x) => x.store === s).reduce((a, x) => a + (Number(x.spend) || 0), 0)
+    // daily_spend is EUR (AD_SPEND_CURRENCY); convert to store currency so ROAS compares like with like
+    const adSpend = (spendRes.data || []).filter((x) => x.store === s).reduce((a, x) => a + (Number(x.spend) || 0), 0) * perEur(STORE_CURRENCY[s] || "EUR")
     let cogsRev = 0
     let cogsAmt = 0
     for (const p of products) {
@@ -864,13 +865,13 @@ async function buildResponse(req: Request) {
         cogsAmt += p.cogs_usd * ctx.usdToStore * p.units_sold
       }
     }
-    const margin = cogsRev > 0 ? 1 - cogsAmt / cogsRev - ctx.txnRate : null
+    const storeBe = cogsRev > 0 ? breakEvenRoas(cogsAmt / cogsRev, ctx.txnRate, ctx.mbRate) : null
     stores.push({
       store: s,
       revenue: Math.round(revenue * 100) / 100,
       ad_spend: Math.round(adSpend * 100) / 100,
       roas: adSpend > 0 ? revenue / adSpend : null,
-      be_roas: margin != null && margin > 0 ? 1 / margin : null,
+      be_roas: storeBe != null && Number.isFinite(storeBe) ? storeBe : null,
       product_level_spend: ctx.productSpend != null,
       spend_threshold: Math.round(30 * perEur(STORE_CURRENCY[s] || "EUR") * 100) / 100,
       currency: STORE_CURRENCY[s] || "EUR",

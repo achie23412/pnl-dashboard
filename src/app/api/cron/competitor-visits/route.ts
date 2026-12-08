@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic"
 // each month every competitor is re-checked in TrendTrack (last full month's visits, ads, MoM),
 // and any it couldn't finish are done the next morning. Also copies traffic history (25 a day).
 export async function GET(req: NextRequest) {
-  if (process.env.CRON_SECRET && req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   try {

@@ -124,7 +124,7 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
           const amount = Math.round((Number(r.totalRefundedSet.shopMoney.amount) || 0) * 100) / 100
           if (amount <= 0 || r.createdAt.slice(0, 10) < since) continue
           if (notes.includes(TAG(r.legacyResourceId))) { skipped++; continue }
-          const rate = currency === "USD" ? fx.USD : currency === "GBP" ? fx.GBP : 1
+          const rate = currency === "USD" ? fx.USD : currency === "GBP" ? fx.GBP : currency === "AUD" ? fx.AUD : 1
           const amountEur = Math.round((amount / rate) * 100) / 100
           // Already paid out in Shopify, so above the limit it's flagged for the Owner, not "waiting"
           const approval = approvalFor(amountEur, false) === "waiting" ? "flagged" : "not_needed"

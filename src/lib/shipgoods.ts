@@ -2,6 +2,65 @@ import { SHIPGOODS_SHOP_MAP, SHIPGOODS_OTHER_SHOPS, SHOPIFY_ACCOUNT_MAP } from "
 
 const BASE = "https://dashboard.shipgoods.eu/api/v1/shop"
 
+// ShipGoods rate-limits (HTTP 429). Several routes (supplier data, order COGS, to-dos, cron) read it
+// at the same time and the cost-items list is many pages, so every request goes through sgFetch:
+// at most SG_MAX_PARALLEL requests at once per server, and a 429/503 is retried after Retry-After
+// (or a short backoff) instead of failing the whole page.
+const SG_MAX_PARALLEL = 2
+const SG_MAX_RETRIES = 4
+const SG_MAX_WAIT_MS = 20_000 // total time spent waiting on retries for one request
+let sgActive = 0
+const sgQueue: (() => void)[] = []
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function sgSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (sgActive >= SG_MAX_PARALLEL) await new Promise<void>((r) => sgQueue.push(r))
+  sgActive++
+  try {
+    return await fn()
+  } finally {
+    sgActive--
+    sgQueue.shift()?.()
+  }
+}
+
+function retryAfterMs(res: Response, attempt: number): number {
+  const h = res.headers.get("retry-after")
+  if (h) {
+    const secs = Number(h)
+    if (Number.isFinite(secs)) return Math.max(0, secs * 1000)
+    const at = Date.parse(h)
+    if (!Number.isNaN(at)) return Math.max(0, at - Date.now())
+  }
+  return 1000 * 2 ** attempt + Math.floor(Math.random() * 300)
+}
+
+async function sgFetch(url: string, headers: Record<string, string>): Promise<Response> {
+  let waited = 0
+  for (let attempt = 0; ; attempt++) {
+    const res = await sgSlot(() => fetch(url, { headers, cache: "no-store" }))
+    if ((res.status !== 429 && res.status !== 503) || attempt >= SG_MAX_RETRIES) return res
+    const wait = retryAfterMs(res, attempt)
+    if (waited + wait > SG_MAX_WAIT_MS) return res
+    waited += wait
+    await sleep(wait)
+  }
+}
+
+// Shared result per key for a few minutes, so parallel callers (and page reloads) make one set of
+// ShipGoods calls. Failures are not kept.
+const sgShared = new Map<string, { at: number; p: Promise<unknown> }>()
+function shared<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+  const hit = sgShared.get(key)
+  if (hit && Date.now() - hit.at < ttlMs) return hit.p as Promise<T>
+  const p = fn()
+  const entry = { at: Date.now(), p }
+  sgShared.set(key, entry)
+  p.catch(() => { if (sgShared.get(key) === entry) sgShared.delete(key) })
+  for (const [k, v] of Array.from(sgShared.entries())) if (Date.now() - v.at > 30 * 60_000) sgShared.delete(k)
+  return p
+}
+
 const SG_STORE_MAP: Record<string, string> = Object.fromEntries(
   Object.entries(SHOPIFY_ACCOUNT_MAP).map(([domain, store]) => [
     domain.replace(".myshopify.com", ""),
@@ -75,9 +134,7 @@ export async function fetchCogs(dateFrom: string, dateTo: string) {
       per_page: "100",
       page: String(page),
     })
-    const res = await fetch(`${BASE}/analytics/order-costs?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    const res = await sgFetch(`${BASE}/analytics/order-costs?${params}`, { Authorization: `Bearer ${token}` })
     if (!res.ok) throw new Error(`Shipgoods: ${res.status} ${await res.text()}`)
     const json = await res.json()
     const items: ShipgoodsCostItem[] = json.data?.list ?? []
@@ -113,10 +170,11 @@ export function mapStoreName(sgStoreName: string): string {
   return SG_STORE_MAP[sgStoreName] || sgStoreName
 }
 
-export async function fetchOrderCostItems(
-  dateFrom: string,
-  dateTo: string
-): Promise<OrderCostItem[]> {
+export function fetchOrderCostItems(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {
+  return shared(`cost-items|${dateFrom}|${dateTo}`, 5 * 60_000, () => loadOrderCostItems(dateFrom, dateTo))
+}
+
+async function loadOrderCostItems(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {
   const all: OrderCostItem[] = []
   let page = 1
   while (true) {
@@ -126,10 +184,7 @@ export async function fetchOrderCostItems(
       per_page: "200",
       page: String(page),
     })
-    const res = await fetch(
-      `${BASE}/analytics/order-cost-items?${params}`,
-      { headers: sgHeaders() }
-    )
+    const res = await sgFetch(`${BASE}/analytics/order-cost-items?${params}`, sgHeaders())
     if (!res.ok) throw new Error(`Shipgoods cost-items: ${res.status}`)
     const json = await res.json()
     const items: OrderCostItem[] = json.data?.list ?? []
@@ -144,7 +199,11 @@ export async function fetchOrderCostItems(
   return all
 }
 
-export async function fetchProducts(): Promise<SGProduct[]> {
+export function fetchProducts(): Promise<SGProduct[]> {
+  return shared("products", 5 * 60_000, loadProducts)
+}
+
+async function loadProducts(): Promise<SGProduct[]> {
   const all: SGProduct[] = []
   let page = 1
   while (true) {
@@ -152,9 +211,7 @@ export async function fetchProducts(): Promise<SGProduct[]> {
       per_page: "200",
       page: String(page),
     })
-    const res = await fetch(`${BASE}/products?${params}`, {
-      headers: sgHeaders(),
-    })
+    const res = await sgFetch(`${BASE}/products?${params}`, sgHeaders())
     if (!res.ok) throw new Error(`Shipgoods products: ${res.status}`)
     const json = await res.json()
     const items: SGProduct[] = json.data?.list ?? json.data ?? []
@@ -167,9 +224,7 @@ export async function fetchProducts(): Promise<SGProduct[]> {
 }
 
 export async function fetchSummary() {
-  const res = await fetch(`${BASE}/analytics/summary`, {
-    headers: sgHeaders(),
-  })
+  const res = await sgFetch(`${BASE}/analytics/summary`, sgHeaders())
   if (!res.ok) throw new Error(`Shipgoods summary: ${res.status}`)
   const json = await res.json()
   return json.data
@@ -201,7 +256,11 @@ export interface SGOrder {
   updated_at: string
 }
 
-export async function fetchOrders(updatedSince: string): Promise<SGOrder[]> {
+export function fetchOrders(updatedSince: string): Promise<SGOrder[]> {
+  return shared(`orders|${updatedSince}`, 2 * 60_000, () => loadOrders(updatedSince))
+}
+
+async function loadOrders(updatedSince: string): Promise<SGOrder[]> {
   const all: SGOrder[] = []
   let page = 1
   while (true) {
@@ -210,7 +269,7 @@ export async function fetchOrders(updatedSince: string): Promise<SGOrder[]> {
       per_page: "100",
       page: String(page),
     })
-    const res = await fetch(`${BASE}/orders?${params}`, { headers: sgHeaders() })
+    const res = await sgFetch(`${BASE}/orders?${params}`, sgHeaders())
     if (!res.ok) throw new Error(`Shipgoods orders: ${res.status}`)
     const json = await res.json()
     const items: SGOrder[] = json.data?.list ?? []
@@ -239,9 +298,7 @@ export async function fetchBilledCosts(
       per_page: "100",
       page: String(page),
     })
-    const res = await fetch(`${BASE}/analytics/order-costs?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    const res = await sgFetch(`${BASE}/analytics/order-costs?${params}`, { Authorization: `Bearer ${token}` })
     if (!res.ok) break
     const json = await res.json()
     const items: ShipgoodsCostItem[] = json.data?.list ?? []

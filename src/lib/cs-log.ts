@@ -110,6 +110,6 @@ export interface CsStoreCredit {
   logged_by: string | null
 }
 
-export const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" }
+export const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 export const money = (n: number | null | undefined, cur = "EUR") =>
   n == null ? "—" : `${CURRENCY_SIGN[cur] || cur + " "}${n.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic"
 // queued feed changes as far as today's limit allows. The GMC Health page shows the week's list
 // from Monday on.
 export async function GET(req: NextRequest) {
-  if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   const out: Record<string, unknown> = {}

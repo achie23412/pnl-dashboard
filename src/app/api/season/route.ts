@@ -14,7 +14,7 @@ async function allKeywords(country?: string): Promise<DbKeyword[]> {
   const db = getServiceClient()
   const out: DbKeyword[] = []
   for (let from = 0; ; from += 1000) {
-    let q = db.from("season_keywords").select("country,keyword,category,months,avg_monthly,uploaded_at,source").range(from, from + 999)
+    let q = db.from("season_keywords").select("country,keyword,category,months,avg_monthly,uploaded_at,source").order("country").order("keyword").range(from, from + 999)
     if (country) q = q.eq("country", country)
     const { data, error } = await q
     if (error) throw new Error(error.message)

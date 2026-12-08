@@ -36,7 +36,11 @@ const gmcFor = (before: SourceProduct, after: GeneratedListing, price: number | 
 
 const amsterdamDayStart = () => {
   const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
-  return new Date(`${d}T00:00:00+01:00`).toISOString()
+  // the real offset that day (+01:00 in winter, +02:00 in summer), not always +01:00
+  const off = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Amsterdam", timeZoneName: "shortOffset" })
+    .formatToParts(new Date(`${d}T12:00:00Z`)).find((p) => p.type === "timeZoneName")?.value || "GMT+1"
+  const m = off.match(/GMT([+-])(\d{1,2})/)
+  return new Date(`${d}T00:00:00${m ? m[1] : "+"}${m ? m[2].padStart(2, "0") : "01"}:00`).toISOString()
 }
 
 export async function GET() {

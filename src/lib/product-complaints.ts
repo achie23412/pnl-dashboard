@@ -31,12 +31,25 @@ type TicketRow = { store: string | null; product_title: string | null; updated_a
 
 export const productKey = (store: string, title: string) => `${store}|${title.trim().toLowerCase()}`
 
+// One complaint per product per order: a refund and its Inbox ticket (or two refunds, or two variants)
+// on the same order are the same customer complaint, so they count once.
+const orderDigits = (o: string | null) => (o ? o.replace(/[^0-9]/g, "") : "")
+
 export function complaintEvents(refunds: RefundRow[], tickets: TicketRow[]): ComplaintEvent[] {
   const out: ComplaintEvent[] = []
+  const seen = new Set<string>()
+  const firstFor = (key: string, order: string | null) => {
+    const o = orderDigits(order)
+    if (!o) return true
+    if (seen.has(`${key}#${o}`)) return false
+    seen.add(`${key}#${o}`)
+    return true
+  }
   for (const r of refunds) {
     if (!COMPLAINT_REASONS.includes(r.reason)) continue
     const items = (r.items || []).filter((i) => i?.title)
     for (const it of items) {
+      if (!firstFor(productKey(r.store, it.title), r.order_number)) continue
       out.push({
         store: r.store, product: it.title, key: productKey(r.store, it.title), date: r.refund_date,
         reason: r.reason, reasonLabel: reasonLabel(r.reason), order: r.order_number, source: "refund",
@@ -46,6 +59,7 @@ export function complaintEvents(refunds: RefundRow[], tickets: TicketRow[]): Com
   }
   for (const t of tickets) {
     if (!t.complaint || !t.product_title || !t.store) continue
+    if (!firstFor(productKey(t.store, t.product_title), t.order_number)) continue
     out.push({
       store: t.store, product: t.product_title, key: productKey(t.store, t.product_title), date: t.updated_at.slice(0, 10),
       reason: "ticket", reasonLabel: t.scenario ? `Ticket: ${t.scenario}` : "Ticket complaint", order: t.order_number, source: "ticket",

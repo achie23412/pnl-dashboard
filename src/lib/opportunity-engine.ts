@@ -344,7 +344,11 @@ export function timingFor(tokens: string[], store: TargetStore | null, events: E
   // No calendar event: next occurrence of the season's peak, minus the assumed lead time.
   if (rule.fallbackPeak) {
     const y = Number(today.slice(0, 4))
-    const mk = (yr: number) => `${yr}-${String(rule.fallbackPeak!.month).padStart(2, "0")}-${String(rule.fallbackPeak!.day).padStart(2, "0")}`
+    // The peaks are northern hemisphere: weather seasons flip 6 months for Australia (Helen Downey).
+    // Date-bound seasons (Christmas, NYE, New Year, Valentine's) stay on their date.
+    const flip = !!store?.countries.includes("AU") && ["Winter", "Spring", "Summer", "Autumn"].includes(rule.season)
+    const peakMonth = flip ? ((rule.fallbackPeak.month + 5) % 12) + 1 : rule.fallbackPeak.month
+    const mk = (yr: number) => `${yr}-${String(peakMonth).padStart(2, "0")}-${String(rule.fallbackPeak!.day).padStart(2, "0")}`
     let peak = mk(y)
     if (peak < today) peak = mk(y + 1)
     return {

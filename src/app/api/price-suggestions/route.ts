@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
 import { TRANSACTION_FEE_RATE } from "@/lib/constants"
+import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 
 export const maxDuration = 30
 
@@ -53,6 +54,7 @@ export interface PriceSuggestion {
     units_sold: number
     ad_spend: number
     cogs_usd: number | null
+    cogs_local: number | null // COGS per unit in the store currency (same currency as the prices)
     margin_pct: number | null
   }
   cooldown_until: string | null
@@ -145,8 +147,10 @@ function generateAllSteps(
   return steps
 }
 
-function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[]): PriceSuggestion[] {
+function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[], fx: { USD: number; GBP: number; AUD: number }): PriceSuggestion[] {
   const suggestions: PriceSuggestion[] = []
+  // COGS are USD, prices are in the store currency: convert before comparing
+  const perEur = (cur: string) => (cur === "EUR" ? 1 : fx[cur as "USD" | "GBP" | "AUD"] || 1)
   const storeBeRoas = new Map(stores.map(s => [s.store, s.be_roas]))
 
   for (const p of products) {
@@ -162,20 +166,21 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[])
     const roas = p.roas ?? 0
     const spend = p.ad_spend ?? 0
 
+    const cogs = p.cogs_usd != null ? Math.round(p.cogs_usd * (perEur(STORE_CURRENCY[p.store] || "EUR") / perEur("USD")) * 100) / 100 : null
     let productMargin: number | null = null
-    if (p.cogs_usd !== null && p.cogs_usd > 0 && price > 0) {
-      productMargin = 1 - (p.cogs_usd / price) - txnRate
+    if (cogs !== null && cogs > 0 && price > 0) {
+      productMargin = 1 - (cogs / price) - txnRate
     }
 
-    const metrics = { roas, be_roas: beRoas, units_sold: p.units_sold, ad_spend: spend, cogs_usd: p.cogs_usd, margin_pct: productMargin != null ? Math.round(productMargin * 1000) / 10 : null }
+    const metrics = { roas, be_roas: beRoas, units_sold: p.units_sold, ad_spend: spend, cogs_usd: p.cogs_usd, cogs_local: cogs, margin_pct: productMargin != null ? Math.round(productMargin * 1000) / 10 : null }
 
     // Rule 1: Thin margin (margin < 25%) — applies to ALL stores with COGS data
-    if (productMargin !== null && productMargin < 0.25 && p.cogs_usd !== null && p.cogs_usd > 0) {
+    if (productMargin !== null && productMargin < 0.25 && cogs !== null && cogs > 0 && p.cogs_usd !== null) {
       const targetMargin = 0.35
-      const targetPrice = p.cogs_usd / (1 - targetMargin - txnRate)
+      const targetPrice = cogs / (1 - targetMargin - txnRate)
       const step = ladderStep(price, targetPrice)
       if (step) {
-        const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, p.cogs_usd) : []
+        const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, cogs) : []
         suggestions.push({
           product_name: p.product_name, store: p.store, current_price: price,
           suggested_price: step.price,
@@ -191,14 +196,14 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[])
       }
     }
 
-    // Rule 2: ROAS downtrend — SOP rule 9: ROAS 1.0–2.2 → raise price 10% (Google only)
-    if (isGoogle && hasRoas && roas >= 1.0 && roas <= 2.2 && spend >= MIN_SPEND_GOOGLE) {
+    // Rule 2: ROAS downtrend — SOP rule 9: 30-day ROAS 1.7–2.2 (below 1.7 = rule 8, draft) → raise price 10% (Google only)
+    if (isGoogle && hasRoas && roas >= 1.7 && roas <= 2.2 && spend >= MIN_SPEND_GOOGLE) {
       const newPrice = Math.ceil(price * 1.10 * 100) / 100
       suggestions.push({
         product_name: p.product_name, store: p.store, current_price: price,
         suggested_price: newPrice, change_pct: 10,
         rule: "ROAS downtrend", rule_id: "roas_downtrend",
-        reason: `ROAS ${roas.toFixed(2)}x (between 1.0–2.2). Ascend Drafting SOP rule 9: raise price ≥10%, re-check after 7 days.`,
+        reason: `ROAS ${roas.toFixed(2)}x (between 1.7–2.2). Ascend Drafting SOP rule 9: raise price ≥10%, re-check after 7 days.`,
         priority: "high", metrics, cooldown_until: null,
         target_price: null, steps_info: "", all_steps: [],
       })
@@ -238,18 +243,18 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[])
     }
 
     // Rule 5: COGS% too high (> 40% of price) — applies to ALL stores with COGS data
-    if (p.cogs_usd !== null && p.cogs_usd > 0 && price > 0 && (p.cogs_usd / price) > 0.40) {
-      const cogsPct = (p.cogs_usd / price) * 100
-      const targetPrice = p.cogs_usd / 0.30
+    if (cogs !== null && cogs > 0 && p.cogs_usd !== null && price > 0 && (cogs / price) > 0.40) {
+      const cogsPct = (cogs / price) * 100
+      const targetPrice = cogs / 0.30
       const step = ladderStep(price, targetPrice)
       if (step) {
-        const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, p.cogs_usd) : []
+        const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, cogs) : []
         suggestions.push({
           product_name: p.product_name, store: p.store, current_price: price,
           suggested_price: step.price,
           change_pct: step.pct,
           rule: "COGS% too high", rule_id: "high_cogs",
-          reason: `COGS is ${cogsPct.toFixed(0)}% of price ($${p.cogs_usd.toFixed(2)} / $${price.toFixed(2)}).${step.stepsInfo ? ` ${step.stepsInfo} toward target 30%.` : " Target: under 30%."}`,
+          reason: `COGS is ${cogsPct.toFixed(0)}% of price ($${p.cogs_usd.toFixed(2)} USD vs ${price.toFixed(2)} ${STORE_CURRENCY[p.store] || "EUR"}).${step.stepsInfo ? ` ${step.stepsInfo} toward target 30%.` : " Target: under 30%."}`,
           priority: "normal", metrics, cooldown_until: null,
           target_price: step.stepsInfo ? Math.ceil(targetPrice * 100) / 100 : null,
           steps_info: step.stepsInfo,
@@ -277,9 +282,9 @@ const cachedSuggestions = unstable_cache(
     const catalog = await catalogRes.json()
     const products: CatalogProduct[] = catalog.products || []
     const stores: StoreSummary[] = catalog.stores || []
-    return { suggestions: generateSuggestions(products, stores), period: catalog.period }
+    return { suggestions: generateSuggestions(products, stores, await fetchLatestEurRates()), period: catalog.period }
   },
-  ["price-suggestions-v1"],
+  ["price-suggestions-v2"],
   { revalidate: 1800 },
 )
 
@@ -306,7 +311,8 @@ export async function GET(req: NextRequest) {
       const changeMap = new Map<string, string>()
       for (const c of recentChanges) {
         const key = `${c.product_name}::${c.store}`
-        changeMap.set(key, c.created_at)
+        const prev = changeMap.get(key)
+        if (!prev || new Date(c.created_at).getTime() > new Date(prev).getTime()) changeMap.set(key, c.created_at) // latest change sets the cooldown
       }
       for (const s of suggestions) {
         const key = `${s.product_name}::${s.store}`
@@ -361,6 +367,7 @@ export async function POST(req: NextRequest) {
     .eq("store", store)
     .eq("status", "applied")
     .gte("created_at", sevenDaysAgo)
+    .order("created_at", { ascending: false })
     .limit(1)
 
   if (recent && recent.length > 0) {

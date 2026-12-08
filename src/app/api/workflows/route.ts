@@ -18,7 +18,7 @@ export async function GET() {
     db.from("competitor_scan_state").select("last_scanned,last_ok").gte("last_scanned", dayAgo),
   ])
   const risky = riskyProducts(complaintEvents(refunds.data || [], tickets.data || []))
-  const told = new Set((flags.data || []).filter((f) => f.kind === "risky" && ["supplier_told", "cleared"].includes(f.status)).map((f) => `${f.store}|${String(f.product_title).toLowerCase()}`))
+  const told = new Set((flags.data || []).filter((f) => f.kind === "risky" && ["supplier_told", "cleared"].includes(f.status)).map((f) => `${f.store}|${String(f.product_title).trim().toLowerCase()}`))
   return NextResponse.json({
     refreshRuns: log.data || [],
     refreshError: log.error?.message || null,

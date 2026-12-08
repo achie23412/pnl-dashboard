@@ -25,6 +25,17 @@ async function pageData<T>(origin: string, cookie: string, path: string, timeout
   }
 }
 
+// Every ticked issue key. Supabase returns at most 1000 rows per request, so page through them.
+async function doneIssueKeys(db: ReturnType<typeof getServiceClient>) {
+  const rows: { auto_key: string; done: boolean }[] = []
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await db.from("todos").select("auto_key,done").eq("source", "auto").eq("done", true).like("auto_key", "issue:%").order("auto_key").range(i, i + 999)
+    if (error) return { data: rows, error }
+    rows.push(...(data || []))
+    if (!data || data.length < 1000) return { data: rows, error: null }
+  }
+}
+
 const digits = (s: string | null | undefined) => String(s || "").replace(/\D/g, "")
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
 
@@ -39,7 +50,7 @@ export async function GET(req: NextRequest) {
     db.from("cs_refunds").select("shopify_order_id").gte("refund_date", daysAgo(30)),
     db.from("cs_product_flags").select("store,product_title").eq("kind", "price"),
     db.from("cs_product_flags").select("store,product_title,status").eq("kind", "quality"),
-    db.from("todos").select("auto_key,done").eq("source", "auto").eq("done", true).like("auto_key", "issue:%"),
+    doneIssueKeys(db),
     pageData<IssueInput["supplier"]>(origin, cookie, "/api/supplier-data", 40000),
     pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000),
     pageData<{ disputes: IssueInput["disputes"] }>(origin, cookie, "/api/disputes", 45000),

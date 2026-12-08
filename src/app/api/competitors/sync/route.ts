@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   const domains = competitors.map((c: Record<string, unknown>) => c.domain as string)
   const { data: existing } = await db
     .from("competitors")
-    .select("domain, visits_month, last_full_month_visits, prior_month_visits")
+    .select("domain, visits_month, last_full_month_visits, prior_month_visits, status, niche")
     .in("domain", domains)
 
   const snap = new Map(
@@ -35,6 +35,8 @@ export async function POST(req: NextRequest) {
         visits_month: e.visits_month as string | null,
         last_full_month_visits: e.last_full_month_visits as number | null,
         prior_month_visits: e.prior_month_visits as number | null,
+        status: e.status as string | null,
+        niche: e.niche as string | null,
       },
     ]),
   )
@@ -69,8 +71,9 @@ export async function POST(req: NextRequest) {
       est_monthly_revenue: c.est_monthly_revenue ?? null,
       est_units_sold: c.est_units_sold ?? null,
       trendtrack_id: c.trendtrack_id ?? null,
-      niche: c.niche || "",
-      status: c.status || "watching",
+      // keep what was set on the tracker (e.g. "removed", a niche typed by hand) unless the sync sends one
+      niche: c.niche || ex?.niche || "",
+      status: c.status || ex?.status || "watching",
       last_synced: new Date().toISOString(),
       last_checked: new Date().toISOString().split("T")[0],
       last_full_month_visits: lfmVisits,

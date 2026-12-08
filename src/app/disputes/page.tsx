@@ -23,7 +23,7 @@ const EVIDENCE = [
 const OPEN = ["NEEDS_RESPONSE", "needs_response", "open"]
 const REVIEW = ["UNDER_REVIEW", "under_review"]
 const label = (s: string) => s.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase())
-const daysLeft = (d: string | null) => (d ? Math.ceil((Date.parse(d + (d.length === 10 ? "T23:59:59Z" : "")) - Date.now()) / 86400000) : null)
+const daysLeft = (d: string | null) => (d ? Math.floor((Date.parse(d + (d.length === 10 ? "T23:59:59Z" : "")) - Date.now()) / 86400000) : null)
 const money = (n: number | null, c: string | null) => (n == null ? "—" : `${c === "USD" ? "$" : c === "GBP" ? "£" : "€"}${n.toFixed(2)}`)
 
 export default function DisputesPage() {

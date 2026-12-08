@@ -79,8 +79,23 @@ const money = (n: number, cur: string) => `${SYM[cur] || cur + " "}${n.toFixed(n
 const x = (r: number | null) => (r == null ? "—" : `${r.toFixed(2)}x`)
 const key = (p: { store: string; product_name: string }) => `${p.store}|${p.product_name}`
 
+// Look-up by "store|name", with a fallback on Shopify product id: a product without sales in a short
+// window is named after its Google Shopping title there, not its Shopify title as in the 30 days.
 function index(list: WindowProduct[]) {
-  return new Map(list.map((p) => [key(p), p]))
+  const byKey = new Map(list.map((p) => [key(p), p]))
+  const byId = new Map<string, WindowProduct>()
+  for (const p of list) for (const pid of p.product_ids || []) if (!byId.has(`${p.store}|${pid}`)) byId.set(`${p.store}|${pid}`, p)
+  return {
+    get(p: WindowProduct): WindowProduct | undefined {
+      const hit = byKey.get(key(p))
+      if (hit) return hit
+      for (const pid of p.product_ids || []) {
+        const h = byId.get(`${p.store}|${pid}`)
+        if (h) return h
+      }
+      return undefined
+    },
+  }
 }
 
 const SINCE_LIVE_CAVEAT =
@@ -100,9 +115,9 @@ export function buildAlerts(input: AlertInput): Alert[] {
     const th = st.spend_threshold
     const spend = p.ad_spend
     const roas30 = p.roas ?? (spend > 0 ? p.sales_revenue / spend : null)
-    const r14 = i14.get(key(p))
-    const r7 = i7.get(key(p))
-    const prev = iPrev.get(key(p))
+    const r14 = i14.get(p)
+    const r7 = i7.get(p)
+    const prev = iPrev.get(p)
     const roas14 = r14?.roas ?? null
     const roas7 = r7?.roas ?? null
     const base = { store: p.store, product: p.product_name, product_ids: p.product_ids }

@@ -29,7 +29,7 @@ export async function quotedLineCosts(dateFrom: string, dateTo: string): Promise
     fetchOrderCostItems(dateFrom, dateTo),
     fetchShipgoodsSheet(),
     // Shopify product id -> handle (daily catalog scan); paged, the table is over 1,000 rows
-    selectAll<{ store: string; shopify_product_id: string; handle: string | null }>(getServiceClient(), "own_products", "store,shopify_product_id,handle"),
+    selectAll<{ store: string; shopify_product_id: string; handle: string | null }>(getServiceClient(), "own_products", "store,shopify_product_id,handle", undefined, "id"),
   ])
   const handleOf = new Map(own.filter((o) => o.handle).map((o) => [`${o.store}:${o.shopify_product_id}`, String(o.handle).toLowerCase()]))
   const quoteOf = new Map<string, Quote>(quotes.map((q) => [`${q.store}:${q.handle}`, q]))

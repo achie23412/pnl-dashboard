@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic"
 // visitor of the day doesn't wait ~30 s for ShipGoods. The catalog keeps them for 15 minutes and
 // refreshes them in the background after that.
 export async function GET(req: NextRequest) {
-  if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   // First save the last 7 days of ShipGoods costs (~2 pages), so the catalogs below read them

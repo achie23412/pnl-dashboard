@@ -55,7 +55,7 @@ interface StoreRow {
   spendByChannel: Record<string, number>
 }
 
-interface OrderCogsRow { store: string; cogs_usd: number; priced: number; pending: number; priced_usd: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }
+interface OrderCogsRow { store: string; date: string; cogs_usd: number; priced: number; pending: number; priced_usd: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }
 
 interface AdPerfRow {
   store: string
@@ -174,9 +174,9 @@ export default function DailyReportPage() {
     if (!silent) setOrderCogs(null)
     let cogsLoad: Promise<void> = Promise.resolve()
     if (nDays <= 31) {
-      cogsLoad = fetch(`/api/order-cogs?from=${from}&to=${to}`)
+      cogsLoad = fetch(`/api/order-cogs?from=${from}&to=${to}&by=day`) // per day, so each day converts at its own rate
         .then((r) => (r.ok ? r.json() : silent ? null : { rows: [] }))
-        .then((d) => { if (d && !stale()) setOrderCogs(d.rows || []) })
+        .then((d) => { if (d && !stale()) setOrderCogs(dropStopped(d.rows || [])) })
         .catch(() => { if (!silent && !stale()) setOrderCogs([]) })
     } else setOrderCogs([])
     // Ad performance (clicks, impressions, CTR, CPC), up to the last 92 days, rebuilt per hourly refresh
@@ -211,19 +211,20 @@ export default function DailyReportPage() {
       const totalSpend = sp.reduce((sum, r) => sum + r.spend, 0)
       const totalRefund = ref.reduce((sum, r) => sum + toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates), 0)
 
-      const oc = orderCogs?.find((r) => r.store === s)
-      let cogsUsd: number
+      // USD → EUR at each order day's own ECB rate (not the range's last day)
+      const oc = (orderCogs || []).filter((r) => r.store === s)
+      const ocPriced = oc.reduce((sum, r) => sum + r.priced, 0)
+      let totalCogs: number
       let cogsPending = 0
-      if (oc && oc.priced > 0) {
-        cogsUsd = oc.cogs_usd
-        cogsPending = oc.pending
+      if (ocPriced > 0) {
+        totalCogs = oc.reduce((sum, r) => sum + toEur(r.cogs_usd, COGS_CURRENCY, r.date, rates), 0)
+        cogsPending = oc.reduce((sum, r) => sum + r.pending, 0)
       } else if (cg.length > 0) {
-        cogsUsd = cg.reduce((sum, r) => sum + r.cogs, 0)
+        totalCogs = cg.reduce((sum, r) => sum + toEur(r.cogs, COGS_CURRENCY, r.date, rates), 0)
       } else {
-        cogsUsd = 0
+        totalCogs = 0
         cogsPending = totalOrders
       }
-      const totalCogs = toEur(cogsUsd, COGS_CURRENCY, date, rates)
 
       // Revenue is gross (order rows only); refunds are subtracted here.
       // Same as the profit sheet: minus transaction fee (% of gross) and media buyer fee (% of ad spend)

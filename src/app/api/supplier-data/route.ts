@@ -20,6 +20,8 @@ export const maxDuration = 30
 export const dynamic = "force-dynamic"
 const TTL = 2 * 60_000
 let cached: { at: number; res: Promise<{ status: number; body: unknown }> } | null = null
+// Last good answer: a ShipGoods error (e.g. 429 rate limit) shows this instead of an error page
+let lastGood: { body: Record<string, unknown> } | null = null
 
 export async function GET() {
   if (!cached || Date.now() - cached.at > TTL) {
@@ -29,6 +31,11 @@ export async function GET() {
     p.then((r) => { if (r.status !== 200 && cached === entry) cached = null }, () => { if (cached === entry) cached = null })
   }
   const r = await cached.res
+  if (r.status === 200) lastGood = { body: r.body as Record<string, unknown> }
+  else if (lastGood) {
+    const err = (r.body as { error?: string } | null)?.error || `HTTP ${r.status}`
+    return NextResponse.json({ ...lastGood.body, stale: true, stale_error: err }, { headers: { "Cache-Control": "no-store" } })
+  }
   return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } })
 }
 
@@ -50,7 +57,7 @@ async function build() {
       Promise.all(sheetStores.map((st) => fetchQuotes(st).catch(() => [] as Quote[]))),
       // Shopify product id -> handle (from the daily catalog scan), to match quotes by STORE LINK
       // (paged: own_products is over 1,000 rows, a plain select stopped at 1,000)
-      selectAll<{ store: string; shopify_product_id: string; handle: string | null }>(getServiceClient(), "own_products", "store,shopify_product_id,handle").catch(() => []),
+      selectAll<{ store: string; shopify_product_id: string; handle: string | null }>(getServiceClient(), "own_products", "store,shopify_product_id,handle", undefined, "id").catch(() => []),
       fetchLatestEurRates(),
     ])
     // ShipGoods' sold_price is the Shopify price in the shop's own currency (C&C £59.95 = £, checked

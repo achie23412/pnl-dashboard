@@ -34,7 +34,7 @@ type Case = {
 
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "—")
-const asCur = (c: string): Currency => (c === "USD" || c === "GBP" ? c : "EUR")
+const asCur = (c: string): Currency => (c === "USD" || c === "GBP" || c === "AUD" ? c : "EUR")
 // "Women's Lace Bodice Midi Dress – …" → "dress"
 const productType = (title: string) => {
   const head = title.split(/\s[–—|-]\s/)[0].toLowerCase().replace(/[^a-z ]/g, " ").trim().split(/\s+/)

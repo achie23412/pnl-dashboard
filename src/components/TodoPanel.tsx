@@ -85,6 +85,8 @@ const SHOW = 8
 // Last full list, so the panel shows everything at once and then refreshes quietly
 const CACHE_KEY = "cache:todos:v1"
 type Snapshot = { today: string; auto: MustDo[]; custom: CustomTodo[]; doneKeys: string[]; issues: MustDo[]; issuesMissing: string[] }
+const amsterdamDay = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
 
 export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
   const ownEvents = useCalendarEvents()
@@ -110,7 +112,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
   const [refreshing, setRefreshing] = useState(true)
   useEffect(() => {
     const c = readCache<Snapshot>(CACHE_KEY)
-    if (!c) return
+    // A list from an earlier day has yesterday's must-dos and ticks: wait for today's list instead
+    if (!c || c.today !== amsterdamDay()) return
     setToday(c.today)
     setAuto(c.auto)
     setCustom(c.custom)
@@ -124,16 +127,32 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
 
   // Ticks/removals still being saved: a live reload then would show the old state for a moment, so it waits.
   const writing = useRef(0)
+  // When the last tick/removal started, and each must-do ticked here (key -> done, when). A list that was
+  // requested before a tick (the issues request can take 45 s) must not undo that tick when it arrives.
+  const lastWrite = useRef(0)
+  const ticked = useRef(new Map<string, { done: boolean; at: number }>())
+  const keepTicks = <T extends { key: string; done: boolean }>(xs: T[], started: number): T[] =>
+    xs.map((x) => {
+      const t = ticked.current.get(x.key)
+      return t && t.at >= started ? { ...x, done: t.done } : x
+    })
   const load = useCallback(async (silent = false) => {
+    const started = Date.now()
     try {
       const res = await fetch("/api/todos", { cache: "no-store" })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
-      if (silent && writing.current > 0) return
+      if (silent && (writing.current > 0 || lastWrite.current >= started)) return
+      const keys = new Set<string>(data.doneKeys)
+      ticked.current.forEach((t, k) => {
+        if (t.at < started) return
+        if (t.done) keys.add(k)
+        else keys.delete(k)
+      })
       setToday(data.today)
-      setAuto(data.auto)
+      setAuto(keepTicks(data.auto as MustDo[], started))
       setCustom(data.custom)
-      setDoneKeys(new Set(data.doneKeys))
+      setDoneKeys(keys)
       setError(null)
       onCustomChange?.(data.custom)
     } catch (e) {
@@ -145,16 +164,19 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
   // First load: both requests together, then one update of the screen
 
   const loadIssues = useCallback(
-    (silent = false) =>
-      fetch("/api/todos/issues", { cache: "no-store" })
+    (silent = false) => {
+      const started = Date.now()
+      return fetch("/api/todos/issues", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
         .then((d) => {
           if (silent && writing.current > 0) return
-          setIssues(d.auto || [])
+          setIssues(keepTicks((d.auto || []) as MustDo[], started))
           setIssuesMissing(d.missing || [])
           setIssuesState("done")
         })
-        .catch(() => { if (!silent) setIssuesState("error") }),
+        .catch(() => { if (!silent) setIssuesState("error") })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   )
   useEffect(() => {
@@ -166,9 +188,10 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
     writeCache(CACHE_KEY, { today, auto, custom, doneKeys: Array.from(doneKeys), issues, issuesMissing } satisfies Snapshot)
   }, [today, auto, custom, doneKeys, issues, issuesMissing, refreshing])
   useLiveReload(() => Promise.all([load(true), loadIssues(true)]))
-  const trackWrite = async (p: Promise<unknown>) => {
+  const trackWrite = async <T,>(p: Promise<T>): Promise<T> => {
     writing.current++
-    try { await p } finally { writing.current-- }
+    lastWrite.current = Date.now()
+    try { return await p } finally { writing.current-- }
   }
 
   // Calendar must-dos: today's events (not plain season markers) + must-do deadlines in the next 2 days
@@ -199,21 +222,27 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
     (a, b) => Number(a.done) - Number(b.done) || (a.priority === "high" ? 0 : 1) - (b.priority === "high" ? 0 : 1),
   )
 
-  const toggleAuto = async (t: MustDo) => {
-    const next = !t.done
-    setAuto((xs) => xs.map((x) => (x.key === t.key ? { ...x, done: next } : x)))
-    setIssues((xs) => xs.map((x) => (x.key === t.key ? { ...x, done: next } : x)))
+  const setTick = (key: string, done: boolean) => {
+    ticked.current.set(key, { done, at: Date.now() })
+    setAuto((xs) => xs.map((x) => (x.key === key ? { ...x, done } : x)))
+    setIssues((xs) => xs.map((x) => (x.key === key ? { ...x, done } : x)))
     setDoneKeys((s) => {
       const n = new Set(s)
-      if (next) n.add(t.key)
-      else n.delete(t.key)
+      if (done) n.add(key)
+      else n.delete(key)
       return n
     })
-    await trackWrite(fetch("/api/todos", {
+  }
+  const toggleAuto = async (t: MustDo) => {
+    const next = !t.done
+    setTick(t.key, next)
+    // Not saved (e.g. the coach login can only view, or the database failed): show the real state again
+    const ok = await trackWrite(fetch("/api/todos", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ auto_key: t.key, label: t.title, done: next }),
-    }))
+    }).then((r) => r.ok).catch(() => false))
+    if (!ok) setTick(t.key, !next)
   }
 
   const toggleCustom = async (t: CustomTodo) => {

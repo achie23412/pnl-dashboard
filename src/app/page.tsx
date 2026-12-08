@@ -162,8 +162,11 @@ export default function Dashboard() {
     for (const o of orderCogsDay) {
       const n = o.priced + o.pending
       if (n <= 0) continue
-      const notInShipgoods = Math.max(0, (ordersAt.get(`${o.store}|${o.date}`) || 0) - n)
-      shipgoods.set(`${o.store}|${o.date}`, toEur(o.cogs_usd + notInShipgoods * (o.cogs_usd / n), COGS_CURRENCY, o.date, rates))
+      // Unpriced = pending in ShipGoods + orders ShipGoods doesn't have yet; each at the day's average
+      // priced cost (store average when nothing is priced yet), never at $0
+      const unpriced = Math.max(n, ordersAt.get(`${o.store}|${o.date}`) || 0) - o.priced
+      const avg = o.priced > 0 ? o.cogs_usd / o.priced : AVG_COGS_PER_ORDER[o.store] || 0
+      shipgoods.set(`${o.store}|${o.date}`, toEur(o.cogs_usd + unpriced * avg, COGS_CURRENCY, o.date, rates))
     }
     return [
       ...base.filter((r) => !shipgoods.has(`${r.store}|${r.date}`)),
@@ -179,7 +182,9 @@ export default function Dashboard() {
 
   const [dateFrom, dateTo] = getDateRange(preset, customFrom, customTo)
   const [prevFrom, prevTo] = getPreviousRange(dateFrom, dateTo)
-  const todayStr = new Date().toISOString().slice(0, 10)
+  // Browser's own calendar day, the same day the date presets use (not UTC)
+  const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+  const todayStr = localDay(new Date())
   const showComparison = dateTo < todayStr || preset === "yesterday" || preset === "last_month"
 
   // ShipGoods order costs per store per day for the last 31 days of the range (same source as Daily Report)
@@ -193,7 +198,7 @@ export default function Dashboard() {
     let live = true
     fetch(cogsRange(dateFrom, dateTo))
       .then((r) => (r.ok ? r.json() : { rows: [] }))
-      .then((d) => live && setOrderCogsDay(d.rows || []))
+      .then((d) => live && setOrderCogsDay(dropStopped(d.rows || [])))
       .catch(() => {})
     return () => {
       live = false
@@ -204,7 +209,7 @@ export default function Dashboard() {
     const url = cogsUrl.current
     return fetch(url)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d?.rows && cogsUrl.current === url) setOrderCogsDay(d.rows) })
+      .then((d) => { if (d?.rows && cogsUrl.current === url) setOrderCogsDay(dropStopped(d.rows)) })
       .catch(() => {})
   })
 
@@ -445,7 +450,7 @@ export default function Dashboard() {
     const ALERT_RECENT_DAYS = 3
     const ALERT_BASELINE_DAYS = 7
     const MIN_RECENT_SPEND = 30
-    const dayStr = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
+    const dayStr = (offset: number) => { const d = new Date(); d.setDate(d.getDate() - offset); return localDay(d) }
     const recentFrom = dayStr(ALERT_RECENT_DAYS)
     const baselineFrom = dayStr(ALERT_RECENT_DAYS + ALERT_BASELINE_DAYS)
     const inRecent = (d: string) => d >= recentFrom && d < todayStr

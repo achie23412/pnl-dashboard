@@ -197,7 +197,7 @@ export async function syncRefundSheets(): Promise<{ enriched: number; added: num
   if (!rows.length) return { enriched, added, credits, notes }
 
   const fx = await fetchLatestEurRates()
-  const eur = (amount: number, cur: string) => Math.round((amount / (cur === "USD" ? fx.USD : cur === "GBP" ? fx.GBP : 1)) * 100) / 100
+  const eur = (amount: number, cur: string) => Math.round((amount / (cur === "USD" ? fx.USD : cur === "GBP" ? fx.GBP : cur === "AUD" ? fx.AUD : 1)) * 100) / 100
   const tag = (k: string) => `[refund-sheet:${k}]`
 
   // Everything already in the logs that came from a sheet

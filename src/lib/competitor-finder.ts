@@ -76,14 +76,15 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
   const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10)
 
   const [planner, products, competitors, base] = await Promise.all([
-    selectAll<{ keyword: string; avg_monthly: number }>(db, "season_keywords", "keyword,avg_monthly", (q) => q.eq("country", market)).catch(() => []),
+    selectAll<{ keyword: string; avg_monthly: number }>(db, "season_keywords", "keyword,avg_monthly", (q) => q.eq("country", market), "keyword").catch(() => []),
     selectAll<{ competitor_domain: string; title: string; vendor: string | null; markets: string[]; bestseller_rank: number | null }>(
       db,
       "competitor_products",
       "competitor_domain,title,vendor,markets,bestseller_rank",
       (q) => q.gte("last_seen", since),
+      "id",
     ).catch(() => []),
-    selectAll<{ domain: string; markets: string[] | null; status: string }>(db, "competitors", "domain,markets,status").catch(() => []),
+    selectAll<{ domain: string; markets: string[] | null; status: string }>(db, "competitors", "domain,markets,status", undefined, "id").catch(() => []),
     readFile(path.join(process.cwd(), "public", LOCAL_KW_FILE[market] || "keywords.json"), "utf8")
       .then((t) => JSON.parse(t) as { k: string; uk?: number; us?: number; vol?: number }[])
       .catch(() => []),

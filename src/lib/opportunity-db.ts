@@ -16,12 +16,15 @@ export type Db = ReturnType<typeof getServiceClient>
 // Competitor products considered "current" for recommendations.
 export const ACTIVE_WINDOW_DAYS = 45
 
-export async function selectAll<T>(db: Db, table: string, columns: string, apply?: (q: any) => any): Promise<T[]> {
+// `key` = a unique column (e.g. "id") to page in a fixed order: without one the database may return
+// rows in a different order per page, so some are skipped and others counted twice.
+export async function selectAll<T>(db: Db, table: string, columns: string, apply?: (q: any) => any, key?: string): Promise<T[]> {
   const out: T[] = []
   const PAGE = 1000
   for (let offset = 0; offset < 100000; offset += PAGE) {
     let q = db.from(table).select(columns).range(offset, offset + PAGE - 1)
     if (apply) q = apply(q)
+    if (key) q = q.order(key)
     const { data, error } = await q
     if (error) throw new Error(`${table}: ${error.message}`)
     const rows = (data || []) as T[]
@@ -74,10 +77,10 @@ export async function setStatus(db: Db, id: number, to: OppStatus, note: string,
 export async function recomputeOpportunities(db: Db): Promise<{ created: number; updated: number; resurfaced: number; removed: number; total: number }> {
   const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
   const [products, own, events, existing] = await Promise.all([
-    selectAll<CompetitorProduct>(db, "competitor_products", "*", (q) => q.gte("last_seen", since)),
-    selectAll<OwnProduct>(db, "own_products", "store,shopify_product_id,title,product_type"),
+    selectAll<CompetitorProduct>(db, "competitor_products", "*", (q) => q.gte("last_seen", since), "id"),
+    selectAll<OwnProduct>(db, "own_products", "store,shopify_product_id,title,product_type", undefined, "id"),
     loadEvents(db),
-    selectAll<OppRow>(db, "opportunities", "id,cluster_key,status,evidence,competitor_count,competitor_count_at_decision,target_store,notes"),
+    selectAll<OppRow>(db, "opportunities", "id,cluster_key,status,evidence,competitor_count,competitor_count_at_decision,target_store,notes", undefined, "id"),
   ])
   const drafts = buildOpportunities({ products, own, events })
   let resurfaced = 0
