@@ -21,6 +21,19 @@ export const QC_MIN_PHOTOS = 5
 export function qcComplete(photos: number, videos: number, answered: boolean): boolean {
   return answered && (photos >= QC_MIN_PHOTOS + 1 || (photos >= QC_MIN_PHOTOS && videos >= 1))
 }
+// What's still missing from the supplier's replies (empty when complete)
+export function qcMissing(photos: number, videos: number, answered: boolean): string[] {
+  return [
+    photos < QC_MIN_PHOTOS ? `${QC_MIN_PHOTOS - photos} photo${QC_MIN_PHOTOS - photos > 1 ? "s" : ""}` : "",
+    photos <= QC_MIN_PHOTOS && videos < 1 ? "a stitching photo or fabric video" : "",
+    answered ? "" : "the answer to question 8",
+  ].filter(Boolean)
+}
+
+// Reminder in the thread when the checklist isn't complete: first after QC_REPLY_HOURS, then every
+// QC_REMIND_EVERY_HOURS, at most QC_MAX_REMINDERS times
+export const QC_REMIND_EVERY_HOURS = 24
+export const QC_MAX_REMINDERS = 3
 
 export const QC_STATUSES = [
   { value: "open", label: "Needs QC", tone: "red" as const },
@@ -46,5 +59,5 @@ export type QcData = {
   product_id?: string; orders?: number; units?: number; fifth_order?: string | null; open_at?: string
   slack_channel?: string; slack_ts?: string; requested_at?: string
   replies?: number; last_reply_at?: string | null; last_reply?: string | null; synced_at?: string; done_by?: "slack" | "reply" | "page"
-  photos?: number; videos?: number; answered?: boolean
+  photos?: number; videos?: number; answered?: boolean; reminders?: number; last_reminder_at?: string
 }

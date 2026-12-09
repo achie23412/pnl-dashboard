@@ -7,7 +7,7 @@ import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
 import { postText, slackApi } from "./coach-report"
 
-import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHECKLIST, qcComplete, type QcProduct, type QcData } from "./qc-constants"
+import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHECKLIST, qcComplete, qcMissing, QC_REMIND_EVERY_HOURS, QC_MAX_REMINDERS, type QcProduct, type QcData } from "./qc-constants"
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
 // Add-ons that aren't physical products (no quality check)
@@ -181,11 +181,13 @@ const DONE_REACTIONS = ["white_check_mark", "heavy_check_mark", "ballot_box_with
 // Read every waiting thread back from Slack. The check moves to Done once the supplier's replies cover
 // the checklist (qcComplete: 5 photos + a stitching photo or video + a written answer to item 8), or
 // when someone puts a ✅ on the post. Needs the bot scopes groups:history and files:read. Needs the bot scope groups:history (private channel) on the PnL Coach Report app.
-export async function syncQcSlack(): Promise<{ checked: number; replied: number; done: number; error?: string }> {
-  if (!process.env.SLACK_BOT_TOKEN) return { checked: 0, replied: 0, done: 0, error: "SLACK_BOT_TOKEN not set in Vercel" }
+// remind: post a reminder in threads that are past the deadline (only the scheduled runs do this).
+export async function syncQcSlack(remind = false): Promise<{ checked: number; replied: number; done: number; reminded: number; error?: string }> {
+  let reminded = 0
+  if (!process.env.SLACK_BOT_TOKEN) return { checked: 0, replied: 0, done: 0, reminded, error: "SLACK_BOT_TOKEN not set in Vercel" }
   const db = getServiceClient()
   const { data, error } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").eq("status", "requested")
-  if (error) return { checked: 0, replied: 0, done: 0, error: error.message }
+  if (error) return { checked: 0, replied: 0, done: 0, reminded, error: error.message }
   let checked = 0, replied = 0, done = 0
   for (const r of (data || []) as FlagRow[]) {
     const d = r.data || {}
@@ -195,7 +197,7 @@ export async function syncQcSlack(): Promise<{ checked: number; replied: number;
     try {
       msgs = ((await slackApi("conversations.replies", { channel, ts: d.slack_ts, limit: 200 }, false)).messages || []) as SlackMsg[]
     } catch (e) {
-      return { checked, replied, done, error: e instanceof Error ? e.message : String(e) }
+      return { checked, replied, done, reminded, error: e instanceof Error ? e.message : String(e) }
     }
     checked++
     const answers = msgs.filter((m) => m.ts !== d.slack_ts && !m.bot_id && !m.subtype)
@@ -215,16 +217,34 @@ export async function syncQcSlack(): Promise<{ checked: number; replied: number;
       last_reply: last?.text ? last.text.slice(0, 200) : null,
       ...(finished ? { done_by: tick ? ("slack" as const) : ("reply" as const) } : {}),
     }
+    // Reminder in the thread: checklist not complete QC_REPLY_HOURS after posting, then every
+    // QC_REMIND_EVERY_HOURS, at most QC_MAX_REMINDERS times
+    const hrs = (iso?: string) => (iso ? (Date.now() - Date.parse(iso)) / 3600000 : 0)
+    const sent = d.reminders || 0
+    const due = !finished && remind && sent < QC_MAX_REMINDERS && hrs(d.requested_at) >= QC_REPLY_HOURS
+      && (!d.last_reminder_at || hrs(d.last_reminder_at) >= QC_REMIND_EVERY_HOURS)
+    if (due) {
+      const missing = qcMissing(photos, videos, answered)
+      const text = answers.length
+        ? `:bell: *Reminder ${sent + 1}/${QC_MAX_REMINDERS}:* this quality check is still incomplete. Still missing: ${missing.join(", ")}. Please add it in this thread today.`
+        : `:bell: *Reminder ${sent + 1}/${QC_MAX_REMINDERS}:* we haven't received the quality check for this product yet (asked ${Math.floor(hrs(d.requested_at))} hours ago). Please reply in this thread today with the checklist above.`
+      try {
+        await postText(channel, text, false, undefined, d.slack_ts)
+        next.reminders = sent + 1
+        next.last_reminder_at = now()
+        reminded++
+      } catch { /* try again on the next run */ }
+    }
     await db.from("cs_product_flags").update(finished ? { status: "ok", data: next, updated_at: now() } : { data: next })
       .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
   }
-  return { checked, replied, done }
+  return { checked, replied, done, reminded }
 }
 
 // Cron (every 2 hours, 08:30–20:30 Amsterdam): new 5-sales rows, post the next batch to Slack, then read the replies back
 export async function runQcTrigger(): Promise<Record<string, unknown>> {
   const added = await addNewRows()
   const slack = await postOpenToSlack()
-  const sync = await syncQcSlack()
+  const sync = await syncQcSlack(true)
   return { added: added.added, total_5_plus: added.total, ...slack, sync, errors: added.errors }
 }

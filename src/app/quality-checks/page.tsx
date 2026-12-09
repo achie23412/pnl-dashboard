@@ -14,7 +14,7 @@ import {
   complaintEvents, productKey, daysAgo, QUALITY_REASONS, QUALITY_RATE, QUALITY_MIN_UNITS, type ComplaintEvent,
 } from "@/lib/product-complaints"
 import type { ProductFlag } from "@/app/api/product-flags/route"
-import { QC_SALES, QC_STATUSES, QC_REPLY_HOURS, QC_MIN_PHOTOS, slackThreadUrl, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "@/lib/qc-constants"
+import { QC_SALES, QC_STATUSES, QC_REPLY_HOURS, QC_MIN_PHOTOS, QC_MAX_REMINDERS, qcMissing, slackThreadUrl, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "@/lib/qc-constants"
 
 // Where a 5-sales quality check stands, from its row in cs_product_flags (kind "qc") and the Slack sync
 type QcStage = "todo" | "waiting" | "late" | "replied" | "done" | "problem" | "drafted"
@@ -38,16 +38,14 @@ function qcStage(flag?: ProductFlag): { stage: QcStage; label: string; tone: "re
   if (st === "drafted") return { stage: "drafted", label: "Drafted", tone: "grey", detail: flag!.updated_at.slice(0, 10), link }
   if (st === "requested") {
     const since = d.requested_at || flag!.updated_at
+    const r = d.reminders || 0
+    const reminderText = r ? ` Reminder ${r}/${QC_MAX_REMINDERS} sent ${ago(d.last_reminder_at)}${r >= QC_MAX_REMINDERS ? ": no more automatic reminders, chase the supplier yourself" : ""}.` : ""
     if ((d.replies || 0) > 0) {
       const p = d.photos || 0, v = d.videos || 0
-      const missing = [
-        p < QC_MIN_PHOTOS ? `${QC_MIN_PHOTOS - p} photo${QC_MIN_PHOTOS - p > 1 ? "s" : ""}` : "",
-        p <= QC_MIN_PHOTOS && v < 1 ? "a stitching photo or fabric video" : "",
-        d.answered ? "" : "the answer to question 8",
-      ].filter(Boolean)
-      return { stage: "replied", label: "Reply incomplete", tone: "blue", detail: `${p} photos · ${v} video${missing.length ? ` · still missing: ${missing.join(", ")}` : ""}. Ask for the rest in the thread, or ✅ the post to accept it.`, link }
+      const missing = qcMissing(p, v, !!d.answered)
+      return { stage: "replied", label: "Reply incomplete", tone: "blue", detail: `${p} photos · ${v} video${missing.length ? ` · still missing: ${missing.join(", ")}` : ""}.${reminderText} Or ✅ the post to accept it.`, link }
     }
-    if (hoursSince(since) > QC_REPLY_HOURS) return { stage: "late", label: `No reply after ${QC_REPLY_HOURS}h`, tone: "red", detail: `Posted ${ago(since)}: chase the supplier in the thread`, link }
+    if (hoursSince(since) > QC_REPLY_HOURS) return { stage: "late", label: `No reply after ${QC_REPLY_HOURS}h`, tone: "red", detail: `Posted ${ago(since)}.${reminderText || " A reminder goes into the thread on the next run."}`, link }
     return { stage: "waiting", label: "In Slack: waiting", tone: "amber", detail: link ? `Posted ${ago(since)} · reply due within ${Math.max(1, Math.ceil(QC_REPLY_HOURS - hoursSince(since)))}h` : "Asked outside Slack", link }
   }
   return { stage: "todo", label: "Needs QC", tone: "red", detail: "Goes to the supplier's Slack automatically within 2 hours (08:30–20:30), or press Send", link: null }
@@ -193,7 +191,7 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. Once posted it moves to In Slack; when the supplier's replies cover the checklist (${QC_MIN_PHOTOS} photos, plus a stitching photo or a fabric video, plus an answer to question 8), or a ✅ is put on the post, it moves to Done. If the photos show a problem, set it to Problem found. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
+      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. Once posted it moves to In Slack; when the supplier's replies cover the checklist (${QC_MIN_PHOTOS} photos, plus a stitching photo or a fabric video, plus an answer to question 8), or a ✅ is put on the post, it moves to Done. Not complete after ${QC_REPLY_HOURS} hours: a reminder is posted in the thread automatically, then once a day (max ${QC_MAX_REMINDERS}). If the photos show a problem, set it to Problem found. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
         { label: `Needs QC (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "not in Slack yet", color: qcTodo.length ? "var(--red)" : undefined },
         { label: "QC in Slack", value: qc ? String(qcRows.filter((r) => ["waiting", "late", "replied"].includes(r.st.stage)).length) : "—", sub: `${qcRows.filter((r) => r.st.stage === "replied").length} replied · ${qcRows.filter((r) => r.st.stage === "late").length} late (${QC_REPLY_HOURS}h+)`, color: qcRows.some((r) => r.st.stage === "late") ? "var(--red)" : undefined },
