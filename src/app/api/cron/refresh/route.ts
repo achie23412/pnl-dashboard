@@ -146,7 +146,7 @@ export async function GET(req: NextRequest) {
     // Estimate COGS for Google stores using launch sheet averages
     let estCogsRows = 0
     try {
-      const cogsDateStores = new Set(cogs.map((c) => `${c.date}|${c.store}`))
+      const cogsDateStores = new Set(cogs.filter((c) => c.cogs > 0).map((c) => `${c.date}|${c.store}`))
       const revenueForEstimate = revenue.filter(
         (r) => r.orders > 0 && !cogsDateStores.has(`${r.date}|${r.store}`),
       )

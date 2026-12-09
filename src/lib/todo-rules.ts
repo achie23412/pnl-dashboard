@@ -76,7 +76,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
     // Break-even ROAS over the 10-day window: COGS % (actual, else estimated per order) + fee rate
     const wRev = rev.filter((r) => r.store === s && inWindow(r.date))
     const wCogs = cogs.filter((r) => r.store === s && inWindow(r.date))
-    const cogsDays = new Set(wCogs.map((r) => r.date))
+    const cogsDays = new Set(wCogs.filter((r) => Number(r.cogs) > 0).map((r) => r.date))
     const revTotal = sum(wRev, (r) => r.revenue)
     const cogsTotal =
       sum(wCogs, (r) => r.cogs) +

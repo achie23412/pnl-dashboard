@@ -408,7 +408,7 @@ export default function Dashboard() {
     const cogsDateStores = new Set<string>()
     for (const r of f.cogs) {
       cogsByDate.set(r.date, (cogsByDate.get(r.date) || 0) + r.cogs)
-      cogsDateStores.add(`${r.date}|${r.store}`)
+      if (Number(r.cogs) > 0) cogsDateStores.add(`${r.date}|${r.store}`) // a ShipGoods-refund-only day still gets the estimate
     }
 
     const refundByDate = new Map<string, number>()
@@ -507,7 +507,7 @@ export default function Dashboard() {
       // COGS % (actual, else estimated per order) + transaction fee rate.
       const wRev = revenueEur.filter((r) => r.store === s && inWindow(r.date))
       const wCogs = cogsEur.filter((r) => r.store === s && inWindow(r.date))
-      const cogsDays = new Set(wCogs.map((r) => r.date))
+      const cogsDays = new Set(wCogs.filter((r) => Number(r.cogs) > 0).map((r) => r.date))
       const revTotal = sum(wRev, (r) => r.revenue)
       const cogsTotal =
         sum(wCogs, (r) => r.cogs) +

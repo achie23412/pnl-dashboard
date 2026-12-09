@@ -79,7 +79,7 @@ export async function buildHub(): Promise<HubReport> {
     const orders = sum(R, (r) => r.orders)
     const spend = sum(S, (r) => r.spend)
     const refunds = sum(F, (r) => r.amount)
-    const cogsDays = new Set(C.map((r) => `${r.date}|${r.store}`))
+    const cogsDays = new Set(C.filter((r) => r.cogs > 0).map((r) => `${r.date}|${r.store}`))
     const cogsEst = sum(R.filter((r) => !cogsDays.has(`${r.date}|${r.store}`)), (r) => r.orders * toEur(AVG_COGS_PER_ORDER[r.store] || 0, COGS_CURRENCY, r.date, rates))
     const cogs = sum(C, (r) => r.cogs) + cogsEst
     const txn = sum(R, (r) => r.revenue * txnRate(r.store))

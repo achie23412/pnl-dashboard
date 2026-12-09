@@ -87,7 +87,9 @@ export async function buildCoachReport(): Promise<CoachReport> {
   const cogsDays = new Set<string>()
   for (const r of cg.data || []) {
     get(r.store, r.date).cogs += toEur(Number(r.cogs) || 0, COGS_CURRENCY, r.date, rates)
-    cogsDays.add(`${r.store}|${String(r.date).slice(0, 10)}`)
+    // Only a real bill counts as "this day has COGS": a day with just a ShipGoods refund (negative)
+    // still gets the estimate for its orders, plus the refund
+    if (Number(r.cogs) > 0) cogsDays.add(`${r.store}|${String(r.date).slice(0, 10)}`)
   }
   m.forEach((a, k) => {
     const [s, d] = k.split("|")

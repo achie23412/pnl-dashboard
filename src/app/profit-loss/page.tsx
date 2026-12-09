@@ -114,7 +114,7 @@ export default function ProfitLossPage() {
     const cogsDays = new Set<string>()
     for (const r of raw.cg) {
       get(r.store, r.date).cogs += toEur(Number(r.cogs) || 0, COGS_CURRENCY, r.date, rates)
-      cogsDays.add(`${r.store}|${r.date}`)
+      if (Number(r.cogs) > 0) cogsDays.add(`${r.store}|${r.date}`) // a ShipGoods-refund-only day still gets the estimate
     }
     // No COGS row for a day with orders → estimate from the average COGS per order
     m.forEach((row, k) => {
