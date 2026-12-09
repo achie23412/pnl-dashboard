@@ -1,6 +1,6 @@
 "use client"
 import { PageGuide } from "@/components/PageGuide"
-import { StatTile } from "@/components/ui"
+import { StatTile, DeltaPill } from "@/components/ui"
 
 interface StatCard {
   label: string
@@ -9,6 +9,7 @@ interface StatCard {
   color?: string
   onClick?: () => void // makes the tile a button (e.g. filters the list below)
   active?: boolean // shown with a blue ring while its filter is on
+  delta?: { pct: number; good: boolean } | null // green/red % pill vs the previous period
 }
 
 interface PageShellProps {
@@ -54,10 +55,10 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
             s.onClick ? (
               <button key={s.label} type="button" onClick={s.onClick} className="text-left rounded-2xl transition-transform hover:scale-[1.01]"
                 style={{ outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 2 }} title="Click to show these in the list below">
-                <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} />
+                <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
               </button>
             ) : (
-              <StatTile key={s.label} title={s.label} value={s.value} valueColor={s.color} sub={s.sub} />
+              <StatTile key={s.label} title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
             )
           ))}
         </div>

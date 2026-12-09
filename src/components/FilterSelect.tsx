@@ -3,6 +3,7 @@
 // choose whether to show only those (Include) or hide them (Exclude).
 import { FloatingMenu } from "@/components/FloatingMenu"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { LineIcon, autoIconName } from "@/components/icons"
 
 export type FilterMode = "include" | "exclude"
 export interface FilterValue {
@@ -95,11 +96,25 @@ export function FilterSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
       >
+        {(() => { const n = label ? autoIconName(String(label)) : null; return n ? <span style={{ color: "var(--text-dim)" }}><LineIcon name={n} size={12} /></span> : null })()}
         <span style={{ color: "var(--text-dim)" }}>{label}:</span>
         <span className="truncate" style={{ color: active ? accent : "var(--text)" }}>{summary}</span>
-        <svg width={9} height={9} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} style={{ opacity: 0.6, transform: open ? "rotate(180deg)" : undefined }}>
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
+        {active ? (
+          <span
+            role="button"
+            aria-label={`Clear ${label}`}
+            title="Clear this filter"
+            className="ml-0.5 -mr-1 px-1 rounded hover:bg-white/10"
+            style={{ color: accent }}
+            onClick={(e) => { e.stopPropagation(); onChange({ ...value, values: [] }) }}
+          >
+            ×
+          </span>
+        ) : (
+          <svg width={9} height={9} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} style={{ opacity: 0.6, transform: open ? "rotate(180deg)" : undefined }}>
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        )}
       </button>
 
       {open && (

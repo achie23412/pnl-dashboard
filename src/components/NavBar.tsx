@@ -36,6 +36,36 @@ function Icon({ d, size = 14 }: { d: string; size?: number }) {
   )
 }
 
+function CoachIcon() {
+  return <Icon d="M12 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M4 22a8 8 0 0 1 16 0" />
+}
+function SearchIcon() {
+  return <Icon d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-4.35-4.35" />
+}
+function SheetIcon() {
+  return <Icon d="M3 3h18v18H3z M3 9h18 M3 15h18 M9 3v18" />
+}
+function ListingsIcon() {
+  return <Icon d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z M7 7h.01" />
+}
+function ArchiveIcon() {
+  return <Icon d="M21 8v13H3V8 M1 3h22v5H1z M10 12h4" />
+}
+function ShieldIcon() {
+  return <Icon d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4" />
+}
+function TrendIcon() {
+  return <Icon d="M23 6l-9.5 9.5-5-5L1 18 M17 6h6v6" />
+}
+function LadderIcon() {
+  return <Icon d="M7 2v20 M17 2v20 M7 6h10 M7 11h10 M7 16h10" />
+}
+function TargetIcon() {
+  return <Icon d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />
+}
+function BoxCheckIcon() {
+  return <Icon d="M21 16V8l-9-5-9 5v8l9 5 9-5z M3.3 7l8.7 5 8.7-5 M12 22V12" />
+}
 function HomeIcon() {
   return <Icon d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10" />
 }
@@ -283,7 +313,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/", label: "Main Hub", icon: <BriefingIcon /> },
       { href: "/todos", label: "To-do", icon: <ListIcon /> },
       { href: "/daily-report", label: "Daily Report", icon: <ReportIcon /> },
-      { href: "/coach-report", label: "Coach Report", icon: <ReportIcon /> },
+      { href: "/coach-report", label: "Coach Report", icon: <CoachIcon /> },
       { href: "/calendar", label: "Calendar", icon: <CalendarIcon /> },
     ],
   },
@@ -294,22 +324,22 @@ const NAV_SECTIONS: NavSection[] = [
       // 1. Find products
       { href: "/competitors", label: "Competitor Tracker", icon: <CompetitorIcon /> },
       { href: "/keyword-maker", label: "Competitor Finder", icon: <ScannerIcon /> },
-      { href: "/keywords", label: "Keyword Research", icon: <ScannerIcon /> },
+      { href: "/keywords", label: "Keyword Research", icon: <SearchIcon /> },
       { href: "/season-board", label: "Season Board", icon: <SeasonIcon /> },
       { href: "/opportunities", label: "Product Opportunities", icon: <ProductsIcon /> },
-      { href: "/research", label: "Product ROAS Sheet", icon: <ProductsIcon /> },
+      { href: "/research", label: "Product ROAS Sheet", icon: <SheetIcon /> },
       // 2. List them
       { href: "/product-importer", label: "Product Importer", icon: <ImportIcon /> },
-      { href: "/listings", label: "Listings", icon: <ListIcon /> },
+      { href: "/listings", label: "Listings", icon: <ListingsIcon /> },
       // 3. Measure and act on what's live
       { href: "/product-performance", label: "Product Performance", icon: <PerfIcon /> },
       { href: "/product-alerts", label: "Product Alerts", icon: <AlertIcon /> },
       { href: "/product-rules", label: "Product Rules", icon: <RulesIcon /> },
-      { href: "/drafting-system", label: "Drafting System", icon: <RulesIcon /> },
-      { href: "/gmc-health", label: "GMC Health", icon: <AlertIcon /> },
-      { href: "/google-scaling", label: "Google Ads Scaling", icon: <PerfIcon /> },
+      { href: "/drafting-system", label: "Drafting System", icon: <ArchiveIcon /> },
+      { href: "/gmc-health", label: "GMC Health", icon: <ShieldIcon /> },
+      { href: "/google-scaling", label: "Google Ads Scaling", icon: <TrendIcon /> },
       { href: "/price-suggestions", label: "Price Suggestions", icon: <PriceIcon /> },
-      { href: "/price-ladder", label: "Price Ladder", icon: <PriceIcon /> },
+      { href: "/price-ladder", label: "Price Ladder", icon: <LadderIcon /> },
     ],
   },
   {
@@ -318,7 +348,7 @@ const NAV_SECTIONS: NavSection[] = [
       // Overview first, then the money in/out, then the cost details.
       { href: "/profit-loss", label: "Profit & Loss", icon: <PLIcon /> },
       { href: "/cashflow", label: "Cashflow & Balance", icon: <CashflowIcon /> },
-      { href: "/real-results", label: "Real Results", icon: <PLIcon /> },
+      { href: "/real-results", label: "Real Results", icon: <TargetIcon /> },
       { href: "/supplier-costs", label: "Supplier Costs", icon: <SupplierCostIcon /> },
       { href: "/cogs-invoices", label: "COGS Invoices", icon: <InvoiceIcon /> },
       { href: "/refund-report", label: "Refund Report", icon: <RefundReportIcon /> },
@@ -343,7 +373,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/supplier-cases", label: "Supplier Cases", icon: <SupplierCaseIcon /> },
       { href: "/shipments", label: "Shipments", icon: <ShipmentIcon /> },
       { href: "/fulfillment-risks", label: "Fulfillment Risks", icon: <FulfillmentRiskIcon /> },
-      { href: "/product-confirmations", label: "Product Confirmations", icon: <QualityIcon /> },
+      { href: "/product-confirmations", label: "Product Confirmations", icon: <BoxCheckIcon /> },
     ],
   },
   {
@@ -812,12 +842,15 @@ export function NavBar() {
                       onClick={() => { setMobileOpen(false); setQuery("") }}
                       className="flex items-center gap-2.5 px-2.5 py-[6px] rounded-[8px] text-[13px] transition-colors duration-150 mb-px relative overflow-hidden hover:bg-white/[0.05]"
                       style={{
-                        background: active ? "var(--accent)" : undefined,
+                        // Active page: soft blue with a thin blue line on the left (was a solid blue block)
+                        background: active ? "rgba(10,132,255,0.14)" : undefined,
+                        boxShadow: active ? "inset 2px 0 0 #0a84ff" : undefined,
+                        borderRadius: active ? "0 8px 8px 0" : undefined,
                         color: active ? "#fff" : "rgba(235,235,245,0.78)",
                         fontWeight: active ? 500 : 400,
                       }}
                     >
-                      <span style={{ opacity: active ? 1 : 0.7, color: active ? "#fff" : "var(--accent)" }}>{item.icon}</span>
+                      <span style={{ opacity: active ? 1 : 0.7, color: active ? "#4da3ff" : "var(--accent)" }}>{item.icon}</span>
                       <span className="truncate">{item.label}</span>
                       {!item.badge && todoCounts[item.href] > 0 && (
                         <span
@@ -829,8 +862,8 @@ export function NavBar() {
                       )}
                       {item.badge !== undefined && item.badge > 0 && (
                         <span
-                          className="ml-auto text-[10.5px] font-bold px-1.5 py-0.5 rounded-full"
-                          style={{ background: active ? "rgba(255,255,255,0.25)" : "#ff453a", color: "#fff" }}
+                          className="ml-auto text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums"
+                          style={{ background: "rgba(255,69,58,0.16)", color: "#ff6b61", border: "1px solid rgba(255,69,58,0.35)" }}
                         >
                           {item.badge}
                         </span>

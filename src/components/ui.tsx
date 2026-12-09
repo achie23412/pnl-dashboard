@@ -2,6 +2,7 @@
 // Shared building blocks so every page looks and reads the same.
 // Rules of use: see STYLE.md in the repo root.
 import Link from "next/link"
+import { IconChip, autoIconName } from "@/components/icons"
 
 type Tone = "red" | "green" | "amber" | "blue" | "grey" | "accent"
 
@@ -23,7 +24,9 @@ export function Panel({
   children,
   pad = true,
   className = "",
+  icon,
 }: {
+  icon?: string | false // icon name (see icons.tsx); false = none; default: picked from the title
   title?: React.ReactNode
   sub?: React.ReactNode
   right?: React.ReactNode
@@ -40,7 +43,15 @@ export function Panel({
           style={pad ? undefined : { padding: "var(--space-card) var(--space-card) 0" }}
         >
           <div className="min-w-0">
-            {title && <div className="text-[17px] font-medium tracking-[-0.015em] truncate" style={{ color: "var(--text)" }}>{title}</div>}
+            {title && (() => {
+              const name = icon === false ? null : icon || (typeof title === "string" ? autoIconName(title) : null)
+              return (
+                <div className="flex items-center gap-2 min-w-0">
+                  {name && <IconChip name={name} color="#c7c7cc" size={24} />}
+                  <div className="text-[17px] font-medium tracking-[-0.015em] truncate" style={{ color: "var(--text)" }}>{title}</div>
+                </div>
+              )
+            })()}
             {sub && <div className="text-[12px] mt-0.5" style={{ color: "var(--text-muted)" }}>{sub}</div>}
           </div>
           {(right || href) && (
@@ -59,7 +70,8 @@ export function Panel({
 export function Badge({ tone = "grey", children, title }: { tone?: Tone; children: React.ReactNode; title?: string }) {
   const t = TONE[tone]
   return (
-    <span title={title} className="inline-flex items-center px-2 py-[3px] rounded-full text-[11px] font-medium tracking-[-0.005em] whitespace-nowrap" style={{ background: t.bg, color: t.fg }}>
+    <span title={title} className="inline-flex items-center gap-1.5 px-2 py-[2px] rounded-full text-[11px] font-medium tracking-[-0.005em] whitespace-nowrap" style={{ background: t.bg, color: t.fg, border: `1px solid ${t.border}` }}>
+      {tone !== "grey" && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: t.fg }} />}
       {children}
     </span>
   )
@@ -107,10 +119,18 @@ export function Button({
 export function Notice({ tone = "info", children }: { tone?: "error" | "warning" | "info" | "success"; children: React.ReactNode }) {
   const t = TONE[tone === "error" ? "red" : tone === "warning" ? "amber" : tone === "success" ? "green" : "blue"]
   return (
-    <div className="rounded-2xl px-4 py-3 mb-4 text-[13px] leading-snug" style={{ background: t.bg, color: t.fg, border: `1px solid ${t.border}` }}>
-      {children}
+    <div className="rounded-2xl px-4 py-3 mb-4 text-[13px] leading-snug flex items-start gap-2.5" style={{ background: t.bg, color: t.fg, border: `1px solid ${t.border}` }}>
+      <span className="shrink-0 mt-[1px]"><LineIconSmall tone={tone} /></span>
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   )
+}
+
+function LineIconSmall({ tone }: { tone: string }) {
+  const d = tone === "error" || tone === "warning"
+    ? "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01"
+    : tone === "success" ? "M22 11.08V12a10 10 0 1 1-5.93-9.14 M22 4L12 14.01l-3-3" : "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 16v-4 M12 8h.01"
+  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>
 }
 
 export function Loading({ children = "Loading…" }: { children?: React.ReactNode }) {
@@ -142,7 +162,7 @@ export function SectionLabel({ children }: { children: React.ReactNode }) {
 }
 
 // Table header cell + body cell classes, so every table lines up the same.
-export const TH = "px-2.5 md:px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.05em] whitespace-nowrap"
+export const TH = "th-soft px-2.5 md:px-4 py-2.5 text-[11.5px] font-medium whitespace-nowrap"
 export const TD = "px-2.5 md:px-4 py-2.5 text-[13px] tabular-nums"
 export const ROW_BORDER = { borderTop: "1px solid rgba(255,255,255,0.06)" }
 export const ROW_HOVER = "row-hover"
@@ -213,15 +233,15 @@ export function StatTile({
     <>
       <div className="flex items-center justify-between gap-3 h-8">
         <div className="flex items-center gap-2 min-w-0">
-          {icon && <span className="shrink-0 hidden sm:inline" style={{ color: "var(--text-dim)" }}>{icon}</span>}
+          {icon ?? (() => { const n = autoIconName(title); return n ? <IconChip name={n} color={valueColor && !valueColor.startsWith("var(--text") ? valueColor : "#4da3ff"} /> : null })()}
           <span className="text-[15px] tracking-[-0.01em] truncate" style={{ color: "var(--text)" }}>{title}</span>
         </div>
+        {delta && <span className="shrink-0">{delta}</span>}
         {href && <CardArrow />}
       </div>
       <div className="pt-5">
         <BigNumber value={value} className="block text-[clamp(26px,2.1vw,32px)]" style={{ color: valueColor || "var(--text)" }} />
-        {(delta || sub || subHtml) && <div className="flex items-start gap-2 mt-2.5">
-          {delta && <span className="shrink-0">{delta}</span>}
+        {(sub || subHtml) && <div className="flex items-start gap-2 mt-2.5">
           {subHtml ? (
             <span className="text-[12px] leading-[17px] line-clamp-2" style={{ color: "var(--text-dim)" }} dangerouslySetInnerHTML={{ __html: subHtml }} />
           ) : sub ? (

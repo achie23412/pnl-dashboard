@@ -242,6 +242,12 @@ export default function CashflowPage() {
   const onTheWay = spTransit + whopOnTheWay
   const notFreeYet = spPending + wLocked + ppHeld
   const days = data ? (allDays ? data.days : data.days.slice(0, 7)) : []
+  // Change vs the 7 days before (days are newest first)
+  const sum7 = (from: number, f: (d: CashflowData["days"][number]) => number) => (data?.days || []).slice(from, from + 7).reduce((a, d) => a + f(d), 0)
+  const out = (d: CashflowData["days"][number]) => d.ad_spend + d.cogs + d.refunds + d.fees
+  const chg = (now: number, before: number) => (before > 0 && (data?.days.length || 0) >= 14 ? ((now - before) / before) * 100 : null)
+  const dIn = chg(sum7(0, (d) => d.incoming), sum7(7, (d) => d.incoming))
+  const dOut = chg(sum7(0, out), sum7(7, out))
   // These tiles are totals, so a click scrolls to the part of the page they come from
   const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const toDaily = () => { setAllDays(false); jump("cf-daily") }
@@ -258,8 +264,8 @@ export default function CashflowPage() {
           onClick: () => jump("cf-balances"),
           sub: t ? `Bank ${eur(bankTotal)} · Shopify ${eur(t.balance_known)}${whopEur != null ? ` · Whop ${eur(whopEur)}` : ""}${paypalEur != null ? ` · PayPal ${eur(paypalEur)}` : ""}${manualTotal ? ` · typed in ${eur(manualTotal)}` : ""}${missingBal.length ? ` · missing: ${missingBal.join(", ")}` : ""}` : undefined,
         },
-        { label: "Money in (7 days)", value: t ? eur(t.incoming_7d) : "—", sub: "Click to see it per payment processor", onClick: () => jump("cf-processors") },
-        { label: "Money out (7 days)", value: t ? eur(t.outgoing_7d) : "—", sub: "Click to see it per day", onClick: toDaily },
+        { label: "Money in (7 days)", value: t ? eur(t.incoming_7d) : "—", sub: dIn != null ? "vs the 7 days before · click for per processor" : "Click to see it per payment processor", onClick: () => jump("cf-processors"), delta: dIn != null ? { pct: dIn, good: dIn >= 0 } : null },
+        { label: "Money out (7 days)", value: t ? eur(t.outgoing_7d) : "—", sub: dOut != null ? "vs the 7 days before · click for per day" : "Click to see it per day", onClick: toDaily, delta: dOut != null ? { pct: dOut, good: dOut <= 0 } : null },
         { label: "In minus out (7 days)", value: t ? eur(t.net_7d) : "—", sub: "Click to see it per day", onClick: toDaily },
       ]}
     >

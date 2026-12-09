@@ -289,3 +289,6 @@ a {
 @media (min-width: 3400px) { :root { --ui-zoom: 1.75; } }
 .page-pad, .side-nav { zoom: var(--ui-zoom); }
 @media (min-width: 768px) { .main-offset { margin-left: calc(var(--sidebar-w) * var(--ui-zoom)); } }
+
+/* Table header row: light band, normal letters (was small capitals) */
+th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }

@@ -52,16 +52,16 @@ export function FeedLimitBar({ className = "mb-4" }: { className?: string }) {
                 <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text-muted)" }}>
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />{s.store}
                 </span>
-                <span className="tabular-nums" style={{ color }}>
-                  {s.limit ? `${s.changed} / ${s.limit}` : "— / —"}
+                <span className="tabular-nums px-2 py-[1px] rounded-full text-[11px] font-medium" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>
+                  {!s.limit ? "—" : full ? "Full" : `${left} left`}
                 </span>
               </div>
-              <div className="h-1.5 rounded-full mt-1" style={{ background: "rgba(255,255,255,0.06)" }}>
-                <div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: color }} />
+              <div className="h-[6px] rounded-full mt-1.5" style={{ background: "rgba(255,255,255,0.06)" }}>
+                <div className="h-[6px] rounded-full" style={{ width: `${pct}%`, minWidth: s.changed ? 6 : 0, background: color }} />
               </div>
-              <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-                {!s.limit ? "Limit shows after the first GMC sync" : full ? "Limit reached: changes wait until tomorrow" : `${left} product${left === 1 ? "" : "s"} left today`}
-                {s.limit ? ` · drafts ${s.drafts}/${s.max_drafts}` : ""}
+              <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
+                {!s.limit ? "Limit shows after the first GMC sync" : full ? `${s.changed} of ${s.limit} changed: changes wait until tomorrow` : `${s.changed} of ${s.limit} changed`}
+                {s.limit ? ` · drafts ${s.drafts} of ${s.max_drafts}` : ""}
               </div>
             </div>
           )

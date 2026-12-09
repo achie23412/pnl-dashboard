@@ -4,6 +4,7 @@
 // For filters where picking several values makes sense, use FilterSelect.
 import { FloatingMenu } from "@/components/FloatingMenu"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { LineIcon, autoIconName } from "@/components/icons"
 
 export interface PillOption {
   value: string
@@ -95,6 +96,7 @@ export function PillSelect({
         aria-expanded={open}
       >
         <span className="flex items-center gap-1.5 min-w-0">
+          {(() => { const n = label ? autoIconName(String(label)) : null; return n ? <span style={{ color: "var(--text-dim)" }}><LineIcon name={n} size={12} /></span> : null })()}
           {label && <span style={{ color: "var(--text-dim)" }}>{label}:</span>}
           <span className="truncate" style={{ color: current ? "var(--text)" : "var(--text-dim)" }}>
             {current ? current.label || current.value : placeholder}

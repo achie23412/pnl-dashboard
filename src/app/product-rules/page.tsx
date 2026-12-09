@@ -405,7 +405,9 @@ export default function ProductRulesPage() {
                       style={{ color: roasColor }}
                       title={p.roas == null ? (p.ad_spend == null ? "No ad spend per product for this store (Meta/TikTok: only per store)" : "No ad spend on this product in this period, so no ROAS") : undefined}
                     >
-                      {p.roas != null ? x(p.roas) : p.ad_spend === 0 ? <span className="text-[10.5px]">no spend</span> : "—"}
+                      {p.roas != null ? (
+                        <span className="inline-block px-2 py-[2px] rounded-full" style={{ background: `color-mix(in srgb, ${roasColor} 14%, transparent)` }}>{x(p.roas)}</span>
+                      ) : p.ad_spend === 0 ? <span className="text-[10.5px]">no spend</span> : "—"}
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
