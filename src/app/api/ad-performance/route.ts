@@ -73,7 +73,7 @@ export async function GET(req: Request) {
     // Built once per hourly refresh: the page passes the time of the latest refresh (?r=), so the
     // ad table changes together with the rest of the Daily Report and shows that refresh's time.
     const refreshKey = searchParams.get("r") || "none"
-    const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v3-${from}-${to}-${refreshKey}`], { revalidate: 3600 })
+    const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v4-${from}-${to}-${refreshKey}`], { revalidate: 3600 })
     const rows = await cached()
     return NextResponse.json({ date, rows })
   } catch (e) {

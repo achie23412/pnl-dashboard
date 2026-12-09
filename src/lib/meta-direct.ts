@@ -94,26 +94,36 @@ export async function fetchMetaSpendDirect(dateFrom: string, dateTo: string): Pr
   return Array.from(sums.values()).map((x) => ({ ...x, spend: Math.round(x.spend * 100) / 100 }))
 }
 
-// Daily spend, clicks and impressions per ad-account day (for the Daily Report's ad table),
-// in the same row shape as Windsor's facebook rows.
+// Spend, clicks and impressions per STORE day (Daily Report's ad table), in Windsor's facebook row shape.
+// Pulled per hour in the ad account's timezone and booked on the store's own day, same as daily_spend.
 export async function fetchMetaPerformanceDirect(dateFrom: string, dateTo: string): Promise<MetaPerfRow[]> {
   const out: MetaPerfRow[] = []
   for (const acc of metaAccounts()) {
+    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+    const info = await graph(acc.id, { fields: "timezone_name" })
+    const adTz = String(info.timezone_name || "America/Los_Angeles")
+    const storeTz = STORE_TIMEZONE[store] || adTz
+    const todayAd = dayIn(adTz, Date.now())
+    const until = shiftDay(dateTo, 1) < todayAd ? shiftDay(dateTo, 1) : todayAd
     const rows = await insights(acc.id, {
       level: "account",
       fields: "spend,clicks,impressions",
       time_increment: "1",
-      time_range: JSON.stringify({ since: dateFrom, until: dateTo }),
+      breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone",
+      time_range: JSON.stringify({ since: shiftDay(dateFrom, -1), until }),
     })
+    const byDay = new Map<string, MetaPerfRow>()
     for (const r of rows) {
-      out.push({
-        date: String(r.date_start).slice(0, 10),
-        account_name: acc.name,
-        spend: Number(r.spend) || 0,
-        clicks: Number(r.clicks) || 0,
-        impressions: Number(r.impressions) || 0,
-      })
+      const hour = parseInt(String(r.hourly_stats_aggregated_by_advertiser_time_zone || "0").slice(0, 2), 10) || 0
+      const day = dayIn(storeTz, zonedToUtc(String(r.date_start).slice(0, 10), hour, adTz))
+      if (day < dateFrom || day > dateTo) continue
+      const cur = byDay.get(day) || { date: day, account_name: acc.name, spend: 0, clicks: 0, impressions: 0 }
+      cur.spend += Number(r.spend) || 0
+      cur.clicks += Number(r.clicks) || 0
+      cur.impressions += Number(r.impressions) || 0
+      byDay.set(day, cur)
     }
+    out.push(...Array.from(byDay.values()))
   }
   return out
 }

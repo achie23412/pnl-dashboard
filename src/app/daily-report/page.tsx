@@ -529,7 +529,7 @@ export default function DailyReportPage() {
                 </table>
               </div>
               <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                Spend, clicks, impressions (times the ad was shown), CTR (click rate) and CPC come straight from Google Ads, Meta and TikTok. TikTok comes through Windsor until it&apos;s connected · Days follow the ad account time zone (NL; Meta LUMEGLASSES: Los Angeles), so spend here can be a little different from the store-day spend above · All ad spend in EUR · Updated with the hourly refresh{lastRefresh ? ` of ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}{nDays > 92 ? " · Ad results show only the last 92 days of this range" : ""}
+                Spend, clicks, impressions (times the ad was shown), CTR (click rate) and CPC come straight from Google Ads, Meta and TikTok. TikTok comes through Windsor until it&apos;s connected · Days are each store's own market time zone, same as the store table above (TikTok ranges over 14 days use the ad account's days) · All ad spend in EUR · Updated with the hourly refresh{lastRefresh ? ` of ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}{nDays > 92 ? " · Ad results show only the last 92 days of this range" : ""}
               </div>
             </Panel>
           )}

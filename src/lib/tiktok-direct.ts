@@ -118,10 +118,33 @@ export async function fetchTikTokSpendDirect(dateFrom: string, dateTo: string): 
   return Array.from(sums.values()).map((x) => ({ ...x, spend: Math.round(x.spend * 100) / 100 }))
 }
 
-// Spend, clicks and impressions per ad-account day (Daily Report's ad table), in Windsor's row shape.
+// Spend, clicks and impressions per STORE day (Daily Report's ad table), in Windsor's row shape.
+// TikTok gives hourly data one day per call, so ranges up to 14 days are booked hour by hour on the
+// store's own day (same as daily_spend); longer ranges use the ad account's days.
 export async function fetchTikTokPerformanceDirect(dateFrom: string, dateTo: string): Promise<TikTokPerfRow[]> {
   const out: TikTokPerfRow[] = []
+  const short = Date.parse(dateTo) - Date.parse(dateFrom) <= 13 * 86400000
   for (const acc of await tiktokAccounts()) {
+    if (short) {
+      const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+      const storeTz = STORE_TIMEZONE[store] || acc.tz
+      const todayAd = dayIn(acc.tz, Date.now())
+      const byDay = new Map<string, TikTokPerfRow>()
+      for (let d = shiftDay(dateFrom, -1); d <= shiftDay(dateTo, 1) && d <= todayAd; d = shiftDay(d, 1)) {
+        for (const r of await report(acc.id, ["stat_time_hour"], ["spend", "clicks", "impressions"], d, d)) {
+          const t = String(r.dimensions?.stat_time_hour || "") // "YYYY-MM-DD HH:00:00", ad account's timezone
+          const day = dayIn(storeTz, zonedToUtc(t.slice(0, 10), parseInt(t.slice(11, 13), 10) || 0, acc.tz))
+          if (day < dateFrom || day > dateTo) continue
+          const cur = byDay.get(day) || { date: day, account_name: acc.name, spend: 0, clicks: 0, impressions: 0 }
+          cur.spend += Number(r.metrics?.spend) || 0
+          cur.clicks += Number(r.metrics?.clicks) || 0
+          cur.impressions += Number(r.metrics?.impressions) || 0
+          byDay.set(day, cur)
+        }
+      }
+      out.push(...Array.from(byDay.values()))
+      continue
+    }
     // the daily report takes at most 30 days per call
     for (let s = dateFrom; s <= dateTo; s = shiftDay(s, 30)) {
       const e = shiftDay(s, 29) < dateTo ? shiftDay(s, 29) : dateTo
