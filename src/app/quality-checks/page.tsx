@@ -14,7 +14,36 @@ import {
   complaintEvents, productKey, daysAgo, QUALITY_REASONS, QUALITY_RATE, QUALITY_MIN_UNITS, type ComplaintEvent,
 } from "@/lib/product-complaints"
 import type { ProductFlag } from "@/app/api/product-flags/route"
-import { QC_SALES, QC_STATUSES, type QcProduct } from "@/lib/qc-constants"
+import { QC_SALES, QC_STATUSES, QC_REPLY_HOURS, slackThreadUrl, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "@/lib/qc-constants"
+
+// Where a 5-sales quality check stands, from its row in cs_product_flags (kind "qc") and the Slack sync
+type QcStage = "todo" | "waiting" | "late" | "replied" | "done" | "problem" | "drafted"
+const STAGE_TABS: { value: "todo" | "slack" | "done" | "all"; label: string; stages: QcStage[] }[] = [
+  { value: "todo", label: "Needs QC", stages: ["todo"] },
+  { value: "slack", label: "In Slack", stages: ["waiting", "late", "replied", "problem"] },
+  { value: "done", label: "Done", stages: ["done", "drafted"] },
+  { value: "all", label: "All", stages: ["todo", "waiting", "late", "replied", "done", "problem", "drafted"] },
+]
+const hoursSince = (iso?: string | null) => (iso ? (Date.now() - Date.parse(iso)) / 3600000 : 0)
+const ago = (iso?: string | null) => {
+  const h = hoursSince(iso)
+  return h < 1 ? "just now" : h < 48 ? `${Math.floor(h)}h ago` : `${Math.floor(h / 24)} days ago`
+}
+function qcStage(flag?: ProductFlag): { stage: QcStage; label: string; tone: "red" | "amber" | "blue" | "green" | "grey"; detail: string; link: string | null } {
+  const d = (flag?.data || {}) as QcData
+  const link = d.slack_ts ? slackThreadUrl(d.slack_channel || QC_CHANNEL_SHIPGOODS, d.slack_ts) : null
+  const st = flag?.status || "open"
+  if (st === "ok") return { stage: "done", label: "Done: OK", tone: "green", detail: `${d.done_by === "slack" ? "✅ in Slack" : "Marked here"} · ${flag!.updated_at.slice(0, 10)}`, link }
+  if (st === "problem") return { stage: "problem", label: "Problem found", tone: "red", detail: "Fix with the supplier or draft the product", link }
+  if (st === "drafted") return { stage: "drafted", label: "Drafted", tone: "grey", detail: flag!.updated_at.slice(0, 10), link }
+  if (st === "requested") {
+    const since = d.requested_at || flag!.updated_at
+    if ((d.replies || 0) > 0) return { stage: "replied", label: `Supplier replied (${d.replies})`, tone: "blue", detail: `Last reply ${ago(d.last_reply_at)}: check the photos, then ✅ the post or mark it here`, link }
+    if (hoursSince(since) > QC_REPLY_HOURS) return { stage: "late", label: `No reply after ${QC_REPLY_HOURS}h`, tone: "red", detail: `Posted ${ago(since)}: chase the supplier in the thread`, link }
+    return { stage: "waiting", label: "In Slack: waiting", tone: "amber", detail: link ? `Posted ${ago(since)} · reply due within ${Math.max(1, Math.ceil(QC_REPLY_HOURS - hoursSince(since)))}h` : "Asked outside Slack", link }
+  }
+  return { stage: "todo", label: "Needs QC", tone: "red", detail: "Goes to the supplier's Slack on the next morning run (08:30), or press Send to Slack now", link: null }
+}
 
 type CatalogProduct = { product_name: string; store: string; units_sold: number; product_ids?: string[] }
 type Level = "flag" | "watch" | "ok"
@@ -40,21 +69,43 @@ export default function QualityChecksPage() {
   const [qc, setQc] = useState<QcProduct[] | null>(null)
   const [qcErr, setQcErr] = useState<string | null>(null)
   const [qcFlags, setQcFlags] = useState<ProductFlag[]>([])
-  const [qcAll, setQcAll] = useState(false)
+  const [qcTab, setQcTab] = useState<(typeof STAGE_TABS)[number]["value"]>("todo")
+  const [slackNote, setSlackNote] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const loadQcFlags = useCallback(() => fetch("/api/product-flags?kind=qc").then((r) => r.json()).then((d) => setQcFlags(d.rows || [])), [])
   const loadQc = useCallback(() => Promise.all([
     fetch("/api/qc-check").then((r) => r.json()).then((d) => { if (d.error) throw new Error(d.error); setQc(d.products || []); setQcErr(d.errors?.length ? d.errors.join("; ") : null) }),
-    fetch("/api/product-flags?kind=qc").then((r) => r.json()).then((d) => setQcFlags(d.rows || [])),
-  ]).catch((e) => setQcErr(e instanceof Error ? e.message : String(e))), [])
+    // Read the supplier's replies (and ✅) from Slack first, then load the statuses
+    fetch("/api/qc-check/slack").then((r) => r.json()).then((d) => setSlackNote(d.error ? `Slack replies not read: ${d.error}${/missing_scope|groups:history/.test(d.error) ? " (add the bot scope groups:history to the PnL Coach Report app)" : ""}` : null)).catch(() => null).then(loadQcFlags),
+  ]).catch((e) => setQcErr(e instanceof Error ? e.message : String(e))), [loadQcFlags])
   useEffect(() => { loadQc() }, [loadQc])
+  const sendToSlack = async () => {
+    setSending(true)
+    try {
+      const d = await fetch("/api/qc-check/slack", { method: "POST" }).then((r) => r.json())
+      setSlackNote(d.error ? `Couldn't send: ${d.error}` : d.slack_errors?.length ? `Slack: ${d.slack_errors.join("; ")}` : `Posted ${d.posted} to Slack${d.waiting ? `, ${d.waiting} more go out on the next runs` : ""}.`)
+      await loadQcFlags()
+    } finally { setSending(false) }
+  }
   const qcRows = useMemo(() => {
     const fm = new Map(qcFlags.map((f) => [`${f.store}|${f.product_title}`, f]))
-    return (qc || []).map((p) => ({ ...p, flag: fm.get(`${p.store}|${p.title}`) }))
+    // Every product with 5+ sales, plus checks already in Slack whose product dropped out of the 180-day window
+    const rows = (qc || []).map((p) => ({ ...p, flag: fm.get(`${p.store}|${p.title.slice(0, 300)}`) }))
+    const seen = new Set(rows.map((r) => `${r.store}|${r.title.slice(0, 300)}`))
+    for (const f of qcFlags) {
+      if (seen.has(`${f.store}|${f.product_title}`) || f.status === "open") continue
+      const d = f.data as QcData
+      rows.push({ store: f.store, product_id: String(d.product_id || `title:${f.product_title}`), title: f.product_title, orders: Number(d.orders || 0), units: Number(d.units || 0), first_order: "", fifth_order: d.fifth_order || null, flag: f })
+    }
+    return rows.map((r) => ({ ...r, st: qcStage(r.flag) }))
   }, [qc, qcFlags])
-  const qcTodo = qcRows.filter((r) => !r.flag || ["open", "requested", "problem"].includes(r.flag.status))
-  const qcShown = (qcAll ? qcRows : qcTodo).filter((r) => passes(fStore, r.store))
+  const qcStore = qcRows.filter((r) => passes(fStore, r.store))
+  const qcCount = (stages: QcStage[]) => qcStore.filter((r) => stages.includes(r.st.stage)).length
+  const qcTodo = qcRows.filter((r) => r.st.stage === "todo")
+  const qcShown = qcStore.filter((r) => STAGE_TABS.find((t) => t.value === qcTab)!.stages.includes(r.st.stage))
   const setQcStatus = async (r: (typeof qcRows)[number], status: string) => {
     await fetch("/api/product-flags", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "qc", store: r.store, product_title: r.title, status, note: r.flag?.note ?? null, data: { product_id: r.product_id, orders: r.orders } }) })
-    fetch("/api/product-flags?kind=qc").then((x) => x.json()).then((d) => setQcFlags(d.rows || []))
+    loadQcFlags()
   }
 
   const loadFlags = useCallback(() => fetch("/api/product-flags?kind=quality").then((r) => r.json()).then((d) => setFlags(d.rows || [])), [])
@@ -125,13 +176,13 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Google-store products are posted to the supplier's #quality-check Slack channel every morning (status becomes Asked supplier); Lumé products: ask ShipGoods yourself. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
+      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every morning at 08:30 the next ones are posted to the supplier's quality-check channel in Slack, one thread per product. The supplier replies in that thread; a ✅ on the post marks it Done here. Statuses: Needs QC → In Slack: waiting → Supplier replied → Done. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
-        { label: `Quality check to do (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "ask the supplier for photos + video", color: qcTodo.length ? "var(--red)" : undefined },
+        { label: `Needs QC (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "not in Slack yet", color: qcTodo.length ? "var(--red)" : undefined },
+        { label: "QC in Slack", value: qc ? String(qcRows.filter((r) => ["waiting", "late", "replied"].includes(r.st.stage)).length) : "—", sub: `${qcRows.filter((r) => r.st.stage === "replied").length} replied · ${qcRows.filter((r) => r.st.stage === "late").length} late (${QC_REPLY_HOURS}h+)`, color: qcRows.some((r) => r.st.stage === "late") ? "var(--red)" : undefined },
+        { label: "QC done", value: qc ? String(qcRows.filter((r) => r.st.stage === "done").length) : "—", sub: `${qcRows.filter((r) => r.st.stage === "problem").length} problem found` },
         { label: "Flagged by complaints", value: catalog ? String(flagged) : "—", sub: "10%+ quality refunds and 20+ sold", color: flagged ? "var(--red)" : undefined },
-        { label: "Waiting for supplier", value: String(awaiting) },
-        { label: "Resolved (last 30 days)", value: String(resolved30) },
-        { label: "Min. sold before flag", value: String(QUALITY_MIN_UNITS), sub: `at ${QUALITY_RATE * 100}%+ quality refunds` },
+        { label: "Complaints: waiting on supplier", value: String(awaiting), sub: `${resolved30} resolved in the last 30 days` },
       ]}
     >
       <FixBanner />
@@ -139,32 +190,47 @@ export default function QualityChecksPage() {
 
       <Panel
         title={`Quality check after ${QC_SALES} sales`}
-        sub={`Every product with ${QC_SALES}+ sales (last 180 days). Ask the supplier for: fabric close-up, stitching photo, fabric video, size chart, on-model photo and their own recommendation (1080×1080). Then mark it OK or Problem found.`}
-        right={<button className="text-[11.5px] hover:underline" style={{ color: "#64b5ff" }} onClick={() => setQcAll(!qcAll)}>{qcAll ? "Show to-do only" : `Show all (${qcRows.length})`}</button>}
+        sub={`Every product with ${QC_SALES}+ sales (last 180 days) gets a thread in the supplier's Slack quality-check channel asking for fabric close-up, stitching, fabric video, size chart, on-model and packaging photos (1080×1080). Up to 8 go out per morning.`}
+        right={
+          <span className="inline-flex items-center gap-2">
+            {STAGE_TABS.map((t) => (
+              <button key={t.value} onClick={() => setQcTab(t.value)} className="text-[11.5px] px-2 py-[2px] rounded-full"
+                style={{ background: qcTab === t.value ? "rgba(100,181,255,0.18)" : "transparent", color: qcTab === t.value ? "#64b5ff" : "var(--text-dim)" }}>
+                {t.label} ({qcCount(t.stages)})
+              </button>
+            ))}
+            <Button onClick={sendToSlack} disabled={sending || !qcTodo.length}>{sending ? "Sending…" : "Send to Slack now"}</Button>
+          </span>
+        }
         pad={false}
         className="mb-4"
       >
         {qcErr && <div className="px-4 pb-2 text-[12px]" style={{ color: "var(--amber, #ffb340)" }}>Some stores didn&apos;t load: {qcErr}</div>}
+        {slackNote && <div className="px-4 pb-2 text-[12px]" style={{ color: "var(--amber, #ffb340)" }}>{slackNote}</div>}
         {!qc && !qcErr && <div className="px-4 pb-4"><Loading>Counting sales per product in Shopify…</Loading></div>}
-        {qc && qcShown.length === 0 && <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Every product with {QC_SALES}+ sales has been checked.</div>}
+        {qc && qcShown.length === 0 && <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing in this tab.</div>}
         {qc && qcShown.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap">
               <thead><tr style={{ color: "var(--text-dim)" }}>
-                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Sales</th><th className={`${TH} text-left`}>{QC_SALES}th sale</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Set to</th>
+                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Sales</th><th className={`${TH} text-left`}>{QC_SALES}th sale</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Slack</th><th className={`${TH} text-left`}>Set to</th>
               </tr></thead>
               <tbody>
                 {qcShown.map((r) => {
-                  const st = QC_STATUSES.find((x) => x.value === (r.flag?.status || "open")) || QC_STATUSES[0]
+                  const cur = r.flag?.status || "open"
                   return (
                     <tr key={`${r.store}${r.product_id}`} style={ROW_BORDER} className="row-hover">
                       <td className={TD}><ProductLink store={r.store} name={r.title} productId={r.product_id.startsWith("title:") ? undefined : r.product_id} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
                       <td className={`${TD} text-right tabular-nums`}>{r.orders}</td>
                       <td className={TD} style={{ color: "var(--text-muted)" }}>{r.fifth_order || "—"}</td>
-                      <td className={TD}><Badge tone={st.tone}>{st.label}</Badge></td>
+                      <td className={TD}><Badge tone={r.st.tone}>{r.st.label}</Badge></td>
+                      <td className={TD} style={{ color: "var(--text-muted)" }}>
+                        <div className="text-[11.5px] max-w-[340px] whitespace-normal">{r.st.detail}</div>
+                        {r.st.link && <a href={r.st.link} target="_blank" rel="noreferrer" className="text-[11.5px] hover:underline" style={{ color: "#64b5ff" }}>Open thread in Slack ↗</a>}
+                      </td>
                       <td className={TD}>
                         <span className="inline-flex gap-1.5">
-                          {QC_STATUSES.filter((x) => x.value !== st.value).map((x) => (
+                          {QC_STATUSES.filter((x) => x.value !== cur && x.value !== "requested").map((x) => (
                             <Button key={x.value} onClick={() => setQcStatus(r, x.value)}>{x.label}</Button>
                           ))}
                         </span>

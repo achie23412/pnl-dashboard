@@ -28,6 +28,7 @@ const CS_API = [
   "/api/shopify-order",
   "/api/product-catalog",
   "/api/product-flags",
+  "/api/qc-check",
   "/api/product-link",
   "/api/disputes",
   "/api/db",

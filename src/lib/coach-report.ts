@@ -127,7 +127,7 @@ export function slackConfigured(): { token: boolean; channel: boolean } {
   return { token: !!process.env.SLACK_BOT_TOKEN, channel: !!process.env.SLACK_COACH_CHANNEL }
 }
 
-async function slackApi(method: string, body: Record<string, unknown>, json: boolean) {
+export async function slackApi(method: string, body: Record<string, unknown>, json: boolean) {
   const res = await fetch(`https://slack.com/api/${method}`, {
     method: "POST",
     headers: {
