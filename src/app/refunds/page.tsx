@@ -154,6 +154,7 @@ export default function RefundsPage() {
   // list filters
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fReason, setFReason] = useState<FilterValue>(EMPTY_FILTER)
+  const [showReasons, setShowReasons] = useState(false) // "Most common reason" tile → all reasons (30 days)
   const [fType, setFType] = useState<FilterValue>(EMPTY_FILTER)
   // Revenue last 30 days in € (all stores), for the overall refund rate on the tile
   const [rev30Eur, setRev30Eur] = useState<number | null>(null)
@@ -443,6 +444,15 @@ export default function RefundsPage() {
   const showStoreOpen = (s: string) => {
     setOnlyOpen(true); setOnlyVague(false); setFStage(EMPTY_FILTER); setFStore({ mode: "include", values: [s] }); showList()
   }
+  // Every reason in the last 30 days: refunds, € and share (most first)
+  const reasons30 = Object.entries(last30.reduce<Record<string, { n: number; eur: number }>>((a, r) => {
+    const x = a[r.reason] || { n: 0, eur: 0 }
+    return { ...a, [r.reason]: { n: x.n + 1, eur: x.eur + (Number(r.amount_eur) || 0) } }
+  }, {})).sort((a, b) => b[1].n - a[1].n || b[1].eur - a[1].eur)
+  // Click a reason → the refund list below shows only that reason
+  const showReason = (reason: string) => {
+    setFReason({ mode: "include", values: [reason] }); setOnlyOpen(false); setOnlyVague(false); setFStage(EMPTY_FILTER); showList()
+  }
   const topReason = Object.entries(last30.reduce<Record<string, number>>((a, r) => ({ ...a, [r.reason]: (a[r.reason] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0]
   // Goodwill ladder = how a partial refund is paid, for problems that don't get the full remedy
   const fullRemedy = FULL_REMEDY_REASONS.includes(reason)
@@ -457,7 +467,7 @@ export default function RefundsPage() {
         { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: onlyOpen ? "Showing them in the list below · click again to show all" : notDone.length ? "Click to see the refunds you still have to do →" : "Nothing to refund right now", color: notDone.length ? "var(--red)" : undefined, active: onlyOpen, onClick: () => { const on = !onlyOpen; setOnlyOpen(on); if (on) { setOnlyVague(false); setFStage(EMPTY_FILTER); showList() } } },
         { label: "Needs an exact reason", value: loading ? "—" : String(vague.length), sub: onlyVague ? "showing them below · click again to show all" : "new refunds with \"Other\" or no explanation · click to see them", color: vague.length ? "var(--amber, #f59e0b)" : undefined, active: onlyVague, onClick: () => { const on = !onlyVague; setOnlyVague(on); if (on) { setOnlyOpen(false); showList() } } },
         { label: "Refunded (last 30 days)", value: loading ? "—" : last30Eur > 0 ? money(last30Eur, "EUR") : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds · refund rate ${rev30Eur && rev30Eur > 0 ? `${((last30Eur / rev30Eur) * 100).toFixed(1)}% of revenue (goal under 5%)` : "—"} · per store below`, color: rev30Eur && rev30Eur > 0 ? (last30Eur / rev30Eur) * 100 > 5 ? "var(--red)" : undefined : undefined },
-        { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
+        { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: `${topReason ? `${topReason[1]} refunds · ` : ""}${showReasons ? "showing all reasons below · click to hide" : "click to see all reasons"}`, active: showReasons, onClick: () => { const on = !showReasons; setShowReasons(on); if (on) setTimeout(() => document.getElementById("reasons-30")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60) } },
       ]}
       actions={
         <span className="inline-flex items-center gap-2">
@@ -475,7 +485,52 @@ export default function RefundsPage() {
       ]} />
       <FixBanner />
       {!loading && (
+        <>
+        {showReasons && (
+          <div id="reasons-30">
+            <Panel title="Why customers got refunded (last 30 days)" sub="Every reason, most first. Click a reason to see those refunds in the list below." pad={false} className="mb-4">
+              {reasons30.length === 0 ? (
+                <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No refunds logged in the last 30 days.</div>
+              ) : (
+                <table className="w-full">
+                  <thead>
+                    <tr style={{ color: "var(--text-dim)" }}>
+                      <th className={`${TH} text-left`}>Reason</th>
+                      <th className={`${TH} text-right`}>Refunds</th>
+                      <th className={`${TH} text-left`} style={{ width: "30%" }}>Share</th>
+                      <th className={`${TH} text-right`}>Value (€)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reasons30.map(([r, x]) => {
+                      const share = last30.length ? (x.n / last30.length) * 100 : 0
+                      return (
+                        <tr key={r} className="row-hover cursor-pointer" style={ROW_BORDER} onClick={() => showReason(r)} title="Click to see these refunds">
+                          <td className={TD} style={{ color: "var(--text)" }}>
+                            <span className="hover:underline">{reasonLabel(r)}</span>
+                            {r === "other" && <span className="ml-2 text-[11px]" style={{ color: "var(--text-dim)" }}>open them to read the note</span>}
+                          </td>
+                          <td className={`${TD} text-right tabular-nums`}>{x.n}</td>
+                          <td className={TD}>
+                            <div className="flex items-center gap-2">
+                              <div className="h-[6px] flex-1 rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}>
+                                <div className="h-full rounded-full" style={{ width: `${share}%`, background: "#0a84ff" }} />
+                              </div>
+                              <span className="text-[11.5px] tabular-nums w-10 text-right" style={{ color: "var(--text-muted)" }}>{share.toFixed(0)}%</span>
+                            </div>
+                          </td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{x.eur > 0 ? money(x.eur, "EUR") : "—"}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </Panel>
+          </div>
+        )}
         <RefundStoreTable rows={rows} stores={STORES} openByStore={Object.fromEntries(STORES.map((s) => [s, notDone.filter((r) => r.store === s).length]))} onShowStoreOpen={showStoreOpen} />
+        </>
       )}
       <RefundSop />
       {loadError && <Notice tone="error">Couldn&apos;t load the refund log: {loadError}</Notice>}
