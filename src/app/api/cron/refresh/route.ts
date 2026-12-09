@@ -7,6 +7,7 @@ import { fetchShopifySessions, hasAnySessionsCredentials } from "@/lib/shopify-s
 import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
 import { estimateGoogleStoreCogs } from "@/lib/launch-sheet-cogs"
 import { usadropDailyCogs } from "@/lib/usadrop-cogs"
+import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
 
 export const maxDuration = 60
 
@@ -114,6 +115,21 @@ export async function GET(req: NextRequest) {
     }
     if (cogs.length > 0) {
       await db.from("daily_cogs").upsert(cogs, { onConflict: "date,store" })
+    }
+    // ShipGoods stores: a saved COGS day in this window that ShipGoods no longer bills (e.g. an old
+    // USAdrop quote row, written while USAdrop was switched on too early) is removed, so the pages
+    // estimate that day per order again. Only when the ShipGoods read worked.
+    if (cogsResult.status === "fulfilled") {
+      const sgStores = Object.values(SHIPGOODS_SHOP_MAP)
+      const fresh = new Set(cogs.map((c) => `${c.date}|${c.store}`))
+      const { data: saved, error: savedErr } = await db.from("daily_cogs").select("date,store").in("store", sgStores).gte("date", from).lte("date", today)
+      if (savedErr) errors.push(`COGS cleanup: ${savedErr.message}`)
+      for (const r of saved || []) {
+        const d = String(r.date).slice(0, 10)
+        if (fresh.has(`${d}|${r.store}`)) continue
+        const { error: delErr } = await db.from("daily_cogs").delete().eq("date", d).eq("store", r.store)
+        if (delErr) errors.push(`COGS cleanup ${r.store} ${d}: ${delErr.message}`)
+      }
     }
 
     // Shopify refunds: replace the window's shopify-sourced rows (the refunds
