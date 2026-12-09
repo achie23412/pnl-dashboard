@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { runPriceSlack } from "@/lib/price-slack"
+import { runOverchargeSlack } from "@/lib/overcharge-slack"
 
 export const dynamic = "force-dynamic"
-export const maxDuration = 60
+export const maxDuration = 180
 
 // Every 2 hours in the day: read the supplier's replies in #price-deductions (one reminder after 48 h),
 // then post products that reached 20 (or 60) units in 30 days. See src/lib/price-slack.ts.
@@ -11,7 +12,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   try {
-    return NextResponse.json(await runPriceSlack())
+    const price = await runPriceSlack()
+    // Once a day (first run, 09:45 Amsterdam): orders billed above the quote → #supplier-payments.
+    // Runs here because the project is at Vercel's 100-cron limit.
+    const overcharge = req.nextUrl.searchParams.get("run") === "h08"
+      ? await runOverchargeSlack(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+      : null
+    return NextResponse.json({ ...price, overcharge })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
