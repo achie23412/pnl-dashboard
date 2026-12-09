@@ -191,16 +191,15 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "CS",
   },
   "/refunds": {
-    what: "Every refund, with exactly what went wrong. The Refund Report and Quality Checks use this list to see which products cause refunds and why.",
+    what: "Every refund, with exactly what went wrong. The Refund Report and Quality Checks use this list to see which products cause refunds and why, and the dashboard checks Shopify that every refund really went out.",
     steps: [
-      "Pick the store, type the order number and click Find. Always click Find: then the products and the order are linked and Shopify can check the refund.",
-      "Reason: pick the exact problem (QUALITY, SIZING, SHIPPING, FULFILMENT…). Goodwill is not a reason: it's how you paid.",
-      "Exact problem: write in one or two sentences what went wrong with which product, and what was agreed. E.g. \"Seam on left sleeve ripped after first wash, photo in ticket. Agreed 30%.\"",
-      "Refund type and percentage. Partial refund for a problem that doesn't get a full refund: follow the goodwill ladder (10/20/30% or 60/80/100% store credit, one step up only after a no).",
-      "Paste the CommsLayer link, save, and refund it in Shopify.",
-      "Check the status the next day: ✓ Refunded = Shopify confirms it. Not refunded / Partly = do it in Shopify. Can't check = refunded outside Shopify (e.g. PayPal)? Click ✓ I refunded it.",
+      "Find the order: store + order number + Find, then tick the refunded product(s).",
+      "What exactly went wrong: pick the exact reason (goodwill is not a reason) and write the exact problem + what was agreed.",
+      "How much: refund type and percentage (goodwill ladder for problems that don't get the full remedy).",
+      "Paste the CommsLayer link, Log refund, then refund it in Shopify (unless the page says wait for the Owner).",
+      "Next day: Status ✓ Refunded = done; Not refunded / Partly = do it in Shopify. Weekly: fix the rows under \"Needs exact reason\". Full steps: the CS SOP box on this page.",
     ],
-    when: "After every refund; check the red bar once a day",
+    when: "After every refund; check the red count once a day",
     who: "CS",
   },
   "/store-credit": {

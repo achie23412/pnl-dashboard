@@ -1,0 +1,45 @@
+# CS SOP: how to log a refund
+
+Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box on that page.
+
+**Why:** coach Kevin (Ascend) wants every refund to say EXACTLY what went wrong, so the Refund Report can tie the reasons to products, and every refund to be checked as really done in Shopify.
+
+## Before you refund
+- Store credit instead of money? Log it on the Store Credit page, not here.
+- Defect, damaged, wrong item, wrong size sent, never received or missing item: the customer gets the full remedy (full refund or replacement). No goodwill ladder.
+- Anything else (changed mind, too small / too big, late, not what they expected): use the goodwill ladder.
+  - Stage 1: 10% refund OR 60% store credit
+  - Stage 2: 20% refund OR 80% store credit
+  - Stage 3: 30% refund OR 100% store credit
+  - The customer picks one option per stage. Go up a stage only after they say no. Beyond Stage 3: ask the Owner.
+- Cancelled before dispatch = full refund, no fees. Within 30 days of delivery = money-back guarantee. No exchanges: return and reorder.
+
+## 1. Find the order
+1. Pick the store, type the order number (e.g. #1042) and click **Find**. Always click Find.
+2. Tick only the product(s) this refund is for, and set the quantity.
+3. Red box about an open bank dispute? Stop. Never refund it; go to Disputes / Chargebacks.
+
+## 2. What exactly went wrong
+1. **Reason:** pick the exact problem from the list (QUALITY, SIZING, SHIPPING, FULFILMENT…). Goodwill is NOT a reason: it is how you paid.
+2. "Other" only when nothing in the list fits.
+3. **Exact problem** (required): which product, which part, what happened, and what you agreed.
+   - Good: "Seam on left sleeve ripped after first wash, photo in ticket. Agreed 20% refund, customer keeps it."
+   - Bad: "quality", "goodwill", "customer not happy".
+
+## 3. How much
+1. Refund type: Partial refund, Full refund, or Full refund after return (the item came back first).
+2. Partial: click the percentage (the ladder buttons show up when the ladder applies). The amount fills in from the ticked products; change it only if you agreed another amount.
+3. Tick "Customer threatens a chargeback, bank dispute or lawyer" only for a real threat. Then refund in full straight away.
+
+## 4. Save, then refund in Shopify
+1. Paste the CommsLayer conversation link, write your name, click **Log refund**.
+2. Read the message next to the button:
+   - "Now refund it in Shopify": open the order in Shopify → Refund → the same amount and products.
+   - "Wait for the Owner": don't refund yet; refund after it is approved in Owner review.
+
+## 5. Next day: check it went out
+- Look at the Status column (the dashboard checks Shopify every hour and every morning).
+- ✓ Refunded = done.
+- ✗ Not refunded yet / ◐ Partly refunded = refund (the rest) in Shopify now.
+- ? Can't check = refunded outside Shopify (e.g. PayPal): click "✓ I refunded it".
+- Once a week: click **Needs exact reason** above the list, open each row, pick the exact reason and write the problem.

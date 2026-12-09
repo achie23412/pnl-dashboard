@@ -17,6 +17,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
 import { RefundDetail } from "@/components/RefundDetail"
+import { RefundSop } from "@/components/RefundSop"
 import { RiskyBadge } from "@/components/RiskyBadge"
 import { useRefundRisk } from "@/lib/use-refund-risk"
 import type { RefundLoss } from "@/lib/refund-loss"
@@ -85,6 +86,24 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 
 type Picked = OrderItem & { picked: boolean; refundQty: number }
 
+// Kevin (Ascend): every refund needs the EXACT reason, so the Refund Report can tie reasons to products.
+// "Other", the old "Goodwill" / "Sizing (old)" codes, or no written problem = still needs an exact reason.
+const VAGUE_REASONS = ["other", "goodwill", "size_fit"]
+const needsReason = (r: CsRefund) => VAGUE_REASONS.includes(r.reason) || cleanNote(r.reason_note).length < 10
+
+function Step({ n, title, sub, children }: { n: number; title: string; sub?: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-5">
+      <div className="flex items-baseline gap-2 mb-2">
+        <span className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-semibold shrink-0" style={{ background: "rgba(100,181,255,0.18)", color: "#64b5ff" }}>{n}</span>
+        <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{title}</span>
+        {sub && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{sub}</span>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
     <div>
@@ -129,6 +148,7 @@ export default function RefundsPage() {
   const [fReason, setFReason] = useState<FilterValue>(EMPTY_FILTER)
   const [fType, setFType] = useState<FilterValue>(EMPTY_FILTER)
   const [fStage, setFStage] = useState<FilterValue>(EMPTY_FILTER)
+  const [onlyVague, setOnlyVague] = useState(false)
   const [openId, setOpenId] = useState<number | null>(null)
   const [lastSync, setLastSync] = useState<string | null>(null)
   const [loss, setLoss] = useState<Record<number, RefundLoss>>({})
@@ -355,7 +375,9 @@ export default function RefundsPage() {
     if (r.ok) setRows((x) => x.filter((y) => y.id !== id))
   }
 
-  const filtered = rows.filter((r) => passes(fStore, r.store) && passes(fReason, r.reason) && passes(fType, r.refund_type) && passes(fStage, lifecycle(r).stage))
+  const filtered = rows.filter((r) => passes(fStore, r.store) && passes(fReason, r.reason) && passes(fType, r.refund_type) && passes(fStage, lifecycle(r).stage) && (!onlyVague || needsReason(r)))
+  const vague = rows.filter(needsReason)
+  const notDone = rows.filter((r) => ["todo", "partial", "mismatch"].includes(lifecycle(r).stage))
   const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
   const last30 = rows.filter((r) => r.refund_date >= since)
   const byCur = last30.reduce<Record<string, number>>((a, r) => ({ ...a, [r.currency]: (a[r.currency] || 0) + Number(r.amount) }), {})
@@ -368,11 +390,11 @@ export default function RefundsPage() {
     <PageShell
       title="Refunds"
       breadcrumb="Customer Service → Refunds"
-      description="Log every refund here. 1. Find the order (products come from Shopify). 2. Add the reason, percentage and CommsLayer link. 3. Save. The Refund Report uses this list."
+      description="Log every refund here with the exact reason, then refund it in Shopify. The dashboard checks Shopify to see that every refund really went out, and the Refund Report ties the reasons to products. Follow the CS SOP below."
       stats={[
-        { label: "Logged (last 30 days)", value: loading ? "—" : String(last30.length) },
-        { label: "Refunded (last 30 days)", value: loading ? "—" : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—" },
-        { label: "Full / partial (last 30 days)", value: loading ? "—" : `${last30.filter((r) => isFull(r.refund_type)).length} / ${last30.filter((r) => r.refund_type === "partial").length}` },
+        { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: "logged here, but the money didn't go out (fully)", color: notDone.length ? "var(--red)" : undefined },
+        { label: "Needs an exact reason", value: loading ? "—" : String(vague.length), sub: "\"Other\", old \"Goodwill\" or no problem written", color: vague.length ? "var(--amber, #f59e0b)" : undefined },
+        { label: "Refunded (last 30 days)", value: loading ? "—" : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds` },
         { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
       ]}
       actions={
@@ -391,6 +413,7 @@ export default function RefundsPage() {
       ]} />
       <FixBanner />
       <RefundSheetsBar result={sheetSync} syncing={checking} onSync={runCheck} />
+      <RefundSop />
       {loadError && <Notice tone="error">Couldn&apos;t load the refund log: {loadError}</Notice>}
 
       {(() => {
@@ -448,125 +471,137 @@ export default function RefundsPage() {
         )
       })()}
 
-      <Panel title="Log a refund" sub="Up to €100: log it, then refund it in Shopify. Above €100: log it, then wait for the Owner to approve." className="mb-4">
-        <div className="grid md:grid-cols-4 mb-4 gap-std">
-          <Field label="Store">
-            <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null); setItems([]) }} options={STORES} placeholder="Pick store" />
-          </Field>
-          <Field label="Refund date">
-            <SingleDatePicker value={date} onChange={setDate} allowEmpty={false} fullWidth align="left" />
-          </Field>
-          <Field label="Order number">
-            <div className="flex gap-2">
-              <input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && findOrder()} className={inputCls} style={inputStyle} placeholder="#1042" />
-              <Button onClick={() => findOrder()} disabled={finding}>{finding ? "Finding…" : "Find"}</Button>
-            </div>
-          </Field>
-          <Field label="CommsLayer conversation">
-            <input value={convo} onChange={(e) => setConvo(e.target.value)} className={inputCls} style={inputStyle} placeholder="Paste the conversation link" />
-          </Field>
-        </div>
-
-        {findError && <Notice tone="warning">{findError}</Notice>}
-
-        {order && (
-          <div className="rounded-lg p-3 mb-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-            <div className="flex flex-wrap items-center gap-2 mb-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
-              <span className="font-semibold" style={{ color: "var(--text)" }}>{order.order_number}</span>
-              <span>{fmtDay(order.created_at.slice(0, 10))}</span>
-              <span>· paid {money(order.total, order.currency)}</span>
-              {order.refunded > 0 && <Badge tone="amber">already refunded {money(order.refunded, order.currency)}</Badge>}
-              <Badge tone="grey">{order.financial_status.replace(/_/g, " ")}</Badge>
-              {order.customer_email && <span>· {order.customer_email}</span>}
-              <a href={order.admin_url} target="_blank" rel="noreferrer" className="ml-auto underline text-[11.5px]">Open in Shopify</a>
-            </div>
-            <SectionLabel>Tick the refunded products</SectionLabel>
-            {items.map((it, i) => (
-              <div key={i} className="row-hover flex items-center gap-3 py-1.5 text-[12.5px]" style={ROW_BORDER}>
-                <input type="checkbox" checked={it.picked} onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, picked: e.target.checked } : y)))} />
-                <span className="flex-1 min-w-0 truncate" style={{ color: "var(--text)" }}>
-                  {it.title}
-                  {it.variant && <span style={{ color: "var(--text-dim)" }}> · {it.variant}</span>}
-                </span>
-                <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>qty</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={it.qty}
-                  value={it.refundQty}
-                  onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, refundQty: Math.max(1, Math.min(it.qty, parseInt(e.target.value) || 1)) } : y)))}
-                  className="w-12 rounded px-1.5 py-0.5 text-[12.5px] text-right"
-                  style={inputStyle}
-                />
-                <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>of {it.qty}</span>
-                <span className="w-20 text-right tabular-nums" style={{ color: "var(--text-muted)" }}>{money(it.price, order.currency)}</span>
+      <Panel title="Log a refund" sub="Four steps. Fill them in order, then refund it in Shopify." className="mb-4">
+        <Step n={1} title="Find the order" sub="Always click Find: then the products are linked and the dashboard can check the refund in Shopify.">
+          <div className="grid md:grid-cols-3 gap-std">
+            <Field label="Store">
+              <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null); setItems([]) }} options={STORES} placeholder="Pick store" />
+            </Field>
+            <Field label="Order number">
+              <div className="flex gap-2">
+                <input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && findOrder()} className={inputCls} style={inputStyle} placeholder="#1042" />
+                <Button onClick={() => findOrder()} disabled={finding}>{finding ? "Finding…" : "Find"}</Button>
               </div>
-            ))}
-          </div>
-        )}
-        {!order && (
-          <div className="mb-3">
-            <Field label="Product (only if the order is not found)" hint="Tip: find the order first. Then products, quantities and prices fill in by themselves.">
-              <input value={manualItem} onChange={(e) => setManualItem(e.target.value)} className={inputCls} style={inputStyle} placeholder="Product name, variant, qty" />
+            </Field>
+            <Field label="Refund date">
+              <SingleDatePicker value={date} onChange={setDate} allowEmpty={false} fullWidth align="left" />
             </Field>
           </div>
-        )}
-
-        <div className="grid md:grid-cols-4 mb-4 gap-std">
-          <Field label="Refund type">
-            <PillSelect fullWidth value={type} onChange={(v) => setType(v as RType)} options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} />
-          </Field>
-          <Field label="Reason">
-            <PillSelect fullWidth value={reason} onChange={setReason} options={PICK_REASONS.map((r) => ({ value: r.value, label: r.label }))} placeholder="What exactly went wrong?" />
-          </Field>
-          <Field label="Percentage" hint={goodwill ? "Goodwill ladder: Stage 1 = 10% refund OR 60% store credit. Stage 2 = 20% OR 80%. Stage 3 = 30% OR 100%. Go up a stage only after the customer says no." : undefined}>
-            <div className="flex gap-1.5">
-              <input value={pct} onChange={(e) => { setPct(e.target.value); setAmountTouched(false) }} className={inputCls} style={inputStyle} inputMode="decimal" />
-              {(goodwill ? GOODWILL_LADDER.map((g) => g.refundPct) : [25, 50, 100]).map((p) => (
-                <Button key={p} size="sm" variant={pct === String(p) ? "primary" : "secondary"} onClick={() => { setPct(String(p)); setAmountTouched(false) }}>
-                  {p}%
-                </Button>
+          {findError && <div className="mt-2"><Notice tone="warning">{findError}</Notice></div>}
+          {order && (
+            <div className="rounded-lg p-3 mt-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+              <div className="flex flex-wrap items-center gap-2 mb-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
+                <span className="font-semibold" style={{ color: "var(--text)" }}>{order.order_number}</span>
+                <span>{fmtDay(order.created_at.slice(0, 10))}</span>
+                <span>· paid {money(order.total, order.currency)}</span>
+                {order.refunded > 0 && <Badge tone="amber">already refunded {money(order.refunded, order.currency)}</Badge>}
+                <Badge tone="grey">{order.financial_status.replace(/_/g, " ")}</Badge>
+                {order.customer_email && <span>· {order.customer_email}</span>}
+                <a href={order.admin_url} target="_blank" rel="noreferrer" className="ml-auto underline text-[11.5px]">Open in Shopify</a>
+              </div>
+              <SectionLabel>Tick the product(s) this refund is for</SectionLabel>
+              {items.map((it, i) => (
+                <div key={i} className="row-hover flex items-center gap-3 py-1.5 text-[12.5px]" style={ROW_BORDER}>
+                  <input type="checkbox" checked={it.picked} onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, picked: e.target.checked } : y)))} />
+                  <span className="flex-1 min-w-0 truncate" style={{ color: "var(--text)" }}>
+                    {it.title}
+                    {it.variant && <span style={{ color: "var(--text-dim)" }}> · {it.variant}</span>}
+                  </span>
+                  <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>qty</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={it.qty}
+                    value={it.refundQty}
+                    onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, refundQty: Math.max(1, Math.min(it.qty, parseInt(e.target.value) || 1)) } : y)))}
+                    className="w-12 rounded px-1.5 py-0.5 text-[12.5px] text-right"
+                    style={inputStyle}
+                  />
+                  <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>of {it.qty}</span>
+                  <span className="w-20 text-right tabular-nums" style={{ color: "var(--text-muted)" }}>{money(it.price, order.currency)}</span>
+                </div>
               ))}
             </div>
-          </Field>
-          <Field label={`Refund amount (${currency})`} hint={base > 0 ? `${pct || 0}% of ${money(base, currency)} ${isFull(type) ? "order total" : "purchase price"}` : "Find the order to work this out, or type the amount."}>
-            <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" />
-          </Field>
-        </div>
-        <div className="grid md:grid-cols-4 gap-std">
-          <div className="md:col-span-3">
-            <Field label="Exact problem (required)" hint={`Not just the category. ${EXACT_HINT_TEXT} Also write what was agreed.`}>
-              <textarea value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} style={{ ...inputStyle, minHeight: 64 }} rows={2} placeholder="Seam on left sleeve ripped after first wash, photo in ticket. Agreed 30% refund, customer keeps it." />
+          )}
+          {!order && (
+            <div className="mt-3">
+              <Field label="Product (only if the order can't be found)">
+                <input value={manualItem} onChange={(e) => setManualItem(e.target.value)} className={inputCls} style={inputStyle} placeholder="Product name, variant, qty" />
+              </Field>
+            </div>
+          )}
+          {order && order.open_disputes?.length > 0 && (
+            <div className="mt-2">
+              <Notice tone="error">
+                This order has an open bank dispute ({order.open_disputes.map((d) => d.status.toLowerCase().replace(/_/g, " ")).join(", ")}). Never refund it, or the customer gets paid twice. Handle it on the Disputes / Chargebacks page.
+              </Notice>
+            </div>
+          )}
+        </Step>
+
+        <Step n={2} title="What exactly went wrong" sub="This is what the Refund Report and Quality Checks use. Goodwill is not a reason.">
+          <div className="grid md:grid-cols-4 gap-std">
+            <Field label="Reason" hint={reason === "other" ? "Only if nothing in the list fits. Then the exact problem must say what happened." : undefined}>
+              <PillSelect fullWidth value={reason} onChange={setReason} options={PICK_REASONS.map((r) => ({ value: r.value, label: r.label }))} placeholder="Pick the exact reason" />
+            </Field>
+            <div className="md:col-span-3">
+              <Field label="Exact problem (required)" hint={`${EXACT_HINT_TEXT} Also write what was agreed with the customer.`}>
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} style={{ ...inputStyle, minHeight: 56 }} rows={2} placeholder="Seam on left sleeve ripped after first wash, photo in ticket. Agreed 30% refund, customer keeps it." />
+              </Field>
+            </div>
+          </div>
+          {fullRemedy && (
+            <div className="text-[11.5px] mt-2" style={{ color: "var(--orange)" }}>
+              This problem gets the full remedy (refund or replacement), never the goodwill ladder.
+            </div>
+          )}
+        </Step>
+
+        <Step n={3} title="How much">
+          <div className="grid md:grid-cols-3 gap-std">
+            <Field label="Refund type">
+              <PillSelect fullWidth value={type} onChange={(v) => setType(v as RType)} options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} />
+            </Field>
+            <Field label="Percentage" hint={goodwill ? "Goodwill ladder: Stage 1 = 10% refund OR 60% store credit. Stage 2 = 20% OR 80%. Stage 3 = 30% OR 100%. Go up a stage only after the customer says no." : undefined}>
+              <div className="flex gap-1.5">
+                <input value={pct} onChange={(e) => { setPct(e.target.value); setAmountTouched(false) }} className={inputCls} style={inputStyle} inputMode="decimal" />
+                {(goodwill ? GOODWILL_LADDER.map((g) => g.refundPct) : [25, 50, 100]).map((p) => (
+                  <Button key={p} size="sm" variant={pct === String(p) ? "primary" : "secondary"} onClick={() => { setPct(String(p)); setAmountTouched(false) }}>
+                    {p}%
+                  </Button>
+                ))}
+              </div>
+            </Field>
+            <Field label={`Refund amount (${currency})`} hint={base > 0 ? `${pct || 0}% of ${money(base, currency)} ${isFull(type) ? "order total" : "price of the ticked products"}` : "Find the order to work this out, or type the amount."}>
+              <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" />
             </Field>
           </div>
-          <Field label="Logged by">
-            <input value={loggedBy} onChange={(e) => setLoggedBy(e.target.value)} className={inputCls} style={inputStyle} placeholder="Your name" />
-          </Field>
-        </div>
-        {fullRemedy && (
-          <div className="text-[11.5px] mt-2" style={{ color: "var(--orange)" }}>
-            Never use the goodwill ladder for defects, wrong items, non-delivery or disputes. These get the full remedy (CS playbook).
+          <label className="flex items-start gap-2 mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
+            <input type="checkbox" className="mt-0.5" checked={threat} onChange={(e) => setThreat(e.target.checked)} />
+            <span>
+              Customer threatens a chargeback, bank dispute or lawyer
+              <span className="block text-[11.5px]" style={{ color: "var(--text-dim)" }}>Then refund in full right away, without waiting for approval. The Owner gets a message. Only tick this for a real threat.</span>
+            </span>
+          </label>
+        </Step>
+
+        <Step n={4} title="Proof, save, then refund in Shopify">
+          <div className="grid md:grid-cols-3 gap-std">
+            <div className="md:col-span-2">
+              <Field label="CommsLayer conversation">
+                <input value={convo} onChange={(e) => setConvo(e.target.value)} className={inputCls} style={inputStyle} placeholder="Paste the conversation link" />
+              </Field>
+            </div>
+            <Field label="Logged by">
+              <input value={loggedBy} onChange={(e) => setLoggedBy(e.target.value)} className={inputCls} style={inputStyle} placeholder="Your name" />
+            </Field>
           </div>
-        )}
-        <label className="flex items-start gap-2 mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
-          <input type="checkbox" className="mt-0.5" checked={threat} onChange={(e) => setThreat(e.target.checked)} />
-          <span>
-            Customer threatens a chargeback, bank dispute or lawyer
-            <span className="block text-[11.5px]" style={{ color: "var(--text-dim)" }}>Then you refund in full right away, without waiting for approval. The Owner gets a message. Only tick this for a real threat.</span>
-          </span>
-        </label>
-        {order && order.open_disputes?.length > 0 && (
-          <div className="mt-2">
-            <Notice tone="error">
-              This order has an open bank dispute ({order.open_disputes.map((d) => d.status.toLowerCase().replace(/_/g, " ")).join(", ")}). Never refund it, or the customer gets paid twice. Handle it on the Disputes / Chargebacks page.
-            </Notice>
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <Button variant="primary" onClick={save} disabled={saving || !!order?.open_disputes?.length}>{saving ? "Saving…" : "Log refund"}</Button>
+            <Button variant="ghost" onClick={reset}>Clear</Button>
+            {saveMsg && <span className="text-[12.5px]" style={{ color: saveMsg.tone === "success" ? "var(--green)" : "var(--red)" }}>{saveMsg.text}</span>}
           </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2 mt-3">
-          <Button variant="primary" onClick={save} disabled={saving || !!order?.open_disputes?.length}>{saving ? "Saving…" : "Log refund"}</Button>
-          <Button variant="ghost" onClick={reset}>Clear</Button>
-          {saveMsg && <span className="text-[12.5px]" style={{ color: saveMsg.tone === "success" ? "var(--green)" : "var(--red)" }}>{saveMsg.text}</span>}
-        </div>
+        </Step>
       </Panel>
 
       <FilterBar
@@ -592,6 +627,10 @@ export default function RefundsPage() {
         <FilterSelect label="Reason" options={REFUND_REASONS.map((r) => ({ value: r.value, label: r.label }))} value={fReason} onChange={setFReason} />
         <FilterSelect label="Type" options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} value={fType} onChange={setFType} />
         <FilterSelect label="Refunded?" options={STAGES} value={fStage} onChange={setFStage} />
+        <button type="button" onClick={() => setOnlyVague(!onlyVague)} className="text-[11.5px] px-2.5 py-[3px] rounded-full"
+          style={{ background: onlyVague ? "rgba(245,158,11,0.18)" : "rgba(118,118,128,0.18)", color: onlyVague ? "var(--amber, #f59e0b)" : "var(--text-muted)" }}>
+          Needs exact reason ({vague.length})
+        </button>
       </FilterBar>
 
       {loading && rows.length === 0 ? (
@@ -611,9 +650,7 @@ export default function RefundsPage() {
                 <th className={`${TH} text-left`}>Products</th>
                 <th className={`${TH} text-left`}>Type</th>
                 <th className={`${TH} text-left`}>Reason</th>
-                <th className={`${TH} text-right`}>%</th>
                 <th className={`${TH} text-right`}>Amount</th>
-                <th className={`${TH} text-right`} title="COGS = what ShipGoods charged us for this order (products + shipping), in EUR">COGS</th>
                 <th className={`${TH} text-right`} title="Full refund: the refund + COGS we did not get back. Partial refund: just the refund.">Net loss</th>
                 <th className={`${TH} text-left`}>Status</th>
               </tr>
@@ -632,18 +669,15 @@ export default function RefundsPage() {
                         return <RiskyBadge risk={risk} />
                       })()}
                     </td>
-                    <td className={TD}><Badge tone={isFull(r.refund_type) ? "red" : "amber"}>{typeLabel(r.refund_type)}</Badge></td>
+                    <td className={TD}><Badge tone={isFull(r.refund_type) ? "red" : "amber"}>{typeLabel(r.refund_type)}</Badge>{r.percentage != null && r.refund_type === "partial" && <span className="block text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{r.percentage}%</span>}</td>
                     <td className={`${TD} max-w-[260px]`} style={{ color: "var(--text)" }}>
                       {reasonLabel(r.reason)}
+                      {needsReason(r) && <span className="block mt-0.5"><Badge tone="amber" title="Open the row and pick the exact reason + write the problem">Needs exact reason</Badge></span>}
                       {cleanNote(r.reason_note) && <div className="text-[11px] truncate" style={{ color: "var(--text-dim)" }} title={cleanNote(r.reason_note)}>{cleanNote(r.reason_note)}</div>}
                     </td>
-                    <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.percentage != null ? `${r.percentage}%` : "—"}</td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
                       {money(Number(r.amount), r.currency)}
                       {r.amount_eur != null && r.currency !== "EUR" && <span className="block text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>€{Number(r.amount_eur).toFixed(2)}</span>}
-                    </td>
-                    <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
-                      {loss[r.id]?.matched ? `€${loss[r.id].cogs_eur.toFixed(2)}` : <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{loss[r.id] ? "not in ShipGoods" : "—"}</span>}
                     </td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: loss[r.id] ? "var(--red)" : "var(--text-dim)" }}>
                       {loss[r.id] ? `€${loss[r.id].net_loss_eur.toFixed(2)}` : "—"}
@@ -672,7 +706,7 @@ export default function RefundsPage() {
                   </tr>
                   {openId === r.id && (
                     <tr>
-                      <td colSpan={11} className="px-3 pb-3" style={{ background: "rgba(255,255,255,0.015)" }}>
+                      <td colSpan={9} className="px-3 pb-3" style={{ background: "rgba(255,255,255,0.015)" }}>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] pt-2" style={{ color: "var(--text-muted)" }}>
                           {r.items.map((i, k) => (
                             <span key={k}>{i.qty}× {i.title}{i.variant ? ` · ${i.variant}` : ""} {i.price ? `@ ${money(i.price, r.currency)}` : ""}</span>
