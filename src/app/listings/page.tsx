@@ -6,6 +6,7 @@ import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from 
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import type { LiveListing } from "@/app/api/listings/route"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const FILTERS = [
@@ -260,6 +261,7 @@ export default function ListingsPage() {
         { label: "Sold out", value: data ? String(stats.soldOut) : "—", ...tile("soldout") },
       ]}
     >
+      <FeedLimitBar />
       {error && <Notice tone="error">Couldn&apos;t load listings: {error}.</Notice>}
       {!data && !error && <Loading>Loading live products from the stores…</Loading>}
 

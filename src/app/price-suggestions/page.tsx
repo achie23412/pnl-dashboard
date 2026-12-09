@@ -8,6 +8,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
 import { useLiveReload } from "@/lib/live"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 
 const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 
@@ -193,6 +194,7 @@ export default function PriceSuggestionsPage() {
         </Button>
       }
     >
+      <FeedLimitBar />
       {/* Filters */}
       <FilterBar>
         <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
@@ -207,6 +209,7 @@ export default function PriceSuggestionsPage() {
       {!loading && suggestions.length > 0 && (
         <Panel className="mb-4" title="Rules we use" sub="After a price change, a product waits 7 days. We only check products with €5+ ad spend. Max +10% per step (same as Price Ladder).">
           <div className="flex flex-wrap gap-2">
+            <Badge tone="red">Sells but would be drafted: sales and ROAS under 1.7 → +10% once, then draft if it doesn&apos;t help</Badge>
             <Badge tone="red">Low margin: margin under 25% → raise to 35%</Badge>
             <Badge tone="amber">ROAS going down: 1.7–2.2 → +10% (SOP rule 9)</Badge>
             <Badge tone="red">Losing money: ROAS under BE ROAS (break-even) → raise by the same gap</Badge>

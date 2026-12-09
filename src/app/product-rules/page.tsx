@@ -9,6 +9,7 @@ import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
 import { buildAlerts, productStatuses, alertState, type AlertInput, type ProductFacts } from "@/lib/product-alerts"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 
 interface CatalogProduct {
   product_name: string
@@ -40,11 +41,12 @@ interface StoreSummary {
   currency: string
 }
 
-type Verdict = "scale" | "live" | "review" | "draft" | "new" | "done"
+type Verdict = "scale" | "live" | "review" | "price" | "draft" | "new" | "done"
 
 interface RatedProduct extends CatalogProduct {
   verdict: Verdict
   rule: string
+  tip?: PriceTip
 }
 
 // Badge colours follow STYLE.md: red = must fix, amber = check, green = good, blue = info, grey = no data.
@@ -52,6 +54,7 @@ const VERDICT_META: Record<Verdict, { label: string; color: string; bg: string; 
   scale: { label: "Scale", color: "#4ade80", bg: "rgba(74,222,128,0.12)", tone: "green" },
   live: { label: "Live", color: "#60a5fa", bg: "rgba(96,165,250,0.12)", tone: "blue" },
   review: { label: "Review", color: "#fbbf24", bg: "rgba(251,191,36,0.12)", tone: "amber" },
+  price: { label: "Raise price", color: "#fb923c", bg: "rgba(251,146,60,0.12)", tone: "amber" },
   draft: { label: "Draft", color: "#ff453a", bg: "rgba(255,69,58,0.12)", tone: "red" },
   new: { label: "New", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
   done: { label: "Done", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
@@ -64,7 +67,10 @@ const x = (r: number | null) => (r == null ? "—" : `${r.toFixed(2)}x`)
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 
 type SortKey = "product" | "store" | "verdict" | "units" | "revenue" | "spend" | "roas" | "be_roas" | "margin"
-const VERDICT_ORDER: Record<Verdict, number> = { draft: 0, review: 1, live: 2, scale: 3, new: 4, done: 5 }
+const VERDICT_ORDER: Record<Verdict, number> = { draft: 0, price: 1, review: 2, live: 3, scale: 4, new: 5, done: 6 }
+
+// A price increase on Price Suggestions for this product (key "store|product")
+type PriceTip = { current_price: number; suggested_price: number; change_pct: number; rule: string; cooldown_until: string | null }
 
 async function loadWindow(from: string, to: string) {
   const res = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
@@ -83,6 +89,7 @@ function classifyProducts(
   stores: StoreSummary[],
   doneKeys: Set<string>,
   facts: ProductFacts,
+  priceTips: Map<string, PriceTip>,
 ): RatedProduct[] {
   const input = { d30, d14, d7, prev7, stores } as unknown as AlertInput
   const statuses = productStatuses(input, buildAlerts(input))
@@ -92,6 +99,14 @@ function classifyProducts(
     if (s.alert) {
       const st = alertState(s.alert, doneKeys, facts)
       if (st.state === "done") return { ...p, verdict: "done", rule: st.how === "drafted" ? `${s.rule} (${st.status} in Shopify)` : `${s.rule} (marked done on Product Alerts)` }
+    }
+    // Sells but would be drafted: raise the price first (owner, 9 Dec 2026). Only when Price Suggestions
+    // has a price increase for it; once that raise had its 7 days and didn't help, it drops off there → Draft.
+    const tip = priceTips.get(`${p.store}|${p.product_name}`)
+    if (s.verdict === "draft" && p.units_sold > 0 && tip && tip.change_pct > 0) {
+      const cur = STORE_CURRENCY[p.store] || "EUR"
+      const wait = tip.cooldown_until && Date.parse(tip.cooldown_until) > Date.now() ? ` Price already raised; wait until ${tip.cooldown_until.slice(0, 10)}, then check again.` : ""
+      return { ...p, verdict: "price", rule: `Would be drafted (${s.rule}), but it sells. Raise the price first: ${money(tip.current_price, cur)} → ${money(tip.suggested_price, cur)} (+${tip.change_pct}%, ${tip.rule}) on Price Suggestions.${wait}`, tip }
     }
     return { ...p, verdict: s.verdict, rule: s.rule }
   })
@@ -115,7 +130,7 @@ export default function ProductRulesPage() {
     const sp = new URLSearchParams(window.location.search)
     // Deep link: ?status=draft|review|live|scale|new|done
     const sv = sp.get("status")
-    if (sv && ["draft", "review", "live", "scale", "new", "done"].includes(sv)) setFVerdict(sv as Verdict)
+    if (sv && ["draft", "price", "review", "live", "scale", "new", "done"].includes(sv)) setFVerdict(sv as Verdict)
     const st = sp.get("store") || sp.get("fix_store")
     if (st) setFStore(st)
   }, [])
@@ -131,9 +146,13 @@ export default function ProductRulesPage() {
       fetch("/api/todos", { cache: "no-store" }).then((r) => r.json()).then((j) => new Set<string>((j.doneKeys || []) as string[])).catch(() => new Set<string>()),
       // Shopify status per product (drafted = done by itself)
       fetch("/api/feed-watch", { cache: "no-store" }).then((r) => r.json()).then((j) => (j.statuses || {}) as ProductFacts).catch(() => ({}) as ProductFacts),
+      // Price increases from Price Suggestions (draft products with sales get "Raise price" first)
+      fetch("/api/price-suggestions", { cache: "no-store" }).then((r) => r.json())
+        .then((j) => new Map<string, PriceTip>(((j.suggestions || []) as (PriceTip & { store: string; product_name: string })[]).filter((t) => t.change_pct > 0).map((t) => [`${t.store}|${t.product_name}`, t])))
+        .catch(() => new Map<string, PriceTip>()),
     ])
-      .then(([d30, d14, d7, prev7, doneKeys, facts]) => {
-        const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts)
+      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips]) => {
+        const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips)
         setProducts(rated)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
       })
@@ -214,9 +233,11 @@ export default function ProductRulesPage() {
         { label: "Live products", value: loading ? "—" : String(count("live")), ...tile("live") },
         { label: "To review", value: loading ? "—" : String(count("review")), color: !loading && count("review") > 0 ? "var(--orange)" : undefined, ...tile("review") },
         { label: "To draft", value: loading ? "—" : String(count("draft")), color: !loading && count("draft") > 0 ? "var(--red)" : undefined, ...tile("draft") },
+        { label: "Raise price first", value: loading ? "—" : String(count("price")), color: !loading && count("price") > 0 ? "#fb923c" : undefined, ...tile("price"), sub: only("price") ? "Showing only these · click again for all" : "Would be drafted, but they sell" },
         { label: "Avg margin", value: loading ? "—" : avgMargin != null ? `${avgMargin.toFixed(1)}%` : "—", sub: sortKey === "margin" && sortDir === "asc" ? "Sorted lowest margin first · click again to reset" : "Click to sort lowest margin first", active: sortKey === "margin" && sortDir === "asc", onClick: () => { if (sortKey === "margin" && sortDir === "asc") { setSortKey("verdict"); setSortDir("asc") } else { setSortKey("margin"); setSortDir("asc"); jump() } } },
       ]}
     >
+      <FeedLimitBar />
       <FixBanner onApply={(ctx) => {
         if (ctx.store) setFStore(ctx.store)
         setFVerdict("draft")
@@ -225,7 +246,7 @@ export default function ProductRulesPage() {
       {/* Verdict summary pills */}
       {!loading && (
         <div className="flex flex-wrap gap-2 mb-4">
-          {(["draft", "review", "live", "scale", "new", "done"] as Verdict[]).map((v) => {
+          {(["draft", "price", "review", "live", "scale", "new", "done"] as Verdict[]).map((v) => {
             const c = count(v)
             const meta = VERDICT_META[v]
             const active = fVerdict.mode === "include" && fVerdict.values.length === 1 && fVerdict.values[0] === v
@@ -265,7 +286,7 @@ export default function ProductRulesPage() {
         />
         <FilterSelect
           label="Status"
-          options={(["draft", "review", "live", "scale", "new", "done"] as Verdict[]).map((v) => ({ value: v, label: VERDICT_META[v].label, count: count(v) }))}
+          options={(["draft", "price", "review", "live", "scale", "new", "done"] as Verdict[]).map((v) => ({ value: v, label: VERDICT_META[v].label, count: count(v) }))}
           value={fVerdict}
           onChange={setFVerdictF}
         />
@@ -352,8 +373,11 @@ export default function ProductRulesPage() {
                           ) : p.product_name}
                         </span>
                         {isExpanded && (
-                          <span className="text-[10.5px] mt-0.5" style={{ color: vm.color }}>
+                          <span className="text-[10.5px] mt-0.5 whitespace-normal max-w-[420px]" style={{ color: vm.color }}>
                             {p.rule}
+                            {p.verdict === "price" && (
+                              <> <a href="/price-suggestions?show=high" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>Open Price Suggestions →</a></>
+                            )}
                           </span>
                         )}
                       </div>
@@ -418,6 +442,7 @@ export default function ProductRulesPage() {
         <SectionLabel>How each status is decided (Ascend Drafting SOP)</SectionLabel>
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
           <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: SOP rules 1, 4, 7, 8, 10: spend but no sales, ROAS below 1, high spend with low ROAS, 30d ROAS below 1.7, spend not growing</div>
+          <div><span style={{ color: VERDICT_META.price.color }} className="font-semibold">Raise price</span>: would be drafted, but it has sales and Price Suggestions has a price increase for it. Raise the price first; it goes back to Draft if ROAS is still under 1.7 seven days after the raise</div>
           <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: SOP rules 6, 9: ROAS going up or down, or below breakeven but not bad enough to draft yet</div>
           <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS above 2.2x with 3+ sales and spend above the threshold: add budget</div>
           <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: product is fine, nothing to do</div>

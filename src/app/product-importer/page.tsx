@@ -7,6 +7,7 @@ import { ListingWorkflow, type WorkflowStats } from "@/components/ListingWorkflo
 import { KopyImporter } from "@/components/KopyImporter"
 import { GmcScanner } from "@/components/GmcScanner"
 import { Panel, Badge, Button, Notice } from "@/components/ui"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 
 interface ParsedListing {
   title: string
@@ -119,6 +120,7 @@ export default function ProductImporterPage() {
         { label: "Published today", value: stats ? String(stats.publishedToday) : "—", ...goList },
       ]}
     >
+      <FeedLimitBar />
       {/* Tab bar */}
       <div className="flex gap-1 mb-4 p-1 rounded-xl" style={{ background: "rgba(255,255,255,0.03)" }}>
         {TABS.map((t) => (

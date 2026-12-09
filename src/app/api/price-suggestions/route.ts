@@ -174,6 +174,22 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 
     const metrics = { roas, be_roas: beRoas, units_sold: p.units_sold, ad_spend: spend, cogs_usd: p.cogs_usd, cogs_local: cogs, margin_pct: productMargin != null ? Math.round(productMargin * 1000) / 10 : null }
 
+    // Rule 0: Sells but would be drafted (owner, 9 Dec 2026): a Google product with sales and a 30-day
+    // ROAS under 1.7 (Drafting SOP rule 8 = draft) gets one +10% price raise first, like SOP rule 9.
+    // If ROAS is still under 1.7 seven days after the raise, it drops off this list and is drafted.
+    if (isGoogle && hasRoas && roas < 1.7 && spend >= MIN_SPEND_GOOGLE) {
+      const newPrice = Math.ceil(price * 1.10 * 100) / 100
+      suggestions.push({
+        product_name: p.product_name, store: p.store, current_price: price,
+        suggested_price: newPrice, change_pct: 10,
+        rule: "Sells: raise before draft", rule_id: "before_draft",
+        reason: `${p.units_sold} sale${p.units_sold === 1 ? "" : "s"} but ROAS ${roas.toFixed(2)}x (under 1.7 = draft). Raise the price 10% once first; re-check after 7 days and draft if ROAS is still under 1.7.`,
+        priority: "high", metrics, cooldown_until: null,
+        target_price: null, steps_info: "", all_steps: [],
+      })
+      continue
+    }
+
     // Rule 1: Thin margin (margin < 25%) — applies to ALL stores with COGS data
     if (productMargin !== null && productMargin < 0.25 && cogs !== null && cogs > 0 && p.cogs_usd !== null) {
       const targetMargin = 0.35
@@ -284,7 +300,7 @@ const cachedSuggestions = unstable_cache(
     const stores: StoreSummary[] = catalog.stores || []
     return { suggestions: generateSuggestions(products, stores, await fetchLatestEurRates()), period: catalog.period }
   },
-  ["price-suggestions-v2"],
+  ["price-suggestions-v3"],
   { revalidate: 1800 },
 )
 
@@ -298,8 +314,19 @@ export async function GET(req: NextRequest) {
     const suggestions: PriceSuggestion[] = base.suggestions.map((s) => ({ ...s }))
     const catalog = { period: base.period }
 
-    // Fetch recent price changes to add cooldown info
     const sb = getServiceClient()
+    // "Raise before draft" is one raise only: raised 7–45 days ago and still under 1.7 → off the list (draft)
+    const { data: olderRaises } = await sb.from("price_changes").select("product_name, store, created_at")
+      .eq("status", "applied").gte("created_at", new Date(Date.now() - 45 * 86400000).toISOString())
+      .lt("created_at", new Date(Date.now() - 7 * 86400000).toISOString())
+    if (olderRaises?.length) {
+      const raised = new Set(olderRaises.map((c) => `${c.product_name}::${c.store}`))
+      for (let i = suggestions.length - 1; i >= 0; i--) {
+        if (suggestions[i].rule_id === "before_draft" && raised.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
+      }
+    }
+
+    // Fetch recent price changes to add cooldown info
     const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString()
     const { data: recentChanges } = await sb
       .from("price_changes")

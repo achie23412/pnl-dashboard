@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 
 interface ProductMetrics {
   spend_7d: number; spend_14d: number; spend_30d: number
@@ -255,6 +256,7 @@ export default function DraftingSystemPage() {
         { label: "Need action", value: data ? String(data.summary.actionable) : "—", color: data && data.summary.actionable > 0 ? "var(--red)" : undefined, sub: "Click to see the products to draft", onClick: () => jump("needs-action") },
       ]}
     >
+      <FeedLimitBar />
       {/* Basics */}
       <div id="basics" />
       <Panel title="The basics">

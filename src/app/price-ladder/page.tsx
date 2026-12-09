@@ -7,6 +7,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 
 const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 
@@ -252,6 +253,7 @@ export default function PriceLadderPage() {
         </div>
       }
     >
+      <FeedLimitBar />
       {setupNeeded && (
         <Notice tone="warning">
           The price_ladders table is missing in the database. Ask the developer to set it up in Supabase. The SQL is in the API route file.
