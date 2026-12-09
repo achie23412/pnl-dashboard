@@ -14,7 +14,7 @@ import {
   complaintEvents, productKey, daysAgo, QUALITY_REASONS, QUALITY_RATE, QUALITY_MIN_UNITS, type ComplaintEvent,
 } from "@/lib/product-complaints"
 import type { ProductFlag } from "@/app/api/product-flags/route"
-import { QC_SALES, QC_STATUSES, QC_REPLY_HOURS, slackThreadUrl, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "@/lib/qc-constants"
+import { QC_SALES, QC_STATUSES, QC_REPLY_HOURS, QC_MIN_PHOTOS, QC_MIN_VIDEOS, slackThreadUrl, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "@/lib/qc-constants"
 
 // Where a 5-sales quality check stands, from its row in cs_product_flags (kind "qc") and the Slack sync
 type QcStage = "todo" | "waiting" | "late" | "replied" | "done" | "problem" | "drafted"
@@ -33,12 +33,19 @@ function qcStage(flag?: ProductFlag): { stage: QcStage; label: string; tone: "re
   const d = (flag?.data || {}) as QcData
   const link = d.slack_ts ? slackThreadUrl(d.slack_channel || QC_CHANNEL_SHIPGOODS, d.slack_ts) : null
   const st = flag?.status || "open"
-  if (st === "ok") return { stage: "done", label: "Done: OK", tone: "green", detail: `${d.done_by === "reply" ? `Supplier replied in Slack (${d.replies || 1})${d.last_reply ? `: "${d.last_reply.slice(0, 80)}"` : ""}` : d.done_by === "slack" ? "✅ in Slack" : "Marked here"} · ${flag!.updated_at.slice(0, 10)}`, link }
+  if (st === "ok") return { stage: "done", label: "Done: OK", tone: "green", detail: `${d.done_by === "reply" ? `Full checklist received (${d.photos} photos, ${d.videos} video)${d.last_reply ? `: "${d.last_reply.slice(0, 80)}"` : ""}` : d.done_by === "slack" ? "✅ in Slack" : "Marked here"} · ${flag!.updated_at.slice(0, 10)}`, link }
   if (st === "problem") return { stage: "problem", label: "Problem found", tone: "red", detail: "Fix with the supplier or draft the product", link }
   if (st === "drafted") return { stage: "drafted", label: "Drafted", tone: "grey", detail: flag!.updated_at.slice(0, 10), link }
   if (st === "requested") {
     const since = d.requested_at || flag!.updated_at
-    if ((d.replies || 0) > 0) return { stage: "replied", label: `Supplier replied (${d.replies})`, tone: "blue", detail: `Last reply ${ago(d.last_reply_at)}: check the photos, then ✅ the post or mark it here`, link }
+    if ((d.replies || 0) > 0) {
+      const missing = [
+        (d.photos || 0) < QC_MIN_PHOTOS ? `${QC_MIN_PHOTOS - (d.photos || 0)} photo${QC_MIN_PHOTOS - (d.photos || 0) > 1 ? "s" : ""}` : "",
+        (d.videos || 0) < QC_MIN_VIDEOS ? "the video" : "",
+        d.answered ? "" : "the answer to question 8",
+      ].filter(Boolean)
+      return { stage: "replied", label: "Reply incomplete", tone: "blue", detail: `Photos ${d.photos || 0}/${QC_MIN_PHOTOS} · video ${d.videos || 0}/${QC_MIN_VIDEOS}${missing.length ? ` · still missing: ${missing.join(", ")}` : ""}. Ask for the rest in the thread, or ✅ the post to accept it.`, link }
+    }
     if (hoursSince(since) > QC_REPLY_HOURS) return { stage: "late", label: `No reply after ${QC_REPLY_HOURS}h`, tone: "red", detail: `Posted ${ago(since)}: chase the supplier in the thread`, link }
     return { stage: "waiting", label: "In Slack: waiting", tone: "amber", detail: link ? `Posted ${ago(since)} · reply due within ${Math.max(1, Math.ceil(QC_REPLY_HOURS - hoursSince(since)))}h` : "Asked outside Slack", link }
   }
@@ -185,7 +192,7 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. Once posted it moves to In Slack; as soon as the supplier replies in the thread (or a ✅ is put on the post) it moves to Done. If the photos show a problem, set it to Problem found. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
+      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. Once posted it moves to In Slack; when the supplier's replies cover the checklist (${QC_MIN_PHOTOS}+ photos, a video and an answer to question 8), or a ✅ is put on the post, it moves to Done. If the photos show a problem, set it to Problem found. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
         { label: `Needs QC (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "not in Slack yet", color: qcTodo.length ? "var(--red)" : undefined },
         { label: "QC in Slack", value: qc ? String(qcRows.filter((r) => ["waiting", "late", "replied"].includes(r.st.stage)).length) : "—", sub: `${qcRows.filter((r) => r.st.stage === "replied").length} replied · ${qcRows.filter((r) => r.st.stage === "late").length} late (${QC_REPLY_HOURS}h+)`, color: qcRows.some((r) => r.st.stage === "late") ? "var(--red)" : undefined },

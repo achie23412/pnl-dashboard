@@ -7,7 +7,7 @@ import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
 import { postText, slackApi } from "./coach-report"
 
-import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "./qc-constants"
+import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHECKLIST, QC_MIN_PHOTOS, QC_MIN_VIDEOS, type QcProduct, type QcData } from "./qc-constants"
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
 // Add-ons that aren't physical products (no quality check)
@@ -71,15 +71,31 @@ function qcChannel(store: string): string {
 }
 const MAX_POSTS = 8 // per run (every 2 hours, 08:30–20:30), so the supplier isn't flooded all at once
 
-async function productUrl(store: string, productId: string): Promise<string | null> {
+// The product's public link and main photo, for the Slack message
+async function productInfo(store: string, productId: string): Promise<{ url: string | null; image: string | null }> {
   const cfg = SHOPIFY_STORES[store]
-  if (!cfg || productId.startsWith("title:")) return null
+  if (!cfg || productId.startsWith("title:")) return { url: null, image: null }
   const token = await getShopifyToken(cfg.domain, cfg.envKey)
-  if (!token) return null
-  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/products/${productId}.json?fields=handle,status`, { headers: { "X-Shopify-Access-Token": token }, signal: AbortSignal.timeout(10000) })
-  if (!res.ok) return null
-  const h = (await res.json()).product?.handle
-  return h ? `https://${cfg.domain}/products/${h}` : null // myshopify.com redirects to the store's own domain
+  if (!token) return { url: null, image: null }
+  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/products/${productId}.json?fields=handle,image`, { headers: { "X-Shopify-Access-Token": token }, signal: AbortSignal.timeout(10000) })
+  if (!res.ok) return { url: null, image: null }
+  const p = (await res.json()).product
+  return { url: p?.handle ? `https://${cfg.domain}/products/${p.handle}` : null, image: p?.image?.src || null } // myshopify.com redirects to the store's own domain
+}
+
+// Optional: who to @-mention in every quality check, e.g. "<@U0123ABC>" or "<!subteam^S0123>"
+const QC_MENTION = process.env.SLACK_QC_MENTION || ""
+
+// The Slack message: same layout as the pinned #quality-check post, plus the product, link and photo
+function qcMessage(r: FlagRow, url: string | null, image: string | null): { text: string; blocks: unknown[] } {
+  const d = r.data || {}
+  const head = `:mag: *QUALITY CHECK: ${r.product_title}*\n${r.store} · ${d.orders} sales${url ? ` · <${url}|View product>` : ""}`
+  const ask = `${QC_MENTION ? `${QC_MENTION} ` : ""}Reply in this thread within ${QC_REPLY_HOURS} hours with:\n${QC_CHECKLIST.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n\n_Photos at 1080×1080, of real stock (no catalogue photos)._`
+  const blocks: unknown[] = [
+    { type: "section", text: { type: "mrkdwn", text: head }, ...(image ? { accessory: { type: "image", image_url: image, alt_text: r.product_title.slice(0, 200) } } : {}) },
+    { type: "section", text: { type: "mrkdwn", text: ask } },
+  ]
+  return { text: `Quality check: ${r.product_title} (${r.store})`, blocks }
 }
 
 type FlagRow = { store: string; product_title: string; status: string; data: QcData | null }
@@ -132,9 +148,9 @@ async function postRow(r: FlagRow): Promise<string> {
   const db = getServiceClient()
   const d = r.data || {}
   const channel = qcChannel(r.store)
-  const url = await productUrl(r.store, String(d.product_id || "")).catch(() => null)
-  const text = `*Quality check: ${r.product_title}* (${r.store}, ${d.orders} sales)${url ? `\n${url}` : ""}\nPlease reply in this thread within ${QC_REPLY_HOURS} hours with everything from the pinned checklist (photos 1080×1080, real stock).`
-  const ts = await postText(channel, text, true)
+  const info = await productInfo(r.store, String(d.product_id || "")).catch(() => ({ url: null, image: null }))
+  const msg = qcMessage(r, info.url, info.image)
+  const ts = await postText(channel, msg.text, false, msg.blocks)
   const next: QcData = { ...d, slack_channel: channel, slack_ts: ts, requested_at: now(), replies: 0 }
   const up = await db.from("cs_product_flags").update({ status: "requested", data: next, updated_at: now() })
     .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
@@ -159,11 +175,12 @@ export async function sendOneToSlack(p: { store: string; product_title: string; 
   return { ts: await postRow({ store: p.store, product_title: title, status: "open", data }) }
 }
 
-type SlackMsg = { ts: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string }[] }
+type SlackMsg = { ts: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string }[]; files?: { mimetype?: string; filetype?: string }[] }
 const DONE_REACTIONS = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
 
-// Read every waiting thread back from Slack: as soon as the supplier replies in the thread (or someone
-// puts a ✅ on the post) the check moves to Done. Needs the bot scope groups:history (private channel) on the PnL Coach Report app.
+// Read every waiting thread back from Slack. The check moves to Done once the supplier's replies cover
+// the checklist: at least QC_MIN_PHOTOS photos, QC_MIN_VIDEOS video and a written answer (item 8), or
+// when someone puts a ✅ on the post. Needs the bot scopes groups:history and files:read. Needs the bot scope groups:history (private channel) on the PnL Coach Report app.
 export async function syncQcSlack(): Promise<{ checked: number; replied: number; done: number; error?: string }> {
   if (!process.env.SLACK_BOT_TOKEN) return { checked: 0, replied: 0, done: 0, error: "SLACK_BOT_TOKEN not set in Vercel" }
   const db = getServiceClient()
@@ -185,10 +202,15 @@ export async function syncQcSlack(): Promise<{ checked: number; replied: number;
     const last = answers[answers.length - 1]
     const tick = (msgs.find((m) => m.ts === d.slack_ts)?.reactions || []).some((x) => DONE_REACTIONS.includes(x.name))
     if (answers.length) replied++
-    const finished = tick || answers.length > 0
+    const files = answers.flatMap((m) => m.files || [])
+    const photos = files.filter((f) => (f.mimetype || "").startsWith("image/")).length
+    const videos = files.filter((f) => (f.mimetype || "").startsWith("video/") || ["mp4", "mov", "webm"].includes(f.filetype || "")).length
+    const answered = answers.some((m) => (m.text || "").trim().length >= 2)
+    const complete = photos >= QC_MIN_PHOTOS && videos >= QC_MIN_VIDEOS && answered
+    const finished = tick || complete
     if (finished) done++
     const next: QcData = {
-      ...d, replies: answers.length, synced_at: now(),
+      ...d, replies: answers.length, synced_at: now(), photos, videos, answered,
       last_reply_at: last ? new Date(Number(last.ts) * 1000).toISOString() : null,
       last_reply: last?.text ? last.text.slice(0, 200) : null,
       ...(finished ? { done_by: tick ? ("slack" as const) : ("reply" as const) } : {}),

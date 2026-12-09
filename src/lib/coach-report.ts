@@ -142,8 +142,8 @@ export async function slackApi(method: string, body: Record<string, unknown>, js
 }
 
 // Plain text message (Slack mrkdwn) into a channel
-export async function postText(channel: string, text: string, unfurl = false): Promise<string> {
-  const j = await slackApi("chat.postMessage", { channel, text, unfurl_links: unfurl, unfurl_media: unfurl }, true)
+export async function postText(channel: string, text: string, unfurl = false, blocks?: unknown[]): Promise<string> {
+  const j = await slackApi("chat.postMessage", { channel, text, unfurl_links: unfurl, unfurl_media: unfurl, ...(blocks ? { blocks } : {}) }, true)
   return String(j.ts || "")
 }
 

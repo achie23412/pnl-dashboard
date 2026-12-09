@@ -3,6 +3,22 @@ export const QC_SALES = 5
 export const QC_LOOKBACK_DAYS = 180
 export const QC_REPLY_HOURS = 48 // the supplier answers in the product's Slack thread within this time
 
+// What the supplier must send in the product's thread (same list as the pinned post in #quality-check)
+export const QC_CHECKLIST = [
+  "Close-up photo of the fabric",
+  "Photo of the stitching and finishing",
+  "Short video of how the fabric feels and moves",
+  "Size chart with real measurements",
+  "On-model photo of the actual stock",
+  "Colour photo in daylight",
+  "Photo of the packaging as the customer gets it",
+  "Would you recommend this product for resale?",
+]
+// A reply counts as complete (→ Done) with at least this many photos, a video and a written answer.
+// Photos: fabric, stitching, size chart, on-model, daylight colour, packaging.
+export const QC_MIN_PHOTOS = 6
+export const QC_MIN_VIDEOS = 1
+
 export const QC_STATUSES = [
   { value: "open", label: "Needs QC", tone: "red" as const },
   { value: "requested", label: "In Slack: waiting", tone: "amber" as const },
@@ -27,4 +43,5 @@ export type QcData = {
   product_id?: string; orders?: number; units?: number; fifth_order?: string | null; open_at?: string
   slack_channel?: string; slack_ts?: string; requested_at?: string
   replies?: number; last_reply_at?: string | null; last_reply?: string | null; synced_at?: string; done_by?: "slack" | "reply" | "page"
+  photos?: number; videos?: number; answered?: boolean
 }
