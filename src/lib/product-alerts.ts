@@ -98,6 +98,9 @@ function index(list: WindowProduct[]) {
   }
 }
 
+// Coach Kevin, 9 Dec 2026: 30-day ROAS from 1.9 is never drafted
+export const KEVIN_ROAS = 1.9
+
 const SINCE_LIVE_CAVEAT =
   "The SOP counts since the product went live; the dashboard only has the last 30 days of Google spend per product, so this uses the last 30 days."
 
@@ -153,7 +156,25 @@ export function buildAlerts(input: AlertInput): Alert[] {
       continue
     }
 
-    // Review list: 30-day spend >= threshold and 30-day ROAS <= 2.2.
+    // Coach Kevin (9 Dec 2026, replaces SOP rules 6–8 and 10 for drafting): 30-day ROAS 1.9 or higher is
+    // never drafted. Sold, €30+ spend and 30-day ROAS under 1.9 → draft. A price change is optional (he
+    // doesn't do it anymore), so it doesn't hold the draft back.
+    if (p.units_sold > 0 && spend >= th && roas30 != null && roas30 < KEVIN_ROAS) {
+      alerts.push({
+        ...base,
+        id: id("r8"),
+        severity: "warning",
+        rule: "Coach rule",
+        issue: `30-day ROAS under ${KEVIN_ROAS.toFixed(1)}`,
+        why: [`30d ROAS ${x(roas30)} (Kevin: draft under ${x(KEVIN_ROAS)}, keep from ${x(KEVIN_ROAS)})`, `${money(spend, cur)} spend (€30 or more), ${money(p.sales_revenue, cur)} revenue`],
+        fix: "Draft the product. Raising the price first is allowed but optional (Kevin doesn't do it anymore).",
+        caveat: null,
+      })
+      continue
+    }
+
+    // Review list: 30-day spend >= threshold and 30-day ROAS <= 2.2 (from here on ROAS is 1.9+ or no sale:
+    // nothing below is a draft for a product that sells, per Kevin).
     const onReview = spend >= th && roas30 != null && roas30 <= 2.2
     if (onReview) {
       const up = roas14 != null && roas7 != null && roas30! < roas14 && roas14 < roas7
@@ -174,6 +195,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
       }
       const spend7 = r7?.ad_spend ?? 0
       const spend14 = r14?.ad_spend ?? 0
+      // Was a draft rule; with 30d ROAS 1.9+ Kevin keeps it live, so it's a check (review) now
       if ((roas7 != null && roas7 < 2 && spend7 >= 100 * (th / 30)) || (roas14 != null && roas14 < 2 && spend14 >= 100 * (th / 30))) {
         const which = roas7 != null && roas7 < 2 && spend7 >= 100 * (th / 30) ? `7d ROAS ${x(roas7)} on ${money(spend7, cur)}` : `14d ROAS ${x(roas14)} on ${money(spend14, cur)}`
         alerts.push({
@@ -183,25 +205,12 @@ export function buildAlerts(input: AlertInput): Alert[] {
           rule: "Drafting SOP rule 7",
           issue: "High spend at low ROAS",
           why: [which, "Rule: ROAS under 2 with at least €100 spend in that window"],
-          fix: "Draft it. Exception: if you have a reason to wait, keep it 7 more days and draft if ROAS is still under 2.",
+          fix: "Keep it live (30-day ROAS is 1.9 or higher, Kevin's rule). Watch it: if the 30-day ROAS drops under 1.9, it becomes a draft.",
           caveat: null,
         })
         continue
       }
-      if (roas30! < 1.7) {
-        alerts.push({
-          ...base,
-          id: id("r8"),
-          severity: "warning",
-          rule: "Drafting SOP rule 8",
-          issue: "30-day ROAS too low",
-          why: [`30d ROAS ${x(roas30)} (draft below 1.70x)`, `${money(spend, cur)} spend, ${money(p.sales_revenue, cur)} revenue`],
-          fix: "Draft the product.",
-          caveat: null,
-        })
-        continue
-      }
-      if (down && roas30! >= 1.7) {
+      if (down) {
         alerts.push({
           ...base,
           id: id("r9"),
@@ -224,7 +233,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
           rule: "Drafting SOP rule 10",
           issue: "Stagnating: no sales in 14 days",
           why: ["0 sales in the last 14 days", `Spend last 7 days ${money(spend7, cur)} vs ${money(prevSpend, cur)} the 7 days before (not rising)`],
-          fix: "Draft the product.",
+          fix: "Check it: no sales in 14 days. Kevin keeps 1.9+ ROAS products live, so don't draft unless the 30-day ROAS drops under 1.9.",
           caveat: null,
         })
         continue
@@ -311,7 +320,7 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
 }
 
 // Alerts whose fix changes the Google feed (drafting): these use up the 10% daily feed room
-const DRAFT_RULES = /\|(r1|r4|r7|r8|r10)$/
+const DRAFT_RULES = /\|(r1|r4|r8)$/ // r7 / r10 only flag 1.9+ ROAS products now: Kevin keeps those live
 export const needsFeedChange = (a: Alert) => DRAFT_RULES.test(a.id)
 
 // Which open feed-changing alerts fit in today's room (per store, most urgent first) and which wait
@@ -342,7 +351,7 @@ export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string,
     const k = `${a.store}|${a.product}`
     if (!byProduct.has(k)) byProduct.set(k, a)
   }
-  const DRAFT = new Set(["r1", "r4", "r7", "r8", "r10"])
+  const DRAFT = new Set(["r1", "r4", "r8"])
   const storeInfo = new Map(input.stores.map((s) => [s.store, s]))
   const out = new Map<string, ProductStatus>()
   for (const p of input.d30) {

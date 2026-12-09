@@ -84,13 +84,13 @@ const REVIEW_RULES = [
   },
   {
     id: 8,
-    situation: "ROAS over the last 30 days is below 1.7.",
+    situation: "ROAS over the last 30 days is below 1.9 (coach Kevin, 9 Dec 2026; the SOP said 1.7). 1.9 or higher is never drafted.",
     action: "Draft",
     note: "",
   },
   {
     id: 9,
-    situation: "Going down: ROAS falls from 30d → 14d → 7d, and 30d ROAS is 1.7–2.2.",
+    situation: "Going down: ROAS falls from 30d → 14d → 7d, and 30d ROAS is 1.9–2.2.",
     action: "Price +10%",
     note: "Only once. Check again after 7 days: draft if ROAS did not go up",
   },

@@ -142,6 +142,19 @@ function evaluateRules(
   // --- Review rules: only products with 30d spend >= threshold AND 30d ROAS <= 2.2 ---
   if (m.spend_30d < SPEND_THRESHOLD_EUR || m.roas_30d > 2.2) return results
 
+  // Coach Kevin (9 Dec 2026): 30d ROAS under 1.9 with €30+ spend → Draft; 1.9 or higher is never drafted
+  // (rules 7 and 10 below can only flag 1.9+ products now, so they say "keep" instead of "draft").
+  if (m.roas_30d < 1.9) {
+    results.push({
+      ...base,
+      rule_number: 8,
+      rule_type: "review",
+      action: "draft",
+      reason: `30d ROAS ${m.roas_30d.toFixed(2)} < 1.9 on €${round2(m.spend_30d)} spend (coach rule)`,
+    })
+    return results
+  }
+
   // Rule 6: Uptrend (ROAS rises 30→14→7d) → Keep
   if (m.roas_7d > m.roas_14d && m.roas_14d > m.roas_30d && m.roas_7d > 0) {
     results.push({
@@ -161,27 +174,15 @@ function evaluateRules(
       ...base,
       rule_number: 7,
       rule_type: "review",
-      action: "draft",
-      reason: `ROAS 7d ${m.roas_7d.toFixed(2)} on €${round2(m.spend_7d)} / 14d ${m.roas_14d.toFixed(2)} on €${round2(m.spend_14d)} spend`,
+      action: "keep",
+      reason: `Keep (30d ROAS ${m.roas_30d.toFixed(2)} is 1.9+, coach rule), watch: ROAS 7d ${m.roas_7d.toFixed(2)} on €${round2(m.spend_7d)} / 14d ${m.roas_14d.toFixed(2)} on €${round2(m.spend_14d)} spend`,
     })
     return results
   }
 
-  // Rule 8: 30d ROAS < 1.7 → Draft
-  if (m.roas_30d < 1.7) {
-    results.push({
-      ...base,
-      rule_number: 8,
-      rule_type: "review",
-      action: "draft",
-      reason: `30d ROAS ${m.roas_30d.toFixed(2)} < 1.7`,
-    })
-    return results
-  }
-
-  // Rule 9: Downtrend + 30d ROAS 1.7-2.2 → Raise price
+  // Rule 9: Downtrend + 30d ROAS 1.9-2.2 → Raise price
   const downtrend = m.roas_7d < m.roas_14d && m.roas_14d < m.roas_30d
-  if (downtrend && m.roas_30d >= 1.7 && m.roas_30d <= 2.2) {
+  if (downtrend && m.roas_30d >= 1.9 && m.roas_30d <= 2.2) {
     results.push({
       ...base,
       rule_number: 9,
@@ -200,8 +201,8 @@ function evaluateRules(
       ...base,
       rule_number: 10,
       rule_type: "review",
-      action: "draft",
-      reason: `No sale in 14d, 7d avg spend €${round2(spend7dDaily)}/d vs 14d avg €${round2(spend14dDaily)}/d`,
+      action: "keep",
+      reason: `Keep (30d ROAS ${m.roas_30d.toFixed(2)} is 1.9+, coach rule), watch: no sale in 14d, 7d avg spend €${round2(spend7dDaily)}/d vs 14d avg €${round2(spend14dDaily)}/d`,
     })
     return results
   }
