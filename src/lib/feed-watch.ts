@@ -13,7 +13,7 @@ import { shopify, isGoogleStore, amsterdamDay, OUTSIDE_BY, type ChangeKind } fro
 type Snap = { store: string; product_id: string; status: string; title: string | null; price_sig: string | null; image: string | null; status_changed_at: string | null }
 // Off the feed = draft or archived. Active and unlisted products can still be in Google Shopping.
 export const isOff = (status: string) => status === "draft" || status === "archived"
-type ShopProduct = { id: number; status: string; title: string; variants?: { price: string }[]; image?: { src: string } | null }
+type ShopProduct = { id: number; status: string; title: string; updated_at?: string; variants?: { price: string }[]; image?: { src: string } | null }
 
 const priceSig = (p: ShopProduct) => (p.variants || []).map((v) => Number(v.price).toFixed(2)).sort().join(",")
 
@@ -21,13 +21,23 @@ async function allProducts(store: string): Promise<ShopProduct[]> {
   const out: ShopProduct[] = []
   let since = 0
   for (let i = 0; i < 40; i++) {
-    const j = await shopify<{ products?: ShopProduct[] }>(store, `products.json?limit=250&since_id=${since}&fields=id,status,title,variants,image`)
+    const j = await shopify<{ products?: ShopProduct[] }>(store, `products.json?limit=250&since_id=${since}&fields=id,status,title,updated_at,variants,image`)
     const list = j.products || []
     out.push(...list)
     if (list.length < 250) break
     since = list[list.length - 1].id
   }
   return out
+}
+
+// The hourly check started on 9 Dec 2026 at 17:15 (Amsterdam). Products changed in Shopify earlier that
+// day were already in the first snapshot, so the diff can't see them: count those once from Shopify's
+// "last updated" time. Works only for that day (a change after the start is found by the diff).
+const WATCH_START = "2026-12-09T16:15:00Z"
+const amsterdamMidnightUtc = (day: string) => {
+  const noon = new Date(`${day}T12:00:00Z`)
+  const offH = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", hour12: false }).format(noon)) - 12
+  return new Date(Date.parse(`${day}T00:00:00Z`) - offH * 3600000).toISOString()
 }
 
 export async function watchStore(store: string): Promise<{ store: string; products: number; changes: number; seeded?: boolean }> {
@@ -65,6 +75,20 @@ export async function watchStore(store: string): Promise<{ store: string; produc
   // Deleted products that were live left the feed too
   const gone = before.filter((r) => !seen.has(r.product_id))
   for (const r of gone) if (!isOff(r.status) && !seeded) found.push({ product_id: r.product_id, title: r.title || r.product_id, kind: "draft", old_value: "active", new_value: "deleted" })
+
+  // Catch-up (see WATCH_START): products last updated today before the check started
+  if (isGoogleStore(store)) {
+    const from = amsterdamMidnightUtc(amsterdamDay())
+    if (from < WATCH_START) {
+      for (const p of products) {
+        const u = p.updated_at ? new Date(p.updated_at).toISOString() : ""
+        if (!u || u < from || u >= WATCH_START) continue
+        const id = String(p.id)
+        if (found.some((f) => f.product_id === id)) continue
+        found.push({ product_id: id, title: p.title, kind: isOff(p.status) ? "draft" : "price", old_value: null, new_value: `changed in Shopify ${u.slice(11, 16)} UTC (before the hourly check started)` })
+      }
+    }
+  }
 
   // Log what the dashboard didn't already log (its own changes from the last 36 hours are skipped)
   let changes = 0

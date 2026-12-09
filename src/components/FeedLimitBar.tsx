@@ -7,11 +7,26 @@ import { useLiveReload } from "@/lib/live"
 import { STORE_COLORS } from "@/lib/constants"
 
 type Usage = { store: string; limit: number; changed: number; drafts: number; max_drafts: number; outside: number }
+type Room = { limit: number; used: number; drafts: number; draftsLeft: number; outside: number }
+const ORDER = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 
 export function FeedLimitBar({ className = "mb-4" }: { className?: string }) {
   const [rows, setRows] = useState<Usage[] | null>(null)
-  const load = useCallback(() => fetch("/api/gmc-health?usage=1", { cache: "no-store" }).then((r) => r.json()).then((j) => { if (Array.isArray(j.stores)) setRows(j.stores) }).catch(() => {}), [])
-  useEffect(() => { load() }, [load])
+  const [at, setAt] = useState<string | null>(null)
+  // Same numbers on every page: /api/feed-watch re-reads Shopify first when the last check is over
+  // 10 minutes old, so changes made in Shopify (by hand, Kopy, an app) are counted too
+  const load = useCallback(() => fetch("/api/feed-watch?sync=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+    const room = (j.room || {}) as Record<string, Room>
+    const list = Object.keys(room).map((store) => ({ store, limit: room[store].limit, changed: room[store].used, drafts: room[store].drafts, max_drafts: room[store].drafts + room[store].draftsLeft, outside: room[store].outside }))
+    list.sort((a, b) => (ORDER.indexOf(a.store) + 99) % 99 - (ORDER.indexOf(b.store) + 99) % 99)
+    if (list.length) setRows(list)
+    setAt(j.checked_at || null)
+  }).catch(() => {}), [])
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 5 * 60 * 1000)
+    return () => clearInterval(t)
+  }, [load])
   useLiveReload(load)
   if (!rows || rows.length === 0) return null
   return (
@@ -20,7 +35,10 @@ export function FeedLimitBar({ className = "mb-4" }: { className?: string }) {
         <div className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>
           Google feed changes today <span className="font-normal" style={{ color: "var(--text-dim)" }}>· max 10% of each store&apos;s feed per day</span>
         </div>
-        <a href="/gmc-health" className="text-[11.5px] underline" style={{ color: "#64b5ff" }}>GMC Health →</a>
+        <span className="flex items-center gap-3">
+          {at && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>Shopify checked {new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>}
+          <a href="/gmc-health" className="text-[11.5px] underline" style={{ color: "#64b5ff" }}>GMC Health →</a>
+        </span>
       </div>
       <div className="grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
         {rows.map((s) => {

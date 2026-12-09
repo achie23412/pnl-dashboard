@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FixBanner } from "@/components/FixBanner"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
@@ -46,13 +47,12 @@ export default function ProductAlertsPage() {
   const [showDone, setShowDone] = useState(false)
   const [facts, setFacts] = useState<ProductFacts>({})
   const [room, setRoom] = useState<Record<string, Room>>({})
-  const [factsAt, setFactsAt] = useState<string | null>(null)
   const [factsError, setFactsError] = useState<string | null>(null)
   // Facts from Shopify: product status + today's room under the 10% feed rule (re-checked if > 10 min old)
   const loadFacts = () =>
     fetch("/api/feed-watch?sync=1", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => { setFacts(j.statuses || {}); setRoom(j.room || {}); setFactsAt(j.checked_at || null); setFactsError(j.error || null) })
+      .then((j) => { setFacts(j.statuses || {}); setRoom(j.room || {}); setFactsError(j.error || null) })
       .catch(() => {})
 
   // Done marks live in the same store as the calendar to-dos (todos table).
@@ -127,7 +127,6 @@ export default function ProductAlertsPage() {
   const autoDone = done.filter((a) => { const s = states.get(a.id); return s?.state === "done" && s.how === "drafted" }).length
   // 10% feed rule: which drafting alerts fit in today's room, which wait until tomorrow
   const plan = planToday(open, room)
-  const roomStores = Object.entries(room).filter(([, r]) => r.limit > 0)
   const matchesFilters = (a: Alert) => passes(fStore, a.store) && passes(fSev, a.severity)
   const visible = open.filter(matchesFilters)
   const visibleDone = done.filter(matchesFilters)
@@ -169,17 +168,7 @@ export default function ProductAlertsPage() {
 
       <div id="alert-list" />
       {factsError && <Notice tone="warning">Shopify product check: {factsError}</Notice>}
-      {roomStores.length > 0 && (
-        <div className="glass rounded-2xl px-4 py-2.5 mb-3 text-[11.5px] flex flex-wrap items-center gap-x-4 gap-y-1" style={{ color: "var(--text-muted)" }}>
-          <span className="font-semibold" style={{ color: "var(--text)" }}>Feed changes left today (10% rule)</span>
-          {roomStores.map(([s, r]) => (
-            <span key={s} title={`${r.used} of ${r.limit} products changed today (${r.pct}% of the feed), counting changes made in Shopify too. Drafts left: ${r.draftsLeft}.`}>
-              {s}: <b style={{ color: r.left > 0 ? "var(--green)" : "var(--red)" }}>{r.left}</b> of {r.limit}
-            </span>
-          ))}
-          <span style={{ color: "var(--text-dim)" }}>{factsAt ? `Shopify checked ${fmtWhen(factsAt)} ${new Date(factsAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
-        </div>
-      )}
+      <FeedLimitBar className="mb-3" />
 
       {loading ? (
         <Loading>Checking products against the drafting rules…</Loading>

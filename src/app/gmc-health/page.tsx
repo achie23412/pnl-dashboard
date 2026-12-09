@@ -3,6 +3,7 @@
 // lower-price suggestions (with the COG% check) and the daily feed change limit.
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { productHref } from "@/components/ProductLink"
@@ -276,6 +277,7 @@ export default function GmcHealthPage() {
       description="Google stores (S&A, C&C, W&F). Shows products Google rejected (disapproved), counterfeit drafts, Google's lower-price suggestions and the 10% daily feed change limit."
       actions={owner && data?.configured ? <Button size="sm" onClick={() => post("sync", { action: "sync" }, (j) => `Synced: ${((j.results as { store: string; error?: string; open_issues?: number }[]) || []).map((r) => `${short(r.store)} ${r.error ? `error (${r.error})` : `${r.open_issues} issues`}`).join(", ")}`)} disabled={!!busy}>{busy === "sync" ? "Syncing…" : "Sync now"}</Button> : undefined}
     >
+      <FeedLimitBar />
       {err ? <Notice tone="error">{err}</Notice> : !data ? <Loading /> : (
         <>
           {msg && <div className="mb-3"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
