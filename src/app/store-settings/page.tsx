@@ -9,6 +9,7 @@ import { STORES, TRANSACTION_FEE_RATE } from "@/lib/constants"
 import { DEFAULT_MEDIA_BUYER_PCT } from "@/lib/fee-settings"
 import { GoogleAdsConnect } from "@/components/GoogleAdsConnect"
 import { TikTokConnect } from "@/components/TikTokConnect"
+import { UsadropSwitchPanel } from "@/components/UsadropSwitchPanel"
 
 type Row = { store: string; media_buyer_fee_pct: number | null; media_buyer_fee_from: string | null }
 type Draft = { on: boolean; pct: string; from: string }
@@ -77,6 +78,7 @@ export default function StoreSettingsPage() {
       description="Turn the media buyer fee on for each store. Before the start date the fee is €0. From that date it is taken off profit by itself. This shows on Daily Report, Main Hub, Profit & Loss and the break-even ROAS."
     >
       {error && <Notice tone="error">Couldn&apos;t load the settings: {error}. Fix: run supabase/store-settings.sql once in Supabase.</Notice>}
+      <UsadropSwitchPanel />
       <GoogleAdsConnect />
       <TikTokConnect />
       {loading ? (

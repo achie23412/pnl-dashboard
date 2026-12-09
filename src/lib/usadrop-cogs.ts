@@ -1,9 +1,11 @@
-// USAdrop supplier costs (COGS) for the Google stores, from USADROP_START.
+// USAdrop supplier costs (COGS) for the Google stores, from each store's switch order (Store Settings,
+// src/lib/usadrop-switch.ts): that order and every later one.
 // USAdrop has no API, so costs follow the quote-first rule: quote (product + shipping, USD) × quantity
 // for every item that has a quote in the USAdrop quote sheet. An item without a quote uses the store's
 // average cost per order (AVG_COGS_PER_ORDER) and is listed as "missing quote" so someone adds it.
 // Orders come straight from each store's Shopify (line items), counted on the store's local day.
-import { SHOPIFY_STORES, STORE_TIMEZONE, AVG_COGS_PER_ORDER, USADROP_START, USADROP_STORES, USADROP_QUOTE_SHEET_ID, USADROP_QUOTE_SHEET_GID } from "@/lib/constants"
+import { SHOPIFY_STORES, STORE_TIMEZONE, AVG_COGS_PER_ORDER, USADROP_QUOTE_SHEET_ID, USADROP_QUOTE_SHEET_GID } from "@/lib/constants"
+import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
 import { gql } from "@/lib/shopify-direct"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { parseCsvRow, parseNumber } from "@/lib/launch-sheet-cogs"
@@ -72,11 +74,15 @@ const shiftDay = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z")
 
 let orderCache = new Map<string, { at: number; data: { orders: UsadropOrderCost[]; missing: UsadropMissing[]; errors: string[] } }>()
 
-// Every USAdrop-store order placed from `from` to `to` (store's local days, never before USADROP_START).
+// Every USAdrop order placed from `from` to `to` (store's local days, from each store's switch order on).
 export async function usadropOrderCosts(from: string, to: string): Promise<{ orders: UsadropOrderCost[]; missing: UsadropMissing[]; errors: string[] }> {
-  const start = from > USADROP_START ? from : USADROP_START
-  if (start > to || !USADROP_STORES.length) return { orders: [], missing: [], errors: [] }
-  const ck = `${start}|${to}`
+  const sw = await loadUsadropSwitch()
+  const stores = Object.keys(sw).filter((s) => sw[s].date <= to)
+  if (!stores.length) return { orders: [], missing: [], errors: [] }
+  const first = stores.map((s) => sw[s].date).sort()[0]
+  const start = from > first ? from : first
+  if (start > to) return { orders: [], missing: [], errors: [] }
+  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}`
   const hit = orderCache.get(ck)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
   if (orderCache.size > 50) orderCache = new Map()
@@ -89,7 +95,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
   const orders: UsadropOrderCost[] = []
   const missing = new Map<string, UsadropMissing>()
 
-  await Promise.all(USADROP_STORES.map(async (store) => {
+  await Promise.all(stores.map(async (store) => {
     const cfg = SHOPIFY_STORES[store]
     if (!cfg) return
     try {
@@ -105,7 +111,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
         for (const o of data.orders.nodes) {
           if (o.test || o.cancelledAt) continue // a cancelled order isn't shipped
           const d = day.format(new Date(o.createdAt))
-          if (d < start || d > to) continue
+          if (d < start || d > to || !isUsadropOrder(sw, store, d, o.name)) continue
           let cost = 0, quoted = 0, unquoted = 0
           for (const li of o.lineItems.nodes) {
             const qty = Number(li.quantity) || 0
@@ -147,5 +153,3 @@ export async function usadropDailyCogs(from: string, to: string): Promise<{ rows
   }
 }
 
-// True when this store's orders on this local day are costed by USAdrop, not ShipGoods.
-export const isUsadropDay = (store: string, day: string) => USADROP_STORES.includes(store) && day >= USADROP_START

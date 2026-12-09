@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
     const tiktokSpend = tiktokResult.status === "fulfilled" ? tiktokResult.value : (errors.push(`TikTok: ${tiktokResult.reason}`), [])
     const googleSpend = googleResult.status === "fulfilled" ? googleResult.value : (errors.push(`Google Ads: ${googleResult.reason}`), [])
     const cogs = cogsResult.status === "fulfilled" ? cogsResult.value : (errors.push(`COGS: ${cogsResult.reason}`), [])
-    // USAdrop (Google stores from USADROP_START): add quote-based costs of the orders placed that day.
+    // USAdrop (from each store's switch order, Store Settings): add quote-based costs of the orders placed that day.
     // ShipGoods rows on those days are bills for older ShipGoods orders, so both are kept and added up.
     try {
       const ud = await usadropDailyCogs(from, today)

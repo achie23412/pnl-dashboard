@@ -7,7 +7,8 @@ import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
 import { postText, slackApi } from "./coach-report"
 
-import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHECKLIST, qcComplete, qcMissing, QC_REMIND_EVERY_HOURS, QC_MAX_REMINDERS, type QcProduct, type QcData } from "./qc-constants"
+import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
+import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHANNEL_USADROP, QC_CHECKLIST, qcComplete, qcMissing, QC_REMIND_EVERY_HOURS, QC_MAX_REMINDERS, type QcProduct, type QcData } from "./qc-constants"
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
 // Add-ons that aren't physical products (no quality check)
@@ -60,13 +61,15 @@ export async function qcProducts(min = 1): Promise<{ products: QcProduct[]; erro
   return { products: lists.flat().filter((p) => p.orders >= min).sort((a, b) => b.orders - a.orders), errors }
 }
 
-// Which supplier channel gets each store's quality checks. Every store ships via ShipGoods until the
-// supplier switch; the Google stores then move to USAdrop (#usadrop-quality-check). SLACK_QC_CHANNEL
-// overrides the ShipGoods channel, SLACK_QC_CHANNEL_GOOGLE the Google stores' channel.
-const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
+// Which supplier channel gets each store's quality checks. Every store ships via ShipGoods until its
+// USAdrop switch order is set on Store Settings (and that day has come); from then on its checks go to
+// USAdrop (#usadrop-quality-check). SLACK_QC_CHANNEL overrides the ShipGoods channel,
+// SLACK_QC_CHANNEL_GOOGLE the USAdrop channel.
+const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"] // posted first
 const SHIPGOODS_QC = process.env.SLACK_QC_CHANNEL || QC_CHANNEL_SHIPGOODS
-function qcChannel(store: string): string {
-  if (GOOGLE_STORES.includes(store)) return process.env.SLACK_QC_CHANNEL_GOOGLE || SHIPGOODS_QC
+async function qcChannel(store: string): Promise<string> {
+  const sw = await loadUsadropSwitch()
+  if (hasSwitched(sw, store)) return process.env.SLACK_QC_CHANNEL_GOOGLE || QC_CHANNEL_USADROP
   return SHIPGOODS_QC
 }
 const MAX_POSTS = 8 // per run (every 2 hours, 08:30–20:30), so the supplier isn't flooded all at once
@@ -147,7 +150,7 @@ export async function postOpenToSlack(max = MAX_POSTS): Promise<{ posted: number
 async function postRow(r: FlagRow): Promise<string> {
   const db = getServiceClient()
   const d = r.data || {}
-  const channel = qcChannel(r.store)
+  const channel = await qcChannel(r.store)
   const info = await productInfo(r.store, String(d.product_id || "")).catch(() => ({ url: null, image: null }))
   const msg = qcMessage(r, info.url, info.image)
   const ts = await postText(channel, msg.text, false, msg.blocks)
