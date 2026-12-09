@@ -125,7 +125,7 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check (Slack posts new ones every morning). 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
+      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Google-store products are posted to the supplier's #quality-check Slack channel every morning (status becomes Asked supplier); Lumé products: ask ShipGoods yourself. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
         { label: `Quality check to do (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "ask the supplier for photos + video", color: qcTodo.length ? "var(--red)" : undefined },
         { label: "Flagged by complaints", value: catalog ? String(flagged) : "—", sub: "10%+ quality refunds and 20+ sold", color: flagged ? "var(--red)" : undefined },

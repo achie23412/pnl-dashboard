@@ -10,6 +10,9 @@ import { postText } from "./coach-report"
 import { QC_SALES, QC_LOOKBACK_DAYS, type QcProduct } from "./qc-constants"
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
+// Add-ons that aren't physical products (no quality check)
+const NOT_A_PRODUCT = /insurance|protection|shipping|warranty|gift ?card|\btip\b|priority|express/i
+
 type Line = { product_id: number | null; title: string; quantity: number }
 type Order = { id: number; created_at: string; cancelled_at: string | null; line_items: Line[] }
 
@@ -24,6 +27,7 @@ async function storeSales(store: string, domain: string, token: string, since: s
       if (o.cancelled_at) continue
       const seen = new Set<string>()
       for (const li of o.line_items || []) {
+        if (NOT_A_PRODUCT.test(li.title || "")) continue
         const id = li.product_id ? String(li.product_id) : `title:${li.title}`
         const x = m.get(id) || { title: li.title, orders: [], units: 0 }
         x.units += li.quantity
@@ -56,34 +60,64 @@ export async function qcProducts(min = 1): Promise<{ products: QcProduct[]; erro
   return { products: lists.flat().filter((p) => p.orders >= min).sort((a, b) => b.orders - a.orders), errors }
 }
 
-// Cron: products that just reached 5 sales get a "To check" row and one Slack message per run
+// The supplier's #quality-check channel (USADROP section in Slack). Only the Google stores ship via
+// USAdrop; Lumé ships via ShipGoods, so its products stay on the page only.
+const QC_CHANNEL = process.env.SLACK_QC_CHANNEL || "C0CQ4GXPDU7"
+const SUPPLIER_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
+const MAX_POSTS = 8 // per run, so the supplier isn't flooded; the rest go out the next mornings
+
+async function productUrl(store: string, productId: string): Promise<string | null> {
+  const cfg = SHOPIFY_STORES[store]
+  if (!cfg || productId.startsWith("title:")) return null
+  const token = await getShopifyToken(cfg.domain, cfg.envKey)
+  if (!token) return null
+  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/products/${productId}.json?fields=handle,status`, { headers: { "X-Shopify-Access-Token": token }, signal: AbortSignal.timeout(10000) })
+  if (!res.ok) return null
+  const h = (await res.json()).product?.handle
+  return h ? `https://${cfg.domain}/products/${h}` : null // myshopify.com redirects to the store's own domain
+}
+
+// Cron: products that reached 5 sales get a "To check" row; Google-store products are posted one per
+// message in the supplier's #quality-check channel, so the supplier answers in that product's thread.
 export async function runQcTrigger(): Promise<Record<string, unknown>> {
   const db = getServiceClient()
   const { products, errors } = await qcProducts(QC_SALES)
-  const { data: existing, error } = await db.from("cs_product_flags").select("store,product_title").eq("kind", "qc")
+  const { data: existing, error } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc")
   if (error) return { error: error.message }
-  const have = new Set((existing || []).map((r) => `${r.store}|${r.product_title}`))
-  const fresh = products.filter((p) => !have.has(`${p.store}|${p.title}`))
-  const firstRun = (existing || []).length === 0
-  for (const p of fresh) {
-    await db.from("cs_product_flags").upsert({
+  const have = new Map((existing || []).map((r) => [`${r.store}|${r.product_title}`, r]))
+  let added = 0
+  for (const p of products) {
+    if (have.has(`${p.store}|${p.title.slice(0, 300)}`)) continue
+    const row = {
       kind: "qc", store: p.store, product_title: p.title.slice(0, 300), status: "open", note: null,
       data: { product_id: p.product_id, orders: p.orders, units: p.units, fifth_order: p.fifth_order, open_at: new Date().toISOString() },
       updated_at: new Date().toISOString(),
-    }, { onConflict: "kind,store,product_title" })
+    }
+    const ins = await db.from("cs_product_flags").upsert(row, { onConflict: "kind,store,product_title" })
+    if (!ins.error) { added++; have.set(`${row.store}|${row.product_title}`, row as never) }
   }
-  const channel = process.env.SLACK_QC_CHANNEL
-  let slack = "not sent: SLACK_QC_CHANNEL not set in Vercel"
-  if (fresh.length && channel && process.env.SLACK_BOT_TOKEN) {
-    const base = process.env.NEXT_PUBLIC_SITE_URL || "https://pnl-dashboard-rouge-six.vercel.app"
-    const lines = fresh.slice(0, 25).map((p) => `• *${p.title}* (${p.store}): ${p.orders} sales`)
-    const more = fresh.length > 25 ? `\n…and ${fresh.length - 25} more` : ""
-    const head = firstRun
-      ? `🔍 *Quality checks:* ${fresh.length} products already have ${QC_SALES}+ sales and no quality check yet.`
-      : `🔍 *Quality check needed:* ${fresh.length} product${fresh.length > 1 ? "s" : ""} reached ${QC_SALES} sales.`
-    const ask = "Ask the supplier for: fabric close-up, stitching photo, fabric video, size chart, on-model photo and their own recommendation (all 1080×1080)."
-    await postText(channel, `${head}\n${lines.join("\n")}${more}\n${ask}\n<${base}/quality-checks|Open Quality Checks>`)
-    slack = "sent"
-  } else if (!fresh.length) slack = "nothing new"
-  return { new: fresh.length, total_5_plus: products.length, slack, errors }
+
+  // Post the open ones that haven't gone to the supplier yet (most sales first)
+  if (!process.env.SLACK_BOT_TOKEN) return { added, posted: 0, slack: "SLACK_BOT_TOKEN not set", errors }
+  const toPost = Array.from(have.values())
+    .filter((r) => r.status === "open" && SUPPLIER_STORES.includes(r.store) && !(r.data as Record<string, unknown>)?.slack_ts)
+    .sort((a, b) => Number((b.data as Record<string, unknown>)?.orders || 0) - Number((a.data as Record<string, unknown>)?.orders || 0))
+    .slice(0, MAX_POSTS)
+  let posted = 0
+  const slackErrors: string[] = []
+  for (const r of toPost) {
+    const d = (r.data || {}) as Record<string, unknown>
+    try {
+      const url = await productUrl(r.store, String(d.product_id || "")).catch(() => null)
+      const text = `*Quality check: ${r.product_title}* (${r.store}, ${d.orders} sales)${url ? `\n${url}` : ""}\nPlease reply in this thread within 48 hours with everything from the pinned checklist (photos 1080×1080, real stock).`
+      const ts = await postText(QC_CHANNEL, text, true)
+      await db.from("cs_product_flags").update({ status: "requested", data: { ...d, slack_ts: ts, requested_at: new Date().toISOString() }, updated_at: new Date().toISOString() })
+        .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
+      posted++
+    } catch (e) {
+      slackErrors.push(e instanceof Error ? e.message : String(e))
+      break // e.g. not_in_channel: stop, try again tomorrow
+    }
+  }
+  return { added, total_5_plus: products.length, posted, waiting: Array.from(have.values()).filter((r) => r.status === "open" && SUPPLIER_STORES.includes(r.store) && !(r.data as Record<string, unknown>)?.slack_ts).length - posted, slack_errors: slackErrors, errors }
 }
