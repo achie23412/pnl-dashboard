@@ -46,6 +46,11 @@ export async function watchStore(store: string): Promise<{ store: string; produc
     allProducts(store),
     selectAll<Snap>(db, "feed_snapshot", "store,product_id,status,title,price_sig,image,status_changed_at", (q) => q.eq("store", store), "product_id"),
   ])
+  // Shopify sometimes answers with no (or far fewer) products. Then don't read it as "everything was
+  // deleted" (that once logged 300 drafts for C&C): skip this run and keep the last snapshot.
+  if (before.length >= 20 && products.length < before.length * 0.5) {
+    throw new Error(`Shopify returned only ${products.length} of ${before.length} products; check skipped, try again next run`)
+  }
   const prev = new Map(before.map((r) => [r.product_id, r]))
   const now = new Date().toISOString()
   const seeded = before.length === 0 // first run: only remember, nothing to compare with
@@ -80,12 +85,16 @@ export async function watchStore(store: string): Promise<{ store: string; produc
   if (isGoogleStore(store)) {
     const from = amsterdamMidnightUtc(amsterdamDay())
     if (from < WATCH_START) {
-      for (const p of products) {
+      const early = products.filter((p) => {
         const u = p.updated_at ? new Date(p.updated_at).toISOString() : ""
-        if (!u || u < from || u >= WATCH_START) continue
-        const id = String(p.id)
-        if (found.some((f) => f.product_id === id)) continue
-        found.push({ product_id: id, title: p.title, kind: isOff(p.status) ? "draft" : "price", old_value: null, new_value: `changed in Shopify ${u.slice(11, 16)} UTC (before the hourly check started)` })
+        return u && u >= from && u < WATCH_START && !found.some((f) => f.product_id === String(p.id))
+      })
+      // More than 30% of the store touched at once = an app's bulk sync, not real feed changes
+      if (early.length <= products.length * 0.3) {
+        for (const p of early) {
+          const u = new Date(p.updated_at!).toISOString()
+          found.push({ product_id: String(p.id), title: p.title, kind: isOff(p.status) ? "draft" : "price", old_value: null, new_value: `changed in Shopify ${u.slice(11, 16)} UTC (before the hourly check started)` })
+        }
       }
     }
   }
@@ -117,7 +126,21 @@ export async function watchStore(store: string): Promise<{ store: string; produc
   return { store, products: products.length, changes, ...(seeded ? { seeded: true } : {}) }
 }
 
+// Removes today's mass "deleted" rows caused by an empty Shopify answer (before the guard above existed):
+// more than 20 products "deleted" from one store on one day is a failed read, not real deletions.
+async function cleanFalseDeletes() {
+  const db = getServiceClient()
+  const { data } = await db.from("feed_changes").select("id,store").eq("planned_for", amsterdamDay()).eq("created_by", OUTSIDE_BY).eq("new_value", "deleted")
+  const per: Record<string, number[]> = {}
+  for (const r of (data || []) as { id: number; store: string }[]) (per[r.store] = per[r.store] || []).push(r.id)
+  for (const ids of Object.values(per)) {
+    if (ids.length <= 20) continue
+    for (let i = 0; i < ids.length; i += 200) await db.from("feed_changes").delete().in("id", ids.slice(i, i + 200))
+  }
+}
+
 export async function watchAllStores() {
+  await cleanFalseDeletes().catch(() => undefined)
   return Promise.all(Object.keys(SHOPIFY_STORES).map((s) => watchStore(s).catch((e) => ({ store: s, error: e instanceof Error ? e.message : String(e) }))))
 }
 
