@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import "./globals.css"
 import { NavBar } from "@/components/NavBar"
+import { UpdateWatcher } from "@/components/UpdateWatcher"
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <NavBar />
+        <UpdateWatcher />
         <div className="main-offset">{children}</div>
       </body>
     </html>
