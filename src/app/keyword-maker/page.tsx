@@ -162,8 +162,8 @@ export default function CompetitorFinderPage() {
 
   return (
     <PageShell
-      title="Competitor Finder"
-      breadcrumb="Front End → Competitor Finder"
+      title="Find Competitors"
+      breadcrumb="Front End → Find Competitors"
       description="Find stores we don't track yet. 1. Pick a keyword with many searches but few tracked competitors. 2. Search it. 3. Paste the stores you find, check them and add them."
       stats={[
         { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: show === "all" && noExtra ? m.label : `${m.label} · Click to see all`, active: show === "all" && noExtra, onClick: () => pick("all") },
@@ -177,7 +177,7 @@ export default function CompetitorFinderPage() {
       {data && data.plannerCount === 0 && (
         <Notice tone="info">
           No Keyword Planner data for {market} yet. The search numbers now come from the general keyword list. For real {market} numbers, upload a Keyword Planner file on the{" "}
-          <Link href="/season-board" className="underline">Season Board</Link>.
+          <Link href="/season-board" className="underline">Seasons</Link>.
         </Notice>
       )}
 

@@ -310,7 +310,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     label: "HOME",
     items: [
-      { href: "/", label: "Main Hub", icon: <BriefingIcon /> },
+      { href: "/", label: "Home", icon: <BriefingIcon /> },
       { href: "/todos", label: "To-do", icon: <ListIcon /> },
       { href: "/daily-report", label: "Daily Report", icon: <ReportIcon /> },
       { href: "/coach-report", label: "Coach Report", icon: <CoachIcon /> },
@@ -322,11 +322,11 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       // In the order you work: find → list → check → measure → act.
       // 1. Find products
-      { href: "/competitors", label: "Competitor Tracker", icon: <CompetitorIcon /> },
-      { href: "/keyword-maker", label: "Competitor Finder", icon: <ScannerIcon /> },
+      { href: "/competitors", label: "Competitors", icon: <CompetitorIcon /> },
+      { href: "/keyword-maker", label: "Find Competitors", icon: <ScannerIcon /> },
       { href: "/keywords", label: "Keyword Research", icon: <SearchIcon /> },
-      { href: "/season-board", label: "Season Board", icon: <SeasonIcon /> },
-      { href: "/opportunities", label: "Product Opportunities", icon: <ProductsIcon /> },
+      { href: "/season-board", label: "Seasons", icon: <SeasonIcon /> },
+      { href: "/opportunities", label: "Product Ideas", icon: <ProductsIcon /> },
       { href: "/research", label: "Product ROAS Sheet", icon: <SheetIcon /> },
       // 2. List them
       { href: "/product-importer", label: "Product Importer", icon: <ImportIcon /> },

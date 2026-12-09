@@ -211,7 +211,7 @@ export function KopyImporter() {
 
       <div className="glass rounded-2xl p-4 mb-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Import queue <span className="font-normal" style={{ color: "var(--text-dim)" }}>(approved on Product Opportunities)</span></div>
+          <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Import queue <span className="font-normal" style={{ color: "var(--text-dim)" }}>(approved on Product Ideas)</span></div>
           <div className="flex flex-wrap gap-2">
             {kopyLists.map(([s, urls]) => (
               <button key={s} className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }} onClick={() => navigator.clipboard.writeText(urls.join("\n"))}>
@@ -222,7 +222,7 @@ export function KopyImporter() {
         </div>
         {queued.length === 0 ? (
           <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
-            Nothing waiting. Approve products on <Link href="/opportunities" className="underline">Product Opportunities</Link> and send them here.
+            Nothing waiting. Approve products on <Link href="/opportunities" className="underline">Product Ideas</Link> and send them here.
           </div>
         ) : (
           <div className="space-y-3">

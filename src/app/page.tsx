@@ -595,7 +595,7 @@ export default function Dashboard() {
     <main className="page-enter page-pad min-h-screen">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
         <div>
-          <div className="text-[12px] mb-1" style={{ color: "var(--text-dim)" }}>Main Hub</div>
+          <div className="text-[12px] mb-1" style={{ color: "var(--text-dim)" }}>Home</div>
           <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>{greeting()} 👋</h1>
           <div className="text-[13px] mt-1" style={{ color: "var(--text-muted)" }}>
             Here&apos;s what&apos;s happening {store === "Overall" ? "across your stores" : `at ${store}`}

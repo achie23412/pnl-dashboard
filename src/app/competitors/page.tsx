@@ -285,8 +285,8 @@ export default function CompetitorsPage() {
 
   return (
     <PageShell
-      title="Competitor Tracker"
-      breadcrumb="Front End → Competitor Tracker"
+      title="Competitors"
+      breadcrumb="Front End → Competitors"
       description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself on the 1st of every month. Last month = the month that just ended. MoM % = change vs the month before.`}
       stats={[
         { label: "Tracked", value: String(competitors.length), sub: "Click to see all", onClick: () => { setStatusFilter(EMPTY_FILTER); jump() } },
@@ -407,7 +407,7 @@ export default function CompetitorsPage() {
                     usdPerEur={usdPerEur}
                     onToggleExpand={() => toggleExpand(c.domain)}
                     onUpdateStatus={(status) => c.id && updateStatus(c.id, status)}
-                    onRemove={() => c.id && window.confirm(`Remove ${c.domain} from the Competitor Tracker? This can't be undone.`) && remove(c.id!)}
+                    onRemove={() => c.id && window.confirm(`Remove ${c.domain} from the Competitors page? This can't be undone.`) && remove(c.id!)}
                     covProducts={isExpanded ? covProducts : []}
                     covMap={isExpanded ? covMapLocal : new Map()}
                     covLoading={isExpanded && covLoading}
@@ -567,7 +567,7 @@ function CoverageDetail({
   if (products.length === 0) {
     return (
       <div className="p-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>
-        No best-sellers saved for {domain} yet. First scan this competitor on the Product Opportunities page.
+        No best-sellers saved for {domain} yet. First scan this competitor on the Product Ideas page.
       </div>
     )
   }

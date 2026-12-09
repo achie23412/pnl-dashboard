@@ -54,7 +54,7 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
     <div className="glass rounded-2xl p-3 mb-4" style={{ border: "1px solid rgba(251,191,36,0.35)", background: "rgba(251,191,36,0.06)" }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
         <span className="text-[13.5px] font-semibold" style={{ color: "var(--orange)" }}>Peak starting · {list.length}</span>
-        {compact && <Link href="/season-board" className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Open Season Board</Link>}
+        {compact && <Link href="/season-board" className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Open Seasons</Link>}
       </div>
       {list.slice(0, compact ? 4 : 20).map((a) => {
         const key = `${a.market}|${a.category}`
@@ -85,7 +85,7 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
                       </div>
                     ))
                   ) : (
-                    <div>No best-sellers found yet. Product Opportunities scans competitors every day.</div>
+                    <div>No best-sellers found yet. Product Ideas scans competitors every day.</div>
                   )}
                   <Link href="/opportunities" className="underline" style={{ color: "var(--accent)" }}>All opportunities</Link>
                 </div>
@@ -94,7 +94,7 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
           </div>
         )
       })}
-      {compact && list.length > 4 && <div className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>+{list.length - 4} more on the Season Board</div>}
+      {compact && list.length > 4 && <div className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>+{list.length - 4} more on Seasons</div>}
     </div>
   )
 }
@@ -167,7 +167,7 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
       {error && <Notice tone="error">Could not load competitor visitors: {error}</Notice>}
       {!data && !error && <Loading>Loading competitor visitors…</Loading>}
       {data && !mine.length && (
-        <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>No competitor in {market} has visitor numbers yet. Add competitors for this market on the Competitor Tracker. TrendTrack is read every morning.</div>
+        <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>No competitor in {market} has visitor numbers yet. Add competitors for this market on the Competitors. TrendTrack is read every morning.</div>
       )}
       {mine.length > 0 && (
         <>
@@ -196,7 +196,7 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
           </div>
           <LineChart lines={shown} months={months} />
           <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
-            % = latest month vs the month before, same stores. &quot;All fashion&quot; = every tracked competitor in {market}. A store&apos;s category comes from its niche on the Competitor Tracker (general stores count only in All fashion).
+            % = latest month vs the month before, same stores. &quot;All fashion&quot; = every tracked competitor in {market}. A store&apos;s category comes from its niche on the Competitors (general stores count only in All fashion).
             Peak starting = visitors up more than {data?.rule.risePct}% month-over-month (at least {k(data?.rule.minVisits || 0)} visits, {data?.rule.minStores} stores) or within {data?.rule.peakWeeks} weeks of last year&apos;s peak month.
           </div>
         </>

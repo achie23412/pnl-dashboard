@@ -268,8 +268,8 @@ export default function SeasonBoardPage() {
 
   return (
     <PageShell
-      title="Season Board"
-      breadcrumb="Front End → Season Board"
+      title="Seasons"
+      breadcrumb="Front End → Seasons"
       description="What customers search for, per country and month. Shows which keywords to list before searches go up, and which stores still miss them. Data: a Google Ads Keyword Planner file per country. Dates are the same as on the Calendar and the to-do list."
       actions={
         <>
@@ -299,7 +299,7 @@ export default function SeasonBoardPage() {
       )}
       <PeakAlerts data={visits.data} market={country} />
       {msg && <Notice tone="success">{msg}</Notice>}
-      {error && <Notice tone="error">Could not load the Season Board: {error}.</Notice>}
+      {error && <Notice tone="error">Could not load Seasons: {error}.</Notice>}
 
       {fromTrends && (
         <Notice tone="info">

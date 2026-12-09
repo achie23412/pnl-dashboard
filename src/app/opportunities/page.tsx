@@ -309,8 +309,8 @@ export default function OpportunitiesPage() {
 
   return (
     <PageShell
-      title="Product Opportunities"
-      breadcrumb="Front End → Product Opportunities"
+      title="Product Ideas"
+      breadcrumb="Front End → Product Ideas"
       description="Products our competitors sell that we don't. Steps: 1. Review. 2. Import as draft. 3. Fix the listing with Redo Listing. 4. Final check. Nothing goes live from this page."
       actions={
         <Button variant="primary" onClick={startScan} disabled={scanning || setupNeeded}>

@@ -386,7 +386,7 @@ export default function WorkflowsPage() {
     },
     {
       name: "Competitor and product list scan",
-      what: "Checks the competitor stores we have not checked for the longest time. Updates our own product lists. Rebuilds Product Opportunities.",
+      what: "Checks the competitor stores we have not checked for the longest time. Updates our own product lists. Rebuilds Product Ideas.",
       when: "Every day at 05:30 UTC · runs by itself (Vercel)",
       status: data.scans24h.total ? [data.scans24h.failed ? `${data.scans24h.failed} failed` : "Ran OK", data.scans24h.failed ? "amber" : "green"] : ["No scan in 24 hours", "amber"],
       result: data.scans24h.total ? `${data.scans24h.total} stores checked in the last 24 hours · last one ${when(data.scans24h.last)}` : "No competitor store checked in the last 24 hours.",

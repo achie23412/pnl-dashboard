@@ -75,7 +75,7 @@ export default function StoreSettingsPage() {
     <PageShell
       title="Store Settings"
       breadcrumb="Settings → Store Settings"
-      description="Turn the media buyer fee on for each store. Before the start date the fee is €0. From that date it is taken off profit by itself. This shows on Daily Report, Main Hub, Profit & Loss and the break-even ROAS."
+      description="Turn the media buyer fee on for each store. Before the start date the fee is €0. From that date it is taken off profit by itself. This shows on Daily Report, Home, Profit & Loss and the break-even ROAS."
     >
       {error && <Notice tone="error">Couldn&apos;t load the settings: {error}. Fix: run supabase/store-settings.sql once in Supabase.</Notice>}
       <UsadropSwitchPanel />
