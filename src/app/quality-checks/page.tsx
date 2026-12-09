@@ -42,7 +42,7 @@ function qcStage(flag?: ProductFlag): { stage: QcStage; label: string; tone: "re
     if (hoursSince(since) > QC_REPLY_HOURS) return { stage: "late", label: `No reply after ${QC_REPLY_HOURS}h`, tone: "red", detail: `Posted ${ago(since)}: chase the supplier in the thread`, link }
     return { stage: "waiting", label: "In Slack: waiting", tone: "amber", detail: link ? `Posted ${ago(since)} · reply due within ${Math.max(1, Math.ceil(QC_REPLY_HOURS - hoursSince(since)))}h` : "Asked outside Slack", link }
   }
-  return { stage: "todo", label: "Needs QC", tone: "red", detail: "Goes to the supplier's Slack on the next morning run (08:30), or press Send to Slack now", link: null }
+  return { stage: "todo", label: "Needs QC", tone: "red", detail: "Goes to the supplier's Slack automatically within 2 hours (08:30–20:30), or press Send", link: null }
 }
 
 type CatalogProduct = { product_name: string; store: string; units_sold: number; product_ids?: string[] }
@@ -86,6 +86,15 @@ export default function QualityChecksPage() {
       setSlackNote(d.error ? `Couldn't send: ${d.error}` : d.slack_errors?.length ? `Slack: ${d.slack_errors.join("; ")}` : `Posted ${d.posted} to Slack${d.waiting ? `, ${d.waiting} more go out on the next runs` : ""}.`)
       await loadQcFlags()
     } finally { setSending(false) }
+  }
+  const [sendingOne, setSendingOne] = useState<string | null>(null)
+  const sendOne = async (r: QcProduct) => {
+    setSendingOne(`${r.store}|${r.title}`)
+    try {
+      const d = await fetch("/api/qc-check/slack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: r.store, product_title: r.title, product_id: r.product_id, orders: r.orders, units: r.units, fifth_order: r.fifth_order }) }).then((x) => x.json())
+      setSlackNote(d.error ? `Couldn't send ${r.title}: ${d.error}` : `Sent ${r.title} to Slack.`)
+      await loadQcFlags()
+    } finally { setSendingOne(null) }
   }
   const qcRows = useMemo(() => {
     const fm = new Map(qcFlags.map((f) => [`${f.store}|${f.product_title}`, f]))
@@ -176,7 +185,7 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every morning at 08:30 the next ones are posted to the supplier's quality-check channel in Slack, one thread per product. The supplier replies in that thread; a ✅ on the post marks it Done here. Statuses: Needs QC → In Slack: waiting → Supplier replied → Done. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
+      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. The supplier replies in that thread; a ✅ on the post marks it Done here. Statuses: Needs QC → In Slack: waiting → Supplier replied → Done. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
         { label: `Needs QC (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "not in Slack yet", color: qcTodo.length ? "var(--red)" : undefined },
         { label: "QC in Slack", value: qc ? String(qcRows.filter((r) => ["waiting", "late", "replied"].includes(r.st.stage)).length) : "—", sub: `${qcRows.filter((r) => r.st.stage === "replied").length} replied · ${qcRows.filter((r) => r.st.stage === "late").length} late (${QC_REPLY_HOURS}h+)`, color: qcRows.some((r) => r.st.stage === "late") ? "var(--red)" : undefined },
@@ -190,7 +199,7 @@ export default function QualityChecksPage() {
 
       <Panel
         title={`Quality check after ${QC_SALES} sales`}
-        sub={`Every product with ${QC_SALES}+ sales (last 180 days) gets a thread in the supplier's Slack quality-check channel asking for fabric close-up, stitching, fabric video, size chart, on-model and packaging photos (1080×1080). Up to 8 go out per morning.`}
+        sub={`Every product with ${QC_SALES}+ sales (last 180 days) gets a thread in the supplier's Slack quality-check channel asking for fabric close-up, stitching, fabric video, size chart, on-model and packaging photos (1080×1080). Sent automatically every 2 hours (08:30–20:30, up to 8 at a time); use Send to Slack to post one right away.`}
         right={
           <span className="inline-flex items-center gap-2">
             {STAGE_TABS.map((t) => (
@@ -199,7 +208,7 @@ export default function QualityChecksPage() {
                 {t.label} ({qcCount(t.stages)})
               </button>
             ))}
-            <Button onClick={sendToSlack} disabled={sending || !qcTodo.length}>{sending ? "Sending…" : "Send to Slack now"}</Button>
+            <Button onClick={sendToSlack} disabled={sending || !qcTodo.length}>{sending ? "Sending…" : "Send next 8 now"}</Button>
           </span>
         }
         pad={false}
@@ -230,6 +239,7 @@ export default function QualityChecksPage() {
                       </td>
                       <td className={TD}>
                         <span className="inline-flex gap-1.5">
+                          {r.st.stage === "todo" && <Button onClick={() => sendOne(r)} disabled={!!sendingOne}>{sendingOne === `${r.store}|${r.title}` ? "Sending…" : "Send to Slack"}</Button>}
                           {QC_STATUSES.filter((x) => x.value !== cur && x.value !== "requested").map((x) => (
                             <Button key={x.value} onClick={() => setQcStatus(r, x.value)}>{x.label}</Button>
                           ))}

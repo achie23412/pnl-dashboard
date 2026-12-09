@@ -69,7 +69,7 @@ function qcChannel(store: string): string {
   if (GOOGLE_STORES.includes(store)) return process.env.SLACK_QC_CHANNEL_GOOGLE || SHIPGOODS_QC
   return SHIPGOODS_QC
 }
-const MAX_POSTS = 8 // per run, so the supplier isn't flooded; the rest go out the next mornings
+const MAX_POSTS = 8 // per run (every 2 hours, 08:30–20:30), so the supplier isn't flooded all at once
 
 async function productUrl(store: string, productId: string): Promise<string | null> {
   const cfg = SHOPIFY_STORES[store]
@@ -116,15 +116,8 @@ export async function postOpenToSlack(max = MAX_POSTS): Promise<{ posted: number
   let posted = 0
   const slackErrors: string[] = []
   for (const r of open.slice(0, max)) {
-    const d = r.data || {}
-    const channel = qcChannel(r.store)
     try {
-      const url = await productUrl(r.store, String(d.product_id || "")).catch(() => null)
-      const text = `*Quality check: ${r.product_title}* (${r.store}, ${d.orders} sales)${url ? `\n${url}` : ""}\nPlease reply in this thread within ${QC_REPLY_HOURS} hours with everything from the pinned checklist (photos 1080×1080, real stock).`
-      const ts = await postText(channel, text, true)
-      const next: QcData = { ...d, slack_channel: channel, slack_ts: ts, requested_at: now(), replies: 0 }
-      await db.from("cs_product_flags").update({ status: "requested", data: next, updated_at: now() })
-        .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
+      await postRow(r)
       posted++
     } catch (e) {
       slackErrors.push(e instanceof Error ? e.message : String(e))
@@ -132,6 +125,38 @@ export async function postOpenToSlack(max = MAX_POSTS): Promise<{ posted: number
     }
   }
   return { posted, waiting: open.length - posted, slack_errors: slackErrors }
+}
+
+// Post one product's quality check to its supplier channel and mark it "requested"
+async function postRow(r: FlagRow): Promise<string> {
+  const db = getServiceClient()
+  const d = r.data || {}
+  const channel = qcChannel(r.store)
+  const url = await productUrl(r.store, String(d.product_id || "")).catch(() => null)
+  const text = `*Quality check: ${r.product_title}* (${r.store}, ${d.orders} sales)${url ? `\n${url}` : ""}\nPlease reply in this thread within ${QC_REPLY_HOURS} hours with everything from the pinned checklist (photos 1080×1080, real stock).`
+  const ts = await postText(channel, text, true)
+  const next: QcData = { ...d, slack_channel: channel, slack_ts: ts, requested_at: now(), replies: 0 }
+  const up = await db.from("cs_product_flags").update({ status: "requested", data: next, updated_at: now() })
+    .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
+  if (up.error) throw new Error(`Posted, but couldn't save the status: ${up.error.message}`)
+  return ts
+}
+
+// "Send" on one row of the Quality Checks page: save the row if the cron hasn't yet, then post it now
+export async function sendOneToSlack(p: { store: string; product_title: string; product_id?: string; orders?: number; units?: number; fifth_order?: string | null }): Promise<{ ts: string }> {
+  if (!process.env.SLACK_BOT_TOKEN) throw new Error("SLACK_BOT_TOKEN not set in Vercel")
+  if (!SHOPIFY_STORES[p.store]) throw new Error(`Unknown store: ${p.store}`)
+  const db = getServiceClient()
+  const title = p.product_title.slice(0, 300)
+  const { data: prev, error } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").eq("store", p.store).eq("product_title", title).maybeSingle()
+  if (error) throw new Error(error.message)
+  if ((prev?.data as QcData | null)?.slack_ts) throw new Error("Already posted in Slack")
+  const data: QcData = { ...((prev?.data as QcData) || {}), product_id: p.product_id, orders: p.orders, units: p.units, fifth_order: p.fifth_order ?? null, open_at: (prev?.data as QcData | null)?.open_at || now() }
+  if (!prev) {
+    const ins = await db.from("cs_product_flags").insert({ kind: "qc", store: p.store, product_title: title, status: "open", note: null, data, updated_at: now() })
+    if (ins.error) throw new Error(`Couldn't save the quality check: ${ins.error.message}${/check constraint/.test(ins.error.message) ? " (run supabase/qc-kind.sql in Supabase)" : ""}`)
+  }
+  return { ts: await postRow({ store: p.store, product_title: title, status: "open", data }) }
 }
 
 type SlackMsg = { ts: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string }[] }
@@ -173,7 +198,7 @@ export async function syncQcSlack(): Promise<{ checked: number; replied: number;
   return { checked, replied, done }
 }
 
-// Daily cron: new 5-sales rows, post the next batch to Slack, then read the replies back
+// Cron (every 2 hours, 08:30–20:30 Amsterdam): new 5-sales rows, post the next batch to Slack, then read the replies back
 export async function runQcTrigger(): Promise<Record<string, unknown>> {
   const added = await addNewRows()
   const slack = await postOpenToSlack()
