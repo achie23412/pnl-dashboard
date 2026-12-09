@@ -53,7 +53,10 @@ export type AutoNumbers = {
   google: number; meta: number; tiktok: number; cogs: number; refunds: number; media_buyer: number; payment_fees: number
   googleIncome: number // income of the Google stores (for Google ROAS)
   metaIncome: number // income of the Meta/TikTok stores
+  byStore?: Record<string, Partial<Record<AutoKey, number>>> // the same dashboard numbers per store (store filter)
 }
+// Stores picked in the filter; null = every store (the whole sheet)
+export type Scope = string[] | null
 
 export const INCOME_STORES = ["Susan & Allen", "Walsh & Farley", "Carter & Collins", "Helen Downey", "LUMEGLASSES", "Blinky"]
 export const GOOGLE_STORES = ["Susan & Allen", "Walsh & Farley", "Carter & Collins", "Helen Downey"]
@@ -108,18 +111,48 @@ export function lineAmount(l: CostLine, auto: AutoNumbers | null): number {
   return r2(sum(l.amounts))
 }
 
+// Which dashboard number a bill belongs to: its own link, or an ad bill named Google / Meta / TikTok
+function keyOf(l: CostLine): AutoKey | null {
+  if (l.auto) return l.auto
+  if (l.dept !== "ad_spend") return null
+  if (/google/i.test(l.label)) return "google"
+  if (/tiktok/i.test(l.label)) return "tiktok"
+  if (/meta|facebook|\bfb\b/i.test(l.label)) return "meta"
+  return null
+}
+
+// A bill for the picked stores only. Store-linked bills (ad spend per channel, cost of goods, refunds,
+// fees) follow the dashboard's per-store numbers: a typed bill is split in the same proportion (Lumé off
+// → its Meta and TikTok spend is gone). Shared bills (team, software, coaching…) are split by income share.
+export function scopedAmount(l: CostLine, auto: AutoNumbers | null, scope: Scope, incomeShare: number): number {
+  const full = lineAmount(l, auto)
+  if (!scope) return full
+  const key = keyOf(l)
+  if (key && auto?.byStore) {
+    const all = sum(Object.values(auto.byStore).map((v) => v[key] || 0))
+    const sel = sum(scope.map((st) => auto.byStore![st]?.[key] || 0))
+    if (l.useAuto && l.auto) return r2(sel)
+    return r2(all ? full * (sel / all) : full * incomeShare)
+  }
+  return r2(full * incomeShare)
+}
+
 // ---- The sheet's formulas ----
-export function compute(data: MonthData, auto: AutoNumbers | null) {
-  const incomeRows = INCOME_STORES.map((store) => {
+export function compute(data: MonthData, auto: AutoNumbers | null, scope: Scope = null) {
+  const allRows = INCOME_STORES.map((store) => {
     const own = data.income[store]
     const dash = auto?.income[store] ?? 0
     return { store, dashboard: r2(dash), own: own ?? null, used: r2(own ?? dash) }
   }).filter((r) => r.used !== 0 || r.own !== null || r.dashboard !== 0)
+  const incomeRows = scope ? allRows.filter((r) => scope.includes(r.store)) : allRows
+  const allIncome = sum(allRows.map((r) => r.used))
   const totalIncome = r2(sum(incomeRows.map((r) => r.used))) // B18 = SUM(income)
+  const incomeShare = scope ? (allIncome ? totalIncome / allIncome : 0) : 1
+  const amt = (l: CostLine) => scopedAmount(l, auto, scope, incomeShare)
 
   const depts = DEPARTMENTS.map((d) => {
     const lines = data.lines.filter((l) => l.dept === d.key)
-    const total = r2(sum(lines.map((l) => lineAmount(l, auto))))
+    const total = r2(sum(lines.map(amt)))
     return { ...d, total, pct: totalIncome ? total / totalIncome : null } // B31 = C31 / B18
   })
   const totalOutcome = r2(sum(depts.map((d) => d.total))) // F68 = SUM(all cost rows)
@@ -146,7 +179,7 @@ export function compute(data: MonthData, auto: AutoNumbers | null) {
   // ROAS: the sheet divides ALL income by Google spend only. Here every channel counts,
   // plus a Google-only and a Meta/TikTok-only ROAS so each store type is judged on its own spend.
   const adLines = data.lines.filter((l) => l.dept === "ad_spend")
-  const spendOf = (re: RegExp, key: AutoKey) => sum(adLines.filter((l) => l.auto === key || (!l.auto && re.test(l.label))).map((l) => lineAmount(l, auto)))
+  const spendOf = (re: RegExp, key: AutoKey) => sum(adLines.filter((l) => l.auto === key || (!l.auto && re.test(l.label))).map(amt))
   const google = spendOf(/google/i, "google")
   const metaTiktok = spendOf(/meta|facebook|\bfb\b/i, "meta") + spendOf(/tiktok/i, "tiktok")
   const allAd = depts.find((d) => d.key === "ad_spend")!.total
@@ -163,7 +196,7 @@ export function compute(data: MonthData, auto: AutoNumbers | null) {
   // Check: every bill sits in a department and has a valid amount
   const outside = data.lines.filter((l) => !DEPARTMENTS.some((d) => d.key === l.dept))
   const wrongPlace = data.lines.filter((l) => sortBill(l.label) !== l.dept && !l.auto)
-  return { incomeRows, totalIncome, depts, totalOutcome, result, resultPct, margin, targetRoas, actual, worst, roas, outside, wrongPlace }
+  return { amt, incomeShare, allRows, incomeRows, totalIncome, depts, totalOutcome, result, resultPct, margin, targetRoas, actual, worst, roas, outside, wrongPlace }
 }
 
 let n = 0

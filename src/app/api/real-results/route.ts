@@ -8,7 +8,7 @@ import { selectAll } from "@/lib/opportunity-db"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur } from "@/lib/currency"
 import { WINDSOR_ACCOUNT_MAP, TRANSACTION_FEE_RATE, isHiddenRow } from "@/lib/constants"
 import { mediaBuyerRate, toFeeSettings } from "@/lib/fee-settings"
-import { GOOGLE_STORES, type AutoNumbers, type MonthData } from "@/lib/real-results"
+import { GOOGLE_STORES, type AutoNumbers, type AutoKey, type MonthData } from "@/lib/real-results"
 
 export const dynamic = "force-dynamic"
 
@@ -41,25 +41,31 @@ async function autoNumbers(month: string): Promise<AutoNumbers> {
   const keep = <T extends { store: string; date: string }>(rows: T[]) => rows.filter((r) => !isHiddenRow(r.store, r.date))
 
   const income: Record<string, number> = {}
+  // Same numbers per store, for the store filter on the page
+  const byStore: Record<string, Partial<Record<AutoKey, number>>> = {}
+  const put = (store: string, k: AutoKey, v: number) => { const o = (byStore[store] ||= {}); o[k] = (o[k] || 0) + v }
   let fees = 0
   for (const r of keep(rev)) {
     const eur = toEur(Number(r.revenue) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates)
     income[r.store] = (income[r.store] || 0) + eur
     fees += eur * (TRANSACTION_FEE_RATE[r.store] || 0)
+    put(r.store, "payment_fees", eur * (TRANSACTION_FEE_RATE[r.store] || 0))
   }
   let google = 0, meta = 0, tiktok = 0, media = 0
   for (const r of keep(spend)) {
     const eur = toEur(Number(r.spend) || 0, AD_SPEND_CURRENCY, r.date, rates)
     const ch = (WINDSOR_ACCOUNT_MAP[r.account]?.channel || r.channel || "").toLowerCase()
-    if (ch.includes("google")) google += eur
-    else if (ch.includes("tiktok")) tiktok += eur
-    else meta += eur
+    const store = WINDSOR_ACCOUNT_MAP[r.account]?.store || r.store
+    if (ch.includes("google")) { google += eur; put(store, "google", eur) }
+    else if (ch.includes("tiktok")) { tiktok += eur; put(store, "tiktok", eur) }
+    else { meta += eur; put(store, "meta", eur) }
     media += eur * mediaBuyerRate(settings, r.store, r.date)
+    put(store, "media_buyer", eur * mediaBuyerRate(settings, r.store, r.date))
   }
   let cogsEur = 0
-  for (const r of keep(cogs)) cogsEur += toEur(Number(r.cogs) || 0, COGS_CURRENCY, r.date, rates)
+  for (const r of keep(cogs)) { const v = toEur(Number(r.cogs) || 0, COGS_CURRENCY, r.date, rates); cogsEur += v; put(r.store, "cogs", v) }
   let refundEur = 0
-  for (const r of keep(refunds)) refundEur += toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates)
+  for (const r of keep(refunds)) { const v = toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates); refundEur += v; put(r.store, "refunds", v) }
 
   for (const k of Object.keys(income)) income[k] = r2(income[k])
   const googleIncome = Object.entries(income).filter(([s]) => GOOGLE_STORES.includes(s)).reduce((a, [, v]) => a + v, 0)
@@ -69,6 +75,7 @@ async function autoNumbers(month: string): Promise<AutoNumbers> {
     google: r2(google), meta: r2(meta), tiktok: r2(tiktok),
     cogs: r2(cogsEur), refunds: r2(refundEur), media_buyer: r2(media), payment_fees: r2(fees),
     googleIncome: r2(googleIncome), metaIncome: r2(total - googleIncome),
+    byStore,
   }
 }
 

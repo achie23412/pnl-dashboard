@@ -5,9 +5,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
+import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, Button, Badge, StatTile, TH, TD, ROW_BORDER } from "@/components/ui"
 import {
-  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, compute, sortBill, parseAmounts, amountsText, lineAmount, emptyMonth, november2026, newId,
+  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, parseAmounts, amountsText, lineAmount, emptyMonth, november2026, newId,
   type MonthData, type AutoNumbers, type CostLine, type DeptKey, type GoalLast, type GoalNext,
 } from "@/lib/real-results"
 
@@ -69,7 +70,13 @@ export default function RealResultsPage() {
 
   const change = (fn: (d: MonthData) => MonthData) => { setData((d) => (d ? fn(d) : d)); setDirty(true); setMsg(null) }
   const auto = api?.auto || null
-  const c = useMemo(() => (data ? compute(data, auto) : null), [data, auto])
+  // Store filter: left-out stores drop their income and their own costs (ads, COGS, refunds, fees);
+  // shared bills are split by income share. Editing is off while filtered (amounts shown are a part).
+  const [storeF, setStoreF] = useState<FilterValue>(EMPTY_FILTER)
+  const scope = storeF.values.length ? INCOME_STORES.filter((st) => passes(storeF, st)) : null
+  const scopeKey = scope ? scope.join("|") : ""
+  const c = useMemo(() => (data ? compute(data, auto, scopeKey ? scopeKey.split("|") : null) : null), [data, auto, scopeKey])
+  const locked = !canEdit || !!scope
 
   async function save() {
     if (!data) return
@@ -97,7 +104,18 @@ export default function RealResultsPage() {
     >
       <FilterBar right={dirty ? <Badge tone="amber">Not saved yet</Badge> : api?.saved ? <Badge tone="green">Saved {new Date(api.saved.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</Badge> : undefined}>
         <PillSelect label="Month" value={month} onChange={setMonth} options={monthOptions()} />
+        <FilterSelect
+          label="Stores"
+          options={(c?.allRows || []).map((r) => ({ value: r.store, label: STORE_LABEL[r.store] || r.store }))}
+          value={storeF}
+          onChange={setStoreF}
+        />
       </FilterBar>
+      {scope && c && (
+        <Notice tone="info">
+          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Shared bills (team, software, coaching…) are split by income share: {(c.incomeShare * 100).toFixed(1)}% of income. Clear the store filter to edit bills.
+        </Notice>
+      )}
 
       {loadError && <Notice tone="error">Couldn&apos;t load Real Results: {loadError}</Notice>}
       {api?.tableMissing && <Notice tone="warning">Saving is off until the table exists: run supabase/real-results.sql once in Supabase → SQL editor.</Notice>}
@@ -112,8 +130,8 @@ export default function RealResultsPage() {
         <>
           {/* RESULT */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-std mb-4 kpi-grid">
-            <StatTile title="Total income" value={eur(c.totalIncome)} sub="Revenue after discounts, all stores" />
-            <StatTile title="Total outcome" value={eur(c.totalOutcome)} sub="Every bill of the month" />
+            <StatTile title="Total income" value={eur(c.totalIncome)} sub={scope ? `Revenue after discounts, ${scope.length === 1 ? STORE_LABEL[scope[0]] || scope[0] : `${scope.length} stores`}` : "Revenue after discounts, all stores"} />
+            <StatTile title="Total outcome" value={eur(c.totalOutcome)} sub={scope ? "Their own costs + their share of shared bills" : "Every bill of the month"} />
             <StatTile title="Result" value={eur(c.result)} valueColor={c.result >= 0 ? "var(--green)" : "var(--red)"} sub="Income − outcome" />
             <StatTile title="Result %" value={pct(c.resultPct === null ? null : c.resultPct * 100)} valueColor={c.result >= 0 ? "var(--green)" : "var(--red)"} sub={`Target margin ${c.margin.toFixed(1)}%`} />
           </div>
@@ -134,7 +152,7 @@ export default function RealResultsPage() {
                       <td className={`${TD} text-right`} style={{ color: "var(--text-dim)" }}>{eur(r.dashboard)}</td>
                       <td className={`${TD} text-right`} style={{ paddingRight: "var(--space-card)" }}>
                         <AmountInput
-                          disabled={!canEdit}
+                          disabled={locked}
                           value={r.own === null ? "" : amountsText([r.own])}
                           placeholder={amountsText([r.dashboard])}
                           onCommit={(v) => change((d) => ({ ...d, income: { ...d.income, [r.store]: v === null ? null : v.reduce((a, n) => a + n, 0) } }))}
@@ -169,7 +187,7 @@ export default function RealResultsPage() {
                         </td>
                         <td className={`${TD} text-right w-[110px]`}>
                           <input
-                            disabled={!canEdit}
+                            disabled={locked}
                             type="number"
                             className={`${field} text-right !w-[80px]`}
                             style={fieldStyle}
@@ -239,7 +257,7 @@ export default function RealResultsPage() {
                       {c.wrongPlace.map((l) => (
                         <div key={l.id} className="flex items-center justify-between gap-2 py-1">
                           <span>{l.label}: {DEPT_LABEL[l.dept]} → {DEPT_LABEL[sortBill(l.label)]}</span>
-                          {canEdit && <Button size="sm" onClick={() => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? { ...x, dept: sortBill(x.label) } : x)) }))}>Move</Button>}
+                          {!locked && <Button size="sm" onClick={() => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? { ...x, dept: sortBill(x.label) } : x)) }))}>Move</Button>}
                         </div>
                       ))}
                     </div>
@@ -250,7 +268,7 @@ export default function RealResultsPage() {
           </div>
 
           {/* OUTCOME: every bill per department */}
-          <AddBill disabled={!canEdit} onAdd={(label, amounts) => change((d) => ({ ...d, lines: [...d.lines, { id: newId(), dept: sortBill(label), label, amounts }] }))} />
+          <AddBill disabled={locked} onAdd={(label, amounts) => change((d) => ({ ...d, lines: [...d.lines, { id: newId(), dept: sortBill(label), label, amounts }] }))} />
           <div className="grid lg:grid-cols-2 gap-std mb-4">
             {DEPARTMENTS.map((dep) => {
               const lines = data.lines.filter((l) => l.dept === dep.key)
@@ -267,7 +285,8 @@ export default function RealResultsPage() {
                             key={l.id}
                             line={l}
                             auto={auto}
-                            disabled={!canEdit}
+                            shown={scope ? c.amt(l) : null}
+                            disabled={locked}
                             onChange={(nl) => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? nl : x)) }))}
                             onDelete={() => change((d) => ({ ...d, lines: d.lines.filter((x) => x.id !== l.id) }))}
                           />
@@ -281,8 +300,8 @@ export default function RealResultsPage() {
           </div>
 
           {/* GOALS LOOP */}
-          <GoalsLast disabled={!canEdit} rows={data.goalsLast} onChange={(rows) => change((d) => ({ ...d, goalsLast: rows }))} />
-          <GoalsNext disabled={!canEdit} rows={data.goalsNext} worst={c.worst.gap > 0 ? c.worst.k : null} onChange={(rows) => change((d) => ({ ...d, goalsNext: rows }))} />
+          <GoalsLast disabled={locked} rows={data.goalsLast} onChange={(rows) => change((d) => ({ ...d, goalsLast: rows }))} />
+          <GoalsNext disabled={locked} rows={data.goalsNext} worst={c.worst.gap > 0 ? c.worst.k : null} onChange={(rows) => change((d) => ({ ...d, goalsNext: rows }))} />
         </>
       )}
     </PageShell>
@@ -323,8 +342,8 @@ function AmountInput({ value, placeholder, onCommit, disabled }: { value: string
   )
 }
 
-function BillRow({ line, auto, onChange, onDelete, disabled }: { line: CostLine; auto: AutoNumbers | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean }) {
-  const amount = lineAmount(line, auto)
+function BillRow({ line, auto, shown, onChange, onDelete, disabled }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean }) {
+  const amount = shown ?? lineAmount(line, auto)
   const dash = line.auto && auto ? auto[line.auto] : null
   return (
     <tr style={ROW_BORDER}>
@@ -340,7 +359,7 @@ function BillRow({ line, auto, onChange, onDelete, disabled }: { line: CostLine;
         )}
       </td>
       <td className={`${TD} align-top w-[44%]`}>
-        {line.useAuto ? (
+        {line.useAuto || shown != null ? (
           <div className="text-right tabular-nums py-1.5">{`€${amount.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</div>
         ) : (
           <AmountInput disabled={disabled} value={line.amounts.length ? amountsText(line.amounts) : ""} placeholder="0,00" onCommit={(v) => onChange({ ...line, amounts: v || [] })} />
