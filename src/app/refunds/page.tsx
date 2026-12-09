@@ -12,7 +12,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { RelatedPages } from "@/components/RelatedPages"
-import { SHOPIFY_STORES } from "@/lib/constants"
+import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { db } from "@/lib/db-client"
 import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
@@ -154,6 +154,7 @@ export default function RefundsPage() {
   // list filters
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fReason, setFReason] = useState<FilterValue>(EMPTY_FILTER)
+  const [openReason, setOpenReason] = useState<string | null>(null) // reason opened in the breakdown
   const [showReasons, setShowReasons] = useState(false) // "Most common reason" tile → all reasons (30 days)
   const [fType, setFType] = useState<FilterValue>(EMPTY_FILTER)
   // Revenue last 30 days in € (all stores), for the overall refund rate on the tile
@@ -487,7 +488,7 @@ export default function RefundsPage() {
         <>
         {showReasons && (
           <div id="reasons-30">
-            <Panel title="Why customers got refunded (last 30 days)" sub="Every reason, most first. Click a reason to see those refunds in the list below." pad={false} className="mb-4">
+            <Panel title="Why customers got refunded (last 30 days)" sub="Every reason, most first. Click a reason to see each refund: store, order, product, amount and what happened." pad={false} className="mb-4">
               {reasons30.length === 0 ? (
                 <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No refunds logged in the last 30 days.</div>
               ) : (
@@ -503,11 +504,20 @@ export default function RefundsPage() {
                   <tbody>
                     {reasons30.map(([r, x]) => {
                       const share = last30.length ? (x.n / last30.length) * 100 : 0
+                      const isOpen = openReason === r
+                      const list = last30.filter((y) => y.reason === r).sort((a, b) => b.refund_date.localeCompare(a.refund_date))
+                      // Most refunded products for this reason
+                      const prod = Object.entries(list.reduce<Record<string, number>>((a, y) => {
+                        for (const it of y.items || []) a[it.title] = (a[it.title] || 0) + 1
+                        return a
+                      }, {})).sort((a, b) => b[1] - a[1]).slice(0, 3)
                       return (
-                        <tr key={r} className="row-hover cursor-pointer" style={ROW_BORDER} onClick={() => showReason(r)} title="Click to see these refunds">
+                        <Fragment key={r}>
+                        <tr className="row-hover cursor-pointer" style={ROW_BORDER} onClick={() => setOpenReason(isOpen ? null : r)} title={isOpen ? "Click to close" : "Click to see every refund with this reason"}>
                           <td className={TD} style={{ color: "var(--text)" }}>
-                            <span className="hover:underline">{reasonLabel(r)}</span>
-                            {r === "other" && <span className="ml-2 text-[11px]" style={{ color: "var(--text-dim)" }}>open them to read the note</span>}
+                            <span className="inline-block w-4" style={{ color: "var(--text-dim)" }}>{isOpen ? "▾" : "▸"}</span>
+                            <span className="font-medium">{reasonLabel(r)}</span>
+                            {prod.length > 0 && !isOpen && <div className="text-[11px] ml-4 mt-0.5" style={{ color: "var(--text-dim)" }}>Most: {prod.map(([t, n]) => `${t}${n > 1 ? ` (${n}×)` : ""}`).join(" · ")}</div>}
                           </td>
                           <td className={`${TD} text-right tabular-nums`}>{x.n}</td>
                           <td className={TD}>
@@ -520,6 +530,44 @@ export default function RefundsPage() {
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{x.eur > 0 ? money(x.eur, "EUR") : "—"}</td>
                         </tr>
+                        {isOpen && (
+                          <tr style={ROW_BORDER}>
+                            <td colSpan={4} className="px-3 md:px-4 pb-3 pt-1" style={{ background: "rgba(255,255,255,0.02)" }}>
+                              <div className="flex flex-col gap-2">
+                                {list.map((y) => {
+                                  const note = cleanNote(y.reason_note)
+                                  return (
+                                    <div key={y.id} className="rounded-lg px-3 py-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+                                        <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text)" }}>
+                                          <span className="w-2 h-2 rounded-full" style={{ background: STORE_COLORS[y.store] || "#666" }} />{y.store}
+                                        </span>
+                                        <span className="tabular-nums" style={{ color: "var(--text-muted)" }}>#{String(y.order_number || "").replace(/^#/, "")}</span>
+                                        <span style={{ color: "var(--text-dim)" }}>{fmtDay(y.refund_date)}</span>
+                                        <Badge tone={y.refund_type === "partial" ? "amber" : "blue"}>{REFUND_TYPES.find((t) => t.value === y.refund_type)?.label || y.refund_type}</Badge>
+                                        <span className="ml-auto tabular-nums font-semibold" style={{ color: "var(--text)" }}>{money(Number(y.amount) || 0, y.currency)}</span>
+                                      </div>
+                                      {(y.items || []).length > 0 && (
+                                        <div className="text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>
+                                          {(y.items || []).map((it) => `${it.qty > 1 ? `${it.qty}× ` : ""}${it.title}${it.variant ? ` (${it.variant})` : ""}`).join(" · ")}
+                                        </div>
+                                      )}
+                                      <div className="text-[12.5px] mt-1.5 leading-snug" style={{ color: note ? "var(--text)" : "var(--text-dim)" }}>
+                                        {note ? <>&ldquo;{note}&rdquo;</> : "No note written. Open the refund to add what happened."}
+                                      </div>
+                                      <div className="flex gap-3 mt-1.5 text-[11.5px]">
+                                        {y.logged_by && <span style={{ color: "var(--text-dim)" }}>by {y.logged_by}</span>}
+                                        {y.conversation_url && <a href={safeHref(y.conversation_url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }} onClick={(e) => e.stopPropagation()}>Conversation</a>}
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                                <button type="button" onClick={() => showReason(r)} className="self-start text-[11.5px] underline" style={{ color: "#64b5ff" }}>Show these {list.length} in the refund list below to edit them →</button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        </Fragment>
                       )
                     })}
                   </tbody>
