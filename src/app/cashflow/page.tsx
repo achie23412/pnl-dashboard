@@ -218,6 +218,29 @@ export default function CashflowPage() {
   for (const s of data?.stores || []) if (s.source !== "live") missingBal.push(`${s.store} Shopify (30-day estimate)`)
   const totalBalance = (t?.balance_known || 0) + (whopEur || 0) + (paypalEur || 0) + manualTotal
   const totalCash = totalBalance + bankTotal
+  // Whop → bank: every Whop payout of the last 60 days in EUR, with where the money is now
+  const FAILED = new Set(["failed", "reversed", "canceled", "denied"])
+  const whopPayouts = (data?.whop_balance?.recent_payouts || []).map((p) => {
+    const c = (p.currency || "usd").toUpperCase()
+    const e = toEur(p.amount, (c === "USDT" ? "USD" : c) as Parameters<typeof toEur>[1], p.date || todayIso, rates)
+    const where: "bank" | "way" | "failed" =
+      FAILED.has(p.status) ? "failed" : p.status === "completed" && (!p.arrives || p.arrives <= todayIso) ? "bank" : "way"
+    return { ...p, eur: e, where }
+  })
+  const whopToBank30 = whopPayouts.filter((p) => p.where === "bank" && p.date >= new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)).reduce((a, p) => a + p.eur, 0)
+  const whopOnTheWay = whopPayouts.filter((p) => p.where === "way").reduce((a, p) => a + p.eur, 0)
+  // Bank balances are typed in: Whop money that reached the bank after the oldest typed date is not in them yet
+  const bankAsOf = bankRows.length ? bankRows.map(([, v]) => v.date).sort()[0] : null
+  const whopSinceBank = bankAsOf ? whopPayouts.filter((p) => p.where === "bank" && (p.arrives || p.date) > bankAsOf).reduce((a, p) => a + p.eur, 0) : 0
+  const spPending = (data?.stores || []).reduce((a, s) => a + s.pending, 0)
+  const spTransit = (data?.stores || []).reduce((a, s) => a + s.in_transit, 0)
+  const ppAvail = data?.paypal?.eur ? data.paypal.eur.available : paypalEur
+  const ppHeld = data?.paypal?.eur ? data.paypal.eur.withheld : 0
+  const wAvail = data?.whop_eur?.available ?? 0
+  const wLocked = (data?.whop_eur?.pending ?? 0) + (data?.whop_eur?.reserve ?? 0)
+  const canWithdraw = wAvail + (ppAvail || 0)
+  const onTheWay = spTransit + whopOnTheWay
+  const notFreeYet = spPending + wLocked + ppHeld
   const days = data ? (allDays ? data.days : data.days.slice(0, 7)) : []
   // These tiles are totals, so a click scrolls to the part of the page they come from
   const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
@@ -245,6 +268,44 @@ export default function CashflowPage() {
 
       {data && t && (
         <div className="space-y-4">
+          {/* Where the money is: one line per place, then what you can use now */}
+          <Panel title="Where your money is" sub="In EUR at today's rate. Bank is what you typed in below; Shopify, Whop and PayPal are live.">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-std">
+              {[
+                { label: "Bank", value: bankRows.length ? eur(bankTotal) : "not typed in", sub: bankAsOf ? `typed in ${fmtDay(bankAsOf)}` : "add it under Bank accounts", color: "var(--text)" },
+                { label: "Shopify Payments", value: eur(t.balance_known), sub: `${eur(spPending)} pending · ${eur(spTransit)} on the way to bank`, color: "var(--text)" },
+                { label: "Whop", value: whopEur != null ? eur(whopEur) : "—", sub: `${eur(wAvail)} withdrawable · ${eur(wLocked)} pending/reserve`, color: "var(--text)" },
+                { label: "PayPal", value: paypalEur != null ? eur(paypalEur) : "—", sub: data.paypal?.eur ? "live" : data.paypal?.tracked ? "estimate from orders" : "not connected", color: "var(--text)" },
+                { label: "Total", value: eur(totalCash), sub: "bank + all processors", color: "var(--text)" },
+              ].map((x) => (
+                <div key={x.label}>
+                  <div className="text-[10.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{x.label}</div>
+                  <div className="text-[15px] font-semibold tabular-nums" style={{ color: x.color }}>{x.value}</div>
+                  <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{x.sub}</div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 pt-3 grid grid-cols-1 sm:grid-cols-4 gap-std" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+              {[
+                { label: "Liquid now (in the bank)", value: bankRows.length ? eur(bankTotal) : "—", sub: "money you can spend today", color: "var(--green)" },
+                { label: "Can withdraw now", value: eur(canWithdraw), sub: "Whop available + PayPal available", color: "var(--green)" },
+                { label: "On the way to the bank", value: eur(onTheWay), sub: `Shopify ${eur(spTransit)} · Whop ${eur(whopOnTheWay)}`, color: "#64b5ff" },
+                { label: "Not free yet", value: eur(notFreeYet), sub: "Shopify pending + Whop pending/reserve + PayPal held", color: "var(--orange)" },
+              ].map((x) => (
+                <div key={x.label}>
+                  <div className="text-[10.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{x.label}</div>
+                  <div className="text-[15px] font-semibold tabular-nums" style={{ color: x.color }}>{x.value}</div>
+                  <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{x.sub}</div>
+                </div>
+              ))}
+            </div>
+            {whopSinceBank > 0.5 && (
+              <div className="mt-2 text-[11.5px]" style={{ color: "var(--orange)" }}>
+                {eur(whopSinceBank)} from Whop reached your bank after you last typed in the bank balance ({fmtDay(bankAsOf!)}). Update the bank balance below so the total is right.
+              </div>
+            )}
+          </Panel>
+
           {/* Shopify Payments per store */}
           <div id="cf-balances" />
           <Panel title="Shopify Payments per store" pad={false}>
@@ -333,21 +394,42 @@ export default function CashflowPage() {
                   ))}
                 </div>
               )}
-              {data.whop_balance.recent_payouts.length > 0 && (
-                <div className="mt-3 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                  <div className="text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>Recent payouts</div>
+              <div className="mt-3 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[11.5px] font-medium" style={{ color: "var(--text-muted)" }}>Sent from Whop to your bank (last 60 days)</span>
+                  <span className="text-[11px] tabular-nums" style={{ color: "var(--text-dim)" }}>in the bank (30 days) {eur(whopToBank30)} · on the way {eur(whopOnTheWay)}</span>
+                </div>
+                {data.whop_balance.payouts_error && whopPayouts.length === 0 ? (
+                  <div className="text-[11.5px]" style={{ color: "var(--orange)" }}>
+                    {/payout:withdrawal:read|scope|permission|403/i.test(data.whop_balance.payouts_error)
+                      ? 'Whop does not let the dashboard read your payouts yet. In Whop → Developer → API keys, give each key the "payout:withdrawal:read" permission.'
+                      : `Could not read Whop payouts: ${data.whop_balance.payouts_error.slice(0, 160)}`}
+                  </div>
+                ) : whopPayouts.length === 0 ? (
+                  <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>No Whop payouts in the last 60 days.</div>
+                ) : (
                   <div className="space-y-0.5">
-                    {data.whop_balance.recent_payouts.slice(0, 5).map((p) => (
+                    {whopPayouts.map((p) => (
                       <div key={p.id} className="flex items-center justify-between text-[11.5px]">
-                        <span style={{ color: "var(--text-muted)" }}>{p.date ? fmtDay(p.date) : "—"}</span>
-                        <span className="tabular-nums" style={{ color: p.status === "completed" ? "var(--green)" : "var(--orange)" }}>
-                          ${p.amount_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} {p.status !== "completed" ? `(${p.status})` : ""}
+                        <span style={{ color: "var(--text-muted)" }}>
+                          {p.date ? fmtDay(p.date) : "—"}{p.account ? ` · ${p.account}` : ""}{p.source === "automatic" ? " · auto" : ""}
+                        </span>
+                        <span className="tabular-nums flex items-center gap-2">
+                          <span style={{ color: "var(--text)" }}>{eur(p.eur)}</span>
+                          {p.currency !== "eur" && <span style={{ color: "var(--text-dim)" }}>{p.currency.toUpperCase()} {p.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>}
+                          <span style={{ color: p.where === "bank" ? "var(--green)" : p.where === "way" ? "#64b5ff" : "var(--red)" }}>
+                            {p.where === "bank"
+                              ? `in your bank${p.arrives ? ` since ${fmtDay(p.arrives)}` : ""}`
+                              : p.where === "way"
+                                ? `on the way${p.arrives ? `, arrives ${fmtDay(p.arrives)}` : ""} (${p.status.replace("_", " ")})`
+                                : `${p.status}: money back in Whop`}
+                          </span>
                         </span>
                       </div>
                     ))}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
 

@@ -44,12 +44,30 @@ async function whopFetch<T>(path: string, params?: Record<string, string>, key =
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyJson = Record<string, any>
 
+// GET /payouts (Current API): money sent from the Whop balance to a bank account (needs the
+// payout:withdrawal:read permission on the key)
 interface Payout {
   id: string
-  amount: string
-  usd_amount: string
+  amount: string // payout currency, whole units
+  currency: string
+  net_amount?: string
+  destination_amount?: string | null
+  destination_currency?: string | null
+  status: string // requested, in_review, processing, completed, reversed, canceled, failed, denied
+  created_at: string | number
+  estimated_arrival?: string | null
+  source?: string | null
+}
+
+export interface WhopPayout {
+  id: string
+  amount: number // in `currency`
+  currency: string
   status: string
-  created_at: number
+  date: string // YYYY-MM-DD it was sent
+  arrives: string | null // YYYY-MM-DD expected in the bank
+  source: string | null // automatic / dashboard / api
+  account?: string // which Whop account (set when accounts are added up)
 }
 
 interface PagedResponse<T> {
@@ -71,7 +89,8 @@ export interface WhopBalance {
   pending_usd: number
   withdrawn_usd: number
   income_usd: number
-  recent_payouts: { id: string; amount_usd: number; status: string; date: string }[]
+  recent_payouts: WhopPayout[] // last 60 days, newest first
+  payouts_error?: string | null // e.g. the key misses payout:withdrawal:read
 }
 
 export function whopConfigured(): boolean {
@@ -85,14 +104,15 @@ const num = (v: unknown) => (typeof v === "number" ? v : parseFloat(String(v ?? 
 // GBP balance used to show as $0.
 export async function fetchWhopBalance(account?: WhopAccount): Promise<WhopBalance> {
   const a = account || whopAccounts()[0]
-  if (!a) return { available: false, balances: [], balance_usd: 0, pending_usd: 0, withdrawn_usd: 0, income_usd: 0, recent_payouts: [] }
+  if (!a) return { available: false, balances: [], balance_usd: 0, pending_usd: 0, withdrawn_usd: 0, income_usd: 0, recent_payouts: [], payouts_error: null }
 
   const acct: Record<string, string> = a.accountId ? { account_id: a.accountId } : {}
   const [ledger, payoutsRes] = await Promise.all([
     a.accountId ? whopFetch<AnyJson>(`/ledger_accounts/${a.accountId}`, {}, a.key) : Promise.reject(new Error("no Whop account id (WHOP_ACCOUNT_ID)")),
-    whopFetch<PagedResponse<Payout>>("/payouts", { per_page: "10", ...acct }, a.key).catch((e) => {
-      console.warn("[whop] payouts fetch failed (non-blocking):", e instanceof Error ? e.message : e)
-      return { data: [] } as PagedResponse<Payout>
+    whopFetch<PagedResponse<Payout>>("/payouts", { first: "50", created_after: new Date(Date.now() - 60 * 86400000).toISOString(), ...acct }, a.key).catch((e) => {
+      const msg = e instanceof Error ? e.message : String(e)
+      console.warn("[whop] payouts fetch failed (non-blocking):", msg)
+      return { data: [], error: msg } as PagedResponse<Payout> & { error?: string }
     }),
   ])
 
@@ -115,11 +135,19 @@ export async function fetchWhopBalance(account?: WhopAccount): Promise<WhopBalan
     pending_usd: 0,
     withdrawn_usd: 0,
     income_usd: 0,
-    recent_payouts: (payoutsRes.data || []).map((p) => ({
-      id: p.id,
-      amount_usd: parseFloat(p.usd_amount) || parseFloat(p.amount) || 0,
-      status: p.status,
-      date: p.created_at ? new Date(p.created_at * 1000).toISOString().slice(0, 10) : "",
-    })),
+    recent_payouts: (payoutsRes.data || []).map((p) => {
+      const t = typeof p.created_at === "number" ? new Date(p.created_at * 1000) : new Date(p.created_at)
+      const arr = p.estimated_arrival ? new Date(p.estimated_arrival) : null
+      return {
+        id: p.id,
+        amount: num(p.amount),
+        currency: String(p.currency || "usd").toLowerCase() === "usdt" ? "usd" : String(p.currency || "usd").toLowerCase(),
+        status: p.status,
+        date: isNaN(t.getTime()) ? "" : t.toISOString().slice(0, 10),
+        arrives: arr && !isNaN(arr.getTime()) ? arr.toISOString().slice(0, 10) : null,
+        source: p.source ?? null,
+      }
+    }),
+    payouts_error: (payoutsRes as { error?: string }).error || null,
   }
 }

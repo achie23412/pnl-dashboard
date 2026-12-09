@@ -400,7 +400,8 @@ export async function buildCashflow(): Promise<CashflowData> {
         pending_usd: okAccts.reduce((x, a) => x + a.balance!.pending_usd, 0),
         withdrawn_usd: okAccts.reduce((x, a) => x + a.balance!.withdrawn_usd, 0),
         income_usd: okAccts.reduce((x, a) => x + a.balance!.income_usd, 0),
-        recent_payouts: okAccts.flatMap((a) => a.balance!.recent_payouts).sort((x, y) => y.date.localeCompare(x.date)),
+        recent_payouts: okAccts.flatMap((a) => a.balance!.recent_payouts.map((p) => ({ ...p, account: a.label }))).sort((x, y) => y.date.localeCompare(x.date)),
+        payouts_error: okAccts.map((a) => (a.balance!.payouts_error ? `${a.label}: ${a.balance!.payouts_error}` : "")).filter(Boolean).join(" · ") || null,
       }
     : null
   const whopError = whopAccts.filter((a) => a.error).map((a) => `${a.label}: ${a.error}`).join(" · ") || null
