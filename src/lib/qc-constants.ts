@@ -26,5 +26,5 @@ export type QcProduct = { store: string; product_id: string; title: string; orde
 export type QcData = {
   product_id?: string; orders?: number; units?: number; fifth_order?: string | null; open_at?: string
   slack_channel?: string; slack_ts?: string; requested_at?: string
-  replies?: number; last_reply_at?: string | null; last_reply?: string | null; synced_at?: string; done_by?: "slack" | "page"
+  replies?: number; last_reply_at?: string | null; last_reply?: string | null; synced_at?: string; done_by?: "slack" | "reply" | "page"
 }

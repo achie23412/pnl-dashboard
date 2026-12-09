@@ -33,7 +33,7 @@ function qcStage(flag?: ProductFlag): { stage: QcStage; label: string; tone: "re
   const d = (flag?.data || {}) as QcData
   const link = d.slack_ts ? slackThreadUrl(d.slack_channel || QC_CHANNEL_SHIPGOODS, d.slack_ts) : null
   const st = flag?.status || "open"
-  if (st === "ok") return { stage: "done", label: "Done: OK", tone: "green", detail: `${d.done_by === "slack" ? "✅ in Slack" : "Marked here"} · ${flag!.updated_at.slice(0, 10)}`, link }
+  if (st === "ok") return { stage: "done", label: "Done: OK", tone: "green", detail: `${d.done_by === "reply" ? `Supplier replied in Slack (${d.replies || 1})${d.last_reply ? `: "${d.last_reply.slice(0, 80)}"` : ""}` : d.done_by === "slack" ? "✅ in Slack" : "Marked here"} · ${flag!.updated_at.slice(0, 10)}`, link }
   if (st === "problem") return { stage: "problem", label: "Problem found", tone: "red", detail: "Fix with the supplier or draft the product", link }
   if (st === "drafted") return { stage: "drafted", label: "Drafted", tone: "grey", detail: flag!.updated_at.slice(0, 10), link }
   if (st === "requested") {
@@ -185,7 +185,7 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. The supplier replies in that thread; a ✅ on the post marks it Done here. Statuses: Needs QC → In Slack: waiting → Supplier replied → Done. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
+      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. Once posted it moves to In Slack; as soon as the supplier replies in the thread (or a ✅ is put on the post) it moves to Done. If the photos show a problem, set it to Problem found. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
         { label: `Needs QC (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "not in Slack yet", color: qcTodo.length ? "var(--red)" : undefined },
         { label: "QC in Slack", value: qc ? String(qcRows.filter((r) => ["waiting", "late", "replied"].includes(r.st.stage)).length) : "—", sub: `${qcRows.filter((r) => r.st.stage === "replied").length} replied · ${qcRows.filter((r) => r.st.stage === "late").length} late (${QC_REPLY_HOURS}h+)`, color: qcRows.some((r) => r.st.stage === "late") ? "var(--red)" : undefined },

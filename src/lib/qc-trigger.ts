@@ -162,8 +162,8 @@ export async function sendOneToSlack(p: { store: string; product_title: string; 
 type SlackMsg = { ts: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string }[] }
 const DONE_REACTIONS = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
 
-// Read every waiting thread back from Slack: count the supplier's replies, and a ✅ on the post marks
-// the check Done. Needs the bot scope groups:history (private channel) on the PnL Coach Report app.
+// Read every waiting thread back from Slack: as soon as the supplier replies in the thread (or someone
+// puts a ✅ on the post) the check moves to Done. Needs the bot scope groups:history (private channel) on the PnL Coach Report app.
 export async function syncQcSlack(): Promise<{ checked: number; replied: number; done: number; error?: string }> {
   if (!process.env.SLACK_BOT_TOKEN) return { checked: 0, replied: 0, done: 0, error: "SLACK_BOT_TOKEN not set in Vercel" }
   const db = getServiceClient()
@@ -185,14 +185,15 @@ export async function syncQcSlack(): Promise<{ checked: number; replied: number;
     const last = answers[answers.length - 1]
     const tick = (msgs.find((m) => m.ts === d.slack_ts)?.reactions || []).some((x) => DONE_REACTIONS.includes(x.name))
     if (answers.length) replied++
-    if (tick) done++
+    const finished = tick || answers.length > 0
+    if (finished) done++
     const next: QcData = {
       ...d, replies: answers.length, synced_at: now(),
       last_reply_at: last ? new Date(Number(last.ts) * 1000).toISOString() : null,
       last_reply: last?.text ? last.text.slice(0, 200) : null,
-      ...(tick ? { done_by: "slack" as const } : {}),
+      ...(finished ? { done_by: tick ? ("slack" as const) : ("reply" as const) } : {}),
     }
-    await db.from("cs_product_flags").update(tick ? { status: "ok", data: next, updated_at: now() } : { data: next })
+    await db.from("cs_product_flags").update(finished ? { status: "ok", data: next, updated_at: now() } : { data: next })
       .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
   }
   return { checked, replied, done }
