@@ -11,7 +11,7 @@ import { QC_SALES, QC_LOOKBACK_DAYS, type QcProduct } from "./qc-constants"
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
 // Add-ons that aren't physical products (no quality check)
-const NOT_A_PRODUCT = /insurance|protection|shipping|warranty|gift ?card|\btip\b|priority|express/i
+const NOT_A_PRODUCT = /insurance|protection|shipping|warranty|gift ?card|\btip\b|priority|express|skip the line|free gift/i
 
 type Line = { product_id: number | null; title: string; quantity: number }
 type Order = { id: number; created_at: string; cancelled_at: string | null; line_items: Line[] }

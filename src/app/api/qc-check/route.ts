@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 // Products with 5+ sales (last 180 days), for the Quality Checks page. Cached 30 minutes.
-const cached = unstable_cache(() => qcProducts(QC_SALES), ["qc-5-sales-v2"], { revalidate: 1800 })
+const cached = unstable_cache(() => qcProducts(QC_SALES), ["qc-5-sales-v3"], { revalidate: 1800 })
 
 export async function GET() {
   try {
