@@ -273,13 +273,61 @@ export function buildAlerts(input: AlertInput): Alert[] {
 
 // ---- Shared with Product Rules, so both pages always give the same answer ----
 
-// The "done" mark of an alert (saved in the todos table). Changes when the numbers change, so a
-// handled alert comes back if the problem comes back.
+// The "done" mark of an alert (saved in the todos table). Stable per alert (store + product + rule):
+// once done it stays done, even when the numbers move. Older marks had a hash of the numbers at the
+// end; they still count (matched on everything before the last ":").
 export function alertDoneKey(a: Alert): string {
-  const text = `${a.id}|${a.why.join("|")}`
-  let h = 5381
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
-  return `alert:${a.id.slice(0, 120)}:${(h >>> 0).toString(36)}`
+  return `alert:${a.id.slice(0, 120)}:done`
+}
+const doneBase = (k: string) => k.replace(/:[^:]*$/, "")
+export function markedDone(a: Alert, doneKeys: Set<string>): boolean {
+  if (doneKeys.has(alertDoneKey(a))) return true
+  const base = doneBase(alertDoneKey(a))
+  let hit = false
+  doneKeys.forEach((k) => { if (!hit && k.startsWith("alert:") && doneBase(k) === base) hit = true })
+  return hit
+}
+
+// Facts from Shopify (the hourly feed check): status per "store|productId"
+export type ProductFacts = Record<string, { status: string; since: string | null }>
+export type AlertState =
+  | { state: "open" }
+  | { state: "done"; how: "marked" }
+  | { state: "done"; how: "drafted"; status: string; since: string | null }
+
+// Done = the product is no longer live in Shopify (drafted / archived: a fact, closes by itself),
+// or someone marked it done. A done alert never goes back to open.
+export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts): AlertState {
+  const ids = a.product_ids || []
+  if (ids.length) {
+    const st = ids.map((id) => facts[`${a.store}|${id}`]).filter(Boolean)
+    if (st.length === ids.length && st.every((f) => f.status !== "active")) {
+      const since = st.map((f) => f.since).filter(Boolean).sort().pop() || null
+      return { state: "done", how: "drafted", status: st[0].status, since }
+    }
+  }
+  if (markedDone(a, doneKeys)) return { state: "done", how: "marked" }
+  return { state: "open" }
+}
+
+// Alerts whose fix changes the Google feed (drafting): these use up the 10% daily feed room
+const DRAFT_RULES = /\|(r1|r4|r7|r8|r10)$/
+export const needsFeedChange = (a: Alert) => DRAFT_RULES.test(a.id)
+
+// Which open feed-changing alerts fit in today's room (per store, most urgent first) and which wait
+export type Room = { left: number; draftsLeft: number; limit: number; used: number; pct: number }
+export function planToday(open: Alert[], room: Record<string, Room | undefined>): Map<string, "today" | "tomorrow"> {
+  const out = new Map<string, "today" | "tomorrow">()
+  const left: Record<string, number> = {}
+  for (const a of open) {
+    if (!needsFeedChange(a)) continue
+    const r = room[a.store]
+    if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
+    if (left[a.store] === undefined) left[a.store] = Math.min(r.left, r.draftsLeft)
+    if (left[a.store] > 0) { out.set(a.id, "today"); left[a.store]-- }
+    else out.set(a.id, "tomorrow")
+  }
+  return out
 }
 
 export type ProductVerdict = "scale" | "live" | "review" | "draft" | "new"

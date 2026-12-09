@@ -21,6 +21,7 @@ interface DraftingCandidate {
   action: "draft" | "raise_price" | "keep"
   reason: string
   metrics: ProductMetrics
+  when?: "today" | "tomorrow"
 }
 
 interface DraftingResponse {
@@ -28,6 +29,8 @@ interface DraftingResponse {
   period: { from: string; to: string }
   summary: { total_products: number; actionable: number; draft: number; raise_price: number }
   by_store: Record<string, DraftingCandidate[]>
+  feed_room?: Record<string, { limit: number; used: number; left: number; draftsLeft: number; pct: number }>
+  already_done?: { store: string; product_id: string; product_title: string; status?: string; since?: string | null }[]
   errors: string[]
   notes: string[]
 }
@@ -164,6 +167,8 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
         </td>
         <td className={`${TD} text-center`} style={{ width: 90 }}>
           <Badge tone={actionTone}>{actionLabel}</Badge>
+          {c.when === "today" && <div className="text-[10.5px] mt-0.5" style={{ color: "var(--green)" }}>today</div>}
+          {c.when === "tomorrow" && <div className="text-[10.5px] mt-0.5" style={{ color: "#ff9f0a" }} title="Today's 10% feed change room is used (changes made in Shopify count too)">tomorrow (10% used)</div>}
         </td>
         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)", width: 80 }}>
           €{m.spend_30d.toFixed(0)}
@@ -378,8 +383,13 @@ export default function DraftingSystemPage() {
             </div>
             {Object.entries(data.by_store).map(([store, candidates]) => (
               <div key={store}>
-                <div className="px-3 py-1.5 text-[11.5px] font-medium" style={{ color: "var(--accent)", background: "rgba(255,255,255,0.02)" }}>
-                  {store} ({candidates.length})
+                <div className="px-3 py-1.5 text-[11.5px] font-medium flex flex-wrap gap-x-3" style={{ color: "var(--accent)", background: "rgba(255,255,255,0.02)" }}>
+                  <span>{store} ({candidates.length})</span>
+                  {data.feed_room?.[store]?.limit ? (
+                    <span style={{ color: "var(--text-dim)" }}>
+                      Feed changes left today: <b style={{ color: data.feed_room[store].left > 0 ? "var(--green)" : "var(--red)" }}>{data.feed_room[store].left}</b> of {data.feed_room[store].limit} ({data.feed_room[store].pct}% rule) · drafts left {data.feed_room[store].draftsLeft}
+                    </span>
+                  ) : null}
                 </div>
                 <table className="w-full text-[12.5px]">
                   <thead>
@@ -400,6 +410,12 @@ export default function DraftingSystemPage() {
                 </table>
               </div>
             ))}
+            {(data.already_done || []).length > 0 && (
+              <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.03)" }}>
+                <span style={{ color: "var(--green)" }}>✓ Already drafted in Shopify ({data.already_done!.length}), so not on the list:</span>{" "}
+                {data.already_done!.slice(0, 12).map((d) => `${d.product_title} (${d.store})`).join(", ")}{data.already_done!.length > 12 ? "…" : ""}
+              </div>
+            )}
             {data.errors.length > 0 && (
               <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                 {data.errors.map((e, i) => <div key={i}>⚠ {e}</div>)}

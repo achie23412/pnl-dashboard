@@ -4,6 +4,8 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
+import { productStatusMap } from "@/lib/feed-watch"
+import { feedRoomToday, type FeedRoom } from "@/lib/gmc-health"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -32,6 +34,8 @@ export interface DraftingCandidate {
   action: "draft" | "raise_price" | "keep"
   reason: string
   metrics: ProductMetrics
+  // 10% feed rule: fits in today's room, or waits until tomorrow (Google stores)
+  when?: "today" | "tomorrow"
 }
 
 interface ShopifyLineItem {
@@ -287,7 +291,25 @@ export async function GET() {
     for (const f of flags) candidates.push(f)
   }
 
-  const actionable = candidates.filter((c) => c.action !== "keep")
+  // Facts from Shopify (hourly feed check): a product already drafted / archived is done, not a to-do
+  const [facts, room] = await Promise.all([
+    productStatusMap().catch(() => ({} as Record<string, { status: string; since: string | null }>)),
+    feedRoomToday().catch(() => ({} as Record<string, FeedRoom>)),
+  ])
+  const isLive = (c: DraftingCandidate) => (facts[`${c.store}|${c.product_id}`]?.status ?? "active") === "active"
+  const alreadyDone = candidates.filter((c) => c.action !== "keep" && !isLive(c))
+  const actionable = candidates.filter((c) => c.action !== "keep" && isLive(c))
+    .sort((a, b) => b.metrics.spend_30d - a.metrics.spend_30d) // worst (most spend) first
+  // Room left today per store: changed products (10% of the feed) and, for drafts, the daily draft limit
+  const left: Record<string, { any: number; drafts: number }> = {}
+  for (const c of actionable) {
+    const r = room[c.store]
+    if (!r || !r.limit) continue
+    const l = left[c.store] || (left[c.store] = { any: r.left, drafts: r.draftsLeft })
+    const fits = l.any > 0 && (c.action !== "draft" || l.drafts > 0)
+    c.when = fits ? "today" : "tomorrow"
+    if (fits) { l.any--; if (c.action === "draft") l.drafts-- }
+  }
   const byStore: Record<string, DraftingCandidate[]> = {}
   for (const c of actionable) {
     if (!byStore[c.store]) byStore[c.store] = []
@@ -331,6 +353,8 @@ export async function GET() {
       ),
     },
     by_store: byStore,
+    feed_room: room,
+    already_done: alreadyDone.map((c) => ({ store: c.store, product_id: c.product_id, product_title: c.product_title, status: facts[`${c.store}|${c.product_id}`]?.status, since: facts[`${c.store}|${c.product_id}`]?.since })),
     all_candidates: candidates,
     stored,
     errors,

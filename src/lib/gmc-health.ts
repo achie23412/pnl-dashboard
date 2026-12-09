@@ -228,7 +228,7 @@ export async function markSyncError(store: string, message: string) {
 
 // ---- Shopify changes ----
 
-async function shopify<T>(store: string, path: string, init?: { method: string; body: unknown }): Promise<T> {
+export async function shopify<T>(store: string, path: string, init?: { method: string; body: unknown }): Promise<T> {
   const cfg = SHOPIFY_STORES[store]
   if (!cfg) throw new Error(`Unknown store ${store}`)
   const token = await getShopifyToken(cfg.domain, cfg.envKey)
@@ -366,15 +366,40 @@ async function publishedToday(store: string, day: string): Promise<string[]> {
 
 async function usageFor(store: string, day: string): Promise<Usage> {
   const [{ data, error }, published] = await Promise.all([
-    getServiceClient().from("feed_changes").select("product_id,kind").eq("store", store).eq("planned_for", day).eq("status", "applied"),
+    getServiceClient().from("feed_changes").select("product_id,kind,created_by").eq("store", store).eq("planned_for", day).eq("status", "applied"),
     publishedToday(store, day),
   ])
   if (error) throw new Error(error.message)
   const u: Usage = { products: {}, drafts: 0, outside: 0 }
-  for (const r of data || []) { u.products[r.product_id] = 1; if (r.kind === "draft") u.drafts++ }
+  for (const r of data || []) {
+    if (!u.products[r.product_id] && r.created_by === OUTSIDE_BY) u.outside++
+    u.products[r.product_id] = 1
+    if (r.kind === "draft") u.drafts++
+  }
   for (const id of published) if (!u.products[id]) { u.products[id] = 1; u.outside++ }
   return u
 }
+// Who made a change that the hourly Shopify check found (made in Shopify admin, Kopy, an app…)
+export const OUTSIDE_BY = "Shopify (outside dashboard)"
+
+// Room left today per Google store: products that can still change (10% rule) and drafts left
+export type FeedRoom = { limit: number; used: number; left: number; drafts: number; draftsLeft: number; outside: number; pct: number }
+export async function feedRoomToday(): Promise<Record<string, FeedRoom>> {
+  const settings = await getSettings()
+  const out: Record<string, FeedRoom> = {}
+  await Promise.all(settings.map(async (s) => {
+    const limit = dailyLimit(s)
+    const u = await usageFor(s.store, amsterdamDay()).catch(() => null)
+    if (!u) return
+    const used = Object.keys(u.products).length
+    out[s.store] = {
+      limit, used, left: limit ? Math.max(0, limit - used) : 0, drafts: u.drafts,
+      draftsLeft: Math.max(0, s.max_drafts_per_day - u.drafts), outside: u.outside, pct: Number(s.feed_change_pct),
+    }
+  }))
+  return out
+}
+
 export async function usageToday(store: string) {
   const u = await usageFor(store, amsterdamDay())
   return { changed: Object.keys(u.products).length, drafts: u.drafts, outside: u.outside }

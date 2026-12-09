@@ -7,7 +7,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, disapprovedAlerts, alertDoneKey, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, type ProductFacts, type Room, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -30,9 +30,11 @@ function shopifyLink(a: Alert) {
   return `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/products/${a.product_ids[0]}`
 }
 
-// "Done" is stored per alert AND its numbers: if the numbers change (e.g. the
-// product kept spending because it wasn't actually drafted), the alert returns.
+// "Done" is stored per alert (store + product + rule) and never reopens. An alert also closes by
+// itself once Shopify shows the product as draft / archived (hourly feed check).
 const doneKey = alertDoneKey
+const doneBase = (k: string) => k.replace(/:[^:]*$/, "")
+const fmtWhen = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null)
 
 export default function ProductAlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([])
@@ -42,6 +44,16 @@ export default function ProductAlertsPage() {
   const [warnings, setWarnings] = useState<string[]>([])
   const [doneKeys, setDoneKeys] = useState<Set<string>>(new Set())
   const [showDone, setShowDone] = useState(false)
+  const [facts, setFacts] = useState<ProductFacts>({})
+  const [room, setRoom] = useState<Record<string, Room>>({})
+  const [factsAt, setFactsAt] = useState<string | null>(null)
+  const [factsError, setFactsError] = useState<string | null>(null)
+  // Facts from Shopify: product status + today's room under the 10% feed rule (re-checked if > 10 min old)
+  const loadFacts = () =>
+    fetch("/api/feed-watch?sync=1", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => { setFacts(j.statuses || {}); setRoom(j.room || {}); setFactsAt(j.checked_at || null); setFactsError(j.error || null) })
+      .catch(() => {})
 
   // Done marks live in the same store as the calendar to-dos (todos table).
   const loadDone = () =>
@@ -51,30 +63,24 @@ export default function ProductAlertsPage() {
       .catch(() => {})
   useEffect(() => {
     loadDone()
+    loadFacts()
   }, [])
 
   const setDone = async (a: Alert, done: boolean) => {
     const key = doneKey(a)
+    // Undo also clears older marks of the same alert (they had the numbers in the key)
+    const keys = done ? [key] : Array.from(new Set([key, ...Array.from(doneKeys).filter((k) => doneBase(k) === doneBase(key))]))
     setDoneKeys((s) => {
       const n = new Set(s)
-      if (done) n.add(key)
-      else n.delete(key)
+      for (const k of keys) done ? n.add(k) : n.delete(k)
       return n
     })
-    const res = await fetch("/api/todos", {
+    const results = await Promise.all(keys.map((k) => fetch("/api/todos", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ auto_key: key, label: `${a.issue}: ${a.product || a.store}`, done }),
-    }).catch(() => null)
-    if (!res || !res.ok) {
-      // roll back if saving failed
-      setDoneKeys((s) => {
-        const n = new Set(s)
-        if (done) n.delete(key)
-        else n.add(key)
-        return n
-      })
-    }
+      body: JSON.stringify({ auto_key: k, label: `${a.issue}: ${a.product || a.store}`, done }),
+    }).catch(() => null)))
+    if (results.some((res) => !res || !res.ok)) loadDone() // saving failed: show what's really saved
   }
   const [fStore, setFStoreF] = useState<FilterValue>(EMPTY_FILTER)
   const [fSev, setFSevF] = useState<FilterValue>(EMPTY_FILTER)
@@ -108,11 +114,16 @@ export default function ProductAlertsPage() {
   useEffect(() => {
     loadAlerts()
   }, [])
-  useLiveReload(() => Promise.all([loadAlerts(true), loadDone()]))
+  useLiveReload(() => Promise.all([loadAlerts(true), loadDone(), loadFacts()]))
 
   const stores = useMemo(() => Array.from(new Set(alerts.map((a) => a.store))).sort(), [alerts])
-  const open = alerts.filter((a) => !doneKeys.has(doneKey(a)))
-  const done = alerts.filter((a) => doneKeys.has(doneKey(a)))
+  const states = new Map(alerts.map((a) => [a.id, alertState(a, doneKeys, facts)]))
+  const open = alerts.filter((a) => states.get(a.id)?.state === "open")
+  const done = alerts.filter((a) => states.get(a.id)?.state === "done")
+  const autoDone = done.filter((a) => { const s = states.get(a.id); return s?.state === "done" && s.how === "drafted" }).length
+  // 10% feed rule: which drafting alerts fit in today's room, which wait until tomorrow
+  const plan = planToday(open, room)
+  const roomStores = Object.entries(room).filter(([, r]) => r.limit > 0)
   const matchesFilters = (a: Alert) => passes(fStore, a.store) && passes(fSev, a.severity)
   const visible = open.filter(matchesFilters)
   const visibleDone = done.filter(matchesFilters)
@@ -126,7 +137,7 @@ export default function ProductAlertsPage() {
       stats={[
         { label: "Open alerts", value: loading ? "—" : String(open.length) },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
-        { label: "Done", value: loading ? "—" : String(done.length) },
+        { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify)` : undefined },
         { label: "Products monitored", value: loading ? "—" : String(monitored) },
       ]}
     >
@@ -149,11 +160,24 @@ export default function ProductAlertsPage() {
         <Notice tone="warning">Some data did not load, so some alerts may be missing: {warnings.join("; ")}</Notice>
       )}
 
+      {factsError && <Notice tone="warning">Shopify product check: {factsError}</Notice>}
+      {roomStores.length > 0 && (
+        <div className="glass rounded-2xl px-4 py-2.5 mb-3 text-[11.5px] flex flex-wrap items-center gap-x-4 gap-y-1" style={{ color: "var(--text-muted)" }}>
+          <span className="font-semibold" style={{ color: "var(--text)" }}>Feed changes left today (10% rule)</span>
+          {roomStores.map(([s, r]) => (
+            <span key={s} title={`${r.used} of ${r.limit} products changed today (${r.pct}% of the feed), counting changes made in Shopify too. Drafts left: ${r.draftsLeft}.`}>
+              {s}: <b style={{ color: r.left > 0 ? "var(--green)" : "var(--red)" }}>{r.left}</b> of {r.limit}
+            </span>
+          ))}
+          <span style={{ color: "var(--text-dim)" }}>{factsAt ? `Shopify checked ${fmtWhen(factsAt)} ${new Date(factsAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
+        </div>
+      )}
+
       {loading ? (
         <Loading>Checking products against the drafting rules…</Loading>
       ) : visible.length === 0 ? (
         done.length ? (
-          <EmptyState title="All alerts done">A done alert comes back if its numbers change.</EmptyState>
+          <EmptyState title="All alerts done">Nothing left to do.</EmptyState>
         ) : (
           <EmptyState title="No alerts">No product breaks a drafting rule or goes below breakeven right now.</EmptyState>
         )
@@ -168,8 +192,10 @@ export default function ProductAlertsPage() {
                   <Badge tone={sev.tone}>{sev.label}</Badge>
                   <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.issue}</span>
                   <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>· {a.rule}</span>
+                  {plan.get(a.id) === "today" && <Badge tone="green">Fits today&apos;s 10%</Badge>}
+                  {plan.get(a.id) === "tomorrow" && <Badge tone="amber">Wait: today&apos;s 10% is used, do it tomorrow</Badge>}
                   <span className="ml-auto">
-                    <Button size="sm" onClick={() => setDone(a, true)} title="Hide this alert. It comes back if its numbers change.">
+                    <Button size="sm" onClick={() => setDone(a, true)} title="Done. It stays done. It also closes by itself once Shopify shows the product as draft.">
                       <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3}><polyline points="20 6 9 17 4 12" /></svg>
                       Mark done
                     </Button>
@@ -208,21 +234,27 @@ export default function ProductAlertsPage() {
           </Button>
           {showDone && (
             <div className="space-y-1.5 mt-2">
-              {visibleDone.map((a) => (
-                <div key={a.id} className="glass rounded-2xl px-3 py-2 flex items-center gap-2">
-                  <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth={3}><polyline points="20 6 9 17 4 12" /></svg>
-                  <span className="text-[11.5px] line-through" style={{ color: "var(--text-dim)" }}>
-                    {a.issue} · {a.store}{a.product ? ` · ${a.product}` : ""}
-                  </span>
-                  <span className="ml-auto"><Button variant="ghost" size="sm" onClick={() => setDone(a, false)}>Undo</Button></span>
-                </div>
-              ))}
+              {visibleDone.map((a) => {
+                const st = states.get(a.id)
+                const drafted = st?.state === "done" && st.how === "drafted" ? st : null
+                return (
+                  <div key={a.id} className="glass rounded-2xl px-3 py-2 flex items-center gap-2">
+                    <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth={3}><polyline points="20 6 9 17 4 12" /></svg>
+                    <span className="text-[11.5px] line-through" style={{ color: "var(--text-dim)" }}>
+                      {a.issue} · {a.store}{a.product ? ` · ${a.product}` : ""}
+                    </span>
+                    {drafted
+                      ? <span className="ml-auto text-[11px]" style={{ color: "var(--green)" }}>{drafted.status === "archived" ? "Archived" : "Drafted"} in Shopify{drafted.since ? ` ${fmtWhen(drafted.since)}` : ""} (checked by itself)</span>
+                      : <span className="ml-auto"><Button variant="ghost" size="sm" onClick={() => setDone(a, false)}>Undo</Button></span>}
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>
       )}
       <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
-        A done alert comes back by itself if its numbers change (for example, a product keeps spending after you marked it done).
+        An alert closes by itself once Shopify shows the product as draft or archived (checked every hour and when this page opens). A done alert stays done. Drafting alerts show if they fit in today&apos;s 10% feed-change room; changes made directly in Shopify count too.
         Product rules are for Google stores (spend per product from Google Shopping). Meta/TikTok stores get one alert per store. Not checked yet: single-variant rule, live-date rules 2–3 (need Shopify product data), sudden rise in refunds (refunds come in with the nightly update), competitor price changes.
       </div>
     </PageShell>

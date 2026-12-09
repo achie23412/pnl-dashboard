@@ -1,0 +1,112 @@
+// Feed watch (server only): every hour, read every Shopify product (status, title, prices, main photo)
+// and compare with the last known state (feed_snapshot).
+// 1. A change nobody logged in the dashboard (made in Shopify admin, Kopy, an app…) is logged in
+//    feed_changes as "Shopify (outside dashboard)", so it counts toward the Google stores' 10% daily
+//    feed limit and every recommendation sees the room that's really left.
+// 2. The product status (active / draft / archived) is the fact the alerts use: a product that is
+//    drafted closes its alerts by itself and never comes back as open.
+import { SHOPIFY_STORES } from "@/lib/constants"
+import { getServiceClient } from "@/lib/supabase"
+import { selectAll } from "@/lib/opportunity-db"
+import { shopify, isGoogleStore, amsterdamDay, OUTSIDE_BY, type ChangeKind } from "@/lib/gmc-health"
+
+type Snap = { store: string; product_id: string; status: string; title: string | null; price_sig: string | null; image: string | null; status_changed_at: string | null }
+type ShopProduct = { id: number; status: string; title: string; variants?: { price: string }[]; image?: { src: string } | null }
+
+const priceSig = (p: ShopProduct) => (p.variants || []).map((v) => Number(v.price).toFixed(2)).sort().join(",")
+
+async function allProducts(store: string): Promise<ShopProduct[]> {
+  const out: ShopProduct[] = []
+  let since = 0
+  for (let i = 0; i < 40; i++) {
+    const j = await shopify<{ products?: ShopProduct[] }>(store, `products.json?limit=250&since_id=${since}&fields=id,status,title,variants,image`)
+    const list = j.products || []
+    out.push(...list)
+    if (list.length < 250) break
+    since = list[list.length - 1].id
+  }
+  return out
+}
+
+export async function watchStore(store: string): Promise<{ store: string; products: number; changes: number; seeded?: boolean }> {
+  const db = getServiceClient()
+  const [products, before] = await Promise.all([
+    allProducts(store),
+    selectAll<Snap>(db, "feed_snapshot", "store,product_id,status,title,price_sig,image,status_changed_at", (q) => q.eq("store", store), "product_id"),
+  ])
+  const prev = new Map(before.map((r) => [r.product_id, r]))
+  const now = new Date().toISOString()
+  const seeded = before.length === 0 // first run: only remember, nothing to compare with
+  const found: { product_id: string; title: string; kind: ChangeKind; old_value: string | null; new_value: string | null }[] = []
+  const rows: Snap[] = []
+  const seen = new Set<string>()
+
+  for (const p of products) {
+    const id = String(p.id)
+    seen.add(id)
+    const o = prev.get(id)
+    const cur: Snap = { store, product_id: id, status: p.status, title: p.title, price_sig: priceSig(p), image: p.image?.src || null, status_changed_at: o?.status_changed_at || null }
+    if (o && o.status !== cur.status) cur.status_changed_at = now
+    rows.push(cur)
+    if (!o || seeded) {
+      // A product new since the last check that is live = published into the feed
+      if (!seeded && !o && p.status === "active") found.push({ product_id: id, title: p.title, kind: "publish", old_value: null, new_value: "active" })
+      continue
+    }
+    const live = o.status === "active" || cur.status === "active" // only changes to live products touch the feed
+    if (o.status !== cur.status && live) found.push({ product_id: id, title: p.title, kind: cur.status === "active" ? "publish" : "draft", old_value: o.status, new_value: cur.status })
+    if (!live) continue
+    if ((o.title || "") !== (cur.title || "")) found.push({ product_id: id, title: p.title, kind: "title", old_value: o.title, new_value: cur.title })
+    if ((o.price_sig || "") !== (cur.price_sig || "")) found.push({ product_id: id, title: p.title, kind: "price", old_value: o.price_sig, new_value: cur.price_sig })
+    if ((o.image || "") !== (cur.image || "")) found.push({ product_id: id, title: p.title, kind: "image", old_value: o.image, new_value: cur.image })
+  }
+  // Deleted products that were live left the feed too
+  const gone = before.filter((r) => !seen.has(r.product_id))
+  for (const r of gone) if (r.status === "active" && !seeded) found.push({ product_id: r.product_id, title: r.title || r.product_id, kind: "draft", old_value: "active", new_value: "deleted" })
+
+  // Log what the dashboard didn't already log (its own changes from the last 36 hours are skipped)
+  let changes = 0
+  if (found.length && isGoogleStore(store)) {
+    const since = new Date(Date.now() - 36 * 3600000).toISOString()
+    const { data: logged } = await db.from("feed_changes").select("product_id,kind").eq("store", store).in("product_id", Array.from(new Set(found.map((f) => f.product_id)))).gte("created_at", since)
+    const has = new Set((logged || []).map((r: { product_id: string; kind: string }) => `${r.product_id}|${r.kind}`))
+    const day = amsterdamDay()
+    const ins = found.filter((f) => !has.has(`${f.product_id}|${f.kind}`)).map((f) => ({
+      store, product_id: f.product_id, title: f.title?.slice(0, 300) || null, kind: f.kind,
+      old_value: f.old_value?.slice(0, 500) ?? null, new_value: f.new_value?.slice(0, 500) ?? null,
+      reason: "Changed in Shopify (found by the hourly check)", status: "applied", planned_for: day, applied_at: now, created_by: OUTSIDE_BY,
+    }))
+    if (ins.length) {
+      const { error } = await db.from("feed_changes").insert(ins)
+      if (error) throw new Error(`feed_changes: ${error.message}`)
+      changes = ins.length
+    }
+  }
+
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await db.from("feed_snapshot").upsert(rows.slice(i, i + 500).map((r) => ({ ...r, checked_at: now })), { onConflict: "store,product_id" })
+    if (error) throw new Error(`feed_snapshot: ${error.message}`)
+  }
+  if (gone.length) await db.from("feed_snapshot").delete().eq("store", store).in("product_id", gone.map((r) => r.product_id))
+  return { store, products: products.length, changes, ...(seeded ? { seeded: true } : {}) }
+}
+
+export async function watchAllStores() {
+  return Promise.all(Object.keys(SHOPIFY_STORES).map((s) => watchStore(s).catch((e) => ({ store: s, error: e instanceof Error ? e.message : String(e) }))))
+}
+
+// Last check time (newest checked_at)
+export async function lastWatch(): Promise<string | null> {
+  const { data } = await getServiceClient().from("feed_snapshot").select("checked_at").order("checked_at", { ascending: false }).limit(1)
+  return (data?.[0] as { checked_at?: string } | undefined)?.checked_at || null
+}
+
+// Shopify status per product, key "store|productId" (from the last check)
+export async function productStatusMap(): Promise<Record<string, { status: string; since: string | null }>> {
+  const rows = await selectAll<{ store: string; product_id: string; status: string; status_changed_at: string | null }>(
+    getServiceClient(), "feed_snapshot", "store,product_id,status,status_changed_at", undefined, "product_id",
+  )
+  const out: Record<string, { status: string; since: string | null }> = {}
+  for (const r of rows) out[`${r.store}|${r.product_id}`] = { status: r.status, since: r.status_changed_at }
+  return out
+}

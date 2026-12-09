@@ -8,7 +8,7 @@ import { Panel, Badge, Notice, Loading, EmptyState, SectionLabel, TH, TD } from 
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, productStatuses, alertDoneKey, type AlertInput } from "@/lib/product-alerts"
+import { buildAlerts, productStatuses, alertState, type AlertInput, type ProductFacts } from "@/lib/product-alerts"
 
 interface CatalogProduct {
   product_name: string
@@ -82,13 +82,17 @@ function classifyProducts(
   prev7: CatalogProduct[],
   stores: StoreSummary[],
   doneKeys: Set<string>,
+  facts: ProductFacts,
 ): RatedProduct[] {
   const input = { d30, d14, d7, prev7, stores } as unknown as AlertInput
   const statuses = productStatuses(input, buildAlerts(input))
   return d30.map((p) => {
     const s = statuses.get(`${p.store}|${p.product_name}`)
     if (!s) return { ...p, verdict: "live", rule: "Active product" }
-    if (s.alert && doneKeys.has(alertDoneKey(s.alert))) return { ...p, verdict: "done", rule: `${s.rule} (marked done on Product Alerts)` }
+    if (s.alert) {
+      const st = alertState(s.alert, doneKeys, facts)
+      if (st.state === "done") return { ...p, verdict: "done", rule: st.how === "drafted" ? `${s.rule} (${st.status} in Shopify)` : `${s.rule} (marked done on Product Alerts)` }
+    }
     return { ...p, verdict: s.verdict, rule: s.rule }
   })
 }
@@ -122,9 +126,11 @@ export default function ProductRulesPage() {
       loadWindow(day(13), day(7)),
       // "Done" marks from Product Alerts (todos table)
       fetch("/api/todos", { cache: "no-store" }).then((r) => r.json()).then((j) => new Set<string>((j.doneKeys || []) as string[])).catch(() => new Set<string>()),
+      // Shopify status per product (drafted = done by itself)
+      fetch("/api/feed-watch", { cache: "no-store" }).then((r) => r.json()).then((j) => (j.statuses || {}) as ProductFacts).catch(() => ({}) as ProductFacts),
     ])
-      .then(([d30, d14, d7, prev7, doneKeys]) => {
-        const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys)
+      .then(([d30, d14, d7, prev7, doneKeys, facts]) => {
+        const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts)
         setProducts(rated)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
       })

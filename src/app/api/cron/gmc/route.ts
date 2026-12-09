@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { merchantConfigured } from "@/lib/merchant-api"
 import { getSettings, syncStore, markSyncError, processQueue } from "@/lib/gmc-health"
+import { watchAllStores } from "@/lib/feed-watch"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -13,6 +14,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   const out: Record<string, unknown> = {}
+  // Every hour: find product changes made outside the dashboard (they count toward the 10%) and
+  // refresh each product's status (alerts close by themselves once a product is drafted)
+  out.watch = await watchAllStores().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
   if (merchantConfigured()) {
     const settings = (await getSettings()).filter((s) => s.merchant_id)
     out.sync = await Promise.all(settings.map((s) => syncStore(s).catch(async (e) => {

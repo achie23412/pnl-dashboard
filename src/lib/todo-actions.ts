@@ -37,7 +37,7 @@ export function calendarAction(e: { label: string; type: string; note?: string; 
     }
   }
   if (/draft|clean ?up|underperform|weekly product review/.test(label)) {
-    return { fix: "Open Product Alerts and handle every alert: draft the critical ones first (each alert names its SOP rule and fix).", href: "/product-alerts", hrefLabel: "Product Alerts" }
+    return { fix: "Open Product Alerts and handle every alert: draft the critical ones first, as far as today's 10% feed room allows (each alert says if it fits today). Drafted products close their alert by themselves.", href: "/product-alerts", hrefLabel: "Product Alerts" }
   }
   if (/scale .*winners|winners/.test(label)) {
     return { fix: "On Product Performance, pick products well above their breakeven ROAS with steady sales, then scale them in Google Ads / Ads Manager (Google: +20% every 48–72h).", href: "/product-performance", hrefLabel: "Product Performance" }

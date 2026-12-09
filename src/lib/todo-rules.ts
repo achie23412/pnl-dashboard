@@ -108,7 +108,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
           ? "OAK × Ascend Google Ads SOP: 50%+ dip → scale back 15%; exclude products with $25 spent + ROAS < 1.8"
           : "Simo: kill at $10 CPC>$1 + 0 ATC / $20 0 ATC / $30 0 sales / $60 <2 sales; only scale with net profit >20%",
         fix: isGoogle
-          ? `Open Product Alerts for ${s}: draft the rule 1/4/7/8 products, then in Google Ads exclude products with $25 spent and ROAS < 1.8${drop >= 50 ? " and lower the PMax budget by 15%" : ""}. Don't raise budgets until ROAS is back above break-even.`
+          ? `Open Product Alerts for ${s}: draft the rule 1/4/7/8 products that fit today's 10% feed room, then in Google Ads exclude products with $25 spent and ROAS < 1.8${drop >= 50 ? " and lower the PMax budget by 15%" : ""}. Don't raise budgets until ROAS is back above break-even.`
           : `In Meta/TikTok Ads Manager, turn off the ads/campaigns that hit a kill rule. Don't scale anything on ${s} until net profit is above 20% again.`,
         href: `/product-alerts?store=${q(s)}`,
         hrefLabel: "Product Alerts",
@@ -165,7 +165,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         title: `Monday draft cleanup (Google stores)`,
         why: `It's Monday. Use the Adgain numbers; first matching rule decides; log product, date and rule number.`,
         source: "Ascend Drafting SOP: review rules 6–11 weekly, hard rules 1–5 any day, max 50 drafts per store per day",
-        fix: "Open Product Alerts: every alert names its rule and fix. Draft the critical ones first (max 50 per store today) and log product, date and rule number.",
+        fix: "Open Product Alerts: every alert names its rule and fix. Draft the ones marked \"Fits today's 10%\" first (the feed-change room left today, changes made in Shopify count too). Drafted products close their alert by themselves.",
         href: "/product-alerts",
         hrefLabel: "Product Alerts",
       })
