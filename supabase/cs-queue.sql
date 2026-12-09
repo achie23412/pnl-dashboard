@@ -19,7 +19,7 @@ create table if not exists public.cs_tickets (
 );
 create table if not exists public.cs_product_flags (
   id bigserial primary key,
-  kind text not null check (kind in ('quality','risky','price')),
+  kind text not null check (kind in ('quality','risky','price','qc')),
   store text not null,
   product_title text not null,
   status text not null default 'open',

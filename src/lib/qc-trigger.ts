@@ -98,7 +98,8 @@ async function addNewRows(): Promise<{ added: number; total: number; errors: str
     if (have.has(`${p.store}|${title}`)) continue
     const data: QcData = { product_id: p.product_id, orders: p.orders, units: p.units, fifth_order: p.fifth_order, open_at: now() }
     const ins = await db.from("cs_product_flags").upsert({ kind: "qc", store: p.store, product_title: title, status: "open", note: null, data, updated_at: now() }, { onConflict: "kind,store,product_title" })
-    if (!ins.error) { added++; have.add(`${p.store}|${title}`) }
+    if (ins.error) throw new Error(`Couldn't save quality check rows: ${ins.error.message}${/check constraint/.test(ins.error.message) ? " (run supabase/qc-kind.sql in Supabase)" : ""}`)
+    added++; have.add(`${p.store}|${title}`)
   }
   return { added, total: products.length, errors }
 }
