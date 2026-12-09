@@ -7,7 +7,7 @@ import { getShopifyToken } from "./shopify-sessions"
 const API = "2026-10"
 
 export interface RevenueRow { date: string; store: string; revenue: number; orders: number }
-export interface RefundRow { date: string; store: string; order_id: string; refund_id: string; amount: number }
+export interface RefundRow { date: string; store: string; order_id: string; refund_id: string; amount: number; pending?: boolean }
 
 type Gql<T> = { data?: T; errors?: { message: string; extensions?: { code?: string } }[] }
 
@@ -29,11 +29,11 @@ export async function gql<T>(domain: string, token: string, query: string, varia
 }
 
 const ORDERS_Q = `query($q: String!, $after: String) {
-  orders(first: 50, query: $q, after: $after, sortKey: UPDATED_AT) {
+  orders(first: 40, query: $q, after: $after, sortKey: UPDATED_AT) {
     nodes {
       legacyResourceId createdAt test cancelledAt displayFinancialStatus
       totalPriceSet { shopMoney { amount } }
-      refunds(first: 5) { legacyResourceId createdAt totalRefundedSet { shopMoney { amount } } }
+      refunds(first: 5) { legacyResourceId createdAt totalRefundedSet { shopMoney { amount } } transactions(first: 2) { nodes { kind status amountSet { shopMoney { amount } } } } }
     }
     pageInfo { hasNextPage endCursor }
   }
@@ -46,7 +46,10 @@ type OrderNode = {
   cancelledAt: string | null
   displayFinancialStatus: string | null
   totalPriceSet: { shopMoney: { amount: string } }
-  refunds: { legacyResourceId: string; createdAt: string; totalRefundedSet: { shopMoney: { amount: string } } }[]
+  refunds: {
+    legacyResourceId: string; createdAt: string; totalRefundedSet: { shopMoney: { amount: string } }
+    transactions?: { nodes: { kind: string; status: string; amountSet: { shopMoney: { amount: string } } }[] }
+  }[]
 }
 type Page<N> = { orders: { nodes: N[]; pageInfo: { hasNextPage: boolean; endCursor: string } } }
 
@@ -83,8 +86,14 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
       }
       for (const r of o.refunds || []) {
         const d = dayOf(r.createdAt)
-        const amount = Number(r.totalRefundedSet.shopMoney.amount) || 0
-        if (inRange(d) && amount > 0) refunds.push({ date: d, store, order_id: o.legacyResourceId, refund_id: r.legacyResourceId, amount: round(amount) })
+        const done = Number(r.totalRefundedSet.shopMoney.amount) || 0
+        // "Refund pending" in Shopify (e.g. a Whop refund still processing): Shopify's refunded total is
+        // still 0, but the refund is made, so the P&L counts it on the day it was made
+        const pending = done > 0 ? 0 : (r.transactions?.nodes || [])
+          .filter((t) => t.kind === "REFUND" && t.status === "PENDING")
+          .reduce((a, t) => a + (Number(t.amountSet.shopMoney.amount) || 0), 0)
+        const amount = done || pending
+        if (inRange(d) && amount > 0) refunds.push({ date: d, store, order_id: o.legacyResourceId, refund_id: r.legacyResourceId, amount: round(amount), ...(pending > 0 ? { pending: true } : {}) })
       }
     }
     if (!data.orders.pageInfo.hasNextPage) break

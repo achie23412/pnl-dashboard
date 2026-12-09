@@ -5,7 +5,7 @@
 import type { AutoTodo } from "@/lib/todo-rules"
 
 export type IssueInput = {
-  refunds?: { id: number; store: string; order_number: string | null; amount: number; currency: string; amount_eur: number | null; approval_status: string; shopify_status: string; threat: boolean }[]
+  refunds?: { id: number; store: string; order_number: string | null; amount: number; currency: string; amount_eur: number | null; approval_status: string; shopify_status: string; threat: boolean; refund_confirmed_by?: string | null }[]
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
     products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number }[]
@@ -142,7 +142,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   // ---- Refunds (Customer Service → Refunds) ----
   const refunds = input.refunds || []
   // No approval step any more (the Owner does every refund himself): only threats that aren't refunded yet
-  const waiting = refunds.filter((r) => r.approval_status === "flagged" && r.shopify_status !== "refunded")
+  const waiting = refunds.filter((r) => r.approval_status === "flagged" && r.shopify_status !== "refunded" && !r.refund_confirmed_by)
   if (waiting.length) {
     out.push({
       key: keyOf("refund-threat", "all", waiting.map((r) => r.id)),
@@ -155,7 +155,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       hrefLabel: "Refunds",
     })
   }
-  const notRefunded = ours(refunds).filter((r) => r.shopify_status === "not_refunded" && r.approval_status !== "rejected" && r.approval_status !== "flagged")
+  const notRefunded = ours(refunds).filter((r) => r.shopify_status === "not_refunded" && r.approval_status !== "rejected" && r.approval_status !== "flagged" && !r.refund_confirmed_by)
   for (const [store, xs] of Array.from(byStore(notRefunded))) {
     out.push({
       key: keyOf("refund-not-done", store, xs.map((r) => r.id)),

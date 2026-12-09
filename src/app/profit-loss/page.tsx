@@ -28,17 +28,17 @@ const FEES: Record<string, { txn: number }> = Object.fromEntries(
 // The sheet's year runs Sep 2026 – Aug 2027
 const YEAR_MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, 8 + i, 1)).toISOString().slice(0, 7))
 
-type Row = { gross: number; refunds: number; cogs: number; cogsEst: number; ad: number; orders: number }
+type Row = { gross: number; refunds: number; refPending: number; cogs: number; cogsEst: number; ad: number; orders: number }
 type Line = Row & { net: number; mb: number; txn: number; profitBefore: number; profit: number; roas: number | null; grossRoas: number | null; profitPct: number | null; cogPct: number | null }
 type Raw = {
   rev: { date: string; store: string; revenue: number; orders: number }[]
   sp: { date: string; store: string; spend: number }[]
   cg: { date: string; store: string; cogs: number }[]
-  ref: { date: string; store: string; amount: number }[]
+  ref: { date: string; store: string; amount: number; status?: string | null }[]
 }
 
-const empty = (): Row => ({ gross: 0, refunds: 0, cogs: 0, cogsEst: 0, ad: 0, orders: 0 })
-const add = (a: Row, b: Row): Row => ({ gross: a.gross + b.gross, refunds: a.refunds + b.refunds, cogs: a.cogs + b.cogs, cogsEst: a.cogsEst + b.cogsEst, ad: a.ad + b.ad, orders: a.orders + b.orders })
+const empty = (): Row => ({ gross: 0, refunds: 0, refPending: 0, cogs: 0, cogsEst: 0, ad: 0, orders: 0 })
+const add = (a: Row, b: Row): Row => ({ gross: a.gross + b.gross, refunds: a.refunds + b.refunds, refPending: a.refPending + b.refPending, cogs: a.cogs + b.cogs, cogsEst: a.cogsEst + b.cogsEst, ad: a.ad + b.ad, orders: a.orders + b.orders })
 
 function finish(r: Row, fees: { mb: number; txn: number }): Line {
   const net = r.gross - r.refunds
@@ -78,7 +78,7 @@ export default function ProfitLossPage() {
         supabase.from("daily_revenue").select("date,store,revenue,orders").gte("date", "2026-09-01").order("date").limit(10000),
         supabase.from("daily_spend").select("date,store,spend").gte("date", "2026-09-01").order("date").limit(10000),
         supabase.from("daily_cogs").select("date,store,cogs").gte("date", "2026-09-01").order("date").limit(10000),
-        supabase.from("refunds").select("date,store,amount").gte("date", "2026-09-01").order("date").limit(10000),
+        supabase.from("refunds").select("date,store,amount,status").gte("date", "2026-09-01").order("date").limit(10000),
       ])
       const err = rev.error || sp.error || cg.error || ref.error
       if (err) throw new Error(err.message)
@@ -110,7 +110,13 @@ export default function ProfitLossPage() {
       row.orders += Number(r.orders) || 0
     }
     for (const r of raw.sp) get(r.store, r.date).ad += toEur(Number(r.spend) || 0, AD_SPEND_CURRENCY, r.date, rates)
-    for (const r of raw.ref) get(r.store, r.date).refunds += toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates)
+    for (const r of raw.ref) {
+      const v = toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates)
+      const row = get(r.store, r.date)
+      row.refunds += v
+      // "Refund pending" in Shopify (e.g. Whop still processing): counted, and shown as pending
+      if (r.status === "pending") row.refPending += v
+    }
     const cogsDays = new Set<string>()
     for (const r of raw.cg) {
       get(r.store, r.date).cogs += toEur(Number(r.cogs) || 0, COGS_CURRENCY, r.date, rates)
@@ -170,7 +176,7 @@ export default function ProfitLossPage() {
 
   const cols: { key: string; label: string; fmt: (l: Line) => string; color?: (l: Line) => string | undefined }[] = [
     { key: "gross", label: "Gross revenue", fmt: (l) => eur(l.gross) },
-    { key: "refunds", label: "Refunds", fmt: (l) => eur(l.refunds), color: (l) => (l.refunds > 0 ? "var(--red)" : undefined) },
+    { key: "refunds", label: "Refunds", fmt: (l) => eur(l.refunds) + (l.refPending > 0.005 ? ` (${eur(l.refPending)} pending)` : ""), color: (l) => (l.refunds > 0 ? "var(--red)" : undefined) },
     { key: "net", label: "Net revenue", fmt: (l) => eur(l.net) },
     { key: "cogs", label: "Cost of goods", fmt: (l) => eur(l.cogs) + (l.cogsEst > 0.005 ? "*" : "") },
     { key: "ad", label: "Ad spend", fmt: (l) => eur(l.ad) },
@@ -306,6 +312,7 @@ export default function ProfitLossPage() {
           <div className="text-[11.5px] space-y-1" style={{ color: "var(--text-dim)" }}>
             <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = net ÷ ad spend · gross ROAS = gross ÷ ad spend.</div>
             <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. LUMEGLASSES (and Blinky until it stopped on 25 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
+            <div>Refunds &quot;(€… pending)&quot;: part of the refunds is still &quot;Refund pending&quot; in Shopify (e.g. a Whop refund that is processing). It counts on the day the refund was made and loses the &quot;pending&quot; by itself once Shopify finishes it.</div>
             <div>* A star on cost of goods means part of it is an estimate. On days without ShipGoods COGS we use the average COGS per order. The sheet uses a flat 30% for now.</div>
             <div>Differences with the sheet: 1. We use the ECB exchange rate of each day. The sheet uses one rate per month. 2. Ad spend is the full Google Ads day from Windsor. In the sheet the daily split is typed by hand. 3. Dashboard data starts {firstData ? new Date(firstData + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "late Oct 2026"}, so September only exists in the sheet.</div>
           </div>

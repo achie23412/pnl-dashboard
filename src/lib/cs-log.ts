@@ -93,7 +93,7 @@ export interface CsRefund {
   approval_status: "not_needed" | "waiting" | "flagged" | "approved" | "rejected"
   approved_by: string | null
   approved_at: string | null
-  shopify_status: "checking" | "refunded" | "partial" | "not_refunded" | "no_order"
+  shopify_status: "checking" | "refunded" | "pending" | "partial" | "not_refunded" | "no_order"
   shopify_refunded: number | null
   shopify_refunded_at: string | null
   shopify_checked_at: string | null

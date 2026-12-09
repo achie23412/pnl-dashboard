@@ -46,7 +46,7 @@ async function syncShopify() {
       const rows = d.refunds.filter((r) => ok.has(r.store))
       if (rows.length) {
         const { error } = await db.from("refunds").insert(
-          rows.map((r) => ({ date: r.date, store: r.store, order_id: r.order_id, amount: r.amount, reason: `Shopify refund ${r.refund_id.split("/").pop()}`, source: "shopify", status: "refunded" })),
+          rows.map((r) => ({ date: r.date, store: r.store, order_id: r.order_id, amount: r.amount, reason: `Shopify refund ${r.refund_id.split("/").pop()}`, source: "shopify", status: r.pending ? "pending" : "refunded" })),
         )
         if (error) notes.push(`Refunds insert: ${error.message}`)
         else refunds = rows.length

@@ -60,6 +60,7 @@ export interface ShopifyRefundRow {
   order_id: string
   refund_id: string
   amount: number
+  pending?: boolean // Shopify "Refund pending" (direct Shopify fetch only)
 }
 
 // Windsor's Shopify connector returns two kinds of rows:

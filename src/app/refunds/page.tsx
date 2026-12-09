@@ -35,15 +35,19 @@ const typeLabel = (t: string) => (t === "full_after_return" ? "Full after return
 const cleanNote = (n: string | null | undefined) => String(n || "").replace(/\[(shopify-refund|refund-sheet):[^\]]*\]/g, "").trim()
 const EXACT_HINT_TEXT = "Write what exactly went wrong (product, which part, how)."
 
-type Stage = "done" | "manual" | "mismatch" | "partial" | "todo" | "check" | "unknown" | "rejected"
+type Stage = "done" | "pending" | "manual" | "mismatch" | "partial" | "todo" | "check" | "unknown" | "rejected"
 const confirmedText = (r: CsRefund) => `confirmed by ${r.refund_confirmed_by}${r.refund_confirmed_at ? `, ${fmtDay(r.refund_confirmed_at.slice(0, 10))}` : ""}`
 function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red" | "grey"; label: string; sub?: string } {
   if (r.shopify_status === "refunded")
     return { stage: "done", tone: "green", label: "✓ Refunded", sub: [r.shopify_refunded_at ? fmtDay(r.shopify_refunded_at.slice(0, 10)) : null, r.shopify_refunded != null ? money(Number(r.shopify_refunded), r.currency) : null].filter(Boolean).join(" · ") + " in Shopify" }
+  // "Refund pending" in Shopify (e.g. Whop still processing): started, not through yet
+  if (r.shopify_status === "pending")
+    return { stage: "pending", tone: "green", label: "⏳ Refund pending", sub: [r.shopify_refunded_at ? fmtDay(r.shopify_refunded_at.slice(0, 10)) : null, r.shopify_refunded != null ? money(Number(r.shopify_refunded), r.currency) : null].filter(Boolean).join(" · ") + " processing in Shopify" }
   if (r.approval_status === "rejected") return { stage: "rejected", tone: "grey", label: "Rejected", sub: "no refund" }
   if (r.refund_confirmed_by) {
+    // Refunded outside Shopify (Whop, PayPal) or still pending: the hand confirmation counts (9 Dec 2026)
     if (r.shopify_status === "partial" || r.shopify_status === "not_refunded")
-      return { stage: "mismatch", tone: "amber", label: "⚠ Confirmed by hand", sub: `${confirmedText(r)}, but Shopify says ${r.shopify_status === "partial" && r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)}` : "not refunded"}: check it` }
+      return { stage: "manual", tone: "green", label: "✓ Refunded (by hand)", sub: `${confirmedText(r)} · Shopify shows ${r.shopify_status === "partial" && r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)}` : "no refund"} (Whop / pending)` }
     return { stage: "manual", tone: "green", label: "✓ Refunded (by hand)", sub: `${confirmedText(r)}${r.shopify_status === "no_order" ? " · Shopify can't check this order" : ""}` }
   }
   if (r.shopify_status === "partial") return { stage: "partial", tone: "amber", label: "◐ Partly refunded", sub: r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)} in Shopify` : undefined }
@@ -53,6 +57,7 @@ function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red"
 }
 const STAGES: { value: Stage; label: string }[] = [
   { value: "done", label: "Refunded" },
+  { value: "pending", label: "Refund pending" },
   { value: "manual", label: "Confirmed by hand" },
   { value: "mismatch", label: "Confirmed, Shopify disagrees" },
   { value: "todo", label: "Not refunded yet" },
@@ -400,7 +405,7 @@ export default function RefundsPage() {
       {loadError && <Notice tone="error">Couldn&apos;t load the refund log: {loadError}</Notice>}
 
       {(() => {
-        const missing = rows.filter((r) => r.shopify_status === "not_refunded")
+        const missing = rows.filter((r) => r.shopify_status === "not_refunded" && !r.refund_confirmed_by)
         return missing.length > 0 ? (
           <Notice tone="error">
             {missing.length} logged refund{missing.length !== 1 ? "s are" : " is"} not refunded in Shopify yet: {missing.slice(0, 4).map((r) => `${r.order_number} (${r.store})${r.approval_status === "flagged" ? " THREAT" : ""}`).join(", ")}
@@ -556,6 +561,7 @@ export default function RefundsPage() {
           const n = (st: Stage) => filtered.filter((r) => lifecycle(r).stage === st).length
           const parts: [string, number, string][] = [
             ["refunded", n("done") + n("manual"), "var(--green)"],
+            ["pending", n("pending"), "var(--green)"],
             ["of which by hand", n("manual"), "var(--green)"],
             ["Shopify disagrees", n("mismatch"), "#ff9f0a"],
             ["not refunded yet", n("todo") + n("partial"), "var(--red)"],

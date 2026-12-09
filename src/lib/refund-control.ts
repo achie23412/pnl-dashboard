@@ -39,17 +39,22 @@ export async function openDisputes(store: string, orderId: string): Promise<{ st
     .map((d) => ({ status: d.status, type: d.initiatedAs }))
 }
 
-// What Shopify actually refunded on an order: the order's total refunded, the same number the Shopify
-// admin and the refund import use. This also counts refunds paid outside Shopify Payments (Whop sync,
-// PayPal, manual), which have no "successful refund transaction" in Shopify. Also returns the order total.
-async function refundedInShopify(store: string, orderId: string): Promise<{ total: number; lastAt: string | null; orderTotal: number | null } | null> {
+// What Shopify refunded on an order: the order's total refunded (the same number the Shopify admin and
+// the refund import use, so it also counts refunds paid outside Shopify Payments: Whop sync, PayPal,
+// manual), plus refunds that are still PENDING ("Refund pending" in the Shopify admin, e.g. a Whop
+// refund that is still processing). Both in the shop currency and in the customer's currency, because
+// CS sometimes logs the amount the customer saw (e.g. AUD on a USD shop).
+type Money = { shopMoney: { amount: string }; presentmentMoney?: { amount: string } }
+export type ShopifyRefundState = { total: number; totalCustomer: number; pending: number; pendingCustomer: number; lastAt: string | null; orderTotal: number | null; orderTotalCustomer: number | null }
+async function refundedInShopify(store: string, orderId: string): Promise<ShopifyRefundState | null> {
   const t = await tokenFor(store)
   if (!t) return null
+  const M = "{ shopMoney { amount } presentmentMoney { amount } }"
   const res = await fetch(`https://${t.domain}/admin/api/${API}/graphql.json`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": t.token },
     body: JSON.stringify({
-      query: `query($id: ID!) { order(id: $id) { totalRefundedSet { shopMoney { amount } } totalPriceSet { shopMoney { amount } } refunds(first: 50) { createdAt totalRefundedSet { shopMoney { amount } } } } }`,
+      query: `query($id: ID!) { order(id: $id) { totalRefundedSet ${M} totalPriceSet ${M} refunds(first: 50) { createdAt totalRefundedSet { shopMoney { amount } } } transactions(first: 100) { kind status createdAt amountSet ${M} } } }`,
       variables: { id: `gid://shopify/Order/${orderId}` },
     }),
     cache: "no-store",
@@ -59,14 +64,29 @@ async function refundedInShopify(store: string, orderId: string): Promise<{ tota
   const j = await res.json().catch(() => null)
   const o = j?.data?.order
   if (!o) return null
-  const total = parseFloat(o.totalRefundedSet?.shopMoney?.amount) || 0
+  const num = (m: Money | undefined, k: "shopMoney" | "presentmentMoney") => parseFloat(m?.[k]?.amount || "") || 0
+  const r2 = (n: number) => Math.round(n * 100) / 100
   let lastAt: string | null = null
-  for (const r of (o.refunds || []) as { createdAt: string; totalRefundedSet: { shopMoney: { amount: string } } }[]) {
-    if ((parseFloat(r.totalRefundedSet?.shopMoney?.amount) || 0) > 0 && (!lastAt || r.createdAt > lastAt)) lastAt = r.createdAt
+  for (const r of (o.refunds || []) as { createdAt: string; totalRefundedSet: Money }[]) {
+    if (num(r.totalRefundedSet, "shopMoney") > 0 && (!lastAt || r.createdAt > lastAt)) lastAt = r.createdAt
   }
-  const orderTotal = parseFloat(o.totalPriceSet?.shopMoney?.amount)
-  return { total: Math.round(total * 100) / 100, lastAt, orderTotal: Number.isFinite(orderTotal) ? orderTotal : null }
+  let pending = 0, pendingCustomer = 0
+  for (const tx of (o.transactions || []) as { kind: string; status: string; createdAt: string; amountSet: Money }[]) {
+    if (tx.kind !== "REFUND" || tx.status !== "PENDING") continue
+    pending += num(tx.amountSet, "shopMoney")
+    pendingCustomer += num(tx.amountSet, "presentmentMoney")
+    if (!lastAt || tx.createdAt > lastAt) lastAt = tx.createdAt
+  }
+  const orderTotal = num(o.totalPriceSet, "shopMoney")
+  const orderTotalCustomer = num(o.totalPriceSet, "presentmentMoney")
+  return {
+    total: r2(num(o.totalRefundedSet, "shopMoney")), totalCustomer: r2(num(o.totalRefundedSet, "presentmentMoney")),
+    pending: r2(pending), pendingCustomer: r2(pendingCustomer), lastAt,
+    orderTotal: orderTotal > 0 ? orderTotal : null, orderTotalCustomer: orderTotalCustomer > 0 ? orderTotalCustomer : null,
+  }
 }
+
+const r2 = (n: number) => Math.round(n * 100) / 100
 
 type RefundRow = {
   id: number
@@ -119,14 +139,19 @@ export async function checkRefunds(limit = 40): Promise<{ checked: number; notRe
       const logged = (all || [])
         .filter((x: { approval_status: string }) => x.approval_status !== "rejected")
         .reduce((a: number, x: { amount: number }) => a + (Number(x.amount) || 0), 0)
-      // Never expect more back than the order was worth (e.g. the same refund logged twice)
-      const due = s.orderTotal != null && s.orderTotal > 0 ? Math.min(logged, s.orderTotal) : logged
+      // Never expect more back than the order was worth (e.g. the same refund logged twice).
+      // Covered = enough refunded in the shop currency OR in the customer's currency (CS may log either).
+      const covers = (got: number, orderTotal: number | null) => got > 0 && got >= (orderTotal ? Math.min(logged, orderTotal) : logged) - 0.01
+      const done = covers(s.total, s.orderTotal) || covers(s.totalCustomer, s.orderTotalCustomer)
+      const withPending = covers(s.total + s.pending, s.orderTotal) || covers(s.totalCustomer + s.pendingCustomer, s.orderTotalCustomer)
       for (const r of list) {
-        const base = { shopify_refunded: s.total, shopify_refunded_at: s.lastAt, shopify_checked_at: now() }
+        // pending: the refund is in Shopify but still processing; it stays in the check until it goes through
+        const base = { shopify_refunded: done || !(s.pending > 0) ? s.total : r2(s.total + s.pending), shopify_refunded_at: s.lastAt, shopify_checked_at: now() }
         const waiting = r.approval_status === "rejected"
         let status: string
-        if (s.total > 0 && s.total >= due - 0.01) status = "refunded"
-        else if (s.total > 0) status = "partial"
+        if (done) status = "refunded"
+        else if (s.pending > 0 && withPending) status = "pending"
+        else if (s.total > 0 || s.pending > 0) status = "partial"
         else if (waiting) status = "checking" // rejected: not supposed to be refunded
         else status = Date.now() - Date.parse(r.created_at) < 2 * 3600000 ? "checking" : "not_refunded" // 2h grace
         const upd: Record<string, unknown> = { ...base, shopify_status: status }

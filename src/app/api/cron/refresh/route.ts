@@ -151,7 +151,7 @@ export async function GET(req: NextRequest) {
             amount: r.amount,
             reason: `Shopify refund ${r.refund_id.split("/").pop()}`,
             source: "shopify",
-            status: "refunded",
+            status: r.pending ? "pending" : "refunded",
           })),
         )
         if (insErr) errors.push(`Refunds insert: ${insErr.message}`)

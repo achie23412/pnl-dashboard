@@ -22,7 +22,7 @@ export async function refreshRecentRefunds(): Promise<{ rows: number; stores: st
         amount: r.amount,
         reason: `Shopify refund ${r.refund_id.split("/").pop()}`,
         source: "shopify",
-        status: "refunded",
+        status: r.pending ? "pending" : "refunded",
       })),
     )
     if (error) return { rows: 0, stores: d.okStores, error: error.message }
