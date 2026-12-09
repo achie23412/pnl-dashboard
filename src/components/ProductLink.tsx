@@ -35,7 +35,7 @@ export function refundsHref(store: string, productId?: string | number | null, t
 export function ProductLink({ store, name, productId, className, style, maxWidth = 260, noRiskBadge }: Props) {
   const { find, findAny } = useRefundRisk()
   const risk = noRiskBadge ? null : find(store, [productId], name)
-  const refunds = noRiskBadge ? null : findAny(store, [productId], name)
+  const refunds = findAny(store, [productId], name) // the refunds link shows also where the Risky badge is hidden
   const stop = (e: React.MouseEvent) => e.stopPropagation()
   return (
     <span className="inline-flex items-center gap-1 min-w-0" style={{ maxWidth }}>
