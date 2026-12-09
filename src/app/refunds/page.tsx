@@ -15,7 +15,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD
 import { RelatedPages } from "@/components/RelatedPages"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { REFUND_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
+import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
 import { RefundDetail } from "@/components/RefundDetail"
 import { RiskyBadge } from "@/components/RiskyBadge"
 import { useRefundRisk } from "@/lib/use-refund-risk"
@@ -356,8 +356,9 @@ export default function RefundsPage() {
   const last30 = rows.filter((r) => r.refund_date >= since)
   const byCur = last30.reduce<Record<string, number>>((a, r) => ({ ...a, [r.currency]: (a[r.currency] || 0) + Number(r.amount) }), {})
   const topReason = Object.entries(last30.reduce<Record<string, number>>((a, r) => ({ ...a, [r.reason]: (a[r.reason] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0]
-  const goodwill = reason === "goodwill"
-  const fullRemedy = ["quality_defect", "wrong_item", "not_received", "chargeback"].includes(reason)
+  // Goodwill ladder = how a partial refund is paid, for problems that don't get the full remedy
+  const fullRemedy = FULL_REMEDY_REASONS.includes(reason)
+  const goodwill = type === "partial" && !!reason && !fullRemedy
 
   return (
     <PageShell
@@ -512,7 +513,7 @@ export default function RefundsPage() {
             <PillSelect fullWidth value={type} onChange={(v) => setType(v as RType)} options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} />
           </Field>
           <Field label="Reason">
-            <PillSelect fullWidth value={reason} onChange={setReason} options={REFUND_REASONS.map((r) => ({ value: r.value, label: r.label }))} placeholder="Pick reason" />
+            <PillSelect fullWidth value={reason} onChange={setReason} options={PICK_REASONS.map((r) => ({ value: r.value, label: r.label }))} placeholder="What exactly went wrong?" />
           </Field>
           <Field label="Percentage" hint={goodwill ? "Goodwill ladder: Stage 1 = 10% refund OR 60% store credit. Stage 2 = 20% OR 80%. Stage 3 = 30% OR 100%. Go up a stage only after the customer says no." : undefined}>
             <div className="flex gap-1.5">

@@ -129,7 +129,7 @@ export default function RefundReportPage() {
         m.set(k, x)
       }
     }
-    return Array.from(m.values()).sort((a, b) => b.refunds - a.refunds).slice(0, 15)
+    return Array.from(m.values()).sort((a, b) => b.refunds - a.refunds).slice(0, 25)
   }, [log])
 
   // Shopify refunds that CS hasn't logged yet (matched on the Shopify order id).
@@ -226,7 +226,7 @@ export default function RefundReportPage() {
               )}
             </Panel>
 
-            <Panel title="Most refunded products" sub="From the CS refund log. For the products at the top, check the quality or the product page." pad={false}>
+            <Panel title="Most refunded products" sub="From the CS refund log, with every reason per product. Many QUALITY → check the supplier; many SIZING → fix the size chart; many FULFILMENT/SHIPPING → talk to the supplier or agent." pad={false}>
               {byProduct.length === 0 ? (
                 <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No products logged in this period yet.</div>
               ) : (
@@ -236,12 +236,12 @@ export default function RefundReportPage() {
                       <th className={`${TH} text-left`}>Product</th>
                       <th className={`${TH} text-right`}>Refunds</th>
                       <th className={`${TH} text-right`}>Units</th>
-                      <th className={`${TH} text-left`}>Main reason</th>
+                      <th className={`${TH} text-left`}>Reasons (how many)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {byProduct.map((p) => {
-                      const main = Object.entries(p.reasons).sort((a, b) => b[1] - a[1])[0]
+                      const reasons = Object.entries(p.reasons).sort((a, b) => b[1] - a[1])
                       return (
                         <tr key={`${p.store}${p.title}`} className="row-hover" style={ROW_BORDER}>
                           <td className={`${TD} max-w-[220px]`}>
@@ -250,7 +250,9 @@ export default function RefundReportPage() {
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.refunds}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{p.qty}</td>
-                          <td className={TD} style={{ color: "var(--text-muted)" }}>{main ? reasonLabel(main[0]) : "—"}</td>
+                          <td className={TD} style={{ color: "var(--text-muted)" }}>
+                            {reasons.length ? reasons.map(([k, n]) => <div key={k} className="text-[11.5px] whitespace-nowrap">{reasonLabel(k)}{n > 1 ? ` ×${n}` : ""}</div>) : "—"}
+                          </td>
                         </tr>
                       )
                     })}

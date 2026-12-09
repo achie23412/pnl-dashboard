@@ -11,7 +11,7 @@ import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { REFUND_REASONS, GOODWILL_LADDER, reasonLabel, money, type CsStoreCredit, type OrderLookup } from "@/lib/cs-log"
+import { PICK_REASONS, GOODWILL_LADDER, reasonLabel, money, type CsStoreCredit, type OrderLookup } from "@/lib/cs-log"
 
 const STORES = Object.keys(SHOPIFY_STORES)
 const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
@@ -40,7 +40,7 @@ export default function StoreCreditPage() {
   const [email, setEmail] = useState("")
   const [amount, setAmount] = useState("")
   const [pct, setPct] = useState("")
-  const [reason, setReason] = useState("goodwill")
+  const [reason, setReason] = useState("")
   const [note, setNote] = useState("")
   const [code, setCode] = useState("")
   const [convo, setConvo] = useState("")
@@ -122,7 +122,7 @@ export default function StoreCreditPage() {
     setEmail("")
     setAmount("")
     setPct("")
-    setReason("goodwill")
+    setReason("")
     setNote("")
     setCode("")
     setConvo("")
@@ -218,7 +218,7 @@ export default function StoreCreditPage() {
         </div>
         <div className="grid md:grid-cols-4 mb-4 gap-std">
           <Field label="Reason">
-            <PillSelect fullWidth value={reason} onChange={setReason} options={REFUND_REASONS.map((r) => ({ value: r.value, label: r.label }))} />
+            <PillSelect fullWidth value={reason} onChange={setReason} options={PICK_REASONS.map((r) => ({ value: r.value, label: r.label }))} placeholder="What exactly went wrong?" />
           </Field>
           <Field label="Percentage of purchase">
             <div className="flex gap-1.5">

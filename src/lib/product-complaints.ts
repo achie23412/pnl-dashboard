@@ -3,7 +3,7 @@
 import { reasonLabel } from "@/lib/cs-log"
 
 // Reasons that say something about the product itself
-export const COMPLAINT_REASONS = ["quality_defect", "not_as_described", "damaged", "wrong_item", "size_fit"]
+export const COMPLAINT_REASONS = ["quality_defect", "not_as_described", "damaged", "wrong_item", "size_fit", "size_too_small", "size_too_big", "wrong_size_received", "missing_item"]
 // Reasons that count as a quality refund (Quality Checks rate)
 export const QUALITY_REASONS = ["quality_defect", "not_as_described"]
 

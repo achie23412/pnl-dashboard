@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { Badge, Button, SectionLabel } from "@/components/ui"
-import { REFUND_REASONS, REFUND_TYPES, reasonLabel, money, type CsRefund, type RefundHistory } from "@/lib/cs-log"
+import { REFUND_REASONS, PICK_REASONS, REFUND_TYPES, reasonLabel, money, type CsRefund, type RefundHistory } from "@/lib/cs-log"
 
 const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
 const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
@@ -120,7 +120,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
         <div className="grid gap-2 md:grid-cols-4">
           <input type="date" value={form.refund_date} onChange={(e) => setForm({ ...form, refund_date: e.target.value })} className={inputCls} style={inputStyle} />
           <PillSelect fullWidth value={form.refund_type} onChange={(v) => setForm({ ...form, refund_type: v as CsRefund["refund_type"] })} options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} />
-          <PillSelect fullWidth value={form.reason} onChange={(v) => setForm({ ...form, reason: v })} options={REFUND_REASONS.map((r) => ({ value: r.value, label: r.label }))} />
+          <PillSelect fullWidth value={form.reason} onChange={(v) => setForm({ ...form, reason: v })} options={(PICK_REASONS.some((r) => r.value === form.reason) ? PICK_REASONS : REFUND_REASONS.filter((r) => r.value === form.reason || PICK_REASONS.includes(r as never))).map((r) => ({ value: r.value, label: r.label }))} />
           <div className="flex gap-1.5">
             <input value={form.percentage} onChange={(e) => setForm({ ...form, percentage: e.target.value })} className={inputCls} style={inputStyle} placeholder="%" inputMode="decimal" />
             <input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={inputCls} style={inputStyle} placeholder={row.currency} inputMode="decimal" />

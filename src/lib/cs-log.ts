@@ -1,21 +1,43 @@
 // Shared types and lists for the CS refund / store-credit log.
 
+// Refund reasons: Ascend's exact list (coach Kevin, 9 Dec 2026), so every refund says EXACTLY what went
+// wrong and the Refund Report can tie reasons to products. Old codes keep working: the ones that match a
+// new reason were renamed; "size_fit" and "goodwill" are kept only for old rows (legacy: not in the picker).
+// Goodwill is not a reason: it's how we paid (a partial refund on the ladder); the reason is the problem.
 export const REFUND_REASONS = [
-  { value: "size_fit", label: "Size / fit" },
-  { value: "not_as_described", label: "Not as expected / described" },
-  { value: "quality_defect", label: "Quality / defect" },
-  { value: "damaged", label: "Damaged in transit" },
-  { value: "wrong_item", label: "Wrong item sent" },
-  { value: "not_received", label: "Not received / lost" },
-  { value: "late_delivery", label: "Late delivery" },
-  { value: "cancel_before_dispatch", label: "Cancelled before dispatch" },
-  { value: "changed_mind", label: "Changed mind (30-day guarantee)" },
-  { value: "goodwill", label: "Goodwill (ladder)" },
-  { value: "chargeback", label: "Dispute / chargeback" },
-  { value: "other", label: "Other" },
+  { value: "not_as_described", label: "QUALITY: Not as described", group: "quality" },
+  { value: "damaged", label: "QUALITY: Damaged", group: "quality" },
+  { value: "quality_defect", label: "QUALITY: Bad quality", group: "quality" },
+  { value: "size_too_small", label: "SIZING: Too small", group: "sizing" },
+  { value: "size_too_big", label: "SIZING: Too big", group: "sizing" },
+  { value: "shipping_returned", label: "SHIPPING: Returned order", group: "shipping" },
+  { value: "late_delivery", label: "SHIPPING: Delay in delivery", group: "shipping" },
+  { value: "wrong_item", label: "FULFILMENT: Wrong item", group: "fulfilment" },
+  { value: "not_received", label: "FULFILMENT: Never received", group: "fulfilment" },
+  { value: "extra_item", label: "FULFILMENT: Extra item", group: "fulfilment" },
+  { value: "missing_item", label: "FULFILMENT: Missing item", group: "fulfilment" },
+  { value: "out_of_stock", label: "FULFILMENT: OOS (out of stock)", group: "fulfilment" },
+  { value: "cancel_before_dispatch", label: "Cancelled", group: "other" },
+  { value: "refused_not_collected", label: "Refused / not collected", group: "shipping" },
+  { value: "no_tracking", label: "No track and trace info", group: "shipping" },
+  { value: "returned_to_sender", label: "Returned to the sender", group: "shipping" },
+  { value: "wrong_size_received", label: "Wrong size received", group: "fulfilment" },
+  { value: "return_to_china", label: "RTC: Return to China", group: "shipping" },
+  { value: "escalation_lawyer", label: "Escalation: Lawyer / policy report", group: "escalation" },
+  { value: "chargeback", label: "Escalation: Dispute / chargeback", group: "escalation" },
+  { value: "store_credit", label: "Store credit", group: "other" },
+  { value: "changed_mind", label: "Changed mind (30-day guarantee)", group: "other" },
+  { value: "other", label: "Other (write what happened in the note)", group: "other" },
+  // old rows only
+  { value: "size_fit", label: "SIZING (old: too small or too big)", group: "sizing", legacy: true },
+  { value: "goodwill", label: "Goodwill (old: no reason given)", group: "other", legacy: true },
 ] as const
 export type RefundReason = (typeof REFUND_REASONS)[number]["value"]
+// What the CS picker shows (old-only codes hidden)
+export const PICK_REASONS = REFUND_REASONS.filter((r) => !("legacy" in r && r.legacy))
 export const reasonLabel = (v: string) => REFUND_REASONS.find((r) => r.value === v)?.label || v
+// Problems that get the full remedy, never the goodwill ladder (CS playbook)
+export const FULL_REMEDY_REASONS = ["quality_defect", "damaged", "wrong_item", "not_received", "missing_item", "wrong_size_received", "no_tracking", "chargeback", "escalation_lawyer"]
 
 // Goodwill ladder (CLAUDE.md): customer picks refund OR store credit per stage; move up only after a decline.
 // Never for defects, wrong items, non-delivery, legal remedies or open disputes.

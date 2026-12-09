@@ -14,6 +14,7 @@ import {
   complaintEvents, productKey, daysAgo, QUALITY_REASONS, QUALITY_RATE, QUALITY_MIN_UNITS, type ComplaintEvent,
 } from "@/lib/product-complaints"
 import type { ProductFlag } from "@/app/api/product-flags/route"
+import { QC_SALES, QC_STATUSES, type QcProduct } from "@/lib/qc-constants"
 
 type CatalogProduct = { product_name: string; store: string; units_sold: number; product_ids?: string[] }
 type Level = "flag" | "watch" | "ok"
@@ -35,6 +36,26 @@ export default function QualityChecksPage() {
   const [fLevel, setFLevel] = useState<FilterValue>({ mode: "include", values: ["flag", "watch"] })
   const [open, setOpen] = useState<string | null>(null)
   const [noteDraft, setNoteDraft] = useState("")
+  // 5-sales quality check (coach Kevin): every product with 5+ sales gets a supplier quality check
+  const [qc, setQc] = useState<QcProduct[] | null>(null)
+  const [qcErr, setQcErr] = useState<string | null>(null)
+  const [qcFlags, setQcFlags] = useState<ProductFlag[]>([])
+  const [qcAll, setQcAll] = useState(false)
+  const loadQc = useCallback(() => Promise.all([
+    fetch("/api/qc-check").then((r) => r.json()).then((d) => { if (d.error) throw new Error(d.error); setQc(d.products || []); setQcErr(d.errors?.length ? d.errors.join("; ") : null) }),
+    fetch("/api/product-flags?kind=qc").then((r) => r.json()).then((d) => setQcFlags(d.rows || [])),
+  ]).catch((e) => setQcErr(e instanceof Error ? e.message : String(e))), [])
+  useEffect(() => { loadQc() }, [loadQc])
+  const qcRows = useMemo(() => {
+    const fm = new Map(qcFlags.map((f) => [`${f.store}|${f.product_title}`, f]))
+    return (qc || []).map((p) => ({ ...p, flag: fm.get(`${p.store}|${p.title}`) }))
+  }, [qc, qcFlags])
+  const qcTodo = qcRows.filter((r) => !r.flag || ["open", "requested", "problem"].includes(r.flag.status))
+  const qcShown = (qcAll ? qcRows : qcTodo).filter((r) => passes(fStore, r.store))
+  const setQcStatus = async (r: (typeof qcRows)[number], status: string) => {
+    await fetch("/api/product-flags", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "qc", store: r.store, product_title: r.title, status, note: r.flag?.note ?? null, data: { product_id: r.product_id, orders: r.orders } }) })
+    fetch("/api/product-flags?kind=qc").then((x) => x.json()).then((d) => setQcFlags(d.rows || []))
+  }
 
   const loadFlags = useCallback(() => fetch("/api/product-flags?kind=quality").then((r) => r.json()).then((d) => setFlags(d.rows || [])), [])
   const loadData = useCallback((silent = false) => {
@@ -76,7 +97,7 @@ export default function QualityChecksPage() {
       const ev = byKey.get(key) || []
       const u = units.get(key)
       const quality = ev.filter((e) => e.source === "refund" && QUALITY_REASONS.includes(e.reason)).length
-      const size = ev.filter((e) => e.reason === "size_fit").length
+      const size = ev.filter((e) => ["size_fit", "size_too_small", "size_too_big"].includes(e.reason)).length
       const other = ev.length - quality - size
       const sold = u?.units || 0
       const rate = sold > 0 ? quality / sold : null
@@ -104,9 +125,10 @@ export default function QualityChecksPage() {
     <PageShell
       title="Quality Checks"
       breadcrumb="Customer Service → Quality Checks"
-      description="How often each product is refunded for quality (defect or not as described), compared to units sold in the last 90 days. For flagged products: order a test unit or check with the supplier."
+      description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check (Slack posts new ones every morning). 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
-        { label: "Flagged products", value: catalog ? String(flagged) : "—", sub: "10%+ quality refunds and 20+ sold", color: flagged ? "var(--red)" : undefined },
+        { label: `Quality check to do (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "ask the supplier for photos + video", color: qcTodo.length ? "var(--red)" : undefined },
+        { label: "Flagged by complaints", value: catalog ? String(flagged) : "—", sub: "10%+ quality refunds and 20+ sold", color: flagged ? "var(--red)" : undefined },
         { label: "Waiting for supplier", value: String(awaiting) },
         { label: "Resolved (last 30 days)", value: String(resolved30) },
         { label: "Min. sold before flag", value: String(QUALITY_MIN_UNITS), sub: `at ${QUALITY_RATE * 100}%+ quality refunds` },
@@ -114,6 +136,47 @@ export default function QualityChecksPage() {
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load quality data: {error}.</Notice>}
+
+      <Panel
+        title={`Quality check after ${QC_SALES} sales`}
+        sub={`Every product with ${QC_SALES}+ sales (last 180 days). Ask the supplier for: fabric close-up, stitching photo, fabric video, size chart, on-model photo and their own recommendation (1080×1080). Then mark it OK or Problem found.`}
+        right={<button className="text-[11.5px] hover:underline" style={{ color: "#64b5ff" }} onClick={() => setQcAll(!qcAll)}>{qcAll ? "Show to-do only" : `Show all (${qcRows.length})`}</button>}
+        pad={false}
+        className="mb-4"
+      >
+        {qcErr && <div className="px-4 pb-2 text-[12px]" style={{ color: "var(--amber, #ffb340)" }}>Some stores didn&apos;t load: {qcErr}</div>}
+        {!qc && !qcErr && <div className="px-4 pb-4"><Loading>Counting sales per product in Shopify…</Loading></div>}
+        {qc && qcShown.length === 0 && <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Every product with {QC_SALES}+ sales has been checked.</div>}
+        {qc && qcShown.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full whitespace-nowrap">
+              <thead><tr style={{ color: "var(--text-dim)" }}>
+                <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Sales</th><th className={`${TH} text-left`}>{QC_SALES}th sale</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Set to</th>
+              </tr></thead>
+              <tbody>
+                {qcShown.map((r) => {
+                  const st = QC_STATUSES.find((x) => x.value === (r.flag?.status || "open")) || QC_STATUSES[0]
+                  return (
+                    <tr key={`${r.store}${r.product_id}`} style={ROW_BORDER} className="row-hover">
+                      <td className={TD}><ProductLink store={r.store} name={r.title} productId={r.product_id.startsWith("title:") ? undefined : r.product_id} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                      <td className={`${TD} text-right tabular-nums`}>{r.orders}</td>
+                      <td className={TD} style={{ color: "var(--text-muted)" }}>{r.fifth_order || "—"}</td>
+                      <td className={TD}><Badge tone={st.tone}>{st.label}</Badge></td>
+                      <td className={TD}>
+                        <span className="inline-flex gap-1.5">
+                          {QC_STATUSES.filter((x) => x.value !== st.value).map((x) => (
+                            <Button key={x.value} onClick={() => setQcStatus(r, x.value)}>{x.label}</Button>
+                          ))}
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: rows.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
         <FilterSelect label="Level" options={[{ value: "flag", label: "Flagged", count: rows.filter((r) => r.level === "flag").length }, { value: "watch", label: "Watch", count: rows.filter((r) => r.level === "watch").length }, { value: "ok", label: "OK", count: rows.filter((r) => r.level === "ok").length }]} value={fLevel} onChange={setFLevel} />
