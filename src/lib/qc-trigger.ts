@@ -7,7 +7,7 @@ import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
 import { postText, slackApi } from "./coach-report"
 
-import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHECKLIST, QC_MIN_PHOTOS, QC_MIN_VIDEOS, type QcProduct, type QcData } from "./qc-constants"
+import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHECKLIST, qcComplete, type QcProduct, type QcData } from "./qc-constants"
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
 // Add-ons that aren't physical products (no quality check)
@@ -179,7 +179,7 @@ type SlackMsg = { ts: string; bot_id?: string; subtype?: string; text?: string; 
 const DONE_REACTIONS = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
 
 // Read every waiting thread back from Slack. The check moves to Done once the supplier's replies cover
-// the checklist: at least QC_MIN_PHOTOS photos, QC_MIN_VIDEOS video and a written answer (item 8), or
+// the checklist (qcComplete: 5 photos + a stitching photo or video + a written answer to item 8), or
 // when someone puts a ✅ on the post. Needs the bot scopes groups:history and files:read. Needs the bot scope groups:history (private channel) on the PnL Coach Report app.
 export async function syncQcSlack(): Promise<{ checked: number; replied: number; done: number; error?: string }> {
   if (!process.env.SLACK_BOT_TOKEN) return { checked: 0, replied: 0, done: 0, error: "SLACK_BOT_TOKEN not set in Vercel" }
@@ -206,7 +206,7 @@ export async function syncQcSlack(): Promise<{ checked: number; replied: number;
     const photos = files.filter((f) => (f.mimetype || "").startsWith("image/")).length
     const videos = files.filter((f) => (f.mimetype || "").startsWith("video/") || ["mp4", "mov", "webm"].includes(f.filetype || "")).length
     const answered = answers.some((m) => (m.text || "").trim().length >= 2)
-    const complete = photos >= QC_MIN_PHOTOS && videos >= QC_MIN_VIDEOS && answered
+    const complete = qcComplete(photos, videos, answered)
     const finished = tick || complete
     if (finished) done++
     const next: QcData = {

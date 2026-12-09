@@ -6,18 +6,21 @@ export const QC_REPLY_HOURS = 48 // the supplier answers in the product's Slack 
 // What the supplier must send in the product's thread (same list as the pinned post in #quality-check)
 export const QC_CHECKLIST = [
   "Close-up photo of the fabric",
-  "Photo of the stitching and finishing",
-  "Short video of how the fabric feels and moves",
+  "Photo of the stitching and finishing (or item 3)",
+  "Short video of how the fabric feels and moves (or item 2; both only if we ask)",
   "Size chart with real measurements",
   "On-model photo of the actual stock",
   "Colour photo in daylight",
   "Photo of the packaging as the customer gets it",
   "Would you recommend this product for resale?",
 ]
-// A reply counts as complete (→ Done) with at least this many photos, a video and a written answer.
-// Photos: fabric, stitching, size chart, on-model, daylight colour, packaging.
-export const QC_MIN_PHOTOS = 6
-export const QC_MIN_VIDEOS = 1
+// A reply counts as complete (→ Done) with the 5 required photos (fabric, size chart, on-model, daylight
+// colour, packaging) plus either a stitching photo (item 2) or a fabric video (item 3), and a written
+// answer to item 8. So: 6+ photos, or 5+ photos and a video.
+export const QC_MIN_PHOTOS = 5
+export function qcComplete(photos: number, videos: number, answered: boolean): boolean {
+  return answered && (photos >= QC_MIN_PHOTOS + 1 || (photos >= QC_MIN_PHOTOS && videos >= 1))
+}
 
 export const QC_STATUSES = [
   { value: "open", label: "Needs QC", tone: "red" as const },
