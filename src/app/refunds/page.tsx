@@ -48,7 +48,7 @@ function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red"
   }
   if (r.shopify_status === "partial") return { stage: "partial", tone: "amber", label: "◐ Partly refunded", sub: r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)} in Shopify` : undefined }
   if (r.shopify_status === "not_refunded") return { stage: "todo", tone: "red", label: "✗ Not refunded yet", sub: r.approval_status === "flagged" ? "threat: Owner, refund it in full now" : "Owner: refund it in Shopify" }
-  if (r.shopify_status === "no_order") return { stage: "unknown", tone: "grey", label: "? Can't check", sub: "order not in Shopify: check it by hand" }
+  if (r.shopify_status === "no_order") return { stage: "unknown", tone: "grey", label: "? Can't check", sub: r.shopify_order_id ? "order not in Shopify: check it by hand" : "order not found in Shopify (Shopify only shows the last 60 days of orders): check it by hand" }
   return { stage: "check", tone: r.approval_status === "flagged" ? "red" : "grey", label: "… Checking Shopify", sub: r.approval_status === "flagged" ? "threat case: Owner refunds it in full first" : "we check Shopify within the hour" }
 }
 const STAGES: { value: Stage; label: string }[] = [
@@ -223,8 +223,8 @@ export default function RefundsPage() {
     fetch("/api/refund-check").then((r) => r.json()).then((j) => j?.last?.ran_at && setLastSync(j.last.ran_at)).catch(() => {})
     try {
       setLoggedBy(localStorage.getItem("cs:name") || "")
-      // Compare logged refunds with Shopify at most once an hour (plus a daily job).
-      if (Date.now() - Number(localStorage.getItem("refunds:checked") || 0) > 3600000) runCheck()
+      // Compare logged refunds with Shopify at most every 10 minutes (plus a daily job).
+      if (Date.now() - Number(localStorage.getItem("refunds:checked") || 0) > 600000) runCheck()
     } catch {
       runCheck()
     }

@@ -48,7 +48,7 @@ const STEPS: { title: string; lines: string[] }[] = [
   {
     title: "5. Every day: check it went out",
     lines: [
-      "Look at the Status column (the dashboard checks Shopify every hour and every morning).",
+      "Look at the Status column (the dashboard checks Shopify every 10 minutes while the page is open, and every morning).",
       "✓ Refunded = done. ✗ Not refunded yet or ◐ Partly refunded = the Owner still has to refund (the rest) in Shopify. Still open after a day? Remind the Owner.",
       "? Can't check = refunded outside Shopify (e.g. PayPal): the Owner clicks \"✓ I refunded it\".",
       "Every day: click \"Needs exact reason\" above the list (new refunds only, e.g. ones imported from Shopify), open each row, pick the exact reason and explain the issue.",

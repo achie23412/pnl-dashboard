@@ -38,7 +38,7 @@ Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box
 2. Don't refund it in Shopify yourself: the Owner does every refund there. Tell the customer the refund is being processed.
 
 ## 5. Every day: check it went out
-- Look at the Status column (the dashboard checks Shopify every hour and every morning).
+- Look at the Status column (the dashboard checks Shopify every 10 minutes while the page is open, and every morning).
 - ✓ Refunded = done.
 - ✗ Not refunded yet / ◐ Partly refunded = the Owner still has to refund (the rest) in Shopify. Still open after a day? Remind the Owner.
 - ? Can't check = refunded outside Shopify (e.g. PayPal): the Owner clicks "✓ I refunded it".

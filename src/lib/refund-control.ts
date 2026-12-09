@@ -39,28 +39,33 @@ export async function openDisputes(store: string, orderId: string): Promise<{ st
     .map((d) => ({ status: d.status, type: d.initiatedAs }))
 }
 
-// What Shopify actually refunded on an order (successful refund transactions).
-async function refundedInShopify(store: string, orderId: string): Promise<{ total: number; lastAt: string | null } | null> {
+// What Shopify actually refunded on an order: the order's total refunded, the same number the Shopify
+// admin and the refund import use. This also counts refunds paid outside Shopify Payments (Whop sync,
+// PayPal, manual), which have no "successful refund transaction" in Shopify. Also returns the order total.
+async function refundedInShopify(store: string, orderId: string): Promise<{ total: number; lastAt: string | null; orderTotal: number | null } | null> {
   const t = await tokenFor(store)
   if (!t) return null
-  const res = await fetch(`https://${t.domain}/admin/api/${API}/orders/${orderId}/refunds.json`, {
-    headers: { "X-Shopify-Access-Token": t.token },
+  const res = await fetch(`https://${t.domain}/admin/api/${API}/graphql.json`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": t.token },
+    body: JSON.stringify({
+      query: `query($id: ID!) { order(id: $id) { totalRefundedSet { shopMoney { amount } } totalPriceSet { shopMoney { amount } } refunds(first: 50) { createdAt totalRefundedSet { shopMoney { amount } } } } }`,
+      variables: { id: `gid://shopify/Order/${orderId}` },
+    }),
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
   }).catch(() => null)
   if (!res?.ok) return null
-  const j = await res.json()
-  let total = 0
+  const j = await res.json().catch(() => null)
+  const o = j?.data?.order
+  if (!o) return null
+  const total = parseFloat(o.totalRefundedSet?.shopMoney?.amount) || 0
   let lastAt: string | null = null
-  for (const r of j.refunds || []) {
-    for (const tx of r.transactions || []) {
-      if (tx.kind === "refund" && tx.status === "success") {
-        total += parseFloat(tx.amount) || 0
-        if (!lastAt || tx.created_at > lastAt) lastAt = tx.created_at
-      }
-    }
+  for (const r of (o.refunds || []) as { createdAt: string; totalRefundedSet: { shopMoney: { amount: string } } }[]) {
+    if ((parseFloat(r.totalRefundedSet?.shopMoney?.amount) || 0) > 0 && (!lastAt || r.createdAt > lastAt)) lastAt = r.createdAt
   }
-  return { total: Math.round(total * 100) / 100, lastAt }
+  const orderTotal = parseFloat(o.totalPriceSet?.shopMoney?.amount)
+  return { total: Math.round(total * 100) / 100, lastAt, orderTotal: Number.isFinite(orderTotal) ? orderTotal : null }
 }
 
 type RefundRow = {
@@ -111,9 +116,11 @@ export async function checkRefunds(limit = 40): Promise<{ checked: number; notRe
       if (!s) return
       // everything logged on this order except rejected refunds
       const { data: all } = await db.from("cs_refunds").select("amount,approval_status").eq("store", store).eq("shopify_order_id", orderId)
-      const due = (all || [])
+      const logged = (all || [])
         .filter((x: { approval_status: string }) => x.approval_status !== "rejected")
         .reduce((a: number, x: { amount: number }) => a + (Number(x.amount) || 0), 0)
+      // Never expect more back than the order was worth (e.g. the same refund logged twice)
+      const due = s.orderTotal != null && s.orderTotal > 0 ? Math.min(logged, s.orderTotal) : logged
       for (const r of list) {
         const base = { shopify_refunded: s.total, shopify_refunded_at: s.lastAt, shopify_checked_at: now() }
         const waiting = r.approval_status === "rejected"
