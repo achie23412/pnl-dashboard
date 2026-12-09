@@ -1,7 +1,7 @@
 "use client"
 // Refunds → "Per store": refunds logged per store with the refund rate, filterable on date, reason and type.
 // Refund rate = refunded amount ÷ revenue in the same period, both in € (same rule as the Refund Report).
-// "% of orders" = refunded orders ÷ orders. "Still to refund" is always every open refund (any date).
+// "Still to refund" is always every open refund (any date).
 import { useEffect, useMemo, useState } from "react"
 import { db } from "@/lib/db-client"
 import { Panel, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -146,7 +146,6 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
               <th className={`${TH} text-right`}>Refunded</th>
               <th className={`${TH} text-right`}>Revenue</th>
               <th className={`${TH} text-right`} title={`Refunded amount ÷ revenue in the same days (both in €). Goal: under ${TARGET}%.`}>Refund rate</th>
-              <th className={`${TH} text-right`} title="Refunded orders ÷ all orders in the same days">% of orders</th>
               <th className={`${TH} text-right`}>Still to refund</th>
             </tr>
           </thead>
@@ -170,14 +169,6 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
                 </td>
                 <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{p.revenueEur > 0 ? money(p.revenueEur, "EUR") : <span style={dim}>—</span>}</td>
                 <td className={`${TD} text-right`}>{rateCell(p.rate)}</td>
-                <td className={`${TD} text-right tabular-nums`} title={`${p.refundedOrders} of ${p.orders} orders`}>
-                  {p.orderRate == null ? <span style={dim}>—</span> : (
-                    <div className="leading-tight">
-                      <div style={{ color: "var(--text)" }}>{pct(p.orderRate)}</div>
-                      <div className="text-[11px]" style={dim}>{p.refundedOrders} of {p.orders}</div>
-                    </div>
-                  )}
-                </td>
                 <td className={`${TD} text-right`}>
                   {p.open > 0
                     ? <button onClick={() => onShowStoreOpen(p.store)}><Badge tone="red">{p.open} to do →</Badge></button>
@@ -192,7 +183,6 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
                 <td className={`${TD} text-right tabular-nums`}>{tot.eur > 0 ? money(tot.eur, "EUR") : "—"}</td>
                 <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{tot.rev > 0 ? money(tot.rev, "EUR") : "—"}</td>
                 <td className={`${TD} text-right`}>{rateCell(tot.rate)}</td>
-                <td className={`${TD} text-right tabular-nums`}>{pct(tot.orderRate)}</td>
                 <td className={TD} />
               </tr>
             )}
@@ -200,7 +190,7 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
         </table>
       </div>
       <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        Refund rate = refunded amount ÷ revenue in the same days (in €), goal under {TARGET}% (the line on the bar). % of orders = refunded orders ÷ all orders. With a reason or type filter on, the rate is for those refunds only. Still to refund = every open refund, any date.
+        Refund rate = refunded amount ÷ revenue in the same days (in €), goal under {TARGET}% (the line on the bar). With a reason or type filter on, the rate is for those refunds only. Still to refund = every open refund, any date.
       </div>
     </Panel>
   )

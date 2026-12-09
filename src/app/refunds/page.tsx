@@ -159,7 +159,7 @@ export default function RefundsPage() {
   const [rev30Eur, setRev30Eur] = useState<number | null>(null)
   useEffect(() => {
     // Same days as the tile (refund_date from 30 days ago up to today)
-    const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+    const from = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10)
     const to = new Date().toISOString().slice(0, 10)
     Promise.all([
       db.from("daily_revenue").select("date,store,revenue").gte("date", from).lte("date", to).limit(10000),
@@ -435,7 +435,7 @@ export default function RefundsPage() {
   const notDone = rows.filter(isOpen)
   // Click a tile → filter the list to those rows and scroll to it
   const showList = () => setTimeout(() => document.getElementById("refund-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50)
-  const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+  const since = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10) // today + 29 days before = 30 days (same as the Per store table)
   const last30 = rows.filter((r) => r.refund_date >= since)
   const byCur = last30.reduce<Record<string, number>>((a, r) => ({ ...a, [r.currency]: (a[r.currency] || 0) + Number(r.amount) }), {})
   const last30Eur = last30.reduce((a, r) => a + (Number(r.amount_eur) || 0), 0)
