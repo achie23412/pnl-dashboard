@@ -11,9 +11,11 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { ProductLink } from "@/components/ProductLink"
 import type { ProductFlag } from "@/app/api/product-flags/route"
+import { PRICE_TIERS, PRICE_REPLY_HOURS, type PriceData } from "@/lib/price-deductions"
+import { slackThreadUrl } from "@/lib/qc-constants"
 
 type SupplierProduct = { title: string; variant_title: string | null; store: string; total_qty: number; total_cogs: number; avg_cost: number; quote_price: number | null; sale_price: number; cogs_pct: number | null }
-const TIERS = [20, 60] // units per 30 days (Supplier Costs uses 20 as "request volume discount")
+const TIERS = PRICE_TIERS
 const NEAR = 0.75 // within 75% of the next tier
 const usd = (n: number) => `$${n.toFixed(2)}`
 const STATUSES = [
@@ -41,17 +43,37 @@ export default function PriceDeductionsPage() {
 
   const loadFlags = useCallback(() => fetch("/api/product-flags?kind=price").then((r) => r.json()).then((d) => setFlags(d.rows || [])), [])
   const loadProducts = (silent = false) =>
-    fetch("/api/supplier-data").then((r) => r.json()).then((d) => {
+    fetch("/api/supplier-data").then(async (r) => {
+      // A timeout comes back as plain text, not JSON (Safari: "The string did not match the expected pattern")
+      const t = await r.text()
+      try { return JSON.parse(t) } catch { throw new Error(r.status === 504 ? "ShipGoods took too long to answer. It retries every minute" : `HTTP ${r.status}`) }
+    }).then((d) => {
       if (d.error) throw new Error(d.error)
       setProducts(d.products || [])
       setError(null)
     }).catch((e) => {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
     })
+  // Read the supplier's replies from the Slack threads, then show them
+  const [slackMsg, setSlackMsg] = useState<string | null>(null)
+  const [sending, setSending] = useState<string | null>(null)
+  const syncSlack = useCallback(() => fetch("/api/price-deductions/slack").then((r) => r.json()).then((d) => {
+    setSlackMsg(d.error ? `Slack: ${d.error}` : null)
+    if (d.agreed || d.replied) loadFlags()
+  }).catch(() => {}), [loadFlags])
   useEffect(() => {
     loadProducts()
     loadFlags()
-  }, [loadFlags])
+    syncSlack()
+  }, [loadFlags, syncSlack])
+  const sendSlack = async (r: { key: string; store: string; title: string }) => {
+    setSending(r.key)
+    try {
+      const d = await fetch("/api/price-deductions/slack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: r.store, product_title: r.title }) }).then((x) => x.json())
+      setSlackMsg(d.error ? `Couldn't post in Slack: ${d.error}` : null)
+      await loadFlags()
+    } finally { setSending(null) }
+  }
   // Live reload: only the read-only data; the open row's price/note inputs are left alone.
   useLiveReload(() =>
     Promise.all([
@@ -80,6 +102,7 @@ export default function PriceDeductionsPage() {
     }).filter((r) => r.qty >= 5 || r.flag).sort((a, b) => b.tier - a.tier || b.qty - a.qty)
   }, [products, flags])
 
+  const pd = (r: { flag?: ProductFlag }) => ((r.flag?.data || {}) as PriceData)
   const tierLabel = (r: (typeof rows)[number]) => (r.tier === 2 ? "tier2" : r.tier === 1 ? "tier1" : r.near ? "near" : "below")
   const shown = rows.filter((r) => passes(fStore, r.store) && passes(fTier, tierLabel(r)) && (!nearOnly || r.near))
   const stores = Array.from(new Set(rows.map((r) => r.store)))
@@ -117,6 +140,7 @@ export default function PriceDeductionsPage() {
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load ShipGoods data: {error}.</Notice>}
+      {slackMsg && <Notice tone="error">{slackMsg}</Notice>}
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: rows.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
         <FilterSelect label="Tier" options={[
@@ -155,12 +179,32 @@ export default function PriceDeductionsPage() {
                         </td>
                         <td className={`${TD} text-right tabular-nums`}>{usd(r.avg)}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.quote != null ? usd(r.quote) : "—"}</td>
-                        <td className={TD}>{meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="red">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}</td>
+                        <td className={TD}>
+                          {meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="red">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
+                          {pd(r).slack_ts && pd(r).slack_channel && (
+                            <a href={slackThreadUrl(pd(r).slack_channel!, pd(r).slack_ts!)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 text-[11px] underline" style={{ color: "#64b5ff" }}>
+                              {pd(r).replies ? `Slack · ${pd(r).replies} ${pd(r).replies === 1 ? "reply" : "replies"}` : "Slack · waiting"} ↗
+                            </a>
+                          )}
+                        </td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: r.saving ? "var(--green)" : "var(--text-dim)" }}>{r.saving ? usd(r.saving) : "—"}</td>
                       </tr>
                       {open === r.key && (
                         <tr><td colSpan={7} className="px-3 pb-3 whitespace-normal text-[12.5px]" style={{ color: "var(--text-muted)" }}>
                           <div className="mb-2">{r.tier ? `${r.qty} units in 30 days. Average cost ${usd(r.avg)}. Ask the supplier for a tier ${r.tier} price for this volume. Every $0.50 off saves ${usd(0.5 * r.qty)} a month.` : `${r.qty} of ${TIERS[0]} units for tier 1. Ask the supplier when it passes ${TIERS[0]}.`}</div>
+                          {pd(r).slack_ts ? (
+                            <div className="mb-2 text-[12px]">
+                              Asked in Slack {pd(r).requested_at ? `on ${pd(r).requested_at!.slice(0, 10)}` : ""} (tier {pd(r).asked_tier || r.tier}).{" "}
+                              {pd(r).offered_new != null
+                                ? <>Supplier: <b style={{ color: "var(--text)" }}>{pd(r).offered_old != null ? `${usd(pd(r).offered_old!)} → ` : ""}{usd(pd(r).offered_new!)}</b>{pd(r).offered_by ? ` · ${pd(r).offered_by}` : ""}{pd(r).valid_from ? ` · valid from ${pd(r).valid_from}` : ""}</>
+                                : pd(r).last_reply ? <>Last reply: “{pd(r).last_reply}” (not in the price format yet)</> : <>No reply yet{pd(r).reminders ? ", reminder sent" : `; a reminder goes after ${PRICE_REPLY_HOURS} hours`}.</>}
+                            </div>
+                          ) : r.tier > 0 ? (
+                            <div className="mb-2 text-[12px]">Not in Slack yet. It is posted in #price-deductions by itself (every 2 hours, 5 at a time), or now: <Button size="sm" variant="secondary" disabled={sending === r.key} onClick={() => sendSlack(r)}>{sending === r.key ? "Posting…" : "Send to Slack now"}</Button></div>
+                          ) : null}
+                          {r.tier > (pd(r).asked_tier || 0) && pd(r).slack_ts && (
+                            <div className="mb-2 text-[12px]">Now at tier {r.tier}: <Button size="sm" variant="secondary" disabled={sending === r.key} onClick={() => sendSlack(r)}>{sending === r.key ? "Posting…" : `Ask for the tier ${r.tier} price in Slack`}</Button></div>
+                          )}
                           <div className="flex flex-wrap items-center gap-2">
                             <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Agreed unit price (USD)" className="px-2 py-1 rounded-md text-[12.5px] w-[160px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
                             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (who, when, any conditions)" className="px-2 py-1 rounded-md text-[12.5px] flex-1 min-w-[200px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
@@ -177,7 +221,7 @@ export default function PriceDeductionsPage() {
         </Panel>
       )}
       <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-        Units and costs come from ShipGoods order costs (USD), last 30 days. Same data as Supplier Costs. Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days.
+        Units and costs come from ShipGoods order costs (USD), last 30 days. Same data as Supplier Costs. Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days. Products at {TIERS[0]}+ and {TIERS[1]}+ units are posted in the supplier&apos;s #price-deductions Slack channel by themselves; a reply in the thread as &quot;Old price | New price | Supplier | Valid from&quot; sets the status to Agreed with the new price.
       </div>
     </PageShell>
   )

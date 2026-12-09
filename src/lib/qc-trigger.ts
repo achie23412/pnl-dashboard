@@ -12,7 +12,7 @@ import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CH
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
 // Add-ons that aren't physical products (no quality check)
-const NOT_A_PRODUCT = /insurance|protection|shipping|warranty|gift ?card|\btip\b|priority|express|skip the line|free gift|breakage|care plan|lumé care|lume care/i
+export const NOT_A_PRODUCT = /insurance|protection|shipping|warranty|gift ?card|\btip\b|priority|express|skip the line|free gift|breakage|care plan|lumé care|lume care/i
 
 type Line = { product_id: number | null; title: string; quantity: number }
 type Order = { id: number; created_at: string; cancelled_at: string | null; line_items: Line[] }
@@ -75,7 +75,7 @@ async function qcChannel(store: string): Promise<string> {
 const MAX_POSTS = 8 // per run (every 2 hours, 08:30–20:30), so the supplier isn't flooded all at once
 
 // The product's public link and main photo, for the Slack message
-async function productInfo(store: string, productId: string): Promise<{ url: string | null; image: string | null }> {
+export async function productInfo(store: string, productId: string): Promise<{ url: string | null; image: string | null }> {
   const cfg = SHOPIFY_STORES[store]
   if (!cfg || productId.startsWith("title:")) return { url: null, image: null }
   const token = await getShopifyToken(cfg.domain, cfg.envKey)

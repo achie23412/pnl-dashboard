@@ -6,7 +6,7 @@ const BASE = "https://dashboard.shipgoods.eu/api/v1/shop"
 // at the same time and the cost-items list is many pages, so every request goes through sgFetch:
 // at most SG_MAX_PARALLEL requests at once per server, and a 429/503 is retried after Retry-After
 // (or a short backoff) instead of failing the whole page.
-const SG_MAX_PARALLEL = 2
+const SG_MAX_PARALLEL = 5 // ShipGoods handles 5 at once fine (tested 2026-12-09: 10 pages in 20 s vs ~65 s one by one)
 const SG_MAX_RETRIES = 4
 const SG_MAX_WAIT_MS = 20_000 // total time spent waiting on retries for one request
 let sgActive = 0
@@ -175,28 +175,20 @@ export function fetchOrderCostItems(dateFrom: string, dateTo: string): Promise<O
 }
 
 async function loadOrderCostItems(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {
-  const all: OrderCostItem[] = []
-  let page = 1
-  while (true) {
-    const params = new URLSearchParams({
-      date_from: dateFrom,
-      date_to: dateTo,
-      per_page: "200",
-      page: String(page),
-    })
+  // ShipGoods caps per_page at 100 and takes ~6 s a page, so after page 1 (which gives total_pages)
+  // the other pages are fetched at the same time (sgFetch keeps it to SG_MAX_PARALLEL at once).
+  // One by one, 30 days (10 pages) took ~65 s and Vercel stopped the request at 30 s.
+  const page = async (n: number): Promise<{ items: OrderCostItem[]; total: number }> => {
+    const params = new URLSearchParams({ date_from: dateFrom, date_to: dateTo, per_page: "100", page: String(n) })
     const res = await sgFetch(`${BASE}/analytics/order-cost-items?${params}`, sgHeaders())
     if (!res.ok) throw new Error(`Shipgoods cost-items: ${res.status}`)
     const json = await res.json()
-    const items: OrderCostItem[] = json.data?.list ?? []
-    if (items.length === 0) break
-    all.push(...items)
-    // ShipGoods caps per_page at 100 whatever is asked, so follow total_pages (stopping at
-    // "fewer than 200" read only the first 100 lines)
-    const totalPages = json.data?.pagination?.total_pages ?? 1
-    if (page >= totalPages) break
-    page++
+    return { items: json.data?.list ?? [], total: json.data?.pagination?.total_pages ?? 1 }
   }
-  return all
+  const first = await page(1)
+  const total = Math.min(first.total, 60)
+  const rest = await Promise.all(Array.from({ length: Math.max(0, total - 1) }, (_, i) => page(i + 2)))
+  return [first, ...rest].flatMap((p) => p.items)
 }
 
 export function fetchProducts(): Promise<SGProduct[]> {
@@ -204,23 +196,18 @@ export function fetchProducts(): Promise<SGProduct[]> {
 }
 
 async function loadProducts(): Promise<SGProduct[]> {
-  const all: SGProduct[] = []
-  let page = 1
-  while (true) {
-    const params = new URLSearchParams({
-      per_page: "200",
-      page: String(page),
-    })
-    const res = await sgFetch(`${BASE}/products?${params}`, sgHeaders())
+  // Same as cost items: 100 per page whatever is asked, so follow total_pages (stopping at "fewer
+  // than 200" read only the first 100 of ~600 products)
+  const page = async (n: number): Promise<{ items: SGProduct[]; total: number }> => {
+    const res = await sgFetch(`${BASE}/products?${new URLSearchParams({ per_page: "100", page: String(n) })}`, sgHeaders())
     if (!res.ok) throw new Error(`Shipgoods products: ${res.status}`)
     const json = await res.json()
-    const items: SGProduct[] = json.data?.list ?? json.data ?? []
-    if (items.length === 0) break
-    all.push(...items)
-    if (items.length < 200) break
-    page++
+    return { items: json.data?.list ?? json.data ?? [], total: json.data?.pagination?.total_pages ?? 1 }
   }
-  return all
+  const first = await page(1)
+  const total = Math.min(first.total, 40)
+  const rest = await Promise.all(Array.from({ length: Math.max(0, total - 1) }, (_, i) => page(i + 2)))
+  return [first, ...rest].flatMap((p) => p.items)
 }
 
 export async function fetchSummary() {

@@ -13,7 +13,7 @@ import { STORE_SHEET_TAB } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY, fetchLatestEurRates, type Currency } from "@/lib/currency"
 
-export const maxDuration = 30
+export const maxDuration = 60 // ShipGoods: ~10 pages of ~6 s for 30 days, 5 at a time ≈ 20–30 s
 // Without this, Next.js builds this route once at deploy time and Vercel served that copy until the
 // next deploy (seen 2026-11-30: x-vercel-cache HIT). Always fresh now, with a 2-minute shared copy
 // per server so the live pages (reloading every minute) don't call ShipGoods every time.
