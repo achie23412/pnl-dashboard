@@ -596,7 +596,7 @@ export default function Dashboard() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
         <div>
           <div className="text-[12px] mb-1" style={{ color: "var(--text-dim)" }}>Home</div>
-          <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>{greeting()} 👋</h1>
+          <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>{greeting()} boss👋</h1>
           <div className="text-[13px] mt-1" style={{ color: "var(--text-muted)" }}>
             Here&apos;s what&apos;s happening {store === "Overall" ? "across your stores" : `at ${store}`}
             <span style={{ color: "var(--text-dim)" }}>{lastRefresh ? ` · Last data refresh ${new Date(lastRefresh).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
