@@ -191,9 +191,16 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "CS",
   },
   "/refunds": {
-    what: "Where you write down every refund. The Refund Report uses this list.",
-    steps: ["Find the order.", "Add the reason, percentage and CommsLayer link.", "Save. Above €100 waits for the owner."],
-    when: "After every refund",
+    what: "Every refund, with exactly what went wrong. The Refund Report and Quality Checks use this list to see which products cause refunds and why.",
+    steps: [
+      "Pick the store, type the order number and click Find. Always click Find: then the products and the order are linked and Shopify can check the refund.",
+      "Reason: pick the exact problem (QUALITY, SIZING, SHIPPING, FULFILMENT…). Goodwill is not a reason: it's how you paid.",
+      "Exact problem: write in one or two sentences what went wrong with which product, and what was agreed. E.g. \"Seam on left sleeve ripped after first wash, photo in ticket. Agreed 30%.\"",
+      "Refund type and percentage. Partial refund for a problem that doesn't get a full refund: follow the goodwill ladder (10/20/30% or 60/80/100% store credit, one step up only after a no).",
+      "Paste the CommsLayer link, save, and refund it in Shopify.",
+      "Check the status the next day: ✓ Refunded = Shopify confirms it. Not refunded / Partly = do it in Shopify. Can't check = refunded outside Shopify (e.g. PayPal)? Click ✓ I refunded it.",
+    ],
+    when: "After every refund; check the red bar once a day",
     who: "CS",
   },
   "/store-credit": {

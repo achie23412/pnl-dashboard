@@ -243,8 +243,8 @@ export default function StoreCreditPage() {
               <input value={convo} onChange={(e) => setConvo(e.target.value)} className={inputCls} style={inputStyle} placeholder="Paste the conversation link" />
             </Field>
           </div>
-          <Field label="Note (optional)">
-            <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} style={inputStyle} />
+          <Field label="Exact problem (required)" hint="What exactly went wrong (product, which part, how) and what was agreed.">
+            <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} style={inputStyle} placeholder="Ordered M, fits too small at the chest. Agreed 80% store credit." />
           </Field>
           <Field label="Logged by">
             <input value={loggedBy} onChange={(e) => setLoggedBy(e.target.value)} className={inputCls} style={inputStyle} placeholder="Your name" />

@@ -37,6 +37,10 @@ const APPROVAL = {
 // for the Owner. done = refunded in Shopify; todo = still has to be refunded; check = not known yet.
 // "I refunded it" (refund_confirmed_by/at) is the proof when Shopify can't be checked; when Shopify
 // says something else, the row turns orange so someone looks again.
+// The CS note without the import tags ([shopify-refund:…], [refund-sheet:…])
+const cleanNote = (n: string | null | undefined) => String(n || "").replace(/\[(shopify-refund|refund-sheet):[^\]]*\]/g, "").trim()
+const EXACT_HINT_TEXT = "Write what exactly went wrong (product, which part, how)."
+
 type Stage = "done" | "manual" | "mismatch" | "partial" | "todo" | "check" | "unknown" | "rejected"
 const confirmedText = (r: CsRefund) => `confirmed by ${r.refund_confirmed_by}${r.refund_confirmed_at ? `, ${fmtDay(r.refund_confirmed_at.slice(0, 10))}` : ""}`
 function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red" | "grey"; label: string; sub?: string } {
@@ -531,8 +535,8 @@ export default function RefundsPage() {
         </div>
         <div className="grid md:grid-cols-4 gap-std">
           <div className="md:col-span-3">
-            <Field label="Note (optional)">
-              <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} style={inputStyle} placeholder="What happened, what was agreed" />
+            <Field label="Exact problem (required)" hint={`Not just the category. ${EXACT_HINT_TEXT} Also write what was agreed.`}>
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} style={{ ...inputStyle, minHeight: 64 }} rows={2} placeholder="Seam on left sleeve ripped after first wash, photo in ticket. Agreed 30% refund, customer keeps it." />
             </Field>
           </div>
           <Field label="Logged by">
@@ -629,7 +633,10 @@ export default function RefundsPage() {
                       })()}
                     </td>
                     <td className={TD}><Badge tone={isFull(r.refund_type) ? "red" : "amber"}>{typeLabel(r.refund_type)}</Badge></td>
-                    <td className={TD} style={{ color: "var(--text)" }}>{reasonLabel(r.reason)}</td>
+                    <td className={`${TD} max-w-[260px]`} style={{ color: "var(--text)" }}>
+                      {reasonLabel(r.reason)}
+                      {cleanNote(r.reason_note) && <div className="text-[11px] truncate" style={{ color: "var(--text-dim)" }} title={cleanNote(r.reason_note)}>{cleanNote(r.reason_note)}</div>}
+                    </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.percentage != null ? `${r.percentage}%` : "—"}</td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
                       {money(Number(r.amount), r.currency)}

@@ -30,6 +30,9 @@ function clean(kind: Kind, b: Record<string, unknown>): { row?: Record<string, u
   if (!store || !SHOPIFY_STORES[store]) return { error: "Pick a store." }
   const reason = str(b.reason)
   if (!reason || !REFUND_REASONS.some((r) => r.value === reason)) return { error: "Pick a reason." }
+  // Coach Kevin: every refund says EXACTLY what went wrong, not only the category
+  const exact = str(b.reason_note)
+  if (!exact || exact.length < 10) return { error: "Write the exact problem (at least a short sentence): what went wrong with which product." }
   const amount = num(b.amount)
   if (amount == null || amount < 0) return { error: "Enter the amount." }
   // Only the shop currencies: an unknown one would be counted as EUR and could slip under the approval limit
