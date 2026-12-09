@@ -10,6 +10,8 @@ import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
 import { buildAlerts, productStatuses, alertState, type AlertInput, type ProductFacts } from "@/lib/product-alerts"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
+import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
+import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 
 interface CatalogProduct {
   product_name: string
@@ -66,7 +68,7 @@ const x = (r: number | null) => (r == null ? "—" : `${r.toFixed(2)}x`)
 
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 
-type SortKey = "product" | "store" | "verdict" | "units" | "revenue" | "spend" | "roas" | "be_roas" | "margin"
+type SortKey = "priority" | "product" | "store" | "verdict" | "units" | "revenue" | "spend" | "roas" | "be_roas" | "margin"
 const VERDICT_ORDER: Record<Verdict, number> = { draft: 0, price: 1, review: 2, live: 3, scale: 4, new: 5, done: 6 }
 
 // A price increase on Price Suggestions for this product (key "store|product")
@@ -127,7 +129,7 @@ export default function ProductRulesPage() {
   // Single-value setters (chips, Fix banner) on top of the multi-select filters.
   const setFStore = (v: string) => setFStoreF(v === "all" ? EMPTY_FILTER : { mode: "include", values: [v] })
   const setFVerdict = (v: "all" | Verdict) => setFVerdictF(v === "all" ? EMPTY_FILTER : { mode: "include", values: [v] })
-  const [sortKey, setSortKey] = useState<SortKey>("verdict")
+  const [sortKey, setSortKey] = useState<SortKey>("priority")
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc")
   const [expanded, setExpanded] = useState<string | null>(null)
 
@@ -174,6 +176,24 @@ export default function ProductRulesPage() {
   useLiveReload(() => load(true))
 
   const stores = useMemo(() => Array.from(new Set(products.map((p) => p.store))).sort(), [products])
+  // Which change to do first: draft / raise price / review rows ranked by euros at stake + trend (facts)
+  const cf = useChangeFacts()
+  const prio = useMemo(() => {
+    const m = new Map<RatedProduct, Priority>()
+    for (const p of products) {
+      if (p.verdict !== "draft" && p.verdict !== "price" && p.verdict !== "review") continue
+      const f = cf?.facts[factKey(p.store, p.product_ids[0] || "")] || cf?.facts[factKey(p.store, p.product_name)] || null
+      m.set(p, scoreChange({
+        action: p.verdict === "draft" ? "draft" : "raise", m: f,
+        spend30: p.ad_spend, revenue30: p.sales_revenue, units30: p.units_sold, roas30: p.roas, beRoas: p.be_roas,
+        changePct: p.tip?.change_pct ?? 10,
+      }))
+    }
+    return m
+  }, [products, cf])
+  const ranked = useMemo(() => Array.from(prio.keys()).sort((a, b) => prio.get(b)!.score - prio.get(a)!.score), [prio])
+  const rankOf = useMemo(() => new Map(ranked.map((p, i) => [p, i + 1])), [ranked])
+  const whenOf = useMemo(() => whenByRoom(ranked, (p) => p.store, cf?.room), [ranked, cf])
   const visible = useMemo(() => {
     let list = products.filter(
       (p) => passes(fStore, p.store) && passes(fVerdict, p.verdict)
@@ -184,6 +204,8 @@ export default function ProductRulesPage() {
         case "product": cmp = a.product_name.localeCompare(b.product_name); break
         case "store": cmp = a.store.localeCompare(b.store); break
         case "verdict": cmp = VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict]; break
+        // Ranked changes first (#1 on top), then the rest by status
+        case "priority": cmp = (rankOf.get(a) ?? 1e6) - (rankOf.get(b) ?? 1e6) || VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict]; break
         case "units": cmp = a.units_sold - b.units_sold; break
         case "revenue": cmp = a.sales_revenue - b.sales_revenue; break
         case "spend": cmp = (a.ad_spend ?? 0) - (b.ad_spend ?? 0); break
@@ -194,7 +216,7 @@ export default function ProductRulesPage() {
       return sortDir === "asc" ? cmp : -cmp
     })
     return list
-  }, [products, fStore, fVerdict, sortKey, sortDir])
+  }, [products, fStore, fVerdict, sortKey, sortDir, rankOf])
 
   const count = (v: Verdict) => products.filter((p) => p.verdict === v).length
   const jump = () => setTimeout(() => document.getElementById("rules-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
@@ -214,7 +236,7 @@ export default function ProductRulesPage() {
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) setSortDir(sortDir === "asc" ? "desc" : "asc")
-    else { setSortKey(key); setSortDir(key === "verdict" ? "asc" : "desc") }
+    else { setSortKey(key); setSortDir(key === "verdict" || key === "priority" ? "asc" : "desc") }
   }
 
   function shopifyLink(p: RatedProduct) {
@@ -313,6 +335,7 @@ export default function ProductRulesPage() {
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${thStyle} text-left`} style={{ color: "var(--text-dim)" }} onClick={() => toggleSort("verdict")}>
                   Status<SortArrow k="verdict" />
+                  <button type="button" className="ml-2 underline normal-case" style={{ color: sortKey === "priority" ? "#4da3ff" : "var(--text-dim)" }} title={PRIORITY_HELP} onClick={(e) => { e.stopPropagation(); setSortKey("priority"); setSortDir("asc") }}>do first</button>
                 </th>
                 <th className={`${thStyle} text-left`} style={{ color: "var(--text-dim)" }} onClick={() => toggleSort("product")}>
                   Product<SortArrow k="product" />
@@ -367,6 +390,7 @@ export default function ProductRulesPage() {
                   >
                     <td className={TD}>
                       <Badge tone={vm.tone}>{vm.label}</Badge>
+                      {rankOf.get(p) && prio.get(p) && <div className="mt-1"><PriorityCell rank={rankOf.get(p)!} p={prio.get(p)!} when={whenOf.get(p)} /></div>}
                     </td>
                     <td className={TD}>
                       <div className="flex flex-col">

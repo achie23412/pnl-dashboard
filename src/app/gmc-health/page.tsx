@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
+import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
+import { scoreChange, factKey } from "@/lib/change-priority"
 import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { productHref } from "@/components/ProductLink"
@@ -255,11 +257,17 @@ export default function GmcHealthPage() {
   useEffect(() => { setProductFilter(new URLSearchParams(window.location.search).get("product")) }, [])
   const inStore = <T extends { store: string }>(rows: T[]) => (storeFilter === "all" ? rows : rows.filter((r) => r.store === storeFilter))
   const issues = useMemo(() => inStore(data?.issues || []).filter((i) => !productFilter || i.product_id === productFilter), [data, storeFilter, productFilter]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Fix first what sells most (blocked sales), with the 7-day trend; same score as every other page
+  const cf = useChangeFacts()
+  const prioOf = (r: Issue) => scoreChange({
+    action: "fix", m: (r.product_id && cf?.facts[factKey(r.store, r.product_id)]) || null,
+    spend30: r.stats?.spend ?? 0, revenue30: r.stats?.revenue_eur ?? 0, units30: r.stats?.units ?? 0,
+  })
   const groups = useMemo(() => {
     const g: Record<string, Issue[]> = {}
     for (const i of issues) (g[i.issue_code] ||= []).push(i)
-    return Object.keys(g).map((k) => ({ code: k, rows: g[k] })).sort((a, b) => b.rows.length - a.rows.length)
-  }, [issues])
+    return Object.keys(g).map((k) => ({ code: k, rows: g[k].slice().sort((a, b) => prioOf(b).score - prioOf(a).score) })).sort((a, b) => b.rows.length - a.rows.length)
+  }, [issues, cf]) // eslint-disable-line react-hooks/exhaustive-deps
   // Same unit as the sidebar card: one product = one Shopify product, however many variants are hit
   const disapprovedProducts = new Set(issues.map((i) => `${i.store}|${i.product_id || i.offer_id}`)).size
   const counterfeit = inStore(data?.counterfeit || [])
@@ -407,16 +415,18 @@ export default function GmcHealthPage() {
                     <div className="overflow-x-auto">
                       <table className="w-full">
                         <thead><tr style={{ color: "var(--text-dim)" }}>
-                          <th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th><th className={`${TH} text-left`}>Issue</th><th className={`${TH} text-left`}>Since</th>
+                          <th className={`${TH} text-left`} title={PRIORITY_HELP}>Fix first</th><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th><th className={`${TH} text-left`}>Issue</th><th className={`${TH} text-left`}>Since</th>
                           <th className={`${TH} text-left`}>Countries</th><th className={`${TH} text-right`}>Spend 30d</th><th className={`${TH} text-right`}>Sales 30d</th>
                           <th className={`${TH} text-left`}>How to fix this one</th>
                         </tr></thead>
                         <tbody>
-                          {g.rows.map((r) => {
+                          {g.rows.map((r, ri) => {
                             const st = stores.find((s) => s.store === r.store)
+                            const pr = prioOf(r)
                             const atFirstSync = st?.first_sync === r.first_seen
                             return (
                               <tr key={`${r.store}|${r.offer_id}`} className="row-hover" style={ROW_BORDER}>
+                                <td className={TD}>{pr.eur > 0 ? <PriorityCell rank={ri + 1} p={pr} /> : <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>no sales</span>}</td>
                                 <td className={TD}>{short(r.store)}</td>
                                 <td className={TD} style={{ color: "var(--text)" }}>{r.title || r.offer_id}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.offer_id}</div></td>
                                 <td className={TD}><div className="text-[11.5px]" style={{ color: "var(--text)" }}>{r.description || r.issue_code}</div><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.issue_code}{r.attribute ? ` · ${r.attribute}` : ""}</div></td>

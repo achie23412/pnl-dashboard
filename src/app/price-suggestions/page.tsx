@@ -9,6 +9,8 @@ import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
 import { useLiveReload } from "@/lib/live"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
+import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
+import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 
 const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 
@@ -157,6 +159,18 @@ export default function PriceSuggestionsPage() {
     active: show === v,
     onClick: () => pick(show === v ? "all" : v),
   })
+  // Ranking: which price change to do first (facts: sales, spend, ROAS vs break-even, 7-day trend)
+  const cf = useChangeFacts()
+  const prio = new Map<Suggestion, Priority>()
+  for (const s of suggestions) {
+    prio.set(s, scoreChange({
+      action: s.change_pct > 0 ? "raise" : "lower",
+      m: cf?.facts[factKey(s.store, s.product_name)] || null,
+      spend30: s.metrics.ad_spend, revenue30: s.metrics.units_sold * s.current_price, units30: s.metrics.units_sold,
+      roas30: s.metrics.roas, beRoas: s.metrics.be_roas, changePct: s.change_pct,
+    }))
+  }
+  const waiting = (s: Suggestion) => !!(s.cooldown_until && new Date(s.cooldown_until) > new Date())
   const filtered = suggestions.filter(s => {
     if (!passes(filterStore, s.store)) return false
     if (!passes(filterRule, s.rule)) return false
@@ -166,6 +180,9 @@ export default function PriceSuggestionsPage() {
     return true
   })
 
+  filtered.sort((a, b) => Number(waiting(a)) - Number(waiting(b)) || (prio.get(b)?.score || 0) - (prio.get(a)?.score || 0))
+  const rankOf = new Map(filtered.filter((s) => !waiting(s)).map((s, i) => [s, i + 1]))
+  const whenOf = whenByRoom(filtered.filter((s) => !waiting(s)), (s) => s.store, cf?.room)
   const eur = (n: number) => `€${n.toFixed(2)}`
   // Prices are in the store's own currency (S&A/Lumé USD, C&C GBP); ad spend is always EUR
   const money = (n: number, store: string) => `${CURRENCY_SIGN[STORE_CURRENCY[store] || "EUR"] || "€"}${n.toFixed(2)}`
@@ -226,6 +243,7 @@ export default function PriceSuggestionsPage() {
           <table id="suggestions-table" className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
+                <th className={`${TH} text-left`} title={PRIORITY_HELP}>Do first</th>
                 <th className={`${TH} text-left`}>Product</th>
                 <th className={`${TH} text-left`}>Store</th>
                 <th className={`${TH} text-left`}>Rule</th>
@@ -260,6 +278,9 @@ export default function PriceSuggestionsPage() {
                     style={ROW_BORDER}
                     onClick={() => setExpanded(isExpanded ? null : key)}
                   >
+                    <td className={`${TD} align-top`}>
+                      {rankOf.get(s) && prio.get(s) ? <PriorityCell rank={rankOf.get(s)!} p={prio.get(s)!} when={whenOf.get(s)} /> : <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
+                    </td>
                     <td className={TD}>
                       <div className="flex items-center gap-2">
                         <Badge tone={pb.tone}>{pb.label}</Badge>

@@ -3,6 +3,8 @@ import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
+import { PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
+import type { Priority } from "@/lib/change-priority"
 
 interface ProductMetrics {
   spend_7d: number; spend_14d: number; spend_30d: number
@@ -23,6 +25,8 @@ interface DraftingCandidate {
   reason: string
   metrics: ProductMetrics
   when?: "today" | "tomorrow"
+  priority?: Priority
+  rank?: number
 }
 
 interface DraftingResponse {
@@ -155,8 +159,9 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
         style={ROW_BORDER}
         onClick={() => setOpen(!open)}
       >
-        <td className={`${TD} text-center tabular-nums font-bold`} style={{ color: "var(--text-dim)", width: 40 }}>
-          {c.rule_number}
+        <td className={`${TD} whitespace-nowrap`} style={{ width: 150 }}>
+          {c.rank && c.priority ? <PriorityCell rank={c.rank} p={c.priority} /> : null}
+          <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>rule {c.rule_number}</div>
         </td>
         <td className={TD}>
           <div className="text-[12.5px] font-medium" style={{ color: "var(--text)" }}>
@@ -402,7 +407,7 @@ export default function DraftingSystemPage() {
                 <table className="w-full text-[12.5px]">
                   <thead>
                     <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                      <th className={`${TH} text-center`} style={{ color: "var(--text-dim)", width: 40 }}>Rule</th>
+                      <th className={`${TH} text-left`} style={{ color: "var(--text-dim)", width: 150 }} title={PRIORITY_HELP}>Do first</th>
                       <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
                       <th className={`${TH} text-center`} style={{ color: "var(--text-dim)", width: 90 }}>Action</th>
                       <th className={`${TH} text-right`} style={{ color: "var(--text-dim)", width: 80 }}>Spend 30d</th>

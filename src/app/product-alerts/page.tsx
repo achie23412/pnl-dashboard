@@ -4,6 +4,8 @@ import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FixBanner } from "@/components/FixBanner"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
+import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
+import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
@@ -125,7 +127,17 @@ export default function ProductAlertsPage() {
   const open = alerts.filter((a) => states.get(a.id)?.state === "open")
   const done = alerts.filter((a) => states.get(a.id)?.state === "done")
   const autoDone = done.filter((a) => { const s = states.get(a.id); return s?.state === "done" && s.how === "drafted" }).length
-  // 10% feed rule: which drafting alerts fit in today's room, which wait until tomorrow
+  // Which alert to act on first: euros per month at stake + trend (facts), highest first
+  const cf = useChangeFacts()
+  const prio = new Map<string, Priority>()
+  for (const a of open) {
+    const f = (a.product_ids[0] && cf?.facts[factKey(a.store, a.product_ids[0])]) || (a.product && cf?.facts[factKey(a.store, a.product)]) || null
+    const action = a.id.startsWith("gmc-disapproved") ? "fix" : /\|(r1|r4|r8)$/.test(a.id) ? "draft" : "raise"
+    prio.set(a.id, scoreChange({ action, m: f, changePct: 10 }))
+  }
+  open.sort((a, b) => (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0))
+  const rankOf = new Map(open.map((a, i) => [a.id, i + 1]))
+  // 10% feed rule: which drafting alerts fit in today's room, which wait until tomorrow (in rank order)
   const plan = planToday(open, room)
   const matchesFilters = (a: Alert) => passes(fStore, a.store) && passes(fSev, a.severity)
   const visible = open.filter(matchesFilters)
@@ -186,6 +198,7 @@ export default function ProductAlertsPage() {
             return (
               <div key={a.id} className="glass rounded-2xl px-4 py-3" style={{ borderLeft: `3px solid ${sev.color}` }}>
                 <div className="flex flex-wrap items-center gap-2">
+                  {rankOf.get(a.id) && prio.get(a.id) && (prio.get(a.id)!.eur > 0) && <span title={PRIORITY_HELP}><PriorityCell rank={rankOf.get(a.id)!} p={prio.get(a.id)!} /></span>}
                   <Badge tone={sev.tone}>{sev.label}</Badge>
                   <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.issue}</span>
                   <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>· {a.rule}</span>
