@@ -188,9 +188,11 @@ const n = (v: unknown) => Number(v) || 0
 // a day shows the budget in effect at the end of that day; days before the first change in the window
 // show that change's old amount. Times are in the ad account's time zone, like segments.date.
 type BudgetChange = { day: string; op: string; old: number | null; now: number | null }
+// Ad-account date + hour → the store's own calendar day
+const storeDay = (date: string, hour: number, adTz: string, storeTz: string) => dayIn(storeTz, zonedToUtc(date, hour, adTz))
 const microsOrNull = (v: unknown) => (v == null || v === "" ? null : n(v) / 1e6)
 
-async function budgetChanges(customerId: string): Promise<Map<string, BudgetChange[]>> {
+async function budgetChanges(customerId: string, adTz: string, storeTz: string): Promise<Map<string, BudgetChange[]>> {
   const since = new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10)
   const until = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
   const rows = (await search(
@@ -207,7 +209,8 @@ async function budgetChanges(customerId: string): Promise<Map<string, BudgetChan
     // only events that set or change the amount (other budget fields are ignored)
     if (op !== "REMOVE" && (now == null || (old != null && Math.abs(old - now) < 0.005))) continue
     const list = byBudget.get(e.changeResourceName) || []
-    list.push({ day: e.changeDateTime.slice(0, 10), op, old, now })
+    // change time is in the ad account's timezone; book it on the store's own day
+    list.push({ day: storeDay(e.changeDateTime.slice(0, 10), Number(e.changeDateTime.slice(11, 13)) || 0, adTz, storeTz), op, old, now })
     byBudget.set(e.changeResourceName, list)
   }
   return byBudget
@@ -226,18 +229,22 @@ function budgetOnDay(changes: BudgetChange[], current: number | null, day: strin
   return next.old ?? current
 }
 
-// Per campaign per AD-ACCOUNT day: name, type, status, daily budget, spend, clicks, conversions, value.
-// Uses segments.date directly (the ad account's timezone, Europe/Amsterdam for all accounts) so the
-// numbers match what Google Ads shows. The P&L page has its own timezone-shifted spend path.
+// Per campaign per STORE day (the store's own timezone, same days as daily_spend and the Daily Report):
+// name, type, status, daily budget, spend, clicks, conversions, value. Hourly rows are moved from the
+// ad account's timezone (Europe/Amsterdam) to the store's day.
 export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = []
   for (const acc of googleAccounts()) {
+    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+    const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
+    const tzRow = (await search(acc.id, "SELECT customer.time_zone FROM customer LIMIT 1")) as unknown as AnyResult[]
+    const adTz = String(tzRow[0]?.customer?.timeZone || "Europe/Amsterdam")
     const [rows, changes] = await Promise.all([
       search(
         acc.id,
-        `SELECT segments.date, campaign.name, campaign.advertising_channel_type, campaign.status, campaign.campaign_budget, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
+        `SELECT segments.date, segments.hour, campaign.name, campaign.advertising_channel_type, campaign.status, campaign.campaign_budget, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
       ) as unknown as Promise<AnyResult[]>,
-      budgetChanges(acc.id).catch((e) => {
+      budgetChanges(acc.id, adTz, storeTz).catch((e) => {
         console.error("Google Ads budget history failed:", e instanceof Error ? e.message : String(e))
         return null
       }),
@@ -246,7 +253,7 @@ export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: st
     const byKey = new Map<string, Agg>()
     for (const r of rows) {
       if (!r.segments?.date) continue
-      const day = String(r.segments.date)
+      const day = storeDay(String(r.segments.date), Number(r.segments.hour) || 0, adTz, storeTz)
       if (day < dateFrom || day > dateTo) continue
       const campName = String(r.campaign?.name || "(no name)")
       const k = `${day}\0${campName}`
@@ -293,17 +300,24 @@ export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: st
   return out
 }
 
-// Per Shopping product (offer id) per ad-account day
+// Per Shopping product (offer id) per STORE day (hourly rows moved to the store's own timezone)
 export async function fetchGoogleProductRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = []
   for (const acc of googleAccounts()) {
+    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+    const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
+    const tzRow = (await search(acc.id, "SELECT customer.time_zone FROM customer LIMIT 1")) as unknown as AnyResult[]
+    const adTz = String(tzRow[0]?.customer?.timeZone || "Europe/Amsterdam")
     const rows = (await search(
       acc.id,
-      `SELECT segments.date, segments.product_item_id, segments.product_title, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM shopping_performance_view WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
+      `SELECT segments.date, segments.hour, segments.product_item_id, segments.product_title, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM shopping_performance_view WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
     )) as unknown as AnyResult[]
     for (const r of rows) {
+      if (!r.segments?.date) continue
+      const day = storeDay(String(r.segments.date), Number(r.segments.hour) || 0, adTz, storeTz)
+      if (day < dateFrom || day > dateTo) continue
       out.push({
-        date: r.segments?.date,
+        date: day,
         account_name: acc.name,
         product_item_id: r.segments?.productItemId,
         product_title: r.segments?.productTitle,

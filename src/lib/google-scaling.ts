@@ -1,6 +1,8 @@
 // Google Ads Scaling: the OAK Media × Ascend SOP turned into a per-store to-do list.
 // Read-only: pulls Google Ads data from the Google Ads API (Windsor as fallback) (campaign and product level), Shopify
 // orders/sales and GMC status, and says what to do today. It never changes Google Ads.
+// Spend, revenue and ROAS per day are the dashboard's numbers (Daily Report / Main Hub): Shopify revenue ÷
+// Google spend on the store's own calendar day, EUR at each day's ECB rate. The ROAS rules use those.
 //
 // SOP numbers (USD in the SOP; the Google Ads accounts run in EUR, so USD amounts are
 // converted at today's ECB rate):
@@ -26,8 +28,9 @@ async function googleRows(kind: "campaign" | "product", from: string, to: string
   }
   return windsor()
 }
-import { WINDSOR_ACCOUNT_MAP, SHOPIFY_STORES } from "./constants"
-import { fetchLatestEurRates } from "./currency"
+import { WINDSOR_ACCOUNT_MAP, SHOPIFY_STORES, STORE_TIMEZONE } from "./constants"
+import { fetchLatestEurRates, fetchEurRates, toEur, STORE_CURRENCY, AD_SPEND_CURRENCY } from "./currency"
+import { fetchGooglePerformanceDirect } from "./google-ads-direct"
 import { getServiceClient } from "./supabase"
 import { getShopifyToken } from "./shopify-sessions"
 import { productStats30d } from "./gmc-health-stats"
@@ -71,7 +74,11 @@ export interface ProductRow {
   shopifyUnits30: number | null
   reason: string
 }
+// Calendar day in a timezone (the store's own day, same as daily_revenue / daily_spend)
+const dayInTz = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+
 export interface StoreScaling {
+  today: string // the store's own calendar day (its timezone)
   store: string
   url: string | null
   stage: string
@@ -131,15 +138,17 @@ async function publicUrl(store: string): Promise<string | null> {
 }
 
 export async function buildScaling(): Promise<ScalingData> {
-  const today = amsterdamDay() // the Google Ads accounts run on Amsterdam time
+  // Fetch window: Amsterdam's date ±1; every row comes back on its store's own day (store timezone)
+  const today = amsterdamDay()
   const yesterday = addDays(today, -1)
   const from30 = addDays(today, -30)
   const from35 = addDays(today, -35)
 
   const [rates, campRows, prodRows, shopifyStats] = await Promise.all([
     fetchLatestEurRates(),
-    googleRows("campaign", from35, today, () => fetchWindsor("google_ads", ["date", "account_name", "campaign", "campaign_type", "campaign_status", "budget_amount", "spend", "clicks", "conversions", "conversion_value"], from35, today, 900)),
-    googleRows("product", from30, yesterday, () => fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], from30, yesterday, 900)),
+    googleRows("campaign", from35, addDays(today, 1), () => fetchWindsor("google_ads", ["date", "account_name", "campaign", "campaign_type", "campaign_status", "budget_amount", "spend", "clicks", "conversions", "conversion_value"], from35, today, 900)),
+    // up to Amsterdam's today: Sydney's yesterday can be Amsterdam's today; each store cuts at its own yesterday
+    googleRows("product", from30, today, () => fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], from30, yesterday, 900)),
     productStats30d().catch(() => ({} as Awaited<ReturnType<typeof productStats30d>>)),
   ])
   const usd = rates.USD || 1.08
@@ -147,13 +156,36 @@ export async function buildScaling(): Promise<ScalingData> {
   const th = { excludeSpend: round2(fromUsd(SOP.excludeSpendUsd)), cpcMax: round2(fromUsd(SOP.cpcMaxUsd)), cpcMinSpend: round2(fromUsd(SOP.cpcMinSpendUsd)), brandSpend: Math.round(fromUsd(SOP.brandSpendUsd)) }
 
   const sb = getServiceClient()
-  const [ordersRes, gmcSetRes, gmcIssRes] = await Promise.all([
-    sb.from("daily_revenue").select("store,date,orders").in("store", GMC_STORES).gte("date", addDays(today, -3)).lte("date", yesterday),
+  // The same numbers as the Daily Report and Main Hub: Shopify revenue and Google spend per STORE day
+  // (each store's own timezone), converted to EUR at each day's ECB rate. ROAS = revenue ÷ spend.
+  const dashTo = addDays(today, 1)
+  const [gmcSetRes, gmcIssRes, spendRes, revRes, dayRates, perfRows] = await Promise.all([
     sb.from("gmc_settings").select("store,last_sync_at,last_sync_error"),
     sb.from("gmc_issues").select("store,product_id,contexts").eq("severity", "DISAPPROVED").is("resolved_on", null),
+    sb.from("daily_spend").select("date,store,channel,spend").in("store", GMC_STORES).eq("channel", "Google").gte("date", from35).lte("date", dashTo).limit(5000),
+    sb.from("daily_revenue").select("date,store,revenue,orders").in("store", GMC_STORES).gte("date", from35).lte("date", dashTo).limit(5000),
+    fetchEurRates(from35, dashTo),
+    // clicks per store day (shifted to the store's timezone, like the Daily Report's ad table)
+    fetchGooglePerformanceDirect(from35, dashTo).catch(() => [] as Awaited<ReturnType<typeof fetchGooglePerformanceDirect>>),
   ])
-  const ordersRecent: Record<string, number> = {} // Shopify orders, last 3 full days
-  for (const r of (ordersRes.data || []) as { store: string; orders: number }[]) ordersRecent[r.store] = (ordersRecent[r.store] || 0) + num(r.orders)
+  const dash: Record<string, Record<string, { spend: number; revenue: number; orders: number; clicks: number | null }>> = {}
+  const dashDay = (store: string, d: string) => ((dash[store] ||= {})[d] ||= { spend: 0, revenue: 0, orders: 0, clicks: null })
+  for (const r of (spendRes.data || []) as { date: string; store: string; spend: number }[]) {
+    const d = String(r.date).slice(0, 10)
+    dashDay(r.store, d).spend += toEur(num(r.spend), AD_SPEND_CURRENCY, d, dayRates)
+  }
+  for (const r of (revRes.data || []) as { date: string; store: string; revenue: number; orders: number }[]) {
+    const d = String(r.date).slice(0, 10)
+    const e = dashDay(r.store, d)
+    e.revenue += toEur(num(r.revenue), STORE_CURRENCY[r.store] || "EUR", d, dayRates)
+    e.orders += num(r.orders)
+  }
+  for (const r of perfRows) {
+    const store = WINDSOR_ACCOUNT_MAP[r.account_name]?.store
+    if (!store || !GMC_STORES.includes(store)) continue
+    const e = dashDay(store, r.date)
+    e.clicks = (e.clicks || 0) + num(r.clicks)
+  }
   const gmcSet: Record<string, { last_sync_at: string | null; last_sync_error: string | null }> = {}
   for (const r of (gmcSetRes.data || []) as { store: string; last_sync_at: string | null; last_sync_error: string | null }[]) gmcSet[r.store] = r
   const disapproved: Record<string, number> = {}
@@ -187,6 +219,10 @@ export async function buildScaling(): Promise<ScalingData> {
   }
 
   const stores = GMC_STORES.map((store, si): StoreScaling => {
+    // Every day on this page is the store's own calendar day, same as the Daily Report and Main Hub
+    const today = dayInTz(STORE_TIMEZONE[store] || "Europe/Amsterdam")
+    const yesterday = addDays(today, -1)
+    const dd = dash[store] || {}
     const rows = campRows.filter((r) => WINDSOR_ACCOUNT_MAP[r.account_name]?.channel === "Google" && WINDSOR_ACCOUNT_MAP[r.account_name]?.store === store)
     // Budget per day: Google's change history (google-ads-direct.ts) for the last 4 weeks, the saved
     // history (google_budget_history) before that. Without either (Windsor fallback) every row carries
@@ -236,15 +272,27 @@ export async function buildScaling(): Promise<ScalingData> {
 
     // ---- whole-account days ----
     const dayMap: Record<string, DayRow> = {}
+    const newRow = (d: string): DayRow => ({ date: d, budget: null, prevBudget: null, spend: 0, clicks: 0, conversions: 0, value: 0, roas: null, cpc: null, onTarget: false })
+    // Budget and Google's conversion count come from the campaigns (Google's own days)
+    const googleClicks: Record<string, number> = {}
     for (const name of Object.keys(byCamp)) {
       const c = byCamp[name]
       for (const d of Object.keys(c.days)) {
         const e = c.days[d]
-        const row = dayMap[d] || (dayMap[d] = { date: d, budget: null, prevBudget: null, spend: 0, clicks: 0, conversions: 0, value: 0, roas: null, cpc: null, onTarget: false })
+        const row = dayMap[d] || (dayMap[d] = newRow(d))
         // a campaign's budget counts on days it ran (paused campaigns still count on their old days)
         if (e.budget != null && (c.status === "ENABLED" || e.spend > 0)) row.budget = (row.budget || 0) + e.budget
-        row.spend += e.spend; row.clicks += e.clicks; row.conversions += e.conv; row.value += e.value
+        row.conversions += e.conv
+        googleClicks[d] = (googleClicks[d] || 0) + e.clicks
       }
+    }
+    // Spend, revenue (value) and clicks: the dashboard's numbers on the store's own day
+    for (const d of Object.keys(dd)) if (d <= today) dayMap[d] ||= newRow(d)
+    for (const d of Object.keys(dayMap)) {
+      const e = dd[d]
+      dayMap[d].spend = e ? e.spend : 0
+      dayMap[d].value = e ? e.revenue : 0
+      dayMap[d].clicks = e && e.clicks != null ? e.clicks : googleClicks[d] || 0
     }
     const sortedDays = Object.keys(dayMap).sort()
     const days = sortedDays.filter((d) => d >= addDays(today, -14)).map((d) => {
@@ -274,7 +322,7 @@ export async function buildScaling(): Promise<ScalingData> {
     // Only the last 3 full days, so a tracking fix shows up here within 3 days
     // (older days keep the old conversions in Google's data for good).
     const googleConv = Math.round(sum(last3, "conversions"))
-    const shopifyOrders = ordersRecent[store] || 0
+    const shopifyOrders = last3.reduce((a, d) => a + (dd[d]?.orders || 0), 0)
     const convOverClicks = prodRows.filter((r) => WINDSOR_ACCOUNT_MAP[r.account_name]?.store === store && String(r.date).slice(0, 10) >= addDays(today, -3) && num(r.conversions) > Math.max(1, num(r.clicks))).length
     if (rows.length > 0 && (googleConv > shopifyOrders * 1.5 + 2 || convOverClicks > 0)) {
       actions.push({
@@ -328,7 +376,7 @@ export async function buildScaling(): Promise<ScalingData> {
       // on-target days in a row, counting back from yesterday, only days after the last budget change
       let streak = 0
       for (let d = yesterday; d >= launchDay && (!lastChange || d > lastChange); d = addDays(d, -1)) {
-        const e = mc.days[d]
+        const e = dayMap[d]
         const r = e ? roasOf(e.value, e.spend) : null
         if (r != null && r >= SOP.targetRoas) streak++
         else break
@@ -353,10 +401,10 @@ export async function buildScaling(): Promise<ScalingData> {
         // 50%+ dip after the last raise → −15%
         let dipped = false
         if (lastChange && changeFrom != null && budget > changeFrom && lastChange >= addDays(today, -10)) {
-          const pre = [1, 2, 3].map((i) => addDays(lastChange!, -i)).filter((d) => mc.days[d])
-          const post = mainDays.filter((d) => d > lastChange! && d <= yesterday)
-          const preSp = pre.reduce((a, d) => a + mc.days[d].spend, 0), preV = pre.reduce((a, d) => a + mc.days[d].value, 0)
-          const postSp = post.reduce((a, d) => a + mc.days[d].spend, 0), postV = post.reduce((a, d) => a + mc.days[d].value, 0)
+          const pre = [1, 2, 3].map((i) => addDays(lastChange!, -i)).filter((d) => dayMap[d])
+          const post = Object.keys(dayMap).filter((d) => d > lastChange! && d <= yesterday)
+          const preSp = pre.reduce((a, d) => a + dayMap[d].spend, 0), preV = pre.reduce((a, d) => a + dayMap[d].value, 0)
+          const postSp = post.reduce((a, d) => a + dayMap[d].spend, 0), postV = post.reduce((a, d) => a + dayMap[d].value, 0)
           const preR = roasOf(preV, preSp), postR = roasOf(postV, postSp)
           if (post.length >= 2 && preR != null && postR != null && postR <= preR * (1 - SOP.dipPct / 100)) {
             dipped = true
@@ -373,7 +421,7 @@ export async function buildScaling(): Promise<ScalingData> {
               rule: "SOP 4: 2–3 on-target days → +20% (small budgets harder)",
             })
           } else {
-            const y = mc.days[yesterday]
+            const y = dayMap[yesterday]
             const yr = y ? roasOf(y.value, y.spend) : null
             actions.push({
               level: "wait",
@@ -394,6 +442,7 @@ export async function buildScaling(): Promise<ScalingData> {
       const m = raw.match(/^shopify_[a-z]+_(\d+)_/i)
       if (!m) continue
       const d = String(r.date).slice(0, 10)
+      if (d > yesterday) continue // full store days only
       const it = items[raw] || (items[raw] = {
         itemId: googleItemId(raw), productId: m[1], title: String(r.product_title || ""),
         spend30: 0, clicks30: 0, conv30: 0, value30: 0, roas30: null, cpc30: null,
@@ -462,7 +511,7 @@ export async function buildScaling(): Promise<ScalingData> {
     actions.sort((a, b) => order[a.level] - order[b.level])
 
     return {
-      store, url: urls[si], stage, stageStep, actions, main, campaigns, days, budgetHistory,
+      store, today, url: urls[si], stage, stageStep, actions, main, campaigns, days, budgetHistory,
       avgSpend3: round2(avgSpend3), avgSpend7: round2(avgSpend7), cpc3,
       tracking: { googleConv, shopifyOrders, convOverClicks }, gmc: gmcInfo,
       exclude, optimise: optimise.slice(0, 50), recheck: recheck.slice(0, 50), winners: winners.slice(0, 50), winnerReady, brandReady,

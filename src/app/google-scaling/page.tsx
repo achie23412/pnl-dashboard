@@ -178,12 +178,12 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       </Panel>
 
       {/* 3. Last 14 days */}
-      <Panel title="Last 14 days (whole account)" sub={`Target ROAS 2.5 · for scaling we only count full days of the main campaign since its last budget change · ${s.budgetHistory ? "Budget = the daily budget on that day (from Google Ads change history)" : "Budget history is not available right now. Only today's budget is shown"}`} pad={false}>
+      <Panel title="Last 14 days (whole account)" sub={`Target ROAS 2.5 · ROAS = Shopify revenue ÷ Google spend, same as the Daily Report · days on the store's own clock · for scaling we only count full days since the main campaign's last budget change · ${s.budgetHistory ? "Budget = the daily budget on that day (from Google Ads change history)" : "Budget history is not available right now. Only today's budget is shown"}`} pad={false}>
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                {["Day", "Budget", "Spend", "Clicks", "CPC", "Conv.", "Conv. value", "ROAS", "On target"].map((h, i) => (
+                {["Day", "Budget", "Spend", "Clicks", "CPC", "Conv. (Google)", "Revenue", "ROAS", "On target"].map((h, i) => (
                   <th key={h} className={`${TH} ${i === 0 ? "text-left" : "text-right"}`}>{h}</th>
                 ))}
               </tr>
@@ -382,9 +382,9 @@ export default function GoogleScalingPage() {
         <EmptyState title="No Google stores found" />
       ) : (
         <>
-          <StoreView s={s} th={data!.thresholds} today={data!.today} />
+          <StoreView s={s} th={data!.thresholds} today={s.today} />
           <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
-            The Google Ads accounts run in EUR. So the SOP&apos;s dollar amounts are converted at today&apos;s ECB rate (1 EUR = {data!.usdPerEur.toFixed(4)} USD). Days use Amsterdam time. Today never counts as a full day. Google data can be a few hours behind and conversions come in late. So ROAS of the last 1–2 days can still go up.
+            The Google Ads accounts run in EUR. So the SOP&apos;s dollar amounts are converted at today&apos;s ECB rate (1 EUR = {data!.usdPerEur.toFixed(4)} USD). Spend, revenue and ROAS are the same numbers as the Daily Report and Main Hub: Shopify revenue ÷ Google spend, each day on the store's own clock (UK, US, IE or AU time). Conversions are Google's own count. Today never counts as a full day. Google data can be a few hours behind and conversions come in late. So ROAS of the last 1–2 days can still go up.
           </div>
         </>
       )}
