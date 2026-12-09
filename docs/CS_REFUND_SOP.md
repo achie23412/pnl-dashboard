@@ -22,7 +22,7 @@ Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box
 ## 2. What exactly went wrong
 1. **Reason:** pick the exact problem from the list (QUALITY, SIZING, SHIPPING, FULFILMENT…). Goodwill is NOT a reason: it is how you paid.
 2. "Other" only when nothing in the list fits.
-3. **Exact problem** (required): which product, which part, what happened, and what you agreed.
+3. **Explain the issue in your own words** (required, at least 30 characters): which product (size / colour), what exactly is wrong, the proof (photo / video / tracking), and what you agreed.
    - Good: "Seam on left sleeve ripped after first wash, photo in ticket. Agreed 20% refund, customer keeps it."
    - Bad: "quality", "goodwill", "customer not happy".
 

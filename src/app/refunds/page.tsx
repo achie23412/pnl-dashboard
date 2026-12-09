@@ -539,16 +539,25 @@ export default function RefundsPage() {
           )}
         </Step>
 
-        <Step n={2} title="What exactly went wrong" sub="This is what the Refund Report and Quality Checks use. Goodwill is not a reason.">
-          <div className="grid md:grid-cols-4 gap-std">
-            <Field label="Reason" hint={reason === "other" ? "Only if nothing in the list fits. Then the exact problem must say what happened." : undefined}>
+        <Step n={2} title="What exactly went wrong" sub="Pick the reason, then explain it. The Refund Report and Quality Checks use this. Goodwill is not a reason.">
+          <div className="grid md:grid-cols-3 gap-std mb-3">
+            <Field label="Reason (pick from the list)" hint={reason === "other" ? "Only if nothing in the list fits. Then explain fully in the box below." : undefined}>
               <PillSelect fullWidth value={reason} onChange={setReason} options={PICK_REASONS.map((r) => ({ value: r.value, label: r.label }))} placeholder="Pick the exact reason" />
             </Field>
-            <div className="md:col-span-3">
-              <Field label="Exact problem (required)" hint={`${EXACT_HINT_TEXT} Also write what was agreed with the customer.`}>
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} style={{ ...inputStyle, minHeight: 56 }} rows={2} placeholder="Seam on left sleeve ripped after first wash, photo in ticket. Agreed 30% refund, customer keeps it." />
-              </Field>
-            </div>
+          </div>
+          <Field label="Explain the issue in your own words (required)">
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className={inputCls}
+              style={{ ...inputStyle, minHeight: 110, lineHeight: 1.5 }}
+              rows={5}
+              placeholder={"Which product (size / colour): Men's Velvet Blazer, M, green\nWhat is wrong: seam on the left sleeve ripped after the first wash\nProof: 2 photos in the CommsLayer ticket\nWhat we agreed: 20% refund, customer keeps it"}
+            />
+          </Field>
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-1 text-[11px]" style={{ color: "var(--text-dim)" }}>
+            <span>Write: which product (size / colour) · what exactly is wrong · proof (photo / video / tracking) · what you agreed with the customer.</span>
+            <span style={{ color: note.trim().length >= 30 ? "var(--green)" : "var(--amber, #f59e0b)" }}>{note.trim().length < 30 ? `${note.trim().length} / 30 characters minimum` : "✓ enough detail"}</span>
           </div>
           {fullRemedy && (
             <div className="text-[11.5px] mt-2" style={{ color: "var(--orange)" }}>

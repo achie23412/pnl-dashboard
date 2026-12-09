@@ -27,7 +27,7 @@ const STEPS: { title: string; lines: string[] }[] = [
     lines: [
       "Reason: pick the exact problem from the list (QUALITY, SIZING, SHIPPING, FULFILMENT…). Goodwill is NOT a reason: it is how you paid.",
       "\"Other\" only when nothing in the list fits.",
-      "Exact problem: which product, which part, what happened, and what you agreed. Good: \"Seam on left sleeve ripped after first wash, photo in ticket. Agreed 20% refund, customer keeps it.\" Bad: \"quality\", \"goodwill\", \"customer not happy\".",
+      "Explain the issue in your own words (box under the reason, at least 30 characters): which product (size / colour), what exactly is wrong, the proof, and what you agreed. Good: \"Seam on left sleeve ripped after first wash, photo in ticket. Agreed 20% refund, customer keeps it.\" Bad: \"quality\", \"goodwill\", \"customer not happy\".",
     ],
   },
   {

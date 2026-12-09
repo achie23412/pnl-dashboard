@@ -32,7 +32,7 @@ function clean(kind: Kind, b: Record<string, unknown>): { row?: Record<string, u
   if (!reason || !REFUND_REASONS.some((r) => r.value === reason)) return { error: "Pick a reason." }
   // Coach Kevin: every refund says EXACTLY what went wrong, not only the category
   const exact = str(b.reason_note)
-  if (!exact || exact.length < 10) return { error: "Write the exact problem (at least a short sentence): what went wrong with which product." }
+  if (!exact || exact.length < (kind === "refund" ? 30 : 10)) return { error: kind === "refund" ? "Explain the issue in your own words (at least 30 characters): which product, what is wrong, proof, what you agreed." : "Write the exact problem (at least a short sentence): what went wrong with which product." }
   const amount = num(b.amount)
   if (amount == null || amount < 0) return { error: "Enter the amount." }
   // Only the shop currencies: an unknown one would be counted as EUR and could slip under the approval limit
