@@ -35,11 +35,19 @@ const APPROVAL = {
 // One status per refund, answering one question first: has the money gone back to the customer?
 // Shopify is the truth for "refunded": a refund made there by hand counts, also while it still waited
 // for the Owner. done = refunded in Shopify; todo = still has to be refunded; check = not known yet.
-type Stage = "done" | "partial" | "todo" | "check" | "unknown" | "rejected"
+// "I refunded it" (refund_confirmed_by/at) is the proof when Shopify can't be checked; when Shopify
+// says something else, the row turns orange so someone looks again.
+type Stage = "done" | "manual" | "mismatch" | "partial" | "todo" | "check" | "unknown" | "rejected"
+const confirmedText = (r: CsRefund) => `confirmed by ${r.refund_confirmed_by}${r.refund_confirmed_at ? `, ${fmtDay(r.refund_confirmed_at.slice(0, 10))}` : ""}`
 function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red" | "grey"; label: string; sub?: string } {
   if (r.shopify_status === "refunded")
     return { stage: "done", tone: "green", label: "✓ Refunded", sub: [r.shopify_refunded_at ? fmtDay(r.shopify_refunded_at.slice(0, 10)) : null, r.shopify_refunded != null ? money(Number(r.shopify_refunded), r.currency) : null].filter(Boolean).join(" · ") + " in Shopify" }
   if (r.approval_status === "rejected") return { stage: "rejected", tone: "grey", label: "Rejected", sub: "no refund" }
+  if (r.refund_confirmed_by) {
+    if (r.shopify_status === "partial" || r.shopify_status === "not_refunded")
+      return { stage: "mismatch", tone: "amber", label: "⚠ Confirmed by hand", sub: `${confirmedText(r)}, but Shopify says ${r.shopify_status === "partial" && r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)}` : "not refunded"}: check it` }
+    return { stage: "manual", tone: "green", label: "✓ Refunded (by hand)", sub: `${confirmedText(r)}${r.shopify_status === "no_order" ? " · Shopify can't check this order" : ""}` }
+  }
   if (r.shopify_status === "partial") return { stage: "partial", tone: "amber", label: "◐ Partly refunded", sub: r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)} in Shopify` : undefined }
   if (r.approval_status === "waiting") return { stage: "todo", tone: "amber", label: "✗ Not refunded yet", sub: "waiting for Owner approval" }
   if (r.shopify_status === "not_refunded") return { stage: "todo", tone: "red", label: "✗ Not refunded yet", sub: "approved: refund it in Shopify" }
@@ -48,6 +56,8 @@ function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red"
 }
 const STAGES: { value: Stage; label: string }[] = [
   { value: "done", label: "Refunded" },
+  { value: "manual", label: "Confirmed by hand" },
+  { value: "mismatch", label: "Confirmed, Shopify disagrees" },
   { value: "todo", label: "Not refunded yet" },
   { value: "partial", label: "Partly refunded" },
   { value: "check", label: "Checking Shopify" },
@@ -208,6 +218,22 @@ export default function RefundsPage() {
     const res = await fetch(`/api/cs-log?kind=refund&id=${r.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, by: loggedBy || "Owner" }) })
     const j = await res.json()
     if (!res.ok) return setSaveMsg({ tone: "error", text: j.error || "Couldn't save the decision." })
+    setRows((x) => x.map((y) => (y.id === r.id ? j.row : y)))
+  }
+
+  // "I refunded it": saves who confirmed and when; "undo" takes it back
+  const confirmRefund = async (r: CsRefund, on: boolean) => {
+    let by = loggedBy.trim()
+    if (on && !by) {
+      by = (prompt("Your name (saved with the confirmation):") || "").trim()
+      if (!by) return
+      setLoggedBy(by)
+    }
+    if (on && !confirm(`Confirm that order ${r.order_number || ""} is refunded (${money(Number(r.amount), r.currency)})? Shopify is still checked every day; if it says something else, this row turns orange.`)) return
+    if (!on && !confirm("Take back the \"I refunded it\" confirmation?")) return
+    const res = await fetch(`/api/cs-log?kind=refund&id=${r.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: on ? "confirm_refund" : "unconfirm_refund", by: by || "Owner" }) })
+    const j = await res.json()
+    if (!res.ok) return setSaveMsg({ tone: "error", text: j.error || "Couldn't save the confirmation." })
     setRows((x) => x.map((y) => (y.id === r.id ? j.row : y)))
   }
 
@@ -542,7 +568,9 @@ export default function RefundsPage() {
         right={(() => {
           const n = (st: Stage) => filtered.filter((r) => lifecycle(r).stage === st).length
           const parts: [string, number, string][] = [
-            ["refunded", n("done"), "var(--green)"],
+            ["refunded", n("done") + n("manual"), "var(--green)"],
+            ["of which by hand", n("manual"), "var(--green)"],
+            ["Shopify disagrees", n("mismatch"), "#ff9f0a"],
             ["not refunded yet", n("todo") + n("partial"), "var(--red)"],
             ["checking", n("check"), "var(--text-muted)"],
             ["can't check", n("unknown"), "var(--text-muted)"],
@@ -618,7 +646,17 @@ export default function RefundsPage() {
                         return (
                           <>
                             <Badge tone={st.tone}>{st.label}</Badge>
-                            {st.sub && <span className="block text-[10.5px] mt-0.5" style={{ color: st.stage === "todo" ? (st.tone === "red" ? "var(--red)" : "var(--amber, #f59e0b)") : "var(--text-dim)" }}>{st.sub}</span>}
+                            {st.sub && <span className="block text-[10.5px] mt-0.5" style={{ color: st.stage === "todo" ? (st.tone === "red" ? "var(--red)" : "var(--amber, #f59e0b)") : st.stage === "mismatch" ? "#ff9f0a" : "var(--text-dim)" }}>{st.sub}</span>}
+                            {["todo", "check", "unknown", "partial"].includes(st.stage) && r.approval_status !== "waiting" && (
+                              <button type="button" onClick={(e) => { e.stopPropagation(); confirmRefund(r, true) }} className="block text-[10.5px] mt-1 font-medium hover:underline" style={{ color: "#64b5ff" }} title="Saves that you refunded it. Shopify is still checked every day.">
+                                ✓ I refunded it
+                              </button>
+                            )}
+                            {(st.stage === "manual" || st.stage === "mismatch") && (
+                              <button type="button" onClick={(e) => { e.stopPropagation(); confirmRefund(r, false) }} className="block text-[10.5px] mt-0.5 hover:underline" style={{ color: "var(--text-dim)" }}>
+                                undo
+                              </button>
+                            )}
                           </>
                         )
                       })()}

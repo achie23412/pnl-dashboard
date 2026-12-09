@@ -148,6 +148,19 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ row: res.data })
   }
 
+  // "I refunded it": CS or Owner confirms by hand that the money went back. Shopify stays the main
+  // check; this is the proof when Shopify can't be checked, and is flagged when Shopify disagrees.
+  if (b.action === "confirm_refund" || b.action === "unconfirm_refund") {
+    const on = b.action === "confirm_refund"
+    if (on && !by) return NextResponse.json({ error: "Fill in your name first." }, { status: 400 })
+    const res = await db.from("cs_refunds")
+      .update({ refund_confirmed_by: on ? by : null, refund_confirmed_at: on ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
+      .eq("id", id).select("*").single()
+    if (res.error) return NextResponse.json({ error: setupHint(res.error.message.includes("refund_confirmed") ? "Run supabase/refund-confirm.sql in Supabase first." : res.error.message) }, { status: 500 })
+    await history(id, by || "Owner", on ? "confirmed_refunded" : "unconfirmed_refunded", {})
+    return NextResponse.json({ row: res.data })
+  }
+
   if (b.action === "edit") {
     const EDITABLE = ["refund_date", "refund_type", "reason", "reason_note", "percentage", "amount", "conversation_url", "threat", "shopify_order_id"] as const
     const upd: Record<string, unknown> = {}

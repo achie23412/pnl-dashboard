@@ -75,6 +75,9 @@ export interface CsRefund {
   shopify_refunded: number | null
   shopify_refunded_at: string | null
   shopify_checked_at: string | null
+  // "I refunded it": who confirmed by hand that the money went back, and when (proof when Shopify can't be checked)
+  refund_confirmed_by?: string | null
+  refund_confirmed_at?: string | null
   attachments: { path: string; name: string; type: string; size: number; uploaded_at: string; by: string | null }[]
 }
 

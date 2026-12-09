@@ -162,6 +162,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
           <div>Amount logged: {money(Number(row.amount), row.currency)}{row.amount_eur != null && row.currency !== "EUR" ? ` (€${Number(row.amount_eur).toFixed(2)})` : ""}</div>
           <div>Refunded in Shopify: {row.shopify_refunded != null ? money(Number(row.shopify_refunded), row.currency) : "not checked yet"}{row.shopify_refunded_at ? ` · ${when(row.shopify_refunded_at)}` : ""}</div>
           {row.shopify_checked_at && <div style={{ color: "var(--text-dim)" }}>Last checked {when(row.shopify_checked_at)}</div>}
+          {row.refund_confirmed_by && <div style={{ color: "var(--green)" }}>✓ &quot;I refunded it&quot; by {row.refund_confirmed_by}{row.refund_confirmed_at ? ` · ${when(row.refund_confirmed_at)}` : ""}</div>}
           {row.approved_by && <div>{row.approval_status === "rejected" ? "Rejected" : "Approved"} by {row.approved_by}{row.approved_at ? ` · ${when(row.approved_at)}` : ""}</div>}
           {row.shopify_status === "no_order" && (
             <div className="mt-1.5">
