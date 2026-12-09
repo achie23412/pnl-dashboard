@@ -10,7 +10,7 @@ import { FilterSelect, passes, type FilterValue } from "@/components/FilterSelec
 import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { RelatedPages } from "@/components/RelatedPages"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
-import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, dropStopped } from "@/lib/constants"
+import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_COLORS, dropStopped } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 import { useLiveReload } from "@/lib/live"
@@ -75,11 +75,14 @@ const PERIODS = [
 ]
 // % change vs the period before; up = good for revenue/orders/ROAS/profit, bad for costs
 function Delta({ now, prev, upGood, same }: { now: number; prev: number; upGood: boolean; same?: boolean }) {
-  if (same && Math.round(now) === Math.round(prev)) return <span style={{ color: "var(--text-dim)" }}>= same</span>
-  if (!prev || Math.abs(prev) < 0.005) return <span style={{ color: "var(--text-dim)" }}>—</span>
+  const pill = (text: string, color: string) => (
+    <span className="inline-flex items-center rounded-full px-2 py-[1px] text-[11.5px] font-medium tabular-nums" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>{text}</span>
+  )
+  if (same && Math.round(now) === Math.round(prev)) return pill("= same", "var(--text-muted)")
+  if (!prev || Math.abs(prev) < 0.005) return pill("new", "var(--text-muted)")
   const ch = ((now - prev) / Math.abs(prev)) * 100
   const good = upGood ? ch >= 0 : ch <= 0
-  return <span style={{ color: good ? "var(--green)" : "var(--red)" }}>{ch >= 0 ? "+" : "−"}{Math.abs(ch).toFixed(0)}%</span>
+  return pill(`${ch >= 0 ? "↑" : "↓"} ${Math.abs(ch).toFixed(0)}%`, good ? "var(--green)" : "var(--red)")
 }
 const SPLIT = [
   { key: "cogs", label: "COGS", color: "#c7c9d1" },
@@ -292,7 +295,19 @@ export default function ProfitLossPage() {
           value={storeF}
           onChange={setStoreF}
         />
-        <PillSelect label="Days" value={period} onChange={setPeriod} options={PERIODS} />
+        <div className="inline-flex rounded-lg p-[3px] gap-[2px]" style={{ background: "rgba(118,118,128,0.14)", border: "1px solid rgba(255,255,255,0.06)" }}>
+          {PERIODS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              onClick={() => setPeriod(o.value)}
+              className="px-2.5 py-1 rounded-md text-[12px] font-medium whitespace-nowrap transition-colors"
+              style={period === o.value ? { background: "rgba(10,132,255,0.22)", color: "#cfe6ff" } : { color: "var(--text-muted)" }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
         {period === "month" && (
           <PillSelect
             label="Month"
@@ -320,8 +335,8 @@ export default function ProfitLossPage() {
             const pFees = prevTotal.mb + prevTotal.txn
             const part: Record<string, number> = { cogs: t.cogs, ad: t.ad, fees, refunds: t.refunds, profit: Math.max(0, t.profit) }
             const prevLabel = rangeLabel(pFrom, pToCapped)
-            const big = "text-[26px] md:text-[30px] font-light tabular-nums leading-none"
-            const lab = "text-[11px] tracking-[0.12em] uppercase"
+            const big = "text-[24px] md:text-[28px] font-medium tracking-[-0.01em] tabular-nums leading-none"
+            const lab = "text-[11.5px] tracking-[0.06em] uppercase font-medium"
             const kpis = [
               { label: "Orders", v: String(t.orders), d: <Delta now={t.orders} prev={prevTotal.orders} upGood same /> },
               { label: "Revenue", v: eur0(t.gross), d: <Delta now={t.gross} prev={prevTotal.gross} upGood /> },
@@ -333,17 +348,21 @@ export default function ProfitLossPage() {
             ]
             const money = (n: number) => eur(n)
             const pc = (n: number) => (n > 0.005 ? "var(--green)" : n < -0.005 ? "var(--red)" : "var(--text-muted)")
-            const row = (label: React.ReactNode, l: Line, strong = false) => (
+            const row = (label: React.ReactNode, l: Line, strong = false, dot?: string) => (
               <>
-                <td className="px-4 py-3.5 text-left" style={{ color: "var(--text)", fontWeight: strong ? 600 : 500 }}>{label}</td>
+                <td className="px-4 py-3.5 text-left" style={{ color: "var(--text)", fontWeight: strong ? 600 : 500 }}>
+                  <span className="inline-flex items-center gap-2.5">{dot && <span className="w-2 h-2 rounded-full shrink-0" style={{ background: dot }} />}{label}</span>
+                </td>
                 <td className="px-4 py-3.5 text-right">{l.orders}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.gross)}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.cogs)}{l.cogsEst > 0.005 ? "*" : ""}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.ad)}</td>
                 <td className="px-4 py-3.5 text-right" style={{ color: l.refunds > 0.005 ? "var(--red)" : undefined }}>{money(l.refunds)}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.mb + l.txn)}</td>
-                <td className="px-4 py-3.5 text-right" style={{ color: pc(l.profit) }}>{money(l.profit)}</td>
-                <td className="px-4 py-3.5 text-right" style={{ color: l.profitPct === null ? undefined : pc(l.profitPct) }}>{pct(l.profitPct) || "–"}</td>
+                <td className="px-4 py-3.5 text-right font-semibold" style={{ color: pc(l.profit) }}>{money(l.profit)}</td>
+                <td className="px-4 py-3.5 text-right">
+                  {l.profitPct === null ? "–" : <span className="inline-flex rounded-full px-2 py-[1px] text-[12px] font-medium" style={{ color: pc(l.profitPct), background: `color-mix(in srgb, ${pc(l.profitPct)} 14%, transparent)` }}>{pct(l.profitPct)}</span>}
+                </td>
                 <td className="px-4 py-3.5 text-right">{xr(l.roas) || "–"}</td>
               </>
             )
@@ -351,35 +370,35 @@ export default function ProfitLossPage() {
               <div key={`report-${scopeKey}`} className="glass rounded-2xl p-5 md:p-8 mb-4">
                 <div className="flex flex-wrap items-start justify-between gap-2 mb-6">
                   <div>
-                    <div className="text-[28px] md:text-[34px] font-light leading-tight" style={{ color: "var(--text)" }}>Profit &amp; Loss</div>
-                    <div className="text-[14px] md:text-[16px] mt-1" style={{ color: "var(--text-muted)" }}>
+                    <div className="text-[18px] md:text-[20px] font-semibold tracking-[-0.01em]" style={{ color: "var(--text)" }}>
                       {from === to ? fmtDay(from, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : `${fmtDay(from, { day: "numeric", month: "long" })} – ${fmtDay(to, { day: "numeric", month: "long", year: "numeric" })}`} · {scopeLabel} · EUR
                     </div>
                   </div>
-                  <div className={lab} style={{ color: "var(--text-dim)" }}>% = vs {prevLabel}</div>
+                  <div className="text-[12px] rounded-full px-3 py-1" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}>% = vs {prevLabel}</div>
                 </div>
 
                 <div className="rounded-2xl grid md:grid-cols-[minmax(220px,1fr)_2.4fr] mb-4" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}>
                   <div className="p-5 md:p-7 md:border-r" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
                     <div className={lab} style={{ color: "var(--text-dim)" }}>Profit</div>
-                    <div className="text-[44px] md:text-[52px] font-light tabular-nums leading-none mt-3" style={{ color: t.profit >= 0 ? "var(--green)" : "var(--red)" }}>{eur0(t.profit)}</div>
-                    <div className="text-[13px] mt-3" style={{ color: "var(--text-dim)" }}>
-                      {t.profit - prevTotal.profit >= 0 ? "+" : "−"}{eur0(Math.abs(t.profit - prevTotal.profit))} vs {prevLabel}{" "}
+                    <div className="text-[44px] md:text-[52px] font-semibold tracking-[-0.02em] tabular-nums leading-none mt-3" style={{ color: t.profit >= 0 ? "var(--green)" : "var(--red)" }}>{eur0(t.profit)}</div>
+                    <div className="flex flex-wrap items-center gap-2 mt-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
                       <Delta now={t.profit} prev={prevTotal.profit} upGood />
+                      <span>{t.profit - prevTotal.profit >= 0 ? "+" : "−"}{eur0(Math.abs(t.profit - prevTotal.profit))} vs {prevLabel}</span>
                     </div>
+                    {t.profitPct !== null && <div className="text-[12.5px] mt-2" style={{ color: "var(--text-dim)" }}>{t.profitPct.toFixed(1)}% margin on {eur0(t.gross)} revenue</div>}
                   </div>
                   <div className="p-5 md:p-7">
                     <div className={lab} style={{ color: "var(--text-dim)" }}>Where each euro of revenue went</div>
-                    <div className="flex h-[22px] rounded-full overflow-hidden mt-4" style={{ background: "rgba(255,255,255,0.05)" }}>
+                    <div className="flex h-[14px] gap-[3px] mt-5">
                       {t.gross > 0 && SPLIT.map((x) => part[x.key] > 0 && (
-                        <div key={x.key} style={{ width: `${(part[x.key] / Math.max(t.gross, part.cogs + part.ad + part.fees + part.refunds + part.profit)) * 100}%`, background: x.color }} title={`${x.label}: ${eur(part[x.key])}`} />
+                        <div key={x.key} className="rounded-full" style={{ width: `${(part[x.key] / Math.max(t.gross, part.cogs + part.ad + part.fees + part.refunds + part.profit)) * 100}%`, background: x.color }} title={`${x.label}: ${eur(part[x.key])}`} />
                       ))}
                     </div>
                     <div className="grid grid-cols-3 md:grid-cols-5 gap-3 mt-4">
                       {SPLIT.map((x) => (
                         <div key={x.key}>
-                          <div className="flex items-center gap-2 text-[13px]" style={{ color: "var(--text-muted)" }}><span className="w-2 h-2 rounded-full" style={{ background: x.color }} />{x.label}</div>
-                          <div className="text-[18px] tabular-nums mt-1" style={{ color: "var(--text)" }}>{t.gross > 0 ? `${Math.round(((x.key === "profit" ? t.profit : part[x.key]) / t.gross) * 100)}%` : "—"}</div>
+                          <div className="flex items-center gap-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}><span className="w-2.5 h-2.5 rounded-[3px]" style={{ background: x.color }} />{x.label}</div>
+                          <div className="text-[20px] font-medium tabular-nums mt-1" style={{ color: "var(--text)" }}>{t.gross > 0 ? `${Math.round(((x.key === "profit" ? t.profit : part[x.key]) / t.gross) * 100)}%` : "—"}</div>
                           <div className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{eur0(x.key === "profit" ? t.profit : part[x.key])}</div>
                         </div>
                       ))}
@@ -408,11 +427,11 @@ export default function ProfitLossPage() {
                     </thead>
                     <tbody>
                       {storeLines.filter((s) => s.line.gross > 0 || s.line.ad > 0 || s.line.refunds > 0).map((s) => (
-                        <tr key={s.store} style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>{row(s.store, s.line)}</tr>
+                        <tr key={s.store} className="row-hover" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>{row(s.store, s.line, false, STORE_COLORS[s.store] || "#666")}</tr>
                       ))}
-                      <tr style={{ borderTop: "2px solid rgba(255,255,255,0.14)" }}>{row("Total", t, true)}</tr>
+                      <tr style={{ borderTop: "1px solid rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.03)" }}>{row("Total", t, true)}</tr>
                       {showMtd && (
-                        <tr style={{ borderTop: "2px solid rgba(255,255,255,0.14)" }}>
+                        <tr style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                           {row(<div className="leading-tight">Month to date<div className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>{fmtDay(mtdFrom, { day: "numeric" })} – {fmtDay(to)}</div></div>, mtd, true)}
                         </tr>
                       )}
