@@ -1,0 +1,97 @@
+// Keep the refund log in sync with Shopify by itself:
+// 1. A refund CS logged without "Find" (no Shopify order linked) is looked up by store + order number,
+//    and gets the Shopify order id, products, customer and order total.
+// 2. When CS logged a refund AND the Shopify import added the same refund, they become one row: CS's
+//    reason, note, name and ticket stay; amount, date and products come from Shopify (Shopify is the
+//    truth). The import's copy is removed.
+import { SHOPIFY_STORES } from "@/lib/constants"
+import { getShopifyToken } from "@/lib/shopify-sessions"
+import { getServiceClient } from "@/lib/supabase"
+
+const IMPORTED_BY = "Shopify (auto-import)" // same as refund-import.ts (no import cycle)
+const digits = (s: string | null) => String(s || "").replace(/\D/g, "")
+
+type Item = { title: string; variant: string | null; qty: number; price: number; product_id: string | null }
+type FoundOrder = { id: string; total: number; currency: string; email: string | null; items: Item[] }
+
+async function findOrder(store: string, orderDigits: string): Promise<FoundOrder | null> {
+  const cfg = SHOPIFY_STORES[store]
+  if (!cfg || !orderDigits) return null
+  const token = await getShopifyToken(cfg.domain, cfg.envKey).catch(() => null)
+  if (!token) return null
+  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&name=${encodeURIComponent("#" + orderDigits)}&fields=id,name,total_price,currency,email,line_items`, {
+    headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(10000),
+  }).catch(() => null)
+  if (!res?.ok) return null
+  type L = { title: string; variant_title: string | null; quantity: number; price: string; product_id: number | null }
+  const o = ((await res.json()).orders || []).find((x: { name: string }) => digits(x.name) === orderDigits)
+  if (!o) return null
+  return {
+    id: String(o.id), total: parseFloat(o.total_price) || 0, currency: o.currency, email: o.email || null,
+    items: ((o.line_items || []) as L[]).map((li) => ({ title: li.title, variant: li.variant_title, qty: li.quantity, price: parseFloat(li.price) || 0, product_id: li.product_id ? String(li.product_id) : null })),
+  }
+}
+
+type Row = {
+  id: number; store: string; order_number: string; shopify_order_id: string | null; logged_by: string | null
+  reason_note: string | null; amount: number; percentage: number | null; refund_type: string; refund_date: string
+  items: Item[] | null; customer_email: string | null; order_total: number | null; amount_eur: number | null
+  shopify_status: string; shopify_refunded: number | null; shopify_refunded_at: string | null; shopify_checked_at: string | null
+}
+
+export async function linkAndMergeRefunds(limit = 25): Promise<{ linked: number; merged: number; notFound: number }> {
+  const db = getServiceClient()
+  const now = new Date().toISOString()
+  let linked = 0, merged = 0, notFound = 0
+
+  // 1) Link rows that have no Shopify order (least recently tried first)
+  const { data: loose } = await db.from("cs_refunds").select("*").is("shopify_order_id", null)
+    .order("shopify_checked_at", { ascending: true, nullsFirst: true }).limit(limit)
+  for (const r of (loose || []) as Row[]) {
+    const o = await findOrder(r.store, digits(r.order_number))
+    if (!o) {
+      notFound++
+      await db.from("cs_refunds").update({ shopify_status: "no_order", shopify_checked_at: now }).eq("id", r.id)
+      continue
+    }
+    const upd: Record<string, unknown> = { shopify_order_id: o.id, shopify_status: "checking", shopify_checked_at: null, updated_at: now }
+    if (!r.items?.length) upd.items = o.items
+    if (!r.customer_email && o.email) upd.customer_email = o.email
+    if (r.order_total == null) upd.order_total = o.total
+    if (!(Number(r.amount) > 0) && r.percentage != null) upd.amount = Math.round(o.total * r.percentage) / 100
+    const res = await db.from("cs_refunds").update(upd).eq("id", r.id)
+    if (!res.error) linked++
+  }
+
+  // 2) Merge a CS row and the import's copy of the same refund (one of each on an order)
+  const since = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10)
+  const { data: recent } = await db.from("cs_refunds").select("*").gte("refund_date", since).not("shopify_order_id", "is", null).limit(2000)
+  const groups = new Map<string, Row[]>()
+  for (const r of (recent || []) as Row[]) {
+    const k = `${r.store}|${r.shopify_order_id}`
+    groups.set(k, [...(groups.get(k) || []), r])
+  }
+  for (const list of Array.from(groups.values())) {
+    const imported = list.filter((r) => r.logged_by === IMPORTED_BY)
+    const byHand = list.filter((r) => r.logged_by !== IMPORTED_BY)
+    if (imported.length !== 1 || byHand.length !== 1) continue
+    const [imp] = imported
+    const [cs] = byHand
+    const tag = (imp.reason_note || "").match(/\[shopify-refund:[^\]]+\]/)?.[0] || ""
+    const differs = Math.abs((Number(cs.amount) || 0) - (Number(imp.amount) || 0)) > 0.01
+    const extra = differs ? ` (CS logged ${Number(cs.amount).toFixed(2)}, Shopify refunded ${Number(imp.amount).toFixed(2)})` : ""
+    const upd: Record<string, unknown> = {
+      amount: imp.amount, amount_eur: imp.amount_eur, percentage: imp.percentage, refund_type: imp.refund_type,
+      refund_date: imp.refund_date, order_total: cs.order_total ?? imp.order_total, customer_email: cs.customer_email || imp.customer_email,
+      items: imp.items?.length ? imp.items : cs.items,
+      shopify_status: imp.shopify_status, shopify_refunded: imp.shopify_refunded, shopify_refunded_at: imp.shopify_refunded_at, shopify_checked_at: imp.shopify_checked_at,
+      reason_note: `${(cs.reason_note || "").trim()}${extra} ${tag}`.trim(),
+      updated_at: now,
+    }
+    const u = await db.from("cs_refunds").update(upd).eq("id", cs.id)
+    if (u.error) continue
+    const d = await db.from("cs_refunds").delete().eq("id", imp.id)
+    if (!d.error) merged++
+  }
+  return { linked, merged, notFound }
+}

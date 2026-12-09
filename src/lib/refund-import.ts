@@ -119,6 +119,10 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
       const { data: logged, error } = await db.from("cs_refunds").select("shopify_order_id,logged_by,reason_note").eq("store", store).in("shopify_order_id", ids)
       if (error) throw new Error(error.message)
       const byHand = new Set((logged || []).filter((r) => r.logged_by !== IMPORTED_BY).map((r) => String(r.shopify_order_id)))
+      // CS rows logged without "Find" have no order id yet: match those on the order number
+      const { data: loose } = await db.from("cs_refunds").select("order_number").eq("store", store).is("shopify_order_id", null).neq("logged_by", IMPORTED_BY)
+      const looseNums = new Set((loose || []).map((r) => String(r.order_number || "").replace(/\D/g, "")))
+      for (const o of orders) if (looseNums.has(o.name.replace(/\D/g, ""))) byHand.add(o.legacyResourceId)
       const notes = (logged || []).map((r) => String(r.reason_note || "")).join(" ")
 
       const rows: Record<string, unknown>[] = []
