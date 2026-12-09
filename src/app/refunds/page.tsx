@@ -88,8 +88,10 @@ type Picked = OrderItem & { picked: boolean; refundQty: number }
 
 // Kevin (Ascend): every refund needs the EXACT reason, so the Refund Report can tie reasons to products.
 // "Other", the old "Goodwill" / "Sizing (old)" codes, or no written problem = still needs an exact reason.
+// Only refunds logged from REASON_REQUIRED_FROM on (the user, 9 Dec 2026: old ones don't need a reason).
 const VAGUE_REASONS = ["other", "goodwill", "size_fit"]
-const needsReason = (r: CsRefund) => VAGUE_REASONS.includes(r.reason) || cleanNote(r.reason_note).length < 10
+const REASON_REQUIRED_FROM = "2026-12-09T11:43:00Z"
+const needsReason = (r: CsRefund) => r.created_at >= REASON_REQUIRED_FROM && (VAGUE_REASONS.includes(r.reason) || cleanNote(r.reason_note).length < 30)
 
 function Step({ n, title, sub, children }: { n: number; title: string; sub?: string; children: React.ReactNode }) {
   return (
@@ -393,7 +395,7 @@ export default function RefundsPage() {
       description="Log every refund here with the exact reason, then refund it in Shopify. The dashboard checks Shopify to see that every refund really went out, and the Refund Report ties the reasons to products. Follow the CS SOP below."
       stats={[
         { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: "logged here, but the money didn't go out (fully)", color: notDone.length ? "var(--red)" : undefined },
-        { label: "Needs an exact reason", value: loading ? "—" : String(vague.length), sub: "\"Other\", old \"Goodwill\" or no problem written", color: vague.length ? "var(--amber, #f59e0b)" : undefined },
+        { label: "Needs an exact reason", value: loading ? "—" : String(vague.length), sub: "new refunds with \"Other\" or no explanation", color: vague.length ? "var(--amber, #f59e0b)" : undefined },
         { label: "Refunded (last 30 days)", value: loading ? "—" : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds` },
         { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
       ]}

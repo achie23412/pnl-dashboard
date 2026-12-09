@@ -42,4 +42,4 @@ Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box
 - ✓ Refunded = done.
 - ✗ Not refunded yet / ◐ Partly refunded = refund (the rest) in Shopify now.
 - ? Can't check = refunded outside Shopify (e.g. PayPal): click "✓ I refunded it".
-- Once a week: click **Needs exact reason** above the list, open each row, pick the exact reason and write the problem.
+- Every day: click **Needs exact reason** above the list (new refunds only, e.g. ones imported from Shopify), open each row, pick the exact reason and explain the issue. Older refunds don't need it.
