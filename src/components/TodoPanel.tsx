@@ -48,6 +48,8 @@ const STORE_SHORT: Record<string, string> = {
   "Susan & Allen": "S&A",
   "Helen Downey": "HD",
 }
+// Each store once ("W&F · C&C · S&A"), not once per item
+const storesOf = (items: MustDo[]) => Array.from(new Set(items.map((i) => (i.store ? STORE_SHORT[i.store] || i.store : null)).filter(Boolean))).join(" · ")
 type Group = { id: string; title: string; items: MustDo[]; done: boolean; high: boolean; first: MustDo }
 // The first number in a title, and the title with that number taken out ("Fix the address on # orders")
 const numIn = (t: string) => {
@@ -382,9 +384,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                       <div className="flex items-center gap-2">
                         <Check done={g.done} onClick={() => g.items.filter((i) => i.done === g.done).forEach((i) => toggleAuto(i))} label={g.title} />
                         <button className="flex-1 min-w-0 text-left flex items-center gap-2" onClick={() => setOpenWhy(isOpen ? null : g.id)} aria-expanded={isOpen} title="Click to see why and how to fix">
-                          <span className="truncate text-[12.5px] font-medium" style={{ color: "var(--text)", textDecoration: g.done ? "line-through" : undefined }}>{g.title}</span>
-                          <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
-                            {g.items.length > 1 ? g.items.map((i) => (i.store ? STORE_SHORT[i.store] || i.store : null)).filter(Boolean).join(" · ") : g.first.store ? STORE_SHORT[g.first.store] || g.first.store : g.first.source.split(":")[0]}
+                          <span className="truncate min-w-[40%] text-[12.5px] font-medium" style={{ color: "var(--text)", textDecoration: g.done ? "line-through" : undefined }}>{g.title}</span>
+                          <span className="shrink-0 max-w-[40%] truncate text-[10.5px]" style={{ color: "var(--text-dim)" }}>
+                            {g.items.length > 1 ? storesOf(g.items) : g.first.store ? STORE_SHORT[g.first.store] || g.first.store : g.first.source.split(":")[0]}
                           </span>
                         </button>
                         {href && !g.done && (
