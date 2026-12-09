@@ -51,6 +51,12 @@ export default function InboxQueuePage() {
   const [saving, setSaving] = useState(false)
   const [nextAt, setNextAt] = useState<number | null>(null)
   const [, tick] = useState(0)
+  // Tile filter: open / too late / P1 (Waiting on us uses the State filter). Deep link: ?show=open|waiting|late|p1
+  const [show, setShow] = useState<"open" | "late" | "p1" | null>(null)
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "open" || v === "late" || v === "p1") { setShow(v); setFState(EMPTY_FILTER) }
+  }, [])
 
   // silent = live reload: no "Refreshing…", no error banner, keep the old rows if it fails.
   const load = useCallback(async (fresh = false, silent = false) => {
@@ -105,14 +111,39 @@ export default function InboxQueuePage() {
 
   const rows = useMemo(() => data?.rows || [], [data])
   const stateOf = (r: InboxRow) => (r.waiting_on_us ? "waiting" : r.status !== "open" ? "pending" : r.details === "pending" ? "unchecked" : "replied")
+  const isOpen = (r: InboxRow) => r.status === "open"
+  const isP1 = (r: InboxRow) => r.priority === "P1" && r.status !== "resolved"
   const shown = rows.filter((r) =>
     passes(fStore, r.store || "Unknown") && passes(fPrio, r.priority) && passes(fState, stateOf(r)) &&
+    (show !== "open" || isOpen(r)) && (show !== "late" || r.sla_breached) && (show !== "p1" || isP1(r)) &&
     (!q || [r.subject, r.customer, r.email, r.order_number, String(r.display_id)].some((x) => x?.toLowerCase().includes(q.toLowerCase()))))
   const waiting = rows.filter((r) => r.waiting_on_us)
   const breached = rows.filter((r) => r.sla_breached)
-  const p1 = rows.filter((r) => r.priority === "P1" && r.status !== "resolved")
+  const p1 = rows.filter(isP1)
   const waits = waiting.map((r) => Date.now() - Date.parse(r.waiting_since!)).sort((a, b) => a - b)
   const medianWait = waits.length ? waits[Math.floor(waits.length / 2)] : null
+
+  // Click a tile → the list shows exactly those (click again = all)
+  const jump = () => setTimeout(() => document.getElementById("inbox-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
+  const withHint = (sub: string, on: boolean) => [sub, hint(on)].filter(Boolean).join(" · ")
+  const pick = (v: "open" | "late" | "p1") => {
+    setFPrio(EMPTY_FILTER)
+    setFState(EMPTY_FILTER)
+    if (show === v) setShow(null)
+    else { setShow(v); jump() }
+  }
+  const waitingOnly = !show && !fPrio.values.length && fState.mode === "include" && fState.values.length === 1 && fState.values[0] === "waiting"
+  const pickWaiting = () => {
+    setShow(null)
+    setFPrio(EMPTY_FILTER)
+    if (waitingOnly) setFState(EMPTY_FILTER)
+    else { setFState({ mode: "include", values: ["waiting"] }); jump() }
+  }
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("show") === "waiting") setFState({ mode: "include", values: ["waiting"] })
+  }, [])
 
   const openRow = (r: InboxRow) => {
     setOpen(open === r.key ? null : r.key)
@@ -155,10 +186,10 @@ export default function InboxQueuePage() {
       description={`All CommsLayer tickets from every store. "Waiting" = the customer wrote last and we did not reply yet. Goal: first reply within ${data?.slaHours ?? 2} hours (our own CS playbook rule; the websites promise 24 hours). P1/P2/P3 = how urgent, from the playbook.`}
       actions={<Button onClick={() => load(true)} disabled={loading}>{loading ? "Refreshing…" : "Refresh"}</Button>}
       stats={[
-        { label: "Open tickets", value: data ? String(rows.filter((r) => r.status === "open").length) : "—", sub: `${rows.filter((r) => r.status !== "open").length} pending` },
-        { label: "Waiting on us", value: data ? String(waiting.length) : "—", sub: medianWait != null ? `median wait ${ago(new Date(Date.now() - medianWait).toISOString())}` : "" },
-        { label: "Too late (SLA)", value: data ? String(breached.length) : "—", sub: `no reply for over ${data?.slaHours ?? 2}h`, color: breached.length ? "var(--red)" : undefined },
-        { label: "P1 open", value: data ? String(p1.length) : "—", sub: "dispute, lawyer, AMEX", color: p1.length ? "var(--red)" : undefined },
+        { label: "Open tickets", value: data ? String(rows.filter(isOpen).length) : "—", sub: withHint(`${rows.filter((r) => r.status !== "open").length} pending`, show === "open"), active: show === "open", onClick: () => pick("open") },
+        { label: "Waiting on us", value: data ? String(waiting.length) : "—", sub: withHint(medianWait != null ? `median wait ${ago(new Date(Date.now() - medianWait).toISOString())}` : "", waitingOnly), active: waitingOnly, onClick: pickWaiting },
+        { label: "Too late (SLA)", value: data ? String(breached.length) : "—", sub: withHint(`no reply for over ${data?.slaHours ?? 2}h`, show === "late"), color: breached.length ? "var(--red)" : undefined, active: show === "late", onClick: () => pick("late") },
+        { label: "P1 open", value: data ? String(p1.length) : "—", sub: withHint("dispute, lawyer, AMEX", show === "p1"), color: p1.length ? "var(--red)" : undefined, active: show === "p1", onClick: () => pick("p1") },
         { label: "Resolved today", value: data ? String(data.resolvedToday ?? 0) : "—" },
       ]}
     >
@@ -181,6 +212,7 @@ export default function InboxQueuePage() {
         ]} value={fState} onChange={setFState} />
       </FilterBar>
 
+      <div id="inbox-list" />
       {!data && !error && <Loading>Loading CommsLayer tickets…</Loading>}
       {data && shown.length === 0 && <EmptyState title={rows.length ? "No tickets match these filters" : "No tickets: all done"}>{rows.length ? "Change the filters to see other tickets." : "There are no open or pending tickets in CommsLayer."}</EmptyState>}
       {data && shown.length > 0 && (

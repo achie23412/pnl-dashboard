@@ -59,6 +59,15 @@ export default function PriceLadderPage() {
   const [setupNeeded, setSetupNeeded] = useState(false)
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterStatus, setFilterStatus] = useState<FilterValue>(EMPTY_FILTER)
+  // tile filter: only ladders ready for the next step
+  const [onlyReady, setOnlyReady] = useState(false)
+
+  // deep link: ?show=active, ?show=ready or ?show=completed
+  useEffect(() => {
+    const show = new URLSearchParams(window.location.search).get("show")
+    if (show === "active" || show === "completed") setFilterStatus({ mode: "include", values: [show] })
+    if (show === "ready") setOnlyReady(true)
+  }, [])
   const [acting, setActing] = useState<number | null>(null)
   const [expanded, setExpanded] = useState<number | null>(null)
 
@@ -174,10 +183,22 @@ export default function PriceLadderPage() {
 
   const stores = Array.from(new Set(ladders.map((l) => l.store)))
   const statuses = Array.from(new Set(ladders.map((l) => l.status)))
+  // same rule as the "Ready for next step" count from the API
+  const isReady = (l: Ladder) => l.can_advance && !l.is_last
   const filtered = ladders.filter((l) => {
     if (!passes(filterStore, l.store)) return false
     if (!passes(filterStatus, l.status)) return false
+    if (onlyReady && !isReady(l)) return false
     return true
+  })
+
+  const jump = () => setTimeout(() => document.getElementById("ladders-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
+  const statusOn = (v: string) => filterStatus.mode === "include" && filterStatus.values.length === 1 && filterStatus.values[0] === v
+  const statusTile = (v: string) => ({
+    sub: hint(statusOn(v)),
+    active: statusOn(v),
+    onClick: () => { if (statusOn(v)) setFilterStatus(EMPTY_FILTER); else { setOnlyReady(false); setFilterStatus({ mode: "include", values: [v] }); jump() } },
   })
 
   const money = (n: number, store: string) =>
@@ -216,9 +237,13 @@ export default function PriceLadderPage() {
       breadcrumb="Front End → Price Ladder"
       description="Raise a price in small steps, not one big jump. Check orders per day after each step. Only go to the next step if orders stay about the same."
       stats={[
-        { label: "Active ladders", value: summary ? String(summary.active) : "—" },
-        { label: "Ready for next step", value: summary ? String(summary.ready) : "—", color: summary && summary.ready > 0 ? "var(--green)" : undefined },
-        { label: "Completed", value: summary ? String(summary.completed) : "—" },
+        { label: "Active ladders", value: summary ? String(summary.active) : "—", ...statusTile("active") },
+        {
+          label: "Ready for next step", value: summary ? String(summary.ready) : "—", color: summary && summary.ready > 0 ? "var(--green)" : undefined,
+          sub: hint(onlyReady), active: onlyReady,
+          onClick: () => { if (onlyReady) setOnlyReady(false); else { setFilterStatus(EMPTY_FILTER); setOnlyReady(true); jump() } },
+        },
+        { label: "Completed", value: summary ? String(summary.completed) : "—", ...statusTile("completed") },
       ]}
       actions={
         <div className="flex gap-2">
@@ -301,6 +326,7 @@ export default function PriceLadderPage() {
         </Panel>
       )}
 
+      <div id="ladders-table" />
       <FilterBar>
         <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
         <FilterSelect label="Status" options={statuses} value={filterStatus} onChange={setFilterStatus} />
@@ -490,6 +516,10 @@ export default function PriceLadderPage() {
             </table>
           </div>
         </Panel>
+      )}
+
+      {!loading && ladders.length > 0 && filtered.length === 0 && (
+        <EmptyState title="No ladders match these filters">Remove the store or status filter{onlyReady ? ", or click the Ready tile again" : ""}.</EmptyState>
       )}
 
       {!loading && ladders.length === 0 && !error && !setupNeeded && (

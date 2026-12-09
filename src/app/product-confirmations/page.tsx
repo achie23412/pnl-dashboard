@@ -45,6 +45,11 @@ export default function ProductConfirmationsPage() {
   }, [])
 
   useEffect(() => { load() }, [load])
+  // Deep link from other pages: ?show=pending|replied|shipped
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "pending" || v === "replied" || v === "shipped") setFilter(v)
+  }, [])
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault()
@@ -98,6 +103,19 @@ export default function ProductConfirmationsPage() {
     shipped: items.filter(i => i.status === "shipped").length,
   }
 
+  // Click a tile → the list shows exactly those (click again = all)
+  const tile = (v: "pending" | "replied" | "shipped") => ({
+    sub: filter === v ? "Showing only these · click again for all" : "Click to see only these",
+    active: filter === v,
+    onClick: () => {
+      if (filter === v) setFilter("all")
+      else {
+        setFilter(v)
+        setTimeout(() => document.getElementById("confirmations-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+      }
+    },
+  })
+
   const INPUT = "w-full px-2.5 py-1.5 rounded-md text-[12.5px] bg-[rgba(255,255,255,0.06)] border border-[rgba(255,255,255,0.1)] focus:border-[rgba(10,132,255,0.5)] outline-none"
 
   return (
@@ -106,10 +124,10 @@ export default function ProductConfirmationsPage() {
       breadcrumb="Supply Chain / Product Confirmations"
       description="To-do list: ShipGoods questions about a product that need our reply. 1. Add the question. 2. Reply. 3. Mark it shipped."
       stats={[
-        { label: "Total", value: String(counts.all) },
-        { label: "Waiting for reply", value: String(counts.pending), color: counts.pending > 0 ? "var(--red)" : "var(--green)" },
-        { label: "Replied", value: String(counts.replied), color: "var(--green)" },
-        { label: "Shipped", value: String(counts.shipped) },
+        { label: "Total", value: String(counts.all), sub: filter === "all" ? undefined : "Click to see all", active: filter === "all", onClick: () => setFilter("all") },
+        { label: "Waiting for reply", value: String(counts.pending), color: counts.pending > 0 ? "var(--red)" : "var(--green)", ...tile("pending") },
+        { label: "Replied", value: String(counts.replied), color: "var(--green)", ...tile("replied") },
+        { label: "Shipped", value: String(counts.shipped), ...tile("shipped") },
       ]}
       actions={
         <Button onClick={() => setShowForm(!showForm)}>
@@ -156,7 +174,7 @@ export default function ProductConfirmationsPage() {
       )}
 
       {/* Filter tabs */}
-      <div className="flex gap-2 mb-4 flex-wrap">
+      <div id="confirmations-list" className="flex gap-2 mb-4 flex-wrap">
         {(["all", "pending", "replied", "shipped"] as const).map(f => (
           <button
             key={f}

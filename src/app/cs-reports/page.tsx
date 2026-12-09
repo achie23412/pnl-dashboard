@@ -193,6 +193,9 @@ export default function CSReportsPage() {
     }).reverse()
   }, [cases, days])
   const maxWeek = Math.max(1, ...weeks.map((w) => w.n))
+  // Tiles are totals, so a click jumps to the section that breaks them down
+  const jumpTo = (id: string) => () => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })
+  const canJump = !loading && cases.length > 0
 
   return (
     <PageShell
@@ -200,9 +203,9 @@ export default function CSReportsPage() {
       breadcrumb="Customer Service → Reports"
       description="What CS handled. One case = one refund or store credit. See cases per reason, store, product type and team member. “Kept the sale” = the customer took store credit or a partial refund, not a full refund."
       stats={[
-        { label: `Cases (last ${days} days)`, value: loading ? "—" : String(cases.length), sub: unloggedN ? `${unloggedN} without a reason yet` : "all logged by CS" },
-        { label: "Kept the sale", value: loading ? "—" : loggedCases ? pct(kept, loggedCases) : "—", sub: loggedCases ? `${kept} of ${loggedCases} logged cases` : "needs logged cases", color: loggedCases ? (kept / loggedCases >= 0.5 ? "var(--green)" : "var(--orange)") : undefined },
-        { label: "Most common reason", value: loading ? "—" : topLogged ? reasonLabel(topLogged.key) : "—", sub: topLogged ? `${topLogged.cases} cases` : "needs logged cases" },
+        { label: `Cases (last ${days} days)`, value: loading ? "—" : String(cases.length), sub: `${unloggedN ? `${unloggedN} without a reason yet` : "all logged by CS"}${canJump ? " · Click to see per week" : ""}`, onClick: canJump ? jumpTo("cs-weeks") : undefined },
+        { label: "Kept the sale", value: loading ? "—" : loggedCases ? pct(kept, loggedCases) : "—", sub: `${loggedCases ? `${kept} of ${loggedCases} logged cases` : "needs logged cases"}${canJump ? " · Click to see per reason and store" : ""}`, color: loggedCases ? (kept / loggedCases >= 0.5 ? "var(--green)" : "var(--orange)") : undefined, onClick: canJump ? jumpTo("cs-breakdowns") : undefined },
+        { label: "Most common reason", value: loading ? "—" : topLogged ? reasonLabel(topLogged.key) : "—", sub: `${topLogged ? `${topLogged.cases} cases` : "needs logged cases"}${canJump ? " · Click to see all reasons" : ""}`, onClick: canJump ? jumpTo("cs-breakdowns") : undefined },
         { label: "Store credit used", value: loading ? "—" : creditsInPeriod.length ? `${used} / ${creditsInPeriod.length}` : "—", sub: "of the credits given in this period" },
       ]}
       actions={
@@ -229,6 +232,7 @@ export default function CSReportsPage() {
               <Link href="/refund-report" className="underline">Refund Report</Link> (button &quot;Log it&quot;). Then this report can show why.
             </Notice>
           )}
+          <div id="cs-weeks" />
           <Panel title="Cases per week" sub="Green = sale kept (credit or partial refund). Red = full refund. Grey = no reason logged yet." className="mb-4">
             <div className="flex items-end gap-2 h-[110px]">
               {weeks.map((w) => (
@@ -244,7 +248,7 @@ export default function CSReportsPage() {
               ))}
             </div>
           </Panel>
-          <div className="grid lg:grid-cols-2 mb-4 gap-std">
+          <div id="cs-breakdowns" className="grid lg:grid-cols-2 mb-4 gap-std">
             <Breakdown title="By reason" rows={byReason} label={reasonName} />
             <Breakdown title="By store" sub="Refunds as a % of revenue: see the Refund Report." rows={byStore} label={(k) => k} />
           </div>

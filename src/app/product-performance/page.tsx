@@ -71,6 +71,14 @@ export default function ProductPerformancePage() {
   const [store, setStore] = useState<FilterValue>(EMPTY_FILTER)
   const [sortKey, setSortKey] = useState<SortKey>("revenue")
   const [sortDir, setSortDir] = useState<SortDir>("desc")
+  // tile filter: null = products with sales or ad spend (normal view)
+  const [show, setShow] = useState<"all" | "sales" | "cogs" | null>(null)
+
+  // deep link: ?show=all, ?show=sales or ?show=cogs
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "all" || v === "sales" || v === "cogs") setShow(v)
+  }, [])
   const [dataErrors, setDataErrors] = useState<string[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [salesSources, setSalesSources] = useState<Record<string, string>>({})
@@ -161,8 +169,13 @@ export default function ProductPerformancePage() {
 
   const filtered = useMemo(() => {
     let list = products.filter((p) => passes(store, p.store))
-    // products with sales, plus products with ad spend but no sales (ROAS 0)
-    list = list.filter((p) => p.units_sold > 0 || (p.ad_spend || 0) > 0)
+    // tile filters use the same rules as the tile counts
+    if (show === "sales") list = list.filter((p) => p.units_sold > 0)
+    else if (show === "cogs") list = list.filter((p) => p.cogs_usd != null)
+    else if (show !== "all") {
+      // products with sales, plus products with ad spend but no sales (ROAS 0)
+      list = list.filter((p) => p.units_sold > 0 || (p.ad_spend || 0) > 0)
+    }
 
     return [...list].sort((a, b) => {
       const profitA = (a.cogs_usd != null ? a.sales_revenue - a.cogs_usd * a.units_sold : a.sales_revenue) - (a.refunds || 0)
@@ -184,7 +197,15 @@ export default function ProductPerformancePage() {
       }
       return sortDir === "desc" ? valB - valA : valA - valB
     })
-  }, [products, store, sortKey, sortDir])
+  }, [products, store, sortKey, sortDir, show])
+
+  const jump = () => setTimeout(() => document.getElementById("products-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const showTile = (v: "all" | "sales" | "cogs") => ({
+    sub: show === v ? "Showing only these · click again for the normal list" : "Click to see only these",
+    active: show === v,
+    onClick: () => { if (show === v) setShow(null); else { setShow(v); jump() } },
+  })
+  const unitsSorted = sortKey === "units" && sortDir === "desc"
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((d) => (d === "desc" ? "asc" : "desc"))
@@ -209,10 +230,14 @@ export default function ProductPerformancePage() {
       breadcrumb="Front End → Product Performance"
       description={`Each product's ROAS next to its breakeven ROAS (the ROAS where you make no profit and no loss). ${dateFrom} → ${dateTo}.`}
       stats={[
-        { label: "Products", value: loading ? "—" : summary.total.toString() },
-        { label: "With sales", value: loading ? "—" : summary.withSales.toString() },
-        { label: "With COGS", value: loading ? "—" : summary.withCogs.toString() },
-        { label: "Units sold", value: loading ? "—" : fmt(summary.totalUnits) },
+        { label: "Products", value: loading ? "—" : summary.total.toString(), ...showTile("all"), sub: show === "all" ? "Showing all, also without sales · click again for the normal list" : "Click to see all, also without sales" },
+        { label: "With sales", value: loading ? "—" : summary.withSales.toString(), ...showTile("sales") },
+        { label: "With COGS", value: loading ? "—" : summary.withCogs.toString(), ...showTile("cogs") },
+        {
+          label: "Units sold", value: loading ? "—" : fmt(summary.totalUnits),
+          sub: unitsSorted ? "Sorted most units first · click again to reset" : "Click to sort most units first", active: unitsSorted,
+          onClick: () => { if (unitsSorted) { setSortKey("revenue"); setSortDir("desc") } else { setSortKey("units"); setSortDir("desc"); jump() } },
+        },
         { label: "Product revenue (mixed currencies)", value: loading ? "—" : fmt(summary.totalRevenue), color: "var(--green)" },
       ]}
       actions={
@@ -293,6 +318,7 @@ export default function ProductPerformancePage() {
       )}
 
       {/* Store filter */}
+      <div id="products-table" />
       <FilterBar>
         <FilterSelect
           label="Store"

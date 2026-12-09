@@ -106,6 +106,10 @@ export default function TeamHubPage() {
   const [filterRole, setFilterRole] = useState<FilterValue>(EMPTY_FILTER)
   const [filterStatus, setFilterStatus] = useState<FilterValue>(EMPTY_FILTER)
   const [tab, setTab] = useState<"members" | "tasks">("members")
+  // Deep link: ?show=online opens the members list with only the people online now
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("show") === "online") setFilterStatus({ mode: "include", values: ["online"] })
+  }, [])
 
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -148,6 +152,14 @@ export default function TeamHubPage() {
     return true
   })
 
+  const onlyOnline = filterStatus.mode === "include" && filterStatus.values.length === 1 && filterStatus.values[0] === "online" && !filterRole.values.length
+  const jump = () => setTimeout(() => document.getElementById("team-members")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const showMembers = (online: boolean) => {
+    setTab("members"); setFilterRole(EMPTY_FILTER)
+    setFilterStatus(online ? { mode: "include", values: ["online"] } : EMPTY_FILTER)
+    jump()
+  }
+
   const projectMap = new Map(projects.map((p) => [p.id, p.name]))
 
   return (
@@ -163,10 +175,15 @@ export default function TeamHubPage() {
         {
           label: "Team members",
           value: teamData ? String(teamData.stats.total_members) : "—",
+          sub: "Click to see everyone",
+          onClick: () => showMembers(false),
         },
         {
           label: "Online now",
           value: teamData ? String(teamData.stats.online_now) : "—",
+          sub: onlyOnline ? "Showing only these · click again for all" : "Click to see only these",
+          active: onlyOnline,
+          onClick: () => showMembers(!onlyOnline),
         },
         {
           label: "Hours today",
@@ -216,6 +233,7 @@ export default function TeamHubPage() {
       {connected && teamData && (
         <>
           {/* Tab switcher */}
+          <div id="team-members" />
           <div
             className="flex gap-0.5 p-0.5 rounded-lg w-fit"
             style={{ background: "rgba(255,255,255,0.04)" }}

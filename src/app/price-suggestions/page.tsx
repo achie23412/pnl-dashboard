@@ -80,6 +80,12 @@ export default function PriceSuggestionsPage() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterRule, setFilterRule] = useState<FilterValue>(EMPTY_FILTER)
+  // Tile filter: all / increases / decreases / high priority (also from the URL: ?show=up|down|high)
+  const [show, setShow] = useState<"all" | "up" | "down" | "high">("all")
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "up" || v === "down" || v === "high") setShow(v)
+  }, [])
 
   const fetchSuggestions = useCallback(async (silent = false) => {
     if (!silent) {
@@ -141,9 +147,21 @@ export default function PriceSuggestionsPage() {
 
   const stores = Array.from(new Set(suggestions.map(s => s.store)))
   const rules = Array.from(new Set(suggestions.map(s => s.rule)))
+  const pick = (v: typeof show) => {
+    setShow(v)
+    if (v !== "all") setTimeout(() => document.getElementById("suggestions-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  }
+  const tile = (v: "up" | "down" | "high") => ({
+    sub: show === v ? "Showing only these · click again for all" : "Click to see only these",
+    active: show === v,
+    onClick: () => pick(show === v ? "all" : v),
+  })
   const filtered = suggestions.filter(s => {
     if (!passes(filterStore, s.store)) return false
     if (!passes(filterRule, s.rule)) return false
+    if (show === "up" && !(s.change_pct > 0)) return false
+    if (show === "down" && !(s.change_pct < 0)) return false
+    if (show === "high" && s.priority !== "high") return false
     return true
   })
 
@@ -163,10 +181,11 @@ export default function PriceSuggestionsPage() {
       breadcrumb="Front End → Price Suggestions"
       description="Price changes the system suggests, based on ROAS, break-even, COGS% and margin. Check each one before you apply it."
       stats={[
-        { label: "Suggestions", value: summary ? String(summary.total) : "—" },
-        { label: "Price increases", value: summary ? String(summary.increases) : "—" },
-        { label: "Price decreases", value: summary ? String(summary.decreases) : "—" },
-        { label: "High priority", value: summary ? String(summary.high_priority) : "—", color: summary && summary.high_priority > 0 ? "var(--red)" : undefined },
+        // Click a tile → the table shows exactly those (click again = all)
+        { label: "Suggestions", value: summary ? String(summary.total) : "—", sub: "Click to see all", active: show === "all", onClick: () => pick("all") },
+        { label: "Price increases", value: summary ? String(summary.increases) : "—", ...tile("up") },
+        { label: "Price decreases", value: summary ? String(summary.decreases) : "—", ...tile("down") },
+        { label: "High priority", value: summary ? String(summary.high_priority) : "—", color: summary && summary.high_priority > 0 ? "var(--red)" : undefined, ...tile("high") },
       ]}
       actions={
         <Button onClick={() => fetchSuggestions()} disabled={loading}>
@@ -201,7 +220,7 @@ export default function PriceSuggestionsPage() {
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-          <table className="w-full text-[12.5px]">
+          <table id="suggestions-table" className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Product</th>

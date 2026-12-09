@@ -110,8 +110,8 @@ export default function ListingsPage() {
         if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`)
         setData(d)
         setError(null)
-        // Default filter only on the first load; a live reload keeps the user's filter.
-        if (silent) return
+        // Default filter only on the first load; a live reload keeps the user's filter. A ?show= link wins.
+        if (silent || new URLSearchParams(window.location.search).get("show")) return
         const hasCritical = (d.listings as LiveListing[]).some((l) => l.issues.some((i) => i.level === "critical"))
         if (!hasCritical) setFilter({ mode: "include", values: ["warning"] })
       })
@@ -120,6 +120,10 @@ export default function ListingsPage() {
       })
   useEffect(() => {
     load()
+    // Deep link from other pages: ?show=critical|warning|ok|soldout|all
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "all") setFilter(EMPTY_FILTER)
+    else if (v === "critical" || v === "warning" || v === "ok" || v === "soldout") setFilter({ mode: "include", values: [v] })
   }, [])
   useLiveReload(() => load(true))
 
@@ -158,6 +162,16 @@ export default function ListingsPage() {
     })
     .filter((l) => !q || l.title.toLowerCase().includes(q.toLowerCase()) || l.handle.includes(q.toLowerCase()))
     .sort((a, b) => Number(crit(b)) - Number(crit(a)) || b.issues.length - a.issues.length)
+
+  // Click a tile → the product list shows exactly those (click again = all)
+  const jump = () => setTimeout(() => document.getElementById("listings-products")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const only = (v: string) => filter.mode === "include" && filter.values.length === 1 && filter.values[0] === v
+  const tile = (v: "critical" | "warning" | "soldout") => ({
+    sub: only(v) ? "Showing only these · click again for all" : "Click to see only these",
+    active: only(v),
+    onClick: () => { setLimit(100); if (only(v)) setFilter(EMPTY_FILTER); else { setFilter({ mode: "include", values: [v] }); jump() } },
+  })
+  const showingAll = !filter.values.length
 
   // Open confirmation modal for bulk fix
   const requestFixAll = useCallback((issueKey: string, products: LiveListing[]) => {
@@ -240,10 +254,10 @@ export default function ListingsPage() {
       breadcrumb="Front End → Listings"
       description="All live products in the Google stores. We check each one for feed and listing problems and show how to fix them."
       stats={[
-        { label: "Live products", value: data ? String(stats.live) : "—" },
-        { label: "Must fix", value: data ? String(stats.critical) : "—", color: data && stats.critical > 0 ? "var(--red)" : undefined },
-        { label: "Tips only", value: data ? String(stats.warning) : "—", color: data && stats.warning > 0 ? "var(--orange)" : undefined },
-        { label: "Sold out", value: data ? String(stats.soldOut) : "—" },
+        { label: "Live products", value: data ? String(stats.live) : "—", sub: showingAll ? undefined : "Click to see all", active: showingAll, onClick: () => { setLimit(100); setFilter(EMPTY_FILTER); jump() } },
+        { label: "Must fix", value: data ? String(stats.critical) : "—", color: data && stats.critical > 0 ? "var(--red)" : undefined, ...tile("critical") },
+        { label: "Tips only", value: data ? String(stats.warning) : "—", color: data && stats.warning > 0 ? "var(--orange)" : undefined, ...tile("warning") },
+        { label: "Sold out", value: data ? String(stats.soldOut) : "—", ...tile("soldout") },
       ]}
     >
       {error && <Notice tone="error">Couldn&apos;t load listings: {error}.</Notice>}
@@ -383,6 +397,7 @@ export default function ListingsPage() {
           )}
 
           {/* Products */}
+          <div id="listings-products" />
           {rows.length === 0 ? (
             <EmptyState title="No products match">Pick another store or &ldquo;Show&rdquo; option, or empty the search box.</EmptyState>
           ) : (

@@ -35,6 +35,12 @@ export default function RiskyProductsPage() {
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [open, setOpen] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  // Tile filter: all / risky now / supplier told (also from the URL: ?show=risky|told)
+  const [show, setShow] = useState<"all" | "risky" | "told">("all")
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "risky" || v === "told") setShow(v)
+  }, [])
 
   const loadFlags = useCallback(() => fetch("/api/product-flags?kind=risky").then((r) => r.json()).then((d) => setFlags(d.rows || [])), [])
   const loadEvents = (silent = false) =>
@@ -68,11 +74,22 @@ export default function RiskyProductsPage() {
     return { ...r, flag, active: !clearedAt || newSince > 0 }
   }), [events, flagMap])
 
-  const shown = risky.filter((r) => passes(fStore, r.store))
+  const isTold = (r: (typeof risky)[number]) => r.active && r.flag?.status === "supplier_told"
+  const shown = risky.filter((r) => passes(fStore, r.store) && (show !== "risky" || r.active) && (show !== "told" || isTold(r)))
   const stores = Array.from(new Set(risky.map((r) => r.store)))
   const riskyNow = risky.filter((r) => r.active).length
-  const told = risky.filter((r) => r.active && r.flag?.status === "supplier_told").length
+  const told = risky.filter(isTold).length
   const cleared30 = flags.filter((f) => f.status === "cleared" && f.updated_at >= daysAgo(30)).length
+
+  const pick = (v: typeof show) => {
+    setShow(v)
+    if (v !== "all") setTimeout(() => document.getElementById("risky-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  }
+  const tile = (v: "risky" | "told", sub?: string) => ({
+    sub: [sub, show === v ? "Showing only these · click again for all" : "Click to see only these"].filter(Boolean).join(" · "),
+    active: show === v,
+    onClick: () => pick(show === v ? "all" : v),
+  })
 
   const setStatus = async (r: (typeof risky)[number], status: string) => {
     await fetch("/api/product-flags", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "risky", store: r.store, product_title: r.product, status, data: { complaints: r.events.length } }) })
@@ -90,8 +107,8 @@ export default function RiskyProductsPage() {
       breadcrumb="Customer Service → Risky Products"
       description={`Products that get refunded too often (refund rate and net loss per product). Also a warning list: products with ${RISKY_COMPLAINTS}+ complaints in ${RISKY_DAYS} days (from refunds and Inbox Queue complaint tickets). Tell the supplier the same day.`}
       stats={[
-        { label: "Risky now", value: events ? String(riskyNow) : "—", color: riskyNow ? "var(--red)" : undefined },
-        { label: "Supplier told", value: String(told), sub: `of ${riskyNow} risky now` },
+        { label: "Risky now", value: events ? String(riskyNow) : "—", color: riskyNow ? "var(--red)" : undefined, ...tile("risky") },
+        { label: "Supplier told", value: String(told), ...tile("told", `of ${riskyNow} risky now`) },
         { label: "Cleared (last 30 days)", value: String(cleared30) },
         { label: "Warning limit", value: `${RISKY_COMPLAINTS}+ in ${RISKY_DAYS} days`, sub: "complaints per product" },
       ]}
@@ -104,9 +121,10 @@ export default function RiskyProductsPage() {
 
       <RefundRatePanel fStore={fStore} />
 
+      <div id="risky-list" />
       {!events && !error && <Loading>Loading complaints…</Loading>}
       {events && shown.length === 0 && (
-        <EmptyState title={`No product has ${RISKY_COMPLAINTS}+ complaints in the last ${RISKY_DAYS} days`}>
+        <EmptyState title={show !== "all" ? "No products in this view" : `No product has ${RISKY_COMPLAINTS}+ complaints in the last ${RISKY_DAYS} days`}>
           Complaints come from refunds with a product reason (defect, not as described, damaged, wrong item, size) and Inbox Queue tickets marked as a product complaint. {events.length} complaints logged so far.
         </EmptyState>
       )}

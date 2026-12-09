@@ -64,6 +64,14 @@ export default function SupplierCasesPage() {
   const [error, setError] = useState("")
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterType, setFilterType] = useState<FilterValue>(EMPTY_FILTER)
+  // tile filter: only high or only medium priority
+  const [sev, setSev] = useState<"high" | "medium" | null>(null)
+
+  // deep link: ?show=high or ?show=medium
+  useEffect(() => {
+    const show = new URLSearchParams(window.location.search).get("show")
+    if (show === "high" || show === "medium") setSev(show)
+  }, [])
 
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -165,11 +173,19 @@ export default function SupplierCasesPage() {
   const filtered = cases.filter((c) => {
     if (!passes(filterStore, c.store)) return false
     if (!passes(filterType, c.type)) return false
+    if (sev && c.severity !== sev) return false
     return true
   })
 
   const highCount = cases.filter((c) => c.severity === "high").length
   const medCount = cases.filter((c) => c.severity === "medium").length
+
+  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const sevTile = (v: "high" | "medium") => ({
+    sub: sev === v ? "Showing only these · click again for all" : "Click to see only these",
+    active: sev === v,
+    onClick: () => { if (sev === v) setSev(null); else { setSev(v); jump("cases-table") } },
+  })
 
   return (
     <PageShell
@@ -177,10 +193,10 @@ export default function SupplierCasesPage() {
       breadcrumb="Supply Chain → Supplier Cases"
       description="Supplier problems in one list: COGS (what we pay the supplier) above the quote, wrong addresses and stuck orders. Built from ShipGoods orders and invoices."
       stats={[
-        { label: "Open cases", value: loading ? "—" : String(cases.length) },
-        { label: "High priority", value: loading ? "—" : String(highCount) },
-        { label: "Medium priority", value: loading ? "—" : String(medCount) },
-        { label: "Overcharged products", value: loading ? "—" : String(overchargedProducts.length) },
+        { label: "Open cases", value: loading ? "—" : String(cases.length), sub: "Click to see all", onClick: () => { setSev(null); jump("cases-table") } },
+        { label: "High priority", value: loading ? "—" : String(highCount), ...sevTile("high") },
+        { label: "Medium priority", value: loading ? "—" : String(medCount), ...sevTile("medium") },
+        { label: "Overcharged products", value: loading ? "—" : String(overchargedProducts.length), sub: "Click to jump to the list", onClick: () => jump("overcharged-products") },
       ]}
       actions={
         <Button onClick={() => fetchData()} disabled={loading}>
@@ -188,6 +204,7 @@ export default function SupplierCasesPage() {
         </Button>
       }
     >
+      <div id="cases-table" />
       <FilterBar
         right={
           <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
@@ -244,11 +261,16 @@ export default function SupplierCasesPage() {
         </Panel>
       )}
 
+      {!loading && cases.length > 0 && filtered.length === 0 && (
+        <EmptyState title="No cases match these filters">Remove the store or type filter{sev ? ", or click the priority tile again" : ""}.</EmptyState>
+      )}
+
       {!loading && cases.length === 0 && !error && (
         <EmptyState title="No supplier cases">No overcharged products, wrong addresses or stuck orders.</EmptyState>
       )}
 
       {/* Overcharged products detail */}
+      <div id="overcharged-products" />
       {!loading && overchargedProducts.length > 0 && (
         <Panel title="Overcharged products (charged more than the quote)" pad={false}>
           <table className="w-full text-[12.5px]">

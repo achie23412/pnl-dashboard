@@ -98,6 +98,11 @@ export default function CompetitorsPage() {
   const [autoMatchLoading, setAutoMatchLoading] = useState<string | null>(null)
 
   useEffect(() => { load() }, [])
+  // deep link: ?show=scaling, ?show=watching, ?show=new or ?show=dead
+  useEffect(() => {
+    const show = new URLSearchParams(window.location.search).get("show")
+    if (show && ["new", "watching", "scaling", "dead"].includes(show)) setStatusFilter({ mode: "include", values: [show] })
+  }, [])
   const [usdPerEur, setUsdPerEur] = useState(1.11)
   useEffect(() => { fetchLatestEurRates().then((r) => setUsdPerEur(r.USD)) }, [])
 
@@ -252,6 +257,14 @@ export default function CompetitorsPage() {
 
   const scalingCount = competitors.filter((c) => c.status === "scaling").length
   const watchingCount = competitors.filter((c) => c.status === "watching").length
+  const jump = () => setTimeout(() => document.getElementById("competitor-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const statusOn = (v: string) => statusFilter.mode === "include" && statusFilter.values.length === 1 && statusFilter.values[0] === v
+  const statusTile = (v: string) => ({
+    sub: statusOn(v) ? "Showing only these · click again for all" : "Click to see only these",
+    active: statusOn(v),
+    onClick: () => { if (statusOn(v)) setStatusFilter(EMPTY_FILTER); else { setStatusFilter({ mode: "include", values: [v] }); jump() } },
+  })
+  const adsSorted = sortBy === "active_ads" && sortDir === "desc"
   const lastSynced = competitors.reduce<string | null>((a, c) => (c.last_synced && (!a || c.last_synced > a) ? c.last_synced : a), null)
 
   // Re-read every competitor from TrendTrack now (Owner). Runs by itself on the 1st of each month.
@@ -276,10 +289,14 @@ export default function CompetitorsPage() {
       breadcrumb="Front End → Competitor Tracker"
       description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself on the 1st of every month. Last month = the month that just ended. MoM % = change vs the month before.`}
       stats={[
-        { label: "Tracked", value: String(competitors.length) },
-        { label: "Scaling", value: String(scalingCount), color: "var(--green)" },
-        { label: "Watching", value: String(watchingCount), color: "var(--accent)" },
-        { label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)" },
+        { label: "Tracked", value: String(competitors.length), sub: "Click to see all", onClick: () => { setStatusFilter(EMPTY_FILTER); jump() } },
+        { label: "Scaling", value: String(scalingCount), color: "var(--green)", ...statusTile("scaling") },
+        { label: "Watching", value: String(watchingCount), color: "var(--accent)", ...statusTile("watching") },
+        {
+          label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)",
+          sub: adsSorted ? "Sorted most ads first · click again to reset" : "Click to sort most ads first", active: adsSorted,
+          onClick: () => { if (adsSorted) { setSortBy("monthly_visits"); setSortDir("desc") } else { setSortBy("active_ads"); setSortDir("desc"); jump() } },
+        },
       ]}
       actions={
         <>
@@ -292,6 +309,7 @@ export default function CompetitorsPage() {
         </>
       }
     >
+      <div id="competitor-list" />
       <FilterBar right={<span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {competitors.length}</span>}>
         <input type="text" placeholder="Search domain, name, niche…" value={search} onChange={(e) => setSearch(e.target.value)}
           className="px-2.5 py-1 rounded-lg text-[11.5px] w-48 outline-none" style={inputStyle} />

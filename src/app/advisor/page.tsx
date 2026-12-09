@@ -39,6 +39,11 @@ export default function AdvisorPage() {
   const [checkedAt, setCheckedAt] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Deep link from other pages: ?show=high|medium|low
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "high" || v === "medium" || v === "low") setFilter({ mode: "include", values: [v] })
+  }, [])
 
   useEffect(() => {
     fetch("/api/advisor", { cache: "no-store" })
@@ -59,15 +64,29 @@ export default function AdvisorPage() {
   const medCount = items.filter((s) => !dismissed.has(s.id) && s.priority === "medium").length
   const lowCount = items.filter((s) => !dismissed.has(s.id) && s.priority === "low").length
 
+  // Click a tile → only that priority (click again = all)
+  const only = (v: Priority) => filter.mode === "include" && filter.values.length === 1 && filter.values[0] === v
+  const tile = (v: Priority) => ({
+    sub: only(v) ? "Showing only these · click again for all" : "Click to see only these",
+    active: only(v),
+    onClick: () => {
+      if (only(v)) setFilter(EMPTY_FILTER)
+      else {
+        setFilter({ mode: "include", values: [v] })
+        setTimeout(() => document.getElementById("advisor-cards")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+      }
+    },
+  })
+
   return (
     <PageShell
       title="Advisor"
       breadcrumb="Advisor"
       description={`The dashboard checks its data, refreshes and setup. Each card below is something missing or broken right now${checkedAt ? ` (checked ${new Date(checkedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })})` : ""}.`}
       stats={[
-        { label: "High priority", value: String(highCount), color: highCount ? "var(--red)" : undefined },
-        { label: "Medium priority", value: String(medCount) },
-        { label: "Low priority", value: String(lowCount) },
+        { label: "High priority", value: String(highCount), color: highCount ? "var(--red)" : undefined, ...tile("high") },
+        { label: "Medium priority", value: String(medCount), ...tile("medium") },
+        { label: "Low priority", value: String(lowCount), ...tile("low") },
       ]}
     >
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{visible.length} problem{visible.length !== 1 ? "s" : ""}</span>}>
@@ -87,7 +106,7 @@ export default function AdvisorPage() {
       {loading && <Notice tone="info">Running checks…</Notice>}
 
       {/* Suggestion cards */}
-      <div className="space-y-3">
+      <div id="advisor-cards" className="space-y-3">
         {visible.map((s) => {
           const prio = PRIORITY_CONFIG[s.priority]
           return (

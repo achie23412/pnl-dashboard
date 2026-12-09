@@ -104,6 +104,11 @@ export default function SeasonBoardPage() {
   useEffect(() => {
     try { const v = Number(localStorage.getItem("season-minvol")); if (v > 0) setMinVol(v) } catch {}
   }, [])
+  // deep link: ?show=list_now, ?show=push_budget or ?show=phase_out
+  useEffect(() => {
+    const show = new URLSearchParams(window.location.search).get("show")
+    if (show === "list_now" || show === "push_budget" || show === "phase_out") setFilter(show)
+  }, [])
 
   const countryRef = useRef(country)
   countryRef.current = country
@@ -152,6 +157,14 @@ export default function SeasonBoardPage() {
   const listNow = rows.filter((r) => r.status === "list_now" || r.status === "indexing").sort((a, b) => b.t.peakVol - a.t.peakVol)
   const filtered = rows.filter((r) => (filter === "all" || r.status === filter) && (!q || r.keyword.includes(q.toLowerCase())))
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
+
+  // Tiles filter the "All keywords" table to that status (click again = all)
+  const jump = () => setTimeout(() => document.getElementById("all-keywords")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const tile = (st: Status, sub: string) => ({
+    sub: `${sub} · ${filter === st ? "showing only these, click again for all" : "click to see only these"}`,
+    active: filter === st,
+    onClick: () => { setPage(0); if (filter === st) setFilter("all"); else { setFilter(st); jump() } },
+  })
 
   // Calendar events (same source as the Calendar page and the to-do list) in the selected month
   const year = new Date().getFullYear() + (month < nowMonth ? 1 : 0)
@@ -269,10 +282,10 @@ export default function SeasonBoardPage() {
         </>
       }
       stats={[
-        { label: "List now", value: String(counts.list_now || 0), sub: "list now so Google knows them before searches go up" },
-        { label: "Push budget", value: String(counts.push_budget || 0), sub: "searches are going up: should be live" },
-        { label: "Phase out", value: String(counts.phase_out || 0), sub: "past the top: spend less" },
-        { label: "Keywords", value: String(rows.length), sub: `${country}${data?.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}` : ""}` },
+        { label: "List now", value: String(counts.list_now || 0), ...tile("list_now", "list now so Google knows them before searches go up") },
+        { label: "Push budget", value: String(counts.push_budget || 0), ...tile("push_budget", "searches are going up: should be live") },
+        { label: "Phase out", value: String(counts.phase_out || 0), ...tile("phase_out", "past the top: spend less") },
+        { label: "Keywords", value: String(rows.length), sub: `${country}${data?.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}` : ""} · click to see all`, onClick: () => { setPage(0); setFilter("all"); jump() } },
       ]}
     >
       {showSettings && (
@@ -373,6 +386,7 @@ export default function SeasonBoardPage() {
           </Panel>
 
           {/* All keywords */}
+          <div id="all-keywords" />
           <Panel className="mb-4" title="All keywords" sub="How the timing works. Climb month = the first month searches are 15% of the way from the lowest month to the top month (Dashboard Guide §7 says 15% of the top; same result when the quiet months are near zero). List by = one month before the climb (Google picks it up, low spend). Push budget = spend more from the climb month. Evergreen = even the quietest month has 60%+ of the top. Phase out does not mean delete: just stop spending on it. Source: Dashboard Guide §7.">
             <FilterBar>
               <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} placeholder="Search keywords…" className="px-3 py-1.5 rounded-lg text-[12.5px] w-[220px]" style={field} />

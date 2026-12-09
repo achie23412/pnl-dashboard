@@ -76,6 +76,14 @@ export default function QualityChecksPage() {
   const [qcErr, setQcErr] = useState<string | null>(null)
   const [qcFlags, setQcFlags] = useState<ProductFlag[]>([])
   const [qcTab, setQcTab] = useState<(typeof STAGE_TABS)[number]["value"]>("todo")
+  // Tile filters (also from the URL: ?show=todo|slack|done|flagged|waiting): the list shows exactly what the tile counts
+  const [qcPick, setQcPick] = useState<null | "todo" | "slack" | "done">(null)
+  const [cPick, setCPick] = useState<null | "flagged" | "waiting">(null)
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "todo" || v === "slack" || v === "done") { setQcPick(v); setQcTab(v) }
+    if (v === "flagged" || v === "waiting") setCPick(v)
+  }, [])
   const [slackNote, setSlackNote] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const loadQcFlags = useCallback(() => fetch("/api/product-flags?kind=qc").then((r) => r.json()).then((d) => setQcFlags(d.rows || [])), [])
@@ -117,7 +125,8 @@ export default function QualityChecksPage() {
   const qcStore = qcRows.filter((r) => passes(fStore, r.store))
   const qcCount = (stages: QcStage[]) => qcStore.filter((r) => stages.includes(r.st.stage)).length
   const qcTodo = qcRows.filter((r) => r.st.stage === "todo")
-  const qcShown = qcStore.filter((r) => STAGE_TABS.find((t) => t.value === qcTab)!.stages.includes(r.st.stage))
+  const QC_TILE: Record<"todo" | "slack" | "done", QcStage[]> = { todo: ["todo"], slack: ["waiting", "late", "replied"], done: ["done"] }
+  const qcShown = qcPick ? qcRows.filter((r) => QC_TILE[qcPick].includes(r.st.stage)) : qcStore.filter((r) => STAGE_TABS.find((t) => t.value === qcTab)!.stages.includes(r.st.stage))
   const setQcStatus = async (r: (typeof qcRows)[number], status: string) => {
     await fetch("/api/product-flags", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "qc", store: r.store, product_title: r.title, status, note: r.flag?.note ?? null, data: { product_id: r.product_id, orders: r.orders } }) })
     loadQcFlags()
@@ -176,11 +185,26 @@ export default function QualityChecksPage() {
     }).sort((a, b) => ({ flag: 0, watch: 1, ok: 2 }[a.level] - { flag: 0, watch: 1, ok: 2 }[b.level]) || (b.rate || 0) - (a.rate || 0))
   }, [catalog, events, flags])
 
-  const shown = rows.filter((r) => passes(fStore, r.store) && passes(fLevel, r.level))
+  const isFlagged = (r: (typeof rows)[number]) => r.level === "flag" && (!r.flag || ["open", "test_unit", "supplier"].includes(r.flag.status))
+  const isWaiting = (r: (typeof rows)[number]) => r.flag?.status === "supplier"
+  const shown = rows.filter((r) => passes(fStore, r.store) && (cPick === "flagged" ? isFlagged(r) : cPick === "waiting" ? isWaiting(r) : passes(fLevel, r.level)))
   const stores = Array.from(new Set(rows.map((r) => r.store))).filter(Boolean)
-  const flagged = rows.filter((r) => r.level === "flag" && (!r.flag || ["open", "test_unit", "supplier"].includes(r.flag.status))).length
-  const awaiting = flags.filter((f) => f.status === "supplier").length
+  const flagged = rows.filter(isFlagged).length
+  const awaiting = rows.filter(isWaiting).length
   const resolved30 = flags.filter((f) => ["resolved", "drafted"].includes(f.status) && f.updated_at >= daysAgo(30)).length
+
+  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const HINT_ON = "Showing only these · click again for all", HINT_OFF = "Click to see only these"
+  const qcTile = (v: "todo" | "slack" | "done", sub: string) => ({
+    sub: `${sub} · ${qcPick === v ? HINT_ON : HINT_OFF}`,
+    active: qcPick === v,
+    onClick: () => { if (qcPick === v) setQcPick(null); else { setQcPick(v); setQcTab(v); setFStore(EMPTY_FILTER); jump("qc-list") } },
+  })
+  const cTile = (v: "flagged" | "waiting", sub: string) => ({
+    sub: `${sub} · ${cPick === v ? HINT_ON : HINT_OFF}`,
+    active: cPick === v,
+    onClick: () => { if (cPick === v) setCPick(null); else { setCPick(v); setFStore(EMPTY_FILTER); jump("complaints-list") } },
+  })
 
   const setStatus = async (r: (typeof rows)[number], status: string, note?: string) => {
     await fetch("/api/product-flags", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "quality", store: r.store, product_title: r.product, status, note: note ?? r.flag?.note ?? null, data: { rate: r.rate, sold: r.sold, quality: r.quality } }) })
@@ -193,23 +217,24 @@ export default function QualityChecksPage() {
       breadcrumb="Customer Service → Quality Checks"
       description={`1. Every product that reaches ${QC_SALES} sales gets a supplier quality check. Every 2 hours (08:30–20:30) new ones are posted automatically to the supplier's quality-check channel in Slack, one thread per product. Once posted it moves to In Slack; when the supplier's replies cover the checklist (${QC_MIN_PHOTOS} photos, plus a stitching photo or a fabric video, plus an answer to question 8), or a ✅ is put on the post, it moves to Done. Not complete after ${QC_REPLY_HOURS} hours: a reminder is posted in the thread automatically, then once a day (max ${QC_MAX_REMINDERS}). If the photos show a problem, set it to Problem found. 2. Below that: products refunded for quality, compared to units sold in the last 90 days.`}
       stats={[
-        { label: `Needs QC (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", sub: "not in Slack yet", color: qcTodo.length ? "var(--red)" : undefined },
-        { label: "QC in Slack", value: qc ? String(qcRows.filter((r) => ["waiting", "late", "replied"].includes(r.st.stage)).length) : "—", sub: `${qcRows.filter((r) => r.st.stage === "replied").length} replied · ${qcRows.filter((r) => r.st.stage === "late").length} late (${QC_REPLY_HOURS}h+)`, color: qcRows.some((r) => r.st.stage === "late") ? "var(--red)" : undefined },
-        { label: "QC done", value: qc ? String(qcRows.filter((r) => r.st.stage === "done").length) : "—", sub: `${qcRows.filter((r) => r.st.stage === "problem").length} problem found` },
-        { label: "Flagged by complaints", value: catalog ? String(flagged) : "—", sub: "10%+ quality refunds and 20+ sold", color: flagged ? "var(--red)" : undefined },
-        { label: "Complaints: waiting on supplier", value: String(awaiting), sub: `${resolved30} resolved in the last 30 days` },
+        { label: `Needs QC (${QC_SALES}+ sales)`, value: qc ? String(qcTodo.length) : "—", color: qcTodo.length ? "var(--red)" : undefined, ...qcTile("todo", "not in Slack yet") },
+        { label: "QC in Slack", value: qc ? String(qcRows.filter((r) => ["waiting", "late", "replied"].includes(r.st.stage)).length) : "—", color: qcRows.some((r) => r.st.stage === "late") ? "var(--red)" : undefined, ...qcTile("slack", `${qcRows.filter((r) => r.st.stage === "replied").length} replied · ${qcRows.filter((r) => r.st.stage === "late").length} late (${QC_REPLY_HOURS}h+)`) },
+        { label: "QC done", value: qc ? String(qcRows.filter((r) => r.st.stage === "done").length) : "—", ...qcTile("done", `${qcRows.filter((r) => r.st.stage === "problem").length} problem found`) },
+        { label: "Flagged by complaints", value: catalog ? String(flagged) : "—", color: flagged ? "var(--red)" : undefined, ...cTile("flagged", "10%+ quality refunds and 20+ sold") },
+        { label: "Complaints: waiting on supplier", value: String(awaiting), ...cTile("waiting", `${resolved30} resolved in the last 30 days`) },
       ]}
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load quality data: {error}.</Notice>}
 
+      <div id="qc-list" />
       <Panel
         title={`Quality check after ${QC_SALES} sales`}
         sub={`Every product with ${QC_SALES}+ sales (last 180 days) gets a thread in the supplier's Slack quality-check channel asking for fabric close-up, stitching, fabric video, size chart, on-model and packaging photos (1080×1080). Sent automatically every 2 hours (08:30–20:30, up to 8 at a time); use Send to Slack to post one right away.`}
         right={
           <span className="inline-flex items-center gap-2">
             {STAGE_TABS.map((t) => (
-              <button key={t.value} onClick={() => setQcTab(t.value)} className="text-[11.5px] px-2 py-[2px] rounded-full"
+              <button key={t.value} onClick={() => { setQcTab(t.value); setQcPick(null) }} className="text-[11.5px] px-2 py-[2px] rounded-full"
                 style={{ background: qcTab === t.value ? "rgba(100,181,255,0.18)" : "transparent", color: qcTab === t.value ? "#64b5ff" : "var(--text-dim)" }}>
                 {t.label} ({qcCount(t.stages)})
               </button>
@@ -259,9 +284,10 @@ export default function QualityChecksPage() {
           </div>
         )}
       </Panel>
+      <div id="complaints-list" />
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
-        <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: rows.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
-        <FilterSelect label="Level" options={[{ value: "flag", label: "Flagged", count: rows.filter((r) => r.level === "flag").length }, { value: "watch", label: "Watch", count: rows.filter((r) => r.level === "watch").length }, { value: "ok", label: "OK", count: rows.filter((r) => r.level === "ok").length }]} value={fLevel} onChange={setFLevel} />
+        <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: rows.filter((r) => r.store === s).length }))} value={fStore} onChange={(v) => { setFStore(v); setQcPick(null); setCPick(null) }} />
+        <FilterSelect label="Level" options={[{ value: "flag", label: "Flagged", count: rows.filter((r) => r.level === "flag").length }, { value: "watch", label: "Watch", count: rows.filter((r) => r.level === "watch").length }, { value: "ok", label: "OK", count: rows.filter((r) => r.level === "ok").length }]} value={fLevel} onChange={(v) => { setFLevel(v); setCPick(null) }} />
       </FilterBar>
 
       {!catalog && !error && <Loading>Loading refunds and units sold…</Loading>}

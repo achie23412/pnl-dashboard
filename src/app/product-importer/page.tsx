@@ -101,16 +101,22 @@ export default function ProductImporterPage() {
     setTimeout(() => setCopied(""), 2000)
   }, [])
 
+  const goList = {
+    sub: "Click to open the list",
+    onClick: () => { setTab("listings"); setTimeout(() => document.getElementById("listing-workflow")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60) },
+  }
+
   return (
     <PageShell
       title="Product Importer"
       breadcrumb="Front End → Product Importer"
       description="1. Import products. 2. Write the listing. 3. Check it against Google Merchant Center (GMC) rules. 4. Send it to Shopify."
       stats={[
-        { label: "Ready to check", value: stats ? String(stats.review) : "—" },
-        { label: "Approved", value: stats ? String(stats.approved) : "—" },
-        { label: "Draft in Shopify", value: stats ? String(stats.inShopify) : "—" },
-        { label: "Published today", value: stats ? String(stats.publishedToday) : "—" },
+        // The list and its stage tabs live inside the New listings workflow: a click opens that tab and scrolls to it
+        { label: "Ready to check", value: stats ? String(stats.review) : "—", ...goList },
+        { label: "Approved", value: stats ? String(stats.approved) : "—", ...goList },
+        { label: "Draft in Shopify", value: stats ? String(stats.inShopify) : "—", ...goList },
+        { label: "Published today", value: stats ? String(stats.publishedToday) : "—", ...goList },
       ]}
     >
       {/* Tab bar */}
@@ -133,7 +139,7 @@ export default function ProductImporterPage() {
       </div>
 
       {/* New Listings tab */}
-      {tab === "listings" && <ListingWorkflow onStats={setStats} />}
+      {tab === "listings" && <div id="listing-workflow"><ListingWorkflow onStats={setStats} /></div>}
 
       {/* GMC check tab */}
       {tab === "gmc" && <GmcScanner />}

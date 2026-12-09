@@ -239,6 +239,7 @@ export default function DraftingSystemPage() {
     setChecklist((prev) => prev.map((v, j) => (j === i ? !v : v)))
 
   const done = checklist.filter(Boolean).length
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })
   const total = WEEKLY_STEPS.length
 
   return (
@@ -247,13 +248,15 @@ export default function DraftingSystemPage() {
       breadcrumb="Front End → Drafting System"
       description="When to set a product to draft (take it offline). Check the rules from top to bottom. The first rule that matches decides."
       stats={[
-        { label: "Hard rules", value: "5" },
-        { label: "Review rules", value: "6" },
-        { label: "Spend threshold", value: "€30 / 70% AOV" },
-        { label: "Need action", value: data ? String(data.summary.actionable) : "—" },
+        // Click a tile → jump to that part of the page
+        { label: "Hard rules", value: "5", sub: "Click to see them", onClick: () => jump("hard-rules") },
+        { label: "Review rules", value: "6", sub: "Click to see them", onClick: () => jump("review-rules") },
+        { label: "Spend threshold", value: "€30 / 70% AOV", sub: "Click to see the basics", onClick: () => jump("basics") },
+        { label: "Need action", value: data ? String(data.summary.actionable) : "—", color: data && data.summary.actionable > 0 ? "var(--red)" : undefined, sub: "Click to see the products to draft", onClick: () => jump("needs-action") },
       ]}
     >
       {/* Basics */}
+      <div id="basics" />
       <Panel title="The basics">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-[12.5px]">
           <div>
@@ -290,6 +293,7 @@ export default function DraftingSystemPage() {
       </Panel>
 
       {/* Hard rules 1-5 */}
+      <div id="hard-rules" />
       <Panel title="Hard rules (1–5): always draft, no exceptions" pad={false}>
         <table className="w-full text-[12.5px]">
           <thead>
@@ -315,6 +319,7 @@ export default function DraftingSystemPage() {
         </table>
       </Panel>
 
+      <div id="review-rules" />
       {/* Review rules 6-11 */}
       <Panel
         title="Review rules (6–11): only for products on the review list"
@@ -349,6 +354,7 @@ export default function DraftingSystemPage() {
         </table>
       </Panel>
 
+      <div id="needs-action" />
       {/* Products needing action */}
       <Panel
         title={

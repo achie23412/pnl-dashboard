@@ -113,6 +113,9 @@ export default function ProductRulesPage() {
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search)
+    // Deep link: ?status=draft|review|live|scale|new|done
+    const sv = sp.get("status")
+    if (sv && ["draft", "review", "live", "scale", "new", "done"].includes(sv)) setFVerdict(sv as Verdict)
     const st = sp.get("store") || sp.get("fix_store")
     if (st) setFStore(st)
   }, [])
@@ -170,6 +173,13 @@ export default function ProductRulesPage() {
   }, [products, fStore, fVerdict, sortKey, sortDir])
 
   const count = (v: Verdict) => products.filter((p) => p.verdict === v).length
+  const jump = () => setTimeout(() => document.getElementById("rules-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const only = (v: Verdict) => fVerdict.mode === "include" && fVerdict.values.length === 1 && fVerdict.values[0] === v
+  const tile = (v: Verdict) => ({
+    sub: only(v) ? "Showing only these · click again for all" : "Click to see only these",
+    active: only(v),
+    onClick: () => { if (only(v)) setFVerdict("all"); else { setFVerdict(v); jump() } },
+  })
   // Revenue-weighted: total profit ÷ total revenue of the products with a known margin
   const avgMargin = useMemo(() => {
     const withMargin = products.filter((p) => p.margin != null && p.profit != null && p.sales_revenue > 0)
@@ -200,10 +210,11 @@ export default function ProductRulesPage() {
       breadcrumb="Front End → Product Rules"
       description="Each product gets a status from the Ascend Drafting SOP. Draft = take offline. Review = check it. Live = fine. Scale = winning."
       stats={[
-        { label: "Live products", value: loading ? "—" : String(count("live")) },
-        { label: "To review", value: loading ? "—" : String(count("review")), color: !loading && count("review") > 0 ? "var(--orange)" : undefined },
-        { label: "To draft", value: loading ? "—" : String(count("draft")), color: !loading && count("draft") > 0 ? "var(--red)" : undefined },
-        { label: "Avg margin", value: loading ? "—" : avgMargin != null ? `${avgMargin.toFixed(1)}%` : "—" },
+        // Click a tile → the table shows exactly those (click again = all)
+        { label: "Live products", value: loading ? "—" : String(count("live")), ...tile("live") },
+        { label: "To review", value: loading ? "—" : String(count("review")), color: !loading && count("review") > 0 ? "var(--orange)" : undefined, ...tile("review") },
+        { label: "To draft", value: loading ? "—" : String(count("draft")), color: !loading && count("draft") > 0 ? "var(--red)" : undefined, ...tile("draft") },
+        { label: "Avg margin", value: loading ? "—" : avgMargin != null ? `${avgMargin.toFixed(1)}%` : "—", sub: sortKey === "margin" && sortDir === "asc" ? "Sorted lowest margin first · click again to reset" : "Click to sort lowest margin first", active: sortKey === "margin" && sortDir === "asc", onClick: () => { if (sortKey === "margin" && sortDir === "asc") { setSortKey("verdict"); setSortDir("asc") } else { setSortKey("margin"); setSortDir("asc"); jump() } } },
       ]}
     >
       <FixBanner onApply={(ctx) => {
@@ -271,7 +282,7 @@ export default function ProductRulesPage() {
         <EmptyState title="No products match the filters">Clear the store or status filter to see all products.</EmptyState>
       ) : (
         <div className="glass rounded-2xl overflow-x-auto">
-          <table className="w-full text-[12.5px]" style={{ color: "var(--text)" }}>
+          <table id="rules-table" className="w-full text-[12.5px]" style={{ color: "var(--text)" }}>
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${thStyle} text-left`} style={{ color: "var(--text-dim)" }} onClick={() => toggleSort("verdict")}>

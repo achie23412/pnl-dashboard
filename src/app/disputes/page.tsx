@@ -34,6 +34,13 @@ export default function DisputesPage() {
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fState, setFState] = useState<FilterValue>(EMPTY_FILTER)
   const [open, setOpen] = useState<string | null>(null)
+  // Tile filter (also from the URL: ?show=act|waiting|won|lost)
+  const [show, setShow] = useState<"all" | "act" | "waiting" | "won90" | "lost90">("all")
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    const m: Record<string, typeof show> = { act: "act", waiting: "waiting", won: "won90", lost: "lost90" }
+    if (v && m[v]) setShow(m[v])
+  }, [])
   const [draft, setDraft] = useState<{ decision: string | null; evidence: Record<string, boolean>; note: string }>({ decision: null, evidence: {}, note: "" })
 
   const load = useCallback((silent = false) =>
@@ -51,8 +58,15 @@ export default function DisputesPage() {
 
   const stateOf = (d: Dispute) => (OPEN.includes(d.status) ? (d.submitted_at ? "submitted" : "act") : REVIEW.includes(d.status) ? "review" : ["WON", "won"].includes(d.status) ? "won" : ["LOST", "lost"].includes(d.status) ? "lost" : "closed")
   const list = useMemo(() => disputes || [], [disputes])
-  const shown = list.filter((d) => passes(fStore, d.store) && passes(fState, stateOf(d)))
   const since90 = new Date(Date.now() - 90 * 86400000).toISOString()
+  // Tile filters: the same test is used for the tile's count and for the list after a click
+  const TILE: Record<"act" | "waiting" | "won90" | "lost90", (d: Dispute) => boolean> = {
+    act: (d) => stateOf(d) === "act",
+    waiting: (d) => ["review", "submitted"].includes(stateOf(d)),
+    won90: (d) => stateOf(d) === "won" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10),
+    lost90: (d) => stateOf(d) === "lost" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10),
+  }
+  const shown = list.filter((d) => passes(fStore, d.store) && passes(fState, stateOf(d)) && (show === "all" || TILE[show](d)))
   const toAct = list.filter((d) => stateOf(d) === "act")
   const urgent = toAct.filter((d) => (daysLeft(d.evidence_due_by) ?? 99) <= 3)
 
@@ -60,6 +74,19 @@ export default function DisputesPage() {
     await fetch("/api/disputes", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: d.store, dispute_id: d.id, order_number: d.order_name, decision: draft.decision, evidence: draft.evidence, note: draft.note, submitted }) })
     load()
   }
+  const pick = (v: typeof show) => {
+    setShow(v)
+    if (v !== "all") {
+      // the tile counts every store and state, so clear the other filters to show exactly that group
+      setFStore(EMPTY_FILTER); setFState(EMPTY_FILTER)
+      setTimeout(() => document.getElementById("disputes-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+    }
+  }
+  const tile = (v: Exclude<typeof show, "all">, sub?: string) => ({
+    sub: [sub, show === v ? "Showing only these · click again for all" : "Click to see only these"].filter(Boolean).join(" · "),
+    active: show === v,
+    onClick: () => pick(show === v ? "all" : v),
+  })
   const needsScope = stores.some((s) => /access|scope|permission|denied/i.test(s.error || ""))
 
   return (
@@ -68,10 +95,10 @@ export default function DisputesPage() {
       breadcrumb="Disputes & Chargebacks → Disputes / Chargebacks"
       description="Bank disputes from Shopify Payments for every store, with the deadline to respond. Chargeback: do not refund. Send evidence before the deadline. Inquiry: a full refund closes it. The CS Manager decides (CS playbook E5)."
       stats={[
-        { label: "Action needed", value: disputes ? String(toAct.length) : "—", sub: urgent.length ? `${urgent.length} due within 3 days` : "need an answer from us", color: toAct.length ? "var(--red)" : undefined },
-        { label: "Waiting", value: disputes ? String(list.filter((d) => ["review", "submitted"].includes(stateOf(d))).length) : "—", sub: "evidence sent / under review" },
-        { label: "Won (90 days)", value: disputes ? String(list.filter((d) => stateOf(d) === "won" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10)).length) : "—", color: "var(--green)" },
-        { label: "Lost (90 days)", value: disputes ? String(list.filter((d) => stateOf(d) === "lost" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10)).length) : "—" },
+        { label: "Action needed", value: disputes ? String(toAct.length) : "—", color: toAct.length ? "var(--red)" : undefined, ...tile("act", urgent.length ? `${urgent.length} due within 3 days` : "need an answer from us") },
+        { label: "Waiting", value: disputes ? String(list.filter(TILE.waiting).length) : "—", ...tile("waiting", "evidence sent / under review") },
+        { label: "Won (90 days)", value: disputes ? String(list.filter(TILE.won90).length) : "—", color: "var(--green)", ...tile("won90") },
+        { label: "Lost (90 days)", value: disputes ? String(list.filter(TILE.lost90).length) : "—", ...tile("lost90") },
       ]}
     >
       <FixBanner />
@@ -100,8 +127,9 @@ export default function DisputesPage() {
         </Panel>
       )}
 
+      <div id="disputes-list" />
       <FilterBar>
-        <FilterSelect label="Store" options={Array.from(new Set(list.map((d) => d.store))).map((s) => ({ value: s, count: list.filter((d) => d.store === s).length }))} value={fStore} onChange={setFStore} />
+        <FilterSelect label="Store" options={Array.from(new Set(list.map((d) => d.store))).map((s) => ({ value: s, count: list.filter((d) => d.store === s).length }))} value={fStore} onChange={(v) => { setFStore(v); setShow("all") }} />
         <FilterSelect label="State" options={[
           { value: "act", label: "Action needed", count: toAct.length },
           { value: "submitted", label: "Evidence sent", count: list.filter((d) => stateOf(d) === "submitted").length },
@@ -109,7 +137,7 @@ export default function DisputesPage() {
           { value: "won", label: "Won", count: list.filter((d) => stateOf(d) === "won").length },
           { value: "lost", label: "Lost", count: list.filter((d) => stateOf(d) === "lost").length },
           { value: "closed", label: "Other closed", count: list.filter((d) => stateOf(d) === "closed").length },
-        ]} value={fState} onChange={setFState} />
+        ]} value={fState} onChange={(v) => { setFState(v); setShow("all") }} />
       </FilterBar>
 
       {!disputes && !error && <Loading>Loading disputes from Shopify…</Loading>}

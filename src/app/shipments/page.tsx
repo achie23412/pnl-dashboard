@@ -51,6 +51,16 @@ export default function ShipmentsPage() {
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterCarrier, setFilterCarrier] = useState<FilterValue>(EMPTY_FILTER)
   const [expanded, setExpanded] = useState<string | null>(null)
+  // Deep link from other pages: ?carrier=<name> and/or ?store=<name>
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const c = q.get("carrier")
+    const st = q.get("store")
+    if (c) setFilterCarrier({ mode: "include", values: [c] })
+    if (st) setFilterStore({ mode: "include", values: [st] })
+  }, [])
+  const jumpTo = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const noFilters = !filterStore.values.length && !filterCarrier.values.length
 
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -92,10 +102,10 @@ export default function ShipmentsPage() {
       breadcrumb="Supply Chain → Shipments"
       description="Orders that ShipGoods has shipped, with their tracking numbers. Shows every store that ships through ShipGoods. Click a row for more details."
       stats={[
-        { label: "Shipments (last 30 days)", value: summary ? String(summary.trace_added) : "—" },
+        { label: "Shipments (last 30 days)", value: summary ? String(summary.trace_added) : "—", sub: noFilters ? "Click to go to the list" : "Click to see all", onClick: () => { setFilterStore(EMPTY_FILTER); setFilterCarrier(EMPTY_FILTER); jumpTo("shipments-table") } },
         { label: "Items shipped", value: summary ? String(totalItems) : "—" },
         { label: "Total value", value: summary ? `$${totalValue.toFixed(0)}` : "—" },
-        { label: "Carriers", value: summary ? String(Object.keys(summary.carriers).length) : "—" },
+        { label: "Carriers", value: summary ? String(Object.keys(summary.carriers).length) : "—", sub: "Click to see the carrier list", onClick: () => jumpTo("carriers-table") },
       ]}
       actions={
         <Button onClick={() => fetchData()} disabled={loading}>
@@ -114,6 +124,7 @@ export default function ShipmentsPage() {
         <FilterSelect label="Carrier" options={carriers} value={filterCarrier} onChange={setFilterCarrier} />
       </FilterBar>
 
+      <div id="shipments-table" />
       {error && <Notice tone="error">Couldn&apos;t load shipments: {error}.</Notice>}
       {loading && shipments.length === 0 && <Loading>Loading shipments from ShipGoods…</Loading>}
 
@@ -225,6 +236,7 @@ export default function ShipmentsPage() {
       )}
 
       {/* Carrier breakdown */}
+      <div id="carriers-table" />
       {summary && Object.keys(summary.carriers).length > 0 && (
         <Panel title="Carriers" pad={false}>
           <table className="w-full text-[12.5px]">

@@ -62,6 +62,15 @@ export default function OrderIssuesPage() {
   const [error, setError] = useState("")
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterStatus, setFilterStatus] = useState<FilterValue>(EMPTY_FILTER)
+  // tile filter: only stuck orders (waiting over 48h)
+  const [onlyStuck, setOnlyStuck] = useState(false)
+
+  // deep link: ?show=address or ?show=stuck
+  useEffect(() => {
+    const show = new URLSearchParams(window.location.search).get("show")
+    if (show === "address") setFilterStatus({ mode: "include", values: ["address_error"] })
+    if (show === "stuck") setOnlyStuck(true)
+  }, [])
 
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -89,13 +98,21 @@ export default function OrderIssuesPage() {
 
   const stores = Array.from(new Set(orders.map((o) => o.store)))
   const statuses = Array.from(new Set(orders.map((o) => o.status)))
+  const isStuck = (o: Order) => o.status === "waiting_process" && o.age_hours > 48
   const filtered = orders.filter((o) => {
     if (!passes(filterStore, o.store)) return false
     if (!passes(filterStatus, o.status)) return false
+    if (onlyStuck && !isStuck(o)) return false
     return true
   })
 
-  const stuck = orders.filter((o) => o.status === "waiting_process" && o.age_hours > 48).length
+  const stuck = orders.filter(isStuck).length
+  const addressCount = orders.filter((o) => o.status === "address_error").length
+
+  const onlyAddress = filterStatus.mode === "include" && filterStatus.values.length === 1 && filterStatus.values[0] === "address_error"
+  const jump = () => setTimeout(() => document.getElementById("issues-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
+  const clearTiles = () => { setOnlyStuck(false); if (onlyAddress) setFilterStatus(EMPTY_FILTER) }
 
   return (
     <PageShell
@@ -103,9 +120,15 @@ export default function OrderIssuesPage() {
       breadcrumb="Supply Chain → Order Issues"
       description="ShipGoods orders with a problem: wrong address, stuck in processing, or waiting for a price quote. Only LUMEGLASSES ships through ShipGoods now (Blinky stopped on 26 Nov 2026)."
       stats={[
-        { label: "Open issues", value: summary ? String(orders.length) : "—" },
-        { label: "Address errors", value: summary ? String(summary.address_errors) : "—" },
-        { label: "Stuck (over 48h)", value: summary ? String(stuck) : "—" },
+        { label: "Open issues", value: summary ? String(orders.length) : "—", sub: "Click to see all", onClick: () => { clearTiles(); jump() } },
+        {
+          label: "Address errors", value: summary ? String(addressCount) : "—", sub: hint(onlyAddress), active: onlyAddress,
+          onClick: () => { if (onlyAddress) setFilterStatus(EMPTY_FILTER); else { setOnlyStuck(false); setFilterStatus({ mode: "include", values: ["address_error"] }); jump() } },
+        },
+        {
+          label: "Stuck (over 48h)", value: summary ? String(stuck) : "—", sub: hint(onlyStuck), active: onlyStuck,
+          onClick: () => { if (onlyStuck) setOnlyStuck(false); else { if (onlyAddress) setFilterStatus(EMPTY_FILTER); setOnlyStuck(true); jump() } },
+        },
         { label: "Waiting for quote", value: summary ? String(summary.quote_pending) : "—" },
       ]}
       actions={
@@ -115,6 +138,7 @@ export default function OrderIssuesPage() {
       }
     >
       <FixBanner />
+      <div id="issues-table" />
       <FilterBar
         right={
           <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
@@ -185,7 +209,7 @@ export default function OrderIssuesPage() {
       )}
 
       {!loading && orders.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No issues match these filters">Remove the store or status filter.</EmptyState>
+        <EmptyState title="No issues match these filters">Remove the store or status filter{onlyStuck ? ", or click the Stuck tile again" : ""}.</EmptyState>
       )}
 
       {!loading && orders.length === 0 && !error && (

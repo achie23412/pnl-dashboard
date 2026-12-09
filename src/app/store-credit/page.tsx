@@ -56,6 +56,16 @@ export default function StoreCreditPage() {
 
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fStatus, setFStatus] = useState<FilterValue>(EMPTY_FILTER)
+  // tile filter: only credits logged in the last 30 days
+  const [onlyRecent, setOnlyRecent] = useState(false)
+
+  // deep link: ?show=open, ?show=used or ?show=recent
+  useEffect(() => {
+    const show = new URLSearchParams(window.location.search).get("show")
+    if (show === "open") setFStatus({ mode: "include", values: ["issued"] })
+    if (show === "used") setFStatus({ mode: "include", values: ["used"] })
+    if (show === "recent") setOnlyRecent(true)
+  }, [])
 
   const currency = order?.currency || (store && STORE_CURRENCY[store]) || "EUR"
 
@@ -165,13 +175,25 @@ export default function StoreCreditPage() {
     if (r.ok) setRows((x) => x.filter((y) => y.id !== id))
   }
 
-  const filtered = rows.filter((r) => passes(fStore, r.store) && passes(fStatus, r.status))
   const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+  const filtered = rows.filter((r) => passes(fStore, r.store) && passes(fStatus, r.status) && (!onlyRecent || r.issue_date >= since))
   const sumBy = (list: CsStoreCredit[]) =>
     Object.entries(list.reduce<Record<string, number>>((a, r) => ({ ...a, [r.currency]: (a[r.currency] || 0) + Number(r.amount) }), {}))
       .map(([c, v]) => money(v, c))
       .join(" · ") || "—"
   const open = rows.filter((r) => r.status === "issued")
+
+  const jump = () => setTimeout(() => document.getElementById("credits-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
+  const statusOn = (v: string) => fStatus.mode === "include" && fStatus.values.length === 1 && fStatus.values[0] === v
+  const statusTile = (v: string) => ({
+    active: statusOn(v),
+    onClick: () => { if (statusOn(v)) setFStatus(EMPTY_FILTER); else { setOnlyRecent(false); setFStatus({ mode: "include", values: [v] }); jump() } },
+  })
+  const recentTile = {
+    active: onlyRecent,
+    onClick: () => { if (onlyRecent) setOnlyRecent(false); else { setFStatus(EMPTY_FILTER); setOnlyRecent(true); jump() } },
+  }
 
   return (
     <PageShell
@@ -179,10 +201,10 @@ export default function StoreCreditPage() {
       breadcrumb="Customer Service → Store Credit"
       description="Store credit we gave instead of a refund. 1. Make the credit (gift card or code) in Shopify. 2. Log it here."
       stats={[
-        { label: "Logged (last 30 days)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length) },
-        { label: "Value given (last 30 days)", value: loading ? "—" : sumBy(rows.filter((r) => r.issue_date >= since)) },
-        { label: "Not used yet", value: loading ? "—" : String(open.length), sub: loading ? undefined : sumBy(open) },
-        { label: "Used", value: loading ? "—" : String(rows.filter((r) => r.status === "used").length) },
+        { label: "Logged (last 30 days)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length), sub: hint(onlyRecent), ...recentTile },
+        { label: "Value given (last 30 days)", value: loading ? "—" : sumBy(rows.filter((r) => r.issue_date >= since)), sub: hint(onlyRecent), ...recentTile },
+        { label: "Not used yet", value: loading ? "—" : String(open.length), sub: loading ? undefined : `${sumBy(open)} · ${hint(statusOn("issued"))}`, ...statusTile("issued") },
+        { label: "Used", value: loading ? "—" : String(rows.filter((r) => r.status === "used").length), sub: hint(statusOn("used")), ...statusTile("used") },
       ]}
     >
       {loadError && <Notice tone="error">Couldn&apos;t load the store credit log: {loadError}</Notice>}
@@ -257,7 +279,8 @@ export default function StoreCreditPage() {
         </div>
       </Panel>
 
-      <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{filtered.length} credits</span>}>
+      <div id="credits-list" />
+      <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{filtered.length} credits{onlyRecent ? " · last 30 days" : ""}</span>}>
         <FilterSelect label="Store" options={STORES} value={fStore} onChange={setFStore} />
         <FilterSelect label="Status" options={[{ value: "issued", label: "Not used yet" }, { value: "used", label: "Used" }, { value: "expired", label: "Expired" }]} value={fStatus} onChange={setFStatus} />
       </FilterBar>

@@ -92,6 +92,10 @@ export default function ProductAlertsPage() {
     const sp = new URLSearchParams(window.location.search)
     const st = sp.get("store") || sp.get("fix_store")
     if (st) setFStore(st)
+    // Deep links: ?sev=critical|warning|info, ?done=1
+    const sev = sp.get("sev")
+    if (sev === "critical" || sev === "warning" || sev === "info") setFSev(sev)
+    if (sp.get("done") === "1") setShowDone(true)
   }, [])
 
   const loadAlerts = (silent = false) => {
@@ -128,6 +132,8 @@ export default function ProductAlertsPage() {
   const visible = open.filter(matchesFilters)
   const visibleDone = done.filter(matchesFilters)
   const count = (s: Severity) => open.filter((a) => a.severity === s).length
+  const sevOnly = (s: Severity) => fSev.mode === "include" && fSev.values.length === 1 && fSev.values[0] === s
+  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
 
   return (
     <PageShell
@@ -135,10 +141,11 @@ export default function ProductAlertsPage() {
       breadcrumb="Front End → Product Alerts"
       description="Each alert shows the problem, why (the numbers) and how to fix it. First products Google (GMC) rejected, then the Ascend Drafting System rules (last 30 / 14 / 7 days)."
       stats={[
-        { label: "Open alerts", value: loading ? "—" : String(open.length) },
-        { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
-        { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify)` : undefined },
-        { label: "Products monitored", value: loading ? "—" : String(monitored) },
+        // Click a tile → the list below shows exactly those (click again = all)
+        { label: "Open alerts", value: loading ? "—" : String(open.length), sub: "Click to see all open alerts", active: !fSev.values.length && !fStore.values.length && !showDone, onClick: () => { setFSevF(EMPTY_FILTER); setFStoreF(EMPTY_FILTER); setShowDone(false); jump("alert-list") } },
+        { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined, sub: sevOnly("critical") ? "Showing only critical · click again for all" : "Click to see only these", active: sevOnly("critical"), onClick: () => { if (sevOnly("critical")) setFSevF(EMPTY_FILTER); else { setFSev("critical"); setShowDone(false); jump("alert-list") } } },
+        { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify) · click to see` : "Click to see them", active: showDone, onClick: () => { const on = !showDone; setShowDone(on); if (on) jump("done-list") } },
+        { label: "Products monitored", value: loading ? "—" : String(monitored), sub: "Click to open Product Performance", onClick: () => { window.location.href = "/product-performance" } },
       ]}
     >
       <FixBanner onApply={(ctx) => {
@@ -160,6 +167,7 @@ export default function ProductAlertsPage() {
         <Notice tone="warning">Some data did not load, so some alerts may be missing: {warnings.join("; ")}</Notice>
       )}
 
+      <div id="alert-list" />
       {factsError && <Notice tone="warning">Shopify product check: {factsError}</Notice>}
       {roomStores.length > 0 && (
         <div className="glass rounded-2xl px-4 py-2.5 mb-3 text-[11.5px] flex flex-wrap items-center gap-x-4 gap-y-1" style={{ color: "var(--text-muted)" }}>
@@ -228,7 +236,7 @@ export default function ProductAlertsPage() {
         </div>
       )}
       {!loading && visibleDone.length > 0 && (
-        <div className="mt-4">
+        <div className="mt-4" id="done-list">
           <Button variant="ghost" size="sm" onClick={() => setShowDone((x) => !x)}>
             {showDone ? "▾" : "▸"} Done ({visibleDone.length})
           </Button>

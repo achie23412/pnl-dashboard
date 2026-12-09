@@ -52,6 +52,11 @@ export default function CompetitorFinderPage() {
   const [limit, setLimit] = useState(60)
   const [activeKw, setActiveKw] = useState("")
   const [searched, setSearched] = useState<Set<string>>(new Set())
+  // Deep link from other pages: ?show=gaps|none|new|searched|all
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "gaps" || v === "none" || v === "new" || v === "searched" || v === "all") setShow(v)
+  }, [])
 
   const [paste, setPaste] = useState("")
   const [checking, setChecking] = useState(false)
@@ -95,7 +100,9 @@ export default function CompetitorFinderPage() {
     const query = q.toLowerCase().trim()
     let l = data.keywords.filter((k) => (!query || k.keyword.includes(query)) && passesAny(sources, k.sources))
     if (show === "gaps") l = l.filter((k) => k.sellers <= 2)
+    if (show === "none") l = l.filter((k) => k.sellers === 0)
     if (show === "new") l = l.filter((k) => !searched.has(k.keyword))
+    if (show === "searched") l = l.filter((k) => searched.has(k.keyword))
     if (sort === "volume") l = [...l].sort((a, b) => (b.volume || 0) - (a.volume || 0))
     if (sort === "sellers") l = [...l].sort((a, b) => a.sellers - b.sellers || (b.volume || 0) - (a.volume || 0))
     return l
@@ -133,7 +140,25 @@ export default function CompetitorFinderPage() {
   }
 
   const gaps = data ? data.keywords.filter((k) => k.sellers === 0).length : 0
+  const searchedN = data ? data.keywords.filter((k) => searched.has(k.keyword)).length : searched.size
   const m = MARKETS.find((x) => x.code === market)!
+
+  // Click a tile → the keyword list shows exactly those (click again = all). Clears the text and source filters so the count matches.
+  const pick = (v: string) => {
+    setQ("")
+    setSources(EMPTY_FILTER)
+    setLimit(60)
+    if (show === v && v !== "all") setShow("all")
+    else {
+      setShow(v)
+      setTimeout(() => document.getElementById("keyword-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+    }
+  }
+  const noExtra = !q && !sources.values.length
+  const tile = (v: string, sub: string) => {
+    const on = show === v && noExtra
+    return { sub: `${sub} · ${on ? "Showing only these · click again for all" : "Click to see only these"}`, active: on, onClick: () => pick(v) }
+  }
 
   return (
     <PageShell
@@ -141,10 +166,10 @@ export default function CompetitorFinderPage() {
       breadcrumb="Front End → Competitor Finder"
       description="Find stores we don't track yet. 1. Pick a keyword with many searches but few tracked competitors. 2. Search it. 3. Paste the stores you find, check them and add them."
       stats={[
-        { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: m.label },
-        { label: "Not covered yet", value: data ? String(gaps) : "—", sub: "no tracked competitor sells it" },
+        { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: show === "all" && noExtra ? m.label : `${m.label} · Click to see all`, active: show === "all" && noExtra, onClick: () => pick("all") },
+        { label: "Not covered yet", value: data ? String(gaps) : "—", ...tile("none", "no tracked competitor sells it") },
         { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", sub: `in ${market}` },
-        { label: "Searched", value: String(searched.size), sub: "keywords you already opened" },
+        { label: "Searched", value: String(searchedN), ...tile("searched", "keywords you already opened") },
       ]}
       actions={<PillSelect label="Market" value={market} onChange={(v) => { setMarket(v); setLimit(60) }} options={MARKETS.map((x) => ({ value: x.code, label: x.label }))} align="right" />}
     >
@@ -156,11 +181,12 @@ export default function CompetitorFinderPage() {
         </Notice>
       )}
 
+      <div id="keyword-list" />
       <Panel title="1. Pick a keyword and search it" sub="Gap score = searches ÷ number of tracked competitors that already sell it. High = many searches, few competitors. Start at the top." pad={false} className="mb-4">
         <div className="px-4 pb-3">
           <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
-            <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "gaps", label: "Gaps (2 or fewer tracked sellers)" }, { value: "new", label: "Not searched yet" }, { value: "all", label: "All" }]} />
+            <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "gaps", label: "Gaps (2 or fewer tracked sellers)" }, { value: "none", label: "No tracked seller yet" }, { value: "new", label: "Not searched yet" }, { value: "searched", label: "Already searched" }, { value: "all", label: "All" }]} />
             <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "score", label: "Gap score" }, { value: "volume", label: "Searches" }, { value: "sellers", label: "Fewest sellers" }]} />
             <FilterSelect label="Source" options={Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label }))} value={sources} onChange={setSources} />
           </FilterBar>

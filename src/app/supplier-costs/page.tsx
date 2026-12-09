@@ -82,6 +82,13 @@ export default function SupplierCostsPage() {
   const [filterAlerts, setFilterAlerts] = useState<FilterValue>(EMPTY_FILTER)
   const [sortBy, setSortBy] = useState<"qty" | "cogs" | "variance" | "cogs_pct">("qty")
   const [expanded, setExpanded] = useState<string | null>(null)
+  // "COGS% on target" tile: only products with COGS% 28–32 (also from the URL: ?show=ontarget or ?show=cogs)
+  const [onTarget, setOnTarget] = useState(false)
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "ontarget") setOnTarget(true)
+    if (v === "cogs") setFilterAlerts({ mode: "include", values: ["cogs"] })
+  }, [])
 
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -190,10 +197,19 @@ export default function SupplierCostsPage() {
     document.getElementById("supplier-table")?.scrollIntoView({ behavior: "smooth", block: "start" })
   }
 
+  const isOnTarget = (p: SupplierProduct) => p.cogs_pct !== null && p.cogs_pct >= 28 && p.cogs_pct <= 32
+  const jump = () => setTimeout(() => document.getElementById("supplier-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const noStore = !filterStore.values.length
+  const onlyCogs = noStore && !onTarget && filterAlerts.mode === "include" && filterAlerts.values.length === 1 && filterAlerts.values[0] === "cogs"
+  const onlyTarget = noStore && onTarget && !filterAlerts.values.length
+  const showAll = () => { setFilterStore(EMPTY_FILTER); setFilterAlerts(EMPTY_FILTER); setOnTarget(false) }
+  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
+
   const stores = Array.from(new Set(products.map((p) => p.store)))
   const filtered = products
     .filter((p) => {
       if (!passes(filterStore, p.store)) return false
+      if (onTarget && !isOnTarget(p)) return false
       const kinds = [p.cogs_alert ? "cogs" : null, p.price_alert ? "price" : null, p.negotiation_alert ? "negotiate" : null, !p.price_alert && !p.negotiation_alert && !p.cogs_alert ? "none" : null]
       if (!passesAny(filterAlerts, kinds)) return false
       return true
@@ -210,7 +226,7 @@ export default function SupplierCostsPage() {
   const priceAlerts = products.filter((p) => p.price_alert).length
   const negotiateAlerts = products.filter((p) => p.negotiation_alert).length
   const cogsAlerts = products.filter((p) => p.cogs_alert).length
-  const inRange = products.filter((p) => p.cogs_pct !== null && p.cogs_pct >= 28 && p.cogs_pct <= 32).length
+  const inRange = products.filter(isOnTarget).length
   // Average breakeven ROAS, weighted by units sold (what our ad spend actually has to beat).
   const beRows = products.map((p) => ({ q: p.total_qty, be: beRoasOf(p.store, p.cogs_pct, feeSettings) })).filter((x) => x.be != null && x.q > 0)
   const beQty = beRows.reduce((a, x) => a + x.q, 0)
@@ -222,11 +238,11 @@ export default function SupplierCostsPage() {
       breadcrumb="Finance → Supplier Costs"
       description="COGS (what we pay the supplier) per product, from ShipGoods. Goal: COGS is 28–32% of the sale price. Check the alerts below and act on them."
       stats={[
-        { label: "Products", value: summary ? String(summary.products_tracked) : "—" },
+        { label: "Products", value: summary ? String(summary.products_tracked) : "—", sub: "Click to see all", onClick: () => { showAll(); jump() } },
         { label: "Avg COGS per unit (USD)", value: summary ? usd(summary.avg_cogs_unit) : "—" },
-        { label: "COGS% on target", value: loading ? "—" : `${inRange}/${products.filter((p) => p.cogs_pct !== null).length}` },
-        { label: "COGS% alerts", value: loading ? "—" : String(cogsAlerts), color: cogsAlerts > 0 ? "var(--red)" : undefined },
-        { label: "Break-even ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: "products that sell more count more" },
+        { label: "COGS% on target", value: loading ? "—" : `${inRange}/${products.filter((p) => p.cogs_pct !== null).length}`, sub: hint(onlyTarget), active: onlyTarget, onClick: () => { showAll(); if (!onlyTarget) { setOnTarget(true); jump() } } },
+        { label: "COGS% alerts", value: loading ? "—" : String(cogsAlerts), color: cogsAlerts > 0 ? "var(--red)" : undefined, sub: hint(onlyCogs), active: onlyCogs, onClick: () => { showAll(); if (!onlyCogs) { setFilterAlerts({ mode: "include", values: ["cogs"] }); jump() } } },
+        { label: "Break-even ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: sortBy === "cogs_pct" ? "products that sell more count more · Sorted by highest COGS% · click again to reset" : "products that sell more count more · Click to sort by highest COGS% (highest break-even)", active: sortBy === "cogs_pct", onClick: () => { if (sortBy === "cogs_pct") setSortBy("qty"); else { setSortBy("cogs_pct"); jump() } } },
       ]}
       actions={
         <Button onClick={() => fetchData()} disabled={loading}>
@@ -399,6 +415,7 @@ export default function SupplierCostsPage() {
         }
       >
         <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
+        {onTarget && <button type="button" onClick={() => setOnTarget(false)} className="text-[11.5px] underline" style={{ color: "var(--text-dim)" }}>Only COGS% on target · show all</button>}
         <FilterSelect
           label="Alerts"
           options={[

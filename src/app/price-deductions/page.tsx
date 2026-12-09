@@ -31,6 +31,13 @@ export default function PriceDeductionsPage() {
   const [open, setOpen] = useState<string | null>(null)
   const [price, setPrice] = useState("")
   const [note, setNote] = useState("")
+  // "Close to next tier" tile (any tier, so it matches the tile count). Deep link: ?show=tier1|tier2|near
+  const [nearOnly, setNearOnly] = useState(false)
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "near") setNearOnly(true)
+    else if (v === "tier1" || v === "tier2") setFTier({ mode: "include", values: [v] })
+  }, [])
 
   const loadFlags = useCallback(() => fetch("/api/product-flags?kind=price").then((r) => r.json()).then((d) => setFlags(d.rows || [])), [])
   const loadProducts = (silent = false) =>
@@ -74,9 +81,20 @@ export default function PriceDeductionsPage() {
   }, [products, flags])
 
   const tierLabel = (r: (typeof rows)[number]) => (r.tier === 2 ? "tier2" : r.tier === 1 ? "tier1" : r.near ? "near" : "below")
-  const shown = rows.filter((r) => passes(fStore, r.store) && passes(fTier, tierLabel(r)))
+  const shown = rows.filter((r) => passes(fStore, r.store) && passes(fTier, tierLabel(r)) && (!nearOnly || r.near))
   const stores = Array.from(new Set(rows.map((r) => r.store)))
   const savings = rows.reduce((a, r) => a + r.saving, 0)
+
+  // Click a tile → the table shows exactly those (click again = all)
+  const jump = () => setTimeout(() => document.getElementById("deductions-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const onlyTier = (v: "tier1" | "tier2") => !nearOnly && fTier.mode === "include" && fTier.values.length === 1 && fTier.values[0] === v
+  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
+  const tierTile = (v: "tier1" | "tier2") => ({
+    sub: hint(onlyTier(v)),
+    active: onlyTier(v),
+    onClick: () => { setNearOnly(false); if (onlyTier(v)) setFTier(EMPTY_FILTER); else { setFTier({ mode: "include", values: [v] }); jump() } },
+  })
+  const showAll = !nearOnly && !fTier.values.length
 
   const save = async (r: (typeof rows)[number], status: string) => {
     const agreed = status === "agreed" ? Number(price.replace(",", ".")) : undefined
@@ -90,10 +108,10 @@ export default function PriceDeductionsPage() {
       breadcrumb="Customer Service → Price Deductions"
       description={`Ask the supplier for a lower price when we sell more. Units come from ShipGoods (last 30 days). At ${TIERS[0]} units, ask for a volume discount. At ${TIERS[1]} units, ask for a bigger one. Save what you asked and the agreed price. Then you see the saving.`}
       stats={[
-        { label: "Products", value: products ? String(rows.length) : "—", sub: "5+ units in 30 days" },
-        { label: `At tier 1 (${TIERS[0]})`, value: String(rows.filter((r) => r.tier === 1).length) },
-        { label: `At tier 2 (${TIERS[1]})`, value: String(rows.filter((r) => r.tier === 2).length) },
-        { label: "Close to next tier", value: String(rows.filter((r) => r.near).length), sub: `${NEAR * 100}%+ of the way there` },
+        { label: "Products", value: products ? String(rows.length) : "—", sub: showAll ? "5+ units in 30 days" : "5+ units in 30 days · click to see all", active: showAll, onClick: () => { setNearOnly(false); setFTier(EMPTY_FILTER) } },
+        { label: `At tier 1 (${TIERS[0]})`, value: String(rows.filter((r) => r.tier === 1).length), ...tierTile("tier1") },
+        { label: `At tier 2 (${TIERS[1]})`, value: String(rows.filter((r) => r.tier === 2).length), ...tierTile("tier2") },
+        { label: "Close to next tier", value: String(rows.filter((r) => r.near).length), sub: `${NEAR * 100}%+ of the way there · ${hint(nearOnly)}`, active: nearOnly, onClick: () => { if (nearOnly) setNearOnly(false); else { setFTier(EMPTY_FILTER); setNearOnly(true); jump() } } },
         { label: "Saving agreed", value: `$${Math.round(savings)}`, sub: "per 30 days at today's volume, USD" },
       ]}
     >
@@ -109,6 +127,7 @@ export default function PriceDeductionsPage() {
         ]} value={fTier} onChange={setFTier} />
       </FilterBar>
 
+      <div id="deductions-table" />
       {!products && !error && <Loading>Loading ShipGoods units and costs…</Loading>}
       {products && shown.length === 0 && <EmptyState title="No products in this view">A product shows here after 5+ units shipped through ShipGoods in the last 30 days.</EmptyState>}
       {products && shown.length > 0 && (

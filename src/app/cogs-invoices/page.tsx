@@ -61,6 +61,15 @@ export default function CogsInvoicesPage() {
   const [expanded, setExpanded] = useState<number | null>(null)
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [showDiscrepancies, setShowDiscrepancies] = useState(false)
+  // tile filter: only invoices charged above the quote (same rule as the tile count)
+  const [onlyAbove, setOnlyAbove] = useState(false)
+
+  // deep link: ?show=above (charged above quote) or ?show=mismatch (above or below quote)
+  useEffect(() => {
+    const show = new URLSearchParams(window.location.search).get("show")
+    if (show === "above") setOnlyAbove(true)
+    if (show === "mismatch") setShowDiscrepancies(true)
+  }, [])
   const [sentKeys, setSentKeys] = useState<Set<string>>(new Set())
   const [showMsg, setShowMsg] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
@@ -180,8 +189,11 @@ export default function CogsInvoicesPage() {
   const filtered = invoices.filter((inv) => {
     if (!passes(filterStore, inv.store)) return false
     if (showDiscrepancies && !inv.has_price_discrepancy && inv.quote_status !== "under") return false
+    if (onlyAbove && !inv.has_price_discrepancy) return false
     return true
   })
+
+  const jump = () => setTimeout(() => document.getElementById("invoice-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
 
   const usd = (n: number) => `$${n.toFixed(2)}`
 
@@ -194,6 +206,8 @@ export default function CogsInvoicesPage() {
         {
           label: "Invoices (30 days)",
           value: summary ? String(summary.total_invoices_30d) : "—",
+          sub: "Click to see all",
+          onClick: () => { setOnlyAbove(false); setShowDiscrepancies(false); jump() },
         },
         {
           label: "Total charged (30 days)",
@@ -202,6 +216,9 @@ export default function CogsInvoicesPage() {
         {
           label: "Charged above quote",
           value: summary ? String(summary.discrepancies) : "—",
+          sub: onlyAbove ? "Showing only these · click again for all" : "Click to see only these",
+          active: onlyAbove,
+          onClick: () => { if (onlyAbove) setOnlyAbove(false); else { setShowDiscrepancies(false); setOnlyAbove(true); jump() } },
         },
         {
           label: "ShipGoods balance (USD)",
@@ -298,10 +315,11 @@ export default function CogsInvoicesPage() {
       )}
 
       {/* Filters */}
+      <div id="invoice-table" />
       <FilterBar
         right={
           <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            {filtered.length} invoices
+            {filtered.length} invoices{onlyAbove ? " · only charged above quote" : ""}
           </span>
         }
       >
@@ -551,7 +569,7 @@ export default function CogsInvoicesPage() {
       )}
 
       {!loading && invoices.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No invoices match these filters">Clear the store filter or untick &quot;Only show not as quoted&quot;.</EmptyState>
+        <EmptyState title="No invoices match these filters">Clear the store filter or untick &quot;Only show not as quoted&quot;{onlyAbove ? ", or click the Charged above quote tile again" : ""}.</EmptyState>
       )}
 
       {!loading && invoices.length === 0 && !error && (

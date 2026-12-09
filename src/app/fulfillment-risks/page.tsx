@@ -84,6 +84,17 @@ export default function FulfillmentRisksPage() {
   useLiveReload(() => fetchData(true))
 
   useEffect(() => { fetchData() }, [fetchData])
+  // Deep link: ?show=high|medium opens the product list with only that risk level
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "high" || v === "medium") setRiskFilter(v)
+  }, [])
+  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const tile = (v: "high" | "medium") => ({
+    sub: riskFilter === v ? "Showing only these · click again for all" : "Click to see only these",
+    active: riskFilter === v,
+    onClick: () => { if (riskFilter === v) setRiskFilter("all"); else { setRiskFilter(v); jump("risk-products") } },
+  })
 
   const filtered = products.filter((p) => {
     if (riskFilter === "all") return true
@@ -103,9 +114,9 @@ export default function FulfillmentRisksPage() {
       breadcrumb="Supply Chain → Fulfillment Risks"
       description="Products and stores that may cause shipping problems: low stock, wrong addresses, stuck orders, products not updated for a long time. Data from ShipGoods."
       stats={[
-        { label: "High risk products", value: loading ? "—" : String(highCount) },
-        { label: "Medium risk products", value: loading ? "—" : String(medCount) },
-        { label: "Issue rate (last 30 days)", value: loading ? "—" : `${issueRate}%` },
+        { label: "High risk products", value: loading ? "—" : String(highCount), ...tile("high") },
+        { label: "Medium risk products", value: loading ? "—" : String(medCount), ...tile("medium") },
+        { label: "Issue rate (last 30 days)", value: loading ? "—" : `${issueRate}%`, sub: "Click to see it per store", onClick: () => jump("store-health") },
         { label: "ShipGoods balance", value: summary ? `$${summary.balance_usd.toFixed(2)}` : "—" },
       ]}
       actions={
@@ -163,6 +174,7 @@ export default function FulfillmentRisksPage() {
       )}
 
       {/* Store risk summary */}
+      <div id="store-health" />
       {summary && Object.keys(summary.stores).length > 0 && (
         <Panel title="Shipping health per store" pad={false}>
           <table className="w-full text-[12.5px]">
@@ -270,6 +282,7 @@ export default function FulfillmentRisksPage() {
       )}
 
       {/* Product risk table */}
+      <div id="risk-products" />
       {!loading && products.length > 0 && (
         <>
           <FilterBar

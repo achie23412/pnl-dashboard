@@ -344,6 +344,12 @@ export default function WorkflowsPage() {
   const [todos, setTodos] = useState<number | null>(null)
   const [disputes, setDisputes] = useState<{ act: number; urgent: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Tile filter for the refresh history (also from the URL: ?show=today|failed)
+  const [show, setShow] = useState<"all" | "today" | "failed">("all")
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("show")
+    if (v === "today" || v === "failed") setShow(v)
+  }, [])
 
   useEffect(() => {
     fetch("/api/workflows").then((r) => r.json()).then((d) => { if (d.error) throw new Error(d.error); setData(d) }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
@@ -360,6 +366,13 @@ export default function WorkflowsPage() {
   const runsToday = runs.filter((r) => r.started_at.slice(0, 10) === today)
   const failed = runs.filter((r) => r.status === "error" || r.status === "partial")
   const last = runs[0]
+  const historyRows = show === "today" ? runsToday : show === "failed" ? failed : runs.slice(0, 30)
+  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const tile = (v: "today" | "failed", sub?: string) => ({
+    sub: [sub, show === v ? "Showing only these · click again for all" : "Click to see only these"].filter(Boolean).join(" · "),
+    active: show === v,
+    onClick: () => { if (show === v) setShow("all"); else { setShow(v); jump("refresh-history") } },
+  })
   const lastTone: Tone = !last ? "grey" : last.status === "success" ? "green" : last.status === "running" ? "blue" : last.status === "partial" ? "amber" : "red"
 
   const rows: { name: string; what: string; when: string; status: [string, Tone]; result: string; href?: string }[] = data ? [
@@ -435,10 +448,10 @@ export default function WorkflowsPage() {
       breadcrumb="Workflows"
       description="Top: the tasks the team does by hand, what to do with each email, and where to post in Slack. Bottom: the jobs the dashboard does by itself."
       stats={[
-        { label: "Automatic jobs", value: data ? String(rows.length) : "—", sub: `${TEAM.length} team tasks` },
-        { label: "Data refreshes today", value: data ? String(runsToday.length) : "—" },
-        { label: "Failed (30 days)", value: data ? String(failed.length) : "—", sub: "data refreshes", color: failed.length ? "var(--red)" : undefined },
-        { label: "Last data refresh", value: last ? new Date(last.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—", sub: last ? when(last.started_at) : "" },
+        { label: "Automatic jobs", value: data ? String(rows.length) : "—", sub: `${TEAM.length} team tasks · Click to go to the list`, onClick: () => jump("automatic-jobs") },
+        { label: "Data refreshes today", value: data ? String(runsToday.length) : "—", ...tile("today") },
+        { label: "Failed (30 days)", value: data ? String(failed.length) : "—", color: failed.length ? "var(--red)" : undefined, ...tile("failed", "data refreshes") },
+        { label: "Last data refresh", value: last ? new Date(last.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—", sub: last ? `${when(last.started_at)} · Click to see the history` : "", onClick: () => { setShow("all"); jump("refresh-history") } },
       ]}
     >
       {error && <Notice tone="error">Could not load the workflow data: {error}.</Notice>}
@@ -513,6 +526,7 @@ export default function WorkflowsPage() {
               </table>
             </div>
           </Panel>
+          <div id="automatic-jobs" />
           <Panel title="Automatic jobs (the dashboard does these by itself)" pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -533,12 +547,13 @@ export default function WorkflowsPage() {
               </table>
             </div>
           </Panel>
-          <Panel title="Data refresh history (latest 30 runs)" pad={false} className="mb-4">
+          <div id="refresh-history" />
+          <Panel title={show === "today" ? "Data refresh history (today)" : show === "failed" ? "Data refresh history (failed or partly failed)" : "Data refresh history (latest 30 runs)"} pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full whitespace-nowrap">
                 <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Started</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}>Time taken</th><th className={`${TH} text-right`}>Revenue rows</th><th className={`${TH} text-right`}>Ad spend rows</th><th className={`${TH} text-right`}>COGS rows</th><th className={`${TH} text-left`}>What went wrong</th></tr></thead>
                 <tbody>
-                  {runs.slice(0, 30).map((r) => (
+                  {historyRows.map((r) => (
                     <tr key={r.id} className="row-hover" style={ROW_BORDER}>
                       <td className={TD}>{when(r.started_at)}</td>
                       <td className={TD}><Badge tone={r.status === "success" ? "green" : r.status === "partial" ? "amber" : r.status === "running" ? "blue" : "red"}>{r.status === "success" ? "Ran OK" : r.status === "partial" ? "Partly failed" : r.status === "running" ? "Running" : r.status === "error" ? "Failed" : r.status}</Badge></td>

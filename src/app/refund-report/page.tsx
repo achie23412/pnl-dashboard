@@ -141,6 +141,8 @@ export default function RefundReportPage() {
   }, [refunds, log])
 
   const loggedTotal = log.length
+  // These tiles are totals, so a click scrolls to the table they come from
+  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const rateTone = totals.rate == null ? undefined : totals.rate > TARGET ? "var(--red)" : "var(--green)"
 
   return (
@@ -149,10 +151,10 @@ export default function RefundReportPage() {
       breadcrumb="Finance → Refund Report"
       description="How much we refund per store (goal: under 5% of revenue). Also why customers get a refund and which products cause it. Reasons come from the CS refund log."
       stats={[
-        { label: `Refund rate (${days} days)`, value: loading ? "—" : pct(totals.rate), color: rateTone, sub: `goal: under ${TARGET}% of revenue` },
-        { label: `Refunded (${days} days)`, value: loading ? "—" : `€${Math.round(totals.refunded).toLocaleString("en-IE")}`, sub: `${refunds.length} refunds in Shopify` },
-        { label: "Logged by CS", value: loading ? "—" : `${loggedTotal} / ${shopifyRefunds.length}`, sub: "refunds with a reason filled in" },
-        { label: "Top reason", value: loading ? "—" : byReason[0] ? reasonLabel(byReason[0][0]) : "—", sub: byReason[0] ? `${byReason[0][1].n} of ${loggedTotal} logged` : undefined },
+        { label: `Refund rate (${days} days)`, value: loading ? "—" : pct(totals.rate), color: rateTone, sub: `goal: under ${TARGET}% of revenue · Click to see it per store`, onClick: () => jump("rr-stores") },
+        { label: `Refunded (${days} days)`, value: loading ? "—" : `€${Math.round(totals.refunded).toLocaleString("en-IE")}`, sub: `${refunds.length} refunds in Shopify · Click to see it per store`, onClick: () => jump("rr-stores") },
+        { label: "Logged by CS", value: loading ? "—" : `${loggedTotal} / ${shopifyRefunds.length}`, sub: `refunds with a reason filled in · Click to see the ${unlogged.length} without a reason`, onClick: () => jump("rr-unlogged") },
+        { label: "Top reason", value: loading ? "—" : byReason[0] ? reasonLabel(byReason[0][0]) : "—", sub: byReason[0] ? `${byReason[0][1].n} of ${loggedTotal} logged · Click to see all reasons` : undefined, onClick: () => jump("rr-reasons") },
       ]}
       actions={<PillSelect label="Period" value={days} onChange={setDays} options={[{ value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]} align="right" />}
     >
@@ -162,6 +164,7 @@ export default function RefundReportPage() {
         <Loading>Loading refunds…</Loading>
       ) : (
         <>
+          <div id="rr-stores" />
           <Panel title="Refund rate per store" sub="Refund rate = refunded amount ÷ revenue. Each store in its own currency. Refund amounts come from Shopify (updated daily)." pad={false} className="mb-4">
             <table className="w-full">
               <thead>
@@ -196,7 +199,7 @@ export default function RefundReportPage() {
             </table>
           </Panel>
 
-          <div className="grid lg:grid-cols-2 mb-4 gap-std">
+          <div id="rr-reasons" className="grid lg:grid-cols-2 mb-4 gap-std">
             <Panel title="Why customers get refunded" sub="From the CS refund log." pad={false}>
               {byReason.length === 0 ? (
                 <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No refunds logged in this period yet. CS logs them in Customer Service → Refunds.</div>
@@ -262,6 +265,7 @@ export default function RefundReportPage() {
             </Panel>
           </div>
 
+          <div id="rr-unlogged" />
           <FilterBar>
             <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>Refunds in Shopify without a reason</span>
             <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Log the reason for each one, so this report knows why.</span>

@@ -219,6 +219,9 @@ export default function CashflowPage() {
   const totalBalance = (t?.balance_known || 0) + (whopEur || 0) + (paypalEur || 0) + manualTotal
   const totalCash = totalBalance + bankTotal
   const days = data ? (allDays ? data.days : data.days.slice(0, 7)) : []
+  // These tiles are totals, so a click scrolls to the part of the page they come from
+  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const toDaily = () => { setAllDays(false); jump("cf-daily") }
 
   return (
     <PageShell
@@ -229,11 +232,12 @@ export default function CashflowPage() {
         {
           label: "Total cash (bank + processors)",
           value: t ? eur(totalCash) : "—",
+          onClick: () => jump("cf-balances"),
           sub: t ? `Bank ${eur(bankTotal)} · Shopify ${eur(t.balance_known)}${whopEur != null ? ` · Whop ${eur(whopEur)}` : ""}${paypalEur != null ? ` · PayPal ${eur(paypalEur)}` : ""}${manualTotal ? ` · typed in ${eur(manualTotal)}` : ""}${missingBal.length ? ` · missing: ${missingBal.join(", ")}` : ""}` : undefined,
         },
-        { label: "Money in (7 days)", value: t ? eur(t.incoming_7d) : "—" },
-        { label: "Money out (7 days)", value: t ? eur(t.outgoing_7d) : "—" },
-        { label: "In minus out (7 days)", value: t ? eur(t.net_7d) : "—" },
+        { label: "Money in (7 days)", value: t ? eur(t.incoming_7d) : "—", sub: "Click to see it per payment processor", onClick: () => jump("cf-processors") },
+        { label: "Money out (7 days)", value: t ? eur(t.outgoing_7d) : "—", sub: "Click to see it per day", onClick: toDaily },
+        { label: "In minus out (7 days)", value: t ? eur(t.net_7d) : "—", sub: "Click to see it per day", onClick: toDaily },
       ]}
     >
       {error && <Notice tone="error">Could not load the cashflow: {error}.</Notice>}
@@ -242,6 +246,7 @@ export default function CashflowPage() {
       {data && t && (
         <div className="space-y-4">
           {/* Shopify Payments per store */}
+          <div id="cf-balances" />
           <Panel title="Shopify Payments per store" pad={false}>
             <table className="w-full text-[12.5px]">
               <thead>
@@ -347,6 +352,7 @@ export default function CashflowPage() {
           )}
 
           {/* Processors */}
+          <div id="cf-processors" />
           <Panel title="Money in per payment processor" pad={false}>
             <table className="w-full text-[12.5px]">
               <thead>
@@ -410,6 +416,7 @@ export default function CashflowPage() {
           </Panel>
 
           {/* Daily flow */}
+          <div id="cf-daily" />
           <Panel
             title="Daily cash flow"
             pad={false}

@@ -306,6 +306,9 @@ export default function DailyReportPage() {
   const rangeLabel = oneDay ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)} (${nDays} days)`
   const hasData = !loading && storeRows.length > 0
   const adRows = adPerf.filter((r) => passes(fStore, r.store))
+  // Tiles are totals: a click jumps to the table with the numbers per store
+  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
+  const toStores = () => jump("store-table")
   const storeOptions = Array.from(new Set([...STORES.filter((x) => x !== "Overall"), ...revenue.map((r) => r.store), ...spend.map((r) => r.store)]))
 
   return (
@@ -314,11 +317,11 @@ export default function DailyReportPage() {
       breadcrumb="Home → Daily Report"
       description={`Sales, ad spend, COGS (what we pay the supplier), refunds and profit per store for ${rangeLabel}. All amounts in EUR.${lastRefresh ? ` · Last data refresh: ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}`}
       stats={[
-        { label: "Revenue", value: hasData ? fmt(totals.revenue) : "—", color: "var(--green)" },
-        { label: "Orders", value: hasData ? String(totals.orders) : "—" },
-        { label: "Ad spend", value: hasData ? fmt(totals.spend) : "—" },
-        { label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x` : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined },
-        { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined },
+        { label: "Revenue", value: hasData ? fmt(totals.revenue) : "—", color: "var(--green)", sub: hasData ? "Click to see per store" : undefined, onClick: hasData ? toStores : undefined },
+        { label: "Orders", value: hasData ? String(totals.orders) : "—", sub: hasData ? "Click to see per store" : undefined, onClick: hasData ? toStores : undefined },
+        { label: "Ad spend", value: hasData ? fmt(totals.spend) : "—", sub: hasData ? (adRows.length > 0 ? "Click to see the ad results" : "Click to see per store") : undefined, onClick: hasData ? () => jump(adRows.length > 0 ? "ad-results" : "store-table") : undefined },
+        { label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x · click to see per store` : hasData ? "Click to see per store" : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
+        { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue · click to see per store` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
       ]}
       actions={
         <>
@@ -373,6 +376,7 @@ export default function DailyReportPage() {
             <EmptyState title={`No data for ${rangeLabel}`}>The numbers for this date may not be in yet. The data refreshes every hour.</EmptyState>
           ) : (
             <Panel pad={false}>
+              <div id="store-table" />
               <div className="overflow-x-auto">
                 <table className="w-full text-[12.5px]">
                   <thead>
@@ -466,6 +470,7 @@ export default function DailyReportPage() {
 
           {/* Ad Performance breakdown */}
           {adRows.length > 0 && (
+            <div id="ad-results">
             <Panel title="Ad results" pad={false}>
               <div className="overflow-x-auto">
                 <table className="w-full text-[12.5px]">
@@ -532,6 +537,7 @@ export default function DailyReportPage() {
                 Spend, clicks, impressions (times the ad was shown), CTR (click rate) and CPC come straight from Google Ads, Meta and TikTok. TikTok comes through Windsor until it&apos;s connected · Days are each store's own market time zone, same as the store table above (TikTok ranges over 14 days use the ad account's days) · All ad spend in EUR · Updated with the hourly refresh{lastRefresh ? ` of ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}{nDays > 92 ? " · Ad results show only the last 92 days of this range" : ""}
               </div>
             </Panel>
+            </div>
           )}
 
           <Panel title="Notes">
