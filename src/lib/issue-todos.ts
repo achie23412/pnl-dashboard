@@ -5,7 +5,7 @@
 import type { AutoTodo } from "@/lib/todo-rules"
 
 export type IssueInput = {
-  refunds?: { id: number; store: string; order_number: string | null; amount: number; currency: string; amount_eur: number | null; approval_status: string; shopify_status: string; threat: boolean; refund_confirmed_by?: string | null }[]
+  refunds?: { id: number; store: string; order_number: string | null; amount: number; currency: string; amount_eur: number | null; approval_status: string; shopify_status: string; threat: boolean; refund_confirmed_by?: string | null; refund_confirmed_at?: string | null }[]
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
     products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number }[]
@@ -156,6 +156,21 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     })
   }
   const notRefunded = ours(refunds).filter((r) => r.shopify_status === "not_refunded" && r.approval_status !== "rejected" && r.approval_status !== "flagged" && !r.refund_confirmed_by)
+  // "I refunded it" but Shopify still shows no refund (done or pending) after 3 days: not verified
+  const unverified = ours(refunds).filter((r) => r.refund_confirmed_by && r.refund_confirmed_at && ["not_refunded", "partial", "checking"].includes(r.shopify_status) && Date.now() - Date.parse(r.refund_confirmed_at) > 3 * 86400000)
+  for (const [store, xs] of Array.from(byStore(unverified))) {
+    out.push({
+      key: keyOf("refund-unverified", store, xs.map((r) => r.id)),
+      title: `${plural(xs.length, "refund")} said refunded but not verified in Shopify`,
+      why: `Confirmed with "I refunded it" over 3 days ago, but Shopify still shows no refund: ${list(xs.map((r) => r.order_number || "?"))}.`,
+      source: "Refunds: verification",
+      priority: "high",
+      store,
+      fix: "Check the order in Shopify / Whop. Refunded somewhere else? Leave it. Not refunded? Refund it now.",
+      href: "/refunds",
+      hrefLabel: "Refunds",
+    })
+  }
   for (const [store, xs] of Array.from(byStore(notRefunded))) {
     out.push({
       key: keyOf("refund-not-done", store, xs.map((r) => r.id)),

@@ -14,10 +14,12 @@ Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box
   - Stage 2: 20% refund OR 80% store credit
   - Stage 3: 30% refund OR 100% store credit
   - The customer picks one option per stage. Go up a stage only after they say no. Beyond Stage 3: ask the Owner.
-- Cancelled before dispatch = full refund, no fees. Within 30 days of delivery = money-back guarantee. No exchanges: return and reorder.
+- Cancelled before dispatch = full refund, no fees. Only for orders that haven't shipped: the dashboard refuses "Cancelled" on a shipped order. Within 30 days of delivery = money-back guarantee. No exchanges: return and reorder.
 
 ## 1. Find the order
-1. Pick the store, type the order number (e.g. #1042) and click **Find**. Always click Find.
+1. Pick the store, type the order number (e.g. #1042) and click **Find**. When you save, the dashboard checks the order in Shopify: a wrong order number or store is refused.
+   - Order already has a refund logged? You're asked if this is a second, extra refund. If not, change the existing row instead.
+   - Customer paid in another currency (e.g. AUD on the Lumé USD shop)? Enter the shop currency; the hint shows the amount the customer sees.
 2. Tick only the product(s) this refund is for, and set the quantity.
 3. Red box about an open bank dispute? Stop. Never refund it; go to Disputes / Chargebacks.
 
@@ -39,7 +41,7 @@ Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box
 
 ## 5. Every day: check it went out
 - Look at the Status column (the dashboard checks Shopify every 10 minutes while the page is open, and every morning).
-- ✓ Refunded = done.
-- ✗ Not refunded yet / ◐ Partly refunded = the Owner still has to refund (the rest) in Shopify. Still open after a day? Remind the Owner.
-- ? Can't check = refunded outside Shopify (e.g. PayPal): the Owner clicks "✓ I refunded it".
+- ✓ Refunded · verified / ⏳ Refund pending · verified = Shopify shows the refund (done or still processing). Done.
+- ✗ Not refunded yet / ◐ Partly refunded = the Owner still has to refund (the rest). Still open after a day? Remind the Owner.
+- Refunded but it still says not refunded (e.g. via Whop)? The Owner clicks "✓ I refunded it". It shows "verifying" until Shopify shows the refund, then "verified". Not in Shopify after 3 days = red "⚠ Not verified" + a to-do.
 - Every day: click **Needs exact reason** above the list (new refunds only, e.g. ones imported from Shopify), open each row, pick the exact reason and explain the issue. Older refunds don't need it.

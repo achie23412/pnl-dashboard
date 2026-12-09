@@ -4,6 +4,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { REFUND_REASONS } from "@/lib/cs-log"
 import { fetchLatestEurRates } from "@/lib/currency"
 import { approvalFor, openDisputes } from "@/lib/refund-control"
+import { findOrder } from "@/lib/refund-link"
 import { getRole } from "@/lib/auth-role"
 import { safeHref } from "@/lib/safe-href"
 
@@ -99,10 +100,49 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const kind = kindOf(req)
   if (!kind) return NextResponse.json({ error: "kind must be refund or credit" }, { status: 400 })
-  const { row, error } = clean(kind, await req.json())
+  const body = await req.json()
+  const { row, error } = clean(kind, body)
   if (error || !row) return NextResponse.json({ error: error || "Bad input." }, { status: 400 })
   const db = getServiceClient()
   if (kind === "refund") {
+    // ---- Checks so every logged refund can be verified in Shopify (9 Dec 2026) ----
+    // The form answers each "code" with a question and sends the request again with the matching flag.
+    const digits = String(row.order_number).replace(/\D/g, "")
+    // 1. Every refund is tied to the real Shopify order, also when CS didn't click Find
+    const o = await findOrder(String(row.store), digits).catch(() => null)
+    if (o) {
+      if (row.shopify_order_id && String(row.shopify_order_id) !== o.id) return NextResponse.json({ error: `Order ${row.order_number} in Shopify is not the order you found. Click Find again.` }, { status: 400 })
+      row.shopify_order_id = o.id
+      if (!(row.items as unknown[]).length) row.items = o.items
+      if (row.order_total == null) row.order_total = o.total
+      if (!row.customer_email) row.customer_email = o.email
+      if (String(row.currency) !== o.currency) row.currency = o.currency // always the shop currency, like Shopify
+    } else if (body.no_shopify_order !== true) {
+      return NextResponse.json({ code: "order_not_found", error: `Order ${row.order_number} isn't in ${row.store} in Shopify (or it's older than 60 days, which Shopify doesn't show us). Check the store and the order number.` }, { status: 400 })
+    }
+    // 2. "Cancelled" only before dispatch: an order that shipped needs the real reason
+    if (o && row.reason === "cancel_before_dispatch" && o.fulfilled && !o.cancelled) {
+      return NextResponse.json({ code: "shipped", error: `Order ${row.order_number} has already shipped (fulfilled in Shopify), so it can't be cancelled before dispatch. Pick the real reason (e.g. Changed mind, or a return), or cancel the shipment first.` }, { status: 400 })
+    }
+    // 3. Same order logged before? Only log again for a second, extra refund
+    const prevQ = db.from("cs_refunds").select("id,refund_date,amount,currency,reason,logged_by,approval_status").eq("store", String(row.store)).neq("approval_status", "rejected")
+    const { data: prevRows } = row.shopify_order_id
+      ? await prevQ.or(`shopify_order_id.eq.${row.shopify_order_id},order_number.eq.${row.order_number}`)
+      : await prevQ.eq("order_number", String(row.order_number))
+    const prev = (prevRows || []) as { id: number; refund_date: string; amount: number; currency: string; reason: string; logged_by: string | null }[]
+    if (prev.length && body.extra_refund !== true) {
+      return NextResponse.json({
+        code: "duplicate",
+        existing: prev,
+        error: `Order ${row.order_number} already has ${prev.length === 1 ? "a refund" : `${prev.length} refunds`} logged: ${prev.map((p) => `${p.refund_date} ${p.currency} ${Number(p.amount).toFixed(2)} (${p.logged_by || "?"})`).join(", ")}.`,
+      }, { status: 409 })
+    }
+    // 4. Never more than the order was worth, all logged refunds together
+    const total = o?.total ?? (row.order_total as number | null)
+    const before = prev.reduce((a, p) => a + (Number(p.amount) || 0), 0)
+    if (total && before + Number(row.amount) > total + 0.01) {
+      return NextResponse.json({ error: `Too much: the order total is ${row.currency} ${total.toFixed(2)}${before > 0 ? ` and ${row.currency} ${before.toFixed(2)} is already logged` : ""}. You can log at most ${row.currency} ${Math.max(0, total - before).toFixed(2)}.` }, { status: 400 })
+    }
     // Never refund an order with an open bank dispute: the customer would be paid twice.
     if (row.shopify_order_id) {
       const open = await openDisputes(String(row.store), String(row.shopify_order_id))

@@ -252,6 +252,19 @@ export async function syncRefundSheets(): Promise<{ enriched: number; added: num
       continue
     }
 
+    // 1b) CS already logged this order on the Refunds page: add the sheet's text to that row, don't log it
+    //     a second time (a double row made the Shopify check expect the refund twice, e.g. #120298)
+    const byHand = all.find((x) => x.store === r.store && x.order_number.replace(/\D/g, "") === r.order && x.logged_by !== IMPORTED_BY && !(x.reason_note || "").includes("[refund-sheet:"))
+    if (byHand) {
+      const upd = await db.from("cs_refunds").update({
+        reason_note: `${(byHand.reason_note || "").trim()} | Sheet: ${note}`.trim(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", byHand.id)
+      if (upd.error) notes.push(`#${r.order}: ${upd.error.message}`)
+      else { enriched++; byHand.reason_note = `${byHand.reason_note || ""} ${note}` }
+      continue
+    }
+
     // 2) Not in Shopify's refunds (yet): log it from the sheet
     const o = await shopifyOrder(r.store, r.order)
     const amount = r.amount ?? (r.pct != null && o ? Math.round(o.total * r.pct) / 100 : 0)

@@ -68,6 +68,11 @@ export interface OrderLookup {
   items: OrderItem[]
   admin_url: string
   open_disputes: { status: string; type: string }[]
+  // What the customer paid in (Shopify's refund screen shows this currency) and whether it shipped
+  customer_currency?: string
+  customer_total?: number
+  pending_refund?: number
+  fulfillment_status?: string | null
 }
 
 export interface CsRefund {

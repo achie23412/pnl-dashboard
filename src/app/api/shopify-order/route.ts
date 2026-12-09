@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   try {
     const token = await getShopifyToken(cfg.domain, cfg.envKey)
     if (!token) return NextResponse.json({ error: `No Shopify token for ${store}.` }, { status: 400 })
-    const fields = "id,name,created_at,email,currency,total_price,financial_status,line_items,refunds"
+    const fields = "id,name,created_at,email,currency,total_price,financial_status,line_items,refunds,presentment_currency,total_price_set,fulfillment_status"
     const url = byId
       ? `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&ids=${byId}&fields=${fields}`
       : `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&name=${encodeURIComponent("#" + raw)}&fields=${fields}`
@@ -45,10 +45,9 @@ export async function GET(req: Request) {
       product_id: l.product_id ? String(l.product_id) : null,
     }))
     type Refund = { transactions?: { amount: string; kind: string; status: string }[] }
-    const refunded = ((o.refunds || []) as Refund[])
-      .flatMap((r) => r.transactions || [])
-      .filter((t) => t.kind === "refund" && t.status === "success")
-      .reduce((a, t) => a + (parseFloat(t.amount) || 0), 0)
+    const txs = ((o.refunds || []) as Refund[]).flatMap((r) => r.transactions || []).filter((t) => t.kind === "refund")
+    const refunded = txs.filter((t) => t.status === "success").reduce((a, t) => a + (parseFloat(t.amount) || 0), 0)
+    const pendingRefund = txs.filter((t) => t.status === "pending").reduce((a, t) => a + (parseFloat(t.amount) || 0), 0)
 
     const out: OrderLookup = {
       store,
@@ -63,6 +62,10 @@ export async function GET(req: Request) {
       items,
       admin_url: `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/orders/${o.id}`,
       open_disputes: await openDisputes(store, String(o.id)).catch(() => []),
+      customer_currency: o.presentment_currency || o.currency,
+      customer_total: parseFloat(o.total_price_set?.presentment_money?.amount) || undefined,
+      pending_refund: Math.round(pendingRefund * 100) / 100,
+      fulfillment_status: o.fulfillment_status || null,
     }
     return NextResponse.json(out)
   } catch (e: unknown) {

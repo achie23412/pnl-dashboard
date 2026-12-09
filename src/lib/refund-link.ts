@@ -12,14 +12,14 @@ const IMPORTED_BY = "Shopify (auto-import)" // same as refund-import.ts (no impo
 const digits = (s: string | null) => String(s || "").replace(/\D/g, "")
 
 type Item = { title: string; variant: string | null; qty: number; price: number; product_id: string | null }
-type FoundOrder = { id: string; total: number; currency: string; email: string | null; items: Item[] }
+export type FoundOrder = { id: string; name: string; total: number; currency: string; email: string | null; items: Item[]; fulfilled: boolean; cancelled: boolean }
 
-async function findOrder(store: string, orderDigits: string): Promise<FoundOrder | null> {
+export async function findOrder(store: string, orderDigits: string): Promise<FoundOrder | null> {
   const cfg = SHOPIFY_STORES[store]
   if (!cfg || !orderDigits) return null
   const token = await getShopifyToken(cfg.domain, cfg.envKey).catch(() => null)
   if (!token) return null
-  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&name=${encodeURIComponent("#" + orderDigits)}&fields=id,name,total_price,currency,email,line_items`, {
+  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&name=${encodeURIComponent("#" + orderDigits)}&fields=id,name,total_price,currency,email,line_items,fulfillment_status,cancelled_at`, {
     headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(10000),
   }).catch(() => null)
   if (!res?.ok) return null
@@ -27,7 +27,8 @@ async function findOrder(store: string, orderDigits: string): Promise<FoundOrder
   const o = ((await res.json()).orders || []).find((x: { name: string }) => digits(x.name) === orderDigits)
   if (!o) return null
   return {
-    id: String(o.id), total: parseFloat(o.total_price) || 0, currency: o.currency, email: o.email || null,
+    id: String(o.id), name: String(o.name), fulfilled: o.fulfillment_status === "fulfilled" || o.fulfillment_status === "partial", cancelled: !!o.cancelled_at,
+    total: parseFloat(o.total_price) || 0, currency: o.currency, email: o.email || null,
     items: ((o.line_items || []) as L[]).map((li) => ({ title: li.title, variant: li.variant_title, qty: li.quantity, price: parseFloat(li.price) || 0, product_id: li.product_id ? String(li.product_id) : null })),
   }
 }

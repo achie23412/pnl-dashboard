@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   const db = getServiceClient()
 
   const [refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop] = await Promise.all([
-    db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by").gte("refund_date", daysAgo(45)),
+    db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by,refund_confirmed_at").gte("refund_date", daysAgo(45)),
     db.from("refunds").select("store,order_id,amount,date").eq("source", "shopify").gte("date", daysAgo(14)),
     db.from("cs_refunds").select("shopify_order_id").gte("refund_date", daysAgo(30)),
     db.from("cs_product_flags").select("store,product_title").eq("kind", "price"),

@@ -37,18 +37,25 @@ const EXACT_HINT_TEXT = "Write what exactly went wrong (product, which part, how
 
 type Stage = "done" | "pending" | "manual" | "mismatch" | "partial" | "todo" | "check" | "unknown" | "rejected"
 const confirmedText = (r: CsRefund) => `confirmed by ${r.refund_confirmed_by}${r.refund_confirmed_at ? `, ${fmtDay(r.refund_confirmed_at.slice(0, 10))}` : ""}`
+// Status = has the money gone back, VERIFIED in Shopify? "✓ I refunded it" is a claim, not proof: the
+// row waits until the Shopify check sees the refund (done or processing), then it says Verified.
+const VERIFY_DAYS = 3 // claimed but still not seen in Shopify after this → warning
 function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red" | "grey"; label: string; sub?: string } {
+  const shop = (word: string) => [r.shopify_refunded_at ? fmtDay(r.shopify_refunded_at.slice(0, 10)) : null, r.shopify_refunded != null ? money(Number(r.shopify_refunded), r.currency) : null].filter(Boolean).join(" · ") + ` ${word} in Shopify`
   if (r.shopify_status === "refunded")
-    return { stage: "done", tone: "green", label: "✓ Refunded", sub: [r.shopify_refunded_at ? fmtDay(r.shopify_refunded_at.slice(0, 10)) : null, r.shopify_refunded != null ? money(Number(r.shopify_refunded), r.currency) : null].filter(Boolean).join(" · ") + " in Shopify" }
-  // "Refund pending" in Shopify (e.g. Whop still processing): started, not through yet
+    return { stage: "done", tone: "green", label: "✓ Refunded · verified", sub: shop("refunded") }
+  // "Refund pending" in Shopify (e.g. Whop still processing): the refund exists in Shopify, not through yet
   if (r.shopify_status === "pending")
-    return { stage: "pending", tone: "green", label: "⏳ Refund pending", sub: [r.shopify_refunded_at ? fmtDay(r.shopify_refunded_at.slice(0, 10)) : null, r.shopify_refunded != null ? money(Number(r.shopify_refunded), r.currency) : null].filter(Boolean).join(" · ") + " processing in Shopify" }
+    return { stage: "pending", tone: "green", label: "⏳ Refund pending · verified", sub: shop("processing") }
   if (r.approval_status === "rejected") return { stage: "rejected", tone: "grey", label: "Rejected", sub: "no refund" }
   if (r.refund_confirmed_by) {
-    // Refunded outside Shopify (Whop, PayPal) or still pending: the hand confirmation counts (9 Dec 2026)
-    if (r.shopify_status === "partial" || r.shopify_status === "not_refunded")
-      return { stage: "manual", tone: "green", label: "✓ Refunded (by hand)", sub: `${confirmedText(r)} · Shopify shows ${r.shopify_status === "partial" && r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)}` : "no refund"} (Whop / pending)` }
-    return { stage: "manual", tone: "green", label: "✓ Refunded (by hand)", sub: `${confirmedText(r)}${r.shopify_status === "no_order" ? " · Shopify can't check this order" : ""}` }
+    if (r.shopify_status === "no_order")
+      return { stage: "manual", tone: "amber", label: "Refunded (by hand) · can't verify", sub: `${confirmedText(r)} · this order isn't in Shopify, so the dashboard can't check it` }
+    const days = r.refund_confirmed_at ? (Date.now() - Date.parse(r.refund_confirmed_at)) / 86400000 : 0
+    const seen = r.shopify_status === "partial" && r.shopify_refunded != null ? `Shopify shows only ${money(Number(r.shopify_refunded), r.currency)}` : "not in Shopify yet"
+    if (days > VERIFY_DAYS)
+      return { stage: "mismatch", tone: "red", label: "⚠ Not verified", sub: `${confirmedText(r)}, but after ${Math.floor(days)} days ${seen}: check Shopify / Whop` }
+    return { stage: "manual", tone: "amber", label: "⏳ Said refunded · verifying", sub: `${confirmedText(r)} · ${seen}; we keep checking Shopify` }
   }
   if (r.shopify_status === "partial") return { stage: "partial", tone: "amber", label: "◐ Partly refunded", sub: r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)} in Shopify` : undefined }
   if (r.shopify_status === "not_refunded") return { stage: "todo", tone: "red", label: "✗ Not refunded yet", sub: r.approval_status === "flagged" ? "threat: Owner, refund it in full now" : "Owner: refund it in Shopify" }
@@ -56,10 +63,10 @@ function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red"
   return { stage: "check", tone: r.approval_status === "flagged" ? "red" : "grey", label: "… Checking Shopify", sub: r.approval_status === "flagged" ? "threat case: Owner refunds it in full first" : "we check Shopify within the hour" }
 }
 const STAGES: { value: Stage; label: string }[] = [
-  { value: "done", label: "Refunded" },
-  { value: "pending", label: "Refund pending" },
-  { value: "manual", label: "Confirmed by hand" },
-  { value: "mismatch", label: "Confirmed, Shopify disagrees" },
+  { value: "done", label: "Refunded (verified)" },
+  { value: "pending", label: "Refund pending (verified)" },
+  { value: "manual", label: "Said refunded, verifying" },
+  { value: "mismatch", label: "Said refunded, not verified" },
   { value: "todo", label: "Not refunded yet" },
   { value: "partial", label: "Partly refunded" },
   { value: "check", label: "Checking Shopify" },
@@ -243,12 +250,13 @@ export default function RefundsPage() {
       if (!by) return
       setLoggedBy(by)
     }
-    if (on && !confirm(`Confirm that order ${r.order_number || ""} is refunded (${money(Number(r.amount), r.currency)})? Shopify is still checked every day; if it says something else, this row turns orange.`)) return
+    if (on && !confirm(`Confirm that order ${r.order_number || ""} is refunded (${money(Number(r.amount), r.currency)})? It shows as \"verifying\" until Shopify shows the refund (done or processing), then \"verified\". Not seen in Shopify after 3 days = red.`)) return
     if (!on && !confirm("Take back the \"I refunded it\" confirmation?")) return
     const res = await fetch(`/api/cs-log?kind=refund&id=${r.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: on ? "confirm_refund" : "unconfirm_refund", by: by || "Owner" }) })
     const j = await res.json()
     if (!res.ok) return setSaveMsg({ tone: "error", text: j.error || "Couldn't save the confirmation." })
     setRows((x) => x.map((y) => (y.id === r.id ? j.row : y)))
+    if (on) runCheck() // verify it in Shopify straight away
   }
 
   const findOrder = async (opts?: { store: string; id: string }) => {
@@ -317,10 +325,7 @@ export default function RefundsPage() {
       } catch {
         // optional
       }
-      const r = await fetch("/api/cs-log?kind=refund", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const payload = {
           store,
           refund_date: date,
           order_number: order?.order_number || orderNo,
@@ -337,16 +342,34 @@ export default function RefundsPage() {
           items: [...picked, ...extra],
           logged_by: loggedBy,
           threat,
-        }),
-      })
-      const j = await r.json()
-      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
-      setRows((x) => [j.row, ...x])
-      const what = `${money(Number(j.row.amount), j.row.currency)} for ${j.row.order_number}`
+      }
+      // The server checks every refund against Shopify and the log; some checks need a yes from CS
+      const flags: Record<string, boolean> = {}
+      let r: Response
+      let j: { row?: CsRefund; error?: string; code?: string }
+      for (;;) {
+        r = await fetch("/api/cs-log?kind=refund", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, ...flags }) })
+        j = await r.json()
+        if (j.code === "duplicate" && !flags.extra_refund) {
+          if (!confirm(`${j.error}\n\nIs this a SECOND, extra refund on top of that? OK = log it as an extra refund. Cancel = don't log (open the existing row to change it instead).`)) throw new Error("Not logged: this order already has a refund. Open that row to change it.")
+          flags.extra_refund = true
+          continue
+        }
+        if (j.code === "order_not_found" && !flags.no_shopify_order) {
+          if (!confirm(`${j.error}\n\nLog it anyway WITHOUT the Shopify check? Only for an order that really isn't in Shopify (e.g. older than 60 days). Then the Owner confirms it by hand with "✓ I refunded it".`)) throw new Error("Not logged: check the store and the order number, then click Find.")
+          flags.no_shopify_order = true
+          continue
+        }
+        break
+      }
+      if (!r.ok || !j.row) throw new Error(j.error || `HTTP ${r.status}`)
+      const saved = j.row
+      setRows((x) => [saved, ...x])
+      const what = `${money(Number(saved.amount), saved.currency)} for ${saved.order_number}`
       setSaveMsg({
         tone: "success",
         text:
-          j.row.approval_status === "flagged"
+          saved.approval_status === "flagged"
             ? `Saved ${what} as a threat. The Owner refunds it in full first. Don't refund it yourself.`
             : `Saved ${what}. The Owner refunds it in Shopify; the dashboard checks that it went out. Don't refund it yourself.`,
       })
@@ -438,6 +461,8 @@ export default function RefundsPage() {
                 <span>{fmtDay(order.created_at.slice(0, 10))}</span>
                 <span>· paid {money(order.total, order.currency)}</span>
                 {order.refunded > 0 && <Badge tone="amber">already refunded {money(order.refunded, order.currency)}</Badge>}
+                {(order.pending_refund || 0) > 0 && <Badge tone="amber">refund pending {money(order.pending_refund || 0, order.currency)}</Badge>}
+                <Badge tone={order.fulfillment_status === "fulfilled" ? "amber" : "grey"}>{order.fulfillment_status === "fulfilled" ? "shipped" : order.fulfillment_status === "partial" ? "partly shipped" : "not shipped yet"}</Badge>
                 <Badge tone="grey">{order.financial_status.replace(/_/g, " ")}</Badge>
                 {order.customer_email && <span>· {order.customer_email}</span>}
                 <a href={order.admin_url} target="_blank" rel="noreferrer" className="ml-auto underline text-[11.5px]">Open in Shopify</a>
@@ -524,7 +549,13 @@ export default function RefundsPage() {
                 ))}
               </div>
             </Field>
-            <Field label={`Refund amount (${currency})`} hint={base > 0 ? `${pct || 0}% of ${money(base, currency)} ${isFull(type) ? "order total" : "price of the ticked products"}` : "Find the order to work this out, or type the amount."}>
+            <Field label={`Refund amount (${currency})`} hint={[
+              base > 0 ? `${pct || 0}% of ${money(base, currency)} ${isFull(type) ? "order total" : "price of the ticked products"}` : "Find the order to work this out, or type the amount.",
+              // Customer paid in another currency: Shopify's refund screen shows THEIR currency, the log uses the shop's
+              order && order.customer_currency && order.customer_currency !== order.currency && order.customer_total && order.total
+                ? `Customer paid in ${order.customer_currency}. Enter ${currency} here; ${money(Number(amount) || 0, currency)} = ${money(Math.round((Number(amount) || 0) * (order.customer_total / order.total) * 100) / 100, order.customer_currency)} on Shopify's refund screen.`
+                : "",
+            ].filter(Boolean).join(" ")}>
               <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" />
             </Field>
           </div>
@@ -560,10 +591,10 @@ export default function RefundsPage() {
         right={(() => {
           const n = (st: Stage) => filtered.filter((r) => lifecycle(r).stage === st).length
           const parts: [string, number, string][] = [
-            ["refunded", n("done") + n("manual"), "var(--green)"],
-            ["pending", n("pending"), "var(--green)"],
-            ["of which by hand", n("manual"), "var(--green)"],
-            ["Shopify disagrees", n("mismatch"), "#ff9f0a"],
+            ["verified refunded", n("done"), "var(--green)"],
+            ["verified pending", n("pending"), "var(--green)"],
+            ["said refunded, verifying", n("manual"), "#ff9f0a"],
+            ["not verified", n("mismatch"), "var(--red)"],
             ["not refunded yet", n("todo") + n("partial"), "var(--red)"],
             ["checking", n("check"), "var(--text-muted)"],
             ["can't check", n("unknown"), "var(--text-muted)"],

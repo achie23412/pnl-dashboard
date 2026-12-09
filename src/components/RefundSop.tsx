@@ -11,13 +11,14 @@ const STEPS: { title: string; lines: string[] }[] = [
       "Store credit instead of money? Log it on the Store Credit page, not here.",
       "Defect, damaged, wrong item, wrong size sent, never received or missing item: the customer gets the full remedy (full refund or replacement). No goodwill ladder.",
       "Anything else (changed mind, too small / too big, late, not what they expected): use the goodwill ladder. Stage 1 = 10% refund OR 60% store credit, Stage 2 = 20% OR 80%, Stage 3 = 30% OR 100%. The customer picks one; go up a stage only after they say no. Beyond Stage 3: ask the Owner.",
-      "Cancelled before dispatch = full refund, no fees. Within 30 days of delivery = money-back guarantee. No exchanges: return and reorder.",
+      "Cancelled before dispatch = full refund, no fees (only if the order hasn't shipped: the dashboard refuses \"Cancelled\" on a shipped order). Within 30 days of delivery = money-back guarantee. No exchanges: return and reorder.",
     ],
   },
   {
     title: "1. Find the order",
     lines: [
-      "Pick the store, type the order number (e.g. #1042) and click Find. Always click Find.",
+      "Pick the store, type the order number (e.g. #1042) and click Find. The dashboard checks the order in Shopify when you save: a wrong order number or store is refused.",
+      "Already a refund logged on this order? You get asked if this is a second, extra refund. If not, open the existing row and change that one.",
       "Tick only the product(s) this refund is for, and set the quantity.",
       "Red box about an open bank dispute? Stop. Never refund it; go to Disputes / Chargebacks.",
     ],
@@ -49,8 +50,9 @@ const STEPS: { title: string; lines: string[] }[] = [
     title: "5. Every day: check it went out",
     lines: [
       "Look at the Status column (the dashboard checks Shopify every 10 minutes while the page is open, and every morning).",
-      "✓ Refunded = done. ✗ Not refunded yet or ◐ Partly refunded = the Owner still has to refund (the rest) in Shopify. Still open after a day? Remind the Owner.",
-      "? Can't check = refunded outside Shopify (e.g. PayPal): the Owner clicks \"✓ I refunded it\".",
+      "✓ Refunded · verified / ⏳ Refund pending · verified = Shopify shows the refund (done or still processing). Done.",
+      "✗ Not refunded yet or ◐ Partly refunded = the Owner still has to refund (the rest). Still open after a day? Remind the Owner.",
+      "Owner refunded it (e.g. via Whop) but it still says not refunded? Click \"✓ I refunded it\". It shows \"verifying\" until Shopify shows the refund, then \"verified\". Still not in Shopify after 3 days = red \"⚠ Not verified\" and a to-do.",
       "Every day: click \"Needs exact reason\" above the list (new refunds only, e.g. ones imported from Shopify), open each row, pick the exact reason and explain the issue.",
     ],
   },
