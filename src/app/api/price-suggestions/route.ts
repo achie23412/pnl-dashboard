@@ -174,16 +174,16 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 
     const metrics = { roas, be_roas: beRoas, units_sold: p.units_sold, ad_spend: spend, cogs_usd: p.cogs_usd, cogs_local: cogs, margin_pct: productMargin != null ? Math.round(productMargin * 1000) / 10 : null }
 
-    // Rule 0: Sells but would be drafted (owner, 9 Dec 2026): a Google product with sales and a 30-day
-    // ROAS under 1.7 (Drafting SOP rule 8 = draft) gets one +10% price raise first, like SOP rule 9.
-    // If ROAS is still under 1.7 seven days after the raise, it drops off this list and is drafted.
-    if (isGoogle && hasRoas && roas < 1.7 && spend >= MIN_SPEND_GOOGLE) {
+    // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a
+    // 30-day ROAS of 1.9–2.2 is kept live (never drafted), so raise the price 10% once first to get a better
+    // margin. Under 1.9 it's drafted (no price step). The raise has a 7-day cooldown; after that it drops off.
+    if (isGoogle && hasRoas && roas >= 1.9 && roas <= 2.2 && spend >= MIN_SPEND_GOOGLE && p.units_sold > 0) {
       const newPrice = Math.ceil(price * 1.10 * 100) / 100
       suggestions.push({
         product_name: p.product_name, store: p.store, current_price: price,
         suggested_price: newPrice, change_pct: 10,
-        rule: "Sells: raise before draft", rule_id: "before_draft",
-        reason: `${p.units_sold} sale${p.units_sold === 1 ? "" : "s"} but ROAS ${roas.toFixed(2)}x (under 1.7 = draft). Raise the price 10% once first; re-check after 7 days and draft if ROAS is still under 1.7.`,
+        rule: "Review: raise price first", rule_id: "before_draft",
+        reason: `${p.units_sold} sale${p.units_sold === 1 ? "" : "s"} at ROAS ${roas.toFixed(2)}x (1.9–2.2 = review, kept live). Raise the price 10% once for a better margin; re-check after 7 days.`,
         priority: "high", metrics, cooldown_until: null,
         target_price: null, steps_info: "", all_steps: [],
       })
@@ -300,7 +300,7 @@ const cachedSuggestions = unstable_cache(
     const stores: StoreSummary[] = catalog.stores || []
     return { suggestions: generateSuggestions(products, stores, await fetchLatestEurRates()), period: catalog.period }
   },
-  ["price-suggestions-v3"],
+  ["price-suggestions-v4"],
   { revalidate: 1800 },
 )
 

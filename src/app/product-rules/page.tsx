@@ -107,6 +107,12 @@ function classifyProducts(
       const cur = STORE_CURRENCY[p.store] || "EUR"
       return { ...p, verdict: "draft", rule: `${s.rule}. Optional: raise the price ${money(tip.current_price, cur)} → ${money(tip.suggested_price, cur)} (+${tip.change_pct}%) instead (Kevin doesn't anymore).`, tip }
     }
+    // On Review (30-day ROAS 1.9–2.2, kept live per Kevin) with sales: raise the price first (owner, 9 Dec 2026)
+    if (s.verdict === "review" && p.units_sold > 0 && tip && tip.change_pct > 0) {
+      const cur = STORE_CURRENCY[p.store] || "EUR"
+      const wait = tip.cooldown_until && Date.parse(tip.cooldown_until) > Date.now() ? ` Price already raised; wait until ${tip.cooldown_until.slice(0, 10)}, then check again.` : ""
+      return { ...p, verdict: "price", rule: `${s.rule}. It sells, so raise the price first: ${money(tip.current_price, cur)} → ${money(tip.suggested_price, cur)} (+${tip.change_pct}%, ${tip.rule}) on Price Suggestions.${wait}`, tip }
+    }
     return { ...p, verdict: s.verdict, rule: s.rule }
   })
 }
@@ -232,6 +238,7 @@ export default function ProductRulesPage() {
         { label: "Live products", value: loading ? "—" : String(count("live")), ...tile("live") },
         { label: "To review", value: loading ? "—" : String(count("review")), color: !loading && count("review") > 0 ? "var(--orange)" : undefined, ...tile("review") },
         { label: "To draft", value: loading ? "—" : String(count("draft")), color: !loading && count("draft") > 0 ? "var(--red)" : undefined, ...tile("draft") },
+        { label: "Raise price first", value: loading ? "—" : String(count("price")), color: !loading && count("price") > 0 ? "#fb923c" : undefined, ...tile("price"), sub: only("price") ? "Showing only these · click again for all" : "On review (ROAS 1.9–2.2) and selling" },
         { label: "Avg margin", value: loading ? "—" : avgMargin != null ? `${avgMargin.toFixed(1)}%` : "—", sub: sortKey === "margin" && sortDir === "asc" ? "Sorted lowest margin first · click again to reset" : "Click to sort lowest margin first", active: sortKey === "margin" && sortDir === "asc", onClick: () => { if (sortKey === "margin" && sortDir === "asc") { setSortKey("verdict"); setSortDir("asc") } else { setSortKey("margin"); setSortDir("asc"); jump() } } },
       ]}
     >
@@ -440,6 +447,7 @@ export default function ProductRulesPage() {
         <SectionLabel>How each status is decided (Ascend Drafting SOP)</SectionLabel>
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
           <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: €30+ spend with no sales (SOP 1), ROAS below 1 (SOP 4), or Kevin's rule: €30+ spend and 30-day ROAS under 1.9. ROAS 1.9 or higher is never drafted</div>
+          <div><span style={{ color: VERDICT_META.price.color }} className="font-semibold">Raise price</span>: on review (30-day ROAS 1.9–2.2, kept live) and it sells. Raise the price 10% once first for a better margin (Price Suggestions), then check again after 7 days</div>
           <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: SOP rules 6, 9: ROAS going up or down, or below breakeven but not bad enough to draft yet</div>
           <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS above 2.2x with 3+ sales and spend above the threshold: add budget</div>
           <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: product is fine, nothing to do</div>

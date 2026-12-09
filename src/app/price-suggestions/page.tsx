@@ -209,9 +209,9 @@ export default function PriceSuggestionsPage() {
       {!loading && suggestions.length > 0 && (
         <Panel className="mb-4" title="Rules we use" sub="After a price change, a product waits 7 days. We only check products with €5+ ad spend. Max +10% per step (same as Price Ladder).">
           <div className="flex flex-wrap gap-2">
-            <Badge tone="red">Sells but would be drafted: sales and ROAS under 1.7 → +10% once, then draft if it doesn&apos;t help</Badge>
+            <Badge tone="red">On Review: sales and ROAS 1.9–2.2 → +10% once (under 1.9 is drafted, Kevin)</Badge>
             <Badge tone="red">Low margin: margin under 25% → raise to 35%</Badge>
-            <Badge tone="amber">ROAS going down: 1.7–2.2 → +10% (SOP rule 9)</Badge>
+            <Badge tone="amber">ROAS going down: 1.9–2.2 → +10% (SOP rule 9)</Badge>
             <Badge tone="red">Losing money: ROAS under BE ROAS (break-even) → raise by the same gap</Badge>
             <Badge tone="amber">COGS% too high: over 40% of price → aim for 30%</Badge>
             <Badge tone="blue">Maybe too expensive: ROAS over 5 but 2 sales or less → −8%</Badge>
