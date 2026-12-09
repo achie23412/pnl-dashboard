@@ -13,10 +13,12 @@ import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { RelatedPages } from "@/components/RelatedPages"
 import { SHOPIFY_STORES } from "@/lib/constants"
-import { STORE_CURRENCY } from "@/lib/currency"
+import { STORE_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
+import { db } from "@/lib/db-client"
 import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
 import { RefundDetail } from "@/components/RefundDetail"
 import { RefundSop } from "@/components/RefundSop"
+import { RefundStoreTable } from "@/components/RefundStoreTable"
 import { RiskyBadge } from "@/components/RiskyBadge"
 import { useRefundRisk } from "@/lib/use-refund-risk"
 import type { RefundLoss } from "@/lib/refund-loss"
@@ -153,6 +155,20 @@ export default function RefundsPage() {
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fReason, setFReason] = useState<FilterValue>(EMPTY_FILTER)
   const [fType, setFType] = useState<FilterValue>(EMPTY_FILTER)
+  // Revenue last 30 days in € (all stores), for the overall refund rate on the tile
+  const [rev30Eur, setRev30Eur] = useState<number | null>(null)
+  useEffect(() => {
+    // Same days as the tile (refund_date from 30 days ago up to today)
+    const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+    const to = new Date().toISOString().slice(0, 10)
+    Promise.all([
+      db.from("daily_revenue").select("date,store,revenue").gte("date", from).lte("date", to).limit(10000),
+      fetchEurRates(from, to).catch(() => null),
+    ]).then(([r, x]) => {
+      const list = (r.data || []) as { date: string; store: string; revenue: number }[]
+      setRev30Eur(list.reduce((a, y) => a + (x ? toEur(Number(y.revenue) || 0, (STORE_CURRENCY[y.store] || "EUR") as Currency, y.date, x) : Number(y.revenue) || 0), 0))
+    }).catch(() => {})
+  }, [])
   const [fStage, setFStage] = useState<FilterValue>(EMPTY_FILTER)
   const [onlyVague, setOnlyVague] = useState(false)
   const [onlyOpen, setOnlyOpen] = useState(false) // "Not refunded in Shopify yet": the Owner's open refunds
@@ -423,19 +439,6 @@ export default function RefundsPage() {
   const last30 = rows.filter((r) => r.refund_date >= since)
   const byCur = last30.reduce<Record<string, number>>((a, r) => ({ ...a, [r.currency]: (a[r.currency] || 0) + Number(r.amount) }), {})
   const last30Eur = last30.reduce((a, r) => a + (Number(r.amount_eur) || 0), 0)
-  // Per store: refunds last 30 days (own currency + €) and how many are still to refund
-  const perStore = STORES.map((s) => {
-    const xs = last30.filter((r) => r.store === s)
-    const cur = xs[0]?.currency || STORE_CURRENCY[s] || "EUR"
-    return {
-      store: s,
-      n: xs.length,
-      amount: xs.reduce((a, r) => a + (r.currency === cur ? Number(r.amount) || 0 : 0), 0),
-      cur,
-      eur: xs.reduce((a, r) => a + (Number(r.amount_eur) || 0), 0),
-      open: notDone.filter((r) => r.store === s).length,
-    }
-  }).filter((x) => x.n > 0 || x.open > 0)
   // Click a store's "still to refund" → only that store's open refunds
   const showStoreOpen = (s: string) => {
     setOnlyOpen(true); setOnlyVague(false); setFStage(EMPTY_FILTER); setFStore({ mode: "include", values: [s] }); showList()
@@ -453,7 +456,7 @@ export default function RefundsPage() {
       stats={[
         { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: onlyOpen ? "Showing them in the list below · click again to show all" : notDone.length ? "Click to see the refunds you still have to do →" : "Nothing to refund right now", color: notDone.length ? "var(--red)" : undefined, active: onlyOpen, onClick: () => { const on = !onlyOpen; setOnlyOpen(on); if (on) { setOnlyVague(false); setFStage(EMPTY_FILTER); showList() } } },
         { label: "Needs an exact reason", value: loading ? "—" : String(vague.length), sub: onlyVague ? "showing them below · click again to show all" : "new refunds with \"Other\" or no explanation · click to see them", color: vague.length ? "var(--amber, #f59e0b)" : undefined, active: onlyVague, onClick: () => { const on = !onlyVague; setOnlyVague(on); if (on) { setOnlyOpen(false); showList() } } },
-        { label: "Refunded (last 30 days)", value: loading ? "—" : last30Eur > 0 ? money(last30Eur, "EUR") : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds, all stores in € · per store below` },
+        { label: "Refunded (last 30 days)", value: loading ? "—" : last30Eur > 0 ? money(last30Eur, "EUR") : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds · refund rate ${rev30Eur && rev30Eur > 0 ? `${((last30Eur / rev30Eur) * 100).toFixed(1)}% of revenue (goal under 5%)` : "—"} · per store below`, color: rev30Eur && rev30Eur > 0 ? (last30Eur / rev30Eur) * 100 > 5 ? "var(--red)" : undefined : undefined },
         { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
       ]}
       actions={
@@ -471,37 +474,8 @@ export default function RefundsPage() {
         { label: "CS Reports", href: "/cs-reports" },
       ]} />
       <FixBanner />
-      {!loading && perStore.length > 0 && (
-        <Panel title="Per store" sub="Refunds logged in the last 30 days, and what you still have to refund" pad={false} className="mb-4">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr style={{ color: "var(--text-dim)" }}>
-                  <th className={`${TH} text-left`}>Store</th>
-                  <th className={`${TH} text-right`}>Refunds (30 days)</th>
-                  <th className={`${TH} text-right`}>Amount</th>
-                  <th className={`${TH} text-right`}>In €</th>
-                  <th className={`${TH} text-right`}>Still to refund</th>
-                </tr>
-              </thead>
-              <tbody>
-                {perStore.map((p) => (
-                  <tr key={p.store} style={ROW_BORDER}>
-                    <td className={TD} style={{ color: "var(--text)" }}>{p.store}</td>
-                    <td className={`${TD} text-right tabular-nums`}>{p.n}</td>
-                    <td className={`${TD} text-right tabular-nums`}>{p.n ? money(p.amount, p.cur) : "—"}</td>
-                    <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{p.eur > 0 ? money(p.eur, "EUR") : "—"}</td>
-                    <td className={`${TD} text-right`}>
-                      {p.open > 0
-                        ? <button onClick={() => showStoreOpen(p.store)} className="hover:underline font-semibold" style={{ color: "var(--red)" }}>{p.open} to do →</button>
-                        : <span style={{ color: "var(--green)" }}>✓ none</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
+      {!loading && (
+        <RefundStoreTable rows={rows} stores={STORES} openByStore={Object.fromEntries(STORES.map((s) => [s, notDone.filter((r) => r.store === s).length]))} onShowStoreOpen={showStoreOpen} />
       )}
       <RefundSop />
       {loadError && <Notice tone="error">Couldn&apos;t load the refund log: {loadError}</Notice>}

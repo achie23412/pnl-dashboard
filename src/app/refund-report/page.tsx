@@ -12,7 +12,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
 import { reasonLabel, money, type CsRefund } from "@/lib/cs-log"
-import { dropStopped, isHiddenRow } from "@/lib/constants"
+import { dropStopped, isHiddenRow, STORE_COLORS } from "@/lib/constants"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
@@ -183,7 +183,12 @@ export default function RefundReportPage() {
                   const rate = s.revenue > 0 ? (s.refunded / s.revenue) * 100 : null
                   return (
                     <tr key={s.store} className="row-hover" style={ROW_BORDER}>
-                      <td className={TD} style={{ color: "var(--text)" }}>{s.store}</td>
+                      <td className={TD} style={{ color: "var(--text)" }}>
+                        <span className="inline-flex items-center gap-2">
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ background: STORE_COLORS[s.store] || "#666" }} />
+                          <span className="font-medium">{s.store}</span>
+                        </span>
+                      </td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{money(s.revenue, cur(s.store))}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{s.orders}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{money(s.refunded, cur(s.store))}</td>
