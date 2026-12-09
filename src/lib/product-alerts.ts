@@ -301,7 +301,7 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
   const ids = a.product_ids || []
   if (ids.length) {
     const st = ids.map((id) => facts[`${a.store}|${id}`]).filter(Boolean)
-    if (st.length === ids.length && st.every((f) => f.status !== "active")) {
+    if (st.length === ids.length && st.every((f) => f.status === "draft" || f.status === "archived")) {
       const since = st.map((f) => f.since).filter(Boolean).sort().pop() || null
       return { state: "done", how: "drafted", status: st[0].status, since }
     }

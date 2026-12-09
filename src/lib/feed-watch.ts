@@ -11,6 +11,8 @@ import { selectAll } from "@/lib/opportunity-db"
 import { shopify, isGoogleStore, amsterdamDay, OUTSIDE_BY, type ChangeKind } from "@/lib/gmc-health"
 
 type Snap = { store: string; product_id: string; status: string; title: string | null; price_sig: string | null; image: string | null; status_changed_at: string | null }
+// Off the feed = draft or archived. Active and unlisted products can still be in Google Shopping.
+export const isOff = (status: string) => status === "draft" || status === "archived"
 type ShopProduct = { id: number; status: string; title: string; variants?: { price: string }[]; image?: { src: string } | null }
 
 const priceSig = (p: ShopProduct) => (p.variants || []).map((v) => Number(v.price).toFixed(2)).sort().join(",")
@@ -50,11 +52,11 @@ export async function watchStore(store: string): Promise<{ store: string; produc
     rows.push(cur)
     if (!o || seeded) {
       // A product new since the last check that is live = published into the feed
-      if (!seeded && !o && p.status === "active") found.push({ product_id: id, title: p.title, kind: "publish", old_value: null, new_value: "active" })
+      if (!seeded && !o && !isOff(p.status)) found.push({ product_id: id, title: p.title, kind: "publish", old_value: null, new_value: "active" })
       continue
     }
-    const live = o.status === "active" || cur.status === "active" // only changes to live products touch the feed
-    if (o.status !== cur.status && live) found.push({ product_id: id, title: p.title, kind: cur.status === "active" ? "publish" : "draft", old_value: o.status, new_value: cur.status })
+    const live = !isOff(o.status) || !isOff(cur.status) // only changes to live products touch the feed
+    if (isOff(o.status) !== isOff(cur.status)) found.push({ product_id: id, title: p.title, kind: isOff(cur.status) ? "draft" : "publish", old_value: o.status, new_value: cur.status })
     if (!live) continue
     if ((o.title || "") !== (cur.title || "")) found.push({ product_id: id, title: p.title, kind: "title", old_value: o.title, new_value: cur.title })
     if ((o.price_sig || "") !== (cur.price_sig || "")) found.push({ product_id: id, title: p.title, kind: "price", old_value: o.price_sig, new_value: cur.price_sig })
@@ -62,7 +64,7 @@ export async function watchStore(store: string): Promise<{ store: string; produc
   }
   // Deleted products that were live left the feed too
   const gone = before.filter((r) => !seen.has(r.product_id))
-  for (const r of gone) if (r.status === "active" && !seeded) found.push({ product_id: r.product_id, title: r.title || r.product_id, kind: "draft", old_value: "active", new_value: "deleted" })
+  for (const r of gone) if (!isOff(r.status) && !seeded) found.push({ product_id: r.product_id, title: r.title || r.product_id, kind: "draft", old_value: "active", new_value: "deleted" })
 
   // Log what the dashboard didn't already log (its own changes from the last 36 hours are skipped)
   let changes = 0

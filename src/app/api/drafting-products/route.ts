@@ -296,7 +296,7 @@ export async function GET() {
     productStatusMap().catch(() => ({} as Record<string, { status: string; since: string | null }>)),
     feedRoomToday().catch(() => ({} as Record<string, FeedRoom>)),
   ])
-  const isLive = (c: DraftingCandidate) => (facts[`${c.store}|${c.product_id}`]?.status ?? "active") === "active"
+  const isLive = (c: DraftingCandidate) => { const st = facts[`${c.store}|${c.product_id}`]?.status; return st !== "draft" && st !== "archived" }
   const alreadyDone = candidates.filter((c) => c.action !== "keep" && !isLive(c))
   const actionable = candidates.filter((c) => c.action !== "keep" && isLive(c))
     .sort((a, b) => b.metrics.spend_30d - a.metrics.spend_30d) // worst (most spend) first
