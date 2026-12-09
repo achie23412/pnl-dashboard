@@ -31,7 +31,11 @@ const env = (k: string) => (process.env[k] || "").trim()
 
 // Not secrets: the Google Ads customer ids, as listed under the Keano manager account
 const DEFAULT_LOGIN_CUSTOMER_ID = "4164788797"
-const DEFAULT_ACCOUNTS = "4500572056=Carter & Collins,8598830443=Walsh & Farley,7876383349=Susan & Allen"
+const DEFAULT_ACCOUNTS = "4500572056=Carter & Collins,8598830443=Walsh & Farley,7876383349=Susan & Allen,5145197445=Helen Downey"
+// Accounts still being set up (not linked under the manager account, or no billing yet): an API error
+// for these is logged and skipped, so it can't stop the spend of the other stores. Remove an id once
+// it reads fine.
+const NEW_ACCOUNTS = new Set(["5145197445"])
 export const GOOGLE_ADS_SCOPE = "https://www.googleapis.com/auth/adwords"
 export const REFRESH_TOKEN_KEY = "google_ads_refresh_token"
 
@@ -116,6 +120,10 @@ async function search(customerId: string, query: string): Promise<Result[]> {
     const json = await res.json().catch(() => null)
     if (!res.ok) {
       const e = Array.isArray(json) ? json[0]?.error : json?.error
+      if (NEW_ACCOUNTS.has(customerId)) {
+        console.warn(`Google Ads ${customerId} (still being set up) skipped: ${res.status} ${e?.message || ""}`)
+        return []
+      }
       throw new Error(`Google Ads API ${res.status}: ${e?.message || "no response"}`)
     }
     workingVersion = v

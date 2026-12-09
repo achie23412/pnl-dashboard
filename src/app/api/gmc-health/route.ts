@@ -181,8 +181,13 @@ export async function POST(req: NextRequest) {
       if (b.max_cog_pct !== undefined) { const v = Number(b.max_cog_pct); if (!(v > 0 && v < 100)) return NextResponse.json({ error: "COG% must be between 0 and 100" }, { status: 400 }); patch.max_cog_pct = v }
       if (b.feed_change_pct !== undefined) { const v = Number(b.feed_change_pct); if (!(v > 0 && v <= 100)) return NextResponse.json({ error: "Feed limit must be between 0 and 100%" }, { status: 400 }); patch.feed_change_pct = v }
       if (b.max_drafts_per_day !== undefined) { const v = Math.round(Number(b.max_drafts_per_day)); if (!(v >= 0)) return NextResponse.json({ error: "Max drafts must be 0 or more" }, { status: 400 }); patch.max_drafts_per_day = v }
-      const { error } = await db.from("gmc_settings").update(patch).eq("store", b.store)
+      // A store added later (Helen Downey) has no row yet: update() would change nothing, so create it
+      const { data: hit, error } = await db.from("gmc_settings").update(patch).eq("store", b.store).select("store")
       if (error) throw new Error(error.message)
+      if (!hit?.length) {
+        const { error: e2 } = await db.from("gmc_settings").insert({ store: b.store, max_cog_pct: 30, feed_change_pct: 10, max_drafts_per_day: 50, ...patch })
+        if (e2) throw new Error(e2.message)
+      }
       return NextResponse.json({ ok: true })
     }
     if (b.action === "sync") {
