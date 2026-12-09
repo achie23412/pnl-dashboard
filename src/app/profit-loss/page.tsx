@@ -9,6 +9,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { RelatedPages } from "@/components/RelatedPages"
+import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, dropStopped } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
@@ -60,6 +61,33 @@ const pct = (n: number | null) => (n === null ? "" : `${n.toFixed(1)}%`)
 // Today on this computer's own calendar (toISOString would give the UTC day)
 const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
 const xr = (n: number | null) => (n === null ? "" : `${n.toFixed(2)}x`)
+const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10)
+const dayCount = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000) + 1
+const fmtDay = (d: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { ...opts, timeZone: "UTC" })
+const rangeLabel = (a: string, b: string) => (a === b ? fmtDay(a, { weekday: "short", day: "numeric", month: "short" }) : `${fmtDay(a)} – ${fmtDay(b)}`)
+const PERIODS = [
+  { value: "yesterday", label: "Yesterday" },
+  { value: "today", label: "Today" },
+  { value: "7", label: "Last 7 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "month", label: "Month" },
+  { value: "custom", label: "Pick dates" },
+]
+// % change vs the period before; up = good for revenue/orders/ROAS/profit, bad for costs
+function Delta({ now, prev, upGood, same }: { now: number; prev: number; upGood: boolean; same?: boolean }) {
+  if (same && Math.round(now) === Math.round(prev)) return <span style={{ color: "var(--text-dim)" }}>= same</span>
+  if (!prev || Math.abs(prev) < 0.005) return <span style={{ color: "var(--text-dim)" }}>—</span>
+  const ch = ((now - prev) / Math.abs(prev)) * 100
+  const good = upGood ? ch >= 0 : ch <= 0
+  return <span style={{ color: good ? "var(--green)" : "var(--red)" }}>{ch >= 0 ? "+" : "−"}{Math.abs(ch).toFixed(0)}%</span>
+}
+const SPLIT = [
+  { key: "cogs", label: "COGS", color: "#c7c9d1" },
+  { key: "ad", label: "Ad spend", color: "#8b8cf8" },
+  { key: "fees", label: "Fees", color: "#6b7280" },
+  { key: "refunds", label: "Refunds", color: "#f87171" },
+  { key: "profit", label: "Profit", color: "#34d399" },
+] as const
 
 export default function ProfitLossPage() {
   const feeSettings = useFeeSettings()
@@ -67,6 +95,10 @@ export default function ProfitLossPage() {
   // Default = the 3 Google stores (the profit sheet). "all" = every store with data.
   const [storeF, setStoreF] = useState<FilterValue>({ mode: "include", values: SHEET_STORES })
   const [month, setMonth] = useState(thisMonth)
+  // Default = yesterday (a full day, like the coach report)
+  const [period, setPeriod] = useState("yesterday")
+  const [cFrom, setCFrom] = useState(addDays(localDay(), -7))
+  const [cTo, setCTo] = useState(addDays(localDay(), -1))
   const [raw, setRaw] = useState<Raw | null>(null)
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [error, setError] = useState<string | null>(null)
@@ -158,11 +190,30 @@ export default function ProfitLossPage() {
   }
 
   const inMonth = (m: string) => (d: string) => d.startsWith(m)
-  const storeLines = storesInScope.map((s) => ({ store: s, line: lineFor([s], inMonth(month)) }))
-  const monthTotal = lineFor(storesInScope, inMonth(month))
-  const daysInMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
   const today = localDay()
-  const dayLines = Array.from({ length: daysInMonth }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)
+  // Chosen days (from–to) and the same number of days just before (for the % changes)
+  const [from, to] = (() => {
+    if (period === "today") return [today, today]
+    if (period === "yesterday") return [addDays(today, -1), addDays(today, -1)]
+    if (period === "7" || period === "30") return [addDays(today, -Number(period)), addDays(today, -1)]
+    if (period === "custom") return cFrom <= cTo ? [cFrom, cTo] : [cTo, cFrom]
+    const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10)
+    return [`${month}-01`, last < today ? last : today]
+  })()
+  const nDays = dayCount(from, to)
+  const pTo = addDays(from, -1)
+  const pFrom = period === "month" ? `${pTo.slice(0, 7)}-01` : addDays(from, -nDays)
+  // A month compares with the same days of last month (1–8 Dec vs 1–8 Nov)
+  const pToCapped = period === "month" ? (addDays(pFrom, nDays - 1) < pTo ? addDays(pFrom, nDays - 1) : pTo) : pTo
+  const inRange = (d: string) => d >= from && d <= to
+  const inPrev = (d: string) => d >= pFrom && d <= pToCapped
+  const storeLines = storesInScope.map((s) => ({ store: s, line: lineFor([s], inRange), prev: lineFor([s], inPrev) }))
+  const monthTotal = lineFor(storesInScope, inRange)
+  const prevTotal = lineFor(storesInScope, inPrev)
+  const mtdFrom = `${to.slice(0, 7)}-01`
+  const mtd = lineFor(storesInScope, (d) => d >= mtdFrom && d <= to)
+  const showMtd = from !== mtdFrom
+  const dayLines = Array.from({ length: Math.min(nDays, 400) }, (_, i) => addDays(from, i))
     .filter((d) => d <= today)
     .map((d) => ({ date: d, line: lineFor(storesInScope, (v) => v === d) }))
   const yearLines = YEAR_MONTHS.filter((m) => m <= thisMonth).map((m) => ({
@@ -219,7 +270,7 @@ export default function ProfitLossPage() {
 
   const t = monthTotal
   const isGoogle = storeF.mode === "include" && storeF.values.length === SHEET_STORES.length && SHEET_STORES.every((s) => storeF.values.includes(s))
-  const scopeKey = `${storeF.mode}:${storesInScope.join(",")}:${month}`
+  const scopeKey = `${storeF.mode}:${storesInScope.join(",")}:${from}:${to}`
   const scopeLabel = !storeF.values.length ? "all stores" : isGoogle ? "Google stores" : storesInScope.length <= 2 ? storesInScope.join(" + ") : `${storesInScope.length} stores`
 
   return (
@@ -227,15 +278,6 @@ export default function ProfitLossPage() {
       title="Profit & Loss"
       breadcrumb="Finance → Profit & Loss"
       description="Profit per store, per day and per month. Same columns and fees as the Ascend profit sheet. Google stores pay a 6% transaction fee on gross revenue. The media buyer fee starts on the date set in Store Settings. The numbers fill in by themselves from Shopify, Windsor (ad spend), refunds and COGS. All amounts are in EUR."
-      stats={raw ? [
-        { label: `Gross revenue · ${monthLabel(month)}`, value: eur0(t.gross), sub: `${t.orders} orders · ${scopeLabel}` },
-        { label: "Ad spend", value: eur0(t.ad), sub: `+ ${eur0(t.mb)} media buyer fee` },
-        { label: "Cost of goods", value: eur0(t.cogs), sub: t.cogPct !== null ? `${t.cogPct.toFixed(1)}% of revenue` : "" },
-        { label: "Profit", value: eur0(t.profit), sub: t.profitPct !== null ? `${t.profitPct.toFixed(1)}% of revenue` : "", color: t.profit >= 0 ? "var(--green)" : "var(--red)" },
-        { label: "ROAS", value: t.roas !== null ? `${t.roas.toFixed(2)}x` : "—", sub: t.grossRoas !== null ? `gross ${t.grossRoas.toFixed(2)}x` : "" },
-      ] : [
-        { label: "Gross revenue", value: "—" }, { label: "Ad spend", value: "—" }, { label: "Cost of goods", value: "—" }, { label: "Profit", value: "—" }, { label: "ROAS", value: "—" },
-      ]}
     >
       <RelatedPages links={[
         { label: "Daily Report", href: "/daily-report" },
@@ -250,12 +292,22 @@ export default function ProfitLossPage() {
           value={storeF}
           onChange={setStoreF}
         />
-        <PillSelect
-          label="Month"
-          value={month}
-          onChange={setMonth}
-          options={monthsWithData.map((m) => ({ value: m, label: monthLabel(m) }))}
-        />
+        <PillSelect label="Days" value={period} onChange={setPeriod} options={PERIODS} />
+        {period === "month" && (
+          <PillSelect
+            label="Month"
+            value={month}
+            onChange={setMonth}
+            options={monthsWithData.map((m) => ({ value: m, label: monthLabel(m) }))}
+          />
+        )}
+        {period === "custom" && (
+          <>
+            <SingleDatePicker value={cFrom} onChange={setCFrom} allowEmpty={false} align="left" />
+            <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>to</span>
+            <SingleDatePicker value={cTo} onChange={setCTo} allowEmpty={false} align="left" />
+          </>
+        )}
       </FilterBar>
 
       {error && <Notice tone="error">Could not load the profit numbers: {error}.</Notice>}
@@ -263,18 +315,129 @@ export default function ProfitLossPage() {
 
       {raw && (
         <>
-          <Panel key={`store-${scopeKey}`} title={`${monthLabel(month)} by store`} sub="In EUR" className="mb-4">
-            {table("Store", storeLines.map((s) => ({ label: s.store, line: s.line, dim: s.line.gross === 0 && s.line.ad === 0 })), { label: "Month total", line: monthTotal })}
+          {(() => {
+            const fees = t.mb + t.txn
+            const pFees = prevTotal.mb + prevTotal.txn
+            const part: Record<string, number> = { cogs: t.cogs, ad: t.ad, fees, refunds: t.refunds, profit: Math.max(0, t.profit) }
+            const prevLabel = rangeLabel(pFrom, pToCapped)
+            const big = "text-[26px] md:text-[30px] font-light tabular-nums leading-none"
+            const lab = "text-[11px] tracking-[0.12em] uppercase"
+            const kpis = [
+              { label: "Orders", v: String(t.orders), d: <Delta now={t.orders} prev={prevTotal.orders} upGood same /> },
+              { label: "Revenue", v: eur0(t.gross), d: <Delta now={t.gross} prev={prevTotal.gross} upGood /> },
+              { label: "COGS", v: eur0(t.cogs) + (t.cogsEst > 0.005 ? "*" : ""), d: <Delta now={t.cogs} prev={prevTotal.cogs} upGood={false} /> },
+              { label: "Ad spend", v: eur0(t.ad), d: <Delta now={t.ad} prev={prevTotal.ad} upGood={false} /> },
+              { label: "Refunds", v: eur0(t.refunds), d: <Delta now={t.refunds} prev={prevTotal.refunds} upGood={false} /> },
+              { label: "Fees", v: eur0(fees), d: <Delta now={fees} prev={pFees} upGood={false} /> },
+              { label: "ROAS", v: t.roas !== null ? `${t.roas.toFixed(2)}x` : "—", d: <Delta now={t.roas ?? 0} prev={prevTotal.roas ?? 0} upGood /> },
+            ]
+            const money = (n: number) => eur(n)
+            const pc = (n: number) => (n > 0.005 ? "var(--green)" : n < -0.005 ? "var(--red)" : "var(--text-muted)")
+            const row = (label: React.ReactNode, l: Line, strong = false) => (
+              <>
+                <td className="px-4 py-3.5 text-left" style={{ color: "var(--text)", fontWeight: strong ? 600 : 500 }}>{label}</td>
+                <td className="px-4 py-3.5 text-right">{l.orders}</td>
+                <td className="px-4 py-3.5 text-right">{money(l.gross)}</td>
+                <td className="px-4 py-3.5 text-right">{money(l.cogs)}{l.cogsEst > 0.005 ? "*" : ""}</td>
+                <td className="px-4 py-3.5 text-right">{money(l.ad)}</td>
+                <td className="px-4 py-3.5 text-right" style={{ color: l.refunds > 0.005 ? "var(--red)" : undefined }}>{money(l.refunds)}</td>
+                <td className="px-4 py-3.5 text-right">{money(l.mb + l.txn)}</td>
+                <td className="px-4 py-3.5 text-right" style={{ color: pc(l.profit) }}>{money(l.profit)}</td>
+                <td className="px-4 py-3.5 text-right" style={{ color: l.profitPct === null ? undefined : pc(l.profitPct) }}>{pct(l.profitPct) || "–"}</td>
+                <td className="px-4 py-3.5 text-right">{xr(l.roas) || "–"}</td>
+              </>
+            )
+            return (
+              <div key={`report-${scopeKey}`} className="glass rounded-2xl p-5 md:p-8 mb-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-6">
+                  <div>
+                    <div className="text-[28px] md:text-[34px] font-light leading-tight" style={{ color: "var(--text)" }}>Profit &amp; Loss</div>
+                    <div className="text-[14px] md:text-[16px] mt-1" style={{ color: "var(--text-muted)" }}>
+                      {from === to ? fmtDay(from, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : `${fmtDay(from, { day: "numeric", month: "long" })} – ${fmtDay(to, { day: "numeric", month: "long", year: "numeric" })}`} · {scopeLabel} · EUR
+                    </div>
+                  </div>
+                  <div className={lab} style={{ color: "var(--text-dim)" }}>% = vs {prevLabel}</div>
+                </div>
+
+                <div className="rounded-2xl grid md:grid-cols-[minmax(220px,1fr)_2.4fr] mb-4" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                  <div className="p-5 md:p-7 md:border-r" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+                    <div className={lab} style={{ color: "var(--text-dim)" }}>Profit</div>
+                    <div className="text-[44px] md:text-[52px] font-light tabular-nums leading-none mt-3" style={{ color: t.profit >= 0 ? "var(--green)" : "var(--red)" }}>{eur0(t.profit)}</div>
+                    <div className="text-[13px] mt-3" style={{ color: "var(--text-dim)" }}>
+                      {t.profit - prevTotal.profit >= 0 ? "+" : "−"}{eur0(Math.abs(t.profit - prevTotal.profit))} vs {prevLabel}{" "}
+                      <Delta now={t.profit} prev={prevTotal.profit} upGood />
+                    </div>
+                  </div>
+                  <div className="p-5 md:p-7">
+                    <div className={lab} style={{ color: "var(--text-dim)" }}>Where each euro of revenue went</div>
+                    <div className="flex h-[22px] rounded-full overflow-hidden mt-4" style={{ background: "rgba(255,255,255,0.05)" }}>
+                      {t.gross > 0 && SPLIT.map((x) => part[x.key] > 0 && (
+                        <div key={x.key} style={{ width: `${(part[x.key] / Math.max(t.gross, part.cogs + part.ad + part.fees + part.refunds + part.profit)) * 100}%`, background: x.color }} title={`${x.label}: ${eur(part[x.key])}`} />
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-3 md:grid-cols-5 gap-3 mt-4">
+                      {SPLIT.map((x) => (
+                        <div key={x.key}>
+                          <div className="flex items-center gap-2 text-[13px]" style={{ color: "var(--text-muted)" }}><span className="w-2 h-2 rounded-full" style={{ background: x.color }} />{x.label}</div>
+                          <div className="text-[18px] tabular-nums mt-1" style={{ color: "var(--text)" }}>{t.gross > 0 ? `${Math.round(((x.key === "profit" ? t.profit : part[x.key]) / t.gross) * 100)}%` : "—"}</div>
+                          <div className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{eur0(x.key === "profit" ? t.profit : part[x.key])}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 mb-6" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                  {kpis.map((k, i) => (
+                    <div key={k.label} className="p-4 md:p-5" style={{ borderLeft: i ? "1px solid rgba(255,255,255,0.06)" : undefined }}>
+                      <div className={lab} style={{ color: "var(--text-dim)" }}>{k.label}</div>
+                      <div className={`${big} mt-3`} style={{ color: "var(--text)" }}>{k.v}</div>
+                      <div className="text-[12.5px] mt-2 tabular-nums">{k.d}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[13.5px] md:text-[15px] whitespace-nowrap tabular-nums" style={{ color: "var(--text-muted)" }}>
+                    <thead>
+                      <tr className={lab} style={{ color: "var(--text-dim)" }}>
+                        {["Store", "Orders", "Revenue", "COGS", "Ad spend", "Refunds", "Fees", "Profit", "Margin", "ROAS"].map((h, i) => (
+                          <th key={h} className={`px-4 pb-3 font-normal ${i ? "text-right" : "text-left"}`}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {storeLines.filter((s) => s.line.gross > 0 || s.line.ad > 0 || s.line.refunds > 0).map((s) => (
+                        <tr key={s.store} style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>{row(s.store, s.line)}</tr>
+                      ))}
+                      <tr style={{ borderTop: "2px solid rgba(255,255,255,0.14)" }}>{row("Total", t, true)}</tr>
+                      {showMtd && (
+                        <tr style={{ borderTop: "2px solid rgba(255,255,255,0.14)" }}>
+                          {row(<div className="leading-tight">Month to date<div className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>{fmtDay(mtdFrom, { day: "numeric" })} – {fmtDay(to)}</div></div>, mtd, true)}
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="text-[11.5px] mt-4" style={{ color: "var(--text-dim)" }}>
+                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · * includes an estimated COGS
+                </div>
+              </div>
+            )
+          })()}
+
+          <Panel key={`store-${scopeKey}`} title="By store: all sheet columns" sub={`${rangeLabel(from, to)} · in EUR`} className="mb-4">
+            {table("Store", storeLines.map((s) => ({ label: s.store, line: s.line, dim: s.line.gross === 0 && s.line.ad === 0 })), { label: "Total", line: monthTotal })}
           </Panel>
 
           {/* key: redraw fully when the store selection changes, so no stale title or rows stay behind */}
-          <Panel key={`day-${scopeKey}`} title={`Day by day: ${scopeLabel}`} className="mb-4">
+          {nDays > 1 && <Panel key={`day-${scopeKey}`} title={`Day by day: ${scopeLabel}`} className="mb-4">
             {table("Date", dayLines.slice().sort((a, b) => a.date.localeCompare(b.date)).map((d) => ({
               label: new Date(d.date + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }),
               line: d.line,
               dim: d.line.gross === 0 && d.line.ad === 0,
             })))}
-          </Panel>
+          </Panel>}
 
           <Panel title="Year overview (Sep 2026 – Aug 2027)" className="mb-4">
             {table("Month", yearLines.map((y) => ({ label: monthLabel(y.month), line: y.line, dim: y.line.gross === 0 && y.line.ad === 0 })), { label: "Full year", line: yearTotal })}
