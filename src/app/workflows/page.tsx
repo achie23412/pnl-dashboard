@@ -51,9 +51,22 @@ const SLACK: { group: string; channels: [string, string][] }[] = [
 ]
 
 // What to do with each type of email, in steps, and where to post it in Slack.
-const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?: string }[] = [
+// How the Commslayer AI agent ("Customer Care") handles each email type in all four store inboxes
+// (Susan & Allen, Carter & Collins, Walsh & Farley, Lumé). Replies wait for approval; labels and notes run at once.
+// Matches the Commslayer setup of 8 Dec 2026; change it here when Commslayer changes.
+type AiMode = "auto" | "draft" | "escalate" | "team" | "none"
+const AI_MODE: Record<AiMode, { label: string; tone: Tone; what: string }> = {
+  auto: { label: "Automatic", tone: "green", what: "The AI sends the answer by itself. Nothing to do." },
+  draft: { label: "Draft ready", tone: "blue", what: "The AI wrote the answer. Read it, fix it if needed, then send." },
+  escalate: { label: "AI escalates", tone: "red", what: "The AI marks it urgent, adds a label and a note, and hands it to you. Its short reply is a draft: read and send." },
+  team: { label: "You write it", tone: "amber", what: "No AI. You do the steps yourself." },
+  none: { label: "No reply", tone: "grey", what: "Close it. Nothing to send." },
+}
+
+const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: string; href?: string }[] = [
   {
     type: "Where is my order?",
+    ai: "draft",
     spot: "\"Where is my order\", \"tracking\", \"not arrived\"",
     steps: [
       "Open the order and check the tracking.",
@@ -65,6 +78,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Cancel my order",
+    ai: "draft",
     spot: "Shopify cancel request, \"cancel my order\"",
     steps: [
       "Check in Shopify if the order is shipped.",
@@ -77,6 +91,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "I want my money back",
+    ai: "draft",
     spot: "\"Return\", \"refund\", \"doesn't fit\", \"don't like it\"",
     steps: [
       "Check the order was delivered less than 30 days ago.",
@@ -93,6 +108,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Broken, wrong or damaged item",
+    ai: "draft",
     spot: "\"Broken\", \"wrong size sent\", \"damaged\", photos",
     steps: [
       "Ask for a photo of the item.",
@@ -105,6 +121,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Chargeback or PayPal claim",
+    ai: "escalate",
     spot: "\"My bank\", \"dispute\", \"PayPal claim\", \"chargeback\"",
     steps: [
       "Do not offer money and do not argue in the email.",
@@ -118,6 +135,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Very angry or threatens a lawyer",
+    ai: "escalate",
     spot: "\"Lawyer\", \"scam\", \"report you\", \"trading standards\"",
     steps: [
       "Send only the short reply: \"We are looking into this and will get back to you.\"",
@@ -129,6 +147,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Bad review (Trustpilot)",
+    ai: "team",
     spot: "Trustpilot email, 1 to 3 stars",
     steps: [
       "Find the customer's order.",
@@ -140,6 +159,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Email from the supplier (USAdrop or ShipGoods)",
+    ai: "team",
     spot: "Invoices, prices, stock, tracking",
     steps: [
       "Compare the price with the quote sheet.",
@@ -151,6 +171,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Email from Google (Merchant Center or Ads)",
+    ai: "team",
     spot: "Products disapproved, account warning, suspension",
     steps: [
       "Do not click anything and do not change settings.",
@@ -162,6 +183,7 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Email from Shopify or payments",
+    ai: "team",
     spot: "Payout on hold, Shopify Payments, app bills, store warnings",
     steps: [
       "Do not change anything.",
@@ -171,12 +193,14 @@ const MAIL: { type: string; spot: string; steps: string[]; slack: string; href?:
   },
   {
     type: "Newsletters",
+    ai: "none",
     spot: "Klaviyo, Instagram, TikTok, ChatGPT, Whop, Simprosys",
     steps: ["Close it. No reply needed."],
     slack: "Nothing to post",
   },
   {
     type: "Spam and sales offers",
+    ai: "none",
     spot: "Agencies, SEO offers, strangers asking to \"collab\"",
     steps: [
       "Mark it as spam. Don't reply.",
@@ -193,7 +217,9 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     when: "Start of shift, then every 2 hours",
     steps: [
       "Open Inbox Queue. Start with the oldest email.",
-      "Read the AI draft. Good: send it. Wrong: fix it, then send. Makes no sense: delete it and write your own.",
+      "The AI already wrote a draft (all 4 stores). Read it. Good: send it. Wrong: fix it, then send. Makes no sense: delete it and write your own.",
+      "Marked urgent by the AI (chargeback, PayPal claim, lawyer): do these first.",
+      "Handed over to you by the AI, or the customer wrote back after that: no new draft. Write the reply yourself.",
       "Not sure what to do? Look in the email table below.",
       "No customer should wait more than 2 hours.",
     ],
@@ -438,10 +464,18 @@ export default function WorkflowsPage() {
               </table>
             </div>
           </Panel>
-          <Panel title="Emails: what to do, step by step" pad={false} className="mb-4">
+          <Panel title="Emails: what to do, step by step" sub="All 4 stores (S&A, C&C, W&F, Lumé) have the Commslayer AI agent. It writes a draft for every new email; nothing goes to a customer until you send it." pad={false} className="mb-4">
+            <div className="flex flex-wrap gap-x-5 gap-y-2" style={{ padding: "0 var(--space-card) 14px" }}>
+              {(Object.keys(AI_MODE) as AiMode[]).map((k) => (
+                <div key={k} className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-muted)" }}>
+                  <Badge tone={AI_MODE[k].tone}>{AI_MODE[k].label}</Badge>
+                  <span>{AI_MODE[k].what}</span>
+                </div>
+              ))}
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Email</th><th className={`${TH} text-left`}>Steps</th><th className={`${TH} text-left`}>Post in Slack</th></tr></thead>
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Email</th><th className={`${TH} text-left`}>AI (Commslayer)</th><th className={`${TH} text-left`}>Steps</th><th className={`${TH} text-left`}>Post in Slack</th></tr></thead>
                 <tbody>
                   {MAIL.map((m) => (
                     <tr key={m.type} className="row-hover" style={ROW_BORDER}>
@@ -449,6 +483,7 @@ export default function WorkflowsPage() {
                         <div className="font-medium" style={{ color: "var(--text)" }}>{m.href ? <Link href={m.href} className="hover:underline">{m.type}</Link> : m.type}</div>
                         <div className="text-[11.5px] max-w-[260px]" style={{ color: "var(--text-dim)" }}>Looks like: {m.spot}</div>
                       </td>
+                      <td className={TD}><span title={AI_MODE[m.ai].what}><Badge tone={AI_MODE[m.ai].tone}>{AI_MODE[m.ai].label}</Badge></span></td>
                       <td className={TD}><ol className="list-decimal pl-4 space-y-0.5 text-[12.5px] max-w-[560px]" style={{ color: "var(--text-muted)" }}>{m.steps.map((x, i) => <li key={i}>{x}</li>)}</ol></td>
                       <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text)" }}>{m.slack}</td>
                     </tr>
