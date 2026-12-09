@@ -309,8 +309,44 @@
       "schedule": "45 6 * * *"
     },
     {
-      "path": "/api/cron/coach-report",
+      "path": "/api/cron/coach-report?run=1",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=2",
+      "schedule": "6 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=3",
+      "schedule": "12 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=4",
+      "schedule": "18 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=5",
+      "schedule": "24 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=6",
+      "schedule": "30 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=7",
+      "schedule": "36 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=8",
+      "schedule": "42 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=9",
+      "schedule": "48 8 * * *"
+    },
+    {
+      "path": "/api/cron/coach-report?run=10",
+      "schedule": "54 8 * * *"
     }
   ]
 }
