@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/cron/qc-check",
+      "schedule": "30 7 * * *"
+    },
+    {
       "path": "/api/cron/refresh?run=h00",
       "schedule": "0 0 * * *"
     },

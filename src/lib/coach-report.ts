@@ -141,6 +141,11 @@ async function slackApi(method: string, body: Record<string, unknown>, json: boo
   return j
 }
 
+// Plain text message (Slack mrkdwn) into a channel
+export async function postText(channel: string, text: string) {
+  await slackApi("chat.postMessage", { channel, text, unfurl_links: false }, true)
+}
+
 // Upload one image with its message text into the coach channel (Slack's external upload flow)
 export async function postImage(filename: string, png: ArrayBuffer, text: string, channel = process.env.SLACK_COACH_CHANNEL) {
   const up = await slackApi("files.getUploadURLExternal", { filename, length: png.byteLength }, false)

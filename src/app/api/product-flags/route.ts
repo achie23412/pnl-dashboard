@@ -4,12 +4,12 @@ import { getServiceClient } from "@/lib/supabase"
 export const dynamic = "force-dynamic"
 
 // Follow-up per product for Quality Checks (kind=quality), Risky Products (kind=risky)
-// and Price Deductions (kind=price). Table: cs_product_flags.
-const KINDS = ["quality", "risky", "price"]
+// Price Deductions (kind=price) and the 5-sales quality check (kind=qc). Table: cs_product_flags.
+const KINDS = ["quality", "risky", "price", "qc"]
 
 export type ProductFlag = {
   id: number
-  kind: "quality" | "risky" | "price"
+  kind: "quality" | "risky" | "price" | "qc"
   store: string
   product_title: string
   status: string
