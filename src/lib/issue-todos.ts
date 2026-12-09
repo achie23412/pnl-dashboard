@@ -141,20 +141,21 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
 
   // ---- Refunds (Customer Service → Refunds) ----
   const refunds = input.refunds || []
-  const waiting = refunds.filter((r) => r.approval_status === "waiting" || r.approval_status === "flagged")
+  // No approval step any more (the Owner does every refund himself): only threats that aren't refunded yet
+  const waiting = refunds.filter((r) => r.approval_status === "flagged" && r.shopify_status !== "refunded")
   if (waiting.length) {
     out.push({
-      key: keyOf("refund-approval", "all", waiting.map((r) => r.id)),
-      title: `Approve ${plural(waiting.length, "refund")} (above €100 or threat)`,
-      why: list(waiting.map((r) => `${r.store} ${r.order_number || ""} ${r.currency} ${Number(r.amount).toFixed(2)}${r.approval_status === "flagged" ? " (threat)" : ""}`.replace(/\s+/g, " "))),
-      source: "Refunds: owner approval above €100",
+      key: keyOf("refund-threat", "all", waiting.map((r) => r.id)),
+      title: `Refund ${plural(waiting.length, "threat case")} in full first`,
+      why: list(waiting.map((r) => `${r.store} ${r.order_number || ""} ${r.currency} ${Number(r.amount).toFixed(2)}`.replace(/\s+/g, " "))),
+      source: "Refunds: chargeback / lawyer threat",
       priority: "high",
-      fix: "Open Refunds. In the Owner review panel, approve or reject each one. Threat cases are already refunded: just check them.",
+      fix: "Refund these orders in full in Shopify now, before the customer opens a dispute.",
       href: "/refunds",
       hrefLabel: "Refunds",
     })
   }
-  const notRefunded = ours(refunds).filter((r) => r.shopify_status === "not_refunded" && r.approval_status !== "waiting" && r.approval_status !== "rejected")
+  const notRefunded = ours(refunds).filter((r) => r.shopify_status === "not_refunded" && r.approval_status !== "rejected" && r.approval_status !== "flagged")
   for (const [store, xs] of Array.from(byStore(notRefunded))) {
     out.push({
       key: keyOf("refund-not-done", store, xs.map((r) => r.id)),

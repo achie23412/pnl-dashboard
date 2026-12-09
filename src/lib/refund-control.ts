@@ -3,13 +3,12 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 
-export const APPROVAL_LIMIT_EUR = 100 // above this a refund waits for the Owner (guide: Refunds)
-
-// Status for a new or edited refund.
-export function approvalFor(amountEur: number | null, threat: boolean, current?: string | null): string {
+// Status for a new or edited refund. No approval step (9 Dec 2026): CS logs, the Owner does every refund
+// in Shopify himself. Only a threat is flagged, so the Owner refunds that one in full first.
+// (amountEur is kept in the signature for the callers; old rows can still be "waiting"/"approved".)
+export function approvalFor(_amountEur: number | null, threat: boolean, current?: string | null): string {
   if (current === "approved" || current === "rejected") return current
-  if (threat) return "flagged" // refund in full at once, owner is informed
-  return (amountEur ?? 0) > APPROVAL_LIMIT_EUR ? "waiting" : "not_needed"
+  return threat ? "flagged" : "not_needed"
 }
 
 const API = "2024-10"
@@ -117,12 +116,12 @@ export async function checkRefunds(limit = 40): Promise<{ checked: number; notRe
         .reduce((a: number, x: { amount: number }) => a + (Number(x.amount) || 0), 0)
       for (const r of list) {
         const base = { shopify_refunded: s.total, shopify_refunded_at: s.lastAt, shopify_checked_at: now() }
-        const waiting = r.approval_status === "waiting" || r.approval_status === "rejected"
+        const waiting = r.approval_status === "rejected"
         let status: string
         if (s.total > 0 && s.total >= due - 0.01) status = "refunded"
         else if (s.total > 0) status = "partial"
-        else if (waiting) status = "checking" // not refunded, and not supposed to be yet
-        else status = Date.now() - Date.parse(r.created_at) < 2 * 3600000 ? "checking" : "not_refunded" // 2h for CS
+        else if (waiting) status = "checking" // rejected: not supposed to be refunded
+        else status = Date.now() - Date.parse(r.created_at) < 2 * 3600000 ? "checking" : "not_refunded" // 2h grace
         const upd: Record<string, unknown> = { ...base, shopify_status: status }
         // Refunded in Shopify while still waiting for the Owner: the decision was made in Shopify.
         if (status === "refunded" && r.approval_status === "waiting") {

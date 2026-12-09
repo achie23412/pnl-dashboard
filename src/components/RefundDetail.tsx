@@ -61,7 +61,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
     setBusy(false)
     if (!r.ok) return setMsg({ ok: false, text: j.error || "Could not save." })
     onChange(j.row)
-    setMsg({ ok: true, text: j.row.approval_status === "waiting" && row.approval_status !== "waiting" ? "Saved. This refund is now above €100. Wait for the Owner's OK before you refund more." : "Saved." })
+    setMsg({ ok: true, text: "Saved." })
     loadHistory()
   }
 

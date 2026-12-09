@@ -6,7 +6,6 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchLatestEurRates } from "@/lib/currency"
-import { approvalFor } from "@/lib/refund-control"
 
 const API = "2026-10"
 export const IMPORTED_BY = "Shopify (auto-import)"
@@ -137,7 +136,7 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
           const rate = currency === "USD" ? fx.USD : currency === "GBP" ? fx.GBP : currency === "AUD" ? fx.AUD : 1
           const amountEur = Math.round((amount / rate) * 100) / 100
           // Already paid out in Shopify, so above the limit it's flagged for the Owner, not "waiting"
-          const approval = approvalFor(amountEur, false) === "waiting" ? "flagged" : "not_needed"
+          const approval = "not_needed"
           const note = (r.note || "").trim()
           rows.push({
             store,

@@ -4,6 +4,8 @@ Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box
 
 **Why:** coach Kevin (Ascend) wants every refund to say EXACTLY what went wrong, so the Refund Report can tie the reasons to products, and every refund to be checked as really done in Shopify.
 
+**Who does what:** CS logs the refund here. The Owner does every refund in Shopify. CS never refunds in Shopify.
+
 ## Before you refund
 - Store credit instead of money? Log it on the Store Credit page, not here.
 - Defect, damaged, wrong item, wrong size sent, never received or missing item: the customer gets the full remedy (full refund or replacement). No goodwill ladder.
@@ -29,17 +31,15 @@ Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box
 ## 3. How much
 1. Refund type: Partial refund, Full refund, or Full refund after return (the item came back first).
 2. Partial: click the percentage (the ladder buttons show up when the ladder applies). The amount fills in from the ticked products; change it only if you agreed another amount.
-3. Tick "Customer threatens a chargeback, bank dispute or lawyer" only for a real threat. Then refund in full straight away.
+3. Tick "Customer threatens a chargeback, bank dispute or lawyer" only for a real threat. The Owner then refunds it in full first.
 
-## 4. Save, then refund in Shopify
+## 4. Save (the Owner does the refund)
 1. Paste the CommsLayer conversation link, write your name, click **Log refund**.
-2. Read the message next to the button:
-   - "Now refund it in Shopify": open the order in Shopify → Refund → the same amount and products.
-   - "Wait for the Owner": don't refund yet; refund after it is approved in Owner review.
+2. Don't refund it in Shopify yourself: the Owner does every refund there. Tell the customer the refund is being processed.
 
-## 5. Next day: check it went out
+## 5. Every day: check it went out
 - Look at the Status column (the dashboard checks Shopify every hour and every morning).
 - ✓ Refunded = done.
-- ✗ Not refunded yet / ◐ Partly refunded = refund (the rest) in Shopify now.
-- ? Can't check = refunded outside Shopify (e.g. PayPal): click "✓ I refunded it".
+- ✗ Not refunded yet / ◐ Partly refunded = the Owner still has to refund (the rest) in Shopify. Still open after a day? Remind the Owner.
+- ? Can't check = refunded outside Shopify (e.g. PayPal): the Owner clicks "✓ I refunded it".
 - Every day: click **Needs exact reason** above the list (new refunds only, e.g. ones imported from Shopify), open each row, pick the exact reason and explain the issue. Older refunds don't need it.

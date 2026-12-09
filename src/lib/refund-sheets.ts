@@ -10,7 +10,6 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
-import { approvalFor } from "@/lib/refund-control"
 import { IMPORTED_BY } from "@/lib/refund-import"
 
 import { ASCEND_SHEET_ID, ASCEND_TABS, LUME_SHEET_ID, LUME_TAB, LUME_FROM } from "@/lib/refund-sheet-links"
@@ -257,7 +256,7 @@ export async function syncRefundSheets(): Promise<{ enriched: number; added: num
     const o = await shopifyOrder(r.store, r.order)
     const amount = r.amount ?? (r.pct != null && o ? Math.round(o.total * r.pct) / 100 : 0)
     const amountEur = eur(amount, o?.currency || cur)
-    const approval = approvalFor(amountEur, false) === "waiting" ? "flagged" : "not_needed" // already done by CS
+    const approval = "not_needed" // already refunded
     const ins = await db.from("cs_refunds").insert({
       store: r.store, refund_date: r.date, order_number: `#${r.order}`, shopify_order_id: o?.id || null, customer_email: o?.email || null,
       conversation_url: r.ticket, refund_type: (r.pct ?? 0) >= 100 || (o && amount >= o.total - 0.01) ? "full" : "partial",

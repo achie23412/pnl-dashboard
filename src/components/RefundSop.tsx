@@ -1,7 +1,7 @@
 "use client"
 // CS SOP: how to log a refund, shown folded on the Refunds page. Same text as docs/CS_REFUND_SOP.md.
 // Why (coach Kevin, Ascend): every refund needs the EXACT reason so the Refund Report can tie reasons to
-// products, and every refund must really be done in Shopify.
+// products, and every refund must really be done in Shopify. CS logs; the Owner does every refund in Shopify.
 import { useEffect, useState } from "react"
 
 const STEPS: { title: string; lines: string[] }[] = [
@@ -35,22 +35,22 @@ const STEPS: { title: string; lines: string[] }[] = [
     lines: [
       "Refund type: Partial refund, Full refund, or Full refund after return (the item came back first).",
       "Partial: click the percentage (the ladder buttons show up when the ladder applies). The amount fills in from the ticked products; change it only if you agreed another amount.",
-      "Tick \"Customer threatens a chargeback, bank dispute or lawyer\" only for a real threat. Then refund in full straight away.",
+      "Tick \"Customer threatens a chargeback, bank dispute or lawyer\" only for a real threat. The Owner then refunds it in full first.",
     ],
   },
   {
-    title: "4. Save, then refund in Shopify",
+    title: "4. Save (the Owner does the refund)",
     lines: [
       "Paste the CommsLayer conversation link, write your name and click Log refund.",
-      "Read the message next to the button. \"Now refund it in Shopify\": open the order in Shopify → Refund → the same amount and products. \"Wait for the Owner\": don't refund yet; refund after it is approved in Owner review.",
+      "Don't refund it in Shopify yourself: the Owner does every refund there. Tell the customer the refund is being processed.",
     ],
   },
   {
-    title: "5. Next day: check it went out",
+    title: "5. Every day: check it went out",
     lines: [
-      "Look at the Status column of your refunds (the dashboard checks Shopify every hour and every morning).",
-      "✓ Refunded = done. ✗ Not refunded yet or ◐ Partly refunded = refund (the rest) in Shopify now.",
-      "? Can't check = refunded outside Shopify (e.g. PayPal): click \"✓ I refunded it\".",
+      "Look at the Status column (the dashboard checks Shopify every hour and every morning).",
+      "✓ Refunded = done. ✗ Not refunded yet or ◐ Partly refunded = the Owner still has to refund (the rest) in Shopify. Still open after a day? Remind the Owner.",
+      "? Can't check = refunded outside Shopify (e.g. PayPal): the Owner clicks \"✓ I refunded it\".",
       "Every day: click \"Needs exact reason\" above the list (new refunds only, e.g. ones imported from Shopify), open each row, pick the exact reason and explain the issue.",
     ],
   },

@@ -25,13 +25,6 @@ import type { RefundLoss } from "@/lib/refund-loss"
 type RType = CsRefund["refund_type"]
 const isFull = (t: string) => t !== "partial"
 const typeLabel = (t: string) => (t === "full_after_return" ? "Full after return" : t === "full" ? "Full" : "Partial")
-const APPROVAL = {
-  not_needed: null,
-  waiting: { tone: "amber", label: "Waiting for Owner" },
-  flagged: { tone: "red", label: "Threat: flagged" },
-  approved: { tone: "green", label: "Approved" },
-  rejected: { tone: "grey", label: "Rejected" },
-} as const
 
 // One status per refund, answering one question first: has the money gone back to the customer?
 // Shopify is the truth for "refunded": a refund made there by hand counts, also while it still waited
@@ -54,10 +47,9 @@ function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red"
     return { stage: "manual", tone: "green", label: "✓ Refunded (by hand)", sub: `${confirmedText(r)}${r.shopify_status === "no_order" ? " · Shopify can't check this order" : ""}` }
   }
   if (r.shopify_status === "partial") return { stage: "partial", tone: "amber", label: "◐ Partly refunded", sub: r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)} in Shopify` : undefined }
-  if (r.approval_status === "waiting") return { stage: "todo", tone: "amber", label: "✗ Not refunded yet", sub: "waiting for Owner approval" }
-  if (r.shopify_status === "not_refunded") return { stage: "todo", tone: "red", label: "✗ Not refunded yet", sub: "approved: refund it in Shopify" }
+  if (r.shopify_status === "not_refunded") return { stage: "todo", tone: "red", label: "✗ Not refunded yet", sub: r.approval_status === "flagged" ? "threat: Owner, refund it in full now" : "Owner: refund it in Shopify" }
   if (r.shopify_status === "no_order") return { stage: "unknown", tone: "grey", label: "? Can't check", sub: "order not in Shopify: check it by hand" }
-  return { stage: "check", tone: r.approval_status === "flagged" ? "red" : "grey", label: "… Checking Shopify", sub: r.approval_status === "flagged" ? "threat case: refund in full" : "approved, we check Shopify within the hour" }
+  return { stage: "check", tone: r.approval_status === "flagged" ? "red" : "grey", label: "… Checking Shopify", sub: r.approval_status === "flagged" ? "threat case: Owner refunds it in full first" : "we check Shopify within the hour" }
 }
 const STAGES: { value: Stage; label: string }[] = [
   { value: "done", label: "Refunded" },
@@ -132,7 +124,6 @@ export default function RefundsPage() {
   const [findError, setFindError] = useState<string | null>(null)
   const [type, setType] = useState<RType>("partial")
   const [threat, setThreat] = useState(false)
-  const [role, setRole] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [sheetSync, setSheetSync] = useState<SheetSync>(null)
   const [reason, setReason] = useState("")
@@ -230,7 +221,6 @@ export default function RefundsPage() {
     load()
     loadLoss()
     fetch("/api/refund-check").then((r) => r.json()).then((j) => j?.last?.ran_at && setLastSync(j.last.ran_at)).catch(() => {})
-    fetch("/api/auth/me").then((r) => r.json()).then((j) => setRole(j.role)).catch(() => {})
     try {
       setLoggedBy(localStorage.getItem("cs:name") || "")
       // Compare logged refunds with Shopify at most once an hour (plus a daily job).
@@ -239,13 +229,6 @@ export default function RefundsPage() {
       runCheck()
     }
   }, [load, loadLoss, runCheck])
-
-  const decide = async (r: CsRefund, action: "approve" | "reject") => {
-    const res = await fetch(`/api/cs-log?kind=refund&id=${r.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, by: loggedBy || "Owner" }) })
-    const j = await res.json()
-    if (!res.ok) return setSaveMsg({ tone: "error", text: j.error || "Couldn't save the decision." })
-    setRows((x) => x.map((y) => (y.id === r.id ? j.row : y)))
-  }
 
   // "I refunded it": saves who confirmed and when; "undo" takes it back
   const confirmRefund = async (r: CsRefund, on: boolean) => {
@@ -358,11 +341,9 @@ export default function RefundsPage() {
       setSaveMsg({
         tone: "success",
         text:
-          j.row.approval_status === "waiting"
-            ? `Saved ${what}. It is above €100: do NOT refund in Shopify yet. Wait for the Owner.`
-            : j.row.approval_status === "flagged"
-              ? `Saved ${what} as a threat. Refund it in full in Shopify now. The Owner gets a message.`
-              : `Saved ${what}. Now refund it in Shopify. The dashboard checks that it went out.`,
+          j.row.approval_status === "flagged"
+            ? `Saved ${what} as a threat. The Owner refunds it in full first. Don't refund it yourself.`
+            : `Saved ${what}. The Owner refunds it in Shopify; the dashboard checks that it went out. Don't refund it yourself.`,
       })
       reset()
     } catch (e: unknown) {
@@ -392,9 +373,9 @@ export default function RefundsPage() {
     <PageShell
       title="Refunds"
       breadcrumb="Customer Service → Refunds"
-      description="Log every refund here with the exact reason, then refund it in Shopify. The dashboard checks Shopify to see that every refund really went out, and the Refund Report ties the reasons to products. Follow the CS SOP below."
+      description="CS logs every refund here with the exact reason. The Owner does the refund in Shopify. The dashboard checks Shopify that every logged refund really went out, and the Refund Report ties the reasons to products."
       stats={[
-        { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: "logged here, but the money didn't go out (fully)", color: notDone.length ? "var(--red)" : undefined },
+        { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: "Owner's to-do: logged, but the money didn't go out (fully)", color: notDone.length ? "var(--red)" : undefined },
         { label: "Needs an exact reason", value: loading ? "—" : String(vague.length), sub: "new refunds with \"Other\" or no explanation", color: vague.length ? "var(--amber, #f59e0b)" : undefined },
         { label: "Refunded (last 30 days)", value: loading ? "—" : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds` },
         { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
@@ -419,61 +400,16 @@ export default function RefundsPage() {
       {loadError && <Notice tone="error">Couldn&apos;t load the refund log: {loadError}</Notice>}
 
       {(() => {
-        // Flagged (threat, or above €100 and already paid out) stays until the Owner clicks OK, also after
-        // the money went out in Shopify: that is exactly when these are flagged (same rule as the to-do list).
-        const queue = rows.filter((r) => (r.approval_status === "waiting" && r.shopify_status !== "refunded") || r.approval_status === "flagged")
         const missing = rows.filter((r) => r.shopify_status === "not_refunded")
-        return (
-          <>
-            {missing.length > 0 && (
-              <Notice tone="error">
-                {missing.length} logged refund{missing.length !== 1 ? "s were" : " was"} not refunded in Shopify: {missing.slice(0, 4).map((r) => `${r.order_number} (${r.store})`).join(", ")}
-                {missing.length > 4 ? "…" : ""}. Refund {missing.length !== 1 ? "them" : "it"} in Shopify, or fix the log.
-              </Notice>
-            )}
-            {queue.length > 0 && (
-              <Panel
-                title={`Owner review · ${queue.length}`}
-                sub={role === "owner" ? "Refunds above €100 and threat cases. CS waits for your approval on refunds above €100." : "Only the Owner can approve or reject. Above €100: do not refund in Shopify until it is approved."}
-                pad={false}
-                className="mb-4"
-              >
-                <table className="w-full">
-                  <tbody>
-                    {queue.map((r) => {
-                      const a = APPROVAL[r.approval_status]
-                      return (
-                        <tr key={r.id} className="row-hover" style={ROW_BORDER}>
-                          <td className={TD} style={{ color: "var(--text)" }}>{r.order_number}</td>
-                          <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
-                          <td className={TD} style={{ color: "var(--text-muted)" }}>{reasonLabel(r.reason)} · {typeLabel(r.refund_type)}</td>
-                          <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
-                            {money(Number(r.amount), r.currency)}{r.amount_eur != null && r.currency !== "EUR" ? ` (€${Number(r.amount_eur).toFixed(0)})` : ""}
-                          </td>
-                          <td className={TD}>{a && <Badge tone={a.tone}>{a.label}</Badge>}</td>
-                          <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{r.logged_by || ""}</td>
-                          <td className={`${TD} text-right whitespace-nowrap`}>
-                            {role === "owner" ? (
-                              <span className="inline-flex gap-1">
-                                <Button size="sm" variant="primary" onClick={() => decide(r, "approve")}>{r.approval_status === "flagged" ? "OK" : "Approve"}</Button>
-                                {r.approval_status === "waiting" && <Button size="sm" variant="danger" onClick={() => decide(r, "reject")}>Reject</Button>}
-                              </span>
-                            ) : (
-                              <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{role ? "The Owner decides" : "Log in again as Owner to decide"}</span>
-                            )}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </Panel>
-            )}
-          </>
-        )
+        return missing.length > 0 ? (
+          <Notice tone="error">
+            {missing.length} logged refund{missing.length !== 1 ? "s are" : " is"} not refunded in Shopify yet: {missing.slice(0, 4).map((r) => `${r.order_number} (${r.store})${r.approval_status === "flagged" ? " THREAT" : ""}`).join(", ")}
+            {missing.length > 4 ? "…" : ""}. Owner: refund {missing.length !== 1 ? "them" : "it"} in Shopify, or fix the log.
+          </Notice>
+        ) : null
       })()}
 
-      <Panel title="Log a refund" sub="Four steps. Fill them in order, then refund it in Shopify." className="mb-4">
+      <Panel title="Log a refund" sub="Four steps. Fill them in order. Don't refund it yourself: the Owner does that in Shopify." className="mb-4">
         <Step n={1} title="Find the order" sub="Always click Find: then the products are linked and the dashboard can check the refund in Shopify.">
           <div className="grid md:grid-cols-3 gap-std">
             <Field label="Store">
@@ -591,12 +527,12 @@ export default function RefundsPage() {
             <input type="checkbox" className="mt-0.5" checked={threat} onChange={(e) => setThreat(e.target.checked)} />
             <span>
               Customer threatens a chargeback, bank dispute or lawyer
-              <span className="block text-[11.5px]" style={{ color: "var(--text-dim)" }}>Then refund in full right away, without waiting for approval. The Owner gets a message. Only tick this for a real threat.</span>
+              <span className="block text-[11.5px]" style={{ color: "var(--text-dim)" }}>The Owner then refunds it in full first. Only tick this for a real threat.</span>
             </span>
           </label>
         </Step>
 
-        <Step n={4} title="Proof, save, then refund in Shopify">
+        <Step n={4} title="Proof and save (the Owner does the refund)">
           <div className="grid md:grid-cols-3 gap-std">
             <div className="md:col-span-2">
               <Field label="CommsLayer conversation">
@@ -700,7 +636,7 @@ export default function RefundsPage() {
                           <>
                             <Badge tone={st.tone}>{st.label}</Badge>
                             {st.sub && <span className="block text-[10.5px] mt-0.5" style={{ color: st.stage === "todo" ? (st.tone === "red" ? "var(--red)" : "var(--amber, #f59e0b)") : st.stage === "mismatch" ? "#ff9f0a" : "var(--text-dim)" }}>{st.sub}</span>}
-                            {["todo", "check", "unknown", "partial"].includes(st.stage) && r.approval_status !== "waiting" && (
+                            {["todo", "check", "unknown", "partial"].includes(st.stage) && (
                               <button type="button" onClick={(e) => { e.stopPropagation(); confirmRefund(r, true) }} className="block text-[10.5px] mt-1 font-medium hover:underline" style={{ color: "#64b5ff" }} title="Saves that you refunded it. Shopify is still checked every day.">
                                 ✓ I refunded it
                               </button>
