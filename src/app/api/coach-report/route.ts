@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { amsDate, COACH_STORES, HUB_KEY, messageText, slackConfigured } from "@/lib/coach-report"
+import { amsDate, PNL_KEY, messageText, slackConfigured } from "@/lib/coach-report"
 import { coachParts, readLog, sendAndLog } from "@/lib/coach-report-send"
 import { SESSION_COOKIE, verifySession } from "@/lib/session"
 
@@ -15,7 +15,7 @@ export async function GET() {
     slack: slackConfigured(),
     // Walsh & Farley image to the OAK Media channel (#oak_keano_walsh-and-farley)
     wfChannel: !!process.env.SLACK_WF_CHANNEL,
-    messages: [HUB_KEY, ...COACH_STORES].map((name) => ({ store: name, text: messageText(reportDate, name) })),
+    messages: [PNL_KEY].map((name) => ({ store: name, text: messageText(reportDate, name) })),
     // Every image that goes out today, in order, and what happened to each (null = log table missing)
     parts: coachParts(),
     log: await readLog(reportDate),

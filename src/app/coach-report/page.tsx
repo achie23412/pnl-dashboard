@@ -1,6 +1,6 @@
 "use client"
-// Preview of the daily coach post (Slack): one "Day by day" P&L image per Google store,
-// posted automatically between 09:00 and 10:00 Amsterdam, one image per run. "Send now" posts them one by one straight away.
+// Preview of the daily coach post (Slack): ONE Profit & Loss image (yesterday, all Google stores,
+// vs the day before, plus month to date), posted automatically between 09:00 and 10:00 Amsterdam. "Send now" posts them one by one straight away.
 import { useEffect, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
@@ -71,7 +71,7 @@ export default function CoachReportPage() {
 
   const coachParts = (data?.parts || []).filter((p) => p !== WF_PART)
   const sendNow = () =>
-    sendParts(coachParts, `Post these ${coachParts.length} images to the coach's Slack channel now, one by one? The automatic 09:00 post still goes out every day (it skips images already sent today).`)
+    sendParts(coachParts, `Post the Profit & Loss image to the coach's Slack channel now? The automatic 09:00 post still goes out every day (it skips it if it was already sent today).`)
 
   const wfReady = !!data && data.slack.token && !!data.wfChannel
   const sendWf = () =>
@@ -92,7 +92,7 @@ export default function CoachReportPage() {
     <PageShell
       title="Coach Report"
       breadcrumb="Finance → Coach Report"
-      description="Every day between 09:00 and 10:00 (Amsterdam time) the dashboard posts to the coach's Slack channel. First the Main Hub: Google stores only, last 30 days up to yesterday. Then one post per Google store (for example “27 November | Walsh & Farley”). Each post shows the Day by day profit table for this month, up to and including yesterday. At the same time the Walsh & Farley image also goes to the OAK Media channel (#oak_keano_walsh-and-farley)."
+      description="Every day between 09:00 and 10:00 (Amsterdam time) the dashboard posts ONE image to the coach's Slack channel: the Profit & Loss of yesterday for all Google stores (profit, where each euro of revenue went, totals vs the day before, one row per store, total and month to date). The Walsh & Farley day-by-day image still goes to the OAK Media channel (#oak_keano_walsh-and-farley)."
       actions={
         <div className="flex gap-2">
           <Button onClick={sendWf} disabled={!wfReady || sending}>Send W&amp;F to OAK Media now</Button>
@@ -117,7 +117,7 @@ export default function CoachReportPage() {
       {data?.messages.map((m) => (
         <Panel key={m.store} title={m.text} sub={statusLine(m.store) && <span style={{ color: statusLine(m.store)!.tone }}>{statusLine(m.store)!.text}</span>} className="mb-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/api/coach-report/image?store=${encodeURIComponent(m.store)}&t=${stamp}`} alt={`Day by day: ${m.store}`} className="w-full rounded-lg" />
+          <img src={`/api/coach-report/image?store=${encodeURIComponent(m.store)}&t=${stamp}`} alt={m.text} className="w-full rounded-lg" />
         </Panel>
       ))}
     </PageShell>

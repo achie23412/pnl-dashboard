@@ -1,12 +1,13 @@
 // Post the daily coach report to Slack, one image per call so each call stays far inside Vercel's
 // 60-second limit (posting all images in one call ran out of time and nothing arrived).
-// Order: the Main Hub (Google stores only) first, then one Day by day P&L image per Google store,
-// then the Walsh & Farley image to the OAK Media channel when SLACK_WF_CHANNEL is set.
+// Since 9 Dec 2026 the coach gets ONE image: the Profit & Loss summary (yesterday, all Google stores,
+// vs the day before, plus month to date) instead of the Main Hub + one image per store. Then the
+// Walsh & Farley image to the OAK Media channel when SLACK_WF_CHANNEL is set.
 // Every send is written to coach_report_log (supabase/coach-report-log.sql), so the many cron
 // runs each send the next image that is still missing and nothing goes out twice.
-import { amsDate, buildCoachReport, COACH_STORES, HUB_KEY, messageText, postImage, slackConfigured } from "@/lib/coach-report"
+import { amsDate, buildCoachReport, COACH_STORES, HUB_KEY, PNL_KEY, messageText, postImage, slackConfigured } from "@/lib/coach-report"
 import { buildHub } from "@/lib/coach-hub"
-import { renderStoreImage, renderHubImage } from "@/lib/coach-report-image"
+import { renderStoreImage, renderHubImage, renderPnlImage } from "@/lib/coach-report-image"
 import { getServiceClient } from "@/lib/supabase"
 
 // Store channels shared with a media buyer: part key → store + env var with the Slack channel ID.
@@ -23,13 +24,19 @@ const BUSY_MS = 90_000 // a send that started less than this ago is still runnin
 // Every image that goes out today, in posting order
 export function coachParts(): string[] {
   const coach = slackConfigured()
-  const parts = coach.token && coach.channel ? [HUB_KEY, ...COACH_STORES] : []
+  const parts = coach.token && coach.channel ? [PNL_KEY] : []
   for (const c of STORE_CHANNELS) if (process.env.SLACK_BOT_TOKEN && process.env[c.env]) parts.push(c.part)
   return parts
 }
 
 // Build, render and post one image
 export async function sendPart(part: string): Promise<void> {
+  if (part === PNL_KEY) {
+    const report = await buildCoachReport()
+    const png = await renderPnlImage(report).arrayBuffer()
+    await postImage(`${report.reportDate} ${PNL_KEY}.png`, png, messageText(report.reportDate, PNL_KEY))
+    return
+  }
   if (part === HUB_KEY) {
     const hub = await buildHub()
     const png = await renderHubImage(hub).arrayBuffer()

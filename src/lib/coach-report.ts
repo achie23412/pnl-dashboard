@@ -12,6 +12,8 @@ import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur 
 export const COACH_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 // The Main Hub image (Google stores only) goes first; this is its name in the title and preview URL
 export const HUB_KEY = "Main Hub"
+// The one Profit & Loss summary image (yesterday, all Google stores) that replaces the separate images
+export const PNL_KEY = "Profit & Loss"
 const TXN_RATE = 0.06 // Google stores: transaction fee 6% of gross revenue (sheet Setup tab)
 
 export type PnlLine = {
@@ -19,8 +21,8 @@ export type PnlLine = {
   mb: number; txn: number; profitBefore: number; profit: number
   roas: number | null; grossRoas: number | null; profitPct: number | null; cogPct: number | null
 }
-export type StoreReport = { store: string; days: { date: string; line: PnlLine }[]; total: PnlLine; last: PnlLine }
-export type CoachReport = { reportDate: string; lastDay: string; month: string; stores: StoreReport[] }
+export type StoreReport = { store: string; days: { date: string; line: PnlLine }[]; total: PnlLine; last: PnlLine; prev: PnlLine }
+export type CoachReport = { reportDate: string; lastDay: string; prevDay: string; month: string; stores: StoreReport[] }
 
 type Acc = { gross: number; refunds: number; cogs: number; cogsEst: number; ad: number; orders: number; mb: number; txn: number }
 const emptyAcc = (): Acc => ({ gross: 0, refunds: 0, cogs: 0, cogsEst: 0, ad: 0, orders: 0, mb: 0, txn: 0 })
@@ -38,6 +40,13 @@ function finish(a: Acc): PnlLine {
   }
 }
 
+// Sum several lines (e.g. all stores) into one
+export function sumLines(lines: PnlLine[]): PnlLine {
+  const a = emptyAcc()
+  for (const l of lines) (Object.keys(a) as (keyof Acc)[]).forEach((k) => { a[k] += l[k] })
+  return finish(a)
+}
+
 // Calendar date in Amsterdam, offset in days (0 = today, -1 = yesterday)
 export function amsDate(offsetDays = 0): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" })
@@ -47,8 +56,10 @@ export function amsDate(offsetDays = 0): string {
 export async function buildCoachReport(): Promise<CoachReport> {
   const reportDate = amsDate(0)
   const lastDay = amsDate(-1)
+  const prevDay = amsDate(-2) // the day before, for the "vs" numbers in the P&L summary
   const month = lastDay.slice(0, 7) // on the 1st: the full previous month
-  const from = `${month}-01`
+  const monthStart = `${month}-01`
+  const from = prevDay < monthStart ? prevDay : monthStart
   const db = getServiceClient()
   const [rev, sp, cg, ref] = await Promise.all([
     db.from("daily_revenue").select("date,store,revenue,orders").gte("date", from).lte("date", lastDay).in("store", COACH_STORES).limit(5000),
@@ -91,7 +102,7 @@ export async function buildCoachReport(): Promise<CoachReport> {
   })
 
   const dates: string[] = []
-  for (let d = new Date(from + "T00:00:00Z"); d.toISOString().slice(0, 10) <= lastDay; d = new Date(d.getTime() + 86400000)) {
+  for (let d = new Date(monthStart + "T00:00:00Z"); d.toISOString().slice(0, 10) <= lastDay; d = new Date(d.getTime() + 86400000)) {
     dates.push(d.toISOString().slice(0, 10))
   }
   const stores = COACH_STORES.map((store) => {
@@ -101,12 +112,13 @@ export async function buildCoachReport(): Promise<CoachReport> {
       ;(Object.keys(total) as (keyof Acc)[]).forEach((k) => { total[k] += a[k] })
       return { date, line: finish(a) }
     })
-    return { store, days, total: finish(total), last: days[days.length - 1]?.line ?? finish(emptyAcc()), active: total.gross > 0 || total.ad > 0 || total.orders > 0 }
+    const prev = finish(m.get(`${store}|${prevDay}`) || emptyAcc())
+    return { store, days, total: finish(total), last: days[days.length - 1]?.line ?? finish(emptyAcc()), prev, active: total.gross > 0 || total.ad > 0 || total.orders > 0 }
   })
     // A store with no sales and no ad spend yet (e.g. Helen Downey before launch) isn't sent to the coach
     .filter((s) => s.active)
     .map(({ active: _active, ...s }) => s)
-  return { reportDate, lastDay, month, stores }
+  return { reportDate, lastDay, prevDay, month, stores }
 }
 
 // ---- Text ----

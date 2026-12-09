@@ -1,7 +1,7 @@
 // The "Day by day: <store>" P&L table as a PNG (next/og), for the coach's Slack channel.
 // Satori layout: every element with more than one child needs display: flex.
 import { ImageResponse } from "next/og"
-import { eur, eur0, xr, pct, longDate, type CoachReport, type StoreReport, type PnlLine } from "@/lib/coach-report"
+import { eur, eur0, xr, pct, longDate, sumLines, type CoachReport, type StoreReport, type PnlLine } from "@/lib/coach-report"
 import type { HubReport } from "@/lib/coach-hub"
 
 const C = { bg: "#0b0e17", panel: "#111522", line: "#1d2233", text: "#e6e8ef", muted: "#a3a8b8", dim: "#5f6577", green: "#34d399", red: "#f87171", hi: "#17203a" }
@@ -181,5 +181,144 @@ export function renderHubImage(h: HubReport): ImageResponse {
       </div>
     ),
     { width: WIDTH, height },
+  )
+}
+
+// ---- Profit & Loss summary (one image for the coach): yesterday, all Google stores, vs the day before ----
+const P = { cogs: "#b8bcc8", ad: "#8b93ff", fees: "#6b7280", refunds: "#f87171", profit: "#34d399" }
+const PW = 1400
+const dayLong = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+const dayShort = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
+const roasText = (n: number | null) => (n === null ? "–" : `${n.toFixed(2)}x`)
+const feesOf = (l: PnlLine) => l.mb + l.txn
+
+// "+12%" vs the day before; green when the move is good for profit, red when bad
+function Delta({ cur, prev, goodUp, size = 12 }: { cur: number; prev: number; goodUp: boolean; size?: number }) {
+  if (Math.abs(prev) < 0.005 && Math.abs(cur) < 0.005) return <div style={{ display: "flex", fontSize: size, color: C.dim }}>–</div>
+  if (Math.abs(prev) < 0.005) return <div style={{ display: "flex", fontSize: size, color: C.dim }}>new</div>
+  const ch = ((cur - prev) / Math.abs(prev)) * 100
+  if (Math.abs(ch) < 0.5) return <div style={{ display: "flex", fontSize: size, color: C.dim }}>= same</div>
+  const good = ch > 0 === goodUp
+  return <div style={{ display: "flex", fontSize: size, color: good ? C.green : C.red }}>{`${ch > 0 ? "+" : "−"}${Math.abs(ch).toFixed(0)}%`}</div>
+}
+
+const PNL_COLS: { label: string; w: number; get: (l: PnlLine) => string; color?: (l: PnlLine) => string | undefined }[] = [
+  { label: "Orders", w: 100, get: (l) => String(l.orders) },
+  { label: "Revenue", w: 150, get: (l) => eur(l.gross) },
+  { label: "COGS", w: 140, get: (l) => eur(l.cogs) + (l.cogsEst > 0.005 ? "*" : "") },
+  { label: "Ad spend", w: 140, get: (l) => eur(l.ad) },
+  { label: "Refunds", w: 130, get: (l) => eur(l.refunds), color: (l) => (l.refunds > 0.005 ? C.red : undefined) },
+  { label: "Fees", w: 130, get: (l) => eur(feesOf(l)) },
+  { label: "Profit", w: 150, get: (l) => eur(l.profit), color: (l) => (l.profit > 0.005 ? C.green : l.profit < -0.005 ? C.red : undefined) },
+  { label: "Margin", w: 100, get: (l) => (l.profitPct === null ? "–" : `${l.profitPct.toFixed(1)}%`), color: (l) => (l.profitPct === null ? undefined : l.profitPct >= 0 ? C.green : C.red) },
+  { label: "ROAS", w: 100, get: (l) => roasText(l.roas) },
+]
+const STORE_W = PW - 2 * 36 - 12 - PNL_COLS.reduce((a, c) => a + c.w, 0)
+
+function PnlRow({ name, line, bold, sub }: { name: string; line: PnlLine; bold?: boolean; sub?: string }) {
+  return (
+    <div style={{ display: "flex", height: 44, alignItems: "center", borderTop: `${bold ? 2 : 1}px solid ${bold ? "#2a3048" : C.line}`, fontWeight: bold ? 700 : 400 }}>
+      <div style={{ display: "flex", flexDirection: "column", width: STORE_W, paddingLeft: 12 }}>
+        <div style={{ display: "flex", color: C.text }}>{name}</div>
+        {sub ? <div style={{ display: "flex", fontSize: 11, color: C.dim, fontWeight: 400 }}>{sub}</div> : null}
+      </div>
+      {PNL_COLS.map((c) => (
+        <div key={c.label} style={{ display: "flex", justifyContent: "flex-end", width: c.w, paddingRight: 12, color: c.color?.(line) || (bold ? C.text : C.muted) }}>{c.get(line)}</div>
+      ))}
+    </div>
+  )
+}
+
+export function renderPnlImage(r: CoachReport): ImageResponse {
+  const day = sumLines(r.stores.map((s) => s.last))
+  const prev = sumLines(r.stores.map((s) => s.prev))
+  const mtd = sumLines(r.stores.map((s) => s.total))
+  const stores = [...r.stores].sort((a, b) => b.last.gross - a.last.gross)
+  const segs = [
+    { key: "COGS", v: day.cogs, c: P.cogs },
+    { key: "Ad spend", v: day.ad, c: P.ad },
+    { key: "Fees", v: feesOf(day), c: P.fees },
+    { key: "Refunds", v: day.refunds, c: P.refunds },
+    { key: "Profit", v: Math.max(day.profit, 0), c: P.profit },
+  ]
+  const barTotal = Math.max(day.gross, segs.reduce((a, x) => a + x.v, 0), 0.01)
+  const BAR_W = 900
+  const share = (v: number) => (day.gross > 0 ? `${((v / day.gross) * 100).toFixed(0)}%` : "–")
+  const tiles: { label: string; value: string; cur: number; prev: number; goodUp: boolean }[] = [
+    { label: "Orders", value: String(day.orders), cur: day.orders, prev: prev.orders, goodUp: true },
+    { label: "Revenue", value: eur0(day.gross), cur: day.gross, prev: prev.gross, goodUp: true },
+    { label: "COGS", value: eur0(day.cogs), cur: day.cogs, prev: prev.cogs, goodUp: false },
+    { label: "Ad spend", value: eur0(day.ad), cur: day.ad, prev: prev.ad, goodUp: false },
+    { label: "Refunds", value: eur0(day.refunds), cur: day.refunds, prev: prev.refunds, goodUp: false },
+    { label: "Fees", value: eur0(feesOf(day)), cur: feesOf(day), prev: feesOf(prev), goodUp: false },
+    { label: "ROAS", value: roasText(day.roas), cur: day.roas ?? 0, prev: prev.roas ?? 0, goodUp: true },
+  ]
+  const profitDiff = day.profit - prev.profit
+  const height = 36 * 2 + 84 + 168 + 16 + 112 + 28 + 40 + 44 * (stores.length + 2) + 48
+  return new ImageResponse(
+    (
+      <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", background: C.bg, padding: 36, fontSize: 15, color: C.text }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", height: 84 }}>
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <div style={{ display: "flex", fontSize: 32, fontWeight: 700 }}>Profit &amp; Loss</div>
+            <div style={{ display: "flex", fontSize: 16, color: C.muted, marginTop: 6 }}>{`${dayLong(r.lastDay)} · Google stores · EUR`}</div>
+          </div>
+          <div style={{ display: "flex", fontSize: 14, color: C.dim, letterSpacing: 1.5, marginTop: 10 }}>{`% = VS ${dayShort(r.prevDay).toUpperCase()}`}</div>
+        </div>
+
+        <div style={{ display: "flex", height: 168, background: C.panel, borderRadius: 14, border: `1px solid ${C.line}` }}>
+          <div style={{ display: "flex", flexDirection: "column", width: 330, padding: "22px 26px", borderRight: `1px solid ${C.line}` }}>
+            <div style={{ display: "flex", fontSize: 13, color: C.dim, letterSpacing: 1 }}>PROFIT</div>
+            <div style={{ display: "flex", fontSize: 44, fontWeight: 700, color: day.profit >= 0 ? C.green : C.red, marginTop: 8 }}>{eur0(day.profit)}</div>
+            <div style={{ display: "flex", alignItems: "center", marginTop: 8, fontSize: 13, color: C.dim }}>
+              <div style={{ display: "flex", marginRight: 8 }}>{`${profitDiff >= 0 ? "+" : "−"}${eur0(Math.abs(profitDiff))} vs ${dayShort(r.prevDay)}`}</div>
+              <Delta cur={day.profit} prev={prev.profit} goodUp size={13} />
+            </div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", flex: 1, padding: "22px 26px" }}>
+            <div style={{ display: "flex", fontSize: 13, color: C.dim, letterSpacing: 1 }}>WHERE EACH EURO OF REVENUE WENT</div>
+            <div style={{ display: "flex", width: BAR_W, height: 22, borderRadius: 6, overflow: "hidden", marginTop: 16, background: C.line }}>
+              {segs.filter((x) => x.v > 0.005).map((x) => <div key={x.key} style={{ display: "flex", width: Math.max(2, (x.v / barTotal) * BAR_W), height: 22, background: x.c }} />)}
+            </div>
+            <div style={{ display: "flex", marginTop: 16 }}>
+              {segs.map((x) => (
+                <div key={x.key} style={{ display: "flex", flexDirection: "column", width: 170 }}>
+                  <div style={{ display: "flex", alignItems: "center", fontSize: 13, color: C.muted }}>
+                    <div style={{ display: "flex", width: 9, height: 9, borderRadius: 5, background: x.c, marginRight: 7 }} />
+                    {x.key}
+                  </div>
+                  <div style={{ display: "flex", fontSize: 17, fontWeight: 700, color: C.text, marginTop: 4 }}>{x.key === "Profit" ? share(day.profit) : share(x.v)}</div>
+                  <div style={{ display: "flex", fontSize: 12, color: C.dim }}>{x.key === "Profit" ? eur0(day.profit) : eur0(x.v)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", height: 112, marginTop: 16, background: C.panel, borderRadius: 14, border: `1px solid ${C.line}` }}>
+          {tiles.map((t, i) => (
+            <div key={t.label} style={{ display: "flex", flexDirection: "column", flex: 1, padding: "18px 20px", borderLeft: i ? `1px solid ${C.line}` : "none" }}>
+              <div style={{ display: "flex", fontSize: 12, color: C.dim, letterSpacing: 1 }}>{t.label.toUpperCase()}</div>
+              <div style={{ display: "flex", fontSize: 26, fontWeight: 700, marginTop: 6 }}>{t.value}</div>
+              <div style={{ display: "flex", marginTop: 4 }}><Delta cur={t.cur} prev={t.prev} goodUp={t.goodUp} /></div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", marginTop: 28, padding: "0 6px" }}>
+          <div style={{ display: "flex", height: 40, alignItems: "center", fontSize: 12, color: C.dim, letterSpacing: 1 }}>
+            <div style={{ display: "flex", width: STORE_W, paddingLeft: 12 }}>STORE</div>
+            {PNL_COLS.map((c) => <div key={c.label} style={{ display: "flex", justifyContent: "flex-end", width: c.w, paddingRight: 12 }}>{c.label.toUpperCase()}</div>)}
+          </div>
+          {stores.map((s) => <PnlRow key={s.store} name={s.store} line={s.last} />)}
+          <PnlRow name="Total" line={day} bold />
+          <PnlRow name="Month to date" sub={`1 – ${new Date(r.lastDay + "T00:00:00Z").getUTCDate()} ${new Date(r.lastDay + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`} line={mtd} bold />
+        </div>
+        <div style={{ display: "flex", fontSize: 12, color: C.dim, marginTop: 14 }}>
+          Profit = revenue − COGS − ad spend − fees (media buyer + 6% transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · * includes an estimated COGS
+        </div>
+      </div>
+    ),
+    { width: PW, height },
   )
 }

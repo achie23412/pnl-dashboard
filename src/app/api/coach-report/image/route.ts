@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
-import { buildCoachReport, HUB_KEY } from "@/lib/coach-report"
+import { buildCoachReport, HUB_KEY, PNL_KEY } from "@/lib/coach-report"
 import { buildHub } from "@/lib/coach-hub"
-import { renderStoreImage, renderHubImage } from "@/lib/coach-report-image"
+import { renderStoreImage, renderHubImage, renderPnlImage } from "@/lib/coach-report-image"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -15,6 +15,11 @@ export async function GET(req: NextRequest) {
     return img
   }
   const report = await buildCoachReport()
+  if (store === PNL_KEY) {
+    const img = renderPnlImage(report)
+    img.headers.set("Cache-Control", "no-store")
+    return img
+  }
   const s = report.stores.find((x) => x.store === store)
   if (!s) return NextResponse.json({ error: "Unknown store" }, { status: 404 })
   const img = renderStoreImage(report, s)
