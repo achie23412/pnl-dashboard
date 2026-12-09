@@ -11,6 +11,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import type { Dispute } from "@/app/api/disputes/route"
 import { DisputeEvidence } from "@/components/DisputeEvidence"
+import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 
 type StoreInfo = { store: string; source: string | null; orders90d: number | null; disputes90d: number; error: string | null }
 const EVIDENCE = [
@@ -127,7 +128,7 @@ export default function DisputesPage() {
                   return (
                     <Fragment key={d.key}>
                       <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === d.key ? null : d.key); setDraft({ decision: d.decision, evidence: d.evidence || {}, note: d.note || "" }) }}>
-                        <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{d.store}</div></td>
+                        <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<OrderRefundBadge store={d.store} order={d.order_name} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{d.store}</div></td>
                         <td className={TD}><Badge tone={/INQUIRY/i.test(d.type) ? "blue" : "red"}>{/INQUIRY/i.test(d.type) ? "Inquiry" : "Chargeback"}</Badge></td>
                         <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{d.reason ? label(d.reason) : "—"}</td>
                         <td className={`${TD} text-right tabular-nums`}>{money(d.amount, d.currency)}</td>

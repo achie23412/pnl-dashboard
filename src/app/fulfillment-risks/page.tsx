@@ -5,6 +5,7 @@ import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
+import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 
 interface OrderRow {
   order_id: string
@@ -235,7 +236,7 @@ export default function FulfillmentRisksPage() {
                                   <tbody>
                                     {storeIssues.map((o) => (
                                       <tr key={o.order_id} style={{ borderBottom: "1px solid rgba(255,255,255,0.03)" }}>
-                                        <td className="py-1.5 px-2 font-mono" style={{ color: "var(--text)" }}>#{o.order_number}</td>
+                                        <td className="py-1.5 px-2 font-mono" style={{ color: "var(--text)" }}>#{o.order_number}<OrderRefundBadge store={o.store} order={o.order_number} /></td>
                                         <td className="py-1.5 px-2" style={{ color: o.status === "address_error" ? "var(--red)" : "var(--orange)" }}>
                                           {o.problem}
                                         </td>

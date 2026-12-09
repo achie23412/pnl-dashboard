@@ -151,7 +151,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       source: "Refunds: chargeback / lawyer threat",
       priority: "high",
       fix: "Refund these orders in full in Shopify now, before the customer opens a dispute.",
-      href: "/refunds",
+      href: "/refunds?open=1",
       hrefLabel: "Refunds",
     })
   }
@@ -167,7 +167,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       priority: "high",
       store,
       fix: "Check the order in Shopify / Whop. Refunded somewhere else? Leave it. Not refunded? Refund it now.",
-      href: "/refunds",
+      href: "/refunds?open=1",
       hrefLabel: "Refunds",
     })
   }
@@ -180,7 +180,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       priority: "high",
       store,
       fix: "Refund these orders in Shopify (or fix the logged amount). Then press 'Check Shopify now' on Refunds.",
-      href: "/refunds",
+      href: "/refunds?open=1",
       hrefLabel: "Refunds",
     })
   }

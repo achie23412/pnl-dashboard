@@ -7,6 +7,8 @@ interface StatCard {
   value: string
   sub?: string
   color?: string
+  onClick?: () => void // makes the tile a button (e.g. filters the list below)
+  active?: boolean // shown with a blue ring while its filter is on
 }
 
 interface PageShellProps {
@@ -49,7 +51,14 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
       {stats && stats.length > 0 && (
         <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
           {stats.map((s) => (
-            <StatTile key={s.label} title={s.label} value={s.value} valueColor={s.color} sub={s.sub} />
+            s.onClick ? (
+              <button key={s.label} type="button" onClick={s.onClick} className="text-left rounded-2xl transition-transform hover:scale-[1.01]"
+                style={{ outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 2 }} title="Click to show these in the list below">
+                <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} />
+              </button>
+            ) : (
+              <StatTile key={s.label} title={s.label} value={s.value} valueColor={s.color} sub={s.sub} />
+            )
           ))}
         </div>
       )}

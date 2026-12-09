@@ -10,27 +10,29 @@ let pending: Promise<ProductRisk[]> | null = null
 const load = () =>
   (pending ??= fetch("/api/refund-risk")
     .then((r) => r.json())
-    .then((j) => ((j.products || []) as ProductRisk[]).filter((p) => p.risky))
+    .then((j) => (j.products || []) as ProductRisk[])
     .catch(() => {
       pending = null
       return [] as ProductRisk[]
     }))
 
-export function useRefundRisk(): { risky: ProductRisk[]; find: RiskLookup } {
-  const [risky, setRisky] = useState<ProductRisk[]>([])
+// find → only risky products (red badge); findAny → every product with refunds (the "↩ n" link)
+export function useRefundRisk(): { risky: ProductRisk[]; find: RiskLookup; findAny: RiskLookup } {
+  const [all, setAll] = useState<ProductRisk[]>([])
+  const risky = all.filter((p) => p.risky)
   useEffect(() => {
     let live = true
-    load().then((r) => live && setRisky(r))
+    load().then((r) => live && setAll(r))
     return () => {
       live = false
     }
   }, [])
-  const find: RiskLookup = (store, productIds, title) => {
+  const lookup = (list: ProductRisk[]): RiskLookup => (store, productIds, title) => {
     const ids = (productIds || []).filter(Boolean).map(String)
     const t = (title || "").trim().toLowerCase()
     return (
-      risky.find((p) => p.store === store && ((p.product_id && ids.includes(p.product_id)) || (!!t && p.title.trim().toLowerCase() === t))) || null
+      list.find((p) => p.store === store && ((p.product_id && ids.includes(p.product_id)) || (!!t && p.title.trim().toLowerCase() === t))) || null
     )
   }
-  return { risky, find }
+  return { risky, find: lookup(risky), findAny: lookup(all.filter((p) => p.refunded_all > 0)) }
 }

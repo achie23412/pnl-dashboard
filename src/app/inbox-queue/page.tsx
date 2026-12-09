@@ -10,6 +10,7 @@ import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { withDetails, sortInbox, type InboxRow, type ConvDetails } from "@/lib/commslayer"
+import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 
 type Data = { configured: boolean; rows?: InboxRow[]; resolvedToday?: number; slaHours?: number; errors?: string[]; fetchedAt?: string; pending?: number; contactsPending?: number; retryAfter?: number | null; rateLimited?: boolean; error?: string }
 type Contact = { name: string | null; email: string | null }
@@ -201,6 +202,7 @@ export default function InboxQueuePage() {
                           {r.reason && <Badge tone="blue">{r.reason}</Badge>}
                           {r.labels.slice(0, 3).map((l) => <Badge key={l}>{l}</Badge>)}
                           {r.order_number && <Badge tone="accent">{r.order_number}</Badge>}
+                          {r.order_number && <OrderRefundBadge store={r.store} order={r.order_number} />}
                           {r.complaint && <Badge tone="red">Product complaint</Badge>}
                         </div>
                       </td>

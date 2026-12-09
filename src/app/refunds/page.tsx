@@ -62,6 +62,9 @@ function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red"
   if (r.shopify_status === "no_order") return { stage: "unknown", tone: "grey", label: "? Can't check", sub: r.shopify_order_id ? "order not in Shopify: check it by hand" : "order not found in Shopify (Shopify only shows the last 60 days of orders): check it by hand" }
   return { stage: "check", tone: r.approval_status === "flagged" ? "red" : "grey", label: "… Checking Shopify", sub: r.approval_status === "flagged" ? "threat case: Owner refunds it in full first" : "we check Shopify within the hour" }
 }
+// Open = the money still has to go out: not refunded, partly refunded, or said refunded but not verified
+const OPEN_STAGES: Stage[] = ["todo", "partial", "mismatch"]
+const isOpen = (r: CsRefund) => OPEN_STAGES.includes(lifecycle(r).stage)
 const STAGES: { value: Stage; label: string }[] = [
   { value: "done", label: "Refunded (verified)" },
   { value: "pending", label: "Refund pending (verified)" },
@@ -154,6 +157,9 @@ export default function RefundsPage() {
   const [fType, setFType] = useState<FilterValue>(EMPTY_FILTER)
   const [fStage, setFStage] = useState<FilterValue>(EMPTY_FILTER)
   const [onlyVague, setOnlyVague] = useState(false)
+  const [onlyOpen, setOnlyOpen] = useState(false) // "Not refunded in Shopify yet": the Owner's open refunds
+  // Opened from another page: /refunds?store=…&product=<id> | &title=… | &order=#1042 | ?open=1
+  const [focus, setFocus] = useState<{ store?: string; product?: string; title?: string; order?: string } | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
   const [lastSync, setLastSync] = useState<string | null>(null)
   const [loss, setLoss] = useState<Record<number, RefundLoss>>({})
@@ -178,6 +184,25 @@ export default function RefundsPage() {
         if (!silent) setLoading(false)
       })
   }, [])
+
+  // Opened from another page (product "↩ n" link, order link, to-do): filter the list
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search)
+    const f = { store: sp.get("store") || undefined, product: sp.get("product") || undefined, title: sp.get("title") || undefined, order: sp.get("order") || undefined }
+    if (f.product || f.title || f.order) {
+      setFocus(f)
+      setTimeout(() => document.getElementById("refund-list")?.scrollIntoView({ block: "start" }), 600)
+    }
+    if (sp.get("open") === "1") setOnlyOpen(true)
+  }, [])
+  const inFocus = (r: CsRefund) => {
+    if (!focus) return true
+    if (focus.store && r.store !== focus.store) return false
+    if (focus.order && r.order_number.replace(/\D/g, "") !== focus.order.replace(/\D/g, "")) return false
+    if (focus.product && !(r.items || []).some((i) => String(i.product_id || "") === focus.product)) return false
+    if (focus.title && !(r.items || []).some((i) => i.title.trim().toLowerCase() === focus.title!.trim().toLowerCase())) return false
+    return true
+  }
 
   // Opened from the Refund Report's "Log it": prefill store + order.
   useEffect(() => {
@@ -205,6 +230,12 @@ export default function RefundsPage() {
     setChecking(false)
     load()
   }, [load])
+
+  // Keep the list in sync with Shopify while the page stays open: check every 10 minutes
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") runCheck() }, 600000)
+    return () => clearInterval(t)
+  }, [runCheck])
 
   // Each refund's ShipGoods order: COGS, shipping, net loss
   const loadLoss = useCallback((silent = false) => {
@@ -386,9 +417,11 @@ export default function RefundsPage() {
     if (r.ok) setRows((x) => x.filter((y) => y.id !== id))
   }
 
-  const filtered = rows.filter((r) => passes(fStore, r.store) && passes(fReason, r.reason) && passes(fType, r.refund_type) && passes(fStage, lifecycle(r).stage) && (!onlyVague || needsReason(r)))
+  const filtered = rows.filter((r) => passes(fStore, r.store) && passes(fReason, r.reason) && passes(fType, r.refund_type) && passes(fStage, lifecycle(r).stage) && (!onlyVague || needsReason(r)) && (!onlyOpen || isOpen(r)) && inFocus(r))
   const vague = rows.filter(needsReason)
-  const notDone = rows.filter((r) => ["todo", "partial", "mismatch"].includes(lifecycle(r).stage))
+  const notDone = rows.filter(isOpen)
+  // Click a tile → filter the list to those rows and scroll to it
+  const showList = () => setTimeout(() => document.getElementById("refund-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50)
   const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
   const last30 = rows.filter((r) => r.refund_date >= since)
   const byCur = last30.reduce<Record<string, number>>((a, r) => ({ ...a, [r.currency]: (a[r.currency] || 0) + Number(r.amount) }), {})
@@ -403,8 +436,8 @@ export default function RefundsPage() {
       breadcrumb="Customer Service → Refunds"
       description="CS logs every refund here with the exact reason. The Owner does the refund in Shopify. The dashboard checks Shopify that every logged refund really went out, and the Refund Report ties the reasons to products."
       stats={[
-        { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: "Owner's to-do: logged, but the money didn't go out (fully)", color: notDone.length ? "var(--red)" : undefined },
-        { label: "Needs an exact reason", value: loading ? "—" : String(vague.length), sub: "new refunds with \"Other\" or no explanation", color: vague.length ? "var(--amber, #f59e0b)" : undefined },
+        { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: onlyOpen ? "showing them below · click again to show all" : "Owner's to-do: logged, but the money didn't go out (fully) · click to see them", color: notDone.length ? "var(--red)" : undefined, active: onlyOpen, onClick: () => { const on = !onlyOpen; setOnlyOpen(on); if (on) { setOnlyVague(false); setFStage(EMPTY_FILTER); showList() } } },
+        { label: "Needs an exact reason", value: loading ? "—" : String(vague.length), sub: onlyVague ? "showing them below · click again to show all" : "new refunds with \"Other\" or no explanation · click to see them", color: vague.length ? "var(--amber, #f59e0b)" : undefined, active: onlyVague, onClick: () => { const on = !onlyVague; setOnlyVague(on); if (on) { setOnlyOpen(false); showList() } } },
         { label: "Refunded (last 30 days)", value: loading ? "—" : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds` },
         { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
       ]}
@@ -587,6 +620,7 @@ export default function RefundsPage() {
         </Step>
       </Panel>
 
+      <div id="refund-list" style={{ scrollMarginTop: 16 }} />
       <FilterBar
         right={(() => {
           const n = (st: Stage) => filtered.filter((r) => lifecycle(r).stage === st).length
@@ -611,6 +645,16 @@ export default function RefundsPage() {
         <FilterSelect label="Reason" options={REFUND_REASONS.map((r) => ({ value: r.value, label: r.label }))} value={fReason} onChange={setFReason} />
         <FilterSelect label="Type" options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} value={fType} onChange={setFType} />
         <FilterSelect label="Refunded?" options={STAGES} value={fStage} onChange={setFStage} />
+        {focus && (
+          <button type="button" onClick={() => { setFocus(null); window.history.replaceState(null, "", "/refunds") }} className="text-[11.5px] px-2.5 py-[3px] rounded-full"
+            style={{ background: "rgba(10,132,255,0.18)", color: "#64b5ff" }} title="Show all refunds again">
+            {focus.order ? `Order ${focus.order}` : `Product: ${focus.title || (rows.flatMap((r) => r.items || []).find((i) => String(i.product_id) === focus.product)?.title ?? focus.product)}`}{focus.store ? ` · ${focus.store}` : ""} ✕
+          </button>
+        )}
+        <button type="button" onClick={() => setOnlyOpen(!onlyOpen)} className="text-[11.5px] px-2.5 py-[3px] rounded-full"
+          style={{ background: onlyOpen ? "rgba(255,69,58,0.18)" : "rgba(118,118,128,0.18)", color: onlyOpen ? "var(--red)" : "var(--text-muted)" }}>
+          Still to refund ({notDone.length})
+        </button>
         <button type="button" onClick={() => setOnlyVague(!onlyVague)} className="text-[11.5px] px-2.5 py-[3px] rounded-full"
           style={{ background: onlyVague ? "rgba(245,158,11,0.18)" : "rgba(118,118,128,0.18)", color: onlyVague ? "var(--amber, #f59e0b)" : "var(--text-muted)" }}>
           Needs exact reason ({vague.length})

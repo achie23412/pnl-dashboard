@@ -7,6 +7,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
+import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 
 interface Tracking {
   tracking_number: string
@@ -158,6 +159,7 @@ export default function OrderIssuesPage() {
                     </td>
                     <td className={`${TD} tabular-nums`} style={{ color: "var(--text-muted)" }}>
                       #{o.order_number}
+                      <OrderRefundBadge store={o.store} order={o.order_number} />
                     </td>
                     <td className={`${TD} text-center`}>
                       <Badge tone={badge.tone}>{badge.label}</Badge>
