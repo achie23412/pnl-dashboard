@@ -197,7 +197,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "What exactly went wrong: pick the exact reason (goodwill is not a reason) and write the exact problem + what was agreed.",
       "How much: refund type and percentage (goodwill ladder for problems that don't get the full remedy).",
       "Paste the CommsLayer link and Log refund. Don't refund it yourself: the Owner does every refund in Shopify.",
-      "Daily: Status ✓ Refunded = done; Not refunded / Partly = the Owner still has to refund it in Shopify (the red count is the Owner's to-do). Daily: fix new rows under \"Needs exact reason\" (older refunds don't need it). Full steps: the CS SOP box on this page.",
+      "Daily: Status ✓ Refunded = done; Not refunded / Partly = the Owner still has to refund it in Shopify (the red count is the Owner's to-do). Daily: fix new rows under \"Needs exact reason\" (older refunds don't need it). Full steps: the "How refunds work" box on this page.",
     ],
     when: "After every refund; check the red count once a day",
     who: "CS logs, the Owner refunds",

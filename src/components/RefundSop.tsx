@@ -4,56 +4,56 @@
 // products, and every refund must really be done in Shopify. CS logs; the Owner does every refund in Shopify.
 import { useEffect, useState } from "react"
 
+// Written so anyone can follow it: one action per line, in order.
 const STEPS: { title: string; lines: string[] }[] = [
   {
-    title: "Before you refund",
+    title: "CS: log the refund (do this every time)",
     lines: [
-      "Store credit instead of money? Log it on the Store Credit page, not here.",
-      "Defect, damaged, wrong item, wrong size sent, never received or missing item: the customer gets the full remedy (full refund or replacement). No goodwill ladder.",
-      "Anything else (changed mind, too small / too big, late, not what they expected): use the goodwill ladder. Stage 1 = 10% refund OR 60% store credit, Stage 2 = 20% OR 80%, Stage 3 = 30% OR 100%. The customer picks one; go up a stage only after they say no. Beyond Stage 3: ask the Owner.",
-      "Cancelled before dispatch = full refund, no fees (only if the order hasn't shipped: the dashboard refuses \"Cancelled\" on a shipped order). Within 30 days of delivery = money-back guarantee. No exchanges: return and reorder.",
+      "Customer gets store credit, not money? Stop. Go to the Store Credit page instead.",
+      "Pick the store.",
+      "Type the order number, for example #1042.",
+      "Click Find.",
+      "You see a red box about a bank dispute? Stop. Don't refund. Go to Disputes.",
+      "Tick the product the refund is for.",
+      "Pick the reason from the list. Only pick \"Other\" if nothing fits.",
+      "Write what happened: which product, what is wrong, the proof, and what you agreed. Example: \"Black blazer size M, seam ripped, photo in ticket, agreed 20%, keeps it.\"",
+      "Pick how much (see the box \"How much do they get?\").",
+      "Paste the CommsLayer link.",
+      "Write your name.",
+      "Click Log refund.",
+      "Tell the customer: \"Your refund is being processed.\"",
+      "Don't refund in Shopify yourself. The Owner does that.",
     ],
   },
   {
-    title: "1. Find the order",
+    title: "How much do they get?",
     lines: [
-      "Pick the store, type the order number (e.g. #1042) and click Find. The dashboard checks the order in Shopify when you save: a wrong order number or store is refused.",
-      "Already a refund logged on this order? You get asked if this is a second, extra refund. If not, open the existing row and change that one.",
-      "Tick only the product(s) this refund is for, and set the quantity.",
-      "Red box about an open bank dispute? Stop. Never refund it; go to Disputes / Chargebacks.",
+      "Broken, damaged, wrong item, wrong size sent, never arrived or missing: full refund (or a new one sent). No steps.",
+      "Cancelled before we shipped it: full refund. (The dashboard says no if it already shipped.)",
+      "Anything else (changed mind, too big, too small, late): offer step 1 first. Step 1 = 10% back OR 60% store credit. They say no? Step 2 = 20% OR 80%. They say no again? Step 3 = 30% OR 100%. More than that: ask the Owner.",
+      "Customer says chargeback, bank or lawyer? Tick the threat box. The Owner refunds it in full first.",
+      "Sends it back within 30 days of delivery: full refund. We don't do exchanges: send it back and order again.",
     ],
   },
   {
-    title: "2. What exactly went wrong",
+    title: "Owner: do the refunds (every day)",
     lines: [
-      "Reason: pick the exact problem from the list (QUALITY, SIZING, SHIPPING, FULFILMENT…). Goodwill is NOT a reason: it is how you paid.",
-      "\"Other\" only when nothing in the list fits.",
-      "Explain the issue in your own words (box under the reason, at least 30 characters): which product (size / colour), what exactly is wrong, the proof, and what you agreed. Good: \"Seam on left sleeve ripped after first wash, photo in ticket. Agreed 20% refund, customer keeps it.\" Bad: \"quality\", \"goodwill\", \"customer not happy\".",
+      "Click the red tile \"Not refunded in Shopify yet\". You see only the refunds you still have to do.",
+      "Open each one and refund it in Shopify.",
+      "That's it. The dashboard sees it in Shopify by itself and puts a green ✓.",
+      "Refunded somewhere else (for example Whop or PayPal)? Click \"✓ I refunded it\".",
     ],
   },
   {
-    title: "3. How much",
+    title: "What the status means",
     lines: [
-      "Refund type: Partial refund, Full refund, or Full refund after return (the item came back first).",
-      "Partial: click the percentage (the ladder buttons show up when the ladder applies). The amount fills in from the ticked products; change it only if you agreed another amount.",
-      "Tick \"Customer threatens a chargeback, bank dispute or lawyer\" only for a real threat. The Owner then refunds it in full first.",
-    ],
-  },
-  {
-    title: "4. Save (the Owner does the refund)",
-    lines: [
-      "Paste the CommsLayer conversation link, write your name and click Log refund.",
-      "Don't refund it in Shopify yourself: the Owner does every refund there. Tell the customer the refund is being processed.",
-    ],
-  },
-  {
-    title: "5. Every day: check it went out",
-    lines: [
-      "Look at the Status column (the dashboard checks Shopify every 10 minutes while the page is open, and every morning).",
-      "✓ Refunded · verified / ⏳ Refund pending · verified = Shopify shows the refund (done or still processing). Done.",
-      "✗ Not refunded yet or ◐ Partly refunded = the Owner still has to refund (the rest). Still open after a day? Remind the Owner.",
-      "Owner refunded it (e.g. via Whop) but it still says not refunded? Click \"✓ I refunded it\". It shows \"verifying\" until Shopify shows the refund, then \"verified\". Still not in Shopify after 3 days = red \"⚠ Not verified\" and a to-do.",
-      "Every day: click \"Needs exact reason\" above the list (new refunds only, e.g. ones imported from Shopify), open each row, pick the exact reason and explain the issue.",
+      "✓ Refunded · verified = done, Shopify shows it.",
+      "⏳ Refund pending · verified = done, the money is on its way.",
+      "⏳ Said refunded · verifying = someone clicked \"I refunded it\". Waiting for Shopify.",
+      "✗ Not refunded yet = the Owner still has to refund it.",
+      "◐ Partly refunded = only part went out. The Owner refunds the rest.",
+      "⚠ Not verified = said refunded 3+ days ago, but Shopify still doesn't show it. Check it.",
+      "Every day also click \"Needs an exact reason\": fill in the reason for those refunds.",
     ],
   },
 ]
@@ -70,7 +70,7 @@ export function RefundSop() {
   return (
     <div className="glass rounded-2xl card-pad mb-4">
       <button onClick={toggle} className="w-full flex items-center justify-between text-left">
-        <span className="text-[14px] font-semibold" style={{ color: "var(--text)" }}>CS SOP: how to log a refund</span>
+        <span className="text-[14px] font-semibold" style={{ color: "var(--text)" }}>How refunds work (step by step)</span>
         <span className="text-[11.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Show the steps"}</span>
       </button>
       {open && (
@@ -78,9 +78,9 @@ export function RefundSop() {
           {STEPS.map((s) => (
             <div key={s.title}>
               <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{s.title}</div>
-              <ul className="list-disc pl-5 space-y-1 text-[12.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
+              <ol className={`${s.title.startsWith("CS") ? "list-decimal" : "list-disc"} pl-5 space-y-1 text-[12.5px] leading-snug`} style={{ color: "var(--text-muted)" }}>
                 {s.lines.map((l, i) => <li key={i}>{l}</li>)}
-              </ul>
+              </ol>
             </div>
           ))}
         </div>

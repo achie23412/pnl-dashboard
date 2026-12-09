@@ -1,47 +1,45 @@
-# CS SOP: how to log a refund
+# How refunds work (step by step)
 
-Page: Dashboard → Customer Service → Refunds. Same steps as the "CS SOP" box on that page.
+Page: Dashboard → Customer Service → Refunds. Same steps as the "How refunds work" box on that page.
 
-**Why:** coach Kevin (Ascend) wants every refund to say EXACTLY what went wrong, so the Refund Report can tie the reasons to products, and every refund to be checked as really done in Shopify.
+**Who does what:** CS logs the refund in the dashboard (no sheets anymore). The Owner does every refund in Shopify. CS never refunds in Shopify.
 
-**Who does what:** CS logs the refund here. The Owner does every refund in Shopify. CS never refunds in Shopify.
+**Why:** coach Kevin (Ascend) wants every refund to say exactly what went wrong, so the Refund Report can tie reasons to products, and every refund checked as really done in Shopify.
 
-## Before you refund
-- Store credit instead of money? Log it on the Store Credit page, not here.
-- Defect, damaged, wrong item, wrong size sent, never received or missing item: the customer gets the full remedy (full refund or replacement). No goodwill ladder.
-- Anything else (changed mind, too small / too big, late, not what they expected): use the goodwill ladder.
-  - Stage 1: 10% refund OR 60% store credit
-  - Stage 2: 20% refund OR 80% store credit
-  - Stage 3: 30% refund OR 100% store credit
-  - The customer picks one option per stage. Go up a stage only after they say no. Beyond Stage 3: ask the Owner.
-- Cancelled before dispatch = full refund, no fees. Only for orders that haven't shipped: the dashboard refuses "Cancelled" on a shipped order. Within 30 days of delivery = money-back guarantee. No exchanges: return and reorder.
+## CS: log the refund (do this every time)
+1. Customer gets store credit, not money? Stop. Go to the Store Credit page instead.
+2. Pick the store.
+3. Type the order number, for example #1042.
+4. Click Find.
+5. You see a red box about a bank dispute? Stop. Don't refund. Go to Disputes.
+6. Tick the product the refund is for.
+7. Pick the reason from the list. Only pick "Other" if nothing fits.
+8. Write what happened: which product, what is wrong, the proof, and what you agreed. Example: "Black blazer size M, seam ripped, photo in ticket, agreed 20%, keeps it."
+9. Pick how much (see the box "How much do they get?").
+10. Paste the CommsLayer link.
+11. Write your name.
+12. Click Log refund.
+13. Tell the customer: "Your refund is being processed."
+14. Don't refund in Shopify yourself. The Owner does that.
 
-## 1. Find the order
-1. Pick the store, type the order number (e.g. #1042) and click **Find**. When you save, the dashboard checks the order in Shopify: a wrong order number or store is refused.
-   - Order already has a refund logged? You're asked if this is a second, extra refund. If not, change the existing row instead.
-   - Customer paid in another currency (e.g. AUD on the Lumé USD shop)? Enter the shop currency; the hint shows the amount the customer sees.
-2. Tick only the product(s) this refund is for, and set the quantity.
-3. Red box about an open bank dispute? Stop. Never refund it; go to Disputes / Chargebacks.
+## How much do they get?
+- Broken, damaged, wrong item, wrong size sent, never arrived or missing: full refund (or a new one sent). No steps.
+- Cancelled before we shipped it: full refund. (The dashboard says no if it already shipped.)
+- Anything else (changed mind, too big, too small, late): offer step 1 first. Step 1 = 10% back OR 60% store credit. They say no? Step 2 = 20% OR 80%. They say no again? Step 3 = 30% OR 100%. More than that: ask the Owner.
+- Customer says chargeback, bank or lawyer? Tick the threat box. The Owner refunds it in full first.
+- Sends it back within 30 days of delivery: full refund. We don't do exchanges: send it back and order again.
 
-## 2. What exactly went wrong
-1. **Reason:** pick the exact problem from the list (QUALITY, SIZING, SHIPPING, FULFILMENT…). Goodwill is NOT a reason: it is how you paid.
-2. "Other" only when nothing in the list fits.
-3. **Explain the issue in your own words** (required, at least 30 characters): which product (size / colour), what exactly is wrong, the proof (photo / video / tracking), and what you agreed.
-   - Good: "Seam on left sleeve ripped after first wash, photo in ticket. Agreed 20% refund, customer keeps it."
-   - Bad: "quality", "goodwill", "customer not happy".
+## Owner: do the refunds (every day)
+- Click the red tile "Not refunded in Shopify yet". You see only the refunds you still have to do.
+- Open each one and refund it in Shopify.
+- That's it. The dashboard sees it in Shopify by itself and puts a green ✓.
+- Refunded somewhere else (for example Whop or PayPal)? Click "✓ I refunded it".
 
-## 3. How much
-1. Refund type: Partial refund, Full refund, or Full refund after return (the item came back first).
-2. Partial: click the percentage (the ladder buttons show up when the ladder applies). The amount fills in from the ticked products; change it only if you agreed another amount.
-3. Tick "Customer threatens a chargeback, bank dispute or lawyer" only for a real threat. The Owner then refunds it in full first.
-
-## 4. Save (the Owner does the refund)
-1. Paste the CommsLayer conversation link, write your name, click **Log refund**.
-2. Don't refund it in Shopify yourself: the Owner does every refund there. Tell the customer the refund is being processed.
-
-## 5. Every day: check it went out
-- Look at the Status column (the dashboard checks Shopify every 10 minutes while the page is open, and every morning).
-- ✓ Refunded · verified / ⏳ Refund pending · verified = Shopify shows the refund (done or still processing). Done.
-- ✗ Not refunded yet / ◐ Partly refunded = the Owner still has to refund (the rest). Still open after a day? Remind the Owner.
-- Refunded but it still says not refunded (e.g. via Whop)? The Owner clicks "✓ I refunded it". It shows "verifying" until Shopify shows the refund, then "verified". Not in Shopify after 3 days = red "⚠ Not verified" + a to-do.
-- Every day: click **Needs exact reason** above the list (new refunds only, e.g. ones imported from Shopify), open each row, pick the exact reason and explain the issue. Older refunds don't need it.
+## What the status means
+- ✓ Refunded · verified = done, Shopify shows it.
+- ⏳ Refund pending · verified = done, the money is on its way.
+- ⏳ Said refunded · verifying = someone clicked "I refunded it". Waiting for Shopify.
+- ✗ Not refunded yet = the Owner still has to refund it.
+- ◐ Partly refunded = only part went out. The Owner refunds the rest.
+- ⚠ Not verified = said refunded 3+ days ago, but Shopify still doesn't show it. Check it.
+- Every day also click "Needs an exact reason": fill in the reason for those refunds.
