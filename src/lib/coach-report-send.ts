@@ -12,9 +12,11 @@ import { getServiceClient } from "@/lib/supabase"
 
 // Store channels shared with a media buyer: part key → store + env var with the Slack channel ID.
 // The PnL Coach Report app must be added to the channel.
-const STORE_CHANNELS: { part: string; store: string; env: string }[] = [
-  { part: "OAK: Walsh & Farley", store: "Walsh & Farley", env: "SLACK_WF_CHANNEL" }, // #oak_keano_walsh-and-farley
+// The channel ID is built in (env var overrides it); the part is only sent once the app is in the channel.
+const STORE_CHANNELS: { part: string; store: string; env: string; id: string }[] = [
+  { part: "OAK: Walsh & Farley", store: "Walsh & Farley", env: "SLACK_WF_CHANNEL", id: "C0CPBBHB4N9" }, // #oak_keano_walsh-and-farley
 ]
+const channelId = (c: { env: string; id: string }) => process.env[c.env] || c.id
 
 export type LogRow = { report_date: string; part: string; status: "sending" | "sent" | "error"; attempts: number; started_at: string; finished_at: string | null; error: string | null }
 
@@ -25,7 +27,7 @@ const BUSY_MS = 90_000 // a send that started less than this ago is still runnin
 export function coachParts(): string[] {
   const coach = slackConfigured()
   const parts = coach.token && coach.channel ? [PNL_KEY] : []
-  for (const c of STORE_CHANNELS) if (process.env.SLACK_BOT_TOKEN && process.env[c.env]) parts.push(c.part)
+  for (const c of STORE_CHANNELS) if (process.env.SLACK_BOT_TOKEN && channelId(c)) parts.push(c.part)
   return parts
 }
 
@@ -49,8 +51,14 @@ export async function sendPart(part: string): Promise<void> {
   const report = await buildCoachReport()
   const s = report.stores.find((r) => r.store === store)
   if (!s) throw new Error(`${store}: no data`)
+  if (channel) {
+    // Store channel (OAK Media): the same Profit & Loss image as the coach, for this one store only
+    const png = await renderPnlImage({ ...report, stores: [s] }, store).arrayBuffer()
+    await postImage(`${report.reportDate} ${store} ${PNL_KEY}.png`, png, messageText(report.reportDate, `${store} · ${PNL_KEY}`), channelId(channel))
+    return
+  }
   const png = await renderStoreImage(report, s).arrayBuffer()
-  await postImage(`${report.reportDate} ${store}.png`, png, messageText(report.reportDate, store), channel ? process.env[channel.env] : undefined)
+  await postImage(`${report.reportDate} ${store}.png`, png, messageText(report.reportDate, store))
 }
 
 export async function readLog(date = amsDate(0)): Promise<LogRow[] | null> {

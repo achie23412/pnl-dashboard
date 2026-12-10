@@ -235,6 +235,13 @@ a {
   .stat-grid-wide > :last-child:nth-child(odd), .kpi-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 .gap-std { gap: var(--space-gap); }
+/* Home number cards: net profit + revenue + ad spend on top, 5 cards below (AOV, ROAS, refunds, CVR, COGS) */
+@media (min-width: 1024px) {
+  .kpi-hero-grid { grid-template-columns: repeat(20, minmax(0, 1fr)); }
+  .kpi-hero-grid > :nth-child(1) { grid-column: span 10; }
+  .kpi-hero-grid > :nth-child(2), .kpi-hero-grid > :nth-child(3) { grid-column: span 5; }
+  .kpi-hero-grid > :nth-child(n+4) { grid-column: span 4; }
+}
 
 /* Hero card: the one bright card per page (light-blue glass, dark text) */
 .hero-card {

@@ -319,6 +319,7 @@ export default function DailyReportPage() {
       stats={[
         { label: "Revenue", value: hasData ? fmt(totals.revenue) : "—", color: "var(--green)", sub: hasData ? "Click to see per store" : undefined, onClick: hasData ? toStores : undefined },
         { label: "Orders", value: hasData ? String(totals.orders) : "—", sub: hasData ? "Click to see per store" : undefined, onClick: hasData ? toStores : undefined },
+        { label: "AOV", value: hasData && totals.orders > 0 ? fmt(totals.revenue / totals.orders) : "—", sub: hasData ? "Average order value · click to see per store" : undefined, onClick: hasData ? toStores : undefined },
         { label: "Ad spend", value: hasData ? fmt(totals.spend) : "—", sub: hasData ? (adRows.length > 0 ? "Click to see the ad results" : "Click to see per store") : undefined, onClick: hasData ? () => jump(adRows.length > 0 ? "ad-results" : "store-table") : undefined },
         { label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x · click to see per store` : hasData ? "Click to see per store" : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
         { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue · click to see per store` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
@@ -385,6 +386,7 @@ export default function DailyReportPage() {
                       <th className={`${TH} text-left`}>Market</th>
                       <th className={`${TH} text-right`}>Revenue</th>
                       <th className={`${TH} text-right`}>Orders</th>
+                      <th className={`${TH} text-right`} title="AOV (average order value) = revenue ÷ orders">AOV</th>
                       <th className={`${TH} text-right`} title="CVR (conversion rate) = orders ÷ visits by real people (bots left out)">CVR</th>
                       <th className={`${TH} text-right`}>ROAS</th>
                       <th className={`${TH} text-right`} title="Break-even ROAS for this day: (1 + media buyer fee %) ÷ (1 − COGS % − transaction fee %). Below this number we lose money on the day (before refunds).">BE ROAS</th>
@@ -411,6 +413,7 @@ export default function DailyReportPage() {
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{fmt(s.revenue)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.orders}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders > 0 ? "var(--text)" : "var(--text-dim)" }}>{s.orders > 0 ? fmt(s.revenue / s.orders) : "—"}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }} title={s.sessions !== null ? `${s.orders} orders ÷ ${s.sessions.toLocaleString("en-IE")} visits by real people` : "No visit data for this day yet"}>
                             {s.cvr !== null ? `${s.cvr.toFixed(2)}%` : "—"}
                             {s.sessions !== null && <span className="block text-[10.5px]" style={{ color: "var(--text-dim)" }}>{s.sessions.toLocaleString("en-IE")} sess.</span>}
@@ -442,6 +445,7 @@ export default function DailyReportPage() {
                       <td className={TD}></td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--green)" }}>{fmt(totals.revenue)}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text)" }}>{totals.orders}</td>
+                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.orders > 0 ? "var(--text)" : "var(--text-dim)" }}>{totals.orders > 0 ? fmt(totals.revenue / totals.orders) : "—"}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text)" }}>
                         {totals.cvr !== null ? `${totals.cvr.toFixed(2)}%` : "—"}
                         {totals.sessions !== null && <span className="block text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>{totals.sessions.toLocaleString("en-IE")} sess.</span>}

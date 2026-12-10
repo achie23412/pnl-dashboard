@@ -229,7 +229,8 @@ function PnlRow({ name, line, bold, sub }: { name: string; line: PnlLine; bold?:
   )
 }
 
-export function renderPnlImage(r: CoachReport): ImageResponse {
+// label: "Google stores" for the coach; one store's name for a store channel (then no Total row)
+export function renderPnlImage(r: CoachReport, label = "Google stores"): ImageResponse {
   const day = sumLines(r.stores.map((s) => s.last))
   const prev = sumLines(r.stores.map((s) => s.prev))
   const mtd = sumLines(r.stores.map((s) => s.total))
@@ -254,14 +255,15 @@ export function renderPnlImage(r: CoachReport): ImageResponse {
     { label: "ROAS", value: roasText(day.roas), cur: day.roas ?? 0, prev: prev.roas ?? 0, goodUp: true },
   ]
   const profitDiff = day.profit - prev.profit
-  const height = 36 * 2 + 84 + 168 + 16 + 112 + 28 + 40 + 44 * (stores.length + 2) + 48
+  const single = stores.length === 1
+  const height = 36 * 2 + 84 + 168 + 16 + 112 + 28 + 40 + 44 * (stores.length + (single ? 1 : 2)) + 48
   return new ImageResponse(
     (
       <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", background: C.bg, padding: 36, fontSize: 15, color: C.text }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", height: 84 }}>
           <div style={{ display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", fontSize: 32, fontWeight: 700 }}>Profit &amp; Loss</div>
-            <div style={{ display: "flex", fontSize: 16, color: C.muted, marginTop: 6 }}>{`${dayLong(r.lastDay)} · Google stores · EUR`}</div>
+            <div style={{ display: "flex", fontSize: 16, color: C.muted, marginTop: 6 }}>{`${dayLong(r.lastDay)} · ${label} · EUR`}</div>
           </div>
           <div style={{ display: "flex", fontSize: 14, color: C.dim, letterSpacing: 1.5, marginTop: 10 }}>{`% = VS ${dayShort(r.prevDay).toUpperCase()}`}</div>
         </div>
@@ -311,7 +313,7 @@ export function renderPnlImage(r: CoachReport): ImageResponse {
             {PNL_COLS.map((c) => <div key={c.label} style={{ display: "flex", justifyContent: "flex-end", width: c.w, paddingRight: 12 }}>{c.label.toUpperCase()}</div>)}
           </div>
           {stores.map((s) => <PnlRow key={s.store} name={s.store} line={s.last} />)}
-          <PnlRow name="Total" line={day} bold />
+          {!single && <PnlRow name="Total" line={day} bold />}
           <PnlRow name="Month to date" sub={`1 – ${new Date(r.lastDay + "T00:00:00Z").getUTCDate()} ${new Date(r.lastDay + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`} line={mtd} bold />
         </div>
         <div style={{ display: "flex", fontSize: 12, color: C.dim, marginTop: 14 }}>

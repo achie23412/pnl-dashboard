@@ -22,7 +22,8 @@ export async function GET(req: NextRequest) {
   }
   const s = report.stores.find((x) => x.store === store)
   if (!s) return NextResponse.json({ error: "Unknown store" }, { status: 404 })
-  const img = renderStoreImage(report, s)
+  // ?pnl=1: the Profit & Loss image for this one store (what the OAK Media channel gets)
+  const img = req.nextUrl.searchParams.get("pnl") ? renderPnlImage({ ...report, stores: [s] }, s.store) : renderStoreImage(report, s)
   img.headers.set("Cache-Control", "no-store")
   return img
 }

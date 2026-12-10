@@ -46,6 +46,11 @@ const ICONS: Record<string, React.ReactNode> = {
       <polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" />
     </svg>
   ),
+  aov: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" />
+    </svg>
+  ),
   profit: (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" />
@@ -131,7 +136,7 @@ export function KPICards({
     : ""
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-std kpi-grid">
+    <div className="grid grid-cols-2 gap-std kpi-hero-grid">
       <HeroCard data={data} cmp={c} prevData={prevData} txnLabel={txnLabel} cmpLabel={cmpLabel} />
       <KPICard
         title="Revenue"
@@ -152,6 +157,16 @@ export function KPICards({
         accentColor="#E8456B"
         delta={<Delta current={c.spend} previous={prevData?.spend ?? null} label={cmpLabel} invert />}
         href="/profit-loss"
+      />
+      <KPICard
+        title="AOV"
+        icon={ICONS.aov}
+        value={`€${fmt(data.orders > 0 ? data.revenue / data.orders : 0, 2)}`}
+        sub={`Average order value · €${fmt(data.revenue)} ÷ ${fmt(data.orders)} orders`}
+        valueColor="var(--text)"
+        accentColor="#4E6AA7"
+        delta={c.orders > 0 && prevData && prevData.orders > 0 ? <Delta current={c.revenue / c.orders} previous={prevData.revenue / prevData.orders} label={cmpLabel} /> : undefined}
+        href="/daily-report"
       />
       <KPICard
         title="ROAS"
