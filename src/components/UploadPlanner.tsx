@@ -55,6 +55,7 @@ type CatPlan = {
   ownRoas: number | null
   live: number
   season: CategorySeason | null
+  cap: number
   why: string[]
 }
 
@@ -189,7 +190,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     </div>
                   )}
                   <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category.
+                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; max 10% for a type that is at peak, phasing out or off-season.
                   </div>
                 </div>
               )}
@@ -286,28 +287,38 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     if (urgent) why.push(`${urgent} with a launch deadline in this period`)
     const comp = list.reduce((s, o) => s + o.competitor_count, 0)
     why.unshift(`${comp} competitor listings`)
-    cats.push({ category, slots: 0, candidates: list.length, urgent, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, season: sea || null, why })
+    cats.push({ category, slots: 0, candidates: list.length, urgent, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, season: sea || null, cap: 0, why })
   })
 
   // Allocate slots: deadline items first, then by weight (largest remainder), max 40% per category
+  // Max 40% of the batch per type. A type that is late or out of season (at peak, phase out,
+  // off-season) gets at most 10%: listing it now means it shows up when searches are going down.
   const cap = Math.max(2, Math.ceil(amount * 0.4))
+  const lateCap = Math.max(1, Math.ceil(amount * 0.1))
+  for (const c of cats) {
+    const late = !!c.season && !c.season.inSeason && c.season.status !== "evergreen"
+    c.cap = late ? lateCap : cap
+    if (late) c.why.push(`max ${lateCap} (late in the season)`)
+  }
   let left = amount
   for (const c of cats) {
-    const want = Math.min(c.urgent, c.candidates, cap, left)
+    const want = Math.min(c.urgent, c.candidates, c.cap, left)
     c.slots = want
     left -= want
   }
   const totalW = cats.reduce((s, c) => s + c.demand, 0) || 1
   const base = cats.map((c) => ({ c, exact: (amount * c.demand) / totalW }))
   for (const b of base) {
-    const add = Math.max(0, Math.min(Math.floor(b.exact) - b.c.slots, b.c.candidates - b.c.slots, cap - b.c.slots, left))
+    const add = Math.max(0, Math.min(Math.floor(b.exact) - b.c.slots, b.c.candidates - b.c.slots, b.c.cap - b.c.slots, left))
     b.c.slots += add
     left -= add
   }
   base.sort((x, y) => (y.exact % 1) - (x.exact % 1) || y.c.demand - x.c.demand)
   while (left > 0) {
-    const next = base.find((b) => b.c.slots < b.c.candidates && b.c.slots < cap)
-      || base.find((b) => b.c.slots < b.c.candidates)
+    // fill the rest: in-season and evergreen types first, then the others up to their cap
+    const next = base.find((b) => b.c.slots < b.c.candidates && b.c.slots < b.c.cap && b.c.cap === cap)
+      || base.find((b) => b.c.slots < b.c.candidates && b.c.slots < b.c.cap)
+      || base.find((b) => b.c.slots < b.c.candidates && b.c.cap === cap)
     if (!next) break
     next.c.slots++
     left--
