@@ -31,8 +31,16 @@ export function isUsadropOrder(sw: UsadropSwitch, store: string, day: string, or
   const s = sw[store]
   if (!s || day < s.date) return false
   const n = digits(orderName)
-  return n > 0 ? n >= s.order : day > s.date // no number known: only days after the switch day count
+  if (!(n > 0)) return day > s.date // no number known: only days after the switch day count
+  // Susan & Allen's Shopify numbers have an extra leading "5" (#51037) that ShipGoods leaves off (1037):
+  // compare a shorter number with the same number of last digits of the switch order.
+  const len = String(n).length
+  const from = String(s.order).length > len ? s.order % 10 ** len : s.order
+  return n >= from
 }
+
+// Same order in Shopify and ShipGoods, whatever prefix one of them adds (last 4 digits)
+export const orderKey = (name: string | null | undefined) => String(digits(name) % 10000)
 
 // Has this store switched (from today on)?
 export const hasSwitched = (sw: UsadropSwitch, store: string, today = new Date().toISOString().slice(0, 10)) => !!sw[store] && sw[store].date <= today

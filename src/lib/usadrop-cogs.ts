@@ -5,7 +5,7 @@
 // average cost per order (AVG_COGS_PER_ORDER) and is listed as "missing quote" so someone adds it.
 // Orders come straight from each store's Shopify (line items), counted on the store's local day.
 import { SHOPIFY_STORES, STORE_TIMEZONE, AVG_COGS_PER_ORDER, USADROP_QUOTE_SHEET_ID, USADROP_QUOTE_SHEET_GID } from "@/lib/constants"
-import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
+import { loadUsadropSwitch, isUsadropOrder, orderKey } from "@/lib/usadrop-switch"
 import { gql } from "@/lib/shopify-direct"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { parseCsvRow, parseNumber } from "@/lib/launch-sheet-cogs"
@@ -23,7 +23,7 @@ export async function shipgoodsBilledOrders(from: string, to: string): Promise<S
   const out = new Set<string>()
   for (const o of orders) {
     const store = SHIPGOODS_SHOP_MAP[o.shop_admin_id]
-    if (store && billed.has(o.order_id)) out.add(`${store}|${String(o.external_order_no || "").replace(/\D/g, "")}`)
+    if (store && billed.has(o.order_id)) out.add(`${store}|${orderKey(o.external_order_no)}`)
   }
   return out
 }
@@ -167,7 +167,7 @@ export async function usadropDailyCogs(from: string, to: string): Promise<{ rows
   // can't be read, nothing is skipped and the error is shown.
   const sg = orders.length ? await shipgoodsBilledOrders(from, to).catch((e) => { errors.push(`ShipGoods check: ${e instanceof Error ? e.message : String(e)}`); return new Set<string>() }) : new Set<string>()
   const by = new Map<string, number>()
-  for (const o of orders) if (!sg.has(`${o.store}|${o.order.replace(/\D/g, "")}`)) by.set(`${o.date}|${o.store}`, (by.get(`${o.date}|${o.store}`) || 0) + o.cogs_usd)
+  for (const o of orders) if (!sg.has(`${o.store}|${orderKey(o.order)}`)) by.set(`${o.date}|${o.store}`, (by.get(`${o.date}|${o.store}`) || 0) + o.cogs_usd)
   return {
     rows: Array.from(by.entries()).map(([k, cogs]) => ({ date: k.split("|")[0], store: k.split("|")[1], cogs: r2(cogs) })),
     errors,

@@ -240,7 +240,7 @@ export default function CompetitorFinderPage() {
       )}
 
       <div id="keyword-list" />
-      <Panel title="1. Pick a keyword and search it" sub="Research first = most needed on top: many searches, fewer tracked stores than we want, rising now, and we don't sell it yet. Today #1–2 = the best 2 to search today in this market (the To-do list takes the best 5 over all 4 markets). Keywords you already searched move down." pad={false} className="mb-4">
+      <Panel title="1. Pick a keyword and search it" sub="Research first = proven in our niche first: our competitors already sell it (or something like it) but fewer stores than we want, then many searches, rising now, and we don't sell it yet. Keywords no tracked competitor sells anything like are left out (marked 'not our niche?' under All). Today #1–2 = the best 2 to search today in this market (the To-do list takes the best 5 over all 4 markets). Keywords you already searched move down." pad={false} className="mb-4">
         <div className="px-4 pb-3">
           <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
@@ -288,6 +288,7 @@ export default function CompetitorFinderPage() {
                       {done && <span className="ml-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>searched</span>}
                       {k.bestsellerHits > 0 && <span className="ml-2"><Badge tone="green">best-seller ×{k.bestsellerHits}</Badge></span>}
                       {todayTop.has(k.keyword) && <span className="ml-2" title="Today's pick for this market (highest need: many searches, too few tracked stores, rising, we don't sell it). The To-do list has the 5 best over all 4 markets, max 2 per market."><Badge tone="amber">Today #{todayTop.get(k.keyword)}</Badge></span>}
+                      {!k.brand && k.sellers === 0 && k.near === 0 && <span className="ml-2" title="None of our tracked competitors sell anything like this, so it's probably not our niche. Left out of Research first and the daily to-do."><Badge tone="grey">not our niche?</Badge></span>}
                       {k.rising && <span className="ml-2" title={`${k.rising}. Moved up the list: find its sellers before the demand peaks.`}><Badge tone="blue">rising</Badge></span>}
                       {k.brand && <span className="ml-2" title="A word in this search isn't used by any tracked store: most likely a brand name. Dropshippers can't sell other brands, so it's moved down."><Badge tone="grey">brand search</Badge></span>}
                       {openKw === k.keyword && (

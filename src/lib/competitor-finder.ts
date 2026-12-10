@@ -34,6 +34,9 @@ export interface FinderKeyword {
   typeNoun: string
   typeSellers: number
   typeSellerDomains: string[]
+  // Tracked stores that use the keyword's other words (e.g. "poncho" for "poncho shirts") in any title:
+  // 0 = nobody we track sells anything like it, so it's probably not our niche
+  near: number
   // A word in it that no tracked store uses anywhere (Hoka, Barbour, Karen Millen…): a brand search
   // dropshippers can't sell. Kept, but moved down and left out of the gap counts.
   brand: boolean
@@ -167,14 +170,17 @@ async function loadMarket(market: MarketCode) {
     const brand = BRAND_RE.test(keyword) || (knownWords.size > 0 && words.some((w) => w.length > 1 && !knownWords.has(w)))
     const sellerDomains: string[] = []
     const typeSellerDomains: string[] = []
+    const qualifiers = words.filter((w) => w !== noun)
+    let near = 0
     for (const { d, byWord } of index) {
       if (byWord.has(noun)) typeSellerDomains.push(d)
+      if (qualifiers.length ? qualifiers.every((w) => byWord.has(w)) : byWord.has(noun)) near++
       const sets = words.map((w) => byWord.get(w))
       if (sets.some((st) => !st)) continue
       const [first, ...rest] = (sets as Set<number>[]).sort((a, b) => a.size - b.size)
       for (const i of Array.from(first)) if (rest.every((st) => st.has(i))) { sellerDomains.push(d); break }
     }
-    return { sellerDomains, typeNoun, typeSellerDomains, brand }
+    return { sellerDomains, typeNoun, typeSellerDomains, brand, near }
   }
 
   // "Our stores sell it?": live products of our store(s) in this market whose title has every word
@@ -214,7 +220,7 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     if (!k || k.split(" ").length < 2) return null
     let x = map.get(k)
     if (!x) {
-      x = { keyword: k, volume: null, sources: [], sellers: 0, sellerDomains: [], typeNoun: "", typeSellers: 0, typeSellerDomains: [], brand: false, bestsellerHits: 0, ours: null, rising: null, score: 0 }
+      x = { keyword: k, volume: null, sources: [], sellers: 0, sellerDomains: [], typeNoun: "", typeSellers: 0, typeSellerDomains: [], near: 0, brand: false, bestsellerHits: 0, ours: null, rising: null, score: 0 }
       map.set(k, x)
     }
     return x
@@ -273,6 +279,7 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     x.sellerDomains = r.sellerDomains.slice(0, 12)
     x.typeSellers = r.typeSellerDomains.length
     x.typeSellerDomains = r.typeSellerDomains.slice(0, 12)
+    x.near = Math.max(r.near, r.sellerDomains.length)
     x.ours = md.ours(x.keyword)
     x.rising = x.brand ? null : md.risingOf(x.keyword)
     if (!x.brand) for (const d of r.sellerDomains) perDomain.set(d, [...(perDomain.get(d) || []), x])
