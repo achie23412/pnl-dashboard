@@ -323,8 +323,8 @@ const NAV_SECTIONS: NavSection[] = [
       // GMC Health first (daily priority: rejected products and the feed counter), then the ranked fixes
       { href: "/gmc-health", label: "GMC Health", icon: <ShieldIcon /> },
       { href: "/product-actions", label: "Product Actions", icon: <AlertIcon /> },
-      { href: "/google-scaling", label: "Google Ads Scaling", icon: <TrendIcon /> },
       { href: "/price-ladder", label: "Price Ladder", icon: <LadderIcon /> },
+      { href: "/google-scaling", label: "Google Ads Scaling", icon: <TrendIcon /> },
     ],
   },
   {

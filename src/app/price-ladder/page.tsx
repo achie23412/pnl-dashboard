@@ -6,7 +6,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
+import { confirmTwice } from "@/lib/feed-confirm"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { generateSteps } from "@/lib/price-ladder-steps"
 
@@ -165,20 +165,33 @@ export default function PriceLadderPage() {
     // Moving to the next price: two confirmations; Google stores also show today's 15% feed counter
     if (action === "advance" && l) {
       const sign = CURRENCY_SIGN[STORE_CURRENCY[l.store] || "EUR"] || ""
-      if (!(await confirmTwice(l.store, `Move "${l.product_name}" (${l.store}) to the next price: ${sign}${l.current_price} → ${sign}${l.next_price ?? "?"}.${l.compare_at_note ? `\n\nCompare-at: ${l.compare_at_note}` : ""}`))) return
+      if (!(await confirmTwice(l.store, `Move "${l.product_name}" (${l.store}) to the next price: ${sign}${l.current_price} → ${sign}${l.next_price ?? "?"}. This changes the price in Shopify now.${l.compare_at_note ? `\n\nCompare-at: ${l.compare_at_note}` : ""}`))) return
     }
     setActing(ladderId)
     try {
-      const res = await fetch("/api/price-ladder", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ladder_id: ladderId, action }),
-      })
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || "Failed")
+      if (action === "advance" && l) {
+        // Same as Approve and apply on Product Actions: changes every variant in Shopify (compare-at kept while
+        // higher, cleared if not), counts toward the feed limit, then moves the ladder one step
+        const res = await fetch("/api/product-actions/apply", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: [{ id: `ladder|${l.store}|${l.id}`, store: l.store, product: l.product_name, product_ids: [], kind: "ladder", ladder_id: l.id, old_price: l.current_price, new_price: l.next_price }] }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || "Failed")
+        const r = (data.results || [])[0]
+        if (!r?.ok) throw new Error(r?.msg || "Failed")
+      } else {
+        const res = await fetch("/api/price-ladder", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ladder_id: ladderId, action }),
+        })
+        if (!res.ok) {
+          const data = await res.json()
+          throw new Error(data.error || "Failed")
+        }
       }
-      if (action === "advance" && l) await logGoogleFeedChange({ store: l.store, product: l.product_name, oldValue: l.current_price, newValue: l.next_price, reason: "Price Ladder: next step" })
       fetchLadders()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -347,12 +360,12 @@ export default function PriceLadderPage() {
 
       {/* How it works */}
       {!loading && ladders.length > 0 && (
-        <Panel className="mb-4" title="How it works" sub="This page only suggests. It never changes Shopify prices by itself.">
+        <Panel className="mb-4" title="How it works" sub="Nothing changes by itself: a step goes to Shopify only when you click Next step here, or approve it in Product Actions → To do.">
           <div className="flex flex-wrap gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
             <Badge tone="green">1. Create a ladder: start price → target price</Badge>
             <Badge tone="blue">2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency)</Badge>
             <Badge tone="amber">3. After 7 full days on a price, each morning: orders per day on this step vs the step before. Drop less than 15% (or up) = Ready. Bigger drop = Wait</Badge>
-            <Badge tone="grey">4. Nothing moves by itself. Click Next step when it says Ready, then change the price in Shopify yourself</Badge>
+            <Badge tone="grey">4. When it says Ready, click Next step (or approve it in Product Actions → To do): the price changes in Shopify on every variant, compare-at kept while higher</Badge>
           </div>
         </Panel>
       )}

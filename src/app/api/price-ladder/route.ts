@@ -3,7 +3,7 @@ import { generateSteps } from "@/lib/price-ladder-steps"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
-import { STORE_CURRENCY } from "@/lib/currency"
+import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { checkLadder, catalogUnits, stepDates, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
 
@@ -127,6 +127,10 @@ export async function GET(req: NextRequest) {
     // Live compare-at per store, for what to do with it at the next step's price
     const live = await liveCompareAt((ladders || []).filter((l: Row) => l.status === "active").map((l: Row) => l.store as string)).catch(() => new Map())
     const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
+    // COGS are USD, prices are in the store currency: convert before COGS% (was compared as if the same)
+    const fx = await fetchLatestEurRates().catch(() => null)
+    const perEur = (cur: string) => (cur === "EUR" || !fx ? 1 : (fx as Record<string, number>)[cur] || 1)
+    const toLocal = (usd: number | null, store: string) => (usd == null || !fx ? usd : Math.round(usd * (perEur(STORE_CURRENCY[store] || "EUR") / perEur("USD")) * 100) / 100)
     const enriched = await Promise.all((ladders || []).map(async (ladder: Row) => {
       const steps: number[] = (ladder.steps as number[]) || []
       const currentStep = (ladder.current_step as number) || 0
@@ -135,7 +139,7 @@ export async function GET(req: NextRequest) {
       const isLast = currentStep >= steps.length - 1
 
       const product = pmap.get(`${ladder.product_name}::${ladder.store}`)
-      const cogs = product?.cogs_usd ?? null
+      const cogs = toLocal(product?.cogs_usd ?? null, ladder.store as string)
 
       const lastLog = logs.find((l: Record<string, unknown>) => l.ladder_id === ladder.id)
       const lastStepDate = (lastLog?.changed_at as string) ?? null
