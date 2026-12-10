@@ -11,3 +11,4 @@ create table if not exists usadrop_prices (
   primary key (store, product_id)
 );
 alter table usadrop_prices enable row level security; -- only the server (service role) reads and writes it
+grant select, insert, update, delete on table usadrop_prices to service_role; -- the dashboard's server key needs this on new Supabase projects
