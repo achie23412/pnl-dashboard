@@ -4,6 +4,7 @@
 // for every item that has a quote in the USAdrop quote sheet. An item without a quote uses the store's
 // average cost per order (AVG_COGS_PER_ORDER) and is listed as "missing quote" so someone adds it.
 // Orders come straight from each store's Shopify (line items), counted on the store's local day.
+import { loadUsadropPrices } from "@/lib/usadrop-prices"
 import { SHOPIFY_STORES, STORE_TIMEZONE, AVG_COGS_PER_ORDER, AVG_COGS_IS_ESTIMATE, USADROP_QUOTE_SHEET_ID, USADROP_QUOTE_SHEET_GID } from "@/lib/constants"
 import { loadUsadropSwitch, isUsadropOrder, orderKey } from "@/lib/usadrop-switch"
 import { gql } from "@/lib/shopify-direct"
@@ -83,6 +84,15 @@ export async function fetchUsadropQuotes(): Promise<Map<string, number>> {
 const quoteFor = (quotes: Map<string, number>, store: string, handle: string, variant: string) =>
   quotes.get(`${norm(store)}|${handle}|${norm(variant)}`) ?? quotes.get(`${norm(store)}|${handle}|`) ?? null
 
+// USAdrop price of one product (all its variants averaged), or null when USAdrop hasn't quoted it.
+// Owner (10 Dec 2026): the Google stores move to USAdrop, so these are our COGS from now on.
+export function usadropQuoteForHandle(quotes: Map<string, number>, store: string, handle: string): number | null {
+  const pre = `${norm(store)}|${handle.toLowerCase()}|`
+  let sum = 0, n = 0
+  quotes.forEach((v, k) => { if (k.startsWith(pre)) { sum += v; n++ } })
+  return n ? r2(sum / n) : null
+}
+
 // Cost per item without its own quote. Normally the store's average (AVG_COGS_PER_ORDER). A store whose
 // average is only a placeholder (Helen Downey: the other Google stores' average) uses the average of
 // its own USAdrop quotes once it has any; the placeholder stays the last fallback.
@@ -132,6 +142,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
     errors.push(e instanceof Error ? e.message : String(e))
     return new Map<string, number>()
   })
+  const own = await loadUsadropPrices().then((p) => p.map).catch(() => new Map<string, number>())
   const orders: UsadropOrderCost[] = []
   const missing = new Map<string, UsadropMissing>()
 
@@ -159,7 +170,9 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
             if (qty <= 0) continue
             const handle = norm(li.product?.handle || "")
             const variant = li.variantTitle || ""
-            const quote = handle ? quoteFor(quotes, store, handle, variant) : null
+            // Dashboard price first (owner, 10 Dec 2026), then the quote sheet
+            const pid = li.product?.legacyResourceId ? String(li.product.legacyResourceId) : null
+            const quote = (pid ? own.get(`${store}|${pid}`) : undefined) ?? (handle ? quoteFor(quotes, store, handle, variant) : null)
             const line = { product_id: li.product?.legacyResourceId ? String(li.product.legacyResourceId) : null, handle, title: li.title, variant, qty }
             if (quote != null) { cost += quote * qty; quoted += qty; items.push({ ...line, cost_usd: r2(quote * qty), quoted: true }); continue }
             cost += avg * qty

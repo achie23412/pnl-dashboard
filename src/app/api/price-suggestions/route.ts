@@ -339,7 +339,7 @@ const cachedSuggestions = unstable_cache(
     return { suggestions: generateSuggestions(products, stores, fx), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
   ["price-suggestions-v6"],
-  { revalidate: 1800 },
+  { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
 export async function GET(req: NextRequest) {

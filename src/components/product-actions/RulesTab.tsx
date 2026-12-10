@@ -21,7 +21,7 @@ interface CatalogProduct {
   cog_pct: number | null
   units_sold: number
   sales_revenue: number
-  cogs_source: "shipgoods" | "sheet" | "quote" | "catalog" | "estimate" | "none"
+  cogs_source: "usadrop" | "shipgoods" | "sheet" | "quote" | "catalog" | "estimate" | "none"
   ad_spend: number | null
   roas: number | null
   be_roas: number | null
@@ -440,7 +440,7 @@ export function RulesTab() {
                       style={{ color: "var(--text-dim)" }}
                       title={
                         p.be_roas != null
-                          ? `COGS (what we pay the supplier) from ${p.cogs_source === "shipgoods" ? "ShipGoods charges" : p.cogs_source === "quote" ? "the launch sheet quote (COG $)" : p.cogs_source === "catalog" ? "the ShipGoods catalog price (not charged yet)" : p.cogs_source === "estimate" ? "an ESTIMATE: this store's average COGS % (no ShipGoods charge or supplier quote yet)" : "the COGS sheet"}`
+                          ? `COGS (what we pay the supplier) from ${p.cogs_source === "usadrop" ? "the USAdrop price (our supplier from now on)" : p.cogs_source === "shipgoods" ? "ShipGoods charges" : p.cogs_source === "quote" ? "the launch sheet quote (COG $)" : p.cogs_source === "catalog" ? "the ShipGoods catalog price (not charged yet)" : p.cogs_source === "estimate" ? "an ESTIMATE: this store's average COGS % (no ShipGoods charge or supplier quote yet)" : "the COGS sheet"}`
                           : p.cogs_usd == null
                             ? "No COGS yet. ShipGoods has not charged this product, it is not in the ShipGoods catalog and has no COG $ in the launch sheet. Add the COG $ in the launch sheet."
                             : "No sales in this period"

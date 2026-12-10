@@ -20,7 +20,7 @@ interface CatalogProduct {
   category: string
   units_sold: number
   sales_revenue: number
-  cogs_source: "shipgoods" | "sheet" | "quote" | "catalog" | "estimate" | "none"
+  cogs_source: "usadrop" | "shipgoods" | "sheet" | "quote" | "catalog" | "estimate" | "none"
   ad_spend: number | null
   roas: number | null
   be_roas: number | null
@@ -98,6 +98,24 @@ export function NumbersTab() {
   const [customTo, setCustomTo] = useState("")
   const [dateFrom, dateTo] = getDateRange(preset, customFrom, customTo)
   const [summary, setSummary] = useState({ total: 0, withSales: 0, withCogs: 0, totalUnits: 0, totalRevenue: 0 })
+
+  // USAdrop price per product (USD), kept in the dashboard: the COGS from now on (owner, 10 Dec 2026)
+  const [usaBusy, setUsaBusy] = useState<string | null>(null)
+  const setUsadropPrice = async (p: CatalogProduct) => {
+    const pid = p.product_ids?.[0]
+    if (!pid) { window.alert("This product has no Shopify id in the data, so its USAdrop price can't be saved."); return }
+    const now = p.cogs_source === "usadrop" && p.cogs_usd != null ? p.cogs_usd.toFixed(2) : ""
+    const v = window.prompt(`USAdrop price in USD for "${p.product_name}" (${p.store}). This becomes its COGS for every price rule and the P&L. Leave empty to remove it.`, now)
+    if (v === null) return
+    setUsaBusy(`${p.store}|${pid}`)
+    try {
+      const r = await fetch("/api/usadrop-prices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: [{ store: p.store, product_id: pid, title: p.product_name, price_usd: v.trim() }] }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) { window.alert(j.error || `Saving failed (${r.status})`); return }
+      const res = await fetch(`/api/product-catalog?store=all&from=${dateFrom}&to=${dateTo}&fresh=1`)
+      if (res.ok) apply((await res.json()) as CatalogResponse)
+    } finally { setUsaBusy(null) }
+  }
 
   const apply = (data: CatalogResponse) => {
     setProducts(data.products || [])
@@ -405,8 +423,9 @@ export function NumbersTab() {
                       <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: marginColor }}>
                         {margin != null ? `${margin.toFixed(1)}%` : "—"}
                       </td>
-                      <td className={`${TD} text-right`}>
-                        {p.cogs_source === "shipgoods" ? <Badge tone="green">SG</Badge> : p.cogs_source === "sheet" ? <Badge tone="amber">Sheet</Badge> : p.cogs_source === "quote" ? <Badge tone="blue">Quote</Badge> : p.cogs_source === "catalog" ? <Badge tone="blue">SG catalog</Badge> : p.cogs_source === "estimate" ? <Badge tone="amber">Estimate</Badge> : <Badge tone="grey">None</Badge>}
+                      <td className={`${TD} text-right whitespace-nowrap`}>
+                        <button className="text-[10.5px] underline mr-1.5" style={{ color: "#64b5ff" }} disabled={!!usaBusy} title="Set this product's USAdrop price (USD): it becomes the COGS" onClick={() => setUsadropPrice(p)}>{usaBusy === `${p.store}|${p.product_ids?.[0]}` ? "Saving…" : p.cogs_source === "usadrop" ? `$${p.cogs_usd?.toFixed(2)}` : "USAdrop $"}</button>
+                        {p.cogs_source === "usadrop" ? <Badge tone="green">USAdrop</Badge> : p.cogs_source === "shipgoods" ? <Badge tone="green">SG</Badge> : p.cogs_source === "sheet" ? <Badge tone="amber">Sheet</Badge> : p.cogs_source === "quote" ? <Badge tone="blue">Quote</Badge> : p.cogs_source === "catalog" ? <Badge tone="blue">SG catalog</Badge> : p.cogs_source === "estimate" ? <Badge tone="amber">Estimate</Badge> : <Badge tone="grey">None</Badge>}
                       </td>
                     </tr>
                   )

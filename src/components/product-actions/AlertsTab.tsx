@@ -68,7 +68,7 @@ export function AlertsTab() {
     const ap = applyOf(a)
     const c = signOf(a.store)
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
-    if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield when there are Higgsfield credits. The original is not changed. No feed change until you publish the draft.`
+    if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield when there are Higgsfield credits. The original is not changed. Takes 1 place in today's 15% batch.`
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
@@ -295,14 +295,14 @@ export function AlertsTab() {
             Built from the numbers, in this order: Google rejections first, then urgent drafts, Price Ladder steps (ready ones also go to Shopify by themselves in the 07:45 morning run, before anything else, so they take their room first), other drafts and price changes (most euros per month first within each), as many as each store&apos;s 15% feed room allows today. Do these first; the rest moves up tomorrow.
           </div>
           <div className="text-[11px] mb-3" style={{ color: "var(--text-dim)" }}>
-            Pick one store at a time: tick its fixes (or Select all in that store) and click that store&apos;s Approve and apply. Drafts, price changes, ladder steps and bestseller duplicates (made as new drafts, no feed room) go to Shopify in one go; Google rejections and listing fixes stay by hand.
+            Pick one store at a time: tick its fixes (or Select all in that store) and click that store&apos;s Approve and apply. Drafts, price changes, ladder steps and bestseller duplicates (made as new drafts) go to Shopify in one go; every store's batch stays within its 15%; Google rejections and listing fixes stay by hand.
           </div>
           <div className="grid gap-3 lg:grid-cols-2">
             {batchStores.map((store) => {
               const today = open.filter((a) => a.store === store && plan.get(a.id) !== "tomorrow")
-              // Duplicates are made as drafts: they are in the batch but use no feed room
-              const feedToday = today.filter((a) => actionOf(a) !== "duplicate").length
-              const dupToday = today.length - feedToday
+              // Everything in the batch counts toward the store's 15%, duplicates included (owner, 10 Dec 2026)
+              const feedToday = today.length
+              const dupToday = today.filter((a) => actionOf(a) === "duplicate").length
               const later = open.filter((a) => a.store === store && plan.get(a.id) === "tomorrow").length
               const r = room[store]
               const eur = today.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
@@ -319,7 +319,7 @@ export function AlertsTab() {
                         return <>
                           {feedToday} today{pctToday != null ? ` = ${pctToday}% of the feed${r!.used ? ` (incl. ${r!.used} already changed)` : ""}` : ""}
                           {pctToday != null && pctToday < 10 ? " · under 10%: no more fixes worth doing today" : ""}
-                          {dupToday ? ` · + ${dupToday} bestseller duplicate${dupToday === 1 ? "" : "s"} (drafts, no feed room)` : ""}{eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
+                          {dupToday ? ` · incl. ${dupToday} bestseller duplicate${dupToday === 1 ? "" : "s"}` : ""}{eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
                           {r?.limit ? ` · room left ${r.left} (drafts ${r.draftsLeft})` : " · no feed limit"}
                           {ladderDaily[store] ? ` · ${ladderDaily[store]} Price Ladder step${ladderDaily[store] === 1 ? "" : "s"} ready: go to Shopify by themselves in the 07:45 run first (counted in that day's 15%)` : ""}
                         </>

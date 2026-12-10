@@ -439,7 +439,7 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
         `#${d.rank} bestseller in ${d.store}: ${d.units_sold} sold in 30 days. COGS is ${d.cogs_pct_now}% of today's price.`,
         `Kevin: duplicate your top 10 bestsellers at a higher price (28–30% COGS) with a slightly different title and description; those often pick up too.`,
       ],
-      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt and the same photos. When the Higgsfield account has credits, a side and a back view are added too (skipped otherwise). The original stays as it is. No feed change until you publish the draft; connect it in USAdrop first.`,
+      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt and the same photos. When the Higgsfield account has credits, a side and a back view are added too (skipped otherwise). The original stays as it is. It takes 1 place in today's 15% batch; connect it in USAdrop before you publish it.`,
       caveat: "Kevin: no issue for GMC. New photos are optional. Check any Higgsfield photo in the draft before you publish: delete it if it doesn't show the product exactly as it ships.",
       apply: { kind: "duplicate" as const, old_price: d.current_price, new_price: d.duplicate_price, rule: "Bestseller duplicate" },
     } satisfies Alert
@@ -484,7 +484,8 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>)
   for (const a of open) {
     const kind = actionOf(a)
     if (kind === "watch") continue
-    if (kind === "duplicate") { out.set(a.id, "today"); continue } // made as a draft: no feed room used
+    // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
+    // the whole batch stays within 15%); they come last, so they only get in when there is room left
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
     if (left[a.store] === undefined) { left[a.store] = r.left; drafts[a.store] = r.draftsLeft }

@@ -32,7 +32,14 @@ async function internal(req: NextRequest, path: string, method: string, body: un
 async function applyOne(req: NextRequest, it: Item): Promise<Result> {
   if (it.kind === "duplicate") {
     if (!isGoogleStore(it.store) || !it.product || !(Number(it.new_price) > 0)) return { id: it.id, ok: false, status: "failed", msg: "Duplicates are for Google store products with a price" }
+    const ids0 = await findProductIds(it.store, it.product, [])
+    if (ids0.length) {
+      const room = await feedRoom(it.store, ids0[0], "publish", "target")
+      if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
+    }
     const d = await createBestsellerDuplicate(it.store, it.product, Number(it.new_price))
+    // A duplicate takes 1 place in the day's 15% (owner): logged, so the batch is rebuilt with the room that's left
+    await logFeedChange({ store: it.store, product_id: d.url.split("/").pop() || it.id, title: d.title, kind: "publish", old_value: null, new_value: String(it.new_price), reason: "Bestseller duplicate made (draft)" }, BY).catch(() => {})
     return { id: it.id, ok: true, status: "applied", msg: `Draft made: ${d.title}${d.aiPhotos ? ` · + ${d.aiPhotos} new angle${d.aiPhotos === 1 ? "" : "s"} by Higgsfield` : ""}${d.aiNote ? ` · Higgsfield ${d.aiNote}` : ""} · ${d.url}` }
   }
   const ids = await findProductIds(it.store, it.product, it.product_ids || [])
@@ -54,7 +61,7 @@ async function applyOne(req: NextRequest, it: Item): Promise<Result> {
   if (it.kind === "ladder") {
     const { data: ladder } = await getServiceClient().from("price_ladders").select("*").eq("id", it.ladder_id).single()
     if (!ladder) return { id: it.id, ok: false, status: "failed", msg: "Ladder not found" }
-    const r = await applyLadderStep(ladder, BY, "hard")
+    const r = await applyLadderStep(ladder, BY, "target")
     return { id: it.id, ok: r.ok, status: r.ok ? "applied" : "failed", msg: r.msg }
   }
 
@@ -62,7 +69,8 @@ async function applyOne(req: NextRequest, it: Item): Promise<Result> {
   if (!(oldP > 0) || !(newP > 0)) return { id: it.id, ok: false, status: "failed", msg: "Old and new price needed" }
   const pid = ids[0]
   if (google) {
-    const room = await feedRoom(it.store, pid, "price")
+    // Batches never go over the store's 15% target (owner, 10 Dec 2026), not even up to the 20% maximum
+    const room = await feedRoom(it.store, pid, "price", "target")
     if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
   }
   const extra = await setPrice(it.store, pid, oldP, newP)

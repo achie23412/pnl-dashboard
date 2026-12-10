@@ -13,6 +13,8 @@ import { STORE_CURRENCY, fetchLatestEurRates, fetchEurRates, toEur } from "@/lib
 import type { Currency } from "@/lib/currency"
 import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
+import { fetchUsadropQuotes, usadropQuoteForHandle } from "@/lib/usadrop-cogs"
+import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
 
 export const maxDuration = 60
 
@@ -371,7 +373,7 @@ interface CatalogProduct {
   category: string
   units_sold: number
   sales_revenue: number
-  cogs_source: "shipgoods" | "sheet" | "quote" | "catalog" | "estimate" | "none"
+  cogs_source: "usadrop" | "shipgoods" | "sheet" | "quote" | "catalog" | "estimate" | "none"
   // Ad spend attributed to this product (Google Shopping, matched on Shopify
   // product id). null = no per-product spend for this store (Meta/TikTok).
   ad_spend: number | null
@@ -410,6 +412,11 @@ interface StoreContext {
   handleById: Map<string, string>
   // ShipGoods catalog: Shopify product id -> supplier unit price (USD), before any order is charged
   catalogById: Map<string, number>
+  // USAdrop quote sheet: store|handle|variant -> USD. Owner (10 Dec 2026): moving to USAdrop, these are the prices
+  // from now on, so a USAdrop quote wins over ShipGoods and every other source
+  usadropQuotes: Map<string, number>
+  // USAdrop prices entered in the dashboard: store|product_id -> USD (these win over the quote sheet)
+  usadropPrices: Map<string, number>
 }
 
 function beRoas(cogsUsdPerUnit: number | null, units: number, revenue: number, ctx: StoreContext): number | null {
@@ -561,6 +568,18 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
       if (q) {
         cogsUsd = q.cog_usd
         cogsSource = "quote"
+      }
+    }
+
+    const own = usadropPriceOf(ctx.usadropPrices, store, s.productIds)
+    if (own != null) {
+      cogsUsd = own
+      cogsSource = "usadrop"
+    } else if (ctx.usadropQuotes.size) {
+      const usd = s.productIds.map((id) => ctx.handleById.get(id)).filter(Boolean).map((h) => usadropQuoteForHandle(ctx.usadropQuotes, store, h as string)).find((v) => v != null)
+      if (usd != null) {
+        cogsUsd = usd
+        cogsSource = "usadrop"
       }
     }
 
@@ -772,10 +791,12 @@ async function buildResponse(req: Request) {
   if (spendRes.error) errors.push(`Store ad spend: ${spendRes.error.message}`)
 
   // Launch-sheet quotes + own product handles (COGS fallback when ShipGoods has none yet).
-  const [quoteLists, ownRows, sgCatalog] = await Promise.all([
+  const [quoteLists, ownRows, sgCatalog, usadropQuotes, usadropOwn] = await Promise.all([
     Promise.all(storeNames.map((st) => (STORE_SHEET_TAB[st] ? fetchQuotes(st).catch(() => [] as Quote[]) : Promise.resolve([] as Quote[])))),
     db.from("own_products").select("store,shopify_product_id,handle").then((r) => (r.data || []) as { store: string; shopify_product_id: string; handle: string }[], () => []),
     fetchProducts().catch(() => [] as SGProduct[]),
+    fetchUsadropQuotes().catch((e) => { errors.push(e instanceof Error ? e.message : String(e)); return new Map<string, number>() }),
+    loadUsadropPrices().catch(() => ({ map: new Map<string, number>(), rows: [], error: null })),
   ])
   const catalogAcc = new Map<string, { sum: number; n: number }>()
   for (const p of sgCatalog) {
@@ -834,6 +855,8 @@ async function buildResponse(req: Request) {
       quotes: quotesByStore.get(s) || [],
       handleById: handlesByStore.get(s) || new Map(),
       catalogById,
+      usadropQuotes,
+      usadropPrices: usadropOwn.map,
     }
   }
 
@@ -1023,7 +1046,7 @@ const cachedCatalog = unstable_cache(
     return body
   },
   ["product-catalog-v4"],
-  { revalidate: 900 },
+  { revalidate: 900, tags: ["product-catalog"] },
 )
 
 // The customer service login (Quality Checks) only needs names, stores and units sold: no revenue,
