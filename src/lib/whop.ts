@@ -24,7 +24,7 @@ export function whopAccounts(): WhopAccount[] {
   return out.filter((a) => a.key)
 }
 
-async function whopFetch<T>(path: string, params?: Record<string, string>, key = API_KEY): Promise<T> {
+export async function whopFetch<T>(path: string, params?: Record<string, string>, key = API_KEY): Promise<T> {
   const url = new URL(`${BASE}${path}`)
   if (params) for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
   const res = await fetch(url.toString(), {

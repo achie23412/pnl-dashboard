@@ -12,6 +12,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import type { Dispute } from "@/app/api/disputes/route"
 import { DisputeEvidence } from "@/components/DisputeEvidence"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
+import type { WhopRisk } from "@/lib/whop-risk"
 
 type StoreInfo = { store: string; source: string | null; orders90d: number | null; disputes90d: number; error: string | null }
 const EVIDENCE = [
@@ -127,6 +128,8 @@ export default function DisputesPage() {
         </Panel>
       )}
 
+      <WhopRiskPanel />
+
       <div id="disputes-list" />
       <FilterBar>
         <FilterSelect label="Store" options={Array.from(new Set(list.map((d) => d.store))).map((s) => ({ value: s, count: list.filter((d) => d.store === s).length }))} value={fStore} onChange={(v) => { setFStore(v); setShow("all") }} />
@@ -205,5 +208,61 @@ export default function DisputesPage() {
         Data from Shopify Payments (every store with a Shopify app). Lumé&apos;s Whop payments and PayPal disputes are not in this list. After a customer threatens a chargeback, watch for a dispute for 120 days (playbook E4).
       </div>
     </PageShell>
+  )
+}
+
+// Whop's new risk engine (Dec 2026, coach Kevin: "be extra sharp on your dispute rate in Whop now"): the reserve moves
+// every 6 hours with disputes, dispute alerts and fraud warnings vs sales. Straight from the Whop API.
+function WhopRiskPanel() {
+  const [data, setData] = useState<{ accounts?: WhopRisk[]; error?: string } | null>(null)
+  const load = useCallback(() => fetch("/api/whop-risk", { cache: "no-store" }).then((r) => r.json()).then(setData).catch((e) => setData({ error: String(e) })), [])
+  useEffect(() => { load() }, [load])
+  useLiveReload(load)
+  if (!data) return <Panel title="Whop reserve risk" className="mb-4"><Loading>Reading Whop…</Loading></Panel>
+  const accts = data.accounts || []
+  if (!accts.length) return data.error ? <Notice tone="warning">Whop reserve risk: {data.error}</Notice> : null
+  const pct = (n: number | null) => (n == null ? "—" : `${n.toFixed(2)}%`)
+  const tone = (n: number | null, red: number, amber: number) => (n == null ? "var(--text-muted)" : n >= red ? "var(--red)" : n >= amber ? "#fb923c" : "var(--green)")
+  const cur = (c: string) => (c === "usd" ? "$" : c === "gbp" ? "£" : c === "eur" ? "€" : c.toUpperCase() + " ")
+  return (
+    <Panel className="mb-4" pad={false} title="Whop reserve risk (new risk engine)"
+      sub="Since 1 Dec 2026 Whop sets the reserve automatically and re-checks it every 6 hours from chargebacks, dispute alerts and fraud warnings compared with your orders. It comes down by itself when these drop, and goes back up just as fast. Dispute alerts are auto-refunded and not in the dispute rate, but they DO count toward the reserve. Whop's guide uses under 0.7% disputes over 90 days as a clean history.">
+      <div className="overflow-x-auto">
+        <table className="w-full whitespace-nowrap">
+          <thead><tr style={{ color: "var(--text-dim)" }}>
+            <th className={`${TH} text-left`}>Whop account</th>
+            <th className={`${TH} text-right`}>Paid orders 30d / 90d</th>
+            <th className={`${TH} text-right`}>Chargebacks 30d / 90d</th>
+            <th className={`${TH} text-right`}>Dispute rate 90d</th>
+            <th className={`${TH} text-right`}>Alerts + fraud 90d</th>
+            <th className={`${TH} text-right`}>All signals 30d / 90d</th>
+            <th className={`${TH} text-right`}>Refund rate 30d</th>
+            <th className={`${TH} text-right`}>Open disputes</th>
+            <th className={`${TH} text-right`}>Reserve held</th>
+            <th className={`${TH} text-right`}>Payouts 30d</th>
+          </tr></thead>
+          <tbody>
+            {accts.map((a) => (
+              <tr key={a.account} style={ROW_BORDER} title={a.errors.length ? a.errors.join("\n") : undefined}>
+                <td className={TD}>{a.account}{a.errors.length ? <span className="text-[10.5px] ml-1" style={{ color: "var(--red)" }}>({a.errors.length} not readable: hover)</span> : null}</td>
+                <td className={`${TD} text-right tabular-nums`}>{a.w30.paid ?? "—"} / {a.w90.paid ?? "—"}</td>
+                <td className={`${TD} text-right tabular-nums`}>{a.w30.disputes ?? "—"} / {a.w90.disputes ?? "—"}{a.w90.inquiries ? <span style={{ color: "var(--text-dim)" }}> (+{a.w90.inquiries} inquiries)</span> : null}</td>
+                <td className={`${TD} text-right tabular-nums font-semibold`} style={{ color: tone(a.w90.dispute_rate, 0.7, 0.5) }}>{pct(a.w90.dispute_rate)}</td>
+                <td className={`${TD} text-right tabular-nums`}>{a.w90.alerts ?? "—"} + {a.w90.fraud ?? "—"}</td>
+                <td className={`${TD} text-right tabular-nums`} style={{ color: tone(a.w30.signal_rate, 1, 0.7) }}>{pct(a.w30.signal_rate)} / {pct(a.w90.signal_rate)}</td>
+                <td className={`${TD} text-right tabular-nums`}>{pct(a.w30.refund_rate)}</td>
+                <td className={`${TD} text-right tabular-nums`} style={{ color: a.open_disputes ? "var(--red)" : undefined }}>{a.open_disputes ?? "—"}</td>
+                <td className={`${TD} text-right tabular-nums`}>{a.reserve.length ? a.reserve.map((r) => `${cur(r.currency)}${r.amount.toFixed(2)}`).join(" · ") : "none"}</td>
+                <td className={`${TD} text-right tabular-nums`}>{a.payouts_30d ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="px-4 py-3 text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+        <b style={{ color: "var(--text)" }}>What brings the reserve down (Whop&apos;s guide):</b> 1. fewer disputes and dispute alerts: refund before a complaint becomes a dispute, answer emails fast, keep alert auto-refunds on. 2. Tracking on every order, with realistic delivery times. 3. Steady, clean sales over time. Also watched: refund rate, how fast you withdraw, sudden sales spikes, payout method changes. Asking Whop to lower it doesn&apos;t work; only the numbers do.
+        <span style={{ color: "var(--text-dim)" }}> Colours: dispute rate red at 0.7% (Whop&apos;s line), orange from 0.5%; all signals red at 1%, orange from 0.7% (dashboard&apos;s own early warning, not a Whop number).</span>
+      </div>
+    </Panel>
   )
 }

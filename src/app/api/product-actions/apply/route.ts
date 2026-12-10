@@ -33,7 +33,7 @@ async function applyOne(req: NextRequest, it: Item): Promise<Result> {
   if (it.kind === "duplicate") {
     if (!isGoogleStore(it.store) || !it.product || !(Number(it.new_price) > 0)) return { id: it.id, ok: false, status: "failed", msg: "Duplicates are for Google store products with a price" }
     const d = await createBestsellerDuplicate(it.store, it.product, Number(it.new_price))
-    return { id: it.id, ok: true, status: "applied", msg: `Draft made: ${d.title} · different main photo${d.extraPhotos ? ` + ${d.extraPhotos} extra from the source page` : ""} · ${d.url}` }
+    return { id: it.id, ok: true, status: "applied", msg: `Draft made: ${d.title} · different main photo${d.extraPhotos ? ` + ${d.extraPhotos} new photo${d.extraPhotos === 1 ? "" : "s"}${d.photoStores ? ` from ${d.photoStores} other store${d.photoStores === 1 ? "" : "s"} selling it` : " from the import page"}` : " (no other photos of it found)"}${d.aiPhotos ? ` + ${d.aiPhotos} new angle${d.aiPhotos === 1 ? "" : "s"} by Higgsfield` : ""}${d.aiNote ? ` (Higgsfield: ${d.aiNote})` : ""} · ${d.url}` }
   }
   const ids = await findProductIds(it.store, it.product, it.product_ids || [])
   if (!ids.length) return { id: it.id, ok: false, status: "failed", msg: "Product not found in Shopify by its title" }

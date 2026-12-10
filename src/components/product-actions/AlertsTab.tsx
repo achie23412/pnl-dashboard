@@ -68,7 +68,7 @@ export function AlertsTab() {
     const ap = applyOf(a)
     const c = signOf(a.store)
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
-    if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt, and a different main photo (plus the source page's extra photos, if any). The original is not changed. No feed change until you publish the draft.`
+    if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt, a different main photo, new photos of the same product from other stores that sell it (if found), and a side and a back view made by Higgsfield from your own photos. The original is not changed. No feed change until you publish the draft.`
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
@@ -145,14 +145,14 @@ export function AlertsTab() {
       const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
       return `${st}: ${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate (new draft)`].filter(Boolean).join(", ")}`
     }).join("\n")
-    if (!window.confirm(`${storeName}: apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, duplicates are made as new drafts (about a minute each), prices change on every variant (compare-at kept while higher, cleared if not, never raised). Google stores stay within the 15% / 20% feed rule.`)) return
+    if (!window.confirm(`${storeName}: apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, duplicates are made as new drafts (2-3 minutes each, with 2 Higgsfield photos at about 1.5 credits each duplicate), prices change on every variant (compare-at kept while higher, cleared if not, never raised). Google stores stay within the 15% / 20% feed rule.`)) return
     if (!window.confirm(`Sure? This changes ${items.length} product${items.length === 1 ? "" : "s"} in Shopify right away.`)) return
     const res: Record<string, { ok: boolean; msg: string }> = {}
     // In chunks, so each request stays well inside the server time limit
     const fast = items.filter((a) => applyOf(a)!.kind !== "duplicate"), slow = items.filter((a) => applyOf(a)!.kind === "duplicate")
     const chunks: Alert[][] = []
     for (let i = 0; i < fast.length; i += 10) chunks.push(fast.slice(i, i + 10))
-    for (let i = 0; i < slow.length; i += 2) chunks.push(slow.slice(i, i + 2)) // ~1 minute each (listing prompt)
+    for (const one of slow) chunks.push([one]) // ~2-3 minutes each (listing prompt + Higgsfield photos): one per request
     let sent = 0
     for (const chunk of chunks) {
       sent += chunk.length
