@@ -228,3 +228,16 @@ export async function publishInShopify(store: string, productGid: string): Promi
   }
   return nodes.map((n) => n.name)
 }
+
+// ── 5. Real status in Shopify (for the importer's sync): ACTIVE / DRAFT / ARCHIVED, null = deleted
+export async function shopifyStatuses(store: string, productGids: string[]): Promise<Record<string, "ACTIVE" | "DRAFT" | "ARCHIVED" | null>> {
+  const out: Record<string, "ACTIVE" | "DRAFT" | "ARCHIVED" | null> = {}
+  const ids = productGids.map((g) => (g.startsWith("gid://") ? g : `gid://shopify/Product/${g}`))
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100)
+    const data = await shopify(store, `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id status } } }`, { ids: chunk })
+    const nodes = (data.nodes || []) as ({ id: string; status: "ACTIVE" | "DRAFT" | "ARCHIVED" } | null)[]
+    chunk.forEach((id, k) => { out[id] = nodes[k]?.status ?? null })
+  }
+  return out
+}

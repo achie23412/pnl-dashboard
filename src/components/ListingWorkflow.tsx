@@ -81,11 +81,14 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   }, [])
   useEffect(() => { loadWaiting(new URLSearchParams(window.location.search).get("from") === "ideas") }, [loadWaiting])
 
-  const load = useCallback(async () => {
+  const [syncMsg, setSyncMsg] = useState<string | null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const load = useCallback(async (forceSync = false) => {
     try {
-      const res = await fetch("/api/listing-workflow", { cache: "no-store" })
+      const res = await fetch(`/api/listing-workflow${forceSync ? "?sync=1" : ""}`, { cache: "no-store" })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      if (data.sync) setSyncMsg(`Checked with Shopify ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: ${data.sync.changed ? `${data.sync.changed} updated (live, archived or deleted in Shopify)` : "everything matches"}${data.sync.errors?.length ? ` · could not check ${data.sync.errors.join("; ")}` : ""}`)
       setJobs(data.jobs)
       setPublishedToday(data.publishedToday)
       setLimit(data.limit)
@@ -95,6 +98,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     }
   }, [])
   useEffect(() => { load() }, [load])
+  const syncNow = async () => { setSyncing(true); await load(true); setSyncing(false) }
 
   useEffect(() => {
     const pubToday = Object.values(publishedToday).reduce((a, b) => a + b, 0)
@@ -350,10 +354,15 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Put all in Shopify as draft (${approvedJobs.length})`}
             </button>
           )}
-          <div className="ml-auto text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}
+          <div className="ml-auto flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+            <span>Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}</span>
+            <button onClick={syncNow} disabled={syncing} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
+              title="Check every product here against its real status in Shopify (live, draft, archived or deleted). Also runs by itself every 10 minutes.">
+              {syncing ? "Checking Shopify…" : "Sync with Shopify"}
+            </button>
           </div>
         </div>
+        {syncMsg && <div className="text-[11.5px] mb-2" style={{ color: "var(--text-dim)" }}>{syncMsg}</div>}
         {/* Selection bar: pick all or some, then delete or run this tab's action on them */}
         {canSelect && visible.length > 0 && (
           <div className="rounded-lg px-3 py-2 mb-3 flex flex-wrap items-center gap-2 text-[12.5px]" style={box}>

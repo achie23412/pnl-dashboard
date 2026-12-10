@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  WORKFLOW_STORES, fetchSourceProduct, generateListing, createDraftInShopify, publishInShopify, adminUrl,
+  WORKFLOW_STORES, fetchSourceProduct, generateListing, createDraftInShopify, publishInShopify, adminUrl, shopifyStatuses,
   type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { checkListing, isReady } from "@/lib/gmc-check"
@@ -43,15 +43,57 @@ const amsterdamDayStart = () => {
   return new Date(`${d}T00:00:00${m ? m[1] : "+"}${m ? m[2].padStart(2, "0") : "01"}:00`).toISOString()
 }
 
-export async function GET() {
+// Sync with Shopify: a product made here as a draft can be published, archived or deleted in Shopify
+// itself. Check the real status of every Shopify product in the list (at most every 10 minutes per server).
+let lastSync = 0
+async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Job[]) {
+  const inShop = jobs.filter((j) => j.shopify_product_id && ["in_shopify", "published"].includes(j.status))
+  const byStore = new Map<string, Job[]>()
+  for (const j of inShop) byStore.set(j.store, [...(byStore.get(j.store) || []), j])
+  const changed: { id: number; patch: Record<string, unknown> }[] = []
+  const errors: string[] = []
+  for (const [store, list] of Array.from(byStore)) {
+    let st: Record<string, "ACTIVE" | "DRAFT" | "ARCHIVED" | null>
+    try { st = await shopifyStatuses(store, list.map((j) => j.shopify_product_id!)) } catch (e) { errors.push(`${store}: ${e instanceof Error ? e.message : String(e)}`); continue }
+    for (const j of list) {
+      const gid = j.shopify_product_id!.startsWith("gid://") ? j.shopify_product_id! : `gid://shopify/Product/${j.shopify_product_id}`
+      if (!(gid in st)) continue
+      const s = st[gid]
+      if (s === "ACTIVE" && j.status === "in_shopify") changed.push({ id: j.id, patch: { status: "published", error: null, notes: "Live in Shopify: published in Shopify itself, not from here." } })
+      else if (s === "DRAFT" && j.status === "published") changed.push({ id: j.id, patch: { status: "in_shopify", notes: "Back to draft in Shopify." } })
+      else if (s === "ARCHIVED" && j.status !== "rejected") changed.push({ id: j.id, patch: { status: "rejected", error: "Archived in Shopify." } })
+      else if (s === null && j.status !== "rejected") changed.push({ id: j.id, patch: { status: "rejected", error: "Deleted in Shopify." } })
+    }
+  }
+  const now = new Date().toISOString()
+  for (const c of changed) {
+    await db.from("listing_jobs").update({ ...c.patch, updated_at: now }).eq("id", c.id)
+    const j = jobs.find((x) => x.id === c.id)
+    if (j) Object.assign(j, c.patch)
+  }
+  return { changed: changed.length, errors }
+}
+
+export async function GET(req: NextRequest) {
   const db = getServiceClient()
-  const { data, error } = await db.from("listing_jobs").select("*").order("created_at", { ascending: false }).limit(300)
-  if (error) return NextResponse.json({ error: `listing_jobs: ${error.message}` }, { status: 500 })
+  // All jobs (was capped at 300), newest first
+  const data: Job[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data: page, error } = await db.from("listing_jobs").select("*").order("created_at", { ascending: false }).range(from, from + 999)
+    if (error) return NextResponse.json({ error: `listing_jobs: ${error.message}` }, { status: 500 })
+    data.push(...((page || []) as Job[]))
+    if (!page || page.length < 1000 || from >= 9000) break
+  }
+  let sync: { changed: number; errors: string[] } | null = null
+  if (new URL(req.url).searchParams.get("sync") === "1" || Date.now() - lastSync > 10 * 60 * 1000) {
+    lastSync = Date.now()
+    sync = await syncWithShopify(db, data).catch((e) => ({ changed: 0, errors: [e instanceof Error ? e.message : String(e)] }))
+  }
   const since = amsterdamDayStart()
   const publishedToday: Record<string, number> = {}
   for (const s of WORKFLOW_STORES) publishedToday[s] = 0
   for (const j of data || []) if (j.published_at && j.published_at >= since) publishedToday[j.store] = (publishedToday[j.store] || 0) + 1
-  return NextResponse.json({ jobs: data, publishedToday, limit: PUBLISH_PER_DAY })
+  return NextResponse.json({ jobs: data, publishedToday, limit: PUBLISH_PER_DAY, sync })
 }
 
 // POST { url, store, notes? } → runs fetch + generate + GMC check for one product
