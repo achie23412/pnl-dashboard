@@ -181,14 +181,12 @@ export async function GET(req: NextRequest) {
       } else if (currentStep === 0) {
         canAdvance = true
         advanceReason = "No price change yet. Ready for the first step"
-      } else if (stepDays < LADDER_MIN_DAYS) {
-        const left = LADDER_MIN_DAYS - stepDays
-        advanceReason = `Wait: ${left} more day${left === 1 ? "" : "s"} on this price, then the orders are checked (${LADDER_MIN_DAYS} full days per step)`
-      } else if (check) {
-        canAdvance = check.status === "ready"
-        advanceReason = check.reason
+      } else if (String(stepStart).slice(0, 10) >= new Date().toISOString().slice(0, 10)) {
+        // Coach Kevin (10 Dec 2026): steps can go daily. One step per day, applied by itself each morning.
+        advanceReason = "Stepped today. The next step goes to Shopify by itself tomorrow morning (07:45), within the 15% feed target"
       } else {
-        advanceReason = "Wait: the orders check could not run. It runs again tomorrow morning"
+        canAdvance = true
+        advanceReason = "Due today: goes to Shopify by itself in the morning run (07:45). If today's 15% was full, it tries again tomorrow"
       }
 
       return {

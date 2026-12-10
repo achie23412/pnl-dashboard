@@ -433,12 +433,16 @@ async function logPriceChange(c: ChangeRequest, old: string | null, now: string 
 // daily counter on GMC Health includes everything the dashboard changes.
 export const isGoogleStore = (store: string) => GMC_STORES.indexOf(store) >= 0
 
-export async function feedRoom(store: string, productId: string, kind: ChangeKind): Promise<{ ok: true } | { ok: false; error: string }> {
+// cap "hard" (default) = a change you start yourself, up to 20%; "target" = automatic changes stay within the 15%
+export async function feedRoom(store: string, productId: string, kind: ChangeKind, cap: "target" | "hard" = "hard"): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isGoogleStore(store)) return { ok: true }
   const s = (await getSettings()).find((x) => x.store === store)
   const limit = s ? dailyLimit(s) : 0
   if (!s || !limit) return { ok: false, error: `${store}: the daily feed limit isn't known yet (GMC Health hasn't synced). Sync GMC Health first.` }
   const u = await usageFor(store, amsterdamDay())
+  if (cap === "target" && !fits(u, s, { product_id: productId, kind }, "target")) {
+    return { ok: false, error: `${store}: today's ${s.feed_change_pct}% feed target is used (${Object.keys(u.products).length}/${limit}). Automatic changes wait until tomorrow.` }
+  }
   if (!fits(u, s, { product_id: productId, kind }, "hard")) {
     const used = Object.keys(u.products).length
     return { ok: false, error: `${store}: today's feed changes reached the ${FEED_HARD_MAX_PCT}% maximum (${used}/${hardLimit(s)} products${kind === "draft" ? `, drafts ${u.drafts}/${s.max_drafts_per_day}` : ""}). Never go over ${FEED_HARD_MAX_PCT}%: try again tomorrow.` }

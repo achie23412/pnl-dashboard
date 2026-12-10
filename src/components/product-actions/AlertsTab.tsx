@@ -58,6 +58,8 @@ export function AlertsTab() {
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [applying, setApplying] = useState<string | null>(null)
   const [applied, setApplied] = useState<Record<string, { ok: boolean; msg: string }>>({})
+  // Active Price Ladders per store: each takes one feed change every morning (automatic) until its target
+  const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
   // Facts from Shopify: product status + today's room under the 15% feed rule (re-checked if > 10 min old)
   const loadFacts = () =>
     fetch("/api/feed-watch?sync=1", { cache: "no-store" })
@@ -161,6 +163,9 @@ export function AlertsTab() {
     const listings = fetch("/api/listings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { listings?: ListingInput[] }) => j.listings || []).catch(() => [] as ListingInput[])
     return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings])
       .then(([d30, d14, d7, prev7, dis, pr, ld, li]) => {
+        const daily: Record<string, number> = {}
+        for (const l of ld) if (l.status === "active" && !l.is_last) daily[l.store] = (daily[l.store] || 0) + 1
+        setLadderDaily(daily)
         setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }), ...priceAlerts(pr, signOf)])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
@@ -261,7 +266,7 @@ export function AlertsTab() {
         <div className="glass rounded-2xl card-pad mb-4" id="todays-batch">
           <div className="text-[14px] font-semibold" style={{ color: "var(--text)" }}>Today&apos;s batch per store</div>
           <div className="text-[11.5px] mb-3" style={{ color: "var(--text-dim)" }}>
-            Built from the numbers, in this order: Google rejections first, then urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first within each), as many as each store&apos;s 15% feed room allows today. Do these first; the rest moves up tomorrow.
+            Built from the numbers, in this order: Google rejections first, then urgent drafts, Price Ladder steps (these also go to Shopify by themselves every morning at 07:45, before anything else, so they take their room first), other drafts and price changes (most euros per month first within each), as many as each store&apos;s 15% feed room allows today. Do these first; the rest moves up tomorrow.
           </div>
           {(() => {
             const all = open.filter((a) => plan.get(a.id) !== "tomorrow" && applyOf(a))
@@ -300,6 +305,7 @@ export function AlertsTab() {
                           {pctToday != null && pctToday < 10 ? " · under 10%: no more fixes worth doing today" : ""}
                           {eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
                           {r?.limit ? ` · room left ${r.left} (drafts ${r.draftsLeft})` : " · no feed limit"}
+                          {ladderDaily[store] ? ` · ${ladderDaily[store]} Price Ladder step${ladderDaily[store] === 1 ? "" : "s"} go to Shopify by themselves each morning first (counted in each day's 15%)` : ""}
                         </>
                       })()}
                     </span>

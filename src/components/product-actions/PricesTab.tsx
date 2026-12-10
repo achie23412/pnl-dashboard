@@ -70,6 +70,7 @@ const PRIORITY_BADGE: Record<string, { tone: Tone; label: string }> = {
 
 const RULE_TONE: Record<string, Tone> = {
   before_draft: "red",
+  cogs_70: "red",
   under_market: "amber",
   over_market: "blue",
 }
@@ -229,6 +230,7 @@ export function PricesTab() {
           <div className="flex flex-wrap gap-2">
             <Badge tone="grey">Google stores: 30-day ROAS under 1.9 → no price raise. Draft it on Product Actions (Kevin)</Badge>
             <Badge tone="red">On Review (Google, €30+ ad spend in 30 days): ROAS 1.9–2.2 → +10% once</Badge>
+            <Badge tone="red">COGS 70%+, Google stores (Kevin, 10 Dec): straight to 32% COGS in one change, no ladder</Badge>
             <Badge tone="amber">Under market price, Google stores (Kevin): own break-even ROAS above 1.9 → raise toward 1.9, max +10% per step. Google prices are never cut by cost (Kevin prices from competitors)</Badge>
             <Badge tone="amber">Under market price, Lumé (TSA USA band 1.3–1.4): break-even ROAS above 1.4 → raise toward 1.35, max +10% per step</Badge>
             <Badge tone="blue">Over market price, Lumé (TSA): break-even ROAS under 1.3, $30+ spend, ROAS 2.2 or less → lower up to 10%, never so far that ROAS would drop under 1.4</Badge>

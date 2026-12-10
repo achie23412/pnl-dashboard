@@ -211,6 +211,23 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // No ROAS (no ad spend) is not "under 1.9".
     const googleUnder19 = isGoogle && hasRoas && roas < 1.9
 
+    // Rule K: Coach Kevin (Slack, 10 Dec 2026): "products with 70% COGS, just put them straight to 32%.
+    // You only lose money on those" (even if it costs momentum). Google stores, one change, no ladder.
+    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && price > 0 && cogs / price >= 0.70) {
+      const raw = cogs / 0.32
+      const newPrice = Math.ceil(raw) - 0.05 >= raw ? Math.ceil(raw) - 0.05 : Math.ceil(raw) + 0.95
+      suggestions.push({
+        product_name: p.product_name, store: p.store, current_price: price,
+        suggested_price: Math.round(newPrice * 100) / 100,
+        change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
+        rule: "COGS 70%+: straight to 32%", rule_id: "cogs_70",
+        reason: `COGS is ${Math.round((cogs / price) * 100)}% of the price (${cogs.toFixed(2)} vs ${price.toFixed(2)}). Kevin: put it straight to 32% COGS in one change, no ladder: you only lose money at this price.`,
+        priority: "high", metrics, cooldown_until: null,
+        target_price: null, steps_info: "", all_steps: [],
+      })
+      continue
+    }
+
     // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a
     // 30-day ROAS of 1.9–2.2 is kept live (never drafted), so raise the price 10% once first to get a better
     // margin. Under 1.9 it's drafted (no price step). The raise has a 7-day cooldown; after that it drops off.
@@ -428,6 +445,10 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ error: insertErr.message }, { status: 500 })
   }
+
+  // A new price replaces any running ladder for this product (else tomorrow's automatic step would undo it)
+  await sb.from("price_ladders").update({ status: "cancelled", updated_at: new Date().toISOString() })
+    .eq("store", store).eq("product_name", product_name).eq("status", "active").then(() => {}, () => {})
 
   // Multi-step: create a price_ladder entry (the Price Ladder page checks orders after 7 days; you click Next step)
   let ladder_id: number | null = null

@@ -254,7 +254,7 @@ export default function PriceLadderPage() {
     <PageShell
       title="Price Ladder"
       breadcrumb="Front End → Price Ladder"
-      description="Raise a price in small steps, not one big jump. After 7 days on a price, the orders per day are checked each morning. Ready = orders dropped less than 15% (or went up). Wait = a bigger drop, so hold the price. The step never moves by itself: you click Next step."
+      description="Raise a price in small steps, not one big jump. Every morning at 07:45 each active ladder moves one step in Shopify by itself (coach Kevin: steps can go daily), until it reaches the target. Automatic steps go first and stay within the store's 15% feed target; a step that doesn't fit waits a day. Pause a ladder to stop it."
       stats={[
         { label: "Active ladders", value: summary ? String(summary.active) : "—", ...statusTile("active") },
         {
@@ -360,12 +360,12 @@ export default function PriceLadderPage() {
 
       {/* How it works */}
       {!loading && ladders.length > 0 && (
-        <Panel className="mb-4" title="How it works" sub="Nothing changes by itself: a step goes to Shopify only when you click Next step here, or approve it in Product Actions → To do.">
+        <Panel className="mb-4" title="How it works" sub="Every morning (07:45) each active ladder moves one step in Shopify by itself, until the target. Pause or Cancel a ladder to stop it.">
           <div className="flex flex-wrap gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
             <Badge tone="green">1. Create a ladder: start price → target price</Badge>
             <Badge tone="blue">2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency)</Badge>
-            <Badge tone="amber">3. After 7 full days on a price, each morning: orders per day on this step vs the step before. Drop less than 15% (or up) = Ready. Bigger drop = Wait</Badge>
-            <Badge tone="grey">4. When it says Ready, click Next step (or approve it in Product Actions → To do): the price changes in Shopify on every variant, compare-at kept while higher</Badge>
+            <Badge tone="amber">3. Each morning at 07:45 the next step goes to Shopify by itself (one step a day), first in the day, within the 15% feed target. Full? It waits until the next morning</Badge>
+            <Badge tone="grey">4. Next step here moves it now instead (same as the morning run). Every variant gets the new price; compare-at kept while higher, cleared if not, never raised</Badge>
           </div>
         </Panel>
       )}

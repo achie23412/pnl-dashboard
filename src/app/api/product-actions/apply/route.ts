@@ -7,6 +7,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
+import { findProductIds, setPrice, applyLadderStep } from "@/lib/product-apply"
+import { getServiceClient } from "@/lib/supabase"
 import type { ApplyPayload } from "@/lib/product-alerts"
 
 export const maxDuration = 300
@@ -15,35 +17,6 @@ interface Item extends ApplyPayload { id: string; store: string; product: string
 interface Result { id: string; ok: boolean; status: "applied" | "queued" | "failed"; msg: string }
 
 const BY = "Product Actions (approved)"
-const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
-
-async function findProductIds(store: string, title: string | null, ids: string[]): Promise<string[]> {
-  if (ids.length) return ids
-  if (!title) return []
-  const j = await shopify<{ products: { id: number; title: string; status: string }[] }>(store, `products.json?title=${encodeURIComponent(title)}&fields=id,title,status&limit=10`)
-  const hits = (j.products || []).filter((p) => norm(p.title) === norm(title))
-  const live = hits.filter((p) => p.status === "active")
-  return (live.length ? live : hits).slice(0, 1).map((p) => String(p.id))
-}
-
-// x.95 ending for variants that had a different price than the product's main price
-const scaled = (v: number, ratio: number) => Math.max(0.95, Math.round(v * ratio) - 0.05)
-
-async function setPrice(store: string, pid: string, oldPrice: number, newPrice: number) {
-  const j = await shopify<{ product: { variants: { id: number; price: string; compare_at_price: string | null }[] } }>(store, `products/${pid}.json?fields=id,variants`)
-  const ratio = newPrice / oldPrice
-  let cleared = 0
-  for (const v of j.product?.variants || []) {
-    const cur = Number(v.price)
-    const np = Math.abs(cur - oldPrice) < 0.01 ? newPrice : scaled(cur, ratio)
-    const cmp = Number(v.compare_at_price) || 0
-    const clear = cmp > 0 && cmp <= np
-    if (clear) cleared++
-    if (Math.abs(cur - np) < 0.005 && !clear) continue
-    await shopify(store, `variants/${v.id}.json`, { method: "PUT", body: { variant: { id: v.id, price: np.toFixed(2), ...(clear ? { compare_at_price: null } : {}) } } })
-  }
-  return cleared ? ` · compare-at cleared on ${cleared} variant${cleared === 1 ? "" : "s"}` : ""
-}
 
 async function internal(req: NextRequest, path: string, method: string, body: unknown) {
   const res = await fetch(`${req.nextUrl.origin}${path}`, {
@@ -71,6 +44,13 @@ async function applyOne(req: NextRequest, it: Item): Promise<Result> {
     return { id: it.id, ok: true, status: "applied", msg: "Set to draft" }
   }
 
+  if (it.kind === "ladder") {
+    const { data: ladder } = await getServiceClient().from("price_ladders").select("*").eq("id", it.ladder_id).single()
+    if (!ladder) return { id: it.id, ok: false, status: "failed", msg: "Ladder not found" }
+    const r = await applyLadderStep(ladder, BY, "hard")
+    return { id: it.id, ok: r.ok, status: r.ok ? "applied" : "failed", msg: r.msg }
+  }
+
   const oldP = Number(it.old_price), newP = Number(it.new_price)
   if (!(oldP > 0) || !(newP > 0)) return { id: it.id, ok: false, status: "failed", msg: "Old and new price needed" }
   const pid = ids[0]
@@ -79,9 +59,7 @@ async function applyOne(req: NextRequest, it: Item): Promise<Result> {
     if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
   }
   const extra = await setPrice(it.store, pid, oldP, newP)
-  if (it.kind === "ladder") {
-    await internal(req, "/api/price-ladder", "PATCH", { ladder_id: it.ladder_id, action: "advance" })
-  } else {
+  {
     const multi = (it.all_steps?.length || 0) > 1 && it.target_price
     await internal(req, "/api/price-suggestions", "POST", {
       product_name: it.product, store: it.store, old_price: oldP, new_price: newP,
@@ -89,7 +67,7 @@ async function applyOne(req: NextRequest, it: Item): Promise<Result> {
       ...(multi ? { target_price: it.target_price, all_steps: it.all_steps } : {}),
     })
   }
-  if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: it.kind === "ladder" ? "Price Ladder: next step" : `Price Suggestions: ${it.rule || it.rule_id}` }, BY)
+  if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: `Price Suggestions: ${it.rule || it.rule_id}` }, BY)
   return { id: it.id, ok: true, status: "applied", msg: `Price ${oldP} → ${newP}${extra}` }
 }
 
