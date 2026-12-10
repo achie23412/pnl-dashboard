@@ -57,8 +57,8 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
         <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
           {stats.map((s) => (
             s.onClick ? (
-              <button key={s.label} type="button" onClick={s.onClick} className="text-left rounded-2xl transition-transform hover:scale-[1.01]"
-                style={{ outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 2 }} title="Click to show these in the list below">
+              <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-transform hover:scale-[1.01]"
+                style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title="Click to show these in the list below">
                 <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
               </button>
             ) : (
