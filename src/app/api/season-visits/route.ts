@@ -24,7 +24,9 @@ export async function GET() {
 export async function POST(req: Request) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Only the Owner can do this" }, { status: 403 })
   try {
-    const r = await snapshotCompetitorVisits({ budgetMs: 45000, force: new URL(req.url).searchParams.get("force") === "1" })
+    const q = new URL(req.url).searchParams
+    // histories=0: visits only (free lookups), no paid traffic-history calls
+    const r = await snapshotCompetitorVisits({ budgetMs: 45000, force: q.get("force") === "1", historyLimit: q.get("histories") === "0" ? 0 : undefined })
     revalidateTag(TAG)
     return NextResponse.json(r)
   } catch (e: unknown) {

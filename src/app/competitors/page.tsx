@@ -75,6 +75,20 @@ function momPct(last: number | null, prior: number | null): number | null {
   return ((last - prior) / prior) * 100
 }
 
+// Fast grower (coach, 10 Dec): a store that shot up, like 0 → 30k visits in a month. Those are the
+// stores to spot and take products from. Rule: last full month 30k+ visits AND the month before
+// under 10k, or at least doubled (+100%).
+const FAST_MIN = 30_000
+const FAST_FROM = 10_000
+function isFastGrower(c: { last_full_month_visits: number | null; prior_month_visits: number | null }): boolean {
+  const last = c.last_full_month_visits, prior = c.prior_month_visits
+  if (last == null || last < FAST_MIN || prior == null) return false
+  return prior < FAST_FROM || (last - prior) / prior >= 1
+}
+const monthName = (ym: string) => new Date(`${ym}-01T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+
+type SyncInfo = { month: string; hasKey: boolean; last: { ran_at: string; ok: boolean; result: { refreshed?: number; remaining?: number; waiting?: number; errors?: string[]; month?: string; historySkipped?: string } | null } | null }
+
 export default function CompetitorsPage() {
   const [competitors, setCompetitors] = useState<Competitor[]>([])
   const [loading, setLoading] = useState(true)
@@ -88,6 +102,10 @@ export default function CompetitorsPage() {
   const [search, setSearch] = useState("")
   const [refreshing, setRefreshing] = useState(false)
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null)
+  const [syncInfo, setSyncInfo] = useState<SyncInfo | null>(null)
+  const [fastOnly, setFastOnly] = useState(false)
+  const loadSyncInfo = () => fetch("/api/competitors/sync-status").then((r) => (r.ok ? r.json() : null)).then((j) => j && setSyncInfo(j)).catch(() => {})
+  useEffect(() => { loadSyncInfo() }, [])
   const [sortBy, setSortBy] = useState<string>("monthly_visits")
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc")
   const [coverageSums, setCoverageSums] = useState<Record<string, CoverageSum>>({})
@@ -239,6 +257,7 @@ export default function CompetitorsPage() {
     .filter((c) => passesAny(countryFilter, Array.isArray(c.markets) ? c.markets.map((m) => m.toUpperCase()) : []))
     .filter((c) => passes(nicheFilter, c.niche))
     .filter((c) => passesAny(cssFilter, cssOf(c)))
+    .filter((c) => !fastOnly || isFastGrower(c))
     .filter((c) => !search || c.domain.toLowerCase().includes(search.toLowerCase()) || (c.store_name || "").toLowerCase().includes(search.toLowerCase()) || (c.niche || "").toLowerCase().includes(search.toLowerCase()))
 
   const sorted = [...filtered].sort((a, b) => {
@@ -256,6 +275,12 @@ export default function CompetitorsPage() {
   })
 
   const scalingCount = competitors.filter((c) => c.status === "scaling").length
+  const fastCount = competitors.filter(isFastGrower).length
+  // TrendTrack status: how many stores already have the last full month's numbers
+  const wantMonth = syncInfo?.month || null
+  const upToDate = wantMonth ? competitors.filter((c) => c.visits_month === wantMonth).length : 0
+  const lastRun = syncInfo?.last || null
+  const lastErr = lastRun?.result?.errors?.[0] || (syncInfo && !syncInfo.hasKey ? "TRENDTRACK_API_KEY is not set in Vercel" : null)
   const watchingCount = competitors.filter((c) => c.status === "watching").length
   const jump = () => setTimeout(() => document.getElementById("competitor-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const statusOn = (v: string) => statusFilter.mode === "include" && statusFilter.values.length === 1 && statusFilter.values[0] === v
@@ -267,16 +292,17 @@ export default function CompetitorsPage() {
   const adsSorted = sortBy === "active_ads" && sortDir === "desc"
   const lastSynced = competitors.reduce<string | null>((a, c) => (c.last_synced && (!a || c.last_synced > a) ? c.last_synced : a), null)
 
-  // Re-read every competitor from TrendTrack now (Owner). Runs by itself on the 1st of each month.
+  // Check now the stores that are due (Owner). The same check also runs by itself every morning.
   const refreshNow = async () => {
     setRefreshing(true)
     setRefreshMsg(null)
-    const r = await fetch("/api/season-visits?force=1", { method: "POST" }).catch(() => null)
+    const r = await fetch("/api/season-visits?histories=0", { method: "POST" }).catch(() => null)
     const j = r ? await r.json().catch(() => null) : null
     setRefreshing(false)
     if (!r?.ok || !j) return setRefreshMsg(j?.error || "Couldn't reach TrendTrack")
     setRefreshMsg(j.errors?.length && !j.refreshed ? j.errors[0] : `${j.refreshed} competitors refreshed for ${j.month}${j.notFound?.length ? `, ${j.notFound.length} not found in TrendTrack` : ""}${j.remaining ? `, ${j.remaining} still to do: click again` : ""}`)
     load()
+    loadSyncInfo()
   }
 
   const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
@@ -287,11 +313,16 @@ export default function CompetitorsPage() {
     <PageShell
       title="Competitors"
       breadcrumb="Front End → Competitors"
-      description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself on the 1st of every month. Last month = the month that just ended. MoM % = change vs the month before.`}
+      description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself: from the 1st of each month every store is checked daily until TrendTrack has its new month, then once a week for the latest visits and ads (free lookups). Last month = the month that just ended. MoM % = change vs the month before.`}
       stats={[
         { label: "Tracked", value: String(competitors.length), sub: "Click to see all", onClick: () => { setStatusFilter(EMPTY_FILTER); jump() } },
         { label: "Scaling", value: String(scalingCount), color: "var(--green)", ...statusTile("scaling") },
         { label: "Watching", value: String(watchingCount), color: "var(--accent)", ...statusTile("watching") },
+        {
+          label: "Fast growers", value: String(fastCount), color: "var(--green)", active: fastOnly,
+          sub: fastOnly ? "Showing only these · click again for all" : `${fmt(FAST_MIN)}+ visits, up from <${fmt(FAST_FROM)} or doubled`,
+          onClick: () => { if (fastOnly) setFastOnly(false); else { setFastOnly(true); setSortBy("mom_pct"); setSortDir("desc"); jump() } },
+        },
         {
           label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)",
           sub: adsSorted ? "Sorted most ads first · click again to reset" : "Click to sort most ads first", active: adsSorted,
@@ -309,6 +340,19 @@ export default function CompetitorsPage() {
         </>
       }
     >
+      {syncInfo && wantMonth && (
+        <div className="mb-3 px-3 py-2 rounded-xl text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1"
+          style={{ background: upToDate >= competitors.length * 0.9 ? "rgba(48,209,88,0.08)" : "rgba(255,159,10,0.08)", border: `1px solid ${upToDate >= competitors.length * 0.9 ? "rgba(48,209,88,0.25)" : "rgba(255,159,10,0.3)"}` }}>
+          <span className="font-medium" style={{ color: "var(--text)" }}>TrendTrack sync</span>
+          <span style={{ color: "var(--text-muted)" }}>
+            {monthName(wantMonth)} numbers in for <b style={{ color: "var(--text)" }}>{upToDate}</b> of {competitors.length} stores
+          </span>
+          <span style={{ color: "var(--text-dim)" }}>
+            {lastRun ? `Last check ${new Date(lastRun.ran_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}${lastRun.result?.refreshed != null ? ` · ${lastRun.result.refreshed} refreshed` : ""}${lastRun.result?.remaining ? ` · ${lastRun.result.remaining} to go (continues by itself)` : ""}${lastRun.result?.waiting ? ` · ${lastRun.result.waiting} not updated by TrendTrack yet (checked again tomorrow)` : ""}` : "No automatic check has run yet"}
+          </span>
+          {lastErr && <span style={{ color: "var(--red)" }}>Error: {lastErr}</span>}
+        </div>
+      )}
       <div id="competitor-list" />
       <FilterBar right={<span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {competitors.length}</span>}>
         <input type="text" placeholder="Search domain, name, niche…" value={search} onChange={(e) => setSearch(e.target.value)}
@@ -447,6 +491,10 @@ function CompetitorRow({
             className="hover:underline font-medium" style={{ color: "var(--accent)" }}>
             {c.domain || c.store_name}
           </a>
+          {isFastGrower(c) && (
+            <span className="ml-1.5 text-[10.5px] px-1.5 py-[1px] rounded-full align-middle" title={`${fmt(c.prior_month_visits)} → ${fmt(c.last_full_month_visits)} visits in a month`}
+              style={{ background: "rgba(48,209,88,0.14)", color: "var(--green)" }}>Fast grower</span>
+          )}
           {c.niche && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{c.niche}</div>}
         </td>
         <td className={`${TD} text-right tabular-nums`}>{fmt(c.monthly_visits)}</td>

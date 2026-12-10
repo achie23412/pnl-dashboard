@@ -61,13 +61,31 @@ export function competitorCategory(c: Pick<Competitor, "season_category" | "nich
 }
 
 async function loadCompetitors(): Promise<Competitor[]> {
-  const { data, error } = await getServiceClient()
-    .from("competitors")
-    .select("domain,store_name,niche,markets,status,season_category,trendtrack_id,tt_history_at,visits_month,last_full_month_visits,prior_month_visits,last_synced")
-    .not("domain", "is", null)
-  if (error) throw new Error(`competitors: ${error.message}`)
-  return ((data || []) as Competitor[]).filter((c) => c.domain && c.status !== "removed" && c.status !== "rejected")
+  // In pages: the database returns at most 1000 rows per request (1,400 stores were cut to 1,000)
+  const all: Competitor[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await getServiceClient()
+      .from("competitors")
+      .select("domain,store_name,niche,markets,status,season_category,trendtrack_id,tt_history_at,visits_month,last_full_month_visits,prior_month_visits,last_synced")
+      .not("domain", "is", null)
+      .order("domain", { ascending: true })
+      .range(from, from + 999)
+    if (error) throw new Error(`competitors: ${error.message}`)
+    all.push(...((data || []) as Competitor[]))
+    if (!data || data.length < 1000) break
+  }
+  return all.filter((c) => c.domain && c.status !== "removed" && c.status !== "rejected")
 }
+
+// When to look a store up again (free lookups, 0 credits):
+//   - new month and TrendTrack hasn't switched to it yet for this store: once a day (RETRY_H)
+//   - month already in: once a week (FRESH_DAYS), for the latest visits and active ads
+//   - TrendTrack switches to the new month a few days after the 1st. Until then it still answers
+//     with the old month's number; we don't save that as the new month. After SWITCH_DAY we
+//     accept the number anyway (a store whose visits really didn't change).
+const RETRY_H = 20
+const FRESH_DAYS = 7
+const SWITCH_DAY = 15
 
 // ------------------------------------------------------------------ monthly re-check
 
@@ -80,6 +98,7 @@ export interface SnapshotResult {
   notFound: string[]
   errors: string[]
   remaining: number
+  waiting?: number // stores where TrendTrack hasn't switched to the new month yet
   historySkipped?: string
 }
 
@@ -99,7 +118,12 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; histor
   const comps = await loadCompetitors()
   const thisMonthStart = monthStart()
   const done = (c: Competitor) => c.visits_month === ym && !!c.last_synced && c.last_synced.slice(0, 10) >= thisMonthStart
-  const todo = comps.filter((c) => opts.force || !done(c) || !c.tt_history_at)
+  const age = (c: Competitor) => (c.last_synced ? Date.now() - Date.parse(c.last_synced) : Infinity)
+  const due = (c: Competitor) => opts.force || (done(c) ? age(c) > FRESH_DAYS * 86_400_000 : age(c) > RETRY_H * 3_600_000)
+  const todo = comps
+    .filter((c) => due(c) || (!c.tt_history_at && historiesLeft > 0))
+    .sort((a, b) => (a.last_synced || "").localeCompare(b.last_synced || "")) // longest unchecked first
+  const dayOfMonth = new Date().getUTCDate()
   out.stores = comps.length
 
   // the month before, from saved history (for MoM when the store had no number for it yet)
@@ -110,7 +134,7 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; histor
   const work = async (c: Competitor) => {
     const now = new Date().toISOString()
     const patch: Record<string, unknown> = {}
-    if (opts.force || !done(c)) {
+    if (due(c)) {
       const shop = await lookupShop(c.domain)
       if (!shop) {
         out.notFound.push(c.domain)
@@ -119,7 +143,11 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; histor
       }
       Object.assign(patch, { trendtrack_id: shop.id, last_synced: now, last_checked: now.slice(0, 10) })
       if (shop.activeAds != null) patch.active_ads = shop.activeAds
-      if (shop.monthlyVisits != null) {
+      // TrendTrack still on the old month for this store (same number as last month's): keep the
+      // old month, look again tomorrow
+      const notSwitched = c.visits_month !== ym && shop.monthlyVisits != null && shop.monthlyVisits === c.last_full_month_visits && dayOfMonth < SWITCH_DAY
+      if (notSwitched) out.waiting = (out.waiting || 0) + 1
+      if (shop.monthlyVisits != null && !notSwitched) {
         patch.monthly_visits = shop.monthlyVisits
         // new month: last month's number becomes the "prior" one
         if (c.visits_month !== ym) {
