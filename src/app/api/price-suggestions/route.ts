@@ -174,6 +174,11 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 
     const metrics = { roas, be_roas: beRoas, units_sold: p.units_sold, ad_spend: spend, cogs_usd: p.cogs_usd, cogs_local: cogs, margin_pct: productMargin != null ? Math.round(productMargin * 1000) / 10 : null }
 
+    // Coach Kevin (9 Dec 2026): a Google product with a 30-day ROAS under 1.9 goes to the Drafting System
+    // (draft it). It never gets a price raise, so every raise rule below starts at ROAS 1.9 for Google.
+    // No ROAS (no ad spend) is not "under 1.9".
+    const googleUnder19 = isGoogle && hasRoas && roas < 1.9
+
     // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a
     // 30-day ROAS of 1.9–2.2 is kept live (never drafted), so raise the price 10% once first to get a better
     // margin. Under 1.9 it's drafted (no price step). The raise has a 7-day cooldown; after that it drops off.
@@ -190,8 +195,8 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       continue
     }
 
-    // Rule 1: Thin margin (margin < 25%) — applies to ALL stores with COGS data
-    if (productMargin !== null && productMargin < 0.25 && cogs !== null && cogs > 0 && p.cogs_usd !== null) {
+    // Rule 1: Thin margin (margin < 25%) — all stores with COGS data (Google: ROAS 1.9+ or no ROAS)
+    if (!googleUnder19 && productMargin !== null && productMargin < 0.25 && cogs !== null && cogs > 0 && p.cogs_usd !== null) {
       const targetMargin = 0.35
       const targetPrice = cogs / (1 - targetMargin - txnRate)
       const step = ladderStep(price, targetPrice)
@@ -212,19 +217,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       }
     }
 
-    // Rule 2: ROAS downtrend — SOP rule 9: 30-day ROAS 1.7–2.2 (below 1.7 = rule 8, draft) → raise price 10% (Google only)
-    if (isGoogle && hasRoas && roas >= 1.7 && roas <= 2.2 && spend >= MIN_SPEND_GOOGLE) {
-      const newPrice = Math.ceil(price * 1.10 * 100) / 100
-      suggestions.push({
-        product_name: p.product_name, store: p.store, current_price: price,
-        suggested_price: newPrice, change_pct: 10,
-        rule: "ROAS downtrend", rule_id: "roas_downtrend",
-        reason: `ROAS ${roas.toFixed(2)}x (between 1.7–2.2). Ascend Drafting SOP rule 9: raise price ≥10%, re-check after 7 days.`,
-        priority: "high", metrics, cooldown_until: null,
-        target_price: null, steps_info: "", all_steps: [],
-      })
-      continue
-    }
+    // (Old rule 2 "ROAS 1.7–2.2 → +10%" is gone: under 1.9 is drafted (Kevin), and 1.9–2.2 is rule 0.)
 
     // Rule 3: Possibly overpriced — ROAS > 5 but very few sales (Google only)
     if (isGoogle && hasRoas && roas > 5 && p.units_sold <= 2 && spend >= MIN_SPEND_GOOGLE) {
@@ -240,8 +233,8 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       continue
     }
 
-    // Rule 4: Below break-even with spend — losing money
-    if (beRoas !== null && hasRoas && roas < beRoas && roas > 0 && spend >= MIN_SPEND_GOOGLE) {
+    // Rule 4: Below break-even with spend — losing money (Google: ROAS 1.9+ only)
+    if (!googleUnder19 && beRoas !== null && hasRoas && roas < beRoas && roas > 0 && spend >= MIN_SPEND_GOOGLE) {
       const gap = ((beRoas - roas) / beRoas) * 100
       if (gap > 15) {
         const increase = Math.min(gap * 0.4, MAX_STEP_PCT)
@@ -258,8 +251,8 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       }
     }
 
-    // Rule 5: COGS% too high (> 40% of price) — applies to ALL stores with COGS data
-    if (cogs !== null && cogs > 0 && p.cogs_usd !== null && price > 0 && (cogs / price) > 0.40) {
+    // Rule 5: COGS% too high (> 40% of price) — all stores with COGS data (Google: ROAS 1.9+ or no ROAS)
+    if (!googleUnder19 && cogs !== null && cogs > 0 && p.cogs_usd !== null && price > 0 && (cogs / price) > 0.40) {
       const cogsPct = (cogs / price) * 100
       const targetPrice = cogs / 0.30
       const step = ladderStep(price, targetPrice)
@@ -300,7 +293,7 @@ const cachedSuggestions = unstable_cache(
     const stores: StoreSummary[] = catalog.stores || []
     return { suggestions: generateSuggestions(products, stores, await fetchLatestEurRates()), period: catalog.period }
   },
-  ["price-suggestions-v4"],
+  ["price-suggestions-v5"],
   { revalidate: 1800 },
 )
 
@@ -315,7 +308,7 @@ export async function GET(req: NextRequest) {
     const catalog = { period: base.period }
 
     const sb = getServiceClient()
-    // "Raise before draft" is one raise only: raised 7–45 days ago and still under 1.7 → off the list (draft)
+    // "Raise before draft" is one raise only: raised 7–45 days ago → off the list (under 1.9 it is drafted instead)
     const { data: olderRaises } = await sb.from("price_changes").select("product_name, store, created_at")
       .eq("status", "applied").gte("created_at", new Date(Date.now() - 45 * 86400000).toISOString())
       .lt("created_at", new Date(Date.now() - 7 * 86400000).toISOString())
@@ -428,7 +421,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: insertErr.message }, { status: 500 })
   }
 
-  // Multi-step: create a price_ladder entry for auto-advance
+  // Multi-step: create a price_ladder entry (the Price Ladder page checks orders after 7 days; you click Next step)
   let ladder_id: number | null = null
   if (Array.isArray(all_steps) && all_steps.length > 1 && target_price) {
     const steps = [old_price, ...all_steps.map((s: { price: number }) => s.price)]
@@ -457,7 +450,7 @@ export async function POST(req: NextRequest) {
     success: true, change,
     ladder_id,
     message: ladder_id
-      ? `Step 1 logged (Shopify push coming when tokens are set up). ${all_steps.length - 1} more steps will auto-advance every 7 days.`
+      ? `Step 1 logged (Shopify push coming when tokens are set up). ${all_steps.length - 1} more steps are on the Price Ladder page: after 7 days it checks orders, then you click Next step.`
       : "Logged. Shopify push coming when tokens are set up.",
   })
 }

@@ -5,7 +5,7 @@ import { FixBanner } from "@/components/FixBanner"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, STOPPED_STORES } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 
@@ -58,6 +58,8 @@ function fmtDate(iso: string) {
 
 export default function OrderIssuesPage() {
   const [orders, setOrders] = useState<Order[]>([])
+  // Issues of stopped stores (Blinky, 26 Nov 2026): not open issues any more, only counted in a note
+  const [stoppedIssues, setStoppedIssues] = useState<Record<string, number>>({})
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -87,7 +89,10 @@ export default function OrderIssuesPage() {
       const issues = (data.orders as Order[]).filter(
         (o) => o.status === "address_error" || o.status === "waiting_process" || o.quote_pending
       )
-      setOrders(issues)
+      const stopped: Record<string, number> = {}
+      for (const o of issues) if (STOPPED_STORES[o.store]) stopped[o.store] = (stopped[o.store] || 0) + 1
+      setStoppedIssues(stopped)
+      setOrders(issues.filter((o) => !STOPPED_STORES[o.store]))
       setSummary(data.summary)
     } catch (e) {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
@@ -147,6 +152,11 @@ export default function OrderIssuesPage() {
       }
     >
       <FixBanner />
+      {Object.keys(stoppedIssues).length > 0 && (
+        <div className="mb-3 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+          Left out: {Object.entries(stoppedIssues).map(([s, n]) => `${n} ${s} order${n === 1 ? "" : "s"} (store stopped ${STOPPED_STORES[s]})`).join(", ")}. Those are no open issues for the team.
+        </div>
+      )}
       <div id="issues-table" />
       <FilterBar
         right={

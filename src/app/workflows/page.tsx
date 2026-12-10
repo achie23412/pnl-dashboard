@@ -436,7 +436,7 @@ export default function WorkflowsPage() {
     },
     {
       name: "Volume discount tracker",
-      what: "Shows products that sold 20 or 60 units in 30 days. Units come from ShipGoods only, so USAdrop orders of the switched Google stores are not counted yet. Also what we asked the supplier and the prices we agreed.",
+      what: "Shows products that sold 20 or 60 units in 30 days. Units come from ShipGoods plus the USAdrop orders of the switched Google stores (from Shopify). Also what we asked the supplier and the prices we agreed.",
       when: "Always up to date, on Price Deductions",
       status: [data.priceAsked ? `${data.priceAsked} waiting on supplier` : "Up to date", data.priceAsked ? "amber" : "green"],
       result: "",

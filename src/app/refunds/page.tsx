@@ -252,7 +252,7 @@ export default function RefundsPage() {
     return () => clearInterval(t)
   }, [runCheck])
 
-  // Each refund's ShipGoods order: COGS, shipping, net loss
+  // Each refund's supplier order (ShipGoods, or USAdrop for the Google stores after their switch): COGS, shipping, net loss
   const loadLoss = useCallback((silent = false) => {
     return fetch("/api/refund-orders?days=120", { cache: "no-store" })
       .then((r) => r.json())
@@ -871,16 +871,16 @@ export default function RefundsPage() {
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] pt-1.5" style={{ color: "var(--text-muted)" }}>
                             {loss[r.id].matched ? (
                               <>
-                                <span style={{ color: "var(--text-dim)" }}>ShipGoods order:</span>
+                                <span style={{ color: "var(--text-dim)" }}>{loss[r.id].source === "usadrop" ? "USAdrop order:" : "ShipGoods order:"}</span>
                                 {loss[r.id].items.map((i, k) => (
                                   <span key={k}>{i.qty}× {i.title} (${i.cost_usd.toFixed(2)})</span>
                                 ))}
-                                <span>COGS ${loss[r.id].cogs_usd.toFixed(2)} = €{loss[r.id].cogs_eur.toFixed(2)}</span>
-                                <span>Shipping ${loss[r.id].shipping_usd.toFixed(2)} = €{loss[r.id].shipping_eur.toFixed(2)}</span>
+                                <span>COGS ${loss[r.id].cogs_usd.toFixed(2)} = €{loss[r.id].cogs_eur.toFixed(2)}{loss[r.id].source === "usadrop" ? (loss[r.id].cogs_estimated ? " (estimate: USAdrop quote × qty, store average where there is no quote yet)" : " (USAdrop quote × qty, shipping included)") : ""}</span>
+                                {loss[r.id].source !== "usadrop" && <span>Shipping ${loss[r.id].shipping_usd.toFixed(2)} = €{loss[r.id].shipping_eur.toFixed(2)}</span>}
                                 {loss[r.id].recovered_usd > 0 && <span>Recovered from ShipGoods ${loss[r.id].recovered_usd.toFixed(2)}</span>}
                               </>
                             ) : (
-                              <span style={{ color: "var(--text-dim)" }}>No ShipGoods order for this refund (not shipped yet, or not loaded yet)</span>
+                              <span style={{ color: "var(--text-dim)" }}>No ShipGoods or USAdrop order for this refund (not shipped yet, or not loaded yet)</span>
                             )}
                             <span className="font-medium" style={{ color: "var(--red)" }}>
                               Net loss €{loss[r.id].net_loss_eur.toFixed(2)}

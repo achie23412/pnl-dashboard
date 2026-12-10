@@ -22,7 +22,7 @@ interface PageShellProps {
   filters?: boolean // unused: pages put their own filters in a FilterBar
   actions?: React.ReactNode // buttons/pickers on the right of the title
   children?: React.ReactNode
-  supplierNote?: "shipgoods-only" | "cogs" // USAdrop switch line under the header (supplier / COGS pages)
+  supplierNote?: "shipgoods-only" | "cogs" | "usadrop-included" // USAdrop switch line under the header (supplier / COGS pages)
 }
 
 export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children, supplierNote }: PageShellProps) {

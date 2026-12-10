@@ -3,6 +3,7 @@ import { generateSteps } from "@/lib/price-ladder-steps"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
+import { checkLadder, catalogUnits, stepDates, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
 
 export const maxDuration = 30
 
@@ -74,6 +75,8 @@ async function fetchCatalog(
   }
 }
 
+const ladderStatus = (l: object) => (l as { status?: string }).status
+
 function cogsPct(store: string, price: number, actualCogs: number | null): number | null {
   const cogs = actualCogs ?? AVG_COGS_PER_ORDER[store]
   if (!cogs || price <= 0) return null
@@ -115,7 +118,11 @@ export async function GET(req: NextRequest) {
     const pmap = new Map<string, CatalogProduct>()
     for (const p of catalog.products) pmap.set(`${p.product_name}::${p.store}`, p)
 
-    const enriched = (ladders || []).map((ladder: Record<string, unknown>) => {
+    const units = catalogUnits(origin, { cookie: session ? `${SESSION_COOKIE}=${session}` : "" })
+    type Row = Record<string, unknown> & { id: number; store: string; product_name: string; current_step: number; created_at: string; max_drop_pct?: number | null }
+    const logRows = logs as { ladder_id: number; changed_at: string }[]
+
+    const enriched = await Promise.all((ladders || []).map(async (ladder: Row) => {
       const steps: number[] = (ladder.steps as number[]) || []
       const currentStep = (ladder.current_step as number) || 0
       const currentPrice = steps[currentStep] ?? (ladder.start_price as number)
@@ -123,19 +130,35 @@ export async function GET(req: NextRequest) {
       const isLast = currentStep >= steps.length - 1
 
       const product = pmap.get(`${ladder.product_name}::${ladder.store}`)
-      const ordersDay =
-        product && product.units_sold > 0
-          ? Math.round((product.units_sold / catalog.period_days) * 100) / 100
-          : null
       const cogs = product?.cogs_usd ?? null
 
       const lastLog = logs.find((l: Record<string, unknown>) => l.ladder_id === ladder.id)
-      const lastStepOrdersDay = (lastLog?.orders_day_before as number) ?? null
       const lastStepDate = (lastLog?.changed_at as string) ?? null
+      const { stepStart } = stepDates(ladder, logRows)
+      const stepDays = daysOnStep(stepStart)
 
-      let ordersDrop: number | null = null
-      if (ordersDay !== null && lastStepOrdersDay !== null && lastStepOrdersDay > 0) {
-        ordersDrop = Math.round(((ordersDay - lastStepOrdersDay) / lastStepOrdersDay) * 1000) / 10
+      // Orders check (the cron saves it each morning; never moves the price by itself). Not saved yet
+      // for this step (or the columns aren't there) → work it out now and try to save it.
+      let check: LadderCheck | null = null
+      const active = ladder.status === "active" && !isLast && currentStep >= 1 && stepDays >= LADDER_MIN_DAYS
+      if (active && ladder.check_status && ladder.checked_at && String(ladder.checked_at) >= stepStart) {
+        check = {
+          status: ladder.check_status === "ready" ? "ready" : "wait",
+          reason: String(ladder.check_reason || ""),
+          this_step_orders_day: ladder.check_this_orders_day != null ? Number(ladder.check_this_orders_day) : null,
+          prev_step_orders_day: ladder.check_prev_orders_day != null ? Number(ladder.check_prev_orders_day) : null,
+          change_pct: ladder.check_change_pct != null ? Number(ladder.check_change_pct) : null,
+          checked_at: String(ladder.checked_at),
+        }
+      } else if (active) {
+        check = await checkLadder(ladder, logRows, units).catch(() => null)
+        if (check) {
+          await sb.from("price_ladders").update({
+            check_status: check.status, check_reason: check.reason,
+            check_this_orders_day: check.this_step_orders_day, check_prev_orders_day: check.prev_step_orders_day,
+            check_change_pct: check.change_pct, checked_at: check.checked_at,
+          }).eq("id", ladder.id).then(() => {}, () => {}) // columns missing (supabase/price-ladder-check.sql not run): just show it
+        }
       }
 
       const maxDrop = (ladder.max_drop_pct as number) || 15
@@ -148,15 +171,15 @@ export async function GET(req: NextRequest) {
         advanceReason = "Already at target price"
       } else if (currentStep === 0) {
         canAdvance = true
-        advanceReason = "First step — ready to advance"
-      } else if (ordersDrop !== null && ordersDrop < -maxDrop) {
-        advanceReason = `Orders dropped ${Math.abs(ordersDrop).toFixed(1)}% (threshold: ${maxDrop}%)`
+        advanceReason = "No price change yet. Ready for the first step"
+      } else if (stepDays < LADDER_MIN_DAYS) {
+        const left = LADDER_MIN_DAYS - stepDays
+        advanceReason = `Wait: ${left} more day${left === 1 ? "" : "s"} on this price, then the orders are checked (${LADDER_MIN_DAYS} full days per step)`
+      } else if (check) {
+        canAdvance = check.status === "ready"
+        advanceReason = check.reason
       } else {
-        canAdvance = true
-        advanceReason =
-          ordersDay !== null
-            ? `Orders held (${ordersDrop !== null ? (ordersDrop >= 0 ? "+" : "") + ordersDrop.toFixed(1) + "%" : "no prior data"})`
-            : "No orders data — advance at your discretion"
+        advanceReason = "Wait: the orders check could not run. It runs again tomorrow morning"
       }
 
       return {
@@ -169,22 +192,25 @@ export async function GET(req: NextRequest) {
         cogs_usd: cogs,
         cogs_pct_current: cogsPct(ladder.store as string, currentPrice, cogs),
         cogs_pct_next: nextPrice ? cogsPct(ladder.store as string, nextPrice, cogs) : null,
-        current_orders_day: ordersDay,
-        last_step_orders_day: lastStepOrdersDay,
+        cogs_estimated: cogs == null,
+        days_on_step: stepDays,
+        current_orders_day: check?.this_step_orders_day ?? null,
+        last_step_orders_day: check?.prev_step_orders_day ?? null,
         last_step_date: lastStepDate,
-        orders_drop_pct: ordersDrop,
+        orders_drop_pct: check?.change_pct ?? null,
+        max_drop_pct: maxDrop,
         can_advance: canAdvance,
         advance_reason: advanceReason,
       }
-    })
+    }))
 
     return NextResponse.json({
       ladders: enriched,
       summary: {
         total: enriched.length,
-        active: enriched.filter((l: Record<string, unknown>) => l.status === "active").length,
-        ready: enriched.filter((l: Record<string, unknown>) => l.can_advance && !l.is_last).length,
-        completed: enriched.filter((l: Record<string, unknown>) => l.status === "completed").length,
+        active: enriched.filter((l) => ladderStatus(l) === "active").length,
+        ready: enriched.filter((l) => l.can_advance && !l.is_last).length,
+        completed: enriched.filter((l) => ladderStatus(l) === "completed").length,
       },
     })
   } catch (err) {

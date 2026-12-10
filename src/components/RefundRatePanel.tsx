@@ -95,8 +95,8 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
         </div>
       )}
       <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        Orders = ShipGoods orders with the product since {data.since} (plus refunded orders that never shipped). Refunds come from the refund log (Shopify refunds are imported automatically; rejected ones don&apos;t count).
-        Net loss = refund + COGS not recovered from ShipGoods on full refunds; a partial refund counts the refund only. All in EUR.
+        Orders = ShipGoods orders with the product since {data.since}, plus USAdrop orders of the Google stores from their switch order (from Shopify), plus refunded orders that never shipped. Refunds come from the refund log (Shopify refunds are imported automatically; rejected ones don&apos;t count).
+        Net loss = refund + COGS not recovered from ShipGoods on full refunds; a partial refund counts the refund only. USAdrop orders: COGS = USAdrop quote × quantity (store average until the product has a quote, an estimate); there is no data on money USAdrop pays back, so none is subtracted. All in EUR.
       </div>
     </Panel>
   )

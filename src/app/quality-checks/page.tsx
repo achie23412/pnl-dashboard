@@ -15,6 +15,7 @@ import {
 } from "@/lib/product-complaints"
 import type { ProductFlag } from "@/app/api/product-flags/route"
 import { QC_SALES, QC_STATUSES, QC_REPLY_HOURS, QC_MIN_PHOTOS, QC_MAX_REMINDERS, qcMissing, slackThreadUrl, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "@/lib/qc-constants"
+import { STOPPED_STORES } from "@/lib/constants"
 
 // Where a 5-sales quality check stands, from its row in cs_product_flags (kind "qc") and the Slack sync
 type QcStage = "todo" | "waiting" | "late" | "replied" | "done" | "problem" | "drafted"
@@ -176,10 +177,12 @@ export default function QualityChecksPage() {
       const other = ev.length - quality - size
       const sold = u?.units || 0
       const rate = sold > 0 ? quality / sold : null
-      const level: Level = rate != null && rate >= QUALITY_RATE && sold >= QUALITY_MIN_UNITS ? "flag"
-        : (rate != null && rate >= QUALITY_RATE) || (rate != null && rate >= QUALITY_RATE / 2 && quality >= 2) || (sold === 0 && quality >= 2) ? "watch" : "ok"
       const flag = flagMap.get(key)
       const store = ev[0]?.store || flag?.store || u?.product.store || ""
+      // A stopped store (Blinky) is never flagged: its products are off sale and there's no supplier to ask
+      const level: Level = STOPPED_STORES[store] ? "ok"
+        : rate != null && rate >= QUALITY_RATE && sold >= QUALITY_MIN_UNITS ? "flag"
+        : (rate != null && rate >= QUALITY_RATE) || (rate != null && rate >= QUALITY_RATE / 2 && quality >= 2) || (sold === 0 && quality >= 2) ? "watch" : "ok"
       const product = ev[0]?.product || flag?.product_title || u?.product.product_name || ""
       return { key, store, product, productId: u?.product.product_ids?.[0], sold, quality, size, other, rate, level, events: ev, flag }
     }).sort((a, b) => ({ flag: 0, watch: 1, ok: 2 }[a.level] - { flag: 0, watch: 1, ok: 2 }[b.level]) || (b.rate || 0) - (a.rate || 0))

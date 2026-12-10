@@ -4,7 +4,7 @@
 // for every item that has a quote in the USAdrop quote sheet. An item without a quote uses the store's
 // average cost per order (AVG_COGS_PER_ORDER) and is listed as "missing quote" so someone adds it.
 // Orders come straight from each store's Shopify (line items), counted on the store's local day.
-import { SHOPIFY_STORES, STORE_TIMEZONE, AVG_COGS_PER_ORDER, USADROP_QUOTE_SHEET_ID, USADROP_QUOTE_SHEET_GID } from "@/lib/constants"
+import { SHOPIFY_STORES, STORE_TIMEZONE, AVG_COGS_PER_ORDER, AVG_COGS_IS_ESTIMATE, USADROP_QUOTE_SHEET_ID, USADROP_QUOTE_SHEET_GID } from "@/lib/constants"
 import { loadUsadropSwitch, isUsadropOrder, orderKey } from "@/lib/usadrop-switch"
 import { gql } from "@/lib/shopify-direct"
 import { getShopifyToken } from "@/lib/shopify-sessions"
@@ -29,13 +29,24 @@ export async function shipgoodsBilledOrders(from: string, to: string): Promise<S
 }
 
 export type UsadropMissing = { store: string; handle: string; title: string; variant: string; qty: number }
+export type UsadropLine = {
+  product_id: string | null // Shopify product id
+  handle: string
+  title: string
+  variant: string
+  qty: number
+  cost_usd: number // quote × qty, or store average × qty
+  quoted: boolean // false: costed at the store average (an estimate)
+}
 export type UsadropOrderCost = {
   store: string
   date: string // store's local day the order was placed
   order: string // Shopify order name, e.g. #1234
+  shopify_id: string | null // Shopify order id (refund log: shopify_order_id)
   cogs_usd: number
   quoted: number // items with a quote
   unquoted: number // items costed at the store average
+  items: UsadropLine[]
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
@@ -72,19 +83,30 @@ export async function fetchUsadropQuotes(): Promise<Map<string, number>> {
 const quoteFor = (quotes: Map<string, number>, store: string, handle: string, variant: string) =>
   quotes.get(`${norm(store)}|${handle}|${norm(variant)}`) ?? quotes.get(`${norm(store)}|${handle}|`) ?? null
 
+// Cost per item without its own quote. Normally the store's average (AVG_COGS_PER_ORDER). A store whose
+// average is only a placeholder (Helen Downey: the other Google stores' average) uses the average of
+// its own USAdrop quotes once it has any; the placeholder stays the last fallback.
+export function usadropStoreAverage(quotes: Map<string, number>, store: string): { avg: number; source: "store" | "own_quotes" | "placeholder" } {
+  if (!AVG_COGS_IS_ESTIMATE[store]) return { avg: AVG_COGS_PER_ORDER[store] || 0, source: "store" }
+  const pre = `${norm(store)}|`
+  let sum = 0, n = 0
+  quotes.forEach((v, k) => { if (k.startsWith(pre)) { sum += v; n++ } })
+  return n ? { avg: r2(sum / n), source: "own_quotes" } : { avg: AVG_COGS_PER_ORDER[store] || 0, source: "placeholder" }
+}
+
 // ---- Shopify orders with line items ----
 const ORDERS_Q = `query($q: String!, $after: String) {
   orders(first: 50, query: $q, after: $after, sortKey: CREATED_AT) {
     nodes {
-      name createdAt test cancelledAt
-      lineItems(first: 50) { nodes { title variantTitle quantity product { handle } } }
+      name legacyResourceId createdAt test cancelledAt
+      lineItems(first: 50) { nodes { title variantTitle quantity product { handle legacyResourceId } } }
     }
     pageInfo { hasNextPage endCursor }
   }
 }`
 type OrderNode = {
-  name: string; createdAt: string; test: boolean; cancelledAt: string | null
-  lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; product: { handle: string } | null }[] }
+  name: string; legacyResourceId?: string | null; createdAt: string; test: boolean; cancelledAt: string | null
+  lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; product: { handle: string; legacyResourceId?: string | null } | null }[] }
 }
 type Page = { orders: { nodes: OrderNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
 
@@ -120,7 +142,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
       const token = await getShopifyToken(cfg.domain, cfg.envKey)
       if (!token) throw new Error("no Shopify credentials")
       const day = new Intl.DateTimeFormat("en-CA", { timeZone: STORE_TIMEZONE[store] || "UTC", year: "numeric", month: "2-digit", day: "2-digit" })
-      const avg = AVG_COGS_PER_ORDER[store] || 0
+      const avg = usadropStoreAverage(quotes, store).avg
       // A day of margin each side covers the timezone; the local day is checked exactly below
       const q = `created_at:>=${shiftDay(start, -1)} created_at:<=${shiftDay(to, 2)}`
       let after: string | null = null
@@ -131,21 +153,24 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
           const d = day.format(new Date(o.createdAt))
           if (d < start || d > to || !isUsadropOrder(sw, store, d, o.name)) continue
           let cost = 0, quoted = 0, unquoted = 0
+          const items: UsadropLine[] = []
           for (const li of o.lineItems.nodes) {
             const qty = Number(li.quantity) || 0
             if (qty <= 0) continue
             const handle = norm(li.product?.handle || "")
             const variant = li.variantTitle || ""
             const quote = handle ? quoteFor(quotes, store, handle, variant) : null
-            if (quote != null) { cost += quote * qty; quoted += qty; continue }
+            const line = { product_id: li.product?.legacyResourceId ? String(li.product.legacyResourceId) : null, handle, title: li.title, variant, qty }
+            if (quote != null) { cost += quote * qty; quoted += qty; items.push({ ...line, cost_usd: r2(quote * qty), quoted: true }); continue }
             cost += avg * qty
             unquoted += qty
+            items.push({ ...line, cost_usd: r2(avg * qty), quoted: false })
             const mk = `${store}|${handle}|${norm(variant)}`
             const m = missing.get(mk) || { store, handle, title: li.title, variant, qty: 0 }
             m.qty += qty
             missing.set(mk, m)
           }
-          orders.push({ store, date: d, order: o.name, cogs_usd: r2(cost), quoted, unquoted })
+          orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items })
         }
         if (!data.orders.pageInfo.hasNextPage) break
         after = data.orders.pageInfo.endCursor
@@ -174,3 +199,31 @@ export async function usadropDailyCogs(from: string, to: string): Promise<{ rows
   }
 }
 
+
+// USAdrop orders ShipGoods didn't bill (those are in the ShipGoods data already: never count both).
+export async function usadropOnlyOrders(from: string, to: string): Promise<{ orders: UsadropOrderCost[]; errors: string[] }> {
+  const { orders, errors } = await usadropOrderCosts(from, to)
+  const errs = [...errors]
+  const sg = orders.length ? await shipgoodsBilledOrders(from, to).catch((e) => { errs.push(`ShipGoods check: ${e instanceof Error ? e.message : String(e)}`); return new Set<string>() }) : new Set<string>()
+  return { orders: orders.filter((o) => !sg.has(`${o.store}|${orderKey(o.order)}`)), errors: errs }
+}
+
+// Units and cost (USD) per product (store + Shopify title) on USAdrop orders. quoted_qty = units with a
+// USAdrop quote; the rest are costed at the store average (an estimate).
+export type UsadropProductUnits = { store: string; title: string; product_id: string | null; qty: number; cogs_usd: number; quoted_qty: number }
+export async function usadropProductUnits(from: string, to: string): Promise<{ products: UsadropProductUnits[]; errors: string[] }> {
+  const { orders, errors } = await usadropOnlyOrders(from, to)
+  const m = new Map<string, UsadropProductUnits>()
+  for (const o of orders) {
+    for (const li of o.items || []) {
+      const k = `${o.store}|${li.title}`
+      const u = m.get(k) || { store: o.store, title: li.title, product_id: li.product_id, qty: 0, cogs_usd: 0, quoted_qty: 0 }
+      u.qty += li.qty
+      u.cogs_usd = r2(u.cogs_usd + li.cost_usd)
+      if (li.quoted) u.quoted_qty += li.qty
+      if (!u.product_id && li.product_id) u.product_id = li.product_id
+      m.set(k, u)
+    }
+  }
+  return { products: Array.from(m.values()).sort((a, b) => b.qty - a.qty), errors }
+}

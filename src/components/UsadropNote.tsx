@@ -3,6 +3,7 @@
 // from which order (Store Settings → "Supplier: switch to USAdrop"). Hidden while nothing has switched.
 //   kind "shipgoods-only": the page only has ShipGoods data, so newer orders of those stores aren't on it
 //   kind "cogs": COGS of those orders come from the USAdrop quote sheet (store average until a quote exists)
+//   kind "usadrop-included": the page counts those orders too (from Shopify, costed like the P&L)
 import { useEffect, useState } from "react"
 import Link from "next/link"
 
@@ -11,7 +12,8 @@ let cache: Promise<Row[]> | null = null
 const load = () => (cache ||= fetch("/api/store-settings").then((r) => r.json()).then((j) => (j.rows || []) as Row[]).catch(() => { cache = null; return [] }))
 const nice = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })
 
-export function UsadropNote({ kind }: { kind: "shipgoods-only" | "cogs" }) {
+export type UsadropNoteKind = "shipgoods-only" | "cogs" | "usadrop-included"
+export function UsadropNote({ kind }: { kind: UsadropNoteKind }) {
   const [rows, setRows] = useState<Row[] | null>(null)
   useEffect(() => { load().then(setRows) }, [])
   const on = (rows || []).filter((r) => r.usadrop_from_order)
@@ -22,7 +24,9 @@ export function UsadropNote({ kind }: { kind: "shipgoods-only" | "cogs" }) {
       <span className="font-semibold" style={{ color: "var(--text)" }}>USAdrop fulfils: </span>{list}.{" "}
       {kind === "shipgoods-only"
         ? "This page only has ShipGoods data, so those stores' orders from then on aren't here (older ones are)."
-        : "COGS for those orders = USAdrop quote × quantity (store average until the product has a quote); older orders keep ShipGoods costs."}{" "}
+        : kind === "usadrop-included"
+          ? "Those orders are counted here too, from Shopify. Their cost = USAdrop quote × quantity (store average until the product has a quote, an estimate). Older orders use ShipGoods data."
+          : "COGS for those orders = USAdrop quote × quantity (store average until the product has a quote); older orders keep ShipGoods costs."}{" "}
       <Link href="/store-settings" className="underline" style={{ color: "var(--accent)" }}>Change</Link>
     </div>
   )

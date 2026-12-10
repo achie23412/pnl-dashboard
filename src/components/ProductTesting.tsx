@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react"
 import { db } from "@/lib/db-client"
 import { useLiveReload } from "@/lib/live"
-import { STORES, STORE_COLORS, AVG_COGS_PER_ORDER, STORE_SHEET_TAB, COGS_SHEET_ID } from "@/lib/constants"
+import { STORES, STORE_COLORS, AVG_COGS_PER_ORDER, AVG_COGS_IS_ESTIMATE, STORE_SHEET_TAB, COGS_SHEET_ID } from "@/lib/constants"
 import type { ProductTest } from "@/lib/types"
 import { PillSelect } from "@/components/PillSelect"
 import { ProductLink } from "@/components/ProductLink"
@@ -513,7 +513,7 @@ export function ProductTesting() {
               />
             </div>
             <div>
-              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>COGS per order</label>
+              <label className="block text-[10.5px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-dim)" }}>COGS per order{AVG_COGS_IS_ESTIMATE[form.store] && form.cogs_per_order === AVG_COGS_PER_ORDER[form.store] ? " (estimate)" : ""}</label>
               <input
                 type="number"
                 step="0.01"

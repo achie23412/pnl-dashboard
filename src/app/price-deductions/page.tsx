@@ -1,5 +1,6 @@
 "use client"
-// Price Deductions: volume tiers with the supplier. Units per product from ShipGoods (last 30 days);
+// Price Deductions: volume tiers with the supplier. Units per product from ShipGoods plus the Google
+// stores' USAdrop orders (from Shopify; cost = USAdrop quote × qty, store average until a quote exists), last 30 days;
 // at 20 units ask for a volume discount (tier 1), at 60 a bigger one (tier 2). Track what was asked
 // and agreed, and the saving per month.
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
@@ -13,8 +14,10 @@ import { ProductLink } from "@/components/ProductLink"
 import type { ProductFlag } from "@/app/api/product-flags/route"
 import { PRICE_TIERS, PRICE_REPLY_HOURS, type PriceData } from "@/lib/price-deductions"
 import { slackThreadUrl } from "@/lib/qc-constants"
+import { STOPPED_STORES } from "@/lib/constants"
 
 type SupplierProduct = { title: string; variant_title: string | null; store: string; total_qty: number; total_cogs: number; avg_cost: number; quote_price: number | null; sale_price: number; cogs_pct: number | null }
+type UsadropUnits = { store: string; title: string; qty: number; cogs_usd: number; quoted_qty: number }
 const TIERS = PRICE_TIERS
 const NEAR = 0.75 // within 75% of the next tier
 const usd = (n: number) => `$${n.toFixed(2)}`
@@ -26,6 +29,9 @@ const STATUSES = [
 
 export default function PriceDeductionsPage() {
   const [products, setProducts] = useState<SupplierProduct[] | null>(null)
+  // USAdrop orders of the Google stores (ShipGoods doesn't have them); null while loading or on error
+  const [usadrop, setUsadrop] = useState<UsadropUnits[] | null>(null)
+  const [usadropError, setUsadropError] = useState<string | null>(null)
   const [flags, setFlags] = useState<ProductFlag[]>([])
   const [error, setError] = useState<string | null>(null)
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
@@ -54,6 +60,12 @@ export default function PriceDeductionsPage() {
     }).catch((e) => {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
     })
+  const loadUsadrop = (silent = false) =>
+    fetch("/api/usadrop-cogs?products=1").then((r) => r.json()).then((d) => {
+      if (d.error) throw new Error(d.error)
+      setUsadrop(d.products || [])
+      setUsadropError(d.errors?.length ? d.errors.join("; ") : null)
+    }).catch((e) => { if (!silent) setUsadropError(e instanceof Error ? e.message : String(e)) })
   // Read the supplier's replies from the Slack threads, then show them
   const [slackMsg, setSlackMsg] = useState<string | null>(null)
   const [sending, setSending] = useState<string | null>(null)
@@ -63,6 +75,7 @@ export default function PriceDeductionsPage() {
   }).catch(() => {}), [loadFlags])
   useEffect(() => {
     loadProducts()
+    loadUsadrop()
     loadFlags()
     syncSlack()
   }, [loadFlags, syncSlack])
@@ -78,16 +91,25 @@ export default function PriceDeductionsPage() {
   useLiveReload(() =>
     Promise.all([
       loadProducts(true),
+      loadUsadrop(true),
       fetch("/api/product-flags?kind=price").then((r) => r.json()).then((d) => { if (Array.isArray(d.rows)) setFlags(d.rows) }).catch(() => {}),
     ])
   )
 
   const rows = useMemo(() => {
-    const by = new Map<string, { store: string; title: string; qty: number; cogs: number; quote: number | null; sale: number }>()
+    const by = new Map<string, { store: string; title: string; qty: number; cogs: number; quote: number | null; sale: number; usadropQty: number; estQty: number }>()
+    // Stopped stores (Blinky) are left out: no supplier to ask any more
     for (const p of products || []) {
+      if (STOPPED_STORES[p.store]) continue
       const k = `${p.store}|${p.title}`
       const prev = by.get(k)
-      by.set(k, { store: p.store, title: p.title, qty: (prev?.qty || 0) + p.total_qty, cogs: (prev?.cogs || 0) + p.total_cogs, quote: prev?.quote ?? p.quote_price, sale: p.sale_price || prev?.sale || 0 })
+      by.set(k, { store: p.store, title: p.title, qty: (prev?.qty || 0) + p.total_qty, cogs: (prev?.cogs || 0) + p.total_cogs, quote: prev?.quote ?? p.quote_price, sale: p.sale_price || prev?.sale || 0, usadropQty: prev?.usadropQty || 0, estQty: prev?.estQty || 0 })
+    }
+    for (const u of usadrop || []) {
+      if (STOPPED_STORES[u.store]) continue
+      const k = `${u.store}|${u.title}`
+      const prev = by.get(k)
+      by.set(k, { store: u.store, title: u.title, qty: (prev?.qty || 0) + u.qty, cogs: (prev?.cogs || 0) + u.cogs_usd, quote: prev?.quote ?? null, sale: prev?.sale || 0, usadropQty: (prev?.usadropQty || 0) + u.qty, estQty: (prev?.estQty || 0) + (u.qty - u.quoted_qty) })
     }
     const fmap = new Map(flags.map((f) => [`${f.store}|${f.product_title}`, f]))
     return Array.from(by.entries()).map(([key, r]) => {
@@ -100,7 +122,7 @@ export default function PriceDeductionsPage() {
       const saving = agreed != null && agreed < avg ? (avg - agreed) * r.qty : 0
       return { key, ...r, avg, tier, next, near, flag, agreed, saving }
     }).filter((r) => r.qty >= 5 || r.flag).sort((a, b) => b.tier - a.tier || b.qty - a.qty)
-  }, [products, flags])
+  }, [products, usadrop, flags])
 
   const pd = (r: { flag?: ProductFlag }) => ((r.flag?.data || {}) as PriceData)
   const tierLabel = (r: (typeof rows)[number]) => (r.tier === 2 ? "tier2" : r.tier === 1 ? "tier1" : r.near ? "near" : "below")
@@ -127,10 +149,10 @@ export default function PriceDeductionsPage() {
 
   return (
     <PageShell
-      supplierNote="shipgoods-only"
+      supplierNote="usadrop-included"
       title="Price Deductions"
       breadcrumb="Customer Service → Price Deductions"
-      description={`Ask the supplier for a lower price when we sell more. Units come from ShipGoods (last 30 days). At ${TIERS[0]} units, ask for a volume discount. At ${TIERS[1]} units, ask for a bigger one. Save what you asked and the agreed price. Then you see the saving.`}
+      description={`Ask the supplier for a lower price when we sell more. Units come from ShipGoods and, for the Google stores, from USAdrop orders (last 30 days). At ${TIERS[0]} units, ask for a volume discount. At ${TIERS[1]} units, ask for a bigger one. Save what you asked and the agreed price. Then you see the saving.`}
       stats={[
         { label: "Products", value: products ? String(rows.length) : "—", sub: showAll ? "5+ units in 30 days" : "5+ units in 30 days · click to see all", active: showAll, onClick: () => { setNearOnly(false); setFTier(EMPTY_FILTER) } },
         { label: `At tier 1 (${TIERS[0]})`, value: String(rows.filter((r) => r.tier === 1).length), ...tierTile("tier1") },
@@ -141,6 +163,7 @@ export default function PriceDeductionsPage() {
     >
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load ShipGoods data: {error}.</Notice>}
+      {usadropError && <Notice tone="warning">USAdrop orders: {usadropError}. Units of those orders may be missing.</Notice>}
       {slackMsg && <Notice tone="error">{slackMsg}</Notice>}
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: rows.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
@@ -154,7 +177,7 @@ export default function PriceDeductionsPage() {
 
       <div id="deductions-table" />
       {!products && !error && <Loading>Loading ShipGoods units and costs…</Loading>}
-      {products && shown.length === 0 && <EmptyState title="No products in this view">A product shows here after 5+ units shipped through ShipGoods in the last 30 days.</EmptyState>}
+      {products && shown.length === 0 && <EmptyState title="No products in this view">A product shows here after 5+ units in the last 30 days (ShipGoods or USAdrop).</EmptyState>}
       {products && shown.length > 0 && (
         <Panel pad={false} className="mb-4">
           <div className="overflow-x-auto">
@@ -171,14 +194,14 @@ export default function PriceDeductionsPage() {
                     <Fragment key={r.key}>
                       <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setPrice(r.agreed ? String(r.agreed) : ""); setNote(r.flag?.note || "") }}>
                         <td className={TD}><ProductLink store={r.store} name={r.title} maxWidth={260} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
-                        <td className={`${TD} text-right tabular-nums`}>{r.qty}</td>
+                        <td className={`${TD} text-right tabular-nums`}>{r.qty}{r.usadropQty > 0 && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>{r.usadropQty === r.qty ? "USAdrop" : `${r.usadropQty} USAdrop`}</div>}</td>
                         <td className={TD}>
                           <div className="flex items-center gap-2">
                             <div className="w-24 h-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}><div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: r.tier ? "var(--green)" : r.near ? "#fbbf24" : "#64b5ff" }} /></div>
                             <Badge tone={r.tier === 2 ? "green" : r.tier === 1 ? "green" : r.near ? "amber" : "grey"}>{r.tier === 2 ? "Tier 2" : r.tier === 1 ? `Tier 1 · ${TIERS[1] - r.qty} to tier 2` : `${target - r.qty} to tier 1`}</Badge>
                           </div>
                         </td>
-                        <td className={`${TD} text-right tabular-nums`}>{usd(r.avg)}</td>
+                        <td className={`${TD} text-right tabular-nums`} title={r.estQty > 0 ? `${r.estQty} USAdrop unit${r.estQty === 1 ? "" : "s"} without a quote: costed at the store average` : undefined}>{usd(r.avg)}{r.estQty > 0 && <div className="text-[10px]" style={{ color: "#ff9f0a" }}>estimate</div>}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.quote != null ? usd(r.quote) : "—"}</td>
                         <td className={TD}>
                           {meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="red">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
@@ -222,7 +245,7 @@ export default function PriceDeductionsPage() {
         </Panel>
       )}
       <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-        Units and costs come from ShipGoods order costs (USD), last 30 days. Same data as Supplier Costs. Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days. Products at {TIERS[0]}+ and {TIERS[1]}+ units are posted in the supplier&apos;s #price-deductions Slack channel by themselves; a reply in the thread as &quot;Old price | New price | Supplier | Valid from&quot; sets the status to Agreed with the new price.
+        Units and costs come from ShipGoods order costs (USD), last 30 days (same data as Supplier Costs), plus the Google stores&apos; USAdrop orders from Shopify: cost = USAdrop quote × quantity, or the store average until the product has a quote (marked &quot;estimate&quot;). Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days. Products at {TIERS[0]}+ and {TIERS[1]}+ units are posted in the supplier&apos;s #price-deductions Slack channel by themselves; a reply in the thread as &quot;Old price | New price | Supplier | Valid from&quot; sets the status to Agreed with the new price.
       </div>
     </PageShell>
   )

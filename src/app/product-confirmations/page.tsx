@@ -151,7 +151,6 @@ export default function ProductConfirmationsPage() {
                 <option>Carter & Collins</option>
                 <option>Susan & Allen</option>
                 <option>Helen Downey</option>
-                <option>Blinky</option>
                 <option>Lum&eacute;</option>
               </select>
             </div>

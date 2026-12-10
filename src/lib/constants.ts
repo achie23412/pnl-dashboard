@@ -95,7 +95,14 @@ export const AVG_COGS_PER_ORDER: Record<string, number> = {
   "Susan & Allen": 24.64,
   // No order history of its own yet: the average of the other 3 Google stores (W&F, C&C, S&A),
   // so a day without supplier costs is not counted as $0 COGS. Replace with its real average later.
+  // Last fallback only: USAdrop orders use Helen's own quotes (per product, else the average of
+  // Helen's quotes in the USAdrop quote sheet), see usadropStoreAverage in src/lib/usadrop-cogs.ts.
   "Helen Downey": 20.07,
+}
+
+// Stores whose AVG_COGS_PER_ORDER is a placeholder, not their own average: show it as an estimate
+export const AVG_COGS_IS_ESTIMATE: Record<string, boolean> = {
+  "Helen Downey": true,
 }
 
 export const COGS_SHEET_ID = "1AIROoLY9Is6y4YI-c3I9kFkd4Clm5PymCy4leGR1fYQ"

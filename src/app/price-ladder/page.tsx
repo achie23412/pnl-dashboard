@@ -34,6 +34,8 @@ interface Ladder {
   last_step_orders_day: number | null
   last_step_date: string | null
   orders_drop_pct: number | null
+  days_on_step: number
+  cogs_estimated: boolean
   can_advance: boolean
   advance_reason: string
 }
@@ -237,7 +239,7 @@ export default function PriceLadderPage() {
     <PageShell
       title="Price Ladder"
       breadcrumb="Front End → Price Ladder"
-      description="Raise a price in small steps, not one big jump. Check orders per day after each step. Only go to the next step if orders stay about the same."
+      description="Raise a price in small steps, not one big jump. After 7 days on a price, the orders per day are checked each morning. Ready = orders dropped less than 15% (or went up). Wait = a bigger drop, so hold the price. The step never moves by itself: you click Next step."
       stats={[
         { label: "Active ladders", value: summary ? String(summary.active) : "—", ...statusTile("active") },
         {
@@ -347,8 +349,8 @@ export default function PriceLadderPage() {
           <div className="flex flex-wrap gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
             <Badge tone="green">1. Create a ladder: start price → target price</Badge>
             <Badge tone="blue">2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency)</Badge>
-            <Badge tone="amber">3. Go to the next step only if orders per day drop less than 15%</Badge>
-            <Badge tone="grey">4. Every step is saved here. You change the price in Shopify yourself</Badge>
+            <Badge tone="amber">3. After 7 full days on a price, each morning: orders per day on this step vs the step before. Drop less than 15% (or up) = Ready. Bigger drop = Wait</Badge>
+            <Badge tone="grey">4. Nothing moves by itself. Click Next step when it says Ready, then change the price in Shopify yourself</Badge>
           </div>
         </Panel>
       )}
@@ -376,11 +378,11 @@ export default function PriceLadderPage() {
                   </th>
                   <th className={`${TH} text-right`}>
                     <div>Orders/day</div>
-                    <div className="text-[9.5px] font-normal normal-case">now</div>
+                    <div className="text-[9.5px] font-normal normal-case">this step</div>
                   </th>
                   <th className={`${TH} text-right`}>
                     <div>Orders/day</div>
-                    <div className="text-[9.5px] font-normal normal-case">last step</div>
+                    <div className="text-[9.5px] font-normal normal-case">step before</div>
                   </th>
                   <th className={`${TH} text-right`}>Orders change</th>
                   <th className={`${TH} text-center`}>Action</th>
@@ -400,7 +402,7 @@ export default function PriceLadderPage() {
                     >
                       <td className={TD}>
                         <div className="flex items-center gap-2">
-                          <Badge tone={statusTone(l.status)}>
+                          <Badge tone={statusTone(l.status)} title={l.advance_reason}>
                             {l.status === "active" ? (l.can_advance && !l.is_last ? "Ready" : l.is_last ? "Done" : "Wait") : l.status}
                           </Badge>
                           <span className="truncate max-w-[200px]" style={{ color: "var(--text)" }} title={l.product_name}>
@@ -435,8 +437,9 @@ export default function PriceLadderPage() {
                             <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
                               {l.advance_reason}
                               {l.last_step_date && (
-                                <span> · Last step: {new Date(l.last_step_date).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}</span>
+                                <span> · Last step: {new Date(l.last_step_date).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} ({l.days_on_step} full day{l.days_on_step === 1 ? "" : "s"} ago)</span>
                               )}
+                              {l.cogs_estimated && <span> · COGS% is an estimate (store average cost per order)</span>}
                               {l.max_drop_pct !== 15 && <span> · Max drop allowed: {l.max_drop_pct}%</span>}
                             </div>
                             {l.status === "active" && !l.is_last && (
@@ -511,7 +514,7 @@ export default function PriceLadderPage() {
                         ) : l.is_last ? (
                           <Badge tone="green">Target</Badge>
                         ) : l.status === "active" ? (
-                          <Badge tone="amber">Wait</Badge>
+                          <Badge tone="amber" title={l.advance_reason}>Wait</Badge>
                         ) : (
                           <Badge tone="grey">{l.status}</Badge>
                         )}

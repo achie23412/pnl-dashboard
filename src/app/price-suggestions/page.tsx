@@ -67,7 +67,6 @@ const PRIORITY_BADGE: Record<string, { tone: Tone; label: string }> = {
 
 const RULE_TONE: Record<string, Tone> = {
   thin_margin: "red",
-  roas_downtrend: "amber",
   overpriced: "blue",
   below_be: "red",
   high_cogs: "amber",
@@ -226,12 +225,12 @@ export default function PriceSuggestionsPage() {
       {!loading && suggestions.length > 0 && (
         <Panel className="mb-4" title="Rules we use" sub="Only products with 1+ sale. Checked in this order; the first rule that matches decides. After a price change, a product waits 7 days. Max +10% per step (same as Price Ladder).">
           <div className="flex flex-wrap gap-2">
-            <Badge tone="red">On Review (Google, €5+ ad spend): ROAS 1.9–2.2 → +10% once (under 1.9 is drafted, Kevin)</Badge>
-            <Badge tone="red">Low margin (any store with COGS, any spend): margin under 25% → raise to 35%, in steps</Badge>
-            <Badge tone="amber">ROAS 1.7–2.2 (Google, €5+ ad spend) → +10%. Does not check if ROAS is going down</Badge>
+            <Badge tone="grey">Google stores: 30-day ROAS under 1.9 → no price raise. Draft it in the Drafting System (Kevin)</Badge>
+            <Badge tone="red">On Review (Google, €5+ ad spend): ROAS 1.9–2.2 → +10% once</Badge>
+            <Badge tone="red">Low margin (any store with COGS, any spend; Google: ROAS 1.9+ or no ad spend): margin under 25% → raise to 35%, in steps</Badge>
             <Badge tone="blue">Maybe too expensive (Google, €5+ ad spend): ROAS over 5 but 2 sales or less → −8%</Badge>
-            <Badge tone="red">Losing money (€5+ ad spend): ROAS more than 15% under BE ROAS (break-even) → raise by 40% of the gap, max +10%</Badge>
-            <Badge tone="amber">COGS% too high (any store with COGS, any spend): over 40% of price → aim for 30%, in steps</Badge>
+            <Badge tone="red">Losing money (€5+ ad spend; Google: ROAS 1.9+): ROAS more than 15% under BE ROAS (break-even) → raise by 40% of the gap, max +10%</Badge>
+            <Badge tone="amber">COGS% too high (any store with COGS, any spend; Google: ROAS 1.9+ or no ad spend): over 40% of price → aim for 30%, in steps</Badge>
           </div>
         </Panel>
       )}

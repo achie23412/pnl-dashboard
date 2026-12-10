@@ -165,7 +165,7 @@ export default function RefundReportPage() {
       ) : (
         <>
           <div id="rr-stores" />
-          <Panel title="Refund rate per store" sub="Refund rate = refunded amount ÷ revenue. Each store in its own currency. Refund amounts come from Shopify (updated daily)." pad={false} className="mb-4">
+          <Panel title="Refund rate per store" sub="Refund rate = refunded amount ÷ revenue. Each store in its own currency. Refund amounts come from Shopify (updated every hour)." pad={false} className="mb-4">
             <table className="w-full">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>

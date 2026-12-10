@@ -1,6 +1,7 @@
 // Product complaints from the CS refund log (cs_refunds) and Inbox Queue tickets marked as a
 // product complaint (cs_tickets). Used by Quality Checks, Risky Products and the to-do list.
 import { reasonLabel } from "@/lib/cs-log"
+import { STOPPED_STORES } from "@/lib/constants"
 
 // Reasons that say something about the product itself
 export const COMPLAINT_REASONS = ["quality_defect", "not_as_described", "damaged", "wrong_item", "size_fit", "size_too_small", "size_too_big", "wrong_size_received", "missing_item"]
@@ -75,7 +76,8 @@ export const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOS
 export function riskyProducts(events: ComplaintEvent[]) {
   const since = daysAgo(RISKY_DAYS - 1)
   const by = new Map<string, ComplaintEvent[]>()
-  for (const e of events) if (e.date >= since) by.set(e.key, [...(by.get(e.key) || []), e])
+  // Stopped stores (Blinky) are left out: there's no supplier to tell any more
+  for (const e of events) if (e.date >= since && !STOPPED_STORES[e.store]) by.set(e.key, [...(by.get(e.key) || []), e])
   return Array.from(by.entries())
     .filter(([, list]) => list.length >= RISKY_COMPLAINTS)
     .map(([key, list]) => ({ key, store: list[0].store, product: list[0].product, events: list, last: list[0].date }))

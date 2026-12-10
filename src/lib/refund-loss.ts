@@ -9,13 +9,20 @@
 //                    were paid for). A PARTIAL refund keeps the sale: its loss is the refund itself.
 // An order with several refunds counts its COGS once, on the first full refund.
 //
-// Refund rate per product = refunded orders ÷ orders. Orders = ShipGoods orders with that product
-// (plus refunded orders ShipGoods never shipped). Risky = above RISK_RATE with at least
+// USAdrop orders (Google stores from their switch order, Store Settings): USAdrop has no API, so the
+// order comes from Shopify and is costed like the P&L: USAdrop quote (product + shipping) × quantity,
+// the store average until the product has a quote (cogs_estimated). Nothing is known about money
+// USAdrop pays back, so recovered = 0 for those. Orders ShipGoods billed anyway use the ShipGoods bill.
+//
+// Refund rate per product = refunded orders ÷ orders. Orders = ShipGoods orders with that product,
+// plus USAdrop orders with it (Shopify line items), plus refunded orders neither shipped. Risky = above RISK_RATE with at least
 // RISK_MIN_ORDERS orders and RISK_MIN_REFUNDS refunds, in the last 30 days or all-time.
-import { SHOPIFY_STORES } from "@/lib/constants"
+import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { fetchLatestEurRates } from "@/lib/currency"
 import { getServiceClient } from "@/lib/supabase"
+import { usadropOnlyOrders, type UsadropOrderCost } from "@/lib/usadrop-cogs"
+import { orderKey } from "@/lib/usadrop-switch"
 
 export const RISK_RATE = 5 // % refunded orders
 export const RISK_MIN_ORDERS = 10
@@ -40,7 +47,9 @@ type RefundRow = {
 }
 
 export interface RefundLoss {
-  matched: boolean // ShipGoods order found
+  matched: boolean // supplier order found (ShipGoods or USAdrop)
+  source: "shipgoods" | "usadrop" | null
+  cogs_estimated: boolean // USAdrop items without a quote, costed at the store average
   items: { title: string; qty: number; cost_usd: number }[] // what ShipGoods shipped in the order
   cogs_usd: number
   shipping_usd: number
@@ -107,7 +116,28 @@ async function loadShipgoods(opts: { orderIds?: string[]; since?: string }): Pro
   return out
 }
 
-function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string) => number): Map<number, RefundLoss> {
+// USAdrop orders for refunds/risk: Shopify order id, and store + order number as a fallback
+type UdIndex = { byId: Map<string, UsadropOrderCost>; byName: Map<string, UsadropOrderCost> }
+function udIndex(orders: UsadropOrderCost[]): UdIndex {
+  const byId = new Map<string, UsadropOrderCost>()
+  const byName = new Map<string, UsadropOrderCost>()
+  for (const o of orders) {
+    if (o.shopify_id) byId.set(o.shopify_id, o)
+    byName.set(`${o.store}|${orderKey(o.order)}`, o)
+  }
+  return { byId, byName }
+}
+const udFor = (ud: UdIndex, r: RefundRow) =>
+  (r.shopify_order_id && ud.byId.get(String(r.shopify_order_id))) || (r.order_number ? ud.byName.get(`${r.store}|${orderKey(r.order_number)}`) : undefined) || null
+// A USAdrop order as ShipGoods-style items (cost = quote × qty, or store average × qty)
+const udItems = (o: UsadropOrderCost): SgItem[] => o.items.map((i) => ({ product_id: i.product_id, title: i.title, quantity: i.qty, product_cost: i.cost_usd }))
+async function loadUsadrop(since: string): Promise<UdIndex> {
+  const today = new Date().toISOString().slice(0, 10)
+  const { orders } = await usadropOnlyOrders(since, today).catch(() => ({ orders: [] as UsadropOrderCost[] }))
+  return udIndex(orders)
+}
+
+function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string) => number, ud: UdIndex): Map<number, RefundLoss> {
   const byOrder = new Map<string, SgRow[]>()
   for (const r of sg) if (r.order_id) byOrder.set(String(r.order_id), [...(byOrder.get(String(r.order_id)) || []), r])
   const cogsTaken = new Set<string>()
@@ -115,19 +145,24 @@ function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string
   // oldest first, so an order's COGS lands on its first full refund
   for (const r of [...refunds].sort((a, b) => a.refund_date.localeCompare(b.refund_date) || a.id - b.id)) {
     const rows = (r.shopify_order_id && byOrder.get(String(r.shopify_order_id))) || []
+    // Not billed by ShipGoods: a USAdrop order? (quote includes shipping, nothing known as recovered)
+    const udo = rows.length ? null : udFor(ud, r)
     const charges = rows.filter((x) => (Number(x.amount) || 0) < 0)
-    const cogs = charges.reduce((a, x) => a - (Number(x.amount) || 0), 0)
+    const cogs = udo ? udo.cogs_usd : charges.reduce((a, x) => a - (Number(x.amount) || 0), 0)
     const recovered = rows.filter((x) => (Number(x.amount) || 0) > 0).reduce((a, x) => a + (Number(x.amount) || 0), 0)
-    const items = charges.flatMap((x) => x.items || []).map((i) => ({ title: i.title, qty: Number(i.quantity) || 1, cost_usd: r2(itemCost(i)) }))
+    const items = (udo ? udItems(udo) : charges.flatMap((x) => x.items || [])).map((i) => ({ title: i.title, qty: Number(i.quantity) || 1, cost_usd: r2(itemCost(i)) }))
     const productCost = items.reduce((a, i) => a + i.cost_usd, 0)
-    const shipping = Math.max(0, cogs - productCost)
+    const shipping = udo ? 0 : Math.max(0, cogs - productCost)
+    const found = rows.length > 0 || !!udo
     const refundEur = r.amount_eur != null ? Number(r.amount_eur) : toEur(Number(r.amount) || 0, r.currency || STORE_CURRENCY[r.store] || "EUR")
     const key = `${r.store}::${r.shopify_order_id}`
-    const counted = isFull(r.refund_type) && rows.length > 0 && !cogsTaken.has(key)
+    const counted = isFull(r.refund_type) && found && !cogsTaken.has(key)
     if (counted) cogsTaken.add(key)
     const lostUsd = counted ? Math.max(0, cogs - recovered) : 0
     out.set(r.id, {
-      matched: rows.length > 0,
+      matched: found,
+      source: rows.length ? "shipgoods" : udo ? "usadrop" : null,
+      cogs_estimated: !!udo && udo.unquoted > 0,
       items,
       cogs_usd: r2(cogs),
       shipping_usd: r2(shipping),
@@ -144,9 +179,9 @@ function lossFor(refunds: RefundRow[], sg: SgRow[], toEur: (a: number, c: string
 
 // Refund id → what it cost, for the refunds of the last `days` days.
 export async function refundLosses(days = 120): Promise<Record<number, RefundLoss>> {
-  const [refunds, toEur] = await Promise.all([loadRefunds(dayAgo(days)), eurConverter()])
+  const [refunds, toEur, ud] = await Promise.all([loadRefunds(dayAgo(days)), eurConverter(), loadUsadrop(dayAgo(days + 60))])
   const sg = await loadShipgoods({ orderIds: refunds.map((r) => String(r.shopify_order_id || "")) })
-  return Object.fromEntries(Array.from(lossFor(refunds, sg, toEur).entries()))
+  return Object.fromEntries(Array.from(lossFor(refunds, sg, toEur, ud).entries()))
 }
 
 export interface ProductRisk {
@@ -175,8 +210,8 @@ export async function productRefundRisk(): Promise<{ products: ProductRisk[]; si
   const db = getServiceClient()
   const { data: state } = await db.from("shipgoods_sync").select("covered_from").eq("id", 1).maybeSingle()
   const since = (state?.covered_from as string | undefined) || dayAgo(180)
-  const [refunds, sg, toEur] = await Promise.all([loadRefunds(since), loadShipgoods({ since }), eurConverter()])
-  const losses = lossFor(refunds, sg, toEur)
+  const [refunds, sg, toEur, ud] = await Promise.all([loadRefunds(since), loadShipgoods({ since }), eurConverter(), loadUsadrop(since)])
+  const losses = lossFor(refunds, sg, toEur, ud)
   const d30 = dayAgo(30)
 
   type Acc = { store: string; product_id: string | null; title: string; orders: Map<string, string>; refunded: Map<string, string>; loss: number; loss30: number; reasons: Record<string, number> }
@@ -197,11 +232,19 @@ export async function productRefundRisk(): Promise<{ products: ProductRisk[]; si
     if (!store) continue
     for (const i of (r.items || []).filter((x) => !ADDON.test(x.title || ""))) get(store, i.product_id ? String(i.product_id) : null, i.title).orders.set(String(r.order_id), r.bill_date)
   }
+  // Orders per product (USAdrop orders, from Shopify; same order id as the refund log)
+  const udById = new Map<string, UsadropOrderCost>()
+  ud.byName.forEach((o) => {
+    const oid = o.shopify_id || `ud-${o.store}-${o.order}`
+    udById.set(oid, o)
+    for (const i of o.items.filter((x) => !ADDON.test(x.title || ""))) get(o.store, i.product_id, i.title).orders.set(oid, o.date)
+  })
 
   for (const r of refunds) {
     if (!SHOPIFY_STORES[r.store]) continue
-    const oid = String(r.shopify_order_id || `log-${r.id}`)
-    // Products refunded: from the refund itself, else everything ShipGoods shipped in the order
+    const udMatch = r.shopify_order_id ? null : udFor(ud, r) // no Shopify id in the log: match the USAdrop order on its number
+    const oid = String(r.shopify_order_id || (udMatch ? udMatch.shopify_id || `ud-${udMatch.store}-${udMatch.order}` : `log-${r.id}`))
+    // Products refunded: from the refund itself, else everything ShipGoods (or USAdrop) shipped in the order
     let prods: { pid: string | null; title: string; weight: number; costUsd: number }[] = (r.items || []).map((i) => ({
       pid: i.product_id ? String(i.product_id) : null,
       title: i.title,
@@ -209,7 +252,8 @@ export async function productRefundRisk(): Promise<{ products: ProductRisk[]; si
       costUsd: 0,
     }))
     const sgRows = sgByOrder.get(oid) || []
-    const sgItems = sgRows.flatMap((x) => x.items || [])
+    const udo = sgRows.length ? null : udById.get(oid) || udFor(ud, r)
+    const sgItems = udo ? udItems(udo) : sgRows.flatMap((x) => x.items || [])
     prods = prods.filter((p) => !ADDON.test(p.title || ""))
     if (!prods.length) prods = sgItems.filter((i) => !ADDON.test(i.title || "")).map((i) => ({ pid: i.product_id ? String(i.product_id) : null, title: i.title, weight: 0, costUsd: 0 }))
     if (!prods.length) continue
@@ -245,8 +289,10 @@ export async function productRefundRisk(): Promise<{ products: ProductRisk[]; si
     const f30 = Array.from(a.refunded.values()).filter((d) => d >= d30).length
     const oAll = a.orders.size
     const fAll = a.refunded.size
-    const r30 = isRisky(o30, f30)
-    const rAll = isRisky(oAll, fAll)
+    // A stopped store (Blinky) keeps its numbers, but is never flagged: there's no supplier to tell any more
+    const stopped = !!STOPPED_STORES[a.store]
+    const r30 = !stopped && isRisky(o30, f30)
+    const rAll = !stopped && isRisky(oAll, fAll)
     products.push({
       store: a.store,
       product_id: a.product_id,

@@ -10,9 +10,10 @@ export type PageGuide = {
   parts?: { title: string; steps: string[] }[] // a tab or part of the page, with its own steps
   watch?: string[] // what to look out for
   connects?: { label: string; href: string; why: string }[] // how it connects to other pages
-  // A picture of the page with red numbers on it, like Kevin's guide. Each mark is a step number placed at
-  // x/y in % of the picture. Pictures live in public/guides/ (behind the login like every page).
-  shot?: { src: string; caption: string; marks: { n: number; x: number; y: number }[] }
+  // Pictures of the page with red numbers on it, like Kevin's guide: screen 1 = top of the page, screen 2 =
+  // scrolled down. Each mark is a step number placed at x/y in % of the picture. Pictures live in
+  // public/guides/ (behind the login like every page).
+  shots?: { src: string; caption: string; marks: { n: number; x: number; y: number }[] }[]
 }
 
 export const PAGE_GUIDES: Record<string, PageGuide> = {
@@ -73,11 +74,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Google Ads Scaling", href: "/google-scaling", why: "what to do when ROAS drops" },
       { label: "Seasons", href: "/season-board", why: "the details behind \"Peak starting\"" },
     ],
-    shot: {
-      src: "/guides/home.jpg",
-      caption: "Home, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 22.1, y: 24.1 }, { n: 2, x: 82.4, y: 12 }, { n: 3, x: 14.1, y: 51.3 }, { n: 4, x: 15.1, y: 62.8 }],
-    },
+    shots: [
+      {
+        src: "/guides/home-1.jpg",
+        caption: "Home, top of the page.",
+        marks: [{ n: 1, x: 2.6, y: 24 }, { n: 2, x: 79.8, y: 12 }, { n: 3, x: 1.6, y: 49.2 }, { n: 4, x: 2.4, y: 60.6 }],
+      },
+      {
+        src: "/guides/home-2.jpg",
+        caption: "Home, scrolled down.",
+        marks: [{ n: 5, x: 4.7, y: 10.5 }, { n: 7, x: 1.3, y: 71.1 }],
+      },
+    ],
     when: "Every morning",
     who: "Owner",
   },
@@ -108,11 +116,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Find Competitors", href: "/keyword-maker", why: "where the daily keyword searches are done" },
       { label: "Workflows", href: "/workflows", why: "the team tasks behind many must-dos" },
     ],
-    shot: {
-      src: "/guides/todos.jpg",
-      caption: "To-do, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 91.6, y: 20.8 }, { n: 2, x: 14.7, y: 24.1 }, { n: 3, x: 16.3, y: 31.6 }, { n: 4, x: 52.2, y: 27.6 }, { n: 5, x: 14.9, y: 28.2 }, { n: 7, x: 56.1, y: 27.6 }, { n: 8, x: 95.1, y: 32.0 }],
-    },
+    shots: [
+      {
+        src: "/guides/todos-1.jpg",
+        caption: "To-do, top of the page.",
+        marks: [{ n: 1, x: 90.1, y: 20.8 }, { n: 2, x: 2.0, y: 24.1 }, { n: 3, x: 5.5, y: 30.1 }, { n: 4, x: 45.4, y: 30.1 }, { n: 5, x: 3.1, y: 34.1 }, { n: 6, x: 2.0, y: 26.8 }, { n: 7, x: 50.2, y: 27.6 }, { n: 8, x: 50.6, y: 32.4 }],
+      },
+    ],
     when: "Every morning, and during the day",
     who: "Owner",
   },
@@ -157,11 +167,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Google Ads Scaling", href: "/google-scaling", why: "what to do with a store below break-even" },
       { label: "Store Settings", href: "/store-settings", why: "the media buyer fee start date used in Fees" },
     ],
-    shot: {
-      src: "/guides/daily-report.jpg",
-      caption: "Daily Report, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 84.8, y: 9.8 }, { n: 2, x: 14.1, y: 57.5 }, { n: 3, x: 13.5, y: 62.6 }, { n: 4, x: 14.8, y: 36.2 }, { n: 5, x: 45.9, y: 68.4 }, { n: 6, x: 66.6, y: 68.4 }, { n: 8, x: 20.6, y: 54.4 }],
-    },
+    shots: [
+      {
+        src: "/guides/daily-report-1.jpg",
+        caption: "Daily Report, top of the page.",
+        marks: [{ n: 1, x: 82.6, y: 9.8 }, { n: 2, x: 1.8, y: 57.5 }, { n: 3, x: 1.7, y: 62.6 }, { n: 4, x: 2.4, y: 36.2 }, { n: 5, x: 48.6, y: 68.4 }, { n: 6, x: 65.4, y: 68.4 }, { n: 8, x: 20.6, y: 54.3 }],
+      },
+      {
+        src: "/guides/daily-report-2.jpg",
+        caption: "Daily Report, scrolled down.",
+        marks: [{ n: 7, x: 4.7, y: 32.9 }],
+      },
+    ],
     when: "Every morning",
     who: "Owner",
   },
@@ -203,11 +220,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Supplier Costs", href: "/supplier-costs", why: "where the cost of goods comes from" },
       { label: "Cashflow & Balance", href: "/cashflow", why: "the money in and out of the bank" },
     ],
-    shot: {
-      src: "/guides/real-results.jpg",
-      caption: "Real Results, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 14.1, y: 27.8 }, { n: 2, x: 16.8, y: 60.3 }, { n: 6, x: 16.8, y: 41.7 }, { n: 7, x: 57.5, y: 60.3 }, { n: 9, x: 93.8, y: 9.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/real-results-1.jpg",
+        caption: "Real Results, top of the page.",
+        marks: [{ n: 1, x: 1.7, y: 27.8 }, { n: 2, x: 4.7, y: 60.3 }, { n: 6, x: 4.7, y: 41.7 }, { n: 7, x: 57.3, y: 83.9 }, { n: 9, x: 92.6, y: 9.7 }],
+      },
+      {
+        src: "/guides/real-results-2.jpg",
+        caption: "Real Results, scrolled down.",
+        marks: [{ n: 3, x: 3.2, y: 79 }, { n: 4, x: 2.4, y: 61.5 }, { n: 5, x: 79.8, y: 68.6 }],
+      },
+    ],
     when: "Once a month, in the first week of the next month",
     who: "Owner",
   },
@@ -221,7 +245,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Read the result at the top: \"Sent: …\" or \"Failed: …\".",
     ],
     watch: [
-      "The automatic post runs between 09:00 and 10:00 Amsterdam time, after the morning data refresh. It skips what was already sent today, so sending by hand doesn't post it twice.",
+      "The automatic post runs between 09:00 and 10:00 Amsterdam time, after the hourly data refresh. It skips what was already sent today, so sending by hand doesn't post it twice.",
       "Both buttons post to a real Slack channel straight away. Only use them when the automatic post didn't go out.",
       "\"Slack is not connected yet\" means a setting is missing in Vercel (SLACK_BOT_TOKEN or SLACK_COACH_CHANNEL). Nothing is posted until it's added.",
       "\"The Walsh & Farley post to OAK Media is off\" means SLACK_WF_CHANNEL is missing in Vercel.",
@@ -232,11 +256,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Workflows", href: "/workflows", why: "the Slack channels and what goes in them" },
       { label: "To-do", href: "/todos", why: "\"Send P&L to coach\" is on the daily list" },
     ],
-    shot: {
-      src: "/guides/coach-report.jpg",
-      caption: "Coach Report, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 14.8, y: 41.6 }, { n: 2, x: 16.9, y: 50.9 }, { n: 3, x: 89.7, y: 9.7 }, { n: 4, x: 77.8, y: 9.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/coach-report-1.jpg",
+        caption: "Coach Report, top of the page.",
+        marks: [{ n: 1, x: 2.4, y: 41.6 }, { n: 2, x: 4.8, y: 50.8 }, { n: 3, x: 89.0, y: 9.7 }, { n: 4, x: 75.3, y: 9.7 }],
+      },
+    ],
     when: "Only if the 09:00 post failed",
     who: "Owner",
   },
@@ -265,11 +291,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Seasons", href: "/season-board", why: "where the season keyword tasks come from" },
       { label: "Home", href: "/", why: "Next best action shows the first open must-do" },
     ],
-    shot: {
-      src: "/guides/calendar.jpg",
-      caption: "Calendar, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 13.8, y: 25.5 }, { n: 2, x: 14.7, y: 31.5 }, { n: 7, x: 92.2, y: 9.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/calendar-1.jpg",
+        caption: "Calendar, top of the page.",
+        marks: [{ n: 1, x: 1.3, y: 25.4 }, { n: 2, x: 2.2, y: 31.5 }, { n: 7, x: 92.0, y: 9.7 }],
+      },
+      {
+        src: "/guides/calendar-2.jpg",
+        caption: "Calendar, scrolled down.",
+        marks: [{ n: 3, x: 42.7, y: 27.2 }, { n: 4, x: 2.4, y: 35 }, { n: 5, x: 2.3, y: 10.5 }, { n: 6, x: 2.0, y: 63.1 }],
+      },
+    ],
     when: "Every Monday, and when planning",
     who: "Owner",
   },
@@ -315,11 +348,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Seasons", href: "/season-board", why: "uses these stores' visits to show which clothing types are starting their season" },
       { label: "Product Importer", href: "/product-importer", why: "import a competitor product you want to sell (or keep it under Saved for later on Product Ideas)" },
     ],
-    shot: {
-      src: "/guides/competitors.jpg",
-      caption: "Competitors, sorted by visits.",
-      marks: [{ n: 1, x: 13.8, y: 56.3 }, { n: 2, x: 30.4, y: 44 }, { n: 3, x: 13.8, y: 60.9 }, { n: 4, x: 13.8, y: 65.1 }, { n: 5, x: 28.2, y: 75.5 }, { n: 6, x: 86.3, y: 75.5 }, { n: 8, x: 89.7, y: 75.5 }, { n: 9, x: 90.7, y: 9.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/competitors-1.jpg",
+        caption: "Competitors, top of the page.",
+        marks: [{ n: 1, x: 1.7, y: 56.3 }, { n: 2, x: 21.9, y: 39.7 }, { n: 3, x: 0.9, y: 60.8 }, { n: 4, x: 1.6, y: 65.1 }, { n: 5, x: 2.0, y: 74.5 }, { n: 6, x: 84.5, y: 88.3 }, { n: 8, x: 89.6, y: 75.5 }, { n: 9, x: 89.7, y: 9.7 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner",
   },
@@ -369,11 +404,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Seasons", href: "/season-board", why: "the keywords and their monthly searches come from there" },
       { label: "Product Ideas", href: "/opportunities", why: "the products competitors sell for a keyword" },
     ],
-    shot: {
-      src: "/guides/find-competitors.jpg",
-      caption: "Find Competitors, Find stores tab. Boxes 2 and 3 are further down the page.",
-      marks: [{ n: 1, x: 89.1, y: 10.1 }, { n: 2, x: 25.9, y: 33.6 }, { n: 3, x: 38, y: 33.6 }, { n: 4, x: 14.7, y: 57.8 }, { n: 5, x: 81.9, y: 70.1 }],
-    },
+    shots: [
+      {
+        src: "/guides/keyword-maker-1.jpg",
+        caption: "Find Competitors, top of the page.",
+        marks: [{ n: 1, x: 87.7, y: 10.1 }, { n: 2, x: 16.3, y: 28.4 }, { n: 3, x: 30.2, y: 28.4 }, { n: 4, x: 2.6, y: 57.8 }, { n: 5, x: 79.8, y: 70 }],
+      },
+      {
+        src: "/guides/keyword-maker-2.jpg",
+        caption: "Find Competitors, scrolled down.",
+        marks: [{ n: 6, x: 3.2, y: 79 }],
+      },
+    ],
     when: "A few keywords every day (from the to-do)",
     who: "Owner",
   },
@@ -428,11 +470,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Calendar", href: "/calendar", why: "the same dates; the events of the chosen month show on this page" },
       { label: "Competitors", href: "/competitors", why: "their monthly visitors fill the \"Are competitors getting more visitors?\" table" },
     ],
-    shot: {
-      src: "/guides/season-board.jpg",
-      caption: "Seasons, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 71.8, y: 9.7 }, { n: 3, x: 15.1, y: 97.5 }, { n: 4, x: 78.7, y: 30.7 }, { n: 5, x: 15.1, y: 30.7 }, { n: 6, x: 13.8, y: 68.6 }],
-    },
+    shots: [
+      {
+        src: "/guides/season-board-1.jpg",
+        caption: "Seasons, top of the page.",
+        marks: [{ n: 1, x: 67.2, y: 9.7 }, { n: 4, x: 2.4, y: 30.7 }],
+      },
+      {
+        src: "/guides/season-board-2.jpg",
+        caption: "Seasons, scrolled down.",
+        marks: [{ n: 3, x: 2.4, y: 10.6 }, { n: 5, x: 2.4, y: 51.1 }],
+      },
+    ],
     when: "Every month",
     who: "Owner",
   },
@@ -475,11 +524,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Find Competitors", href: "/keyword-maker", why: "the keywords competitors sell and we don't" },
       { label: "Listings", href: "/listings", why: "check the product once it is live" },
     ],
-    shot: {
-      src: "/guides/opportunities.jpg",
-      caption: "Product Ideas, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 90, y: 9.7 }, { n: 2, x: 14.7, y: 53.9 }, { n: 3, x: 14.1, y: 62.7 }, { n: 5, x: 20.6, y: 62.7 }, { n: 6, x: 31.3, y: 62.7 }, { n: 7, x: 36.4, y: 62.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/opportunities-1.jpg",
+        caption: "Product Ideas, top of the page.",
+        marks: [{ n: 1, x: 0.9, y: 24.1 }, { n: 2, x: 2.0, y: 53.8 }, { n: 3, x: 2.1, y: 62.6 }, { n: 5, x: 9.5, y: 62.6 }, { n: 6, x: 21.8, y: 62.6 }, { n: 8, x: 27.6, y: 62.6 }],
+      },
+      {
+        src: "/guides/opportunities-2.jpg",
+        caption: "Product Ideas, scrolled down.",
+        marks: [{ n: 4, x: 89.3, y: 6.9 }],
+      },
+    ],
     when: "A few times a week",
     who: "Owner",
   },
@@ -525,11 +581,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Competitors", href: "/competitors", why: "check how many stores sell it" },
       { label: "Product Performance", href: "/product-performance", why: "how the product does once it sells" },
     ],
-    shot: {
-      src: "/guides/research.jpg",
-      caption: "Product ROAS Sheet, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 92.4, y: 9.9 }, { n: 5, x: 93.3, y: 32.3 }, { n: 7, x: 78, y: 23.8 }],
-    },
+    shots: [
+      {
+        src: "/guides/research-1.jpg",
+        caption: "Product ROAS Sheet, top of the page.",
+        marks: [{ n: 1, x: 91.9, y: 9.8 }, { n: 5, x: 92.3, y: 32.3 }, { n: 7, x: 74.5, y: 23.9 }],
+      },
+    ],
     when: "Before every new product test",
     who: "Owner",
   },
@@ -569,11 +627,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Listings", href: "/listings", why: "check the product once it is live" },
       { label: "GMC Health", href: "/gmc-health", why: "the 10% feed limit and products Google rejected" },
     ],
-    shot: {
-      src: "/guides/product-importer.jpg",
-      caption: "Product Importer, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 2, x: 14.9, y: 45.6 }, { n: 3, x: 14.4, y: 83.7 }, { n: 6, x: 19.1, y: 83.7 }, { n: 7, x: 24.5, y: 83.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/product-importer-1.jpg",
+        caption: "Product Importer, top of the page.",
+        marks: [{ n: 1, x: 2.0, y: 45.4 }, { n: 2, x: 10.8, y: 58.3 }, { n: 3, x: 2.8, y: 96.4 }, { n: 6, x: 7.8, y: 96.4 }, { n: 7, x: 14.0, y: 96.4 }],
+      },
+    ],
     when: "When adding products",
     who: "Owner / team",
   },
@@ -601,11 +661,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Product Importer", href: "/product-importer", why: "new products get the same GMC check before they go live" },
       { label: "Product Alerts", href: "/product-alerts", why: "products to draft or fix for their numbers" },
     ],
-    shot: {
-      src: "/guides/listings.jpg",
-      caption: "Listings, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 14.1, y: 55.2 }, { n: 2, x: 36.3, y: 26.2 }, { n: 3, x: 14.8, y: 62.1 }, { n: 7, x: 86.5, y: 55.2 }],
-    },
+    shots: [
+      {
+        src: "/guides/listings-1.jpg",
+        caption: "Listings, top of the page.",
+        marks: [{ n: 1, x: 1.6, y: 55.2 }, { n: 2, x: 26.7, y: 26.1 }, { n: 3, x: 2.4, y: 62.1 }, { n: 4, x: 51.1, y: 74.7 }, { n: 7, x: 85.2, y: 55.2 }],
+      },
+      {
+        src: "/guides/listings-2.jpg",
+        caption: "Listings, scrolled down.",
+        marks: [{ n: 6, x: 5.2, y: 35.6 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner / team",
   },
@@ -646,11 +713,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Drafting System", href: "/drafting-system", why: "decide which products to take offline" },
       { label: "Price Suggestions", href: "/price-suggestions", why: "raise the price to lower the breakeven ROAS" },
     ],
-    shot: {
-      src: "/guides/product-performance.jpg",
-      caption: "Product Performance, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 90.6, y: 9.9 }, { n: 2, x: 16.8, y: 47.1 }, { n: 3, x: 16.3, y: 82.5 }, { n: 4, x: 36.7, y: 87.8 }, { n: 5, x: 48.5, y: 58.6 }, { n: 6, x: 33.8, y: 28.5 }],
-    },
+    shots: [
+      {
+        src: "/guides/product-performance-1.jpg",
+        caption: "Product Performance, top of the page.",
+        marks: [{ n: 1, x: 89.6, y: 9.9 }, { n: 2, x: 2.4, y: 47.1 }, { n: 3, x: 1.6, y: 82.5 }, { n: 4, x: 29.6, y: 87.8 }, { n: 5, x: 52.5, y: 87.8 }, { n: 6, x: 21.9, y: 28.4 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner",
   },
@@ -692,11 +761,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "GMC Health", href: "/gmc-health", why: "rejected products and the 10% feed limit" },
       { label: "Price Suggestions", href: "/price-suggestions", why: "when the fix is a price raise" },
     ],
-    shot: {
-      src: "/guides/product-alerts.jpg",
-      caption: "Product Alerts, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 38, y: 28.5 }, { n: 2, x: 20.5, y: 44.5 }, { n: 3, x: 14.5, y: 62.8 }, { n: 4, x: 14.8, y: 68.6 }, { n: 6, x: 91.2, y: 62.8 }, { n: 7, x: 59.2, y: 28.5 }],
-    },
+    shots: [
+      {
+        src: "/guides/product-alerts-1.jpg",
+        caption: "Product Alerts, top of the page.",
+        marks: [{ n: 1, x: 28.8, y: 28.4 }, { n: 2, x: 1.6, y: 44.4 }, { n: 3, x: 2.2, y: 62.9 }, { n: 4, x: 2.1, y: 68.6 }, { n: 5, x: 29.7, y: 95.9 }, { n: 6, x: 90.4, y: 62.8 }, { n: 7, x: 51.0, y: 28.4 }],
+      },
+    ],
     when: "Every day",
     who: "Owner",
   },
@@ -743,11 +814,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Price Suggestions", href: "/price-suggestions", why: "the price raise for Raise price products" },
       { label: "Drafting System", href: "/drafting-system", why: "the full drafting rules" },
     ],
-    shot: {
-      src: "/guides/product-rules.jpg",
-      caption: "Product Rules, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 50.7, y: 28.5 }, { n: 2, x: 16.3, y: 62.4 }, { n: 3, x: 17.8, y: 67.6 }, { n: 4, x: 33.2, y: 73.3 }],
-    },
+    shots: [
+      {
+        src: "/guides/product-rules-1.jpg",
+        caption: "Product Rules, top of the page.",
+        marks: [{ n: 1, x: 43.3, y: 28.4 }, { n: 2, x: 1.6, y: 62.4 }, { n: 3, x: 4.7, y: 67.6 }, { n: 4, x: 2.0, y: 73.3 }, { n: 5, x: 17.4, y: 80.5 }, { n: 6, x: 41.8, y: 57.4 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner",
   },
@@ -792,11 +865,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Product Rules", href: "/product-rules", why: "the same drafting check per product" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "excluding products inside a campaign instead of drafting them" },
     ],
-    shot: {
-      src: "/guides/drafting-system.jpg",
-      caption: "Drafting System, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 14.7, y: 45.4 }, { n: 2, x: 78.7, y: 28.5 }],
-    },
+    shots: [
+      {
+        src: "/guides/drafting-system-1.jpg",
+        caption: "Drafting System, top of the page.",
+        marks: [{ n: 1, x: 2.0, y: 45.4 }, { n: 2, x: 75.3, y: 28.4 }, { n: 9, x: 11.2, y: 80.5 }],
+      },
+      {
+        src: "/guides/drafting-system-2.jpg",
+        caption: "Drafting System, scrolled down.",
+        marks: [{ n: 3, x: 1.7, y: 14.4 }, { n: 4, x: 2.2, y: 22.4 }, { n: 5, x: 79.3, y: 29 }, { n: 6, x: 95.5, y: 23.3 }, { n: 8, x: 78.0, y: 22.4 }],
+      },
+    ],
     when: "Once a week",
     who: "Owner",
   },
@@ -838,6 +918,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Price Suggestions", href: "/price-suggestions", why: "applied Google price changes are saved there" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "shows the disapproved count per store" },
       { label: "Listings", href: "/listings", why: "fix titles and listings of products" },
+    ],
+    shots: [
+      {
+        src: "/guides/gmc-health-1.jpg",
+        caption: "GMC Health, top of the page. Account IDs and the access e-mail are blurred.",
+        marks: [{ n: 1, x: 1.7, y: 39.2 }, { n: 2, x: 89.8, y: 51.3 }, { n: 3, x: 1.7, y: 51.3 }, { n: 4, x: 0.9, y: 58.3 }, { n: 5, x: 78.0, y: 79 }, { n: 6, x: 85.0, y: 92.1 }, { n: 7, x: 18.0, y: 51.3 }, { n: 8, x: 24.6, y: 51.3 }, { n: 9, x: 35.9, y: 51.3 }],
+      },
     ],
     when: "Every day",
     who: "Owner",
@@ -882,11 +969,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Drafting System", href: "/drafting-system", why: "take bad products out of the store, not only the campaign" },
       { label: "GMC Health", href: "/gmc-health", why: "fix disapproved products before you launch PMax" },
     ],
-    shot: {
-      src: "/guides/google-scaling.jpg",
-      caption: "Google Ads Scaling, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 64.5, y: 10.1 }, { n: 2, x: 16.8, y: 30.7 }, { n: 3, x: 16.8, y: 52.8 }, { n: 4, x: 15.1, y: 97.5 }],
-    },
+    shots: [
+      {
+        src: "/guides/google-scaling-1.jpg",
+        caption: "Google Ads Scaling, top of the page.",
+        marks: [{ n: 1, x: 60.1, y: 10.1 }, { n: 2, x: 2.4, y: 30.7 }, { n: 3, x: 2.4, y: 52.8 }, { n: 4, x: 2.4, y: 96.5 }],
+      },
+      {
+        src: "/guides/google-scaling-2.jpg",
+        caption: "Google Ads Scaling, scrolled down.",
+        marks: [{ n: 6, x: 88.5, y: 39.3 }],
+      },
+    ],
     when: "Every day",
     who: "Owner",
   },
@@ -908,7 +1002,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
         steps: [
           "Review: raise price first (Google, with sales, 30-day ROAS 1.9–2.2) → +10% once.",
           "Thin margin: margin under 25% → raise toward 35%, max +10% per step.",
-          "ROAS downtrend (Google, 30-day ROAS 1.7–2.2) → +10%.",
+          "Google stores: 30-day ROAS under 1.9 → no price raise. Draft it on the Drafting System instead (Kevin's rule). Every raise rule starts at ROAS 1.9.",
           "Below break-even: ROAS more than 15% under BE ROAS → raise the price, max +10%.",
           "COGS% too high: cost over 40% of the price → raise toward 30%, max +10% per step.",
           "Possibly overpriced (Google): ROAS over 5 but 2 sales or less → −8%.",
@@ -929,11 +1023,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Supplier Costs", href: "/supplier-costs", why: "where the COGS come from" },
       { label: "GMC Health", href: "/gmc-health", why: "the feed change counter and Google's own price suggestions" },
     ],
-    shot: {
-      src: "/guides/price-suggestions.jpg",
-      caption: "Price Suggestions, top of the page.",
-      marks: [{ n: 1, x: 38, y: 28.5 }, { n: 2, x: 50.8, y: 82.4 }, { n: 3, x: 15.1, y: 64.4 }, { n: 4, x: 13.8, y: 82.4 }, { n: 5, x: 85.4, y: 82.4 }, { n: 6, x: 76.1, y: 82.4 }, { n: 7, x: 92.3, y: 93.7 }, { n: 8, x: 71.4, y: 82.4 }],
-    },
+    shots: [
+      {
+        src: "/guides/price-suggestions-1.jpg",
+        caption: "Price Suggestions, top of the page.",
+        marks: [{ n: 1, x: 28.8, y: 28.4 }, { n: 2, x: 1.6, y: 57.1 }, { n: 3, x: 2.4, y: 64.4 }, { n: 4, x: 2.2, y: 90.7 }, { n: 5, x: 17.4, y: 91.5 }, { n: 6, x: 71.0, y: 85 }, { n: 7, x: 87.2, y: 91.5 }],
+      },
+    ],
     when: "Twice a week",
     who: "Owner",
   },
@@ -942,17 +1038,17 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     steps: [
       "Click a tile to see only those: Active ladders, Ready for next step or Completed. Click it again to see all.",
       "To start a ladder, click New ladder. Pick the Store and the Product, check the Current price and type the Target price. Click Create ladder and confirm twice.",
-      "Read the row: Step (for example 2/5), Price now, Next price, Target, COGS% now and next, and Orders/day now and at the last step.",
+      "Read the row: Step (for example 2/5), Price now, Next price, Target, COGS% now and next, and Orders/day on this step and on the step before.",
       "Look at Orders change. Green means orders went up, orange means a small drop, red means a drop of 15% or more.",
-      "Ready means you can go to the next step. Click Next step and confirm twice. Wait means orders dropped too much.",
+      "Ready means 7 days have passed on this price and orders per day dropped less than 15% (or went up): click Next step and confirm twice. Wait means fewer than 7 days, or a bigger drop. Hover the badge for the reason.",
       "Change the price in Shopify yourself, to the new price.",
       "Click a row to see all steps and the progress bar. Use Pause, Resume or Cancel there.",
     ],
     watch: [
       "This page never changes Shopify prices. Next step only saves it here. You change the price in Shopify yourself.",
       "Go to the next step only if orders per day dropped less than 15%.",
-      "Orders/day is an average over the last 30 days, so a drop shows slowly. Give each step about 7 days.",
-      "A ladder also moves to the next step by itself every 7 days (each morning a job checks). Check the row and keep Shopify the same.",
+      "Orders/day is counted only over the days on this step, compared with the step before. The check runs each morning (07:45 Amsterdam) after 7 full days.",
+      "A ladder never moves by itself. Each morning a job only checks the orders and sets Ready or Wait. You click Next step and change Shopify yourself.",
       "Steps end in .95 and are about 3 apart in the store's own currency (USD, GBP or EUR).",
       "Each price step of a Google store counts toward the 10% feed limit of that day.",
     ],
@@ -962,11 +1058,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Product Performance", href: "/product-performance", why: "check sales and ROAS after a step" },
       { label: "GMC Health", href: "/gmc-health", why: "the daily feed change counter" },
     ],
-    shot: {
-      src: "/guides/price-ladder.jpg",
-      caption: "Price Ladder, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 15.1, y: 28.5 }, { n: 2, x: 87.2, y: 9.7 }, { n: 3, x: 41.4, y: 79.2 }, { n: 4, x: 83.1, y: 79.2 }, { n: 5, x: 93.6, y: 84.6 }],
-    },
+    shots: [
+      {
+        src: "/guides/price-ladder-1.jpg",
+        caption: "Price Ladder, top of the page.",
+        marks: [{ n: 1, x: 2.4, y: 28.4 }, { n: 2, x: 85.8, y: 9.7 }, { n: 3, x: 33.8, y: 82.4 }, { n: 4, x: 82.6, y: 82.4 }, { n: 5, x: 2.1, y: 87.9 }, { n: 6, x: 2.4, y: 74 }, { n: 7, x: 7.2, y: 87.9 }],
+      },
+    ],
     when: "When the to-do list says a step is ready",
     who: "Owner",
   },
@@ -1003,7 +1101,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Today is not a full day yet. Yesterday is the first full day to judge.",
       "The sheet and this page can differ a little: we use the ECB rate of each day, and the full Google Ads day from Windsor.",
       "September 2026 only exists in the sheet. The note at the bottom of the page says when the dashboard data starts.",
-      "Everything is in EUR. USD and GBP are converted at the daily ECB rate. The data refreshes once a day, around 07:00 Amsterdam time.",
+      "Everything is in EUR. USD and GBP are converted at the daily ECB rate. The data refreshes every hour, and every 10 minutes while the dashboard is open.",
     ],
     connects: [
       { label: "COGS Invoices", href: "/cogs-invoices", why: "the supplier charges behind Cost of goods" },
@@ -1012,11 +1110,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Store Settings", href: "/store-settings", why: "set the media buyer fee and its start date" },
       { label: "Cashflow & Balance", href: "/cashflow", why: "profit is not cash: see where the money really is" },
     ],
-    shot: {
-      src: "/guides/profit-loss.jpg",
-      caption: "Profit & Loss, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 14.1, y: 39.4 }, { n: 2, x: 23.1, y: 39.4 }, { n: 3, x: 17.1, y: 56.3 }, { n: 4, x: 40.7, y: 56.3 }, { n: 5, x: 16.4, y: 78.6 }, { n: 6, x: 16.1, y: 92.6 }],
-    },
+    shots: [
+      {
+        src: "/guides/profit-loss-1.jpg",
+        caption: "Profit & Loss, top of the page.",
+        marks: [{ n: 1, x: 1.6, y: 39.4 }, { n: 2, x: 12.3, y: 39.4 }, { n: 3, x: 4.7, y: 56.3 }, { n: 4, x: 31.7, y: 56.3 }, { n: 5, x: 4.2, y: 78.6 }, { n: 6, x: 3.9, y: 92.6 }],
+      },
+      {
+        src: "/guides/profit-loss-2.jpg",
+        caption: "Profit & Loss, scrolled down.",
+        marks: [{ n: 7, x: 2.4, y: 10.6 }, { n: 8, x: 2.4, y: 45.9 }],
+      },
+    ],
     when: "Weekly and at month end",
     who: "Owner",
   },
@@ -1056,11 +1161,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Disputes / Chargebacks", href: "/disputes", why: "open disputes can hold money back" },
       { label: "Real Results", href: "/real-results", why: "the month's income minus every bill" },
     ],
-    shot: {
-      src: "/guides/cashflow.jpg",
-      caption: "Cashflow & Balance, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.8, y: 28.5 }, { n: 3, x: 15.1, y: 48.9 }, { n: 4, x: 15.1, y: 63.6 }, { n: 5, x: 16.8, y: 77.2 }, { n: 6, x: 15.1, y: 55 }, { n: 7, x: 64.3, y: 55 }],
-    },
+    shots: [
+      {
+        src: "/guides/cashflow-1.jpg",
+        caption: "Cashflow & Balance, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 28.4 }, { n: 2, x: 2.4, y: 39.5 }, { n: 3, x: 2.4, y: 48.9 }, { n: 4, x: 2.4, y: 63.6 }, { n: 5, x: 4.5, y: 77.2 }, { n: 7, x: 58.9, y: 55 }],
+      },
+      {
+        src: "/guides/cashflow-2.jpg",
+        caption: "Cashflow & Balance, scrolled down.",
+        marks: [{ n: 6, x: 2.4, y: 20.4 }, { n: 8, x: 4.5, y: 32.8 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner",
   },
@@ -1101,11 +1213,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Profit & Loss", href: "/profit-loss", why: "a lower cost shows up there as more profit" },
       { label: "To-do", href: "/todos", why: "the same COGS lines, ticked in both places" },
     ],
-    shot: {
-      src: "/guides/supplier-costs.jpg",
-      caption: "Supplier Costs, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 33.8, y: 36.3 }, { n: 2, x: 16.6, y: 60.1 }, { n: 3, x: 81.9, y: 67.5 }, { n: 4, x: 16, y: 74.5 }, { n: 5, x: 91.5, y: 74.4 }],
-    },
+    shots: [
+      {
+        src: "/guides/supplier-costs-1.jpg",
+        caption: "Supplier Costs, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 36.2 }, { n: 2, x: 4.5, y: 60.1 }, { n: 3, x: 78.8, y: 67.5 }, { n: 4, x: 3.8, y: 74.6 }, { n: 5, x: 89.9, y: 74.4 }],
+      },
+      {
+        src: "/guides/supplier-costs-2.jpg",
+        caption: "Supplier Costs, scrolled down.",
+        marks: [{ n: 6, x: 2.4, y: 14.9 }, { n: 7, x: 1.6, y: 21.9 }, { n: 8, x: 2.0, y: 32.9 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner",
   },
@@ -1144,11 +1263,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Supplier Costs", href: "/supplier-costs", why: "the same data per product, with COGS%" },
       { label: "Price Deductions", href: "/price-deductions", why: "an agreed lower price should show up in the next charges" },
     ],
-    shot: {
-      src: "/guides/cogs-invoices.jpg",
-      caption: "COGS Invoices, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.8, y: 38.5 }, { n: 2, x: 59.2, y: 38.5 }, { n: 3, x: 14.8, y: 57.1 }, { n: 4, x: 88.1, y: 64.3 }, { n: 5, x: 19.9, y: 81.8 }, { n: 7, x: 69.7, y: 87.1 }],
-    },
+    shots: [
+      {
+        src: "/guides/cogs-invoices-1.jpg",
+        caption: "COGS Invoices, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 38.4 }, { n: 2, x: 52.9, y: 38.4 }, { n: 3, x: 4.5, y: 57 }, { n: 4, x: 86.0, y: 64.3 }, { n: 5, x: 1.6, y: 81.8 }, { n: 6, x: 2.0, y: 91.5 }, { n: 7, x: 86.4, y: 91.5 }],
+      },
+    ],
     when: "When the orange price banner shows",
     who: "Owner / team",
   },
@@ -1167,7 +1288,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Many quality refunds on a product: check the supplier. Many sizing refunds: fix the size chart. Many fulfilment or shipping refunds: talk to the supplier or agent.",
       "The rate uses all Shopify refunds. Reasons and products only know what CS logged. A refund without a reason is in the rate, but not in the reasons.",
       "Store credit is not in this report. No money left the company.",
-      "Refund amounts come from Shopify once a day. Each store's rate uses its own currency; the total is in EUR.",
+      "Refund amounts come from Shopify every hour. Each store's rate uses its own currency; the total is in EUR.",
     ],
     connects: [
       { label: "Refunds", href: "/refunds", why: "log the reason for a refund (Log it opens it)" },
@@ -1175,11 +1296,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Risky Products", href: "/risky-products", why: "products with many complaints this week" },
       { label: "Profit & Loss", href: "/profit-loss", why: "what the refunds do to profit" },
     ],
-    shot: {
-      src: "/guides/refund-report.jpg",
-      caption: "Refund Report, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 91.5, y: 10.1 }, { n: 2, x: 14.8, y: 28.5 }, { n: 3, x: 16.8, y: 50.5 }, { n: 4, x: 16.8, y: 88.7 }, { n: 5, x: 59.2, y: 88.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/refund-report-1.jpg",
+        caption: "Refund Report, top of the page.",
+        marks: [{ n: 1, x: 90.0, y: 10.2 }, { n: 2, x: 4.5, y: 28.4 }, { n: 3, x: 4.5, y: 50.5 }, { n: 4, x: 4.5, y: 88.6 }, { n: 5, x: 52.9, y: 88.6 }],
+      },
+      {
+        src: "/guides/refund-report-2.jpg",
+        caption: "Refund Report, scrolled down.",
+        marks: [{ n: 6, x: 0.9, y: 77.3 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner",
   },
@@ -1224,11 +1352,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Disputes / Chargebacks", href: "/disputes", why: "check this first for every P1 ticket" },
       { label: "Workflows", href: "/workflows", why: "the step-by-step for each case" },
     ],
-    shot: {
-      src: "/guides/inbox-queue.jpg",
-      caption: "Inbox Queue (customer names and subjects blurred), top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 32.1, y: 28.5 }, { n: 2, x: 16.8, y: 28.5 }, { n: 3, x: 16.3, y: 46.3 }, { n: 4, x: 15.2, y: 56.5 }, { n: 8, x: 93.2, y: 9.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/inbox-queue-1.jpg",
+        caption: "Inbox Queue, top of the page. Customer names and subjects are blurred.",
+        marks: [{ n: 1, x: 21.9, y: 28.4 }, { n: 2, x: 4.5, y: 28.4 }, { n: 3, x: 1.6, y: 46.3 }, { n: 4, x: 2.0, y: 56.5 }, { n: 5, x: 64.1, y: 62.5 }, { n: 8, x: 92.9, y: 9.7 }],
+      },
+    ],
     when: "Start of shift, then every 2 hours",
     who: "CS",
   },
@@ -1295,11 +1425,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Risky Products", href: "/risky-products", why: "product complaints from this log" },
       { label: "Disputes / Chargebacks", href: "/disputes", why: "orders with an open bank dispute are handled there" },
     ],
-    shot: {
-      src: "/guides/refunds.jpg",
-      caption: "Refunds, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 3, x: 21.1, y: 48.2 }, { n: 7, x: 16.8, y: 28.5 }],
-    },
+    shots: [
+      {
+        src: "/guides/refunds-1.jpg",
+        caption: "Refunds, top of the page.",
+        marks: [{ n: 3, x: 11.0, y: 48.2 }, { n: 7, x: 4.5, y: 28.4 }],
+      },
+      {
+        src: "/guides/refunds-2.jpg",
+        caption: "Refunds, scrolled down.",
+        marks: [{ n: 2, x: 4.1, y: 10.6 }, { n: 4, x: 4.1, y: 29 }, { n: 5, x: 4.1, y: 57.9 }, { n: 6, x: 2.4, y: 79.2 }, { n: 8, x: 37.2, y: 96.9 }],
+      },
+    ],
     when: "After every refund; check the red count once a day",
     who: "CS logs, the Owner refunds",
   },
@@ -1338,11 +1475,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Reports", href: "/cs-reports", why: "counts store credit as a kept sale" },
       { label: "Inbox Queue", href: "/inbox-queue", why: "the ticket where the customer accepted the credit" },
     ],
-    shot: {
-      src: "/guides/store-credit.jpg",
-      caption: "Store Credit, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 2, x: 56.1, y: 50.9 }, { n: 3, x: 15.1, y: 60.5 }, { n: 4, x: 35.6, y: 60.5 }, { n: 5, x: 15.1, y: 68 }, { n: 6, x: 18.3, y: 79.7 }, { n: 7, x: 22.1, y: 87.5 }],
-    },
+    shots: [
+      {
+        src: "/guides/store-credit-1.jpg",
+        caption: "Store Credit, top of the page.",
+        marks: [{ n: 2, x: 2.4, y: 50.9 }, { n: 3, x: 2.4, y: 60.5 }, { n: 4, x: 26.0, y: 60.5 }, { n: 5, x: 73.0, y: 60.5 }, { n: 6, x: 3.4, y: 79.7 }, { n: 7, x: 8.6, y: 87.5 }],
+      },
+    ],
     when: "After every store credit",
     who: "CS",
   },
@@ -1381,11 +1520,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Store Credit", href: "/store-credit", why: "where the credit cases come from" },
       { label: "Quality Checks", href: "/quality-checks", why: "the products behind the quality reasons" },
     ],
-    shot: {
-      src: "/guides/cs-reports.jpg",
-      caption: "Reports, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 91.5, y: 10.1 }, { n: 2, x: 14.8, y: 28.5 }, { n: 4, x: 19.8, y: 50.5 }, { n: 5, x: 16.8, y: 75.9 }],
-    },
+    shots: [
+      {
+        src: "/guides/cs-reports-1.jpg",
+        caption: "Reports, top of the page.",
+        marks: [{ n: 1, x: 90.0, y: 10.2 }, { n: 2, x: 4.5, y: 28.4 }, { n: 4, x: 4.5, y: 50.5 }, { n: 5, x: 26.7, y: 28.4 }],
+      },
+      {
+        src: "/guides/cs-reports-2.jpg",
+        caption: "Reports, scrolled down.",
+        marks: [{ n: 6, x: 4.5, y: 10.6 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner / CS lead",
   },
@@ -1425,11 +1571,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Risky Products", href: "/risky-products", why: "the same kind of problem, for the last 7 days" },
       { label: "Product Rules", href: "/product-rules", why: "draft a product that stays bad" },
     ],
-    shot: {
-      src: "/guides/quality-checks.jpg",
-      caption: "Quality Checks, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.8, y: 37.5 }, { n: 2, x: 16.8, y: 57.9 }, { n: 3, x: 42.9, y: 77.2 }, { n: 4, x: 72.1, y: 77.2 }, { n: 5, x: 83.5, y: 77.2 }, { n: 8, x: 90.5, y: 77.2 }],
-    },
+    shots: [
+      {
+        src: "/guides/quality-checks-1.jpg",
+        caption: "Quality Checks, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 37.5 }, { n: 2, x: 2.4, y: 66.5 }, { n: 3, x: 67.0, y: 77.2 }, { n: 4, x: 34.4, y: 72.1 }, { n: 5, x: 80.8, y: 77.2 }],
+      },
+      {
+        src: "/guides/quality-checks-2.jpg",
+        caption: "Quality Checks, scrolled down.",
+        marks: [{ n: 6, x: 1.6, y: 77.6 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner / CS",
   },
@@ -1461,7 +1614,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "One complaint per product per order. A refund and a ticket on the same order count once.",
       "A best seller shows up more often simply because it sells more. Look at the reasons, not only the number.",
       "Supplier told and no answer after 14 days? Pass it to the Supply Chain Manager.",
-      "The refund rate counts orders from ShipGoods. Google store orders shipped by USAdrop are not in it, so their rate can look too high.",
+      "The refund rate counts ShipGoods orders plus the USAdrop orders of the Google stores (from Shopify).",
     ],
     connects: [
       { label: "Refunds", href: "/refunds", why: "refund reasons feed this list" },
@@ -1469,11 +1622,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Quality Checks", href: "/quality-checks", why: "the longer view: quality refund rate per product" },
       { label: "Drafting System", href: "/drafting-system", why: "take a product that stays bad offline" },
     ],
-    shot: {
-      src: "/guides/risky-products.jpg",
-      caption: "Risky Products, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.8, y: 28.5 }, { n: 2, x: 38, y: 28.5 }, { n: 3, x: 23, y: 51.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/risky-products-1.jpg",
+        caption: "Risky Products, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 28.4 }, { n: 2, x: 28.8, y: 28.4 }, { n: 3, x: 4.5, y: 51.7 }, { n: 4, x: 38.4, y: 87.1 }],
+      },
+    ],
     when: "Every day",
     who: "CS",
   },
@@ -1493,18 +1648,20 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "No reply after 48 hours: a reminder goes into the thread.",
       "Prices here are cost prices in USD, not selling prices.",
       "Saving = (average cost − agreed price) × units in the last 30 days. It changes when sales change.",
-      "Units only come from ShipGoods. Orders of the stores that moved to USAdrop (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all) are not counted here.",
+      "Units come from ShipGoods plus the USAdrop orders of W&F (from #1133), C&C (#1064), S&A (#51037) and Helen Downey (all). A USAdrop cost without a quote is the store average, marked \"estimate\". Blinky (stopped 26 Nov) is left out.",
     ],
     connects: [
       { label: "Supplier Costs", href: "/supplier-costs", why: "the same units and costs, with the 20-unit volume discount alert" },
       { label: "COGS Invoices", href: "/cogs-invoices", why: "check the next charges use the agreed price" },
       { label: "Profit & Loss", href: "/profit-loss", why: "a lower cost means more profit on every sale" },
     ],
-    shot: {
-      src: "/guides/price-deductions.jpg",
-      caption: "Price Deductions, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 15.1, y: 45.5 }, { n: 2, x: 20.5, y: 54.1 }, { n: 3, x: 40.9, y: 59.3 }, { n: 5, x: 47.4, y: 64.4 }, { n: 7, x: 73.8, y: 64.4 }],
-    },
+    shots: [
+      {
+        src: "/guides/price-deductions-1.jpg",
+        caption: "Price Deductions, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 36.2 }, { n: 2, x: 1.6, y: 54.1 }, { n: 3, x: 32.9, y: 64.3 }, { n: 4, x: 2.0, y: 63.5 }, { n: 6, x: 77.0, y: 64.3 }, { n: 7, x: 70.3, y: 70.3 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner / team",
   },
@@ -1534,11 +1691,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Inbox Queue", href: "/inbox-queue", why: "fast answers prevent most chargebacks" },
       { label: "Cashflow & Balance", href: "/cashflow", why: "disputed money is held back" },
     ],
-    shot: {
-      src: "/guides/disputes.jpg",
-      caption: "Disputes / Chargebacks, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 15.1, y: 28.5 }, { n: 2, x: 64, y: 90.7 }, { n: 3, x: 25.9, y: 95.8 }, { n: 8, x: 16.8, y: 47.1 }],
-    },
+    shots: [
+      {
+        src: "/guides/disputes-1.jpg",
+        caption: "Disputes / Chargebacks, top of the page.",
+        marks: [{ n: 1, x: 2.4, y: 28.4 }, { n: 2, x: 59.5, y: 90.7 }, { n: 8, x: 4.5, y: 47.1 }],
+      },
+      {
+        src: "/guides/disputes-2.jpg",
+        caption: "Disputes / Chargebacks, scrolled down.",
+        marks: [{ n: 3, x: 14.8, y: 10.5 }, { n: 4, x: 2.0, y: 15.7 }],
+      },
+    ],
     when: "Every day",
     who: "CS manager",
   },
@@ -1580,11 +1744,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Fulfillment Risks", href: "/fulfillment-risks", why: "low stock and shipping health per store" },
       { label: "Inbox Queue", href: "/inbox-queue", why: "the customer may already be asking about the order" },
     ],
-    shot: {
-      src: "/guides/order-issues.jpg",
-      caption: "Order Issues, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.7, y: 26 }, { n: 2, x: 16.8, y: 36.3 }, { n: 3, x: 38, y: 36.3 }, { n: 4, x: 16.3, y: 52.2 }],
-    },
+    shots: [
+      {
+        src: "/guides/order-issues-1.jpg",
+        caption: "Order Issues, top of the page.",
+        marks: [{ n: 1, x: 1.7, y: 26 }, { n: 2, x: 4.5, y: 36.2 }, { n: 3, x: 28.8, y: 36.2 }, { n: 4, x: 1.6, y: 52.3 }, { n: 6, x: 51.0, y: 36.2 }],
+      },
+      {
+        src: "/guides/order-issues-2.jpg",
+        caption: "Order Issues, scrolled down.",
+        marks: [{ n: 5, x: 42.3, y: 16.6 }],
+      },
+    ],
     when: "Every day",
     who: "Team",
   },
@@ -1631,11 +1802,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Price Deductions", href: "/price-deductions", why: "ask for a lower price when a product sells a lot" },
       { label: "COGS Invoices", href: "/cogs-invoices", why: "the invoices the overcharge check reads" },
     ],
-    shot: {
-      src: "/guides/supplier-cases.jpg",
-      caption: "Supplier Cases, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 15.1, y: 36.3 }, { n: 2, x: 38, y: 36.3 }, { n: 3, x: 16.3, y: 52.2 }, { n: 4, x: 39.7, y: 57.5 }, { n: 6, x: 84.2, y: 36.3 }, { n: 7, x: 93.2, y: 9.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/supplier-cases-1.jpg",
+        caption: "Supplier Cases, top of the page.",
+        marks: [{ n: 1, x: 2.4, y: 36.2 }, { n: 2, x: 28.8, y: 36.2 }, { n: 3, x: 1.6, y: 52.3 }, { n: 4, x: 26.6, y: 57.5 }, { n: 5, x: 73.0, y: 61.9 }, { n: 6, x: 77.2, y: 36.2 }, { n: 7, x: 92.9, y: 9.7 }],
+      },
+    ],
     when: "Every day",
     who: "Team",
   },
@@ -1662,11 +1835,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Inbox Queue", href: "/inbox-queue", why: "reply to the customer who asked" },
       { label: "Refunds", href: "/refunds", why: "log a refund for an order that never arrived" },
     ],
-    shot: {
-      src: "/guides/shipments.jpg",
-      caption: "Shipments (tracking numbers blurred), top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.7, y: 26 }, { n: 2, x: 16.3, y: 52.2 }, { n: 3, x: 42.9, y: 57.5 }, { n: 4, x: 50.1, y: 57.5 }, { n: 6, x: 78.7, y: 36.3 }],
-    },
+    shots: [
+      {
+        src: "/guides/shipments-1.jpg",
+        caption: "Shipments, top of the page. Tracking numbers are blurred.",
+        marks: [{ n: 1, x: 1.7, y: 26 }, { n: 2, x: 1.6, y: 52.3 }, { n: 3, x: 33.6, y: 57.5 }, { n: 4, x: 43.4, y: 61.9 }, { n: 5, x: 2.0, y: 66.5 }, { n: 6, x: 75.3, y: 36.2 }],
+      },
+    ],
     when: "When a customer asks where their order is",
     who: "CS",
   },
@@ -1703,11 +1878,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Supplier Cases", href: "/supplier-cases", why: "the same problems with what to do" },
       { label: "Product Confirmations", href: "/product-confirmations", why: "questions from ShipGoods about a product" },
     ],
-    shot: {
-      src: "/guides/fulfillment-risks.jpg",
-      caption: "Fulfillment Risks, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.8, y: 36.3 }, { n: 4, x: 63.2, y: 36.3 }, { n: 5, x: 59.3, y: 69.4 }, { n: 6, x: 83.2, y: 36.3 }],
-    },
+    shots: [
+      {
+        src: "/guides/fulfillment-risks-1.jpg",
+        caption: "Fulfillment Risks, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 36.2 }, { n: 4, x: 52.9, y: 36.2 }, { n: 5, x: 54.2, y: 73.7 }, { n: 6, x: 77.2, y: 36.2 }],
+      },
+      {
+        src: "/guides/fulfillment-risks-2.jpg",
+        caption: "Fulfillment Risks, scrolled down.",
+        marks: [{ n: 2, x: 3.6, y: 10.6 }, { n: 3, x: 2.2, y: 28.6 }],
+      },
+    ],
     when: "Every day",
     who: "Team",
   },
@@ -1733,11 +1915,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Shipments", href: "/shipments", why: "check that the product really shipped" },
       { label: "Order Issues", href: "/order-issues", why: "when the question is about a customer's order" },
     ],
-    shot: {
-      src: "/guides/product-confirmations.jpg",
-      caption: "Product Confirmations, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 36.3, y: 28.5 }, { n: 2, x: 90.8, y: 9.7 }, { n: 4, x: 57.5, y: 28.5 }, { n: 6, x: 78.7, y: 28.5 }],
-    },
+    shots: [
+      {
+        src: "/guides/product-confirmations-1.jpg",
+        caption: "Product Confirmations, top of the page.",
+        marks: [{ n: 1, x: 26.7, y: 28.4 }, { n: 2, x: 90.0, y: 9.7 }],
+      },
+    ],
     when: "When ShipGoods asks something",
     who: "Team",
   },
@@ -1755,7 +1939,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "Hide only lasts until you leave the page. A hidden card comes back on your next visit if the problem is still there.",
-      "\"The daily data refresh hasn't run in over a day\" is the most important card: every number on the dashboard is getting older.",
+      "\"The data refresh hasn't run in over a day (it should run every hour)\" is the most important card: every number on the dashboard is getting older.",
       "\"Store: no revenue since …\" with ads still spending means either sales are missing or the ads don't convert. Check the orders in Shopify.",
       "\"No session data\" only means CVR is empty for that store. Profit is not affected.",
       "The checks run when you open the page. The time of the check is at the top.",
@@ -1766,11 +1950,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Competitors", href: "/competitors", why: "fix or set to dead a store whose scan failed" },
       { label: "Store Settings", href: "/store-settings", why: "connections that feed the numbers" },
     ],
-    shot: {
-      src: "/guides/advisor.jpg",
-      caption: "Advisor, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.8, y: 28.5 }, { n: 2, x: 15.3, y: 44.5 }, { n: 3, x: 14.8, y: 51.4 }, { n: 4, x: 15.8, y: 60.9 }, { n: 5, x: 94.6, y: 51.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/advisor-1.jpg",
+        caption: "Advisor, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 28.4 }, { n: 2, x: 1.6, y: 44.4 }, { n: 3, x: 2.4, y: 51.4 }, { n: 4, x: 3.2, y: 60.8 }, { n: 5, x: 93.0, y: 51.7 }],
+      },
+    ],
     when: "Weekly",
     who: "Owner",
   },
@@ -1806,11 +1992,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Workflows", href: "/workflows", why: "the team's tasks and the end-of-shift post" },
       { label: "To-do", href: "/todos", why: "what the team still has to do today" },
     ],
-    shot: {
-      src: "/guides/team-hub.jpg",
-      caption: "Team Hub, top of the page.",
-      marks: [{ n: 1, x: 16.8, y: 26.2 }, { n: 2, x: 14.3, y: 45.5 }, { n: 3, x: 39.3, y: 50.8 }, { n: 4, x: 19.8, y: 42.3 }, { n: 5, x: 16.8, y: 84.9 }, { n: 6, x: 84.5, y: 86 }, { n: 7, x: 93.2, y: 9.7 }],
-    },
+    shots: [
+      {
+        src: "/guides/team-hub-1.jpg",
+        caption: "Team Hub, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 26.1 }, { n: 2, x: 1.6, y: 45.5 }, { n: 3, x: 23.6, y: 55.9 }, { n: 4, x: 8.1, y: 42.5 }, { n: 5, x: 4.5, y: 84.9 }, { n: 6, x: 82.6, y: 86 }, { n: 7, x: 92.9, y: 9.7 }],
+      },
+    ],
     when: "Daily",
     who: "Owner",
   },
@@ -1851,11 +2039,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Drafting System", href: "/drafting-system", why: "the weekly \"Take bad products offline\" task" },
       { label: "To-do", href: "/todos", why: "made by the To-do list rules job" },
     ],
-    shot: {
-      src: "/guides/workflows.jpg",
-      caption: "Workflows, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 14.8, y: 47.1 }, { n: 5, x: 15.1, y: 28.5 }, { n: 6, x: 38, y: 28.5 }],
-    },
+    shots: [
+      {
+        src: "/guides/workflows-1.jpg",
+        caption: "Workflows, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 47.1 }, { n: 5, x: 2.4, y: 28.4 }, { n: 6, x: 28.8, y: 28.4 }],
+      },
+      {
+        src: "/guides/workflows-2.jpg",
+        caption: "Workflows, scrolled down.",
+        marks: [{ n: 2, x: 4.5, y: 12.2 }, { n: 3, x: 2.4, y: 18.6 }],
+      },
+    ],
     when: "New team members: read it first",
     who: "Everyone",
   },
@@ -1884,11 +2079,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Supplier Costs", href: "/supplier-costs", why: "COGS per supplier after the USAdrop switch" },
       { label: "COGS Invoices", href: "/cogs-invoices", why: "supplier bills checked against the quotes" },
     ],
-    shot: {
-      src: "/guides/store-settings.jpg",
-      caption: "Store Settings, top of the page. Steps with a blue number are lower down or in a pop-up.",
-      marks: [{ n: 1, x: 16.8, y: 28.1 }, { n: 2, x: 27.9, y: 35.4 }, { n: 3, x: 3.0, y: 93.6 }, { n: 4, x: 16.8, y: 74 }],
-    },
+    shots: [
+      {
+        src: "/guides/store-settings-1.jpg",
+        caption: "Store Settings, top of the page.",
+        marks: [{ n: 1, x: 4.5, y: 28.1 }, { n: 2, x: 18.0, y: 35.3 }, { n: 4, x: 4.5, y: 74 }],
+      },
+      {
+        src: "/guides/store-settings-2.jpg",
+        caption: "Store Settings, scrolled down.",
+        marks: [{ n: 5, x: 4.5, y: 56.3 }, { n: 6, x: 55.4, y: 63.5 }],
+      },
+    ],
     when: "Only when something changes",
     who: "Owner",
   },

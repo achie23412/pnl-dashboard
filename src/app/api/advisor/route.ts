@@ -76,7 +76,7 @@ export async function GET() {
   const last = log.data?.[0] as { started_at: string; status: string; error: string | null } | undefined
   if (!last || Date.now() - Date.parse(last.started_at) > 26 * 3600000) items.push({
     id: "refresh-stale", priority: "high", category: "automation",
-    title: "The daily data refresh hasn't run in over a day",
+    title: "The data refresh hasn't run in over a day (it should run every hour)",
     description: last ? `Last run: ${new Date(last.started_at).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam" })}.` : "No refresh has ever been logged.",
     action: "Check Vercel → pnl-dashboard → Cron Jobs, and the latest deployment's logs for /api/cron/refresh.",
     impact: "All numbers on the dashboard are getting older.",

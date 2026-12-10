@@ -10,6 +10,7 @@ import { postText, slackApi } from "./coach-report"
 import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 import { readStoredShipgoods } from "./shipgoods-store"
 import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
+import { usadropProductUnits } from "./usadrop-cogs"
 import { productInfo, NOT_A_PRODUCT } from "./qc-trigger"
 import { slackThreadUrl } from "./qc-constants"
 import { PRICE_TIERS, PRICE_REPLY_HOURS, PRICE_CHANNEL_SHIPGOODS, PRICE_CHANNEL_USADROP, tierOf, parsePriceReply, type PriceData } from "./price-deductions"
@@ -25,6 +26,8 @@ type FlagRow = { store: string; product_title: string; status: string; note: str
 
 // Units and cost per product (store + title, same key as the page), last 30 days. Reads the saved
 // ShipGoods copy in Supabase (fast); falls back to the ShipGoods API when it doesn't cover the days.
+// Plus the USAdrop orders of the Google stores (from Shopify; cost = USAdrop quote × qty, store
+// average until the product has a quote). Orders ShipGoods billed anyway are only counted once.
 export async function priceUnits(): Promise<Unit[]> {
   const from = day(Date.now() - 30 * 86400000)
   const to = day(Date.now())
@@ -44,6 +47,16 @@ export async function priceUnits(): Promise<Unit[]> {
       if (!u.product_id && li.product_id) u.product_id = String(li.product_id)
       m.set(k, u)
     }
+  }
+  const ud = await usadropProductUnits(from, to).catch(() => null)
+  for (const p of ud?.products || []) {
+    if (!SHOPIFY_STORES[p.store] || STOPPED_STORES[p.store] || !p.title || NOT_A_PRODUCT.test(p.title)) continue
+    const k = `${p.store}|${p.title}`
+    const u = m.get(k) || { store: p.store, title: p.title, product_id: p.product_id || "", qty: 0, cogs: 0 }
+    u.qty += p.qty
+    u.cogs += p.cogs_usd
+    if (!u.product_id && p.product_id) u.product_id = p.product_id
+    m.set(k, u)
   }
   return Array.from(m.values())
 }
@@ -130,7 +143,7 @@ export async function sendPriceAsk(store: string, title: string): Promise<{ ts: 
   if (!process.env.SLACK_BOT_TOKEN) throw new Error("SLACK_BOT_TOKEN not set in Vercel")
   const [units, flags] = await Promise.all([priceUnits(), loadFlags()])
   const u = units.find((x) => x.store === store && x.title.slice(0, 300) === title)
-  if (!u) throw new Error("No ShipGoods units for this product in the last 30 days")
+  if (!u) throw new Error("No units for this product in the last 30 days (ShipGoods or USAdrop)")
   if (!tierOf(u.qty)) throw new Error(`Only ${u.qty} units in 30 days; ask from ${PRICE_TIERS[0]}`)
   const prev = flags.get(`${store}|${title}`) || null
   if (prev?.data?.slack_ts && (prev.data.asked_tier || 0) >= tierOf(u.qty)) throw new Error("Already asked in Slack for this tier")
