@@ -1,6 +1,6 @@
 // Owner rule (2026-12-10): the Product Importer writes every listing with THIS prompt, word for word
 // ("Google Merchant Center SEO Product Listing Prompt"). Don't shorten or reword it; replace it only when
-// the owner gives a new version. parseListing() in listing-workflow.ts reads its output format.
+// the owner gives a new version. Source: Google Doc "Ascend Listing Prompt" (copy), id 1OK21-4tQaLh6TInkGHvIrOb8rIW4DZBPcy7Gfe2tIzg. parseListing() in listing-workflow.ts reads its output format.
 export const LISTING_SOP_PROMPT = `GOOGLE MERCHANT CENTER SEO PRODUCT LISTING PROMPT
 You are an ecommerce SEO specialist creating product data for Google Merchant Center and Google Shopping.
 INPUT

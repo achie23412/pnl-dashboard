@@ -25,7 +25,7 @@ export type SourceProduct = {
   price: number | null
 }
 
-export type GeneratedListing = { title: string; description: string; features: string[]; fileNames: string[] }
+export type GeneratedListing = { title: string; description: string; features: string[]; fileNames: string[]; check?: string }
 
 // ── 1. Before: any Shopify store's /products/<handle> URL
 export async function fetchSourceProduct(url: string): Promise<SourceProduct> {
@@ -61,7 +61,7 @@ export async function fetchSourceProduct(url: string): Promise<SourceProduct> {
 }
 
 // ── 2. After: Ascend listing SOP via Claude (first 4 images are sent so attributes come from what's visible)
-export async function generateListing(src: SourceProduct, store: string, extraNotes?: string): Promise<GeneratedListing> {
+export async function generateListing(src: SourceProduct, store: string, extraNotes?: string, fix?: { previous: GeneratedListing; problems: string[] }): Promise<GeneratedListing> {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set in Vercel.")
   const client = new Anthropic()
   const text = [
@@ -73,6 +73,17 @@ export async function generateListing(src: SourceProduct, store: string, extraNo
     `Target store: ${store}`,
     extraNotes ? `Extra notes from the store owner: ${extraNotes}` : "",
     `The images of the product are attached. Only describe what is visible or stated above.`,
+    fix ? [
+      ``,
+      `Your previous listing for this product:`,
+      `Title: ${fix.previous.title}`,
+      `Description: ${fix.previous.description}`,
+      `Key Features:\n${fix.previous.features.join("\n")}`,
+      `File Names:\n${fix.previous.fileNames.join("\n")}`,
+      ``,
+      `A second check found these problems. Fix every one of them, keep everything else that was right, and return the complete listing in the required output format:`,
+      ...fix.problems.map((p) => `- ${p}`),
+    ].join("\n") : "",
   ].filter(Boolean).join("\n")
 
   // Image URL blocks may be newer than the installed SDK types; the whole params object is cast below.
@@ -276,5 +287,62 @@ Return JSON only: {"collections": ["...", "..."]}`,
     return done.length ? `collections: ${done.join(", ")}` : "collections: Shopify refused, add it by hand"
   } catch (e) {
     return `collections: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
+  }
+}
+
+// ── 2b. Second check: run the GMC/SOP check on the new listing and send every text problem back to Claude
+// to fix (max 2 rounds). Keeps the version with the fewest problems, so a listing reaches Check already clean.
+const TEXT_FIELDS = new Set(["Title", "Description", "Key features", "File names", "Text"])
+export async function writeAndCheckListing(
+  src: SourceProduct, store: string, extraNotes: string | undefined,
+  check: (l: GeneratedListing) => { level: string; field: string; message: string }[],
+): Promise<GeneratedListing> {
+  const t0 = Date.now()
+  let best = await generateListing(src, store, extraNotes)
+  const problemsOf = (l: GeneratedListing) => check(l).filter((i) => TEXT_FIELDS.has(i.field))
+  let problems = problemsOf(best)
+  const first = problems.length
+  let rounds = 0
+  // max 2 fix rounds, and none that would start after 70 s (the route stops at 120 s)
+  while (problems.length && rounds < 2 && Date.now() - t0 < 70_000) {
+    rounds++
+    const next = await generateListing(src, store, extraNotes, { previous: best, problems: problems.map((p) => `${p.field}: ${p.message}`) }).catch(() => null)
+    if (!next || !next.title) break
+    const np = problemsOf(next)
+    if (np.length <= problems.length) { best = next; problems = np }
+  }
+  best.check = first === 0
+    ? "Second check: no problems found."
+    : problems.length === 0
+      ? `Second check: found ${first} problem${first === 1 ? "" : "s"} and fixed ${first === 1 ? "it" : "all"} (${rounds} round${rounds === 1 ? "" : "s"}).`
+      : `Second check: fixed ${Math.max(0, first - problems.length)} of ${first}; ${problems.length} left after ${rounds} rounds, see below.`
+  return best
+}
+
+// ── 7. Photo check right after the draft: did Shopify process every photo, and is each big enough for
+// Google (clothing: at least 250 × 250)? A photo Shopify couldn't process is what Merchant Center later
+// reports as "Image not processed". Waits up to ~12 s for processing. Never throws.
+export async function checkPhotos(store: string, productGid: string): Promise<string> {
+  try {
+    type M = { status: string; image?: { width: number; height: number } | null }
+    let media: M[] = []
+    for (let i = 0; i < 4; i++) {
+      const d = await shopify(store, `query($id: ID!) { product(id: $id) { media(first: 50) { nodes { status ... on MediaImage { image { width height } } } } } }`, { id: productGid })
+      media = d.product?.media?.nodes || []
+      if (!media.some((m) => m.status === "UPLOADED" || m.status === "PROCESSING")) break
+      await new Promise((r) => setTimeout(r, 3000))
+    }
+    if (!media.length) return "photos: none in Shopify, add photos before publishing"
+    const failed = media.filter((m) => m.status === "FAILED").length
+    const busy = media.filter((m) => m.status === "UPLOADED" || m.status === "PROCESSING").length
+    const small = media.filter((m) => m.image && (m.image.width < 250 || m.image.height < 250)).length
+    const ok = media.length - failed - busy
+    const parts = [`photos: ${ok} of ${media.length} ready`]
+    if (failed) parts.push(`${failed} failed to process (remove or replace before publishing)`)
+    if (busy) parts.push(`${busy} still processing`)
+    if (small) parts.push(`${small} smaller than 250 px (Google may reject)`)
+    return parts.join(", ")
+  } catch (e) {
+    return `photos: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
   }
 }

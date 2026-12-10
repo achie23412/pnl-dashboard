@@ -566,6 +566,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "The list follows Shopify by itself: every load, every minute while the page is open and every hour in the background. A product published, archived or deleted in Shopify moves to Live or Rejected with the reason. Sync with Shopify checks right now.",
       "Nothing goes to Shopify until you approve it, and it goes in as a draft first. Quick import also only makes drafts.",
       "Every listing is written with the Google Merchant Center SEO listing prompt, word for word (title, 5 sentences, 3 key features, 20 file names).",
+      "Second check: right after the listing is written, the GMC check runs and every text problem (colour or size in the title, repeated words, wrong length, sentence count, sales words) goes back to the AI to fix, up to 2 rounds. The Check tab says what it fixed. After the draft, the photo check says whether Shopify processed every photo (a failed photo becomes \"Image not processed\" in Merchant Center).",
       "No size chart when the competitor page has none you can read; sale, gift, price and home page collections are never picked. Add those by hand if needed.",
       "Publish 10 a day per store at most, and keep within the 10% feed limit.",
       "The GMC check here covers text, title, price and images. GTIN/brand, shipping and the landing page are checked by Merchant Center after the feed updates.",

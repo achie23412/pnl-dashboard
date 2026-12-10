@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { addSizeChart } from "@/lib/size-chart"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  WORKFLOW_STORES, fetchSourceProduct, generateListing, createDraftInShopify, publishInShopify, adminUrl, shopifyStatuses, addToCollections,
+  WORKFLOW_STORES, fetchSourceProduct, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, addToCollections, checkPhotos,
   type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { checkListing, isReady } from "@/lib/gmc-check"
@@ -116,8 +116,9 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
       // Save "before" right away so it shows even if writing the listing fails
       await db.from("listing_jobs").update({ before, price: job.price ?? before.price }).eq("id", job.id)
     }
-    const after = await generateListing(before, job.store, notes ?? job.notes ?? undefined)
     const price = job.price ?? before.price
+    // Write the listing, then the second check: every problem the GMC check finds goes back to Claude to fix
+    const after = await writeAndCheckListing(before, job.store, notes ?? job.notes ?? undefined, (l) => gmcFor(before, l, price))
     const gmc = gmcFor(before, after, price)
     const { data } = await db
       .from("listing_jobs")
@@ -183,16 +184,17 @@ export async function PATCH(req: NextRequest) {
         if (!j.before || !j.after || !j.price) throw new Error("Listing or price missing")
         const created = await createDraftInShopify({ store: j.store, before: j.before, after: j.after, price: j.price })
         // Straight after the draft: the competitor's size chart (our sizes, cm) and the right collections. Neither can fail the draft.
-        const [chart, cols] = await Promise.all([
+        const [chart, cols, photos] = await Promise.all([
           j.source_url ? addSizeChart(j.store, created.id, j.source_url) : Promise.resolve("no size chart: no source link"),
           addToCollections(j.store, created.id, { title: j.after.title, productType: j.before.productType, tags: j.before.tags }),
+          checkPhotos(j.store, created.id),
         ])
         return NextResponse.json(await update({
           status: "in_shopify",
           shopify_product_id: created.id,
           shopify_admin_url: adminUrl(j.store, created.id),
           error: null,
-          notes: `Draft made · ${chart} · ${cols}`,
+          notes: `Draft made · ${photos} · ${chart} · ${cols}`,
         }))
       }
       case "publish": {

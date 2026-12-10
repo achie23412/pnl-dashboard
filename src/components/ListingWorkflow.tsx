@@ -263,7 +263,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       {/* Step strip */}
       <div className="glass rounded-2xl p-4">
         <div className="flex flex-wrap items-center gap-2 text-[11.5px] mb-3" style={{ color: "var(--text-dim)" }}>
-          {["1 Paste product links", "2 Write new listing (Ascend SOP)", "3 GMC check", "4 You compare before and after", "5 Shopify draft", "6 Publish (max 10/day)"].map((s, i) => (
+          {["1 Paste product links", "2 Write new listing (GMC SEO prompt)", "3 GMC check + auto-fix", "4 You compare before and after", "5 Shopify draft", "6 Publish (max 10/day)"].map((s, i) => (
             <span key={i} className="flex items-center gap-2">
               <span className="px-2 py-1 rounded-md" style={{ background: "rgba(10,132,255,0.1)", color: "#64b5ff" }}>{s}</span>
               {i < 5 && <span>→</span>}
@@ -619,6 +619,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
               <div className={field} style={{ color: ready ? "#30d158" : "#ff453a" }}>
                 GMC check before launch · {ready ? "ready to list" : "fix the red items before you approve"}
               </div>
+              {job.after.check && <div className="mb-1" style={{ color: "var(--text-dim)" }}>{job.after.check}</div>}
               {liveIssues.length === 0 ? (
                 <div style={{ color: "#30d158" }}>No issues found.</div>
               ) : (
