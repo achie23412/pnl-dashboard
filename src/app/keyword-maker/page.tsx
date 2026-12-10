@@ -257,7 +257,7 @@ export default function CompetitorFinderPage() {
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Keyword</th>
                 <th className={`${TH} text-right`}>Searches / month</th>
-                <th className={`${TH} text-right`} title="Tracked competitors that sell this exact search. When none do, how many sell the same product type. Click to see the stores.">Tracked sellers</th>
+                <th className={`${TH} text-right`} title="Tracked competitors with a product that has every word of this search (exact product). Click to see the stores, and stores that sell the same product type.">Tracked sellers</th>
                 <th className={`${TH} text-right`} title="Do we need to find more competitors for this? Yes when fewer tracked stores sell it than we want: 5 for 50K+ searches, 3 for 5K+, 2 below that. Brand searches: no.">Need more stores?</th>
                 <th className={`${TH} text-right`} title={`Live products in our store in ${market} (${(data?.ourStores || []).join(", ") || "none"}) whose title has every word of the keyword. No = a product to add: open Product Ideas.`}>Our store sells it?</th>
                 <th className={`${TH} text-left`}>Source</th>
@@ -285,7 +285,7 @@ export default function CompetitorFinderPage() {
                             </div>
                           )}
                           {k.typeSellers > 0 && (
-                            <div><span style={{ color: "var(--text-dim)" }}>Sell {k.typeNoun}: </span>
+                            <div><span style={{ color: "var(--text-dim)" }}>{k.sellers === 0 ? `Nobody sells this exact product. Stores with other ${k.typeNoun} (check them first, they may add it): ` : `Also sell other ${k.typeNoun}: `}</span>
                               {k.typeSellerDomains.map((d, i) => <span key={d}>{i > 0 && ", "}<a href={`https://${d}`} target="_blank" rel="noreferrer" className="underline">{d}</a></span>)}
                               {k.typeSellers > k.typeSellerDomains.length && <span> +{k.typeSellers - k.typeSellerDomains.length} more</span>}
                             </div>
@@ -299,7 +299,6 @@ export default function CompetitorFinderPage() {
                       <button type="button" onClick={() => setOpenKw(openKw === k.keyword ? null : k.keyword)} title="Click to see which tracked stores sell this"
                         className="inline-flex items-center gap-1.5">
                         <Badge tone={k.sellers === 0 ? "green" : k.sellers <= 2 ? "amber" : "grey"}>{k.sellers === 0 ? "none" : k.sellers}</Badge>
-                        {k.sellers === 0 && k.typeSellers > 0 && <span className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }}>{k.typeSellers} sell {k.typeNoun}</span>}
                       </button>
                     </td>
                     <td className={`${TD} text-right whitespace-nowrap`} title={k.brand ? "Brand search: we can't sell this brand" : `${k.sellers} of ${wanted(k.volume)} wanted tracked stores sell this`}>
