@@ -60,6 +60,21 @@ export function AlertsTab() {
   const [applied, setApplied] = useState<Record<string, { ok: boolean; msg: string }>>({})
   // Active Price Ladders per store: each takes one feed change every morning (automatic) until its target
   const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
+  // Batch rows opened to read what changes and why
+  const [openRow, setOpenRow] = useState<Set<string>>(new Set())
+  const toggleRow = (id: string) => setOpenRow((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  // What exactly happens in Shopify when this fix is applied
+  const changeText = (a: Alert): string => {
+    const ap = applyOf(a)
+    const c = signOf(a.store)
+    if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
+    if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
+    const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
+    const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
+    if (ap.kind === "ladder") return `${head}: the next Price Ladder step. Counts as 1 feed change.`
+    const ladder = (ap.all_steps?.length || 0) > 1 && ap.target_price ? ` Starts a Price Ladder to ${c}${ap.target_price}: the next steps go by themselves, one a day.` : ""
+    return `${head}. Counts as 1 feed change.${ladder}`
+  }
   // Facts from Shopify: product status + today's room under the 15% feed rule (re-checked if > 10 min old)
   const loadFacts = () =>
     fetch("/api/feed-watch?sync=1", { cache: "no-store" })
@@ -324,18 +339,34 @@ export function AlertsTab() {
                         const kind = actionOf(a)
                         const link = shopifyLink(a)
                         return (
-                          <li key={a.id} className="flex items-center gap-2 text-[12px]">
+                          <li key={a.id} className="text-[12px]">
+                          <div className="flex items-center gap-2">
                             {applyOf(a)
                               ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
                             <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}.</span>
                             <Badge tone={kind === "draft" ? "red" : kind === "fix" ? "amber" : "blue"}>{ACTION_LABEL[kind]}</Badge>
-                            <span className="truncate" style={{ color: "var(--text)" }} title={a.issue}>
-                              {a.product ? (link ? <a href={link} target="_blank" rel="noreferrer" className="underline">{a.product}</a> : a.product) : a.issue}
-                            </span>
+                            <button className="truncate text-left hover:underline" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
+                              <span className="mr-1" style={{ color: "var(--text-dim)" }}>{openRow.has(a.id) ? "▾" : "▸"}</span>{a.product || a.issue}
+                            </button>
                             {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
                             {applied[a.id] && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: applied[a.id].ok ? "var(--green)" : "var(--red)" }} title={applied[a.id].msg}>{applied[a.id].msg}</span>}
                             <span className="ml-auto shrink-0"><Button size="sm" variant="ghost" onClick={() => setDone(a, true)}>Done</Button></span>
+                          </div>
+                          {openRow.has(a.id) && (
+                            <div className="ml-[52px] mt-1 mb-2 p-2.5 rounded-lg text-[11.5px] leading-relaxed space-y-1" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>
+                              <div><b style={{ color: "var(--text)" }}>What changes:</b> {changeText(a)}</div>
+                              <div><b style={{ color: "var(--text)" }}>Why:</b> {a.rule}: {a.issue}.</div>
+                              {a.why.length > 0 && <ul className="list-disc pl-4">{a.why.map((w, k) => <li key={k}>{w}</li>)}</ul>}
+                              {(prio.get(a.id)?.reasons || []).length > 0 && <div><b style={{ color: "var(--text)" }}>At stake:</b> {prio.get(a.id)!.reasons.join(" · ")}{(prio.get(a.id)?.eur || 0) > 0 ? ` (~€${prio.get(a.id)!.eur}/month)` : ""}</div>}
+                              <div><b style={{ color: "var(--text)" }}>How:</b> {a.fix}</div>
+                              {a.caveat && <div style={{ color: "var(--text-dim)" }}>{a.caveat}</div>}
+                              <div className="flex gap-3 pt-0.5">
+                                {link && <a href={link} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>Open in Shopify →</a>}
+                                {a.action && <a href={a.action.href} className="underline" style={{ color: "#64b5ff" }}>{a.action.label}</a>}
+                              </div>
+                            </div>
+                          )}
                           </li>
                         )
                       })}
