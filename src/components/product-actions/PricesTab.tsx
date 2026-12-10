@@ -115,7 +115,7 @@ export function PricesTab() {
     const key = `${s.product_name}::${s.store}`
     const isMultiStep = s.all_steps && s.all_steps.length > 1
     const sign = CURRENCY_SIGN[STORE_CURRENCY[s.store] || "EUR"] || ""
-    // Two confirmations; Google stores also show today's 10% feed counter
+    // Two confirmations; Google stores also show today's 15% feed counter
     const ok = await confirmTwice(s.store, `${isMultiStep ? "Start a price ladder" : "Log a price change"} for "${s.product_name}" (${s.store}): ${sign}${s.current_price} → ${sign}${s.suggested_price}${isMultiStep ? ` (first step, target ${sign}${s.target_price})` : ""}.`)
     if (!ok) return
     setApplying(key)

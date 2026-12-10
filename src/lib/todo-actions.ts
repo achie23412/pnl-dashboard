@@ -37,7 +37,7 @@ export function calendarAction(e: { label: string; type: string; note?: string; 
     }
   }
   if (/draft|clean ?up|underperform|weekly product review/.test(label)) {
-    return { fix: "Open Product Actions (To do) and handle every alert: draft the critical ones first, as far as today's 10% feed room allows (each alert says if it fits today). Drafted products close their alert by themselves.", href: "/product-actions?tab=todo", hrefLabel: "Product Actions → To do" }
+    return { fix: "Open Product Actions (To do) and handle every alert: draft the critical ones first, as far as today's 15% feed room allows (each alert says if it fits today). Drafted products close their alert by themselves.", href: "/product-actions?tab=todo", hrefLabel: "Product Actions → To do" }
   }
   if (/scale .*winners|winners/.test(label)) {
     return { fix: "On Product Actions (Numbers), pick products well above their breakeven ROAS with steady sales, then scale them in Google Ads / Ads Manager (Google: +20% every 48–72h).", href: "/product-actions?tab=numbers", hrefLabel: "Product Actions → Numbers" }

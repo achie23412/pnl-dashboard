@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
     const token = process.env[cfg.envKey]
     if (!token) { results.push({ ...fix, oldTitle: "", ok: false, error: `No token (${cfg.envKey})` }); continue }
 
-    // Google stores: never change more than 10% of the feed per day (GMC Health counter)
+    // Google stores: never change more than 15% of the feed per day (GMC Health counter)
     const room = await feedRoom(fix.store, String(fix.productId), "title")
     if (!room.ok) { results.push({ ...fix, oldTitle: "", ok: false, error: room.error }); continue }
 

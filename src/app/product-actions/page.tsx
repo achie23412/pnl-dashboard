@@ -1,6 +1,6 @@
 "use client"
 // Product Actions: one page for everything that changes a product in the Google stores, all inside the
-// same 10% feed limit. Merged from Product Alerts + Drafting System (To do), Product Rules (All products)
+// same 15% feed limit. Merged from Product Alerts + Drafting System (To do), Product Rules (All products)
 // Price Suggestions (Prices) and Product Performance (Numbers). The old addresses forward here with ?tab=.
 import { useEffect, useState } from "react"
 import { PageGuide } from "@/components/PageGuide"

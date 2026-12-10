@@ -320,12 +320,12 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
   return { state: "open" }
 }
 
-// Alerts whose fix changes the Google feed (drafting): these use up the 10% daily feed room
+// Alerts whose fix changes the Google feed (drafting): these use up the 15% daily feed room
 const DRAFT_RULES = /\|(r1|r4|r8)$/ // r7 / r10 only flag 1.9+ ROAS products now: Kevin keeps those live
 export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch"
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
-// so they share each store's daily 10% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
+// so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
 export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
   a.id.startsWith("gmc-disapproved") ? "fix"
@@ -355,7 +355,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       rule: `Price Suggestions: ${p.rule}`,
       issue: `${up ? "Raise" : "Lower"} price ${c}${p.current_price} → ${c}${p.suggested_price} (${up ? "+" : ""}${p.change_pct}%)`,
       why: [p.reason, `ROAS ${p.metrics.roas.toFixed(2)}x${p.metrics.be_roas ? ` · breakeven ${p.metrics.be_roas.toFixed(2)}x` : ""}${p.metrics.margin_pct != null ? ` · margin ${p.metrics.margin_pct.toFixed(0)}%` : ""} · ${p.metrics.units_sold} sold`],
-      fix: "Open the Prices tab and click Apply (or Start ladder), then change the price in Shopify. Apply counts toward today's 10%.",
+      fix: "Open the Prices tab and click Apply (or Start ladder), then change the price in Shopify. Apply counts toward today's 15%.",
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
       numbers: { spend30: p.metrics.ad_spend, revenue30: p.metrics.ad_spend * p.metrics.roas, units30: p.metrics.units_sold, beRoas: p.metrics.be_roas },
@@ -375,7 +375,7 @@ export function ladderAlerts(list: LadderInput[], sign: (store: string) => strin
     rule: "Price Ladder",
     issue: `Next ladder step ${sign(l.store)}${l.current_price} → ${sign(l.store)}${l.next_price}`,
     why: [l.advance_reason],
-    fix: "Open Price Ladder and click Next step, then change the price in Shopify. It counts toward today's 10%.",
+    fix: "Open Price Ladder and click Next step, then change the price in Shopify. It counts toward today's 15%.",
     caveat: null,
     action: { href: "/price-ladder", label: "Open Price Ladder" },
   }))
@@ -405,15 +405,14 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
 }
 
 // Today's batch: walk the ranked list (highest euros at stake first) and give each feed-changing action a slot
-// in its store's 10% room for today; drafts also need a free draft slot. The rest waits until tomorrow.
+// in its store's 15% room for today; drafts also need a free draft slot. The rest waits until tomorrow.
 export type Room = { left: number; draftsLeft: number; limit: number; used: number; pct: number }
 export function planToday(open: Alert[], room: Record<string, Room | undefined>): Map<string, "today" | "tomorrow"> {
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
-  // Price Ladder steps first: they are due today, so they reserve their room before the ranked fixes
-  const ordered = [...open.filter((a) => actionOf(a) === "ladder"), ...open.filter((a) => actionOf(a) !== "ladder")]
-  for (const a of ordered) {
+  // The list comes in the owner's order (GMC fixes, urgent drafts, ladder steps, drafts, prices), so walk it as given
+  for (const a of open) {
     const kind = actionOf(a)
     if (kind === "watch") continue
     const r = room[a.store]

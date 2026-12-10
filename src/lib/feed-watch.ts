@@ -1,7 +1,7 @@
 // Feed watch (server only): every hour, read every Shopify product (status, title, prices, main photo)
 // and compare with the last known state (feed_snapshot).
 // 1. A change nobody logged in the dashboard (made in Shopify admin, Kopy, an app…) is logged in
-//    feed_changes as "Shopify (outside dashboard)", so it counts toward the Google stores' 10% daily
+//    feed_changes as "Shopify (outside dashboard)", so it counts toward the Google stores' 15% daily target (20% max)
 //    feed limit and every recommendation sees the room that's really left.
 // 2. The product status (active / draft / archived) is the fact the alerts use: a product that is
 //    drafted closes its alerts by itself and never comes back as open.

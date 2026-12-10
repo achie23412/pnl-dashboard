@@ -1,5 +1,5 @@
 // GET → the facts every recommendation needs: each product's Shopify status (active / draft /
-// archived) and the room left today under the 10% feed-change rule per Google store.
+// archived) and the room left today under the 15% feed-change rule per Google store.
 // ?sync=1 first re-checks Shopify when the last check is over 10 minutes old (the hourly cron also does it).
 import { NextRequest, NextResponse } from "next/server"
 import { watchAllStores, lastWatch, productStatusMap } from "@/lib/feed-watch"

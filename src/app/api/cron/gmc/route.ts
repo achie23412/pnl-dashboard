@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   const out: Record<string, unknown> = {}
-  // Every hour: find product changes made outside the dashboard (they count toward the 10%) and
+  // Every hour: find product changes made outside the dashboard (they count toward the 15%) and
   // refresh each product's status (alerts close by themselves once a product is drafted)
   out.watch = await watchAllStores().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
   if (merchantConfigured()) {

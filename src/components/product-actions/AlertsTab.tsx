@@ -54,7 +54,7 @@ export function AlertsTab() {
   const [facts, setFacts] = useState<ProductFacts>({})
   const [room, setRoom] = useState<Record<string, Room>>({})
   const [factsError, setFactsError] = useState<string | null>(null)
-  // Facts from Shopify: product status + today's room under the 10% feed rule (re-checked if > 10 min old)
+  // Facts from Shopify: product status + today's room under the 15% feed rule (re-checked if > 10 min old)
   const loadFacts = () =>
     fetch("/api/feed-watch?sync=1", { cache: "no-store" })
       .then((r) => r.json())
@@ -147,15 +147,19 @@ export function AlertsTab() {
   // One ranked list for every kind of fix, from the numbers: euros per month at stake (with trend) first,
   // then how urgent (critical before warning), then fix before draft before raise when equal.
   const SEV_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 }
-  const KIND_ORDER: Record<ActionKind, number> = { ladder: 0, fix: 1, draft: 2, raise: 3, lower: 4, watch: 5 }
-  // Price Ladder steps due today come first (scheduled), then everything by euros at stake
-  openAll.sort((a, b) => Number(actionOf(b) === "ladder") - Number(actionOf(a) === "ladder") || (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || KIND_ORDER[actionOf(a)] - KIND_ORDER[actionOf(b)])
+  // Owner's order (2026-12-10): 1 GMC fixes (Google rejected it), 2 urgent drafts (critical: spending with no
+  // sales or losing money), 3 Price Ladder steps due today, 4 other drafts, 5 price changes. Within a group: euros at stake.
+  const tier = (a: Alert): number => {
+    const k = actionOf(a)
+    return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : 5
+  }
+  openAll.sort((a, b) => tier(a) - tier(b) || (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
   // One action per product (drafting it makes a fix or price raise pointless)
   const { keep: deduped, covered } = onePerProduct(openAll)
   const open = deduped.filter((a) => actionOf(a) !== "watch")
   const watching = deduped.filter((a) => actionOf(a) === "watch")
   const rankOf = new Map(open.map((a, i) => [a.id, i + 1]))
-  // Today's batch per store: every feed change (draft, fix, raise) in rank order until the store's 10% room is used
+  // Today's batch per store: every feed change (draft, fix, raise) in rank order until the store's 15% room is used
   const plan = planToday(open, room)
   const batchStores = Array.from(new Set(open.map((a) => a.store))).sort((x, y) =>
     open.filter((a) => a.store === y && plan.get(a.id) !== "tomorrow").reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
@@ -176,7 +180,7 @@ export function AlertsTab() {
         // Click a tile → the list below shows exactly those (click again = all)
         { label: "Fixes to do", value: loading ? "—" : String(open.length), sub: "Click to see all open alerts", active: !fSev.values.length && !fStore.values.length && !showDone, onClick: () => { setFSevF(EMPTY_FILTER); setFStoreF(EMPTY_FILTER); setShowDone(false); jump("alert-list") } },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined, sub: sevOnly("critical") ? "Showing only critical · click again for all" : "Click to see only these", active: sevOnly("critical"), onClick: () => { if (sevOnly("critical")) setFSevF(EMPTY_FILTER); else { setFSev("critical"); setShowDone(false); jump("alert-list") } } },
-        { label: "Today's batch", value: loading ? "—" : String(open.filter((x) => plan.get(x.id) !== "tomorrow").length), color: "var(--green)", sub: `Fixes that fit today's 10% in all stores · click to see`, onClick: () => jump("todays-batch") },
+        { label: "Today's batch", value: loading ? "—" : String(open.filter((x) => plan.get(x.id) !== "tomorrow").length), color: "var(--green)", sub: `Fixes that fit today's 15% in all stores · click to see`, onClick: () => jump("todays-batch") },
         { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify) · click to see` : "Click to see them", active: showDone, onClick: () => { const on = !showDone; setShowDone(on); if (on) jump("done-list") } },
         { label: "Products monitored", value: loading ? "—" : String(monitored), sub: "Click to open the Numbers tab", onClick: () => { window.location.href = "/product-actions?tab=numbers" } },
       ]}
@@ -208,7 +212,7 @@ export function AlertsTab() {
         <div className="glass rounded-2xl card-pad mb-4" id="todays-batch">
           <div className="text-[14px] font-semibold" style={{ color: "var(--text)" }}>Today&apos;s batch per store</div>
           <div className="text-[11.5px] mb-3" style={{ color: "var(--text-dim)" }}>
-            Built from the numbers: the fixes worth the most euros per month, in order, as many as each store&apos;s 10% feed room allows today. Do these first; the rest moves up tomorrow.
+            Built from the numbers, in this order: Google rejections first, then urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first within each), as many as each store&apos;s 15% feed room allows today. Do these first; the rest moves up tomorrow.
           </div>
           <div className="grid gap-3 lg:grid-cols-2">
             {batchStores.map((store) => {
@@ -227,7 +231,7 @@ export function AlertsTab() {
                     </span>
                   </div>
                   {today.length === 0 ? (
-                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Today&apos;s 10% is used: nothing more for this store today.</div>
+                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Today&apos;s 15% target is used: nothing more planned for this store today.</div>
                   ) : (
                     <ol className="space-y-1">
                       {today.map((a) => {
@@ -254,7 +258,7 @@ export function AlertsTab() {
         </div>
       )}
 
-      {!loading && visible.length > 0 && <SectionLabel>All fixes, ranked (most euros at stake first)</SectionLabel>}
+      {!loading && visible.length > 0 && <SectionLabel>All fixes, ranked (Google rejections, urgent drafts, ladder steps, drafts, prices; most euros first in each)</SectionLabel>}
       {loading ? (
         <Loading>Checking products against the drafting rules…</Loading>
       ) : visible.length === 0 ? (
@@ -277,7 +281,7 @@ export function AlertsTab() {
                   <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.issue}</span>
                   <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>· {a.rule}</span>
                   {plan.get(a.id) === "today" && <Badge tone="green">In today&apos;s batch</Badge>}
-                  {plan.get(a.id) === "tomorrow" && <Badge tone="amber">Wait: today&apos;s 10% is used, do it tomorrow</Badge>}
+                  {plan.get(a.id) === "tomorrow" && <Badge tone="amber">Wait: today&apos;s 15% is used, do it tomorrow</Badge>}
                   <span className="ml-auto">
                     <Button size="sm" onClick={() => setDone(a, true)} title="Done. It stays done. It also closes by itself once Shopify shows the product as draft.">
                       <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3}><polyline points="20 6 9 17 4 12" /></svg>
@@ -357,7 +361,7 @@ export function AlertsTab() {
         </div>
       )}
       <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
-        An alert closes by itself once Shopify shows the product as draft or archived (checked every hour and when this page opens). A done alert stays done. Drafting alerts show if they fit in today&apos;s 10% feed-change room; changes made directly in Shopify count too.
+        An alert closes by itself once Shopify shows the product as draft or archived (checked every hour and when this page opens). A done alert stays done. Drafting alerts show if they fit in today&apos;s 15% feed-change room; changes made directly in Shopify count too.
         Product rules are for Google stores (spend per product from Google Shopping). Meta/TikTok stores get one alert per store. Not checked yet: single-variant rule, live-date rules 2–3 (need Shopify product data), sudden rise in refunds (refunds come in with the nightly update), competitor price changes.
       </div>
     </PageShell>

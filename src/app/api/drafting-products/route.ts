@@ -23,7 +23,7 @@ export interface DraftingCandidate {
   action: "draft" | "raise_price" | "keep"
   reason: string
   metrics: ProductMetrics
-  // 10% feed rule: fits in today's room, or waits until tomorrow (Google stores)
+  // 15% feed rule: fits in today's room, or waits until tomorrow (Google stores)
   when?: "today" | "tomorrow"
   // Which to do first (lib/change-priority): euros per month at stake + trend; rank within the list
   priority?: Priority
@@ -167,7 +167,7 @@ export async function GET() {
   for (const c of actionable) c.priority = scoreChange({ action: c.action === "draft" ? "draft" : "raise", m: c.metrics, changePct: 10 })
   actionable.sort((a, b) => (b.priority?.score || 0) - (a.priority?.score || 0)) // most money at stake first
   actionable.forEach((c, i) => { c.rank = i + 1 })
-  // Room left today per store: changed products (10% of the feed) and, for drafts, the daily draft limit
+  // Room left today per store: changed products (15% of the feed) and, for drafts, the daily draft limit
   const left: Record<string, { any: number; drafts: number }> = {}
   for (const c of actionable) {
     const r = room[c.store]

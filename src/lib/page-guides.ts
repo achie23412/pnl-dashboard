@@ -383,7 +383,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
         title: "The columns",
         steps: [
           "Searches / month (avg): the average over the last 12 months, from Google Keyword Planner.",
-          "This month: searches in this calendar month. Green means more than 10% above the average: the season is on.",
+          "This month: searches in this calendar month. Green means more than 15% above the average: the season is on.",
           "Tracked sellers: how many of our competitors sell this exact product. Click it to see the stores and the ones that sell the same type.",
           "Need more: Yes when fewer stores sell it than we want: 5 for 50K+ searches, 3 for 5K+, 2 below that.",
         ],
@@ -543,7 +543,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/product-importer": {
     what: "Step 5, the last step after Product Ideas: bring new products into a Google store with a listing that follows the Google (GMC) rules. The ideas you sent from Product Ideas wait here; the AI writes the listing, you check it, it goes into Shopify as a draft and you publish (max 10 a day).",
     steps: [
-      "Check Google feed changes today at the top. Each store may change at most 10% of its feed per day. When a store is Full, wait until tomorrow.",
+      "Check Google feed changes today at the top. Each store may change at most 15% of its feed per day. When a store is Full, wait until tomorrow.",
       "Open New listings. Ideas you sent from Product Ideas show in the green box: click \"N for <store>\" to put them in the box (one store at a time). Or paste Shopify product links yourself (one per line) and pick the Store. Add notes if you know facts (for example the real fabric) and click Write listings. Keep the page open while it writes.",
       "Open the Check tab. Click a product to compare before and after: title (70 to 100 characters), description, key features, photos and the GMC check.",
       "Fix the red GMC items and set Your price. Click Save edits, or type what to change and click Rewrite.",
@@ -568,7 +568,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Every listing is written with the Google Merchant Center SEO listing prompt, word for word (title, 5 sentences, 3 key features, 20 file names).",
       "Second check: right after the listing is written, the GMC check runs and every text problem (colour or size in the title, repeated words, wrong length, sentence count, sales words) goes back to the AI to fix, up to 2 rounds. The Check tab says what it fixed. After the draft, the photo check says whether Shopify processed every photo (a failed photo becomes \"Image not processed\" in Merchant Center).",
       "No size chart when the competitor page has none you can read; sale, gift, price and home page collections are never picked. Add those by hand if needed.",
-      "Publish 10 a day per store at most, and keep within the 10% feed limit.",
+      "Publish 10 a day per store at most, and keep within the 15% feed limit.",
       "The GMC check here covers text, title, price and images. GTIN/brand, shipping and the landing page are checked by Merchant Center after the feed updates.",
       "No competitor brand names or logos in the title, text or photos.",
       "Delete only removes a product from this list. Nothing changes in Shopify.",
@@ -578,7 +578,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Product Ideas", href: "/opportunities", why: "approved ideas land in the Import queue here" },
       { label: "Seasons", href: "/season-board", why: "which products to add before the season" },
       { label: "Listings", href: "/listings", why: "check the product once it is live" },
-      { label: "GMC Health", href: "/gmc-health", why: "the 10% feed limit and products Google rejected" },
+      { label: "GMC Health", href: "/gmc-health", why: "the 15% feed limit and products Google rejected" },
     ],
     shots: [
       {
@@ -603,14 +603,14 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "Nothing changes in Shopify until you click Confirm in the window.",
-      "Each fix counts for the 10% feed limit of the day (the bar at the top). Don't fix more than the store has left.",
+      "Each fix counts for the 15% feed limit of the day (the bar at the top). Don't fix more than the store has left.",
       "Auto-fix only works for repeated words, colour in the title and size in the title. The rest you fix by hand in Shopify.",
       "Live means published on the online store. Drafts are not on this page.",
       "The list comes from each store's public product feed, updated every 15 minutes. A fix you just made can take that long to show.",
       "If a store failed to load, its products may be missing. Reload in a few minutes.",
     ],
     connects: [
-      { label: "GMC Health", href: "/gmc-health", why: "what Google itself rejected, and the 10% feed limit" },
+      { label: "GMC Health", href: "/gmc-health", why: "what Google itself rejected, and the 15% feed limit" },
       { label: "Product Importer", href: "/product-importer", why: "new products get the same GMC check before they go live" },
       { label: "Product Actions → To do", href: "/product-actions?tab=todo", why: "products to draft or fix for their numbers" },
     ],
@@ -630,26 +630,26 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner / team",
   },
   "/product-actions": {
-    what: "Everything you change on a live product in the Google stores, on one page: what to draft, raise in price or fix today (To do), every product with its status (All products), and the numbers behind it (Numbers). All of it counts toward the same 10% feed limit shown at the top.",
+    what: "Everything you change on a live product in the Google stores, on one page: what to draft, raise in price or fix today (To do), every product with its status (All products), and the numbers behind it (Numbers). All of it counts toward the same 15% feed limit shown at the top.",
     steps: [
-      "Check the Google feed changes today bar at the top: each store may change at most 10% of its feed per day, and drafts count. \"Full\" means changes wait until tomorrow.",
-      "To do (opens first): start with Today's batch per store. It is built from the numbers by itself: Price Ladder steps that are due today first (they reserve their room), then every fix (Draft, Fix listing, Raise or Lower price from the price suggestions) ranked by euros per month at stake, as many as each store's 10% feed room allows today. The store with the most euros at stake is first.",
+      "Check the Google feed changes today bar at the top: each store may change at most 15% of its feed per day, and drafts count. \"Full\" means changes wait until tomorrow.",
+      "To do (opens first): start with Today's batch per store. It is built from the numbers by itself, in this order: 1 Fix listing (Google rejected it), 2 urgent drafts (spending with no sales, or losing money), 3 Price Ladder steps due today, 4 other drafts, 5 price raises and lowers. Within each group the most euros per month at stake comes first, as many as each store's 15% feed room allows today. The store with the most euros at stake is first.",
       "Work each store's batch from the top and click Done after each fix. The rest moves into tomorrow's batch by itself.",
       "Below the batches: All fixes, ranked. Each product shows only its biggest fix (a product you draft doesn't also need a price raise). Read Why (the numbers) and How to fix there; hover the #rank to see why it ranks there.",
       "Keep an eye on (folded): products that need no change now, so they take no feed room.",
       "Do the fix in Shopify (click the product name) or on Price Suggestions, then click Mark done. A product drafted in Shopify turns Done by itself.",
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
       "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Click a tile or status pill to filter; click a row to read the rule.",
-      "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Apply asks twice and counts toward today's 10%. The same suggestions are also in To do's ranked list and batch.",
+      "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Apply asks twice and counts toward today's 15%. The same suggestions are also in To do's ranked list and batch.",
       "Numbers: units, revenue, ad spend, ROAS against breakeven, COGS, profit and margin per product. Pick the date range at the top right; red ROAS is below breakeven.",
     ],
     watch: [
       "The three tabs use the same rules and the same answers: a product marked done in To do shows as Done in All products.",
-      "Never draft more than the bar allows: the 10% limit covers drafts, price changes, title and photo changes together.",
+      "Never draft more than the bar allows: the 15% limit covers drafts, price changes, title and photo changes together.",
       "Trending, seasonal and store-wide CPC exceptions are in the drafting rules; check them before drafting a product that just started.",
     ],
     connects: [
-      { label: "GMC Health", href: "/gmc-health", why: "the 10% feed counter and products Google rejected" },
+      { label: "GMC Health", href: "/gmc-health", why: "the 15% feed counter and products Google rejected" },
       { label: "Price Suggestions", href: "/product-actions?tab=prices", why: "where \"Raise price first\" sends you" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "exclude bad products from the campaign, not only the store" },
     ],
@@ -659,7 +659,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/gmc-health": {
     what: "Google Merchant Center health for the Google stores: products Google disapproved, products flagged as counterfeit, Google's lower-price suggestions and the daily feed change limit. Open it to fix or draft products that can't be shown on Google Shopping.",
     steps: [
-      "Check the feed limit cards at the top. Each store shows the feed changes used today (max 10% of its products) and drafts used. \"Limit reached\" means new changes wait until tomorrow.",
+      "Check the feed limit cards at the top. Each store shows the feed changes used today (15% target (never over 20%) of its products) and drafts used. \"Limit reached\" means new changes wait until tomorrow.",
       "Pick a store in the store menu on the right, or keep All Google stores.",
       "Start on the Disapproved tab. Products are grouped by Google's reason, with the number of items and the spend. Read How to fix under each group.",
       "Look at the rule line on top: \"to draft\" (0 sales in 30 days) and \"to fix\" (has sales). Click Draft all … with 0 sales to draft them all at once. You confirm first.",
@@ -685,7 +685,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Never remove another brand's watermark from a photo. Fix automatically only crops off supplier codes, promo text, badges and borders. If it can't, use a photo you own.",
       "A generated photo must look exactly like the real product. Check the preview carefully.",
       "If sales did not load, nothing is marked as 0 sales. Don't draft until they load.",
-      "Every draft and price change counts toward the 10% feed limit, also changes made in Shopify directly (for example Kopy). Extra ones wait until tomorrow.",
+      "Every draft and price change counts toward the 15% feed limit, also changes made in Shopify directly (for example Kopy). Extra ones wait until tomorrow.",
       "After a fix, Google checks again within a few days. The product stays on the list until it is approved.",
       "Only the owner sees the action buttons and Sync now.",
     ],
@@ -777,7 +777,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Orders/day is counted only over the days on this step, compared with the step before. The check runs each morning (07:45 Amsterdam) after 7 full days.",
       "A ladder never moves by itself. Each morning a job only checks the orders and sets Ready or Wait. You click Next step and change Shopify yourself.",
       "Steps end in .95 and are about 3 apart in the store's own currency (USD, GBP or EUR).",
-      "Each price step of a Google store counts toward the 10% feed limit of that day.",
+      "Each price step of a Google store counts toward the 15% feed limit of that day.",
     ],
     connects: [
       { label: "Price Suggestions", href: "/product-actions?tab=prices", why: "Start ladder there creates a ladder here" },

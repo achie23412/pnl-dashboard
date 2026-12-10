@@ -1,7 +1,7 @@
 "use client"
 // Box at the top of every page, laid out like coach Kevin's Dashboard Guide: What it is for · How to use it ·
-// What to look out for · How it connects. Text lives in src/lib/page-guides.ts. Hidden by default; opening it
-// is remembered per page in this browser.
+// What to look out for · How it connects. Text lives in src/lib/page-guides.ts. Always starts hidden (owner:
+// never open by itself); "How to use this page" opens it until you leave the page.
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -29,17 +29,14 @@ function Steps({ items, red }: { items: string[]; red?: Set<number> }) {
 export function PageGuide() {
   const path = usePathname() || "/"
   const guide = PAGE_GUIDES[path]
-  const storeKey = `page-guide-open:${path}`
   const [hidden, setHidden] = useState(true)
+  // Fold it again on every page change; clear old "keep open" marks from before
   useEffect(() => {
-    try { setHidden(localStorage.getItem(storeKey) !== "1") } catch { /* private mode */ }
-  }, [storeKey])
+    setHidden(true)
+    try { Object.keys(localStorage).filter((k) => k.startsWith("page-guide-open:")).forEach((k) => localStorage.removeItem(k)) } catch { /* private mode */ }
+  }, [path])
   if (!guide) return null
-  const toggle = () => {
-    const next = !hidden
-    setHidden(next)
-    try { localStorage.setItem(storeKey, next ? "0" : "1") } catch { /* private mode */ }
-  }
+  const toggle = () => setHidden((h) => !h)
 
   if (hidden) {
     return (

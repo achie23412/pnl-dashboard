@@ -48,7 +48,7 @@ export function KopyImporter() {
     loadJobs()
   }, [loadJobs])
 
-  // Google stores: today's feed change counter (max 10% of the feed per day, GMC Health).
+  // Google stores: today's feed change counter (15% target (never over 20%) of the feed per day, GMC Health).
   // Drafts don't count, but publishing them later does — so show the room left.
   const [feed, setFeed] = useState<Record<string, { limit: number; changed: number }>>({})
   useEffect(() => {
@@ -158,7 +158,7 @@ export function KopyImporter() {
             <PillSelect fullWidth value={store} onChange={setStore} options={STORES} />
             {room && room.limit > 0 && (
               <div className="text-[11.5px] mt-1" style={{ color: room.changed >= room.limit ? "var(--red)" : "var(--text-dim)" }}>
-                Google feed today: {room.changed}/{room.limit} products changed (max 10% per day). Drafts do not count.
+                Google feed today: {room.changed}/{room.limit} products changed (15% target, max 20% per day). Drafts do not count.
                 Publishing does. So publish at most {Math.max(0, room.limit - room.changed)} more today.
               </div>
             )}

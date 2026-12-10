@@ -245,7 +245,7 @@ export default function GmcHealthPage() {
       return true
     }).map((r) => ({ store: r.store, product_id: r.product_id, title: nameOf(r) }))
     if (!items.length) return
-    if (!window.confirm(`Draft ${items.length} disapproved product${items.length === 1 ? "" : "s"} with 0 sales in 30 days?\n\n${items.map((i) => `• ${i.title} (${short(i.store)})`).join("\n")}\n\nThey are set to draft in Shopify (not deleted) and leave Google Shopping. This counts toward the daily draft limit and the 10% feed limit. Extra ones wait until tomorrow.`)) return
+    if (!window.confirm(`Draft ${items.length} disapproved product${items.length === 1 ? "" : "s"} with 0 sales in 30 days?\n\n${items.map((i) => `• ${i.title} (${short(i.store)})`).join("\n")}\n\nThey are set to draft in Shopify (not deleted) and leave Google Shopping. This counts toward the daily draft limit and the 15% feed limit. Extra ones wait until tomorrow.`)) return
     post("draft0", { action: "draft-disapproved", items }, (j) => `${summarize(j)}${((j.skipped_reasons as string[]) || []).length ? ` Not drafted: ${(j.skipped_reasons as string[]).join("; ")}.` : ""}`)
   }
 
@@ -282,7 +282,7 @@ export default function GmcHealthPage() {
     <PageShell
       title="GMC Health"
       breadcrumb="Front End → GMC Health"
-      description="Google stores (S&A, C&C, W&F, HD). Shows products Google rejected (disapproved), counterfeit drafts, Google's lower-price suggestions and the 10% daily feed change limit."
+      description="Google stores (S&A, C&C, W&F, HD). Shows products Google rejected (disapproved), counterfeit drafts, Google's lower-price suggestions and the 15% daily feed change limit."
       actions={owner && data?.configured ? <Button size="sm" onClick={() => post("sync", { action: "sync" }, (j) => `Synced: ${((j.results as { store: string; error?: string; open_issues?: number }[]) || []).map((r) => `${short(r.store)} ${r.error ? `error (${r.error})` : `${r.open_issues} issues`}`).join(", ")}`)} disabled={!!busy}>{busy === "sync" ? "Syncing…" : "Sync now"}</Button> : undefined}
     >
       <FeedLimitBar />
@@ -513,7 +513,7 @@ export default function GmcHealthPage() {
           )}
 
           {tab === "draft" && (
-            <Panel title="Draft now: live products disapproved for counterfeit" sub="You confirm each one. Drafting sets the product to draft in Shopify and saves product, date and reason (GMC: counterfeit). The daily draft limit per store and the 10% feed limit apply. The rest waits until tomorrow." pad={false}>
+            <Panel title="Draft now: live products disapproved for counterfeit" sub="You confirm each one. Drafting sets the product to draft in Shopify and saves product, date and reason (GMC: counterfeit). The daily draft limit per store and the 15% feed limit apply. The rest waits until tomorrow." pad={false}>
               {data.status_error && <div className="px-4 pb-2"><Notice tone="warning">Shopify status couldn&apos;t be read: {data.status_error}</Notice></div>}
               {counterfeit.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>No products are disapproved for counterfeit.</div> : (
                 <>
@@ -604,7 +604,7 @@ export default function GmcHealthPage() {
                         if (!confirm(`Change ${items.length} price${items.length > 1 ? "s" : ""} in Shopify to Google's suggestion?`)) return
                         post("price", { action: "price", items }, summarize).then(() => setSelPrice({}))
                       }}>{busy === "price" ? "Applying…" : `Apply selected (${Object.values(selPrice).filter(Boolean).length})`}</Button>
-                      <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Changes the variant&apos;s price in Shopify (today, or the next day when today&apos;s 10% feed limit is full) and saves it in Price Suggestions. Then wait 7 days before the next change.</span>
+                      <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Changes the variant&apos;s price in Shopify (today, or the next day when today&apos;s 15% feed limit is full) and saves it in Price Suggestions. Then wait 7 days before the next change.</span>
                     </div>
                   )}
                 </>

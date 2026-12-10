@@ -190,7 +190,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     </div>
                   )}
                   <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; max 10% for a type that is at peak, phasing out or off-season.
+                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
                   </div>
                 </div>
               )}
@@ -292,7 +292,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
 
   // Allocate slots: deadline items first, then by weight (largest remainder), max 40% per category
   // Max 40% of the batch per type. A type that is late or out of season (at peak, phase out,
-  // off-season) gets at most 10%: listing it now means it shows up when searches are going down.
+  // off-season) gets at most 15%: listing it now means it shows up when searches are going down.
   const cap = Math.max(2, Math.ceil(amount * 0.4))
   const lateCap = Math.max(1, Math.ceil(amount * 0.1))
   for (const c of cats) {

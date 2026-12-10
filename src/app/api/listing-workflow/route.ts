@@ -206,7 +206,7 @@ export async function PATCH(req: NextRequest) {
           .eq("store", j.store)
           .gte("published_at", since)
         if ((count || 0) >= PUBLISH_PER_DAY) throw new Error(`Already ${count} published today for ${j.store}. Drafting SOP: publish 10 a day; the rest stays as draft until tomorrow.`)
-        // Google stores: never change more than 10% of the feed per day (GMC Health counter)
+        // Google stores: never change more than 15% of the feed per day (GMC Health counter)
         const pid = String(j.shopify_product_id).split("/").pop() || String(j.shopify_product_id)
         const room = await feedRoom(j.store, pid, "publish")
         if (!room.ok) throw new Error(room.error)

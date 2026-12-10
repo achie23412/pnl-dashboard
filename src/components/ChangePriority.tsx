@@ -1,6 +1,6 @@
 "use client"
 // Rank badge for "which product to change first": #1, #2… with the euros per month at stake, the facts
-// behind it (hover), and whether it fits in today's 10% feed limit for its store.
+// behind it (hover), and whether it fits in today's 15% feed limit for its store.
 import { useEffect, useState } from "react"
 import type { ProductMetrics } from "@/lib/google-product-metrics"
 import type { Priority } from "@/lib/change-priority"
@@ -57,4 +57,4 @@ export function PriorityCell({ rank, p, when }: { rank: number; p: Priority; whe
   )
 }
 
-export const PRIORITY_HELP = "Rank = euros per month at stake (ad money lost under break-even, or extra margin from the price change), bigger when the 7-day trend is worse or sales are rising. Hover a rank to see the facts. Today = fits in today's 10% feed limit for that store."
+export const PRIORITY_HELP = "Rank = euros per month at stake (ad money lost under break-even, or extra margin from the price change), bigger when the 7-day trend is worse or sales are rising. Hover a rank to see the facts. Today = fits in today's 15% feed limit for that store."

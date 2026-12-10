@@ -133,7 +133,7 @@ export default function PriceLadderPage() {
       setFormError("Target price is not a valid number")
       return
     }
-    // Two confirmations; Google stores also show today's 10% feed counter
+    // Two confirmations; Google stores also show today's 15% feed counter
     const sign = CURRENCY_SIGN[STORE_CURRENCY[formStore] || "EUR"] || ""
     if (!(await confirmTwice(formStore, `Start a price ladder for "${formProduct}" (${formStore}) to ${sign}${target}.`))) return
     setCreating(true)
@@ -160,7 +160,7 @@ export default function PriceLadderPage() {
 
   const handleAction = async (ladderId: number, action: string) => {
     const l = ladders.find((x) => x.id === ladderId)
-    // Moving to the next price: two confirmations; Google stores also show today's 10% feed counter
+    // Moving to the next price: two confirmations; Google stores also show today's 15% feed counter
     if (action === "advance" && l) {
       const sign = CURRENCY_SIGN[STORE_CURRENCY[l.store] || "EUR"] || ""
       if (!(await confirmTwice(l.store, `Move "${l.product_name}" (${l.store}) to the next price: ${sign}${l.current_price} → ${sign}${l.next_price ?? "?"}.`))) return

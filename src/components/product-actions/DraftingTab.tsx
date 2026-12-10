@@ -174,7 +174,7 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
         <td className={`${TD} text-center`} style={{ width: 90 }}>
           <Badge tone={actionTone}>{actionLabel}</Badge>
           {c.when === "today" && <div className="text-[10.5px] mt-0.5" style={{ color: "var(--green)" }}>today</div>}
-          {c.when === "tomorrow" && <div className="text-[10.5px] mt-0.5" style={{ color: "#ff9f0a" }} title="Today's 10% feed change room is used (changes made in Shopify count too)">tomorrow (10% used)</div>}
+          {c.when === "tomorrow" && <div className="text-[10.5px] mt-0.5" style={{ color: "#ff9f0a" }} title="Today's 15% feed change room is used (changes made in Shopify count too)">tomorrow (15% used)</div>}
         </td>
         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)", width: 80 }}>
           €{m.spend_30d.toFixed(0)}

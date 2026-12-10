@@ -6,7 +6,7 @@ import { daysAgo } from "@/lib/product-complaints"
 import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
-  GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, usageToday, syncStore, markSyncError,
+  GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, hardLimit, FEED_HARD_MAX_PCT, FEED_TARGET_PCT, usageToday, syncStore, markSyncError,
   isCounterfeit, blocksShopping, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
 } from "@/lib/gmc-health"
 import { productStats30d, storeUnits30d } from "@/lib/gmc-health-stats"
@@ -89,7 +89,7 @@ export async function GET(req: NextRequest) {
     const settings = await getSettings()
     // Light: only today's feed change counter per store (for the confirm dialogs on other pages)
     if (req.nextUrl.searchParams.has("usage")) {
-      const usage = await Promise.all(settings.map(async (s) => ({ store: s.store, limit: dailyLimit(s), max_drafts: s.max_drafts_per_day, ...(await usageToday(s.store)) })))
+      const usage = await Promise.all(settings.map(async (s) => ({ store: s.store, limit: dailyLimit(s), hard_limit: hardLimit(s), max_drafts: s.max_drafts_per_day, ...(await usageToday(s.store)) })))
       return NextResponse.json({ today, stores: usage })
     }
     const [issues, changes, queued] = await Promise.all([
@@ -179,13 +179,13 @@ export async function POST(req: NextRequest) {
         patch.merchant_id = id || null
       }
       if (b.max_cog_pct !== undefined) { const v = Number(b.max_cog_pct); if (!(v > 0 && v < 100)) return NextResponse.json({ error: "COG% must be between 0 and 100" }, { status: 400 }); patch.max_cog_pct = v }
-      if (b.feed_change_pct !== undefined) { const v = Number(b.feed_change_pct); if (!(v > 0 && v <= 100)) return NextResponse.json({ error: "Feed limit must be between 0 and 100%" }, { status: 400 }); patch.feed_change_pct = v }
+      if (b.feed_change_pct !== undefined) { const v = Number(b.feed_change_pct); if (!(v > 0 && v <= FEED_HARD_MAX_PCT)) return NextResponse.json({ error: `Feed target must be between 0 and ${FEED_HARD_MAX_PCT}% (never over ${FEED_HARD_MAX_PCT}%)` }, { status: 400 }); patch.feed_change_pct = v }
       if (b.max_drafts_per_day !== undefined) { const v = Math.round(Number(b.max_drafts_per_day)); if (!(v >= 0)) return NextResponse.json({ error: "Max drafts must be 0 or more" }, { status: 400 }); patch.max_drafts_per_day = v }
       // A store added later (Helen Downey) has no row yet: update() would change nothing, so create it
       const { data: hit, error } = await db.from("gmc_settings").update(patch).eq("store", b.store).select("store")
       if (error) throw new Error(error.message)
       if (!hit?.length) {
-        const { error: e2 } = await db.from("gmc_settings").insert({ store: b.store, max_cog_pct: 30, feed_change_pct: 10, max_drafts_per_day: 50, ...patch })
+        const { error: e2 } = await db.from("gmc_settings").insert({ store: b.store, max_cog_pct: 30, feed_change_pct: FEED_TARGET_PCT, max_drafts_per_day: 50, ...patch })
         if (e2) throw new Error(e2.message)
       }
       return NextResponse.json({ ok: true })

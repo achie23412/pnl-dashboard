@@ -1,5 +1,5 @@
 // GET → 7/14/30-day facts per Google product (keyed by "store|id" and "store|title"), plus today's room
-// under the 10% feed rule. Every page that ranks product changes reads this (see lib/change-priority).
+// under the 15% feed rule. Every page that ranks product changes reads this (see lib/change-priority).
 import { NextResponse } from "next/server"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
 import { feedRoomToday } from "@/lib/gmc-health"

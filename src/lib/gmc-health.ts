@@ -97,7 +97,7 @@ export async function getSettings(): Promise<GmcSettings[]> {
   if (error) throw new Error(error.message)
   const rows = (data || []) as GmcSettings[]
   return GMC_STORES.map((s) => rows.find((r) => r.store === s) || {
-    store: s, merchant_id: null, max_cog_pct: 30, feed_change_pct: 10, max_drafts_per_day: 50,
+    store: s, merchant_id: null, max_cog_pct: 30, feed_change_pct: FEED_TARGET_PCT, max_drafts_per_day: 50,
     feed_products: null, feed_items: null, last_sync_at: null, last_sync_error: null,
   })
 }
@@ -105,9 +105,15 @@ export async function getSettings(): Promise<GmcSettings[]> {
 export const isCounterfeit = (i: { issue_code?: string | null; description?: string | null }) =>
   /counterfeit/i.test(`${i.issue_code || ""} ${i.description || ""}`)
 
-// Daily limit in products. 0 = feed size not known yet (never synced).
+// Coach (2026-12-10): plan 15% of the feed per day (feed_change_pct, the daily target) and never go over 20%.
+export const FEED_TARGET_PCT = 15
+export const FEED_HARD_MAX_PCT = 20
+// Daily target in products (what the daily batch plans). 0 = feed size not known yet (never synced).
 export const dailyLimit = (s: GmcSettings) =>
-  s.feed_products ? Math.max(1, Math.floor((s.feed_products * Number(s.feed_change_pct)) / 100)) : 0
+  s.feed_products ? Math.max(1, Math.floor((s.feed_products * Math.min(Number(s.feed_change_pct), FEED_HARD_MAX_PCT)) / 100)) : 0
+// Hard stop in products: nothing the dashboard does may push a store's feed changes past 20% in a day
+export const hardLimit = (s: GmcSettings) =>
+  s.feed_products ? Math.max(1, Math.floor((s.feed_products * FEED_HARD_MAX_PCT) / 100)) : 0
 
 interface IssueRow {
   store: string; offer_id: string; issue_code: string; product_id: string | null; variant_id: string | null
@@ -347,7 +353,7 @@ function amsterdamDayStartIso(day: string) {
 }
 
 // Products published in Shopify today that the dashboard didn't log (e.g. Kopy drafts published
-// in Shopify admin): they change the Google feed too, so they count toward the 10%.
+// in Shopify admin): they change the Google feed too, so they count toward the 15%.
 async function publishedToday(store: string, day: string): Promise<string[]> {
   if (!isGoogleStore(store)) return []
   try {
@@ -382,8 +388,9 @@ async function usageFor(store: string, day: string): Promise<Usage> {
 // Who made a change that the hourly Shopify check found (made in Shopify admin, Kopy, an app…)
 export const OUTSIDE_BY = "Shopify (outside dashboard)"
 
-// Room left today per Google store: products that can still change (10% rule) and drafts left
-export type FeedRoom = { limit: number; used: number; left: number; drafts: number; draftsLeft: number; outside: number; pct: number }
+// Room left today per Google store: products that can still change (15% rule) and drafts left
+// limit/left = the 15% target (what the batch plans); hard/hardLeft = the 20% stop
+export type FeedRoom = { limit: number; used: number; left: number; drafts: number; draftsLeft: number; outside: number; pct: number; hard: number; hardLeft: number; hardPct: number }
 export async function feedRoomToday(): Promise<Record<string, FeedRoom>> {
   const settings = await getSettings()
   const out: Record<string, FeedRoom> = {}
@@ -394,7 +401,8 @@ export async function feedRoomToday(): Promise<Record<string, FeedRoom>> {
     const used = Object.keys(u.products).length
     out[s.store] = {
       limit, used, left: limit ? Math.max(0, limit - used) : 0, drafts: u.drafts,
-      draftsLeft: Math.max(0, s.max_drafts_per_day - u.drafts), outside: u.outside, pct: Number(s.feed_change_pct),
+      draftsLeft: Math.max(0, s.max_drafts_per_day - u.drafts), outside: u.outside, pct: Math.min(Number(s.feed_change_pct), FEED_HARD_MAX_PCT),
+      hard: hardLimit(s), hardLeft: Math.max(0, hardLimit(s) - used), hardPct: FEED_HARD_MAX_PCT,
     }
   }))
   return out
@@ -405,8 +413,9 @@ export async function usageToday(store: string) {
   return { changed: Object.keys(u.products).length, drafts: u.drafts, outside: u.outside }
 }
 
-const fits = (u: Usage, s: GmcSettings, c: { product_id: string; kind: string }) =>
-  (u.products[c.product_id] === 1 || Object.keys(u.products).length < dailyLimit(s)) &&
+// cap "target" = plan to 15% (queued changes wait for tomorrow above it); "hard" = a change you start yourself may go up to 20%
+const fits = (u: Usage, s: GmcSettings, c: { product_id: string; kind: string }, cap: "target" | "hard" = "target") =>
+  (u.products[c.product_id] === 1 || Object.keys(u.products).length < (cap === "hard" ? hardLimit(s) : dailyLimit(s))) &&
   (c.kind !== "draft" || u.drafts < s.max_drafts_per_day)
 
 async function logPriceChange(c: ChangeRequest, old: string | null, now: string | null) {
@@ -419,7 +428,7 @@ async function logPriceChange(c: ChangeRequest, old: string | null, now: string 
   }).then(() => undefined, () => undefined)
 }
 
-// ---- The 10% rule for every other dashboard feature that changes a Google store's feed ----
+// ---- The 15% / 20% feed rule for every other dashboard feature that changes a Google store's feed ----
 // (listing title fixes, publishing, imports). Check before the change, log after it, so the
 // daily counter on GMC Health includes everything the dashboard changes.
 export const isGoogleStore = (store: string) => GMC_STORES.indexOf(store) >= 0
@@ -430,9 +439,9 @@ export async function feedRoom(store: string, productId: string, kind: ChangeKin
   const limit = s ? dailyLimit(s) : 0
   if (!s || !limit) return { ok: false, error: `${store}: the daily feed limit isn't known yet (GMC Health hasn't synced). Sync GMC Health first.` }
   const u = await usageFor(store, amsterdamDay())
-  if (!fits(u, s, { product_id: productId, kind })) {
+  if (!fits(u, s, { product_id: productId, kind }, "hard")) {
     const used = Object.keys(u.products).length
-    return { ok: false, error: `${store}: today's feed change limit is used (${used}/${limit} products = ${s.feed_change_pct}% of the feed${kind === "draft" ? `, drafts ${u.drafts}/${s.max_drafts_per_day}` : ""}). Try again tomorrow.` }
+    return { ok: false, error: `${store}: today's feed changes reached the ${FEED_HARD_MAX_PCT}% maximum (${used}/${hardLimit(s)} products${kind === "draft" ? `, drafts ${u.drafts}/${s.max_drafts_per_day}` : ""}). Never go over ${FEED_HARD_MAX_PCT}%: try again tomorrow.` }
   }
   return { ok: true }
 }
