@@ -1,6 +1,7 @@
 "use client"
 // The product research chain, shown on its 4 pages so each page says where it sits:
-// Competitors (who we watch) → Find Competitors (find more) → Seasons (when) → Product Ideas (exactly what to list).
+// Competitors (who we watch) → Find Competitors (find more) → Seasons (when) → Product Ideas (exactly what to list)
+// → Product Importer (write the listing, GMC check, Shopify draft, publish).
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
@@ -9,12 +10,13 @@ const STEPS = [
   { href: "/keyword-maker", label: "Find Competitors", job: "find more stores" },
   { href: "/season-board", label: "Seasons", job: "when to list" },
   { href: "/opportunities", label: "Product Ideas", job: "exactly what to list" },
+  { href: "/product-importer", label: "Product Importer", job: "write, check and publish" },
 ]
 
 export function ResearchFlow() {
   const path = usePathname() || ""
   return (
-    <nav aria-label="Product research steps" className="flex flex-wrap items-center gap-1.5 mb-4 text-[12px]">
+    <nav aria-label="Product steps" className="flex flex-wrap items-center gap-1.5 mb-4 text-[12px]">
       {STEPS.map((s, i) => {
         const here = path === s.href
         return (

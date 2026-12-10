@@ -2,6 +2,7 @@
 import { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
+import { ResearchFlow } from "@/components/ResearchFlow"
 import { PillSelect } from "@/components/PillSelect"
 import { ListingWorkflow, type WorkflowStats } from "@/components/ListingWorkflow"
 import { KopyImporter } from "@/components/KopyImporter"
@@ -111,7 +112,7 @@ export default function ProductImporterPage() {
     <PageShell
       title="Product Importer"
       breadcrumb="Front End → Product Importer"
-      description="1. Import products. 2. Write the listing. 3. Check it against Google Merchant Center (GMC) rules. 4. Send it to Shopify."
+      description="The last step after Product Ideas. 1. Load the ideas you sent (or paste links). 2. Write the listing. 3. Check it against Google Merchant Center (GMC) rules. 4. Shopify draft. 5. Publish, max 10 a day per store."
       stats={[
         // The list and its stage tabs live inside the New listings workflow: a click opens that tab and scrolls to it
         { label: "Ready to check", value: stats ? String(stats.review) : "—", ...goList },
@@ -120,6 +121,7 @@ export default function ProductImporterPage() {
         { label: "Published today", value: stats ? String(stats.publishedToday) : "—", ...goList },
       ]}
     >
+      <ResearchFlow />
       <FeedLimitBar />
       {/* Tab bar */}
       <div className="flex gap-1 mb-4 p-1 rounded-xl" style={{ background: "rgba(255,255,255,0.03)" }}>

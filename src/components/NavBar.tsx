@@ -326,9 +326,9 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/keyword-maker", label: "Find Competitors", icon: <ScannerIcon /> },
       { href: "/season-board", label: "Seasons", icon: <SeasonIcon /> },
       { href: "/opportunities", label: "Product Ideas", icon: <ProductsIcon /> },
-      { href: "/research", label: "Product ROAS Sheet", icon: <SheetIcon /> },
       // 2. List them
       { href: "/product-importer", label: "Product Importer", icon: <ImportIcon /> },
+      { href: "/research", label: "Product ROAS Sheet", icon: <SheetIcon /> },
       { href: "/listings", label: "Listings", icon: <ListingsIcon /> },
       // 3. Measure and act on what's live
       { href: "/product-performance", label: "Product Performance", icon: <PerfIcon /> },

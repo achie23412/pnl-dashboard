@@ -143,6 +143,8 @@ export default function OpportunitiesPage() {
   const [focusCat, setFocusCat] = useState<string | null>(null)
   // Season per clothing type and market, this month (same rule as the Seasons page)
   const [seasons, setSeasons] = useState<Record<string, Map<string, CategorySeason>>>({})
+  // Product Importer stage per idea (and the status sync), from /api/opportunities/to-importer
+  const [importer, setImporter] = useState<Record<number, { jobId: number; status: string; label: string }>>({})
   const [fastDomains, setFastDomains] = useState<Set<string> | null>(null)
   useEffect(() => {
     if (!fastOnly || fastDomains) return
@@ -214,6 +216,12 @@ export default function OpportunitiesPage() {
 
   useEffect(() => {
     load()
+  }, [load])
+  useEffect(() => {
+    fetch("/api/opportunities/to-importer", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (j?.links) setImporter(j.links)
+      if (j?.synced?.length) load(true)
+    }).catch(() => {})
   }, [load])
   useLiveReload(() => load(true))
 
@@ -330,13 +338,21 @@ export default function OpportunitiesPage() {
     load()
   }
 
+  // Approved ideas → Product Importer (New listings): it writes the listing, checks GMC, makes the Shopify draft
+  // and publishes (max 10 a day). The importer shows the sent ideas per store and loads them into its box.
   const queue = async (ids: number[]) => {
-    const res = await fetch("/api/import-jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "queue", opportunity_ids: ids }) })
-    const json = await res.json()
+    const res = await fetch("/api/opportunities/to-importer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) })
+    const json = await res.json().catch(() => ({}))
     const failed = (json.results || []).filter((r: { ok: boolean }) => !r.ok)
-    flash(`${ids.length - failed.length} sent to the importer${failed.length ? `, ${failed.length} skipped (${failed[0].error})` : ""}.`)
+    const sent = Object.values((json.byStore || {}) as Record<string, unknown[]>).reduce((n, x) => n + x.length, 0)
     setSelected(new Set())
-    load()
+    if (!sent) {
+      flash(`Nothing sent${failed.length ? `: ${failed[0].error}` : ""}.`)
+      load()
+      return
+    }
+    if (failed.length) alert(`${failed.length} not sent: ${failed[0].error}`)
+    window.location.href = "/product-importer?from=ideas"
   }
 
   // ---------- filters
@@ -483,14 +499,14 @@ export default function OpportunitiesPage() {
 
       {/* Filters */}
       {gapKws.length > 0 && (
-        <Panel className="mb-4" title="Searched a lot, competitors sell it, we don't" sub="From Find Competitors: keywords with many searches that tracked competitors sell and our store in that market has no live product for. Click one to see matching product ideas below.">
+        <Panel className="mb-4" title="Searched a lot, competitors sell it, we don't" sub="From Find Competitors: keywords with many searches that tracked competitors sell and our store in that market has no live product for. Click one to see the matching product ideas for that market below.">
           <div className="space-y-1.5">
             {gapKws.map((g) => (
               <div key={g.market} className="text-[11.5px] leading-relaxed">
                 <span style={{ color: "var(--text-muted)" }}>{g.market}{g.stores.length ? ` (${g.stores.join(", ")})` : ""}: </span>
                 {g.list.map((k, i) => (
                   <span key={k.keyword}>{i > 0 && " · "}
-                    <button type="button" onClick={() => setKwq(k.keyword)} className="underline" style={{ color: kwq === k.keyword ? "var(--accent)" : "var(--text)" }} title={`${k.sellers} tracked competitor${k.sellers === 1 ? "" : "s"} sell it`}>{k.keyword}</button>
+                    <button type="button" onClick={() => { setKwq(k.keyword); setFMarket({ mode: "include", values: g.market === "UK" ? ["UK", "GB"] : [g.market] }) }} className="underline" style={{ color: kwq === k.keyword ? "var(--accent)" : "var(--text)" }} title={`${k.sellers} tracked competitor${k.sellers === 1 ? "" : "s"} sell it`}>{k.keyword}</button>
                   </span>
                 ))}
                 <Link href={`/keyword-maker?market=${g.market}&show=notours`} className="ml-2 underline" style={{ color: "var(--text-dim)" }}>all</Link>
@@ -502,7 +518,7 @@ export default function OpportunitiesPage() {
 
       <FilterBar>
         <input value={kwq} onChange={(e) => setKwq(e.target.value)} placeholder="Keyword, e.g. barn jacket" className="px-2.5 py-1 rounded-lg text-[11.5px] outline-none w-[180px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
-        {kwq && <Button size="sm" variant="ghost" onClick={() => setKwq("")}>Clear keyword</Button>}
+        {kwq && <Button size="sm" variant="ghost" onClick={() => { setKwq(""); setFMarket(EMPTY_FILTER) }}>Clear keyword</Button>}
         <Button size="sm" variant={fastOnly ? "primary" : "secondary"} onClick={() => setFastOnly(!fastOnly)}
           title="Only products sold by fast growers: stores with 30K+ visits last month, up from under 10K or doubled (Competitors page)">
           {fastOnly ? `From fast growers${fastDomains ? ` (${fastDomains.size} stores)` : "…"}` : "From fast growers"}
@@ -524,7 +540,7 @@ export default function OpportunitiesPage() {
         <div className="glass rounded-2xl px-3 py-2 mb-4 flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--text)" }}>
           <span>{selected.size} selected</span>
           {tab === "approved" ? (
-            <Button variant="primary" size="sm" onClick={() => queue(Array.from(selected))}>Send to importer</Button>
+            <Button variant="primary" size="sm" onClick={() => queue(Array.from(selected))}>Send to Product Importer</Button>
           ) : (
             <>
               <PillSelect
@@ -567,6 +583,7 @@ export default function OpportunitiesPage() {
               reload={load}
               flash={flash}
               season={seasonFor(o)}
+              importer={importer[o.id]}
             />
           ))}
         </div>
@@ -590,6 +607,7 @@ function OpportunityCard(props: {
   reload: () => Promise<void>
   flash: (m: string) => void
   season: { market: string; s: CategorySeason }[]
+  importer?: { jobId: number; status: string; label: string }
 }) {
   const { o, job, patch } = props
   const [notes, setNotes] = useState(o.notes || "")
@@ -671,7 +689,7 @@ function OpportunityCard(props: {
               </>
             )}
             {o.status === "approved" && (
-              <Button variant="primary" size="sm" onClick={() => props.queue([o.id])}>Send to importer</Button>
+              <Button variant="primary" size="sm" onClick={() => props.queue([o.id])}>Send to Product Importer</Button>
             )}
             {o.status === "imported" && (
               <Button variant="primary" size="sm" onClick={async () => { if (await go("adapting")) window.location.href = `/product-importer?opportunity=${o.id}` }}>Adapt listing</Button>
@@ -686,7 +704,21 @@ function OpportunityCard(props: {
         </div>
       </div>
 
-      {/* Import step */}
+      {/* Product Importer stage (ideas sent to New listings) */}
+      {props.importer && !job && (
+        <div className="mt-3 pl-[88px] flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+          <span>Product Importer:</span>
+          <Badge tone={props.importer.status === "published" ? "green" : props.importer.status === "error" || props.importer.status === "rejected" ? "red" : props.importer.status === "in_shopify" ? "blue" : "amber"}>{props.importer.label}</Badge>
+          <Button size="sm" variant="ghost" href="/product-importer?tab=listings">Open Product Importer</Button>
+        </div>
+      )}
+      {!props.importer && !job && o.status === "queued" && (
+        <div className="mt-3 pl-[88px] text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+          Sent to the Product Importer. Open it and click <b>Write listings</b> if you haven&apos;t yet. <Button size="sm" variant="ghost" href="/product-importer?tab=listings">Open Product Importer</Button>
+        </div>
+      )}
+
+      {/* Import step (older ideas that went through the quick import) */}
       {["queued", "importing", "failed"].includes(o.status) && job && (
         <div className="mt-3 pl-[88px]">
           <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-muted)" }}>

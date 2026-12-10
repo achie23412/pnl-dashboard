@@ -1,0 +1,94 @@
+import { NextRequest, NextResponse } from "next/server"
+import { getServiceClient } from "@/lib/supabase"
+import { setStatus } from "@/lib/opportunity-db"
+import { WORKFLOW_STORES } from "@/lib/listing-workflow"
+
+// Product Ideas → Product Importer (New listings), one pipeline:
+//   POST {ids}: approved ideas go to "Queued" and come back grouped per store with their product links.
+//              Product Ideas hands these links to the Product Importer's New listings box.
+//   GET:        ideas waiting to be written (per store), the Product Importer stage of every idea (matched on store + product link), and a status sync:
+//              draft in Shopify or published → "Ready to publish"; error → "Import failed".
+export const dynamic = "force-dynamic"
+
+const norm = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
+
+type Opp = { id: number; status: string; target_store: string | null; source_url: string | null; evidence?: { url?: string }[] | null }
+const urlOf = (o: Opp) => o.source_url || o.evidence?.find((e) => e?.url)?.url || null
+
+export async function POST(req: NextRequest) {
+  const body = (await req.json().catch(() => null)) as { ids?: number[] } | null
+  if (!body?.ids?.length) return NextResponse.json({ error: "ids required" }, { status: 400 })
+  const db = getServiceClient()
+  const { data, error } = await db.from("opportunities").select("id,status,target_store,source_url,evidence").in("id", body.ids)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  const results: { id: number; ok: boolean; error?: string }[] = []
+  const byStore: Record<string, { id: number; url: string }[]> = {}
+  for (const o of (data || []) as Opp[]) {
+    if (!["approved", "failed"].includes(o.status)) { results.push({ id: o.id, ok: false, error: `status is "${o.status}"; approve it first` }); continue }
+    if (!o.target_store || !WORKFLOW_STORES.includes(o.target_store)) { results.push({ id: o.id, ok: false, error: "no store chosen" }); continue }
+    const url = urlOf(o)
+    if (!url) { results.push({ id: o.id, ok: false, error: "no product link" }); continue }
+    try {
+      await setStatus(db, o.id, "queued", `Sent to Product Importer (New listings) for ${o.target_store}.`, { source_url: url, last_import_job_id: null }, ["approved", "failed"])
+      ;(byStore[o.target_store] ||= []).push({ id: o.id, url })
+      results.push({ id: o.id, ok: true })
+    } catch (e) {
+      results.push({ id: o.id, ok: false, error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  return NextResponse.json({ results, byStore })
+}
+
+const STAGE: Record<string, string> = {
+  working: "Writing the listing",
+  review: "Ready to check",
+  approved: "Approved",
+  in_shopify: "Draft in Shopify",
+  published: "Published",
+  rejected: "Rejected in the importer",
+  error: "Error in the importer",
+}
+
+export async function GET() {
+  const db = getServiceClient()
+  const [jobsRes, oppsRes] = await Promise.all([
+    db.from("listing_jobs").select("id,store,source_url,status,updated_at").order("id", { ascending: false }).limit(5000),
+    db.from("opportunities").select("id,status,target_store,source_url,last_import_job_id").not("source_url", "is", null).in("status", ["queued", "importing", "failed", "imported", "adapting", "ready_for_review", "ready_to_publish"]),
+  ])
+  if (jobsRes.error) return NextResponse.json({ error: jobsRes.error.message }, { status: 500 })
+  if (oppsRes.error) return NextResponse.json({ error: oppsRes.error.message }, { status: 500 })
+  // newest job per store + link
+  const jobs = new Map<string, { id: number; status: string }>()
+  for (const j of jobsRes.data || []) {
+    const k = `${j.store}|${norm(j.source_url)}`
+    if (!jobs.has(k)) jobs.set(k, { id: j.id, status: j.status })
+  }
+  const links: Record<number, { jobId: number; status: string; label: string }> = {}
+  const synced: number[] = []
+  // Sent from Product Ideas but no listing written yet: the Product Importer offers to load these
+  const waiting: Record<string, { id: number; url: string }[]> = {}
+  for (const o of oppsRes.data || []) {
+    if (!o.target_store) continue
+    const j = jobs.get(`${o.target_store}|${norm(o.source_url)}`)
+    if (!j) {
+      if (o.status === "queued" && !o.last_import_job_id && o.source_url) (waiting[o.target_store] ||= []).push({ id: o.id, url: o.source_url })
+      continue
+    }
+    links[o.id] = { jobId: j.id, status: j.status, label: STAGE[j.status] || j.status }
+    // Only ideas sent through the Product Importer (no old import job) follow its status
+    if (o.last_import_job_id) continue
+    try {
+      if ((j.status === "in_shopify" || j.status === "published") && ["queued", "failed"].includes(o.status)) {
+        await setStatus(db, o.id, "ready_to_publish", j.status === "published" ? "Published via the Product Importer." : "Draft in Shopify via the Product Importer: publish it there.", {}, ["queued", "failed"])
+        synced.push(o.id)
+      } else if ((j.status === "error" || j.status === "rejected") && o.status === "queued") {
+        await setStatus(db, o.id, "failed", `Product Importer: ${STAGE[j.status]}.`, {}, ["queued"])
+        synced.push(o.id)
+      } else if (["working", "review", "approved"].includes(j.status) && o.status === "failed") {
+        await setStatus(db, o.id, "queued", "Back in the Product Importer.", {}, ["failed"])
+        synced.push(o.id)
+      }
+    } catch { /* status changed meanwhile: next load syncs it */ }
+  }
+  return NextResponse.json({ links, synced, waiting })
+}

@@ -68,6 +68,18 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   const [openId, setOpenId] = useState<number | null>(null)
   const [approving, setApproving] = useState<{ done: number; total: number } | null>(null)
   const [pushingAll, setPushingAll] = useState<{ done: number; total: number } | null>(null)
+  // Ideas sent from Product Ideas that have no listing yet, per store
+  const [waiting, setWaiting] = useState<Record<string, { id: number; url: string }[]>>({})
+  const loadWaiting = useCallback(async (autoFill = false) => {
+    try {
+      const j = await fetch("/api/opportunities/to-importer", { cache: "no-store" }).then((r) => r.json())
+      const w = (j?.waiting || {}) as Record<string, { id: number; url: string }[]>
+      setWaiting(w)
+      const first = Object.entries(w)[0]
+      if (autoFill && first) { setStore(first[0]); setUrls(first[1].map((x) => x.url).join("\n")) }
+    } catch { /* the box still works by hand */ }
+  }, [])
+  useEffect(() => { loadWaiting(new URLSearchParams(window.location.search).get("from") === "ideas") }, [loadWaiting])
 
   const load = useCallback(async () => {
     try {
@@ -117,6 +129,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     setRunning(null)
     setUrls("")
     load()
+    loadWaiting()
   }
 
   const approvable = useMemo(() => jobs.filter((j) => j.status === "review" && gmcReady(j)), [jobs])
@@ -251,6 +264,18 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           ))}
         </div>
         <div className="text-[13.5px] font-semibold mb-2" style={{ color: "var(--text)" }}>New products</div>
+        {Object.keys(waiting).length > 0 && (
+          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(48,209,88,0.08)", border: "1px solid rgba(48,209,88,0.3)", color: "var(--text-muted)" }}>
+            <span>From Product Ideas, waiting for a listing:</span>
+            {Object.entries(waiting).map(([st, items]) => (
+              <button key={st} onClick={() => { setStore(st); setUrls(items.map((x) => x.url).join("\n")) }}
+                className="px-2.5 py-1 rounded-md font-semibold" style={{ background: store === st && urls ? "rgba(48,209,88,0.25)" : "rgba(255,255,255,0.06)", color: "var(--text)" }}>
+                {items.length} for {st}
+              </button>
+            ))}
+            <span style={{ color: "var(--text-dim)" }}>Click to put them in the box, then click Write listings. One store at a time.</span>
+          </div>
+        )}
         <textarea
           rows={3}
           value={urls}

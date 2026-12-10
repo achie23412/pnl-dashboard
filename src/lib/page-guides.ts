@@ -309,7 +309,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
 
   // ---- Front end ----
   "/competitors": {
-    what: "Step 1 of 4 in product research: who we watch. Every Google dropshipping competitor we follow, with their visitors, growth, ads, Trustpilot reviews and best-sellers. Product Ideas scans these stores every morning, so the more good stores here, the better the ideas.",
+    what: "Step 1 of 5 in product research: who we watch. Every Google dropshipping competitor we follow, with their visitors, growth, ads, Trustpilot reviews and best-sellers. Product Ideas scans these stores every morning, so the more good stores here, the better the ideas.",
     steps: [
       "Check the TrendTrack sync line at the top. Green: most stores have last month's numbers. Orange: TrendTrack is still updating, and the page checks again by itself.",
       "Click a tile to see only those stores: Scaling, Watching or Fast growers (30K+ visits a month, up from under 10K or doubled). Click it again to see all.",
@@ -368,7 +368,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/keyword-maker": {
-    what: "Step 2 of 4 in product research: find more stores. It lists the fashion keywords people search for and shows how many of our tracked competitors sell each one. When too few do, there are stores out there we haven't found yet. Stores you add go to Competitors.",
+    what: "Step 2 of 5 in product research: find more stores. It lists the fashion keywords people search for and shows how many of our tracked competitors sell each one. When too few do, there are stores out there we haven't found yet. Stores you add go to Competitors.",
     steps: [
       "Pick the market at the top right, for example United States or United Kingdom.",
       "Start on Research first (the default). It puts the keywords we need most on top: our competitors sell it or something like it, but fewer stores than we want. \"Today #1\" and \"Today #2\" are today's picks.",
@@ -429,7 +429,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/season-board": {
-    what: "Step 3 of 4 in product research: when to list. Which clothing types to add this month, how many per store, and when to spend more or less. Product Ideas uses the same season rule to put in-season products first.",
+    what: "Step 3 of 5 in product research: when to list. Which clothing types to add this month, how many per store, and when to spend more or less. Product Ideas uses the same season rule to put in-season products first.",
     steps: [
       "Pick the Country at the top right: US (Susan & Allen), UK (Carter & Collins), IE (Walsh & Farley) or AU (Helen Downey).",
       "Check the orange Peak starting box if it shows: a clothing type is starting its season at our competitors. Click a line to see what to push.",
@@ -485,23 +485,23 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/opportunities": {
-    what: "Step 4 of 4 in product research: exactly what to list. Products our competitors sell that we don't have yet, with the season of each clothing type from Seasons. Plan the next upload picks the best mix for a store; you review, import as a draft, fix the listing and do a final check. Nothing goes live from this page.",
+    what: "Step 4 of 5 in product research: exactly what to list. Products our competitors sell that we don't have yet, with the season of each clothing type from Seasons. Plan the next upload picks the best mix for a store; you review, import as a draft, fix the listing and do a final check. Nothing goes live from this page.",
     steps: [
       "Check the line under the title: when the last scan ran and how many products it read. It scans by itself every morning at 06:30. Click Scan competitors only if you need it now.",
       "Open Plan the next upload. Pick a Store and Plan for (next 1, 3, 7 or 14 days) and click Build batch. In-season clothing types get more products, off-season ones fewer (see the Season column). Then click Select these ... for the store. Only that batch shows below. From Seasons, the Pick ... button opens this with the store and type filled in.",
       "On To review, read each card: category, competitors, Evidence and Potential (out of 100), and the green season badge per market (for example US: List now). Click the title for the sources, what we saw and the risks.",
       "Choose the store top right on the card (Choose store…). Then click Approve, Later or Reject. Tick several cards to do this in one go in the bar.",
-      "On Approved, click Send to importer. On Importing, pick the price (keep competitor price, multiply by, or fixed price) and click Import now (draft). Or import in Kopy, paste the Shopify admin link and click Mark imported.",
-      "On Adapting, click Adapt listing. It opens the AI listing tool on the Product Importer. Paste the new text into the Shopify draft.",
-      "Tick every check on the card (title, description, SEO file names, images, variants, size chart, price, collections, claims). Then click Ready for final review.",
-      "On Ready, do the final check and click Approve: ready to publish. Then publish the product yourself in Shopify.",
+      "On Approved, tick the products (or use the batch) and click Send to Product Importer. It opens the Product Importer with them in the box: click Write listings there.",
+      "On the Product Importer: check each listing (before and after, GMC check), set the price, Approve, put it in Shopify as a draft and publish it (max 10 a day per store).",
+      "Back here, the card on Importing shows where it is in the Product Importer (Writing, Ready to check, Approved, Draft in Shopify). Once it is a Shopify draft or published, it moves to Ready by itself. An error moves it to Importing as failed: send it again.",
+      "Older ideas imported the old way (quick import) still show Import now, Adapt listing and the checklist on their card. Finish those as before.",
     ],
     parts: [
       {
         title: "Filters and shortcuts",
         steps: [
           "Keyword box: shows only products with every word of the keyword in the title.",
-          "Searched a lot, competitors sell it, we don't: click a keyword to fill the keyword box.",
+          "Searched a lot, competitors sell it, we don't: click a keyword to see the product ideas for it in that market. Clear keyword shows all again.",
           "From fast growers: only products of stores with 30K+ visits last month, up from under 10K or doubled.",
           "In season now: only clothing types that are List now or Push budget this month in their market (same rule as Seasons).",
           "Store, Market, Competitor, Category, Season/event and Priority filter the cards.",
@@ -593,10 +593,10 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/product-importer": {
-    what: "Bring new products into a Google store with a listing that follows the Google (GMC) rules. You paste links, the AI writes the listing, you check it, and it goes into Shopify as a draft.",
+    what: "Step 5, the last step after Product Ideas: bring new products into a Google store with a listing that follows the Google (GMC) rules. The ideas you sent from Product Ideas wait here; the AI writes the listing, you check it, it goes into Shopify as a draft and you publish (max 10 a day).",
     steps: [
       "Check Google feed changes today at the top. Each store may change at most 10% of its feed per day. When a store is Full, wait until tomorrow.",
-      "Open New listings. Paste Shopify product links (one per line), pick the Store, add notes if you know facts (for example the real fabric) and click Write listings.",
+      "Open New listings. Ideas you sent from Product Ideas show in the green box: click \"N for <store>\" to put them in the box (one store at a time). Or paste Shopify product links yourself (one per line) and pick the Store. Add notes if you know facts (for example the real fabric) and click Write listings. Keep the page open while it writes.",
       "Open the Check tab. Click a product to compare before and after: title (70 to 100 characters), description, key features, photos and the GMC check.",
       "Fix the red GMC items and set Your price. Click Save edits, or type what to change and click Rewrite.",
       "Click Approve. Approve all approves every product that passes the GMC check and has a price.",
