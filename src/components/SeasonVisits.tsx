@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
 import Link from "next/link"
-import { Panel, Badge, Button, Notice, Loading } from "@/components/ui"
+import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import type { SeasonLine, PeakAlert } from "@/lib/competitor-visits"
 
 export type SeasonVisitsData = {
@@ -99,51 +99,28 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
   )
 }
 
-const PALETTE = ["#64b5ff", "#fbbf24", "#30d158", "#f472b6", "#60a5fa", "#fb923c", "#c084fc", "#2dd4bf"]
-
-function LineChart({ lines, months }: { lines: SeasonLine[]; months: string[] }) {
-  const W = 720
-  const H = 200
-  const P = { l: 44, r: 10, t: 10, b: 22 }
-  const max = Math.max(1, ...lines.flatMap((l) => l.points.map((p) => p.visits)))
-  const x = (m: string) => P.l + (months.indexOf(m) / Math.max(1, months.length - 1)) * (W - P.l - P.r)
-  const y = (v: number) => P.t + (1 - v / max) * (H - P.t - P.b)
-  const ticks = [0, 0.5, 1].map((f) => max * f)
+// Small trend line per row, on its own scale (so a small category isn't flat next to "All fashion")
+function Spark({ points }: { points: { month: string; visits: number }[] }) {
+  const W = 90, H = 22
+  if (points.length < 2) return <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>—</span>
+  const max = Math.max(...points.map((p) => p.visits)), min = Math.min(...points.map((p) => p.visits))
+  const y = (v: number) => 2 + (max === min ? 0.5 : 1 - (v - min) / (max - min)) * (H - 4)
+  const up = points[points.length - 1].visits >= points[0].visits
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: 240 }} role="img" aria-label="Competitor monthly visitors per category">
-      {ticks.map((t) => (
-        <g key={t}>
-          <line x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,0.06)" />
-          <text x={P.l - 6} y={y(t) + 3} textAnchor="end" fontSize="9" fill="var(--text-dim)">{k(t)}</text>
-        </g>
-      ))}
-      {months.map((m, i) => (i % 3 === 0 || i === months.length - 1 ? <text key={m} x={x(m)} y={H - 6} textAnchor="middle" fontSize="9" fill="var(--text-dim)">{mon(m)}</text> : null))}
-      {lines.map((l, i) => {
-        const pts = l.points.filter((p) => months.includes(p.month))
-        const c = PALETTE[i % PALETTE.length]
-        return (
-          <g key={l.category}>
-            <polyline points={pts.map((p) => `${x(p.month)},${y(p.visits)}`).join(" ")} fill="none" stroke={c} strokeWidth={l.category === "All fashion" ? 2.2 : 1.6} strokeDasharray={l.category === "All fashion" ? undefined : undefined} />
-            {pts.map((p) => (
-              <circle key={p.month} cx={x(p.month)} cy={y(p.visits)} r={pts.length === 1 ? 3.5 : 2} fill={c}>
-                <title>{`${l.category} · ${mon(p.month)}: ${p.visits.toLocaleString("en-GB")} visits (${p.stores} stores)`}</title>
-              </circle>
-            ))}
-          </g>
-        )
-      })}
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden>
+      <polyline points={points.map((p, i) => `${(i / (points.length - 1)) * (W - 4) + 2},${y(p.visits)}`).join(" ")} fill="none" stroke={up ? "var(--green)" : "var(--red)"} strokeWidth={1.6} />
     </svg>
   )
 }
 
-// Season Board panel: monthly visitors per category for one market, with "Read TrendTrack now".
+// Season Board panel: are competitors in this market getting more visitors, per clothing type?
+// One row per type: last two months, change, and what to do. TrendTrack, read every month.
 export function VisitorLinesPanel({ data, error, market, onReload }: { data: SeasonVisitsData | null; error: string | null; market: string; onReload: () => void }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const mine = useMemo(() => (data?.lines || []).filter((l) => l.market === market), [data, market])
-  const [picked, setPicked] = useState<string[] | null>(null)
-  const shown = mine.filter((l) => (picked ? picked.includes(l.category) : true)).slice(0, picked ? 8 : 5)
   const months = (data?.months || []).slice(-13)
+  const rise = data?.rule.risePct ?? 20
 
   const snapshot = async () => {
     setBusy(true)
@@ -156,50 +133,65 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
     onReload()
   }
 
+  const meaning = (mom: number | null) =>
+    mom == null ? { tone: "grey" as const, label: "Too early", text: "Needs 2 months of numbers" }
+      : mom >= rise ? { tone: "green" as const, label: "Going up", text: "Season starting: list and push these" }
+      : mom <= -rise ? { tone: "red" as const, label: "Going down", text: "Season ending: spend less" }
+      : { tone: "grey" as const, label: "Steady", text: "No change: keep as is" }
+
   return (
     <Panel
       className="mb-4"
-      title={`Competitor visitors · ${market}`}
-      sub={`Monthly visitors of tracked competitors per clothing type (TrendTrack). Saved every month, so the line grows over time. Hover over a point to see the numbers. ${data?.lastSnapshot ? `Last read ${new Date(data.lastSnapshot).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.` : "Not read from TrendTrack yet."}`}
+      title={`Are competitors getting more visitors? · ${market}`}
+      sub={`Total monthly website visitors of our tracked competitors in ${market}, per clothing type (TrendTrack). When a type goes up ${rise}%+ in a month, its season is starting at the stores that sell it: list and push those products. ${data?.lastSnapshot ? `Last read ${new Date(data.lastSnapshot).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.` : "Not read from TrendTrack yet."}`}
       right={<Button size="sm" onClick={snapshot} disabled={busy}>{busy ? "Reading TrendTrack…" : "Read TrendTrack now"}</Button>}
+      pad={false}
     >
-      {msg && <div className="text-[11.5px] mb-2" style={{ color: "var(--text-muted)" }}>{msg}</div>}
-      {error && <Notice tone="error">Could not load competitor visitors: {error}</Notice>}
-      {!data && !error && <Loading>Loading competitor visitors…</Loading>}
+      {msg && <div className="text-[11.5px] px-4 pt-2" style={{ color: "var(--text-muted)" }}>{msg}</div>}
+      {error && <div className="px-4 pt-2"><Notice tone="error">Could not load competitor visitors: {error}</Notice></div>}
+      {!data && !error && <div className="p-4"><Loading>Loading competitor visitors…</Loading></div>}
       {data && !mine.length && (
-        <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>No competitor in {market} has visitor numbers yet. Add competitors for this market on the Competitors. TrendTrack is read every morning.</div>
+        <div className="p-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No competitor in {market} has visitor numbers yet. Add competitors for this market on Competitors. TrendTrack is read every morning.</div>
       )}
       {mine.length > 0 && (
-        <>
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {mine.map((l, i) => {
-              const on = picked ? picked.includes(l.category) : i < 5
-              const c = on ? PALETTE[shown.findIndex((s) => s.category === l.category) % PALETTE.length] : undefined
-              return (
-                <button
-                  key={l.category}
-                  onClick={() => {
-                    const cur = picked || mine.slice(0, 5).map((x) => x.category)
-                    setPicked(cur.includes(l.category) ? cur.filter((x) => x !== l.category) : [...cur, l.category])
-                  }}
-                  className="rounded-md px-2 py-0.5 text-[11.5px]"
-                  style={{ border: `1px solid ${on ? c : "rgba(255,255,255,0.1)"}`, color: on ? "var(--text)" : "var(--text-dim)" }}
-                  title={`${l.stores} stores`}
-                >
-                  {l.category}{" "}
-                  <span style={{ color: l.mom == null ? "var(--text-dim)" : l.mom > 0 ? "var(--green)" : "var(--red)" }}>
-                    {l.mom == null ? "" : `${l.mom > 0 ? "+" : ""}${l.mom}%`}
-                  </span>
-                </button>
-              )
-            })}
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr style={{ color: "var(--text-dim)" }}>
+                <th className={`${TH} text-left`}>Clothing type</th>
+                <th className={`${TH} text-right`} title="Tracked competitors in this type with visitor numbers">Stores</th>
+                {(() => { const pts = mine[0].points.filter((p) => months.includes(p.month)); const last = pts[pts.length - 1], prev = pts[pts.length - 2]; return (<>
+                  <th className={`${TH} text-right`}>{prev ? mon(prev.month) : "Month before"}</th>
+                  <th className={`${TH} text-right`}>{last ? mon(last.month) : "Last month"}</th>
+                </>) })()}
+                <th className={`${TH} text-right`} title="Last month vs the month before, same stores">Change</th>
+                <th className={`${TH} text-left`}>Trend</th>
+                <th className={`${TH} text-left`}>What it means</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mine.map((l) => {
+                const pts = l.points.filter((p) => months.includes(p.month))
+                const last = pts[pts.length - 1], prev = pts[pts.length - 2]
+                const m = meaning(l.mom)
+                return (
+                  <tr key={l.category} style={ROW_BORDER}>
+                    <td className={TD} style={{ color: "var(--text)", fontWeight: l.category === "All fashion" ? 600 : 400 }}>{l.category === "All fashion" ? "All fashion (every tracked store)" : l.category}</td>
+                    <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{l.stores}</td>
+                    <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{prev ? k(prev.visits) : "—"}</td>
+                    <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{last ? k(last.visits) : "—"}</td>
+                    <td className={`${TD} text-right tabular-nums font-semibold`} style={{ color: l.mom == null ? "var(--text-dim)" : l.mom > 0 ? "var(--green)" : "var(--red)" }}>{l.mom == null ? "—" : `${l.mom > 0 ? "+" : ""}${l.mom}%`}</td>
+                    <td className={TD} title={pts.map((p) => `${mon(p.month)}: ${p.visits.toLocaleString("en-GB")}`).join(" · ")}><Spark points={pts} /></td>
+                    <td className={TD}><span className="inline-flex items-center gap-2"><Badge tone={m.tone}>{m.label}</Badge><span style={{ color: "var(--text-dim)" }}>{m.text}</span></span></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <div className="px-4 py-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
+            A store&apos;s clothing type comes from its niche on Competitors (general stores only count in All fashion). Hover a trend line for every month. Peak starting alerts = visitors up {rise}%+ month-over-month (at least {k(data?.rule.minVisits || 0)} visits, {data?.rule.minStores} stores) or within {data?.rule.peakWeeks} weeks of last year&apos;s peak month.
           </div>
-          <LineChart lines={shown} months={months} />
-          <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
-            % = latest month vs the month before, same stores. &quot;All fashion&quot; = every tracked competitor in {market}. A store&apos;s category comes from its niche on the Competitors (general stores count only in All fashion).
-            Peak starting = visitors up more than {data?.rule.risePct}% month-over-month (at least {k(data?.rule.minVisits || 0)} visits, {data?.rule.minStores} stores) or within {data?.rule.peakWeeks} weeks of last year&apos;s peak month.
-          </div>
-        </>
+        </div>
       )}
     </Panel>
   )

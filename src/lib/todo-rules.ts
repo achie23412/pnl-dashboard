@@ -296,7 +296,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
       title: input.finderTop?.length ? `Search 5 keywords for competitors: ${input.finderTop.map((k) => k.keyword).join(", ")}` : "Search 5 keywords that need more competitors",
       why: `${input.finderTop?.length ? `Highest research need today: ${input.finderTop.map((k) => `${k.keyword} (${k.market}, ${k.volume ? `${Math.round(k.volume / 1000)}K` : "?"} searches, ${k.sellers}/${k.want} stores${k.rising ? ", rising" : ""})`).join("; ")}. ` : ""}Find Competitors lists keywords with many searches but fewer tracked stores than we want (5 for 50K+ searches, 3 for 5K+, 2 below). ${n ? `${n} searched today.` : "None searched yet today."}`,
       source: "Find Competitors (own rule: stores wanted per keyword)",
-      fix: "Open Find Competitors (Research first, the list is sorted most needed on top; rows marked Today #1–5). Open Shopping or Shopify stores for those 5 keywords, paste the stores you find in step 2, check them and add the good ones. Ticks itself off after 5 searches.",
+      fix: "Open Find Competitors → Find stores (Research first, the list is sorted most needed on top; rows marked Today #1–2). Open Shopping or Shopify stores for those 5 keywords, paste the stores you find in step 2, check them and add the good ones. Ticks itself off after 5 searches.",
       href: input.finderTop?.length ? `/keyword-maker?market=${input.finderTop[0].market}&show=research` : "/keyword-maker?show=research",
       hrefLabel: "Find Competitors",
     })

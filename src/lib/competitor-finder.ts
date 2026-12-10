@@ -9,6 +9,7 @@ import path from "path"
 import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
 import { liveTitles } from "@/lib/live-titles"
+import { isFashionKeyword, titleWordSet } from "@/lib/fashion-words"
 import { COUNTRY_STORES, coveredBy, indexTitles, timing, MONTHS } from "@/lib/season-keywords"
 import type { CoverageMap } from "@/lib/keyword-coverage"
 
@@ -112,7 +113,7 @@ async function loadMarket(market: MarketCode) {
   const m = MARKETS.find((x) => x.code === market) || MARKETS[0]
   const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10)
 
-  const [planner, products, competitors, base, own] = await Promise.all([
+  const [plannerRaw, products, competitors, base, own] = await Promise.all([
     selectAll<{ keyword: string; avg_monthly: number; months: number[] | null }>(db, "season_keywords", "keyword,avg_monthly,months", (q) => q.eq("country", market), "keyword").catch(() => []),
     selectAll<{ competitor_domain: string; title: string; vendor: string | null; markets: string[]; bestseller_rank: number | null }>(
       db,
@@ -128,6 +129,11 @@ async function loadMarket(market: MarketCode) {
     // Our own Google store(s) in this market: live product titles (public feed)
     COUNTRY_STORES[market] ? liveTitles(COUNTRY_STORES[market]).catch(() => []) : Promise.resolve(null),
   ])
+
+  // Same keywords as Seasons: only clothing searches (drops brand and off-topic keywords), checked
+  // against the fashion word list and our own store's live titles (src/lib/fashion-words.ts)
+  const ownWords = titleWordSet((own || []).map((t) => t.title))
+  const planner = plannerRaw.filter((r) => isFashionKeyword(r.keyword, ownWords))
 
   // A competitor is in this market when the tracker row OR its scanned products say so.
   const codes = m.competitorCodes as readonly string[]
@@ -267,10 +273,15 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
 
   // Candidates first (cheap demand score), then count sellers only for those.
   const demandOf = (x: FinderKeyword) => Math.log10((x.volume || 0) + 10) + x.bestsellerHits * 0.6 + (x.sources.length - 1) * 0.5
-  const keywords = Array.from(map.values())
-    .filter((x) => x.volume != null || x.bestsellerHits > 0 || x.sources.length > 1)
+  // Every Seasons keyword (Keyword Planner upload for this country), plus the 1,500 strongest of the rest
+  // (base list and competitor product phrases)
+  const all = Array.from(map.values())
+  const fromPlanner = all.filter((x) => x.sources.includes("planner"))
+  const rest = all
+    .filter((x) => !x.sources.includes("planner") && (x.volume != null || x.bestsellerHits > 0 || x.sources.length > 1))
     .sort((a, b) => demandOf(b) - demandOf(a))
     .slice(0, 1500)
+  const keywords = [...fromPlanner, ...rest]
 
   // Per tracked store: which (non-brand) keywords it sells, for the Competitors page
   const perDomain = new Map<string, FinderKeyword[]>()

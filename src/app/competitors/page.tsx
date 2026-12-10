@@ -477,7 +477,7 @@ export default function CompetitorsPage() {
                 <th className={`${TH} text-left`} title="Shopping partner on their Google ads (the name after 'By' or 'Van')">CSS</th>
                 <ThSort label="Ads" field="active_ads" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <ThSort label="Products" field="products_count" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
-                <th className={`${TH} text-right`} title="How many Find Competitors keywords (out of the top 1,500 searches in its market) this store sells. More = a store worth studying. Hover for the biggest ones.">Keywords</th>
+                <th className={`${TH} text-right`} title="How many Find Competitors keywords (Seasons keywords + the top searches in its market) this store sells. More = a store worth studying. Hover for the biggest ones.">Keywords</th>
                 <ThSort label="TP" field="tp_reviews" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <th className={`${TH} text-right`}>Revenue</th>
                 <th className={`${TH} text-center`} title="How many of their best-sellers we also sell">Coverage</th>

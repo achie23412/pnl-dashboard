@@ -10,6 +10,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passesAny, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import type { FinderKeyword, StoreCheck } from "@/lib/competitor-finder"
+import { KeywordResearchView } from "@/components/KeywordResearchView"
 import { wanted, needsMore, ideasHref, researchScore } from "@/lib/keyword-coverage"
 
 const MARKETS = [
@@ -77,7 +78,7 @@ const SHOWS = [
   { value: "all", label: "All" },
 ]
 
-export default function CompetitorFinderPage() {
+function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
   const [market, setMarket] = useState("US")
   const [data, setData] = useState<{ keywords: FinderKeyword[]; competitorsInMarket: number; plannerCount: number; ourStores?: string[] } | null>(null)
   const [loading, setLoading] = useState(true)
@@ -247,7 +248,7 @@ export default function CompetitorFinderPage() {
   return (
     <PageShell
       title="Find Competitors"
-      breadcrumb="Front End → Find Competitors"
+      breadcrumb="Front End → Find Competitors → Find stores"
       description="Find stores we don't track yet. 1. Pick a keyword with many searches but few tracked competitors. 2. Search it. 3. Paste the stores you find, check them and add them."
       stats={[
         { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: show === "all" && noExtra ? m.label : `${m.label} · Click to see all`, active: show === "all" && noExtra, onClick: () => pick("all") },
@@ -258,7 +259,7 @@ export default function CompetitorFinderPage() {
         { label: "We don't sell yet", value: data ? String(notOurs) : "—", ...tile("notours", `competitors sell it, ${(data?.ourStores || []).join(", ") || "our store"} doesn't`) },
         { label: "Searched", value: String(searchedN), ...tile("searched", "keywords you already opened") },
       ]}
-      actions={<PillSelect label="Market" value={market} onChange={(v) => { setMarket(v); setLimit(60) }} options={MARKETS.map((x) => ({ value: x.code, label: x.label }))} align="right" />}
+      actions={<>{switcher}<PillSelect label="Market" value={market} onChange={(v) => { setMarket(v); setLimit(60) }} options={MARKETS.map((x) => ({ value: x.code, label: x.label }))} align="right" /></>}
     >
       {error && <Notice tone="error">Could not load keywords: {error}</Notice>}
       {data && data.plannerCount === 0 && (
@@ -284,7 +285,7 @@ export default function CompetitorFinderPage() {
           <div className="px-4 pb-4"><EmptyState title="No keywords match">
             {q.trim() ? (
               <>
-                &quot;{q.trim()}&quot; isn&apos;t in the top 1,500 keywords for {m.label} (or the filters hide it). You can still search it:{" "}
+                &quot;{q.trim()}&quot; isn&apos;t in the keyword list for {m.label} (or the filters hide it). You can still search it:{" "}
                 <span className="inline-flex gap-1 align-middle">
                   <a href={searchLinks(q.trim(), market).shopping} target="_blank" rel="noreferrer" onClick={() => markSearched(q.trim())}><Button size="sm" variant="primary">Shopping</Button></a>
                   <a href={searchLinks(q.trim(), market).shopify} target="_blank" rel="noreferrer" onClick={() => markSearched(q.trim())}><Button size="sm">Shopify stores</Button></a>
@@ -466,4 +467,30 @@ export default function CompetitorFinderPage() {
       )}
     </PageShell>
   )
+}
+
+// Find Competitors: "Find stores" (keywords that need more tracked competitors) and
+// "All keywords" (the old Keyword Research list, ?tab=keywords). One page since 10 Dec 2026.
+type Tab = "find" | "keywords"
+function TabSwitch({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
+  return (
+    <span className="inline-flex gap-1">
+      <Button size="sm" variant={tab === "find" ? "primary" : "secondary"} onClick={() => onChange("find")}>Find stores</Button>
+      <Button size="sm" variant={tab === "keywords" ? "primary" : "secondary"} onClick={() => onChange("keywords")}>All keywords</Button>
+    </span>
+  )
+}
+
+export default function KeywordsAndCompetitorsPage() {
+  const [tab, setTab] = useState<Tab>("find")
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "keywords") setTab("keywords") }, [])
+  const change = (t: Tab) => {
+    setTab(t)
+    const u = new URL(window.location.href)
+    if (t === "keywords") u.searchParams.set("tab", "keywords")
+    else u.searchParams.delete("tab")
+    window.history.replaceState(null, "", u.toString())
+  }
+  const switcher = <TabSwitch tab={tab} onChange={change} />
+  return tab === "keywords" ? <KeywordResearchView switcher={switcher} /> : <CompetitorFinderView switcher={switcher} />
 }
