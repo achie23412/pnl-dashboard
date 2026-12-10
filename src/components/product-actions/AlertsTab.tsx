@@ -14,7 +14,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -54,6 +54,10 @@ export function AlertsTab() {
   const [facts, setFacts] = useState<ProductFacts>({})
   const [room, setRoom] = useState<Record<string, Room>>({})
   const [factsError, setFactsError] = useState<string | null>(null)
+  // "Approve and apply": tick fixes in today's batch, then one click makes them in Shopify
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [applying, setApplying] = useState<string | null>(null)
+  const [applied, setApplied] = useState<Record<string, { ok: boolean; msg: string }>>({})
   // Facts from Shopify: product status + today's room under the 15% feed rule (re-checked if > 10 min old)
   const loadFacts = () =>
     fetch("/api/feed-watch?sync=1", { cache: "no-store" })
@@ -103,6 +107,49 @@ export function AlertsTab() {
     if (sev === "critical" || sev === "warning" || sev === "info") setFSev(sev)
     if (sp.get("done") === "1") setShowDone(true)
   }, [])
+
+  // Which fixes the dashboard can make in Shopify by itself (Google rejections and listing fixes need a person)
+  const applyOf = (a: Alert): ApplyPayload | null => a.apply ?? (actionOf(a) === "draft" ? { kind: "draft", rule: a.rule } : null)
+  const togglePick = (ids: string[], on: boolean) => setPicked((s) => {
+    const n = new Set(s)
+    for (const id of ids) on ? n.add(id) : n.delete(id)
+    return n
+  })
+  const approveAndApply = async (list: Alert[]) => {
+    const items = list.filter((a) => picked.has(a.id) && applyOf(a))
+    if (!items.length) return
+    const per = Array.from(new Set(items.map((a) => a.store))).map((st) => {
+      const xs = items.filter((a) => a.store === st)
+      const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
+      return `${st}: ${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("ladder") && `${k("ladder")} ladder step`].filter(Boolean).join(", ")}`
+    }).join("\n")
+    if (!window.confirm(`Apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, prices change on every variant (compare-at kept while higher, cleared if not, never raised). Google stores stay within the 15% / 20% feed rule.`)) return
+    if (!window.confirm(`Sure? This changes ${items.length} product${items.length === 1 ? "" : "s"} in Shopify right away.`)) return
+    const res: Record<string, { ok: boolean; msg: string }> = {}
+    // In chunks, so each request stays well inside the server time limit
+    for (let i = 0; i < items.length; i += 10) {
+      const chunk = items.slice(i, i + 10)
+      setApplying(`${Math.min(i + chunk.length, items.length)} of ${items.length}`)
+      try {
+        const r = await fetch("/api/product-actions/apply", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: chunk.map((a) => ({ id: a.id, store: a.store, product: a.product, product_ids: a.product_ids, ...applyOf(a)! })) }),
+        })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok) { for (const a of chunk) res[a.id] = { ok: false, msg: j.error || `Failed (${r.status})` } }
+        else for (const x of (j.results || []) as { id: string; ok: boolean; msg: string }[]) res[x.id] = { ok: x.ok, msg: x.msg }
+      } catch (e) {
+        for (const a of chunk) res[a.id] = { ok: false, msg: e instanceof Error ? e.message : String(e) }
+      }
+      setApplied((p) => ({ ...p, ...res }))
+    }
+    setApplying(null)
+    const okIds = items.filter((a) => res[a.id]?.ok)
+    await Promise.all(okIds.map((a) => setDone(a, true)))
+    togglePick(okIds.map((a) => a.id), false)
+    loadAlerts(true)
+    loadFacts()
+  }
 
   const loadAlerts = (silent = false) => {
     // 30 / 14 / 7 days and the 7 days before that (drafting SOP windows).
@@ -216,6 +263,22 @@ export function AlertsTab() {
           <div className="text-[11.5px] mb-3" style={{ color: "var(--text-dim)" }}>
             Built from the numbers, in this order: Google rejections first, then urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first within each), as many as each store&apos;s 15% feed room allows today. Do these first; the rest moves up tomorrow.
           </div>
+          {(() => {
+            const all = open.filter((a) => plan.get(a.id) !== "tomorrow" && applyOf(a))
+            const n = all.filter((a) => picked.has(a.id)).length
+            const failed = Object.values(applied).filter((r) => !r.ok).length
+            const okN = Object.values(applied).filter((r) => r.ok).length
+            return (
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                <Button size="sm" variant="ghost" onClick={() => togglePick(all.map((a) => a.id), n < all.length)}>{n < all.length ? `Select all (${all.length})` : "Clear selection"}</Button>
+                <Button size="sm" disabled={!n || !!applying} onClick={() => approveAndApply(all)}>{applying ? `Applying ${applying}…` : `Approve and apply ${n || ""}`.trim()}</Button>
+                <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>
+                  Drafts, price changes and ladder steps can be applied in Shopify in one go. Google rejections and listing fixes stay by hand.
+                  {okN || failed ? ` · ${okN} done${failed ? `, ${failed} failed (see the rows)` : ""}` : ""}
+                </span>
+              </div>
+            )
+          })()}
           <div className="grid gap-3 lg:grid-cols-2">
             {batchStores.map((store) => {
               const today = open.filter((a) => a.store === store && plan.get(a.id) !== "tomorrow")
@@ -231,6 +294,11 @@ export function AlertsTab() {
                       {today.length} today{eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
                       {r?.limit ? ` · room left ${r.left} (drafts ${r.draftsLeft})` : " · no feed limit"}
                     </span>
+                    {today.some((a) => applyOf(a)) && (() => {
+                      const ids = today.filter((a) => applyOf(a)).map((a) => a.id)
+                      const allOn = ids.every((id) => picked.has(id))
+                      return <button className="ml-auto text-[11px] underline" style={{ color: "#64b5ff" }} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>
+                    })()}
                   </div>
                   {today.length === 0 ? (
                     <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Today&apos;s 15% target is used: nothing more planned for this store today.</div>
@@ -241,12 +309,16 @@ export function AlertsTab() {
                         const link = shopifyLink(a)
                         return (
                           <li key={a.id} className="flex items-center gap-2 text-[12px]">
+                            {applyOf(a)
+                              ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
+                              : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
                             <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>#{rankOf.get(a.id)}</span>
                             <Badge tone={kind === "draft" ? "red" : kind === "fix" ? "amber" : "blue"}>{ACTION_LABEL[kind]}</Badge>
                             <span className="truncate" style={{ color: "var(--text)" }} title={a.issue}>
                               {a.product ? (link ? <a href={link} target="_blank" rel="noreferrer" className="underline">{a.product}</a> : a.product) : a.issue}
                             </span>
                             {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
+                            {applied[a.id] && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: applied[a.id].ok ? "var(--green)" : "var(--red)" }} title={applied[a.id].msg}>{applied[a.id].msg}</span>}
                             <span className="ml-auto shrink-0"><Button size="sm" variant="ghost" onClick={() => setDone(a, true)}>Done</Button></span>
                           </li>
                         )

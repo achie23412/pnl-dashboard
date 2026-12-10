@@ -49,6 +49,16 @@ export interface Alert {
   caveat: string | null
   action?: { href: string; label: string } // button to where it gets fixed
   numbers?: { spend30: number; revenue30: number; units30: number; beRoas: number | null } // for ranking when no product facts are found
+  apply?: ApplyPayload // set when "Approve and apply" can make this change in Shopify by itself
+}
+
+// What /api/product-actions/apply needs to make a change in Shopify
+export interface ApplyPayload {
+  kind: "draft" | "price" | "ladder"
+  old_price?: number; new_price?: number
+  rule_id?: string; rule?: string
+  target_price?: number | null; all_steps?: { price: number }[]
+  ladder_id?: number
 }
 
 // Products disapproved in Google Merchant Center (from /api/gmc-disapproved) as critical alerts
@@ -365,6 +375,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "
 export interface PriceSuggestionInput {
   product_name: string; store: string; current_price: number; suggested_price: number; change_pct: number
   rule: string; rule_id: string; reason: string; priority: "high" | "normal" | "low"; cooldown_until: string | null; compare_at_note?: string
+  target_price?: number | null; all_steps?: { price: number }[]
   metrics: { roas: number; be_roas: number | null; units_sold: number; ad_spend: number; margin_pct: number | null }
 }
 export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) => string): Alert[] {
@@ -384,6 +395,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       fix: `Open the Prices tab and click Apply (or Start ladder), then change the price in Shopify.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Apply counts toward today's 15%.`,
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
+      apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [] },
       numbers: { spend30: p.metrics.ad_spend, revenue30: p.metrics.ad_spend * p.metrics.roas, units30: p.metrics.units_sold, beRoas: p.metrics.be_roas },
     } satisfies Alert
   })
@@ -404,6 +416,7 @@ export function ladderAlerts(list: LadderInput[], sign: (store: string) => strin
     fix: `Open Price Ladder and click Next step, then change the price in Shopify.${l.compare_at_note ? ` Compare-at: ${l.compare_at_note}` : ""} It counts toward today's 15%.`,
     caveat: null,
     action: { href: "/price-ladder", label: "Open Price Ladder" },
+    apply: { kind: "ladder" as const, ladder_id: l.id, old_price: l.current_price, new_price: l.next_price ?? undefined },
   }))
 }
 
@@ -417,13 +430,15 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   for (const a of open) {
     for (const k of [pk(a), pkTitle(a)]) {
       const b = best.get(k)
-      if (!b || order[actionOf(a)] < order[actionOf(b)]) best.set(k, a)
+      // Same kind: a price suggestion (exact new price, can be applied in one go) beats a plain "raise 10%" alert
+      const exact = (x: Alert) => (x.apply ? 0 : 1)
+      if (!b || order[actionOf(a)] < order[actionOf(b)] || (order[actionOf(a)] === order[actionOf(b)] && exact(a) < exact(b))) best.set(k, a)
     }
   }
   const covered = new Map<string, string>()
   const keep = open.filter((a) => {
     // Same product twice (e.g. a "ROAS is falling" raise and a price suggestion): the higher-ranked one stays
-    const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && order[actionOf(b)] <= order[actionOf(a)])
+    const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && (order[actionOf(b)] < order[actionOf(a)] || (order[actionOf(b)] === order[actionOf(a)] && (b.apply ? 0 : 1) <= (a.apply ? 0 : 1))))
     if (winner) { covered.set(a.id, `${ACTION_LABEL[actionOf(winner)]} covers this: ${winner.issue}`); return false }
     return true
   })
