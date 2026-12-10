@@ -81,11 +81,11 @@ async function loadCompetitors(): Promise<Competitor[]> {
 //   - new month and TrendTrack hasn't switched to it yet for this store: once a day (RETRY_H)
 //   - month already in: once a week (FRESH_DAYS), for the latest visits and active ads
 //   - TrendTrack switches to the new month a few days after the 1st. Until then it still answers
-//     with the old month's number; we don't save that as the new month. After SWITCH_DAY we
+//     with the old month's number; we don't save that as the new month. After SWITCH_DAY (28th) we
 //     accept the number anyway (a store whose visits really didn't change).
 const RETRY_H = 20
 const FRESH_DAYS = 7
-const SWITCH_DAY = 15
+const SWITCH_DAY = 28 // the free API can lag the website by weeks: wait almost the whole month before accepting an unchanged number
 
 // ------------------------------------------------------------------ monthly re-check
 
@@ -146,9 +146,14 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; histor
       if (shop.activeAds != null) patch.active_ads = shop.activeAds
       // TrendTrack still on the old month for this store (same number as last month's): keep the
       // old month, look again tomorrow
+      // (TrendTrack's free API lags its website for ~1/3 of stores: on 10 Dec 2026 409 stores still
+      // answered with October while the website had November. Those were filled from the website.)
       const notSwitched = c.visits_month !== ym && shop.monthlyVisits != null && shop.monthlyVisits === c.last_full_month_visits && dayOfMonth < SWITCH_DAY
       if (notSwitched) out.waiting = (out.waiting || 0) + 1
-      if (shop.monthlyVisits != null && !notSwitched) {
+      // Month already in (weekly check): only ads change. Don't put the API's number over the month's
+      // visits: it can be older than what we saved.
+      const monthIn = c.visits_month === ym
+      if (shop.monthlyVisits != null && !notSwitched && !monthIn) {
         patch.monthly_visits = shop.monthlyVisits
         // new month: last month's number becomes the "prior" one
         if (c.visits_month !== ym) {

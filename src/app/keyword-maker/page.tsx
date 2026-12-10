@@ -27,12 +27,22 @@ const inputCls = "rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
 const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 const fmtVol = (n: number | null) => (n == null ? "—" : n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n))
 
+// Google location pin ("uule"): makes Google show results as if you search from a city in that market,
+// like a VPN for Google search (a web page can't switch your real VPN on). Plus pws=0: no personal results.
+const LOCATION: Record<string, string> = {
+  US: "New York,New York,United States", UK: "London,England,United Kingdom", IE: "Dublin,County Dublin,Ireland",
+  DE: "Berlin,Berlin,Germany", NL: "Amsterdam,North Holland,Netherlands", IT: "Milan,Lombardy,Italy", AU: "Sydney,New South Wales,Australia",
+}
+const UULE_KEY = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+const uule = (place: string) => `w+CAIQICI${UULE_KEY[place.length % 64]}${btoa(place)}`
+
 function searchLinks(kw: string, code: string) {
   const m = MARKETS.find((x) => x.code === code) || MARKETS[0]
   const q = encodeURIComponent(kw)
+  const loc = LOCATION[code] ? `&uule=${encodeURIComponent(uule(LOCATION[code]))}&pws=0` : ""
   return {
-    shopping: `https://${m.google}/search?q=${q}&tbm=shop&gl=${m.gl}&hl=${HL[code] || "en"}`,
-    shopify: `https://${m.google}/search?q=${encodeURIComponent(`${kw} inurl:/products/`)}&gl=${m.gl}&hl=${HL[code] || "en"}`,
+    shopping: `https://${m.google}/search?q=${q}&tbm=shop&gl=${m.gl}&hl=${HL[code] || "en"}${loc}`,
+    shopify: `https://${m.google}/search?q=${encodeURIComponent(`${kw} inurl:/products/`)}&gl=${m.gl}&hl=${HL[code] || "en"}${loc}`,
     meta: `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=${m.ads}&q=${q}&search_type=keyword_unordered&media_type=all`,
     google: `https://adstransparency.google.com/?region=${m.ads}`,
   }
@@ -51,11 +61,12 @@ export default function CompetitorFinderPage() {
   const [sources, setSources] = useState<FilterValue>(EMPTY_FILTER)
   const [limit, setLimit] = useState(60)
   const [activeKw, setActiveKw] = useState("")
+  const [openKw, setOpenKw] = useState<string | null>(null) // keyword whose tracked sellers are shown
   const [searched, setSearched] = useState<Set<string>>(new Set())
   // Deep link from other pages: ?show=gaps|none|new|searched|all
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("show")
-    if (v === "gaps" || v === "none" || v === "new" || v === "searched" || v === "all") setShow(v)
+    if (v === "gaps" || v === "none" || v === "new" || v === "searched" || v === "brand" || v === "all") setShow(v)
   }, [])
 
   const [paste, setPaste] = useState("")
@@ -99,8 +110,9 @@ export default function CompetitorFinderPage() {
     if (!data) return []
     const query = q.toLowerCase().trim()
     let l = data.keywords.filter((k) => (!query || k.keyword.includes(query)) && passesAny(sources, k.sources))
-    if (show === "gaps") l = l.filter((k) => k.sellers <= 2)
-    if (show === "none") l = l.filter((k) => k.sellers === 0)
+    if (show === "gaps") l = l.filter((k) => k.sellers <= 2 && !k.brand)
+    if (show === "none") l = l.filter((k) => k.sellers === 0 && !k.brand)
+    if (show === "brand") l = l.filter((k) => k.brand)
     if (show === "new") l = l.filter((k) => !searched.has(k.keyword))
     if (show === "searched") l = l.filter((k) => searched.has(k.keyword))
     if (sort === "volume") l = [...l].sort((a, b) => (b.volume || 0) - (a.volume || 0))
@@ -139,7 +151,7 @@ export default function CompetitorFinderPage() {
     if (r.ok) setStores((x) => x.map((y) => (y.domain === s.domain ? { ...y, tracked: true, trackedStatus: "new" } : y)))
   }
 
-  const gaps = data ? data.keywords.filter((k) => k.sellers === 0).length : 0
+  const gaps = data ? data.keywords.filter((k) => k.sellers === 0 && !k.brand).length : 0
   const searchedN = data ? data.keywords.filter((k) => searched.has(k.keyword)).length : searched.size
   const m = MARKETS.find((x) => x.code === market)!
 
@@ -186,7 +198,7 @@ export default function CompetitorFinderPage() {
         <div className="px-4 pb-3">
           <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
-            <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "gaps", label: "Gaps (2 or fewer tracked sellers)" }, { value: "none", label: "No tracked seller yet" }, { value: "new", label: "Not searched yet" }, { value: "searched", label: "Already searched" }, { value: "all", label: "All" }]} />
+            <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "gaps", label: "Gaps (2 or fewer tracked sellers)" }, { value: "none", label: "No tracked seller yet" }, { value: "new", label: "Not searched yet" }, { value: "searched", label: "Already searched" }, { value: "brand", label: "Brand searches" }, { value: "all", label: "All" }]} />
             <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "score", label: "Gap score" }, { value: "volume", label: "Searches" }, { value: "sellers", label: "Fewest sellers" }]} />
             <FilterSelect label="Source" options={Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label }))} value={sources} onChange={setSources} />
           </FilterBar>
@@ -201,7 +213,7 @@ export default function CompetitorFinderPage() {
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Keyword</th>
                 <th className={`${TH} text-right`}>Searches / month</th>
-                <th className={`${TH} text-right`} title="Tracked competitors that sell this">Tracked sellers</th>
+                <th className={`${TH} text-right`} title="Tracked competitors that sell this exact search. When none do, how many sell the same product type. Click to see the stores.">Tracked sellers</th>
                 <th className={`${TH} text-left`}>Source</th>
                 <th className={`${TH} text-right`}>Search in {market}</th>
               </tr>
@@ -216,10 +228,32 @@ export default function CompetitorFinderPage() {
                       <span style={{ color: done ? "var(--text-muted)" : "var(--text)" }}>{k.keyword}</span>
                       {done && <span className="ml-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>searched</span>}
                       {k.bestsellerHits > 0 && <span className="ml-2"><Badge tone="green">best-seller ×{k.bestsellerHits}</Badge></span>}
+                      {k.brand && <span className="ml-2" title="A word in this search isn't used by any tracked store: most likely a brand name. Dropshippers can't sell other brands, so it's moved down."><Badge tone="grey">brand search</Badge></span>}
+                      {openKw === k.keyword && (
+                        <div className="mt-2 text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                          {k.sellers > 0 && (
+                            <div><span style={{ color: "var(--text-dim)" }}>Sell this: </span>
+                              {k.sellerDomains.map((d, i) => <span key={d}>{i > 0 && ", "}<a href={`https://${d}`} target="_blank" rel="noreferrer" className="underline">{d}</a></span>)}
+                              {k.sellers > k.sellerDomains.length && <span> +{k.sellers - k.sellerDomains.length} more</span>}
+                            </div>
+                          )}
+                          {k.typeSellers > 0 && (
+                            <div><span style={{ color: "var(--text-dim)" }}>Sell {k.typeNoun}: </span>
+                              {k.typeSellerDomains.map((d, i) => <span key={d}>{i > 0 && ", "}<a href={`https://${d}`} target="_blank" rel="noreferrer" className="underline">{d}</a></span>)}
+                              {k.typeSellers > k.typeSellerDomains.length && <span> +{k.typeSellers - k.typeSellerDomains.length} more</span>}
+                            </div>
+                          )}
+                          {k.sellers === 0 && k.typeSellers === 0 && <div>No tracked store in {market} sells {k.typeNoun} yet (only stores whose products we've read count).</div>}
+                        </div>
+                      )}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{fmtVol(k.volume)}</td>
-                    <td className={`${TD} text-right`} title={k.sellerDomains.join(", ") || "None"}>
-                      <Badge tone={k.sellers === 0 ? "green" : k.sellers <= 2 ? "amber" : "grey"}>{k.sellers === 0 ? "none" : k.sellers}</Badge>
+                    <td className={`${TD} text-right whitespace-nowrap`}>
+                      <button type="button" onClick={() => setOpenKw(openKw === k.keyword ? null : k.keyword)} title="Click to see which tracked stores sell this"
+                        className="inline-flex items-center gap-1.5">
+                        <Badge tone={k.sellers === 0 ? "green" : k.sellers <= 2 ? "amber" : "grey"}>{k.sellers === 0 ? "none" : k.sellers}</Badge>
+                        {k.sellers === 0 && k.typeSellers > 0 && <span className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }}>{k.typeSellers} sell {k.typeNoun}</span>}
+                      </button>
                     </td>
                     <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{k.sources.map((s) => SOURCE_LABEL[s]).join(", ")}</td>
                     <td className={`${TD} text-right whitespace-nowrap`}>

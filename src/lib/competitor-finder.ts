@@ -27,6 +27,13 @@ export interface FinderKeyword {
   sources: ("planner" | "competitors" | "base")[]
   sellers: number // tracked competitors in this market selling it
   sellerDomains: string[]
+  // No exact seller? Tracked stores that sell the same product type (the keyword's last word, e.g. "boots")
+  typeNoun: string
+  typeSellers: number
+  typeSellerDomains: string[]
+  // A word in it that no tracked store uses anywhere (Hoka, Barbour, Karen Millen…): a brand search
+  // dropshippers can't sell. Kept, but moved down and left out of the gap counts.
+  brand: boolean
   bestsellerHits: number // times it shows up in a competitor's top-20 best-sellers
   score: number
 }
@@ -58,7 +65,19 @@ const OFF_NICHE = /\b(wedding|bridal|bride|bridesmaid|prom|quinceanera|homecomin
 
 const host = (d: string) => String(d || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "")
 // Word forms for matching only: "men's"/"mens" → men, "ladies"/"womens" → women, plurals → singular.
+// Same product, other word: these count as one when matching keywords to titles
+const SYNONYM: Record<string, string> = {
+  sneaker: "shoe", trainer: "shoe", shoe: "shoe",
+  jumper: "sweater", pullover: "sweater", sweater: "sweater",
+  trouser: "pant", pant: "pant", slack: "pant",
+  tee: "tshirt", tshirt: "tshirt",
+  sundress: "dress",
+}
 function stem(w: string): string {
+  const b = baseStem(w)
+  return SYNONYM[b] || b
+}
+function baseStem(w: string): string {
   if (w === "mens" || w === "man" || w === "male") return "men"
   if (w === "womens" || w === "woman" || w === "ladies" || w === "lady" || w === "female") return "women"
   if (w.length > 4 && w.endsWith("ies")) return w.slice(0, -3) + "y"
@@ -67,6 +86,8 @@ function stem(w: string): string {
   return w
 }
 const stemAll = (s: string) => s.split(" ").filter(Boolean).map(stem)
+// Words a keyword may have that a product title doesn't need ("womens coats" = a coat sold to women)
+const OPTIONAL = new Set(["women", "men", "unisex", "for", "the", "and", "with", "cheap", "best", "buy", "online", "uk", "us", "usa", "au", "australia", "ireland", "sale", "new"])
 
 const norm = (s: string) => s.toLowerCase().replace(/[‘’]s\b/g, "").replace(/[^a-zA-Z\u00C0-\u024F ]+/g, " ").replace(/\s+/g, " ").trim()
 
@@ -105,7 +126,7 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     if (!k || k.split(" ").length < 2) return null
     let x = map.get(k)
     if (!x) {
-      x = { keyword: k, volume: null, sources: [], sellers: 0, sellerDomains: [], bestsellerHits: 0, score: 0 }
+      x = { keyword: k, volume: null, sources: [], sellers: 0, sellerDomains: [], typeNoun: "", typeSellers: 0, typeSellerDomains: [], brand: false, bestsellerHits: 0, score: 0 }
       map.set(k, x)
     }
     return x
@@ -167,6 +188,11 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     .sort((a, b) => demandOf(b) - demandOf(a))
     .slice(0, 1500)
 
+  // Every word any tracked store uses in a title (all markets): a keyword word that's not in here is
+  // most likely a brand name (hokas, barbour, karen millen).
+  const knownWords = new Set<string>()
+  for (const p of products) for (const w of stemAll(norm(p.title))) knownWords.add(w)
+
   // Per competitor: word → set of title indexes, so "sells every word of the keyword" is a set intersection.
   const index = Array.from(titlesByDomain.entries()).map(([d, titles]) => {
     const byWord = new Map<string, Set<number>>()
@@ -180,8 +206,15 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     return { d, byWord }
   })
   for (const x of keywords) {
-    const words = Array.from(new Set(stemAll(x.keyword)))
+    const all = Array.from(new Set(stemAll(x.keyword)))
+    const words = all.filter((w) => !OPTIONAL.has(w))
+    if (!words.length) words.push(...all)
+    x.typeNoun = x.keyword.split(" ").pop() || ""
+    const noun = stem(x.typeNoun)
+    x.brand = knownWords.size > 0 && words.some((w) => w.length > 1 && !knownWords.has(w))
+    x.typeSellerDomains = []
     for (const { d, byWord } of index) {
+      if (byWord.has(noun)) x.typeSellerDomains.push(d)
       const sets = words.map((w) => byWord.get(w))
       if (sets.some((st) => !st)) continue
       const [first, ...rest] = (sets as Set<number>[]).sort((a, b) => a.size - b.size)
@@ -190,9 +223,12 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
       if (hit) x.sellerDomains.push(d)
     }
     x.sellers = x.sellerDomains.length
-    x.sellerDomains = x.sellerDomains.slice(0, 8)
+    x.sellerDomains = x.sellerDomains.slice(0, 12)
+    x.typeSellers = x.typeSellerDomains.length
+    x.typeSellerDomains = x.typeSellerDomains.slice(0, 12)
     // Gap score: demand divided by how covered it already is among tracked competitors.
-    x.score = Math.round((demandOf(x) / (1 + x.sellers * 0.35)) * 100) / 100
+    // Brand searches go down: we can't sell those brands.
+    x.score = Math.round((demandOf(x) / (1 + x.sellers * 0.35)) * (x.brand ? 0.25 : 1) * 100) / 100
   }
 
   const filtered = keywords
