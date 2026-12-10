@@ -2,7 +2,7 @@
 // "we can also make them with Higgsfield"; coach Kevin: new photos from different angles make the copy stronger).
 // Model: Qwen Image 3 Edit (alibaba/qwen-image-3/edit) takes the product's own photos as references.
 // Credentials: HF_CREDENTIALS = "<key id>:<key secret>" (or HF_API_KEY_ID + HF_API_KEY_SECRET), made in
-// console.higgsfield.ai and set in Vercel. Not set → no photos are made. Each photo costs Higgsfield credits
+// console.higgsfield.ai and set in Vercel. Not set, or no credits on the account → no photos are made (skipped quietly). Each photo costs Higgsfield credits
 // (about 0.75 per image, quoted 10 Dec 2026); failed or NSFW-blocked jobs are not charged.
 const BASE = "https://api.higgsfield.ai"
 const MODEL = "alibaba/qwen-image-3/edit"
@@ -36,6 +36,12 @@ async function hf<T>(url: string, init?: { method?: string; body?: unknown; idem
   return JSON.parse(text) as T
 }
 
+// Out of credits: Higgsfield refuses the job (payment required / insufficient balance). Remembered for 15 minutes,
+// so the rest of a batch doesn't try again. Refused jobs cost nothing.
+const NO_CREDITS = /\b402\b|insufficient|not enough|credit|balance|funds|payment required/i
+export const isNoCredits = (msg: string) => NO_CREDITS.test(msg)
+let noCreditsUntil = 0
+
 type Status = { status: string; status_url?: string; request_id?: string; images?: { url: string }[]; error?: string | null }
 
 // One new photo per angle, made at the same time; waits up to `waitMs` in total. Returns the photo URLs that finished
@@ -43,6 +49,7 @@ type Status = { status: string; status_url?: string; request_id?: string; images
 export async function newAngles(refs: string[], waitMs = 120000): Promise<{ photos: { url: string; label: string }[]; errors: string[] }> {
   const images = refs.filter(Boolean).slice(0, 3)
   if (!images.length) return { photos: [], errors: ["no product photos to start from"] }
+  if (Date.now() < noCreditsUntil) return { photos: [], errors: ["no Higgsfield credits"] }
   const deadline = Date.now() + waitMs
   const errors: string[] = []
   const one = async (a: (typeof ANGLES)[number]) => {
@@ -66,6 +73,11 @@ export async function newAngles(refs: string[], waitMs = 120000): Promise<{ phot
     }
     throw new Error("not ready in time (no photo added; nothing charged if it fails later)")
   }
-  const out = await Promise.all(ANGLES.map((a) => one(a).catch((e) => { errors.push(`${a.label}: ${e instanceof Error ? e.message : String(e)}`); return null })))
+  const out = await Promise.all(ANGLES.map((a) => one(a).catch((e) => {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (isNoCredits(msg)) noCreditsUntil = Date.now() + 15 * 60000
+    errors.push(`${a.label}: ${msg}`)
+    return null
+  })))
   return { photos: out.filter((x): x is { url: string; label: string } => !!x), errors }
 }

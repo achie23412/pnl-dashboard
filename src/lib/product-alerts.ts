@@ -439,8 +439,8 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
         `#${d.rank} bestseller in ${d.store}: ${d.units_sold} sold in 30 days. COGS is ${d.cogs_pct_now}% of today's price.`,
         `Kevin: duplicate your top 10 bestsellers at a higher price (28–30% COGS) with a slightly different title and description; those often pick up too.`,
       ],
-      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt and a different main photo, plus real photos of the same product from other stores that sell it (found by Product Ideas) that your listing doesn't have yet, plus a side and a back view made by Higgsfield from your own photos (about 1.5 Higgsfield credits). The original stays as it is. No feed change until you publish the draft; connect it in USAdrop first.`,
-      caveat: "Kevin: no issue for GMC; stronger with new photos from different angles. Check every added photo in the draft before you publish it: delete any that don't show the product exactly as it ships.",
+      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt and the same photos. When the Higgsfield account has credits, a side and a back view are added too (skipped otherwise). The original stays as it is. No feed change until you publish the draft; connect it in USAdrop first.`,
+      caveat: "Kevin: no issue for GMC. New photos are optional. Check any Higgsfield photo in the draft before you publish: delete it if it doesn't show the product exactly as it ships.",
       apply: { kind: "duplicate" as const, old_price: d.current_price, new_price: d.duplicate_price, rule: "Bestseller duplicate" },
     } satisfies Alert
   })
