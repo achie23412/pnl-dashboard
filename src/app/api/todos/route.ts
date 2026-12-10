@@ -6,6 +6,7 @@ import { buildAutoTodos, amsterdamToday } from "@/lib/todo-rules"
 import { cachedKeywords } from "@/lib/competitor-finder-cache"
 import { researchScore, wanted } from "@/lib/keyword-coverage"
 import type { MarketCode } from "@/lib/competitor-finder"
+import { usadropOrderCosts, usadropSheetUrl } from "@/lib/usadrop-cogs"
 import { complaintEvents, riskyProducts, daysAgo } from "@/lib/product-complaints"
 import { dropStopped } from "@/lib/constants"
 
@@ -74,6 +75,13 @@ export async function GET() {
     .slice(0, 5)
     .map(({ k, mk }) => ({ market: mk, keyword: k.keyword, volume: k.volume, sellers: k.sellers, want: wanted(k.volume), rising: !!k.rising }))
 
+  // USAdrop: switched stores, quote sheet linked?, products sold without a quote (last 14 days, max 8 s)
+  const ud = await Promise.race([
+    usadropOrderCosts(new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), today).catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), 8000)),
+  ])
+  const usadrop = ud ? { stores: Array.from(new Set(ud.orders.map((o) => o.store))), sheetLinked: !!usadropSheetUrl(), missing: ud.missing, orders: ud.orders.length } : undefined
+
   const rates = await fetchEurRates(from, today)
   const auto = buildAutoTodos({
     today,
@@ -87,6 +95,7 @@ export async function GET() {
     seasonUpdated,
     riskyProducts: risky,
     finderTop,
+    usadrop,
     finderSearchedToday: (todos.data || []).filter((t) => String(t.auto_key || "").startsWith(`finder-search:${today}:`)).length,
     feeSettings: await loadFeeSettings(),
   })

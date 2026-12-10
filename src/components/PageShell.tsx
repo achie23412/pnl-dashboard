@@ -1,6 +1,7 @@
 "use client"
 import { PageGuide } from "@/components/PageGuide"
 import { StatTile, DeltaPill } from "@/components/ui"
+import { UsadropNote } from "@/components/UsadropNote"
 
 interface StatCard {
   label: string
@@ -21,9 +22,10 @@ interface PageShellProps {
   filters?: boolean // unused: pages put their own filters in a FilterBar
   actions?: React.ReactNode // buttons/pickers on the right of the title
   children?: React.ReactNode
+  supplierNote?: "shipgoods-only" | "cogs" // USAdrop switch line under the header (supplier / COGS pages)
 }
 
-export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children }: PageShellProps) {
+export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children, supplierNote }: PageShellProps) {
   return (
     <div className="page-enter page-pad min-h-screen">
       {/* Breadcrumb — left-pad on mobile to clear hamburger */}
@@ -47,6 +49,8 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
           {description}
         </p>
       )}
+
+      {supplierNote && <UsadropNote kind={supplierNote} />}
 
       {/* Stats row — 2 cols on phone, 3 on tablet, full row on desktop */}
       {stats && stats.length > 0 && (

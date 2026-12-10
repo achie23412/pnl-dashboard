@@ -116,6 +116,7 @@ export default function OrderIssuesPage() {
 
   return (
     <PageShell
+      supplierNote="shipgoods-only"
       title="Order Issues"
       breadcrumb="Supply Chain → Order Issues"
       description="ShipGoods orders with a problem: wrong address, stuck in processing, or waiting for a price quote. Only LUMEGLASSES ships through ShipGoods now (Blinky stopped on 26 Nov 2026)."

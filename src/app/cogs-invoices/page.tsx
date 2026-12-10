@@ -199,6 +199,7 @@ export default function CogsInvoicesPage() {
 
   return (
     <PageShell
+      supplierNote="shipgoods-only"
       title="COGS Invoices"
       breadcrumb="Finance → COGS Invoices"
       description="Supplier invoices from ShipGoods. We compare what ShipGoods charged with our quote. Quote = the ShipGoods quotation sheet, or else the launch sheet COG $. The quote should always be right. So every charge above or below the quote is marked for the supplier. The P&L uses the quote."

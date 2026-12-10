@@ -98,6 +98,7 @@ export default function ShipmentsPage() {
 
   return (
     <PageShell
+      supplierNote="shipgoods-only"
       title="Shipments"
       breadcrumb="Supply Chain → Shipments"
       description="Orders that ShipGoods has shipped, with their tracking numbers. Shows every store that ships through ShipGoods. Click a row for more details."

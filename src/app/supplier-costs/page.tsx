@@ -234,6 +234,7 @@ export default function SupplierCostsPage() {
 
   return (
     <PageShell
+      supplierNote="cogs"
       title="Supplier Costs"
       breadcrumb="Finance → Supplier Costs"
       description="COGS (what we pay the supplier) per product, from ShipGoods. Goal: COGS is 28–32% of the sale price. Check the alerts below and act on them."

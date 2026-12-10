@@ -7,7 +7,6 @@
 import { getServiceClient } from "./supabase"
 import { STOPPED_STORES } from "./constants"
 import { postText } from "./coach-report"
-import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 
 export const OVERCHARGE_CHANNEL_SHIPGOODS = "C0CRE96BAGY" // SHIPGOODS → #supplier-payments
 export const OVERCHARGE_CHANNEL_USADROP = "C0CQYL8BX17" // USADROP → #usadrop-supplier-payments (after the switch)
@@ -70,12 +69,13 @@ export async function runOverchargeSlack(origin: string, headers: Record<string,
 
   const byStore = new Map<string, Inv[]>()
   for (const inv of todo) byStore.set(inv.store, [...(byStore.get(inv.store) || []), inv])
-  const sw = await loadUsadropSwitch()
   let posted = 0, orders = 0
   const errors: string[] = []
   for (const [store, all] of Array.from(byStore)) {
     const list = all.sort((a, b) => a.date.localeCompare(b.date)).slice(0, MAX_LINES)
-    const channel = hasSwitched(sw, store) ? OVERCHARGE_CHANNEL_USADROP : OVERCHARGE_CHANNEL_SHIPGOODS
+    // These invoices come from ShipGoods (supplier-data), also old ones after a store switched to USAdrop:
+    // the refund is owed by ShipGoods, so they always go to ShipGoods' #supplier-payments.
+    const channel = OVERCHARGE_CHANNEL_SHIPGOODS
     try {
       await postText(channel, message(store, list))
     } catch (e) {

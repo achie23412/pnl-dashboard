@@ -189,6 +189,7 @@ export default function SupplierCasesPage() {
 
   return (
     <PageShell
+      supplierNote="shipgoods-only"
       title="Supplier Cases"
       breadcrumb="Supply Chain → Supplier Cases"
       description="Supplier problems in one list: COGS (what we pay the supplier) above the quote, wrong addresses and stuck orders. Built from ShipGoods orders and invoices."

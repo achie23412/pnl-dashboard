@@ -278,6 +278,7 @@ export default function ProfitLossPage() {
 
   return (
     <PageShell
+      supplierNote="cogs"
       title="Profit & Loss"
       breadcrumb="Finance → Profit & Loss"
       description="Profit per store, per day and per month. Same columns and fees as the Ascend profit sheet. Google stores pay a 6% transaction fee on gross revenue. The media buyer fee starts on the date set in Store Settings. The numbers fill in by themselves from Shopify, Windsor (ad spend), refunds and COGS. All amounts are in EUR."

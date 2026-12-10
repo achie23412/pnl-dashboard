@@ -9,6 +9,24 @@ import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
 import { gql } from "@/lib/shopify-direct"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { parseCsvRow, parseNumber } from "@/lib/launch-sheet-cogs"
+import { fetchOrders } from "@/lib/shipgoods"
+import { quotedLineCosts } from "@/lib/quoted-cogs"
+import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
+
+// Orders ShipGoods billed (store|order number), also after a store's switch: those were shipped by
+// ShipGoods after all, so their real bill counts and they get no USAdrop estimate (never both).
+export async function shipgoodsBilledOrders(from: string, to: string): Promise<Set<string>> {
+  const since = new Date(Date.parse(from + "T00:00:00Z") - 31 * 86400000).toISOString()
+  const end = new Date(Date.parse(to + "T00:00:00Z") + 7 * 86400000).toISOString().slice(0, 10)
+  const [orders, lines] = await Promise.all([fetchOrders(since), quotedLineCosts(since.slice(0, 10), end)])
+  const billed = new Set(lines.filter((l) => l.billed > 0).map((l) => l.order_id))
+  const out = new Set<string>()
+  for (const o of orders) {
+    const store = SHIPGOODS_SHOP_MAP[o.shop_admin_id]
+    if (store && billed.has(o.order_id)) out.add(`${store}|${String(o.external_order_no || "").replace(/\D/g, "")}`)
+  }
+  return out
+}
 
 export type UsadropMissing = { store: string; handle: string; title: string; variant: string; qty: number }
 export type UsadropOrderCost = {
@@ -145,8 +163,11 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
 // Daily COGS (USD) per store per order day, for daily_cogs.
 export async function usadropDailyCogs(from: string, to: string): Promise<{ rows: { date: string; store: string; cogs: number }[]; errors: string[] }> {
   const { orders, errors } = await usadropOrderCosts(from, to)
+  // Skip orders ShipGoods billed anyway (their bill is already in the ShipGoods COGS). If ShipGoods
+  // can't be read, nothing is skipped and the error is shown.
+  const sg = orders.length ? await shipgoodsBilledOrders(from, to).catch((e) => { errors.push(`ShipGoods check: ${e instanceof Error ? e.message : String(e)}`); return new Set<string>() }) : new Set<string>()
   const by = new Map<string, number>()
-  for (const o of orders) by.set(`${o.date}|${o.store}`, (by.get(`${o.date}|${o.store}`) || 0) + o.cogs_usd)
+  for (const o of orders) if (!sg.has(`${o.store}|${o.order.replace(/\D/g, "")}`)) by.set(`${o.date}|${o.store}`, (by.get(`${o.date}|${o.store}`) || 0) + o.cogs_usd)
   return {
     rows: Array.from(by.entries()).map(([k, cogs]) => ({ date: k.split("|")[0], store: k.split("|")[1], cogs: r2(cogs) })),
     errors,

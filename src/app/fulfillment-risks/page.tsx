@@ -110,6 +110,7 @@ export default function FulfillmentRisksPage() {
 
   return (
     <PageShell
+      supplierNote="shipgoods-only"
       title="Fulfillment Risks"
       breadcrumb="Supply Chain → Fulfillment Risks"
       description="Products and stores that may cause shipping problems: low stock, wrong addresses, stuck orders, products not updated for a long time. Data from ShipGoods."

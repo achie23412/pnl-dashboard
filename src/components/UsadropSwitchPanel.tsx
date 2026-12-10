@@ -22,7 +22,7 @@ export function UsadropSwitchPanel() {
       const m: Record<string, Row> = {}
       for (const r of (j.rows || []) as Row[]) m[r.store] = r
       setRows(m)
-      setDraft(Object.fromEntries(GOOGLE_STORES.map((s) => [s, m[s]?.usadrop_from_order || ""])))
+      setDraft(Object.fromEntries(GOOGLE_STORES.map((s) => [s, m[s]?.usadrop_from_date === "2000-01-01" ? "all" : m[s]?.usadrop_from_order || ""])))
     }).catch(() => {})
     const d = new Date().toISOString().slice(0, 10)
     fetch(`/api/usadrop-cogs?from=${d}&to=${d}`).then((r) => r.json()).then((j) => setSheet(j.sheet ?? null)).catch(() => setSheet(null))
@@ -37,7 +37,7 @@ export function UsadropSwitchPanel() {
     setMsg({ ...msg, [store]: r.ok ? { ok: true, text: value ? "Saved. Run Refresh now to update today's COGS." : "Back to ShipGoods" } : { ok: false, text: j.error || "Couldn't save" } })
     if (r.ok) {
       setRows({ ...rows, [store]: j.row })
-      setDraft({ ...draft, [store]: j.row.usadrop_from_order || "" })
+      setDraft({ ...draft, [store]: j.row.usadrop_from_date === "2000-01-01" ? "all" : j.row.usadrop_from_order || "" })
     }
   }
 
@@ -61,16 +61,16 @@ export function UsadropSwitchPanel() {
                 <tr key={s} style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>{s}</td>
                   <td className={TD}>
-                    {on ? <Badge tone="green">USAdrop from {r!.usadrop_from_order}{r!.usadrop_from_date ? ` (${nice(r!.usadrop_from_date)})` : ""}</Badge> : <Badge tone="grey">ShipGoods</Badge>}
+                    {on ? <Badge tone="green">{r!.usadrop_from_date === "2000-01-01" ? "USAdrop: all orders" : `USAdrop from ${r!.usadrop_from_order}${r!.usadrop_from_date ? ` (${nice(r!.usadrop_from_date)})` : ""}`}</Badge> : <Badge tone="grey">ShipGoods</Badge>}
                   </td>
                   <td className={TD}>
-                    <input value={draft[s] || ""} onChange={(e) => setDraft({ ...draft, [s]: e.target.value })} placeholder="#1234"
+                    <input value={draft[s] || ""} onChange={(e) => setDraft({ ...draft, [s]: e.target.value })} placeholder="#1234 or all"
                       className="w-28 px-2 py-1 rounded-md text-[12.5px]" style={inputStyle} />
                   </td>
                   <td className={`${TD} text-right whitespace-nowrap`}>
                     <span className="inline-flex items-center gap-2">
                       {msg[s] && <span className="text-[11.5px]" style={{ color: msg[s].ok ? "var(--green)" : "var(--red)" }}>{msg[s].text}</span>}
-                      <Button size="sm" variant="primary" disabled={busy === s || !(draft[s] || "").replace(/\D/g, "")} onClick={() => save(s, draft[s])}>{busy === s ? "Checking…" : "Save"}</Button>
+                      <Button size="sm" variant="primary" disabled={busy === s || !((draft[s] || "").replace(/\D/g, "") || (draft[s] || "").trim().toLowerCase() === "all")} onClick={() => save(s, draft[s])}>{busy === s ? "Checking…" : "Save"}</Button>
                       {on && <Button size="sm" variant="ghost" disabled={busy === s} onClick={() => save(s, null)}>Back to ShipGoods</Button>}
                     </span>
                   </td>
@@ -81,8 +81,8 @@ export function UsadropSwitchPanel() {
         </table>
       </div>
       <div className="px-3 py-2 text-[11px] space-y-1" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        <div>From that order on: cost of goods = USAdrop quote (product + shipping) × quantity, from the USAdrop quote sheet. Items without a quote use the store average and show up as a to-do. Quality checks for that store go to #usadrop-quality-check. Orders before it keep their ShipGoods costs. Lumé stays ShipGoods.</div>
-        <div>The order number is checked in Shopify; its day is filled in by itself.</div>
+        <div>From that order on: cost of goods = USAdrop quote (product + shipping) × quantity, from the USAdrop quote sheet. Items without a quote use the store average and show up as a to-do. Slack: quality checks go to #usadrop-quality-check and price changes to #usadrop-price-deductions. Orders before it keep their ShipGoods costs; if ShipGoods still bills an order after the switch, that real bill counts instead (never both). ShipGoods overcharges stay in #supplier-payments. Lumé and Blinky stay ShipGoods.</div>
+        <div>Type the first USAdrop order number. It may be the next order that isn&apos;t placed yet. Type <b>all</b> for a store where every order is USAdrop.</div>
         {sheet === null && <div style={{ color: "#ff9f0a" }}>The USAdrop quote sheet isn&apos;t linked yet: until it is, every USAdrop order is costed at the store average.</div>}
         {sheet && <div>Quote sheet: <a href={sheet} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>open</a></div>}
       </div>

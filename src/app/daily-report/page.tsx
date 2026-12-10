@@ -313,6 +313,7 @@ export default function DailyReportPage() {
 
   return (
     <PageShell
+      supplierNote="cogs"
       title="Daily Report"
       breadcrumb="Home → Daily Report"
       description={`Sales, ad spend, COGS (what we pay the supplier), refunds and profit per store for ${rangeLabel}. All amounts in EUR.${lastRefresh ? ` · Last data refresh: ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}`}

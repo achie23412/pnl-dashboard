@@ -127,6 +127,7 @@ export default function PriceDeductionsPage() {
 
   return (
     <PageShell
+      supplierNote="shipgoods-only"
       title="Price Deductions"
       breadcrumb="Customer Service → Price Deductions"
       description={`Ask the supplier for a lower price when we sell more. Units come from ShipGoods (last 30 days). At ${TIERS[0]} units, ask for a volume discount. At ${TIERS[1]} units, ask for a bigger one. Save what you asked and the agreed price. Then you see the saving.`}
