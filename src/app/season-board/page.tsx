@@ -99,6 +99,7 @@ export default function SeasonBoardPage() {
   const [openCat, setOpenCat] = useState<string | null>(null)
   const [showAll, setShowAll] = useState(false)
   const [showSug, setShowSug] = useState(false)
+  const [allListNow, setAllListNow] = useState(false)
 
   useEffect(() => {
     try { const v = Number(localStorage.getItem("season-minvol")); if (v > 0) setMinVol(v) } catch {}
@@ -386,13 +387,13 @@ export default function SeasonBoardPage() {
           </Panel>
 
           {/* List now */}
-          <Panel className="mb-4" pad={false} title={`Keywords to list now: ${MONTHS[month]} · ${country}`} sub="The exact searches that start going up next month. A red Missing badge = that store has no product for it yet: add one before the season.">
-            {listNow.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No keyword starts going up next month.</div> : (
+          <Panel className="mb-4" pad={false} title={`Keywords to list now: ${MONTHS[month]} · ${country}`} sub="The exact searches that start going up next month. Biggest searches first. A red Missing badge = that store has no product for it yet: add one before the season.">
+            {listNow.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No keyword starts going up next month.</div> : (<>
               <div className="overflow-x-auto">
                 <table className="w-full whitespace-nowrap">
                   <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Spend more from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Live in stores</th></tr></thead>
                   <tbody>
-                    {listNow.map((r) => (
+                    {(allListNow ? listNow : listNow.slice(0, 15)).map((r) => (
                       <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
                         <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}</td>
                         <td className={TD} style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</td>
@@ -403,7 +404,8 @@ export default function SeasonBoardPage() {
                   </tbody>
                 </table>
               </div>
-            )}
+              {listNow.length > 15 && <div className="px-4 py-3"><Button size="sm" onClick={() => setAllListNow(!allListNow)}>{allListNow ? "Show the top 15 only" : `Show all ${listNow.length}`}</Button></div>}
+            </>)}
           </Panel>
 
           {/* All keywords */}
