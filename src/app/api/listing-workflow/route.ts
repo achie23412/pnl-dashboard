@@ -44,8 +44,8 @@ const amsterdamDayStart = () => {
 }
 
 // Sync with Shopify: a product made here as a draft can be published, archived or deleted in Shopify
-// itself. Check the real status of every Shopify product in the list (at most every 10 minutes per server).
-let lastSync = 0
+// itself. Every load of the list checks the real status of every Shopify product in it (owner: always
+// sync, straight away). The hourly warm cron also loads it, so it stays in sync when nobody has the page open.
 async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Job[]) {
   const inShop = jobs.filter((j) => j.shopify_product_id && ["in_shopify", "published"].includes(j.status))
   const byStore = new Map<string, Job[]>()
@@ -84,11 +84,8 @@ export async function GET(req: NextRequest) {
     data.push(...((page || []) as Job[]))
     if (!page || page.length < 1000 || from >= 9000) break
   }
-  let sync: { changed: number; errors: string[] } | null = null
-  if (new URL(req.url).searchParams.get("sync") === "1" || Date.now() - lastSync > 10 * 60 * 1000) {
-    lastSync = Date.now()
-    sync = await syncWithShopify(db, data).catch((e) => ({ changed: 0, errors: [e instanceof Error ? e.message : String(e)] }))
-  }
+  void req
+  const sync = await syncWithShopify(db, data).catch((e) => ({ changed: 0, errors: [e instanceof Error ? e.message : String(e)] }))
   const since = amsterdamDayStart()
   const publishedToday: Record<string, number> = {}
   for (const s of WORKFLOW_STORES) publishedToday[s] = 0

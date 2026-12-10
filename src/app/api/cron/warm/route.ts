@@ -31,6 +31,9 @@ export async function GET(req: NextRequest) {
     "/api/google-scaling",
     // Find Competitors per Google market (cached 1 h): keeps the daily to-do's top-5 keywords complete
     ...["US", "UK", "IE", "AU"].flatMap((m) => [`/api/competitor-finder?market=${m}&view=notours&limit=1`, `/api/competitor-finder?market=${m}&view=coverage`]),
+    // Product Importer ↔ Shopify status sync (live, draft, archived, deleted), then Product Ideas follows it
+    "/api/listing-workflow",
+    "/api/opportunities/to-importer",
   ]
   const results = await Promise.all(urls.map(async (u) => {
     const t = Date.now()
