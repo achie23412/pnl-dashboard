@@ -5,12 +5,20 @@
 import { useCallback, useEffect, useState } from "react"
 import { useLiveReload } from "@/lib/live"
 import { STORE_COLORS } from "@/lib/constants"
+import { EmbeddedShell } from "@/components/PageShell"
+import { useContext } from "react"
 
 type Usage = { store: string; limit: number; changed: number; drafts: number; max_drafts: number; outside: number }
 type Room = { limit: number; used: number; drafts: number; draftsLeft: number; outside: number }
 const ORDER = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 
-export function FeedLimitBar({ className = "mb-4" }: { className?: string }) {
+export function FeedLimitBar(props: { className?: string; force?: boolean }) {
+  // Inside Product Actions the page shows the bar once above the tabs
+  if (useContext(EmbeddedShell) && !props.force) return null
+  return <FeedLimitBarInner className={props.className} />
+}
+
+function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   const [rows, setRows] = useState<Usage[] | null>(null)
   const [at, setAt] = useState<string | null>(null)
   // Same numbers on every page: /api/feed-watch re-reads Shopify first when the last check is over

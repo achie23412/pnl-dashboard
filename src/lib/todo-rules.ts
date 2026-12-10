@@ -119,8 +119,8 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         fix: isGoogle
           ? `Open Product Alerts for ${s}: draft the rule 1/4/7/8 products that fit today's 10% feed room, then in Google Ads exclude products with $25 spent and ROAS < 1.8${drop >= 50 ? " and lower the PMax budget by 15%" : ""}. Don't raise budgets until ROAS is back above break-even.`
           : `In Meta/TikTok Ads Manager, turn off the ads/campaigns that hit a kill rule. Don't scale anything on ${s} until net profit is above 20% again.`,
-        href: `/product-alerts?store=${q(s)}`,
-        hrefLabel: "Product Alerts",
+        href: `/product-actions?tab=todo&store=${q(s)}`,
+        hrefLabel: "Product Actions → To do",
       })
     } else if (baseRoas && drop >= 30) {
       todos.push({
@@ -148,9 +148,9 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         title: `${s}: add to winner campaign`,
         why: `Spend is ${eur(rSpend / 3)}/day over the last 3 days (threshold ~250/day).`,
         source: "OAK × Ascend Google Ads SOP step 7: ROAS ≥ 2.2, ≥ 3 conversions in 14 days; add new winners every 4 days",
-        fix: "Pick products with ROAS ≥ 2.2 and 3+ sales in 14 days on Product Performance (last 14 days), then add them to the winner campaign in Google Ads.",
-        href: "/product-performance",
-        hrefLabel: "Product Performance",
+        fix: "Pick products with ROAS ≥ 2.2 and 3+ sales in 14 days on Product Actions → Numbers (last 14 days), then add them to the winner campaign in Google Ads.",
+        href: "/product-actions?tab=numbers",
+        hrefLabel: "Product Actions → Numbers",
       })
     }
   }
@@ -164,8 +164,8 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
       why: `These stores had Google spend in the last 3 days. Also re-check the excluded list and remove exclusions that are back above target with sales.`,
       source: "OAK × Ascend Google Ads SOP steps 5–6: check daily, exclude every 2 days ($25 + ROAS < 1.8, or CPC > $1.50 after $5)",
       fix: "On Product Performance (last 30 days), sort by ad spend: products with $25+ spend and ROAS under 1.8 go on the exclusion list in Google Ads.",
-      href: "/product-performance",
-      hrefLabel: "Product Performance",
+      href: "/product-actions?tab=numbers",
+      hrefLabel: "Product Actions → Numbers",
     })
     if (new Date(today + "T00:00:00Z").getUTCDay() === 1) {
       todos.push({
@@ -175,8 +175,8 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         why: `It's Monday. Use the Adgain numbers; first matching rule decides; log product, date and rule number.`,
         source: "Ascend Drafting SOP: review rules 6–11 weekly, hard rules 1–5 any day, max 50 drafts per store per day",
         fix: "Open Product Alerts: every alert names its rule and fix. Draft the ones marked \"Fits today's 10%\" first (the feed-change room left today, changes made in Shopify count too). Drafted products close their alert by themselves.",
-        href: "/product-alerts",
-        hrefLabel: "Product Alerts",
+        href: "/product-actions?tab=todo",
+        hrefLabel: "Product Actions → To do",
       })
     }
   }

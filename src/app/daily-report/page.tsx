@@ -361,7 +361,7 @@ export default function DailyReportPage() {
     >
       <RelatedPages links={[
         { label: "Profit & Loss", href: "/profit-loss" },
-        { label: "Product Performance", href: "/product-performance" },
+        { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers" },
         { label: "Google Ads Scaling", href: "/google-scaling" },
       ]} />
       <FixBanner />

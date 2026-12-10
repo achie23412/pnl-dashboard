@@ -316,7 +316,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Write down product, date and rule number.",
     ],
     slack: "#keano-backend",
-    href: "/drafting-system",
+    href: "/product-actions?tab=drafting",
   },
   {
     name: "Put new products online",

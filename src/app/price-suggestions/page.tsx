@@ -225,7 +225,7 @@ export default function PriceSuggestionsPage() {
       {!loading && suggestions.length > 0 && (
         <Panel className="mb-4" title="Rules we use" sub="Only products with 1+ sale. Checked in this order; the first rule that matches decides. After a price change, a product waits 7 days. Max +10% per step (same as Price Ladder).">
           <div className="flex flex-wrap gap-2">
-            <Badge tone="grey">Google stores: 30-day ROAS under 1.9 → no price raise. Draft it in the Drafting System (Kevin)</Badge>
+            <Badge tone="grey">Google stores: 30-day ROAS under 1.9 → no price raise. Draft it on Product Actions (Kevin)</Badge>
             <Badge tone="red">On Review (Google, €5+ ad spend): ROAS 1.9–2.2 → +10% once</Badge>
             <Badge tone="red">Low margin (any store with COGS, any spend; Google: ROAS 1.9+ or no ad spend): margin under 25% → raise to 35%, in steps</Badge>
             <Badge tone="blue">Maybe too expensive (Google, €5+ ad spend): ROAS over 5 but 2 sales or less → −8%</Badge>

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 
-// Products were merged into Product Performance (one product page).
+// Products were merged into Product Actions (Numbers tab).
 export default function ProductsPage() {
-  redirect("/product-performance")
+  redirect("/product-actions?tab=numbers")
 }

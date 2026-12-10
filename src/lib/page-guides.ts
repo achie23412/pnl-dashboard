@@ -163,7 +163,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     connects: [
       { label: "Home", href: "/", why: "the same numbers over a period, with trends" },
       { label: "Profit & Loss", href: "/profit-loss", why: "profit over longer periods" },
-      { label: "Product Performance", href: "/product-performance", why: "which products earn or burn the ad money" },
+      { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers", why: "which products earn or burn the ad money" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "what to do with a store below break-even" },
       { label: "Store Settings", href: "/store-settings", why: "the media buyer fee start date used in Fees" },
     ],
@@ -466,7 +466,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Product Importer", href: "/product-importer", why: "bring the missing products into the store as drafts" },
       { label: "Find Competitors", href: "/keyword-maker", why: "uses the same keywords to find new competitor stores" },
       { label: "Competitors", href: "/competitors", why: "competitor visitors per clothing type (moved there from this page)" },
-      { label: "Product Performance", href: "/product-performance", why: "ROAS vs breakeven per store (the old Store budget board)" },
+      { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers", why: "ROAS vs breakeven per store (the old Store budget board)" },
       { label: "Calendar", href: "/calendar", why: "the same dates; the events of the chosen month show on this page" },
     ],
     shots: [
@@ -612,7 +612,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     connects: [
       { label: "GMC Health", href: "/gmc-health", why: "what Google itself rejected, and the 10% feed limit" },
       { label: "Product Importer", href: "/product-importer", why: "new products get the same GMC check before they go live" },
-      { label: "Product Alerts", href: "/product-alerts", why: "products to draft or fix for their numbers" },
+      { label: "Product Actions → To do", href: "/product-actions?tab=todo", why: "products to draft or fix for their numbers" },
     ],
     shots: [
       {
@@ -629,209 +629,29 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "Weekly",
     who: "Owner / team",
   },
-  "/product-performance": {
-    what: "Each product's units, revenue, ad spend and ROAS next to its breakeven ROAS (no profit, no loss), with COGS, refunds, profit and margin. Open it to see which products earn the ad money and which burn it.",
+  "/product-actions": {
+    what: "Everything you change on a live product in the Google stores, on one page: what to draft, raise in price or fix today (To do), every product with its status (All products), and the numbers behind it (Numbers). All of it counts toward the same 10% feed limit shown at the top.",
     steps: [
-      "Pick the date range at the top right (Last 30 days by default).",
-      "Read ROAS vs breakeven per store: each store's ROAS, breakeven ROAS and Above or Below breakeven.",
-      "Pick a Store to see only its products.",
-      "Click a column header to sort (Units, Revenue, Ad spend, ROAS, BE ROAS, COGS/unit, Profit, Margin). Click again to flip.",
-      "Look for red ROAS: the product is below its breakeven ROAS.",
-      "Click a tile to change the list: Products (all, also without sales), With sales or With COGS. Units sold sorts the most sold first.",
-      "Decide what to do on Product Rules, Product Alerts or the Drafting System.",
-    ],
-    parts: [
-      {
-        title: "The columns",
-        steps: [
-          "ROAS: green at or above the product's BE ROAS, red below it.",
-          "BE ROAS: 1 ÷ (1 − COGS% − transaction fee%).",
-          "COGS/unit: what we pay the supplier, shown in EUR.",
-          "Refunds: money refunded on this product in the period. It is taken off the profit.",
-          "Margin: green from 30%, orange 0 to 30%, red below 0.",
-          "Source: where the COGS comes from: SG (real ShipGoods cost), SG catalog, Sheet, Quote, Estimate or None.",
-        ],
-      },
+      "Check the Google feed changes today bar at the top: each store may change at most 10% of its feed per day, and drafts count. \"Full\" means changes wait until tomorrow.",
+      "To do (opens first): click Critical (act now) and work from the top. The #rank is the euros per month at stake; hover it to see why.",
+      "Read Why (the numbers) and How to fix. \"Fits today's 10%\" means do it today; \"Wait\" means tomorrow.",
+      "Do the fix in Shopify (click the product name) or on Price Suggestions, then click Mark done. A product drafted in Shopify turns Done by itself.",
+      "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
+      "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Click a tile or status pill to filter; click a row to read the rule.",
+      "Numbers: units, revenue, ad spend, ROAS against breakeven, COGS, profit and margin per product. Pick the date range at the top right; red ROAS is below breakeven.",
     ],
     watch: [
-      "A high ROAS on very little spend proves nothing yet. Look at spend and units together.",
-      "ROAS per product uses Google Shopping spend only. Meta and TikTok stores show \"—\"; see the store table for them.",
-      "Everything on this page is in EUR. USD and GBP are converted at the daily ECB rate.",
-      "Refunds are not in the ROAS. A product can look good here and still lose money on refunds.",
-      "Profit and margin are only shown when the COGS is known. \"Estimate\" means the COGS is a guess.",
+      "The three tabs use the same rules and the same answers: a product marked done in To do shows as Done in All products.",
+      "Never draft more than the bar allows: the 10% limit covers drafts, price changes, title and photo changes together.",
+      "Trending, seasonal and store-wide CPC exceptions are in the drafting rules; check them before drafting a product that just started.",
     ],
     connects: [
-      { label: "Product Rules", href: "/product-rules", why: "the same numbers turned into Draft, Review, Live or Scale" },
-      { label: "Product Alerts", href: "/product-alerts", why: "the products to act on now" },
-      { label: "Drafting System", href: "/drafting-system", why: "decide which products to take offline" },
-      { label: "Price Suggestions", href: "/price-suggestions", why: "raise the price to lower the breakeven ROAS" },
+      { label: "GMC Health", href: "/gmc-health", why: "the 10% feed counter and products Google rejected" },
+      { label: "Price Suggestions", href: "/price-suggestions", why: "where \"Raise price first\" sends you" },
+      { label: "Google Ads Scaling", href: "/google-scaling", why: "exclude bad products from the campaign, not only the store" },
     ],
-    shots: [
-      {
-        src: "/guides/product-performance-1.jpg",
-        caption: "Product Performance, top of the page.",
-        marks: [{ n: 1, x: 89.6, y: 9.9 }, { n: 2, x: 2.4, y: 47.1 }, { n: 3, x: 1.6, y: 82.5 }, { n: 4, x: 29.6, y: 87.8 }, { n: 5, x: 52.5, y: 87.8 }, { n: 6, x: 21.9, y: 28.4 }],
-      },
-    ],
-    when: "Weekly",
-    who: "Owner",
-  },
-  "/product-alerts": {
-    what: "Products with a problem that needs action: rejected by Google (GMC), or a drafting rule that says act now. Each alert shows the problem, why (the numbers) and how to fix it.",
-    steps: [
-      "Click Critical (act now) to start with the most urgent. Open alerts shows all of them.",
-      "Pick a Store or Severity (Critical, Warning, Info) to narrow the list.",
-      "Work from the top. The #rank is the euros per month at stake; move the mouse over it to see why.",
-      "Read Why (the numbers) and How to fix. Click the product name to open it in Shopify, or the red fix button if there is one.",
-      "Check the badge: Fits today's 10% means you can draft it today. Wait: today's 10% is used means do it tomorrow.",
-      "Do the fix in Shopify (or Adgain), then click Mark done.",
-      "Click Done to see what is finished. Undo puts a marked alert back.",
-    ],
-    parts: [
-      {
-        title: "The rules",
-        steps: [
-          "Disapproved in Google Merchant Center (critical): fix it as the alert says.",
-          "Rule 1, Spending with no sales (critical): €30+ Google spend in 30 days and 0 sales. Draft it.",
-          "Rule 4, Sells but loses money on ads (critical): €50+ spend and ROAS under 1. Draft it.",
-          "Coach rule, 30-day ROAS under 1.9: it sells, €30+ spend, ROAS under 1.9. Draft it. Raising the price first is optional.",
-          "Rules 6, 7, 9 and 10 (30-day ROAS 1.9 to 2.2): improving, high spend at low ROAS, falling, or no sales in 14 days. Check it; keep it live.",
-          "Below breakeven ROAS: raise the price, or exclude or draft it. Store is below breakeven: one alert for the whole store.",
-        ],
-      },
-    ],
-    watch: [
-      "30-day ROAS 1.9 or higher is never drafted (Kevin's rule).",
-      "An alert closes by itself once Shopify shows the product as draft or archived. This is checked every hour and when the page opens.",
-      "A done alert stays done, even when the numbers change.",
-      "Drafting uses the 10% feed limit of the day, also changes made directly in Shopify.",
-      "Product rules only work for Google stores. Meta and TikTok stores get one alert per store.",
-      "Not checked yet: the single-variant rule, rules 2 and 3 (live date), a sudden rise in refunds and competitor price changes.",
-    ],
-    connects: [
-      { label: "Product Rules", href: "/product-rules", why: "every product with its status; Mark done here shows as Done there" },
-      { label: "Product Performance", href: "/product-performance", why: "the numbers behind the alerts" },
-      { label: "GMC Health", href: "/gmc-health", why: "rejected products and the 10% feed limit" },
-      { label: "Price Suggestions", href: "/price-suggestions", why: "when the fix is a price raise" },
-    ],
-    shots: [
-      {
-        src: "/guides/product-alerts-1.jpg",
-        caption: "Product Alerts, top of the page.",
-        marks: [{ n: 1, x: 28.8, y: 28.4 }, { n: 2, x: 1.6, y: 44.4 }, { n: 3, x: 2.2, y: 62.9 }, { n: 4, x: 2.1, y: 68.6 }, { n: 5, x: 29.7, y: 95.9 }, { n: 6, x: 90.4, y: 62.8 }, { n: 7, x: 51.0, y: 28.4 }],
-      },
-    ],
-    when: "Every day",
-    who: "Owner",
-  },
-  "/product-rules": {
-    what: "Every product with its status: Draft, Raise price, Review, Live, Scale, New or Done. It uses the same rules and the same answers as Product Alerts, so open it to see the whole store at once.",
-    steps: [
-      "Click a tile or a status pill: To draft, Raise price first or To review. Click it again to see all.",
-      "Pick a Store if you only want one.",
-      "Leave the table on do first: the changes worth the most euros are on top. Click a column header to sort another way.",
-      "Click a row to read the rule that gave the status.",
-      "Act on it: draft the product in Shopify (click the product name), or raise the price on Price Suggestions.",
-      "Mark the alert done on Product Alerts. A product drafted in Shopify turns Done by itself.",
-    ],
-    parts: [
-      {
-        title: "The statuses",
-        steps: [
-          "Draft: €30+ spend and no sales (rule 1), ROAS under 1 (rule 4), or €30+ spend and 30-day ROAS under 1.9 (Kevin).",
-          "Raise price: on review and it sells, and Price Suggestions has a raise. Raise it 10% once, check again after 7 days.",
-          "Review: ROAS going up or down, high spend at low ROAS, no sales in 14 days, below breakeven, or 30-day ROAS up to 2.2.",
-          "Scale: ROAS above 2.2 with 3+ sales and spend above the threshold. Add budget.",
-          "Live: fine, nothing to do. New: no spend and no sales yet. Done: drafted in Shopify or marked done on Product Alerts.",
-        ],
-      },
-      {
-        title: "The colours",
-        steps: [
-          "ROAS: red below breakeven, green from 2.2, orange in between.",
-          "Margin: green above 20% net profit, orange 0 to 20%, red losing money. \"pre-ads\" means a Meta store (margin before ads).",
-          "\"no COGS\" or \"est.\": the cost price is missing or a guess, so the margin can be wrong.",
-        ],
-      },
-    ],
-    watch: [
-      "30-day ROAS 1.9 or higher is never drafted.",
-      "Draft is done in the real store. Only draft when you are allowed to decide.",
-      "Keep within the 10% feed limit of the day (the bar at the top).",
-      "Revenue and spend are in the store's own currency.",
-      "Meta stores (LUMEGLASSES) have no spend per product. Their status is based on the whole store and on margin.",
-    ],
-    connects: [
-      { label: "Product Alerts", href: "/product-alerts", why: "the same rules as a to-do list; mark them done there" },
-      { label: "Product Performance", href: "/product-performance", why: "the numbers behind each status" },
-      { label: "Price Suggestions", href: "/price-suggestions", why: "the price raise for Raise price products" },
-      { label: "Drafting System", href: "/drafting-system", why: "the full drafting rules" },
-    ],
-    shots: [
-      {
-        src: "/guides/product-rules-1.jpg",
-        caption: "Product Rules, top of the page.",
-        marks: [{ n: 1, x: 43.3, y: 28.4 }, { n: 2, x: 1.6, y: 62.4 }, { n: 3, x: 4.7, y: 67.6 }, { n: 4, x: 2.0, y: 73.3 }, { n: 5, x: 17.4, y: 80.5 }, { n: 6, x: 41.8, y: 57.4 }],
-      },
-    ],
-    when: "Weekly",
-    who: "Owner",
-  },
-  "/drafting-system": {
-    what: "Which products in the Google stores to take offline (set to draft), using the Ascend Drafting System rules. Open it to find the products that waste ad money, so you can draft them in Shopify.",
-    steps: [
-      "Check the Google feed changes today bar at the top. Each store can change at most 10% of its feed per day, and drafts count. \"Full\" means drafts wait until tomorrow.",
-      "Click the Need action tile to jump to Products needing action. The line on top shows the period, how many to draft, how many price raises and how many products were checked.",
-      "Products are grouped per store. Next to the store name you see Feed changes left today and drafts left.",
-      "Work from the top. Do first ranks the products by euros per month at stake. Hover the rank to see why. Under it you see which rule matched.",
-      "Read the Action: Draft (red) or Price +10% (orange). \"today\" means it fits in today's feed room. \"tomorrow (10% used)\" means wait a day.",
-      "Click a row to see the details: spend, sales, ROAS and clicks over 7, 14 and 30 days, and CPC.",
-      "Set the product to draft in Shopify yourself. This page changes nothing. Write down product, date and rule number.",
-      "For Price +10%, raise the price once on Price Suggestions and check again after 7 days.",
-      "Once a week, tick off the Weekly routine at the bottom. Rules 1, 2 and 3 are not checked by the page: check those yourself in Adgain (Open Adgain button).",
-    ],
-    parts: [
-      {
-        title: "The rules on the page",
-        steps: [
-          "Check the rules from top to bottom. The first rule that matches decides. Stop there.",
-          "Hard rules (1–5): always draft, any day, no exceptions.",
-          "Review rules (6–11): only for products on the review list, which means 30-day spend at or above the threshold and 30-day ROAS of 2.2 or lower.",
-          "Rule 8 (coach Kevin): 30-day ROAS below 1.9 → draft. 1.9 or higher is never drafted.",
-          "Rule 9: ROAS going down 30d → 14d → 7d and 30-day ROAS 1.9–2.2 → raise the price 10%, only once.",
-          "Single variants: a size or colour with €30+ spend and ROAS below 0.7 since live is taken out on its own with an Adgain automation.",
-          "Exceptions: a trending niche may stay 7 more days (once, write down why). Seasonal products out of season are drafted. If the whole store's CPC is above €1 for 7 days, don't use rule 5.",
-        ],
-      },
-    ],
-    watch: [
-      "The page only checks rules 4, 5 and 6–11. Rules 1–3 need the date a product went live, which the page doesn't have. Check those in Adgain.",
-      "The numbers on this page come from Google Ads and Shopify (spend in EUR, revenue converted to EUR), all over the last 30 days. Adgain can show slightly different numbers.",
-      "Rules 7 and 10 say Draft in the rules table, but with Kevin's 1.9 rule a product they hit is kept. They never show up in the list.",
-      "Products already drafted in Shopify are left out and listed under \"Already drafted in Shopify\".",
-      "Max 50 drafts per store per day, and the 10% feed limit counts every change, also ones made in Shopify directly. Start with the worst products.",
-      "New products: always import as draft and publish 10 a day. Never import live.",
-    ],
-    connects: [
-      { label: "Price Suggestions", href: "/price-suggestions", why: "do the Price +10% (rule 9) there" },
-      { label: "GMC Health", href: "/gmc-health", why: "the daily 10% feed limit and the change log" },
-      { label: "Product Rules", href: "/product-rules", why: "the same drafting check per product" },
-      { label: "Google Ads Scaling", href: "/google-scaling", why: "excluding products inside a campaign instead of drafting them" },
-    ],
-    shots: [
-      {
-        src: "/guides/drafting-system-1.jpg",
-        caption: "Drafting System, top of the page.",
-        marks: [{ n: 1, x: 2.0, y: 45.4 }, { n: 2, x: 75.3, y: 28.4 }, { n: 9, x: 11.2, y: 80.5 }],
-      },
-      {
-        src: "/guides/drafting-system-2.jpg",
-        caption: "Drafting System, scrolled down.",
-        marks: [{ n: 3, x: 1.7, y: 14.4 }, { n: 4, x: 2.2, y: 22.4 }, { n: 5, x: 79.3, y: 29 }, { n: 6, x: 95.5, y: 23.3 }, { n: 8, x: 78.0, y: 22.4 }],
-      },
-    ],
-    when: "Once a week",
-    who: "Owner",
+    when: "Daily (To do), weekly (drafting cleanup)",
+    who: "Owner / team",
   },
   "/gmc-health": {
     what: "Google Merchant Center health for the Google stores: products Google disapproved, products flagged as counterfeit, Google's lower-price suggestions and the daily feed change limit. Open it to fix or draft products that can't be shown on Google Shopping.",
@@ -867,7 +687,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Only the owner sees the action buttons and Sync now.",
     ],
     connects: [
-      { label: "Drafting System", href: "/drafting-system", why: "the other reason to draft a Google product" },
+      { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting", why: "the other reason to draft a Google product" },
       { label: "Price Suggestions", href: "/price-suggestions", why: "applied Google price changes are saved there" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "shows the disapproved count per store" },
       { label: "Listings", href: "/listings", why: "fix titles and listings of products" },
@@ -918,8 +738,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     connects: [
       { label: "Daily Report", href: "/daily-report", why: "the same spend, revenue and ROAS per day" },
-      { label: "Product Performance", href: "/product-performance", why: "ROAS per product in more detail" },
-      { label: "Drafting System", href: "/drafting-system", why: "take bad products out of the store, not only the campaign" },
+      { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers", why: "ROAS per product in more detail" },
+      { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting", why: "take bad products out of the store, not only the campaign" },
       { label: "GMC Health", href: "/gmc-health", why: "fix disapproved products before you launch PMax" },
     ],
     shots: [
@@ -955,7 +775,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
         steps: [
           "Review: raise price first (Google, with sales, 30-day ROAS 1.9–2.2) → +10% once.",
           "Thin margin: margin under 25% → raise toward 35%, max +10% per step.",
-          "Google stores: 30-day ROAS under 1.9 → no price raise. Draft it on the Drafting System instead (Kevin's rule). Every raise rule starts at ROAS 1.9.",
+          "Google stores: 30-day ROAS under 1.9 → no price raise. Draft it on Product Actions instead (Kevin's rule). Every raise rule starts at ROAS 1.9.",
           "Below break-even: ROAS more than 15% under BE ROAS → raise the price, max +10%.",
           "COGS% too high: cost over 40% of the price → raise toward 30%, max +10% per step.",
           "Possibly overpriced (Google): ROAS over 5 but 2 sales or less → −8%.",
@@ -966,13 +786,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Apply does not change Shopify. It saves the change, starts the 7-day wait and counts in the Google feed limit. Change the price in Shopify the same day.",
       "After a change, a product waits 7 days before the next one. Max +10% per step.",
       "Prices are in the store's own currency (S&A and Lumé USD, C&C GBP). Ad spend is always EUR.",
-      "Google products with 30-day ROAS under 1.9 are drafted on the Drafting System, not saved with a price raise.",
+      "Google products with 30-day ROAS under 1.9 are drafted on Product Actions, not saved with a price raise.",
       "No COGS means the COGS% columns are empty. Check the cost on Supplier Costs before you raise.",
       "Each Google store can change at most 10% of its feed per day. If it's full, do it tomorrow.",
     ],
     connects: [
       { label: "Price Ladder", href: "/price-ladder", why: "Start ladder creates a ladder there" },
-      { label: "Drafting System", href: "/drafting-system", why: "rule 9 sends price raises here" },
+      { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting", why: "rule 9 sends price raises here" },
       { label: "Supplier Costs", href: "/supplier-costs", why: "where the COGS come from" },
       { label: "GMC Health", href: "/gmc-health", why: "the feed change counter and Google's own price suggestions" },
     ],
@@ -1008,7 +828,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     connects: [
       { label: "Price Suggestions", href: "/price-suggestions", why: "Start ladder there creates a ladder here" },
       { label: "To-do", href: "/todos", why: "tells you when a step is ready" },
-      { label: "Product Performance", href: "/product-performance", why: "check sales and ROAS after a step" },
+      { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers", why: "check sales and ROAS after a step" },
       { label: "GMC Health", href: "/gmc-health", why: "the daily feed change counter" },
     ],
     shots: [
@@ -1522,7 +1342,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Refunds", href: "/refunds", why: "the quality refunds come from the refund log" },
       { label: "Inbox Queue", href: "/inbox-queue", why: "tickets marked as product complaints also count" },
       { label: "Risky Products", href: "/risky-products", why: "the same kind of problem, for the last 7 days" },
-      { label: "Product Rules", href: "/product-rules", why: "draft a product that stays bad" },
+      { label: "Product Actions → All products", href: "/product-actions?tab=products", why: "draft a product that stays bad" },
     ],
     shots: [
       {
@@ -1573,7 +1393,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Refunds", href: "/refunds", why: "refund reasons feed this list" },
       { label: "Inbox Queue", href: "/inbox-queue", why: "tickets marked \"Product complaint\" count here" },
       { label: "Quality Checks", href: "/quality-checks", why: "the longer view: quality refund rate per product" },
-      { label: "Drafting System", href: "/drafting-system", why: "take a product that stays bad offline" },
+      { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting", why: "take a product that stays bad offline" },
     ],
     shots: [
       {
@@ -1989,7 +1809,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Inbox Queue", href: "/inbox-queue", why: "where the emails are answered" },
       { label: "Refunds", href: "/refunds", why: "write down every refund and its stage" },
       { label: "Disputes / Chargebacks", href: "/disputes", why: "chargebacks and their deadlines" },
-      { label: "Drafting System", href: "/drafting-system", why: "the weekly \"Take bad products offline\" task" },
+      { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting", why: "the weekly \"Take bad products offline\" task" },
       { label: "To-do", href: "/todos", why: "made by the To-do list rules job" },
     ],
     shots: [

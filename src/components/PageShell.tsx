@@ -2,6 +2,11 @@
 import { PageGuide } from "@/components/PageGuide"
 import { StatTile, DeltaPill } from "@/components/ui"
 import { UsadropNote } from "@/components/UsadropNote"
+import { createContext, useContext } from "react"
+
+// Inside a page with tabs (Product Actions) a tab's own PageShell shows no breadcrumb, title or guide:
+// the host page shows those once.
+export const EmbeddedShell = createContext(false)
 
 interface StatCard {
   label: string
@@ -26,6 +31,33 @@ interface PageShellProps {
 }
 
 export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children, supplierNote }: PageShellProps) {
+  const embedded = useContext(EmbeddedShell)
+  if (embedded) {
+    return (
+      <div>
+        {actions && <div className="flex flex-wrap items-center justify-end gap-2 mb-3">{actions}</div>}
+        {description && (
+          <p className="text-[13px] leading-relaxed mb-4 max-w-3xl" style={{ color: "var(--text-dim)" }}>{description}</p>
+        )}
+        {supplierNote && <UsadropNote kind={supplierNote} />}
+        {stats && stats.length > 0 && (
+          <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
+            {stats.map((s) => (
+              s.onClick ? (
+                <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-transform hover:scale-[1.01]"
+                  style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title="Click to show these in the list below">
+                  <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
+                </button>
+              ) : (
+                <StatTile key={s.label} title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
+              )
+            ))}
+          </div>
+        )}
+        {children}
+      </div>
+    )
+  }
   return (
     <div className="page-enter page-pad min-h-screen">
       {/* Breadcrumb — left-pad on mobile to clear hamburger */}

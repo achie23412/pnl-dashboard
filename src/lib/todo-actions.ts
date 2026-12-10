@@ -37,13 +37,13 @@ export function calendarAction(e: { label: string; type: string; note?: string; 
     }
   }
   if (/draft|clean ?up|underperform|weekly product review/.test(label)) {
-    return { fix: "Open Product Alerts and handle every alert: draft the critical ones first, as far as today's 10% feed room allows (each alert says if it fits today). Drafted products close their alert by themselves.", href: "/product-alerts", hrefLabel: "Product Alerts" }
+    return { fix: "Open Product Actions (To do) and handle every alert: draft the critical ones first, as far as today's 10% feed room allows (each alert says if it fits today). Drafted products close their alert by themselves.", href: "/product-actions?tab=todo", hrefLabel: "Product Actions → To do" }
   }
   if (/scale .*winners|winners/.test(label)) {
-    return { fix: "On Product Performance, pick products well above their breakeven ROAS with steady sales, then scale them in Google Ads / Ads Manager (Google: +20% every 48–72h).", href: "/product-performance", hrefLabel: "Product Performance" }
+    return { fix: "On Product Actions (Numbers), pick products well above their breakeven ROAS with steady sales, then scale them in Google Ads / Ads Manager (Google: +20% every 48–72h).", href: "/product-actions?tab=numbers", hrefLabel: "Product Actions → Numbers" }
   }
   if (/review|roas|performance|wind-down|wind down/.test(label)) {
-    return { fix: `${e.note ? e.note + " " : ""}Compare each store's ROAS with its breakeven on Product Performance, then act on Product Alerts.`, href: "/product-performance", hrefLabel: "Product Performance" }
+    return { fix: `${e.note ? e.note + " " : ""}Compare each store's ROAS with its breakeven on Product Actions (Numbers), then act on the To do tab.`, href: "/product-actions?tab=numbers", hrefLabel: "Product Actions → Numbers" }
   }
   if (e.type === "sale") {
     return { fix: "Keep budgets up today; watch ROAS on the Main Hub during the day and don't cut on one weak hour.", href: "/", hrefLabel: "Main Hub" }

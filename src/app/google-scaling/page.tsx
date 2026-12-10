@@ -370,8 +370,8 @@ export default function GoogleScalingPage() {
       }
     >
       <RelatedPages links={[
-        { label: "Product Performance", href: "/product-performance" },
-        { label: "Drafting System", href: "/drafting-system" },
+        { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers" },
+        { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting" },
         { label: "Daily Report", href: "/daily-report" },
       ]} />
       {loading && !data ? (
