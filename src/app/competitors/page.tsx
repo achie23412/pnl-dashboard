@@ -1,6 +1,7 @@
 "use client"
 import Link from "next/link"
 import { FINDER_MARKETS } from "@/lib/keyword-coverage"
+import { isFastGrower, FAST_MIN, FAST_FROM, VISIT_BRACKETS, NO_VISITS, bracketOf } from "@/lib/competitor-rules"
 import { useEffect, useState, useCallback } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { useLiveReload } from "@/lib/live"
@@ -77,16 +78,6 @@ function momPct(last: number | null, prior: number | null): number | null {
   return ((last - prior) / prior) * 100
 }
 
-// Fast grower (coach, 10 Dec): a store that shot up, like 0 → 30k visits in a month. Those are the
-// stores to spot and take products from. Rule: last full month 30k+ visits AND the month before
-// under 10k, or at least doubled (+100%).
-const FAST_MIN = 30_000
-const FAST_FROM = 10_000
-function isFastGrower(c: { last_full_month_visits: number | null; prior_month_visits: number | null }): boolean {
-  const last = c.last_full_month_visits, prior = c.prior_month_visits
-  if (last == null || last < FAST_MIN || prior == null) return false
-  return prior < FAST_FROM || (last - prior) / prior >= 1
-}
 // "2026-11" → "Nov"; the month before → "Oct"
 const shortMonth = (ym: string, back = 0) => { const d = new Date(`${ym}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - back); return d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }) }
 const monthName = (ym: string) => new Date(`${ym}-01T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
@@ -108,6 +99,7 @@ export default function CompetitorsPage() {
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null)
   const [syncInfo, setSyncInfo] = useState<SyncInfo | null>(null)
   const [fastOnly, setFastOnly] = useState(false)
+  const [bracketFilter, setBracketFilter] = useState<FilterValue>(EMPTY_FILTER)
   const loadSyncInfo = () => fetch("/api/competitors/sync-status").then((r) => (r.ok ? r.json() : null)).then((j) => j && setSyncInfo(j)).catch(() => {})
   useEffect(() => { loadSyncInfo() }, [])
   const [sortBy, setSortBy] = useState<string>("last_full_month_visits")
@@ -273,13 +265,24 @@ export default function CompetitorsPage() {
   competitors.forEach((c) => cssOf(c).forEach((x) => cssCounts.set(x, (cssCounts.get(x) || 0) + 1)))
   const allCss = Array.from(cssCounts.keys()).sort((a, b) => (a === CSS_UNKNOWN ? 1 : b === CSS_UNKNOWN ? -1 : (cssCounts.get(b) || 0) - (cssCounts.get(a) || 0)))
 
-  const filtered = competitors
+  const visitsOf = (c: Competitor) => c.last_full_month_visits ?? c.monthly_visits
+  const preBracket = competitors
     .filter((c) => passes(statusFilter, c.status))
     .filter((c) => passesAny(countryFilter, Array.isArray(c.markets) ? c.markets.map((m) => m.toUpperCase()) : []))
     .filter((c) => passes(nicheFilter, c.niche))
     .filter((c) => passesAny(cssFilter, cssOf(c)))
     .filter((c) => !fastOnly || isFastGrower(c))
     .filter((c) => !search || c.domain.toLowerCase().includes(search.toLowerCase()) || (c.store_name || "").toLowerCase().includes(search.toLowerCase()) || (c.niche || "").toLowerCase().includes(search.toLowerCase()))
+  const filtered = preBracket.filter((c) => passes(bracketFilter, bracketOf(visitsOf(c))))
+  // Stores per visit bracket, with the other filters applied
+  const bracketCounts = new Map<string, number>()
+  preBracket.forEach((c) => { const k = bracketOf(visitsOf(c)); bracketCounts.set(k, (bracketCounts.get(k) || 0) + 1) })
+  const bracketOn = (k: string) => bracketFilter.values.includes(k) && bracketFilter.mode !== "exclude"
+  const toggleBracket = (k: string) => {
+    const on = bracketOn(k)
+    const values = on ? bracketFilter.values.filter((v) => v !== k) : [...(bracketFilter.mode === "exclude" ? [] : bracketFilter.values), k]
+    setBracketFilter({ ...EMPTY_FILTER, values })
+  }
 
   const sorted = [...filtered].sort((a, b) => {
     let av: number, bv: number
@@ -360,6 +363,7 @@ export default function CompetitorsPage() {
         <>
           {refreshMsg && <span className="text-[11.5px] self-center" style={{ color: "var(--text-muted)" }}>{refreshMsg}</span>}
           <Button onClick={refreshNow} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh from TrendTrack"}</Button>
+          <Button href="/opportunities?fast=1" title="Products the fast growers sell that we don't">Products from fast growers</Button>
           <Button href="/keyword-maker">Find new competitors</Button>
           <Button variant="primary" onClick={() => setShowForm(!showForm)}>
             Add competitor
@@ -381,11 +385,27 @@ export default function CompetitorsPage() {
         </div>
       )}
       <div id="competitor-list" />
+      {/* Visit brackets: click one or more to show only those stores (newest full month's visits) */}
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        <span className="text-[11.5px] mr-1" style={{ color: "var(--text-dim)" }}>Visits / month:</span>
+        {[...VISIT_BRACKETS.map((b) => ({ key: b.key as string, label: b.label as string })), { key: NO_VISITS, label: "No data" }].map((b) => {
+          const on = bracketOn(b.key)
+          return (
+            <button key={b.key} type="button" onClick={() => toggleBracket(b.key)}
+              className="px-2.5 py-1 rounded-full text-[11.5px] tabular-nums transition-colors"
+              style={{ background: on ? "rgba(10,132,255,0.22)" : "rgba(255,255,255,0.05)", color: on ? "#cfe6ff" : "var(--text-muted)", border: `1px solid ${on ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` }}>
+              {b.label} <span style={{ opacity: 0.65 }}>{bracketCounts.get(b.key) || 0}</span>
+            </button>
+          )
+        })}
+        {bracketFilter.values.length > 0 && <button type="button" onClick={() => setBracketFilter(EMPTY_FILTER)} className="text-[11.5px] underline ml-1" style={{ color: "var(--text-dim)" }}>Clear</button>}
+      </div>
       <FilterBar right={<span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {competitors.length}</span>}>
         <input type="text" placeholder="Search domain, name, niche…" value={search} onChange={(e) => setSearch(e.target.value)}
           className="px-2.5 py-1 rounded-lg text-[11.5px] w-48 outline-none" style={inputStyle} />
         <FilterSelect label="Status" options={["new", "watching", "scaling", "dead"]} value={statusFilter} onChange={setStatusFilter} />
         <FilterSelect label="Country" options={allCountries} value={countryFilter} onChange={setCountryFilter} />
+        <FilterSelect label="Visits" options={[...VISIT_BRACKETS.map((b) => ({ value: b.key, label: b.label })), { value: NO_VISITS, label: "No visits data" }]} value={bracketFilter} onChange={setBracketFilter} />
         <FilterSelect label="Niche" options={allNiches.map((n) => String(n))} value={nicheFilter} onChange={setNicheFilter} />
         <FilterSelect label="CSS" options={allCss} value={cssFilter} onChange={setCssFilter} />
         <PillSelect

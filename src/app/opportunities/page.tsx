@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { safeHref } from "@/lib/safe-href"
+import { isFastGrower } from "@/lib/competitor-rules"
 import { useLiveReload } from "@/lib/live"
 import { runCompetitorScan, type ScanProgress } from "@/lib/competitor-scan"
 import { ADAPT_CHECKS, TARGET_STORES, daysBetween, todayIn, missingChecks, type OppStatus } from "@/lib/opportunity-engine"
@@ -131,6 +132,23 @@ export default function OpportunitiesPage() {
   const [fPriority, setFPriority] = useState<FilterValue>(EMPTY_FILTER)
   // Keyword filter (deep link ?q= from Find Competitors / Keyword Research): every word must be in the title
   const [kwq, setKwq] = useState("")
+  // Fast growers (Competitors page rule): only products from stores that shot up last month (coach Kevin, 10 Dec)
+  const [fastOnly, setFastOnly] = useState(false)
+  const [fastDomains, setFastDomains] = useState<Set<string> | null>(null)
+  useEffect(() => {
+    if (!fastOnly || fastDomains) return
+    const all: { domain: string; last_full_month_visits: number | null; prior_month_visits: number | null }[] = []
+    ;(async () => {
+      for (let from = 0; ; ) {
+        const r = await fetch("/api/db", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ table: "competitors", op: "select", columns: "id,domain,last_full_month_visits,prior_month_visits", filters: [["gte", "id", from]], order: [{ column: "id", ascending: true }], limit: 1000 }) }).then((x) => x.json()).catch(() => null)
+        const rows = (r?.data || []) as (typeof all[number] & { id: number })[]
+        all.push(...rows)
+        if (rows.length < 1000) break
+        from = rows[rows.length - 1].id + 1
+      }
+      setFastDomains(new Set(all.filter(isFastGrower).map((c) => c.domain.toLowerCase().replace(/^www\./, ""))))
+    })()
+  }, [fastOnly, fastDomains])
   // Keywords competitors sell but our store doesn't, per market (Find Competitors data)
   const [gapKws, setGapKws] = useState<{ market: string; stores: string[]; list: { keyword: string; volume: number | null; sellers: number }[] }[]>([])
   // Deep links (?store=, ?season=) set a single included value.
@@ -198,6 +216,7 @@ export default function OpportunitiesPage() {
     const t = sp.get("tab")
     const kq = sp.get("q")
     if (kq) setKwq(kq)
+    if (sp.get("fast") === "1") setFastOnly(true)
     if (season) setFSeason(season)
     if (st) setFStore(st)
     if (t && TABS.some((x) => x.key === t)) setTab(t)
@@ -321,9 +340,10 @@ export default function OpportunitiesPage() {
           passes(fCategory, o.category) &&
           passesAny(fSeason, [o.event_label || o.season, o.season]) &&
           passes(fPriority, o.priority) &&
-          kwMatch(o.title),
+          kwMatch(o.title) &&
+          (!fastOnly || !fastDomains || (o.competitor_domains || []).some((d) => fastDomains.has(d.toLowerCase().replace(/^www\./, "")))),
       ),
-    [opps, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch],
+    [opps, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch, fastOnly, fastDomains],
   )
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, opps.filter((o) => t.statuses.includes(o.status)).length])), [opps])
   const jobById = useMemo(() => new Map(jobs.map((j) => [j.id, j])), [jobs])
@@ -452,6 +472,10 @@ export default function OpportunitiesPage() {
       <FilterBar>
         <input value={kwq} onChange={(e) => setKwq(e.target.value)} placeholder="Keyword, e.g. barn jacket" className="px-2.5 py-1 rounded-lg text-[11.5px] outline-none w-[180px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
         {kwq && <Button size="sm" variant="ghost" onClick={() => setKwq("")}>Clear keyword</Button>}
+        <Button size="sm" variant={fastOnly ? "primary" : "secondary"} onClick={() => setFastOnly(!fastOnly)}
+          title="Only products sold by fast growers: stores with 30K+ visits last month, up from under 10K or doubled (Competitors page)">
+          {fastOnly ? `From fast growers${fastDomains ? ` (${fastDomains.size} stores)` : "…"}` : "From fast growers"}
+        </Button>
         <FilterSelect label="Store" options={[...STORE_NAMES.map((s) => ({ value: s })), { value: "none", label: "No store chosen" }]} value={fStore} onChange={setFStoreF} />
         <FilterSelect label="Market" options={options.markets} value={fMarket} onChange={setFMarket} />
         <FilterSelect label="Competitor" options={options.competitors} value={fCompetitor} onChange={setFCompetitor} />
