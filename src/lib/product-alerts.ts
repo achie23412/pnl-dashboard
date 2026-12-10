@@ -439,8 +439,8 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
         `#${d.rank} bestseller in ${d.store}: ${d.units_sold} sold in 30 days. COGS is ${d.cogs_pct_now}% of today's price.`,
         `Kevin: duplicate your top 10 bestsellers at a higher price (28–30% COGS) with a slightly different title and description; those often pick up too.`,
       ],
-      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt. The original stays as it is. No feed change until you publish the draft; connect it in USAdrop first.`,
-      caveat: "Kevin hasn't yet answered whether duplicates are a problem for GMC: check before publishing.",
+      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt and a different main photo (plus extra photos from the source page when there are any). The original stays as it is. No feed change until you publish the draft; connect it in USAdrop first.`,
+      caveat: "Kevin: no issue for GMC. Even stronger: add new photos from different angles to the draft before you publish it.",
       apply: { kind: "duplicate" as const, old_price: d.current_price, new_price: d.duplicate_price, rule: "Bestseller duplicate" },
     } satisfies Alert
   })
