@@ -3,10 +3,14 @@ import { getServiceClient } from "@/lib/supabase"
 import { fetchEurRates } from "@/lib/currency"
 import { loadFeeSettings } from "@/lib/fee-settings-server"
 import { buildAutoTodos, amsterdamToday } from "@/lib/todo-rules"
+import { cachedKeywords } from "@/lib/competitor-finder-cache"
+import { researchScore, wanted } from "@/lib/keyword-coverage"
+import type { MarketCode } from "@/lib/competitor-finder"
 import { complaintEvents, riskyProducts, daysAgo } from "@/lib/product-complaints"
 import { dropStopped } from "@/lib/constants"
 
 export const dynamic = "force-dynamic"
+export const maxDuration = 30
 
 // Every row of the todos table. Supabase returns at most 1000 rows per request and every tick adds an
 // "auto" row, so without paging the newest ticks and tasks (sorted last) would silently drop off.
@@ -56,6 +60,20 @@ export async function GET() {
     return NextResponse.json({ error: `todos table: ${todos.error.message}` }, { status: 500 })
   }
 
+  // Find Competitors: today's 5 keywords with the highest research need over our 4 Google markets.
+  // Skips keywords searched on an earlier day; today's searches keep their place so the list stays
+  // the same all day. Each market waits max 8 s (a cold build takes ~20 s; then it's cached for an hour).
+  const searchedBefore = new Set((todos.data || []).map((t) => String(t.auto_key || "")).filter((k) => k.startsWith("finder-search:") && !k.startsWith(`finder-search:${today}:`)).map((k) => k.split(":").slice(2).join(":")))
+  const finderLists = await Promise.all((["US", "UK", "IE", "AU"] as MarketCode[]).map((mk) =>
+    Promise.race([cachedKeywords(mk).then((d) => ({ mk, list: d.keywords })).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 8000))])))
+  const finderTop = finderLists.flatMap((f) => (f ? f.list.filter((k) => !searchedBefore.has(`${f.mk}:${k.keyword}`)).map((k) => ({ k, mk: f.mk, score: researchScore(k) })) : []))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    // max 2 per market, so every store's market gets researched (the US has the biggest numbers)
+    .filter((x, _i, arr) => arr.filter((y) => y.mk === x.mk).indexOf(x) < 2)
+    .slice(0, 5)
+    .map(({ k, mk }) => ({ market: mk, keyword: k.keyword, volume: k.volume, sellers: k.sellers, want: wanted(k.volume), rising: !!k.rising }))
+
   const rates = await fetchEurRates(from, today)
   const auto = buildAutoTodos({
     today,
@@ -68,6 +86,7 @@ export async function GET() {
     lastRefresh: log.data?.[0] || null,
     seasonUpdated,
     riskyProducts: risky,
+    finderTop,
     finderSearchedToday: (todos.data || []).filter((t) => String(t.auto_key || "").startsWith(`finder-search:${today}:`)).length,
     feeSettings: await loadFeeSettings(),
   })

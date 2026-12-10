@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server"
-import { unstable_cache } from "next/cache"
+import { cachedKeywords, cachedCoverage } from "@/lib/competitor-finder-cache"
 import { getServiceClient } from "@/lib/supabase"
-import { buildKeywords, buildCoverage, checkStores, cleanDomain, MARKETS, type MarketCode } from "@/lib/competitor-finder"
+import { checkStores, cleanDomain, MARKETS, type MarketCode } from "@/lib/competitor-finder"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
-const cachedKeywords = unstable_cache((m: MarketCode) => buildKeywords(m), ["competitor-finder-v6"], { revalidate: 3600 })
-const cachedCoverage = unstable_cache((m: MarketCode) => buildCoverage(m), ["competitor-coverage-v1"], { revalidate: 3600 })
 
 // GET ?market=US → ranked keywords for that market
 // GET ?market=US&view=coverage → [tracked sellers, our products, brand] for every Keyword Research / Season keyword

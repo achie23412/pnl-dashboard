@@ -10,7 +10,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passesAny, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import type { FinderKeyword, StoreCheck } from "@/lib/competitor-finder"
-import { wanted, needsMore, ideasHref } from "@/lib/keyword-coverage"
+import { wanted, needsMore, ideasHref, researchScore } from "@/lib/keyword-coverage"
 
 const MARKETS = [
   { code: "US", label: "United States", gl: "us", google: "www.google.com", ads: "US" },
@@ -54,6 +54,7 @@ type AddForm = { visits: string; tp: string; niche: string; busy: boolean; done:
 const amsDay = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" })
 
 const SHOWS = [
+  { value: "research", label: "Research first (most needed today)" },
   { value: "gaps", label: "Gaps (2 or fewer tracked sellers)" },
   { value: "none", label: "No tracked seller yet" },
   { value: "covered", label: "Already covered (1+ tracked sellers)" },
@@ -72,8 +73,8 @@ export default function CompetitorFinderPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [q, setQ] = useState("")
-  const [show, setShow] = useState("gaps")
-  const [sort, setSort] = useState("score")
+  const [show, setShow] = useState("research")
+  const [sort, setSort] = useState("research")
   const [sources, setSources] = useState<FilterValue>(EMPTY_FILTER)
   const [limit, setLimit] = useState(60)
   const [activeKw, setActiveKw] = useState("")
@@ -133,6 +134,7 @@ export default function CompetitorFinderPage() {
     if (!data) return []
     const query = q.toLowerCase().trim()
     let l = data.keywords.filter((k) => (!query || k.keyword.includes(query)) && passesAny(sources, k.sources))
+    if (show === "research") l = l.filter((k) => researchScore(k) > 0)
     if (show === "gaps") l = l.filter((k) => k.sellers <= 2 && !k.brand)
     if (show === "none") l = l.filter((k) => k.sellers === 0 && !k.brand)
     if (show === "brand") l = l.filter((k) => k.brand)
@@ -142,6 +144,8 @@ export default function CompetitorFinderPage() {
     if (show === "notours") l = l.filter((k) => k.sellers > 0 && !k.brand && k.ours === 0)
     if (show === "new") l = l.filter((k) => !searched.has(k.keyword))
     if (show === "searched") l = l.filter((k) => searched.has(k.keyword))
+    // Research first: highest need on top; keywords you already searched move below the rest
+    if (sort === "research") l = [...l].sort((a, b) => Number(searched.has(a.keyword)) - Number(searched.has(b.keyword)) || researchScore(b) - researchScore(a) || (b.volume || 0) - (a.volume || 0))
     if (sort === "volume") l = [...l].sort((a, b) => (b.volume || 0) - (a.volume || 0))
     if (sort === "sellers") l = [...l].sort((a, b) => a.sellers - b.sellers || (b.volume || 0) - (a.volume || 0))
     return l
@@ -180,6 +184,14 @@ export default function CompetitorFinderPage() {
 
   const gaps = data ? data.keywords.filter((k) => k.sellers === 0 && !k.brand).length : 0
   const covered = data ? data.keywords.filter((k) => k.sellers > 0 && !k.brand).length : 0
+  // Today's picks: the 2 highest research needs in this market you haven't searched yet. The daily
+  // to-do takes the 5 best over US / UK / IE / AU, max 2 per market.
+  const todayTop = useMemo(() => {
+    if (!data) return new Map<string, number>()
+    const top = data.keywords.filter((k) => researchScore(k) > 0 && !searched.has(k.keyword)).sort((a, b) => researchScore(b) - researchScore(a)).slice(0, 2)
+    return new Map(top.map((k, i) => [k.keyword, i + 1]))
+  }, [data, searched])
+  const researchN = data ? data.keywords.filter((k) => researchScore(k) > 0).length : 0
   const risingN = data ? data.keywords.filter((k) => !!k.rising).length : 0
   const notOurs = data ? data.keywords.filter((k) => k.sellers > 0 && !k.brand && k.ours === 0).length : 0
   const improve = data ? data.keywords.filter((k) => k.sellers > 0 && needsMore(k)).length : 0
@@ -210,6 +222,7 @@ export default function CompetitorFinderPage() {
       description="Find stores we don't track yet. 1. Pick a keyword with many searches but few tracked competitors. 2. Search it. 3. Paste the stores you find, check them and add them."
       stats={[
         { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: show === "all" && noExtra ? m.label : `${m.label} · Click to see all`, active: show === "all" && noExtra, onClick: () => pick("all") },
+        { label: "Research first", value: data ? String(researchN) : "—", ...tile("research", "keywords that need more competitors, most needed on top") },
         { label: "Not covered yet", value: data ? String(gaps) : "—", ...tile("none", "no tracked competitor sells it") },
         { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", ...tile("covered", `in ${market} · they sell ${covered} of ${data ? data.keywords.length : "—"} keywords · ${improve} need more stores`) },
         { label: "Rising now", value: data ? String(risingN) : "—", ...tile("rising", "season starting or searches trending up") },
@@ -227,12 +240,12 @@ export default function CompetitorFinderPage() {
       )}
 
       <div id="keyword-list" />
-      <Panel title="1. Pick a keyword and search it" sub="Gap score = searches ÷ number of tracked competitors that already sell it. High = many searches, few competitors. Start at the top." pad={false} className="mb-4">
+      <Panel title="1. Pick a keyword and search it" sub="Research first = most needed on top: many searches, fewer tracked stores than we want, rising now, and we don't sell it yet. Today #1–2 = the best 2 to search today in this market (the To-do list takes the best 5 over all 4 markets). Keywords you already searched move down." pad={false} className="mb-4">
         <div className="px-4 pb-3">
           <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
             <PillSelect label="Show" value={show} onChange={setShow} options={SHOWS} />
-            <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "score", label: "Gap score" }, { value: "volume", label: "Searches" }, { value: "sellers", label: "Fewest sellers" }]} />
+            <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "research", label: "Research first" }, { value: "score", label: "Gap score" }, { value: "volume", label: "Searches" }, { value: "sellers", label: "Fewest sellers" }]} />
             <FilterSelect label="Source" options={Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label }))} value={sources} onChange={setSources} />
           </FilterBar>
         </div>
@@ -274,6 +287,7 @@ export default function CompetitorFinderPage() {
                       <span style={{ color: done ? "var(--text-muted)" : "var(--text)" }}>{k.keyword}</span>
                       {done && <span className="ml-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>searched</span>}
                       {k.bestsellerHits > 0 && <span className="ml-2"><Badge tone="green">best-seller ×{k.bestsellerHits}</Badge></span>}
+                      {todayTop.has(k.keyword) && <span className="ml-2" title="Today's pick for this market (highest need: many searches, too few tracked stores, rising, we don't sell it). The To-do list has the 5 best over all 4 markets, max 2 per market."><Badge tone="amber">Today #{todayTop.get(k.keyword)}</Badge></span>}
                       {k.rising && <span className="ml-2" title={`${k.rising}. Moved up the list: find its sellers before the demand peaks.`}><Badge tone="blue">rising</Badge></span>}
                       {k.brand && <span className="ml-2" title="A word in this search isn't used by any tracked store: most likely a brand name. Dropshippers can't sell other brands, so it's moved down."><Badge tone="grey">brand search</Badge></span>}
                       {openKw === k.keyword && (

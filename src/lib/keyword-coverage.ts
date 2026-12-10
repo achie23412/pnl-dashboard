@@ -23,3 +23,13 @@ export const normKeyword = (s: string) => s.toLowerCase().replace(/[‘’]s\b/g
 // Keyword Research uses country codes (GB), the finder uses market codes (UK)
 export const marketOf = (geo: string) => (geo === "GB" ? "UK" : geo)
 export const FINDER_MARKETS = ["US", "UK", "IE", "DE", "NL", "IT", "AU"]
+
+// Research priority (own rule): which keywords most need a competitor search today.
+// More searches, more stores missing (vs wanted), rising now and not sold by us yet = higher.
+// Brand searches and keywords with enough tracked stores score 0.
+export function researchScore(k: { volume: number | null; sellers: number; brand: boolean; rising?: string | null; ours?: number | null }): number {
+  if (k.brand || !needsMore(k)) return 0
+  const want = wanted(k.volume)
+  const missing = (want - k.sellers) / want // 1 = nobody sells it, 0.2 = one store short of 5
+  return Math.round(Math.log10((k.volume || 0) + 10) * (1 + missing) * (k.rising ? 1.5 : 1) * (k.ours === 0 ? 1.2 : 1) * 100) / 100
+}

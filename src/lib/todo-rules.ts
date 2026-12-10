@@ -46,6 +46,8 @@ export type TodoInput = {
   riskyProducts?: { store: string; product: string; complaints: number; reasons: string }[]
   // Find Competitors: keywords searched today (logged when a Shopping / Shopify / Meta link is opened)
   finderSearchedToday?: number
+  // Find Competitors: today's 5 keywords with the highest research need (not searched yet)
+  finderTop?: { market: string; keyword: string; volume: number | null; sellers: number; want: number; rising: boolean }[]
   // Media buyer fee per store with its start date (Store Settings)
   feeSettings?: FeeSettings
 }
@@ -261,11 +263,11 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
     todos.push({
       key: `finder-search-5:${today}`,
       priority: "normal",
-      title: "Search 5 keywords that need more competitors",
-      why: `Find Competitors lists keywords with many searches but fewer tracked stores than we want (5 for 50K+ searches, 3 for 5K+, 2 below). ${n ? `${n} searched today.` : "None searched yet today."}`,
+      title: input.finderTop?.length ? `Search 5 keywords for competitors: ${input.finderTop.map((k) => k.keyword).join(", ")}` : "Search 5 keywords that need more competitors",
+      why: `${input.finderTop?.length ? `Highest research need today: ${input.finderTop.map((k) => `${k.keyword} (${k.market}, ${k.volume ? `${Math.round(k.volume / 1000)}K` : "?"} searches, ${k.sellers}/${k.want} stores${k.rising ? ", rising" : ""})`).join("; ")}. ` : ""}Find Competitors lists keywords with many searches but fewer tracked stores than we want (5 for 50K+ searches, 3 for 5K+, 2 below). ${n ? `${n} searched today.` : "None searched yet today."}`,
       source: "Find Competitors (own rule: stores wanted per keyword)",
-      fix: "Open Find Competitors → \"Covered, but needs more stores\". From the top, open Shopping or Shopify stores for 5 keywords, paste the stores you find in step 2, check them and add the good ones. Ticks itself off after 5 searches.",
-      href: "/keyword-maker?show=improve",
+      fix: "Open Find Competitors (Research first, the list is sorted most needed on top; rows marked Today #1–5). Open Shopping or Shopify stores for those 5 keywords, paste the stores you find in step 2, check them and add the good ones. Ticks itself off after 5 searches.",
+      href: input.finderTop?.length ? `/keyword-maker?market=${input.finderTop[0].market}&show=research` : "/keyword-maker?show=research",
       hrefLabel: "Find Competitors",
     })
   }

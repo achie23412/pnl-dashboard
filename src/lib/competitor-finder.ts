@@ -66,8 +66,11 @@ export function phrasesFromTitle(title: string, vendor?: string | null): string[
 }
 
 // Segments the Google fashion stores don't sell: keep these out of the generic keyword list.
-const OFF_NICHE = /\b(wedding|bridal|bride|bridesmaid|prom|quinceanera|homecoming|graduation|communion|christening|running|basketball|football|soccer|golf|tennis|hiking|climbing|ski|snowboard|cycling|bike|gym|yoga|workout|nursing|maternity|kids|kid|baby|toddler|girls|boys|child|children|school|uniform|scrubs|costume|cosplay|halloween|lingerie|underwear|bra|bras|panties|swimsuit|bikini|wig|wigs|jewelry|jewellery|ring|rings|necklace|earrings|watch|watches|nike|adidas|puma|reebok|vans|converse|crocs|ugg|uggs|skechers|asics|hoka|birkenstock|timberland|dr|martens|zara|shein|primark|levis|gucci|prada|on|hochzeit|braut|brautjungfer|kinder|bruiloft|bruid|bruidsmeisje|kinderen|matrimonio|sposa|damigella|bambini|neonato)\b/
+const OFF_NICHE = /\b(mother of the bride|mother of the groom|wedding|bridal|bride|bridesmaid|prom|quinceanera|homecoming|graduation|communion|christening|running|basketball|football|soccer|golf|tennis|hiking|climbing|ski|snowboard|cycling|bike|gym|yoga|workout|nursing|maternity|kids|kid|baby|toddler|girls|boys|child|children|school|uniform|scrubs|costume|cosplay|halloween|lingerie|underwear|bra|bras|panties|swimsuit|bikini|wig|wigs|jewelry|jewellery|ring|rings|necklace|earrings|watch|watches|nike|adidas|puma|reebok|vans|converse|crocs|ugg|uggs|skechers|asics|hoka|birkenstock|timberland|dr|martens|zara|shein|primark|levis|gucci|prada|on|hochzeit|braut|brautjungfer|kinder|bruiloft|bruid|bruidsmeisje|kinderen|matrimonio|sposa|damigella|bambini|neonato)\b/
 
+// Well-known brands: always a brand search, even when a tracked store happens to use the word
+// (a reseller listing "Carhartt", or "north" / "face" / "wing" in normal titles).
+const BRAND_RE = /\b(north face|carhartt|red wing|hokas?|salomon|nb|new balance|ugg|uggs|nike|adidas|patagonia|levis?|barbour|karen millen|dr martens?|docs martens|birkenstocks?|timberlands?|converse|vans|columbia|lululemon|skims|zara|shein|uniqlo|ralph lauren|polo ralph|tommy hilfiger|calvin klein|michael kors|guess|steve madden|crocs|ariat|amiri|bape|azazie|dickies|stussy|supreme|gucci|prada|chanel|dior|burberry|moncler|canada goose|arcteryx|arc teryx|sorel|merrell|brooks|asics|hoka|on cloud|golden goose|veja|allbirds|everlane|aritzia|free people|abercrombie|hollister|american eagle|old navy|reebok|puma|skechers|fila|champion|jordan|yeezy|balenciaga|versace|fendi|lacoste|hugo boss|boss|diesel|wrangler|lee|carharrt|chevy|birks|aldo|mango|primark|asos|boohoo|prettylittlething|fashion nova|reformation|sezane|ganni|cos|arket|whistles|hobbs|boden|seasalt|joules|fatface|white stuff|jack wills|superdry|ted baker|reiss|allsaints|all saints|sweaty betty|gymshark|alo|vuori|spanx|hokas|coast|designer|monsoon|phase eight|river island|marks and spencer|john lewis|oasis|wallis|dorothy perkins|new look|topshop|hush|joseph|sisley|kmart|myer|country road|witchery|seed heritage|forever new|princess polly|showpo|peppermayo|meshki|dunnes|penneys|mint velvet|roman|jigsaw|whistles|hobbs|kaliko|joanna hope|jd williams|nobodys child|other stories|seasalt|fat face|white stuff|lk bennett|french connection|nasty gal|in the style|lipsy|quiz|jacques vert|damsel in a dress|sosandar|finery|nobody s child)\b/
 const host = (d: string) => String(d || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "")
 // Word forms for matching only: "men's"/"mens" → men, "ladies"/"womens" → women, plurals → singular.
 // Same product, other word: these count as one when matching keywords to titles
@@ -161,7 +164,7 @@ async function loadMarket(market: MarketCode) {
     if (!words.length) words.push(...all)
     const typeNoun = keyword.split(" ").pop() || ""
     const noun = stem(typeNoun)
-    const brand = knownWords.size > 0 && words.some((w) => w.length > 1 && !knownWords.has(w))
+    const brand = BRAND_RE.test(keyword) || (knownWords.size > 0 && words.some((w) => w.length > 1 && !knownWords.has(w)))
     const sellerDomains: string[] = []
     const typeSellerDomains: string[] = []
     for (const { d, byWord } of index) {
