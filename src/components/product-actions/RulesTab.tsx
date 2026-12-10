@@ -102,7 +102,7 @@ function classifyProducts(
     if (!s) return { ...p, verdict: "live", rule: "Active product" }
     if (s.alert) {
       const st = alertState(s.alert, doneKeys, facts)
-      if (st.state === "done") return { ...p, verdict: "done", rule: st.how === "drafted" ? `${s.rule} (${st.status} in Shopify)` : `${s.rule} (marked done on Product Alerts)` }
+      if (st.state === "done") return { ...p, verdict: "done", rule: st.how === "drafted" ? `${s.rule} (${st.status} in Shopify)` : `${s.rule} (marked done in To do)` }
     }
     // Coach Kevin (9 Dec 2026): a price raise is allowed but optional, so it no longer holds a draft back.
     // When Price Suggestions has a raise for a draft product, it's shown as an option in the rule text.

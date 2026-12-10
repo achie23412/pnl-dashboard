@@ -156,7 +156,7 @@ export function AlertsTab() {
         { label: "Open alerts", value: loading ? "—" : String(open.length), sub: "Click to see all open alerts", active: !fSev.values.length && !fStore.values.length && !showDone, onClick: () => { setFSevF(EMPTY_FILTER); setFStoreF(EMPTY_FILTER); setShowDone(false); jump("alert-list") } },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined, sub: sevOnly("critical") ? "Showing only critical · click again for all" : "Click to see only these", active: sevOnly("critical"), onClick: () => { if (sevOnly("critical")) setFSevF(EMPTY_FILTER); else { setFSev("critical"); setShowDone(false); jump("alert-list") } } },
         { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify) · click to see` : "Click to see them", active: showDone, onClick: () => { const on = !showDone; setShowDone(on); if (on) jump("done-list") } },
-        { label: "Products monitored", value: loading ? "—" : String(monitored), sub: "Click to open Product Performance", onClick: () => { window.location.href = "/product-actions?tab=numbers" } },
+        { label: "Products monitored", value: loading ? "—" : String(monitored), sub: "Click to open the Numbers tab", onClick: () => { window.location.href = "/product-actions?tab=numbers" } },
       ]}
     >
       <FixBanner onApply={(ctx) => {
