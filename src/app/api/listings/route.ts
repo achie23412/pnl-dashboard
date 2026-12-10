@@ -40,6 +40,7 @@ type RawProduct = {
   body_html: string | null
   product_type: string
   published_at: string
+  created_at?: string
   images: { src: string }[]
   variants: { price: string; compare_at_price: string | null; available: boolean }[]
 }
@@ -100,7 +101,7 @@ export async function GET() {
         available: !!v.available,
       }))
       const descriptionText = (p.body_html || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim()
-      const issues = checkLiveProduct({ title: p.title, descriptionText, productType: p.product_type || "", images: p.images?.length || 0, variants })
+      const issues = checkLiveProduct({ title: p.title, descriptionText, productType: p.product_type || "", images: p.images?.length || 0, variants, createdAt: p.created_at || p.published_at })
       const dis = gmcBy.get(`${r.store}|${p.id}`)
       if (dis) issues.unshift(gmcIssue(dis))
       const others = new Set<string>()

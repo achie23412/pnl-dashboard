@@ -96,7 +96,13 @@ export type LiveProductInput = {
   productType: string
   images: number
   variants: { price: number; compareAt: number | null; available: boolean }[]
+  /** When the product was made in Shopify. Unknown = treated as new. */
+  createdAt?: string | null
 }
+
+// Owner decision 2026-12-10: the 70–100 title rule only applies to products made from this date on.
+// Older products were written for the old 55–70 rule and are left alone (no title-length tip).
+export const TITLE_RULE_FROM = "2026-12-10"
 
 export function checkLiveProduct(p: LiveProductInput): LiveIssue[] {
   const out: LiveIssue[] = []
@@ -126,7 +132,8 @@ export function checkLiveProduct(p: LiveProductInput): LiveIssue[] {
     out.push({ level: "warning", field: "Stock", message: "Every variant is sold out.", fix: "Check the supplier stock. If it can't be restocked, draft the product (Drafting SOP) so ad spend doesn't go to an unbuyable item.", source: "Stock" })
   // Owner decision 2026-12-10: the live stores follow the same GMC SEO listing prompt as the Product Importer
   // (70–100 characters; replaces coach Kevin's 55–70), so a product imported right never shows up here.
-  if (title && (title.length < 70 || title.length > 100) && title.length <= 150)
+  const isNew = !p.createdAt || p.createdAt.slice(0, 10) >= TITLE_RULE_FROM
+  if (isNew && title && (title.length < 70 || title.length > 100) && title.length <= 150)
     out.push({ level: "warning", field: "Title", message: `Title is ${title.length} characters (listing prompt: 70–100).`, fix: "Rewrite to 70–100 characters: Gender + Style + Pattern + Product type – key attributes + occasion, strongest keywords first.", source: "GMC SEO listing prompt" })
   const colours = COLOURS.filter((c) => has(title, c))
   if (colours.length) out.push({ level: "warning", field: "Title", message: `Colour in the title (${colours.join(", ")}).`, fix: "Move colour to the variant options and take it out of the title.", source: SOP })
