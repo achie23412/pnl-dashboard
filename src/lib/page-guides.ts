@@ -640,7 +640,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Do the fix in Shopify (click the product name) or on Price Suggestions, then click Mark done. A product drafted in Shopify turns Done by itself.",
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
       "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Click a tile or status pill to filter; click a row to read the rule.",
-      "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Apply asks twice and counts toward today's 15%. The same suggestions are also in To do's ranked list and batch.",
+      "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Each one also says what to do with the compare-at price: keep it if it stays higher than the new price, clear it if not. Never raise it. Apply asks twice and counts toward today's 15%. The same suggestions are also in To do's ranked list and batch.",
       "Numbers: units, revenue, ad spend, ROAS against breakeven, COGS, profit and margin per product. Pick the date range at the top right; red ROAS is below breakeven.",
     ],
     watch: [
@@ -768,7 +768,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Read the row: Step (for example 2/5), Price now, Next price, Target, COGS% now and next, and Orders/day on this step and on the step before.",
       "Look at Orders change. Green means orders went up, orange means a small drop, red means a drop of 15% or more.",
       "Ready means 7 days have passed on this price and orders per day dropped less than 15% (or went up): click Next step and confirm twice. Wait means fewer than 7 days, or a bigger drop. Hover the badge for the reason.",
-      "Change the price in Shopify yourself, to the new price.",
+      "Change the price in Shopify yourself, to the new price. Under Next price it says what to do with the compare-at price: keep it while it stays higher, clear it once the new price reaches it. Never raise it.",
       "Click a row to see all steps and the progress bar. Use Pause, Resume or Cancel there.",
     ],
     watch: [

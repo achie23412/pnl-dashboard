@@ -44,6 +44,9 @@ interface Suggestion {
   priority: "high" | "normal" | "low"
   metrics: Metrics
   cooldown_until: string | null
+  compare_at_now?: number | null
+  compare_at_new?: number | null
+  compare_at_note?: string
   target_price: number | null
   steps_info: string
   all_steps: LadderStepDetail[]
@@ -116,7 +119,7 @@ export function PricesTab() {
     const isMultiStep = s.all_steps && s.all_steps.length > 1
     const sign = CURRENCY_SIGN[STORE_CURRENCY[s.store] || "EUR"] || ""
     // Two confirmations; Google stores also show today's 15% feed counter
-    const ok = await confirmTwice(s.store, `${isMultiStep ? "Start a price ladder" : "Log a price change"} for "${s.product_name}" (${s.store}): ${sign}${s.current_price} → ${sign}${s.suggested_price}${isMultiStep ? ` (first step, target ${sign}${s.target_price})` : ""}.`)
+    const ok = await confirmTwice(s.store, `${isMultiStep ? "Start a price ladder" : "Log a price change"} for "${s.product_name}" (${s.store}): ${sign}${s.current_price} → ${sign}${s.suggested_price}${isMultiStep ? ` (first step, target ${sign}${s.target_price})` : ""}.${s.compare_at_note ? `\n\nCompare-at: ${s.compare_at_note}` : ""}`)
     if (!ok) return
     setApplying(key)
     try {
@@ -288,6 +291,7 @@ export function PricesTab() {
                       {isExpanded && (
                         <div className="mt-2 p-2 rounded-lg text-[11.5px] leading-relaxed" style={{ background: "rgba(255,255,255,0.02)", color: "var(--text-muted)" }}>
                           <div className="mb-1">{s.reason}</div>
+                          {s.compare_at_note && <div className="mb-1"><b>Compare-at:</b> {s.compare_at_note}</div>}
                           <div className="flex flex-wrap gap-4 mt-1 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
                             <span>Sold: {s.metrics.units_sold}</span>
                             <span>Spend: {eur(s.metrics.ad_spend)}</span>
@@ -347,6 +351,11 @@ export function PricesTab() {
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{money(s.current_price, s.store)}</td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: s.change_pct > 0 ? "var(--green)" : "var(--blue)" }}>
                       {money(s.suggested_price, s.store)}
+                      {s.compare_at_note && (
+                        <div className="text-[9.5px] font-normal" style={{ color: s.compare_at_now && !s.compare_at_new ? "#fbbf24" : "var(--text-dim)" }} title={s.compare_at_note}>
+                          {!s.compare_at_now ? "no compare-at" : s.compare_at_new ? `was ${money(s.compare_at_new, s.store)} (keep)` : `clear was ${money(s.compare_at_now, s.store)}`}
+                        </div>
+                      )}
                       {s.steps_info && (
                         <div className="text-[9.5px] font-normal" style={{ color: "var(--text-dim)" }}>{s.steps_info}</div>
                       )}

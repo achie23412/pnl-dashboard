@@ -22,6 +22,8 @@ interface Ladder {
   current_step: number
   current_price: number
   next_price: number | null
+  compare_at_now?: number | null
+  compare_at_note?: string
   is_last: boolean
   total_steps: number
   max_drop_pct: number
@@ -163,7 +165,7 @@ export default function PriceLadderPage() {
     // Moving to the next price: two confirmations; Google stores also show today's 15% feed counter
     if (action === "advance" && l) {
       const sign = CURRENCY_SIGN[STORE_CURRENCY[l.store] || "EUR"] || ""
-      if (!(await confirmTwice(l.store, `Move "${l.product_name}" (${l.store}) to the next price: ${sign}${l.current_price} → ${sign}${l.next_price ?? "?"}.`))) return
+      if (!(await confirmTwice(l.store, `Move "${l.product_name}" (${l.store}) to the next price: ${sign}${l.current_price} → ${sign}${l.next_price ?? "?"}.${l.compare_at_note ? `\n\nCompare-at: ${l.compare_at_note}` : ""}`))) return
     }
     setActing(ladderId)
     try {
@@ -474,6 +476,11 @@ export default function PriceLadderPage() {
                       </td>
                       <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: l.next_price ? "var(--accent)" : "var(--text-dim)" }}>
                         {l.next_price ? money(l.next_price, l.store) : "—"}
+                        {l.compare_at_note && l.status === "active" && !l.is_last && (
+                          <div className="text-[9.5px] font-normal max-w-[180px] ml-auto" style={{ color: "var(--text-dim)" }} title={l.compare_at_note}>
+                            {l.compare_at_now ? `was ${money(l.compare_at_now, l.store)}: ` : ""}{l.compare_at_note.split(":")[0].split(" (")[0]}
+                          </div>
+                        )}
                       </td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-dim)" }}>
                         {money(l.target_price, l.store)}

@@ -3,6 +3,8 @@ import { generateSteps } from "@/lib/price-ladder-steps"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
+import { STORE_CURRENCY } from "@/lib/currency"
+import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { checkLadder, catalogUnits, stepDates, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
 
 export const maxDuration = 30
@@ -122,6 +124,9 @@ export async function GET(req: NextRequest) {
     type Row = Record<string, unknown> & { id: number; store: string; product_name: string; current_step: number; created_at: string; max_drop_pct?: number | null }
     const logRows = logs as { ladder_id: number; changed_at: string }[]
 
+    // Live compare-at per store, for what to do with it at the next step's price
+    const live = await liveCompareAt((ladders || []).filter((l: Row) => l.status === "active").map((l: Row) => l.store as string)).catch(() => new Map())
+    const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
     const enriched = await Promise.all((ladders || []).map(async (ladder: Row) => {
       const steps: number[] = (ladder.steps as number[]) || []
       const currentStep = (ladder.current_step as number) || 0
@@ -201,6 +206,11 @@ export async function GET(req: NextRequest) {
         max_drop_pct: maxDrop,
         can_advance: canAdvance,
         advance_reason: advanceReason,
+        ...(nextPrice && ladder.status === "active" ? (() => {
+          const m = live.get(ladder.store as string)
+          const hit = m?.get(normTitle(ladder.product_name as string))
+          return compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, nextPrice, SIGN[STORE_CURRENCY[ladder.store as string] || "EUR"] || "")
+        })() : {}),
       }
     }))
 

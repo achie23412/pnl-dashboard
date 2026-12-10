@@ -4,6 +4,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
 import { TRANSACTION_FEE_RATE } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
+import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 
 export const maxDuration = 30
 
@@ -58,6 +59,10 @@ export interface PriceSuggestion {
     margin_pct: number | null
   }
   cooldown_until: string | null
+  // Compare-at price to go with the change (live from the store; never raised, see lib/compare-at.ts)
+  compare_at_now?: number | null
+  compare_at_new?: number | null
+  compare_at_note?: string
   target_price: number | null
   steps_info: string
   all_steps: LadderStepDetail[]
@@ -342,6 +347,15 @@ export async function GET(req: NextRequest) {
           s.cooldown_until = cooldownEnd.toISOString()
         }
       }
+    }
+
+    // Compare-at: read live per store, then what to do with it at the new price
+    const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
+    const live = await liveCompareAt(suggestions.map((s) => s.store)).catch(() => new Map())
+    for (const s of suggestions) {
+      const m = live.get(s.store)
+      const hit = m?.get(normTitle(s.product_name))
+      Object.assign(s, compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, s.suggested_price, SIGN[STORE_CURRENCY[s.store] || "EUR"] || ""))
     }
 
     const increases = suggestions.filter(s => s.change_pct > 0).length

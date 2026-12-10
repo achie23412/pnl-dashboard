@@ -338,7 +338,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
   product_name: string; store: string; current_price: number; suggested_price: number; change_pct: number
-  rule: string; rule_id: string; reason: string; priority: "high" | "normal" | "low"; cooldown_until: string | null
+  rule: string; rule_id: string; reason: string; priority: "high" | "normal" | "low"; cooldown_until: string | null; compare_at_note?: string
   metrics: { roas: number; be_roas: number | null; units_sold: number; ad_spend: number; margin_pct: number | null }
 }
 export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) => string): Alert[] {
@@ -355,7 +355,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       rule: `Price Suggestions: ${p.rule}`,
       issue: `${up ? "Raise" : "Lower"} price ${c}${p.current_price} → ${c}${p.suggested_price} (${up ? "+" : ""}${p.change_pct}%)`,
       why: [p.reason, `ROAS ${p.metrics.roas.toFixed(2)}x${p.metrics.be_roas ? ` · breakeven ${p.metrics.be_roas.toFixed(2)}x` : ""}${p.metrics.margin_pct != null ? ` · margin ${p.metrics.margin_pct.toFixed(0)}%` : ""} · ${p.metrics.units_sold} sold`],
-      fix: "Open the Prices tab and click Apply (or Start ladder), then change the price in Shopify. Apply counts toward today's 15%.",
+      fix: `Open the Prices tab and click Apply (or Start ladder), then change the price in Shopify.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Apply counts toward today's 15%.`,
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
       numbers: { spend30: p.metrics.ad_spend, revenue30: p.metrics.ad_spend * p.metrics.roas, units30: p.metrics.units_sold, beRoas: p.metrics.be_roas },
@@ -364,7 +364,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
 }
 
 // Price Ladder steps that are ready today. They're scheduled, so they get today's feed room before anything else.
-export interface LadderInput { id: number; store: string; product_name: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string }
+export interface LadderInput { id: number; store: string; product_name: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string; compare_at_note?: string }
 export function ladderAlerts(list: LadderInput[], sign: (store: string) => string): Alert[] {
   return list.filter((l) => l.status === "active" && l.can_advance && !l.is_last && l.next_price != null).map((l) => ({
     id: `ladder|${l.store}|${l.id}`,
@@ -375,7 +375,7 @@ export function ladderAlerts(list: LadderInput[], sign: (store: string) => strin
     rule: "Price Ladder",
     issue: `Next ladder step ${sign(l.store)}${l.current_price} → ${sign(l.store)}${l.next_price}`,
     why: [l.advance_reason],
-    fix: "Open Price Ladder and click Next step, then change the price in Shopify. It counts toward today's 15%.",
+    fix: `Open Price Ladder and click Next step, then change the price in Shopify.${l.compare_at_note ? ` Compare-at: ${l.compare_at_note}` : ""} It counts toward today's 15%.`,
     caveat: null,
     action: { href: "/price-ladder", label: "Open Price Ladder" },
   }))
