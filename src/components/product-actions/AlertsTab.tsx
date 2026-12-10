@@ -291,8 +291,17 @@ export function AlertsTab() {
                     <span className="w-2 h-2 rounded-full" style={{ background: STORE_COLORS[store] || "#666" }} />
                     <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>{store}</span>
                     <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                      {today.length} today{eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
-                      {r?.limit ? ` · room left ${r.left} (drafts ${r.draftsLeft})` : " · no feed limit"}
+                      {(() => {
+                        // Share of the feed: today's batch plus what already changed today (target 10–15%, never over 20%)
+                        const feed = r?.limit && r.pct ? Math.round((r.limit * 100) / r.pct) : 0
+                        const pctToday = feed ? Math.round(((r!.used + today.length) / feed) * 1000) / 10 : null
+                        return <>
+                          {today.length} today{pctToday != null ? ` = ${pctToday}% of the feed${r!.used ? ` (incl. ${r!.used} already changed)` : ""}` : ""}
+                          {pctToday != null && pctToday < 10 ? " · under 10%: no more fixes worth doing today" : ""}
+                          {eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
+                          {r?.limit ? ` · room left ${r.left} (drafts ${r.draftsLeft})` : " · no feed limit"}
+                        </>
+                      })()}
                     </span>
                     {today.some((a) => applyOf(a)) && (() => {
                       const ids = today.filter((a) => applyOf(a)).map((a) => a.id)
@@ -304,7 +313,7 @@ export function AlertsTab() {
                     <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Today&apos;s 15% target is used: nothing more planned for this store today.</div>
                   ) : (
                     <ol className="space-y-1">
-                      {today.map((a) => {
+                      {today.map((a, i) => {
                         const kind = actionOf(a)
                         const link = shopifyLink(a)
                         return (
@@ -312,7 +321,7 @@ export function AlertsTab() {
                             {applyOf(a)
                               ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
-                            <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>#{rankOf.get(a.id)}</span>
+                            <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}.</span>
                             <Badge tone={kind === "draft" ? "red" : kind === "fix" ? "amber" : "blue"}>{ACTION_LABEL[kind]}</Badge>
                             <span className="truncate" style={{ color: "var(--text)" }} title={a.issue}>
                               {a.product ? (link ? <a href={link} target="_blank" rel="noreferrer" className="underline">{a.product}</a> : a.product) : a.issue}
