@@ -48,6 +48,7 @@ export interface Alert {
   fix: string
   caveat: string | null
   action?: { href: string; label: string } // button to where it gets fixed
+  numbers?: { spend30: number; revenue30: number; units30: number; beRoas: number | null } // for ranking when no product facts are found
 }
 
 // Products disapproved in Google Merchant Center (from /api/gmc-disapproved) as critical alerts
@@ -357,6 +358,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       fix: "Open the Prices tab and click Apply (or Start ladder), then change the price in Shopify. Apply counts toward today's 10%.",
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
+      numbers: { spend30: p.metrics.ad_spend, revenue30: p.metrics.ad_spend * p.metrics.roas, units30: p.metrics.units_sold, beRoas: p.metrics.be_roas },
     } satisfies Alert
   })
 }
@@ -394,7 +396,8 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   }
   const covered = new Map<string, string>()
   const keep = open.filter((a) => {
-    const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && order[actionOf(b)] < order[actionOf(a)])
+    // Same product twice (e.g. a "ROAS is falling" raise and a price suggestion): the higher-ranked one stays
+    const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && order[actionOf(b)] <= order[actionOf(a)])
     if (winner) { covered.set(a.id, `${ACTION_LABEL[actionOf(winner)]} covers this: ${winner.issue}`); return false }
     return true
   })

@@ -142,7 +142,7 @@ export function AlertsTab() {
     const kind = actionOf(a)
     const pct = Number(a.issue.match(/\(([+-]?\d+(?:\.\d+)?)%\)/)?.[1] ?? 10)
     prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null }
-      : scoreChange({ action: kind === "ladder" ? "raise" : kind, m: f, changePct: pct }))
+      : scoreChange({ action: kind === "ladder" ? "raise" : kind, m: f, changePct: pct, spend30: a.numbers?.spend30, revenue30: a.numbers?.revenue30, units30: a.numbers?.units30, beRoas: a.numbers?.beRoas ?? undefined }))
   }
   // One ranked list for every kind of fix, from the numbers: euros per month at stake (with trend) first,
   // then how urgent (critical before warning), then fix before draft before raise when equal.
