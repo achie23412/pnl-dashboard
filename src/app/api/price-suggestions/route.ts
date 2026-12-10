@@ -175,6 +175,34 @@ function generateAllSteps(
   return steps
 }
 
+// Coach Kevin (Slack, 10 Dec 2026): "your top 10 bestsellers you can duplicate at a higher price, with a slightly
+// changed title and description. Say 10 products all sold 15x: duplicate them and list them at 28/30% COGS. Those
+// often pick up too." Google stores, top 10 by units sold in the period (5+ sold), only when the 30% price is
+// clearly above today's price. The copy is made as a draft (owner rule); the original stays as it is.
+const DUP_MIN_UNITS = 5
+const DUP_COGS_PCT = 30
+type DuplicateIdea = {
+  product_name: string; store: string; units_sold: number; current_price: number; cogs_local: number
+  cogs_pct_now: number; duplicate_price: number; rank: number
+}
+const to95 = (raw: number) => (Math.ceil(raw) - 0.05 >= raw ? Math.ceil(raw) - 0.05 : Math.ceil(raw) + 0.95)
+function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): DuplicateIdea[] {
+  const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
+  const out: DuplicateIdea[] = []
+  for (const store of GOOGLE_STORES) {
+    const top = products.filter((p) => p.store === store && p.units_sold >= DUP_MIN_UNITS).sort((a, b) => b.units_sold - a.units_sold).slice(0, 10)
+    top.forEach((p, i) => {
+      const price = resolvePrice(p)
+      const cogs = p.cogs_usd != null ? Math.round(p.cogs_usd * (perEur(STORE_CURRENCY[store] || "EUR") / perEur("USD")) * 100) / 100 : null
+      if (!cogs || !price) return
+      const dup = Math.round(to95(cogs / (DUP_COGS_PCT / 100)) * 100) / 100
+      if (dup <= price * 1.05) return // already near 30% COGS: a copy at the same price adds nothing
+      out.push({ product_name: p.product_name, store, units_sold: p.units_sold, current_price: price, cogs_local: cogs, cogs_pct_now: Math.round((cogs / price) * 1000) / 10, duplicate_price: dup, rank: i + 1 })
+    })
+  }
+  return out
+}
+
 function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[], fx: { USD: number; GBP: number; AUD: number }): PriceSuggestion[] {
   const suggestions: PriceSuggestion[] = []
   // COGS are USD, prices are in the store currency: convert before comparing
@@ -307,9 +335,10 @@ const cachedSuggestions = unstable_cache(
     const catalog = await catalogRes.json()
     const products: CatalogProduct[] = catalog.products || []
     const stores: StoreSummary[] = catalog.stores || []
-    return { suggestions: generateSuggestions(products, stores, await fetchLatestEurRates()), period: catalog.period }
+    const fx = await fetchLatestEurRates()
+    return { suggestions: generateSuggestions(products, stores, fx), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v5"],
+  ["price-suggestions-v6"],
   { revalidate: 1800 },
 )
 
@@ -325,7 +354,7 @@ export async function GET(req: NextRequest) {
 
     const sb = getServiceClient()
     // "Raise before draft" is one raise only: raised 7–45 days ago → off the list (under 1.9 it is drafted instead)
-    const { data: olderRaises } = await sb.from("price_changes").select("product_name, store, created_at")
+    const { data: olderRaises } = await sb.from("price_changes").select("product_name, store, created_at").neq("rule", "duplicate")
       .eq("status", "applied").gte("created_at", new Date(Date.now() - 45 * 86400000).toISOString())
       .lt("created_at", new Date(Date.now() - 7 * 86400000).toISOString())
     if (olderRaises?.length) {
@@ -369,6 +398,11 @@ export async function GET(req: NextRequest) {
       Object.assign(s, compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, s.suggested_price, SIGN[STORE_CURRENCY[s.store] || "EUR"] || ""))
     }
 
+    // Bestseller duplicates already made (any time) drop off the list
+    const { data: dupDone } = await sb.from("price_changes").select("product_name, store").eq("rule", "duplicate")
+    const made = new Set((dupDone || []).map((d) => `${d.product_name}::${d.store}`))
+    const duplicates = (base.duplicates || []).filter((d) => !made.has(`${d.product_name}::${d.store}`))
+
     const increases = suggestions.filter(s => s.change_pct > 0).length
     const decreases = suggestions.filter(s => s.change_pct < 0).length
     const avgImpact = suggestions.length > 0
@@ -377,6 +411,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       suggestions,
+      duplicates,
       summary: {
         total: suggestions.length,
         increases,

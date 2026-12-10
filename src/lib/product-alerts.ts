@@ -392,7 +392,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       rule: `Price Suggestions: ${p.rule}`,
       issue: `${up ? "Raise" : "Lower"} price ${c}${p.current_price} → ${c}${p.suggested_price} (${up ? "+" : ""}${p.change_pct}%)`,
       why: [p.reason, `ROAS ${p.metrics.roas.toFixed(2)}x${p.metrics.be_roas ? ` · breakeven ${p.metrics.be_roas.toFixed(2)}x` : ""}${p.metrics.margin_pct != null ? ` · margin ${p.metrics.margin_pct.toFixed(0)}%` : ""} · ${p.metrics.units_sold} sold`],
-      fix: `Tick it and click the store's Approve and apply: the new price goes to Shopify on every variant${(p.all_steps?.length || 0) > 1 && p.target_price ? ", and a Price Ladder starts (next steps by themselves, one a day)" : ""}.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Counts toward today's 15%.`,
+      fix: `Tick it and click the store's Approve and apply: the new price goes to Shopify on every variant${(p.all_steps?.length || 0) > 1 && p.target_price ? ", and a Price Ladder starts (each next step goes by itself after 7 days, if orders held)" : ""}.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Counts toward today's 15%.`,
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
       apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [] },

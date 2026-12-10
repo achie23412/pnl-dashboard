@@ -5,11 +5,11 @@ import { applyLadderStep } from "@/lib/product-apply"
 
 export const maxDuration = 120
 
-// Daily (06:45 UTC = 07:45 Amsterdam in winter). Moves every active ladder one step in Shopify by itself
-// (owner + coach Kevin, 10 Dec 2026: steps can go daily, until the target), once per day per ladder,
-// before anything else that day, so it takes its feed room first. Automatic steps stay within the store's
-// 15% target (never the 20% maximum); a step that doesn't fit waits for the next morning.
-// The orders check below still runs for information (after 7 days on a step). Pause a ladder on the page to stop it.
+// Daily (06:45 UTC = 07:45 Amsterdam in winter), before anything else that day, so ladder steps take their
+// feed room first. After 7 full days on a step it compares orders per day with the step before (coach Kevin,
+// 10 Dec 2026: "afwachten, niet te snel"). Drop under 15% (or up) = ready → the next step goes to Shopify by
+// itself, within the store's 15% target (never the 20% maximum; no room → tried again next morning).
+// Bigger drop = wait: stays on this price. Pause a ladder on the page to stop it.
 // Needs the columns from supabase/price-ladder-check.sql; without them the page works the check out live.
 export async function GET(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -53,14 +53,6 @@ export async function GET(req: NextRequest) {
       continue
     }
 
-    // One step a day: skip a ladder that already stepped today (e.g. approved by hand this morning)
-    const last = (logs || []).filter((l) => l.ladder_id === ladder.id).map((l) => String(l.changed_at)).sort().pop() || String(ladder.created_at)
-    if (last.slice(0, 10) < new Date().toISOString().slice(0, 10)) {
-      const r = await applyLadderStep(ladder, "Price Ladder (automatic)", "target").catch((e: unknown) => ({ ok: false, msg: e instanceof Error ? e.message : String(e) }))
-      stepped.push({ product: ladder.product_name, store: ladder.store, ok: r.ok, msg: r.msg })
-      continue
-    }
-
     const check = await checkLadder(ladder, logs || [], units)
     if (!check) {
       notYet.push(ladder.product_name)
@@ -76,6 +68,11 @@ export async function GET(req: NextRequest) {
     }).eq("id", ladder.id)
     if (error && !saveError) saveError = /column/i.test(error.message) ? `${error.message} (run supabase/price-ladder-check.sql)` : error.message
     results.push({ product: ladder.product_name, store: ladder.store, status: check.status, reason: check.reason })
+    // Orders held after 7+ days on this step → next step goes to Shopify now (Kevin: wait, not too fast)
+    if (check.status === "ready") {
+      const r = await applyLadderStep(ladder, "Price Ladder (automatic)", "target").catch((e: unknown) => ({ ok: false, msg: e instanceof Error ? e.message : String(e) }))
+      stepped.push({ product: ladder.product_name, store: ladder.store, ok: r.ok, msg: r.msg })
+    }
   }
 
   return NextResponse.json({

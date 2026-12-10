@@ -602,6 +602,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
       "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Click a tile or status pill to filter; click a row to read the rule.",
       "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Rules: Review (Google, ROAS 1.9–2.2, €30+ spend) +10% once; Google stores: a product whose own break-even ROAS is above 1.9 (Kevin's keep-live line) is raised toward 1.9 in steps of max 10%, and Google prices are never cut by cost (Kevin prices from competitors); Lumé uses TSA's USA band (break-even 1.3–1.4): raise above 1.4, lower under 1.3 with $30+ spend and ROAS 2.2 or less, never so far that ROAS falls under 1.4.",
+      "Prices also lists Bestseller duplicates (coach Kevin): each Google store's top 10 sellers (5+ sold in 30 days) with a copy price at about 30% COGS. Create duplicate (draft) writes a new title and description with the GMC SEO prompt and makes the copy as a draft; the original stays live. Check it in Shopify (and connect it in USAdrop) before you publish.",
       "Numbers: units, revenue, ad spend, ROAS against breakeven, COGS, profit and margin per product. Pick the date range at the top right; red ROAS is below breakeven.",
     ],
     watch: [
@@ -722,23 +723,23 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/price-ladder": {
-    what: "Raise a product's price in small steps instead of one big jump. Each active ladder moves one step a day in Shopify by itself (every morning at 07:45) until it reaches the target.",
+    what: "Raise a product's price in small steps instead of one big jump. After 7 days on a price, if orders held, the next step goes to Shopify by itself (morning run, 07:45), until the target.",
     steps: [
       "Click a tile to see only those: Active ladders, Ready for next step or Completed. Click it again to see all.",
       "To start a ladder, click New ladder. Pick the Store and the Product, check the Current price and type the Target price. Click Create ladder and confirm twice.",
       "Read the row: Step (for example 2/5), Price now, Next price, Target, COGS% now and next, and Orders/day on this step and on the step before.",
       "Look at Orders change. Green means orders went up, orange means a small drop, red means a drop of 15% or more.",
-      "Due today means the next step goes to Shopify in the morning run. Stepped today means it moved already; the next one goes tomorrow. Click Next step to move it now instead (confirm twice).",
+      "Ready means 7 days have passed on this price and orders per day dropped less than 15% (or went up): the next step goes to Shopify by itself in the 07:45 run. Wait means fewer than 7 days, or a bigger drop. Click Next step to move it now instead (confirm twice).",
       "Next step changes the price in Shopify itself, on every variant. Under Next price it says what happens to the compare-at price: kept while it stays higher, cleared once the new price reaches it, never raised.",
       "Click a row to see all steps and the progress bar. Use Pause, Resume or Cancel there.",
     ],
     watch: [
-      "A ladder starts by itself when you approve a big raise (more than 10%) in Product Actions: step 1 goes to Shopify and the ladder is made. Each next step then goes to Shopify by itself, one per day.",
-      "Watch Orders/day: if a product stops selling after a step, Pause the ladder (coach Kevin: you can go daily, or wait to see what momentum does).",
+      "A ladder starts by itself when you approve a big raise (more than 10%) in Product Actions: step 1 goes to Shopify and the ladder is made. Each next step then goes to Shopify by itself after 7 days, if orders dropped less than 15%.",
+      "Watch Orders/day: if a product stops selling after a step, Pause the ladder (coach Kevin: wait and see what momentum does, not too fast).",
       "Orders/day is counted over the days on this step, compared with the step before (for information).",
       "The morning run goes before anything else that day, so ladder steps take their feed room first. Automatic steps stay within the 15% target, never up to the 20% maximum.",
       "Steps end in .95 and are about 3 apart in the store's own currency (USD, GBP or EUR).",
-      "Each price step of a Google store counts toward the 15% feed limit of that day. Product Actions shows per store how many ladder steps go first each morning.",
+      "Each price step of a Google store counts toward the 15% feed limit of that day. Product Actions shows per store how many ready ladder steps go first in the morning run.",
       "Kevin: a product with 70%+ COGS skips the ladder and goes straight to 32% COGS in one change (Prices tab). Applying a new price cancels a running ladder for that product.",
     ],
     connects: [
