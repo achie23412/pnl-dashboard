@@ -5,15 +5,12 @@
 // and what to list next per category. Dates come from the same calendar as the Calendar
 // page and the to-do list (src/lib/calendar-hardcoded.ts + season schedule).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
-import { ProductLink } from "@/components/ProductLink"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { HARDCODED_EVENTS } from "@/lib/calendar-hardcoded"
-import { PeakAlerts, VisitorLinesPanel, useSeasonVisits } from "@/components/SeasonVisits"
-import { useCoverage, coverageOf, SellersCell } from "@/components/KeywordCoverage"
+import { PeakAlerts, useSeasonVisits } from "@/components/SeasonVisits"
 import {
   MONTHS, COUNTRIES, STATUS_LABEL, SEASON_COLOR, seasonOfMonth, timing, statusFor, indexTitles, coveredBy,
   decodeExport, parseKeywordPlanner, categoryOf, type Status, type Timing, type TitleIndex,
@@ -22,7 +19,6 @@ import {
 type DbKeyword = { country: string; keyword: string; category: string | null; months: number[]; avg_monthly: number; uploaded_at: string; source?: string | null }
 type Suggestion = { id: number; created_at: string; keyword: string; country: string; category: string | null; why: string | null; status: string; note: string | null; decided_at: string | null }
 type CatalogProduct = { product_name: string; store: string; units_sold: number; sales_revenue: number; ad_spend: number | null; roas: number | null; be_roas: number | null; product_ids?: string[] }
-type StoreSummary = { store: string; revenue: number; ad_spend: number; roas: number | null; be_roas: number | null }
 type SeasonData = { hidden?: number; keywords: DbKeyword[]; suggestions: Suggestion[]; titles: { store: string; title: string }[]; stores: string[]; updatedAt: string }
 type Tone = "red" | "green" | "amber" | "blue" | "grey" | "accent"
 
@@ -89,7 +85,7 @@ export default function SeasonBoardPage() {
   const [country, setCountry] = useState("US")
   const [month, setMonth] = useState(nowMonth)
   const [data, setData] = useState<SeasonData | null>(null)
-  const [catalog, setCatalog] = useState<{ products: CatalogProduct[]; stores: StoreSummary[] } | null>(null)
+  const [catalog, setCatalog] = useState<{ products: CatalogProduct[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const visits = useSeasonVisits()
   const [msg, setMsg] = useState<string | null>(null)
@@ -101,6 +97,8 @@ export default function SeasonBoardPage() {
   const [showSettings, setShowSettings] = useState(false)
   const [sug, setSug] = useState({ keyword: "", country: "US", category: "", why: "" })
   const [openCat, setOpenCat] = useState<string | null>(null)
+  const [showAll, setShowAll] = useState(false)
+  const [showSug, setShowSug] = useState(false)
 
   useEffect(() => {
     try { const v = Number(localStorage.getItem("season-minvol")); if (v > 0) setMinVol(v) } catch {}
@@ -108,11 +106,9 @@ export default function SeasonBoardPage() {
   // deep link: ?show=list_now, ?show=push_budget or ?show=phase_out
   useEffect(() => {
     const show = new URLSearchParams(window.location.search).get("show")
-    if (show === "list_now" || show === "push_budget" || show === "phase_out") setFilter(show)
+    if (show === "list_now" || show === "push_budget" || show === "phase_out") { setFilter(show); setShowAll(true) }
   }, [])
 
-  // Competitor coverage per keyword (Find Competitors data) for this country
-  const cov = useCoverage(country)
   const countryRef = useRef(country)
   countryRef.current = country
   const load = useCallback(async (silent = false) => {
@@ -130,8 +126,8 @@ export default function SeasonBoardPage() {
   const loadCatalog = useCallback((silent = false) =>
     fetch("/api/product-catalog?store=all").then((r) => r.json()).then((d) => {
       if (silent && d.error) return // keep the old numbers
-      setCatalog({ products: d.products || [], stores: d.stores || [] })
-    }).catch(() => { if (!silent) setCatalog({ products: [], stores: [] }) }), [])
+      setCatalog({ products: d.products || [] })
+    }).catch(() => { if (!silent) setCatalog({ products: [] }) }), [])
   useEffect(() => { loadCatalog() }, [loadCatalog])
   useLiveReload(() => Promise.all([load(true), loadCatalog(true)]))
 
@@ -166,7 +162,7 @@ export default function SeasonBoardPage() {
   const tile = (st: Status, sub: string) => ({
     sub: `${sub} · ${filter === st ? "showing only these, click again for all" : "click to see only these"}`,
     active: filter === st,
-    onClick: () => { setPage(0); if (filter === st) setFilter("all"); else { setFilter(st); jump() } },
+    onClick: () => { setPage(0); if (filter === st) setFilter("all"); else { setFilter(st); setShowAll(true); jump() } },
   })
 
   // Calendar events (same source as the Calendar page and the to-do list) in the selected month
@@ -253,15 +249,6 @@ export default function SeasonBoardPage() {
     load()
   }
 
-  // Store budget board (kept from the old Season Board)
-  const budget = (catalog?.stores || []).filter((s) => s.ad_spend > 0).map((s) => {
-    const sp = (catalog?.products || []).filter((p) => p.store === s.store)
-    const advice: [string, Tone, string] = s.roas && s.be_roas && s.roas > s.be_roas * 1.3 ? ["Scale", "green", "ROAS above 1.3× breakeven"] : s.roas && s.be_roas && s.roas < s.be_roas ? ["Cut", "red", "ROAS below breakeven"] : ["Hold", "amber", "Within range"]
-    return { ...s, winners: sp.filter((p) => (p.roas || 0) > 2.5 && p.units_sold >= 2).length, losers: sp.filter((p) => p.be_roas != null && p.roas != null && p.roas < p.be_roas && (p.ad_spend || 0) > 20).length, advice }
-  })
-  const rising = (catalog?.products || []).filter((p) => (p.roas || 0) > 2.5 && p.units_sold >= 3 && (p.ad_spend || 0) > 20).sort((a, b) => (b.roas || 0) - (a.roas || 0)).slice(0, 6)
-  const declining = (catalog?.products || []).filter((p) => (p.ad_spend || 0) >= 20 && p.roas != null && p.roas > 0 && ((p.be_roas && p.roas < p.be_roas) || (p.roas < 1.5 && p.units_sold <= 1))).sort((a, b) => (a.roas || 0) - (b.roas || 0)).slice(0, 6)
-  const movers: [string, CatalogProduct[], string][] = [["Going up (ROAS > 2.5, 3+ sales)", rising, "var(--green)"], ["Going down (below breakeven)", declining, "#ff453a"]]
 
   const hasData = (data?.keywords.length || 0) > 0
   const fromTrends = (data?.keywords || []).some((kw) => kw.source === "keyword_planner+trends")
@@ -273,7 +260,7 @@ export default function SeasonBoardPage() {
     <PageShell
       title="Seasons"
       breadcrumb="Front End → Seasons"
-      description="What customers search for, per country and month. Shows which keywords to list before searches go up, and which stores still miss them. Data: a Google Ads Keyword Planner file per country. Dates are the same as on the Calendar and the to-do list."
+      description="Plan our own stores by the season: what to add this month, when to spend more and when to spend less. (Looking for new competitor stores? That is Find Competitors.) Data: a Google Ads Keyword Planner file per country; dates match the Calendar and the to-do list."
       actions={
         <>
           <PillSelect label="Country" value={country} onChange={(v) => { setCountry(v); setSug((s) => ({ ...s, country: v })) }} options={COUNTRY_OPTIONS} align="right" />
@@ -288,7 +275,7 @@ export default function SeasonBoardPage() {
         { label: "List now", value: String(counts.list_now || 0), ...tile("list_now", "list now so Google knows them before searches go up") },
         { label: "Push budget", value: String(counts.push_budget || 0), ...tile("push_budget", "searches are going up: should be live") },
         { label: "Phase out", value: String(counts.phase_out || 0), ...tile("phase_out", "past the top: spend less") },
-        { label: "Keywords", value: String(rows.length), sub: `${country}${data?.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}` : ""} · click to see all`, onClick: () => { setPage(0); setFilter("all"); jump() } },
+        { label: "Keywords", value: String(rows.length), sub: `${country}${data?.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}` : ""} · click to see all`, onClick: () => { setPage(0); setFilter("all"); setShowAll(true); jump() } },
       ]}
     >
       {showSettings && (
@@ -305,12 +292,11 @@ export default function SeasonBoardPage() {
       {error && <Notice tone="error">Could not load Seasons: {error}.</Notice>}
 
       {fromTrends && (
-        <Notice tone="info">
-          The months are estimates. Keyword Planner only gives our Google Ads accounts rounded averages. So we take each keyword&apos;s average (Keyword Planner) and spread it over the year with the Google Trends line of its main clothing word (e.g. &quot;wool coat&quot;, &quot;maxi dress&quot;). Last 12 months, per country. US: almost all US clothing searches had the same jump in April and May. We removed it and used the UK line instead. The timing per clothing type is reliable. The exact numbers are estimates (Keyword Planner rounds to 50 / 500 / 5K / 50K / 500K for these accounts).{data?.hidden ? ` ${data.hidden} brand or non-clothing searches are hidden.` : ""}
-        </Notice>
+        <details className="mb-4 text-[12px]" style={{ color: "var(--text-dim)" }}>
+          <summary className="cursor-pointer">The search numbers are estimates: the timing per clothing type is reliable, the exact numbers are not. How it works</summary>
+          <div className="mt-1.5 leading-relaxed">Keyword Planner only gives our Google Ads accounts rounded averages (50 / 500 / 5K / 50K / 500K). So we take each keyword&apos;s average and spread it over the year with the Google Trends line of its main clothing word (e.g. &quot;wool coat&quot;), last 12 months, per country. US: almost all US clothing searches had the same jump in April and May, so we used the UK line instead.{data?.hidden ? ` ${data.hidden} brand or non-clothing searches are hidden.` : ""}</div>
+        </details>
       )}
-
-      <VisitorLinesPanel data={visits.data} error={visits.error} market={country} onReload={visits.reload} />
 
       {/* Year strip */}
       <Panel className="mb-4" title="The year" sub={`Click a month to plan ahead. Store for ${country}: ${stores.join(", ") || "none"}. We check its live products for each keyword.`}>
@@ -367,72 +353,8 @@ export default function SeasonBoardPage() {
 
       {data && hasData && (
         <>
-          {/* List now */}
-          <Panel className="mb-4" pad={false} title={`List now: ${MONTHS[month]} · ${country}`} sub="Keywords whose searches start going up next month. Missing = the store has no live product with all the words of the keyword.">
-            {listNow.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No keyword starts going up next month.</div> : (
-              <div className="overflow-x-auto">
-                <table className="w-full whitespace-nowrap">
-                  <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Spend more from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Live in stores</th><th className={`${TH} text-left`} title="Tracked competitors in this market that sell it / how many we want (Find Competitors). Rising keywords with too few: open Find stores before the season starts.">Competitors</th></tr></thead>
-                  <tbody>
-                    {listNow.map((r) => (
-                      <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
-                        <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}</td>
-                        <td className={TD} style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</td>
-                        <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
-                        <td className={TD}><span className="flex flex-wrap gap-1">{r.covered.map((c) => <Badge key={c.store} tone={c.n ? "green" : "red"}>{c.n ? `${c.store}: ${c.n} live` : `Missing: ${c.store}`}</Badge>)}</span></td>
-                        <td className={TD}><SellersCell info={cov ? coverageOf(cov.map, r.keyword, r.avg_monthly) : undefined} keyword={r.keyword} market={country} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
-
-          {/* All keywords */}
-          <div id="all-keywords" />
-          <Panel className="mb-4" title="All keywords" sub="How the timing works. Climb month = the first month searches are 15% of the way from the lowest month to the top month (Dashboard Guide §7 says 15% of the top; same result when the quiet months are near zero). List by = one month before the climb (Google picks it up, low spend). Push budget = spend more from the climb month. Evergreen = even the quietest month has 60%+ of the top. Phase out does not mean delete: just stop spending on it. Source: Dashboard Guide §7.">
-            <FilterBar>
-              <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} placeholder="Search keywords…" className="px-3 py-1.5 rounded-lg text-[12.5px] w-[220px]" style={field} />
-              {(["all", "list_now", "indexing", "push_budget", "at_peak", "phase_out", "evergreen", "off_season"] as const).map((f) => (
-                <Button key={f} size="sm" variant={filter === f ? "primary" : "secondary"} onClick={() => { setFilter(f); setPage(0) }}>
-                  {f === "all" ? "All" : STATUS_LABEL[f]}{f !== "all" && <span style={{ opacity: 0.6 }}>{counts[f] || 0}</span>}
-                </Button>
-              ))}
-            </FilterBar>
-            <div className="overflow-x-auto -mx-4">
-              <table className="w-full whitespace-nowrap">
-                <thead><tr style={{ color: "var(--text-dim)" }}>
-                  <th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>12-month trend</th><th className={`${TH} text-right`}>Avg / month</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`} title="List by this month → spend more from this month">List → push</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`} title="Stores with a live product for this keyword">Coverage</th><th className={`${TH} text-left`} title="Tracked competitors in this market that sell it / how many we want (Find Competitors). Rising keywords with too few: open Find stores before the season starts.">Competitors</th>
-                </tr></thead>
-                <tbody>
-                  {filtered.slice(page * PAGE, page * PAGE + PAGE).map((r) => {
-                    const missing = r.covered.filter((c) => c.n === 0)
-                    return (
-                      <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
-                        <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}<div className="text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>{r.category}</div></td>
-                        <td className={TD}><Spark months={r.months} now={month} /></td>
-                        <td className={`${TD} text-right tabular-nums`}>{k(r.avg_monthly)}</td>
-                        <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
-                        <td className={TD}>{r.t.evergreen ? <span style={{ color: "var(--text-dim)" }}>year-round</span> : <>{MONTHS[r.t.listBy]} → <span style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</span></>}</td>
-                        <td className={TD}><Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge></td>
-                        <td className={TD}><span className="tabular-nums">{r.covered.filter((c) => c.n > 0).length}/{r.covered.length}</span> {missing.length > 0 && <Badge tone="red">Missing: {missing.map((c) => c.store).join(", ")}</Badge>}</td>
-                        <td className={TD}><SellersCell info={cov ? coverageOf(cov.map, r.keyword, r.avg_monthly) : undefined} keyword={r.keyword} market={country} /></td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex items-center justify-center gap-2 mt-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-              <Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-              Page {page + 1} of {pages}
-              <Button size="sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Next</Button>
-            </div>
-          </Panel>
-
           {/* What to list next */}
-          <Panel className="mb-4" pad={false} title="What to list next" sub="Searches for the coming weeks per clothing type. Also shows what each store has live and how this type sells for us. Test and learn (Dashboard Guide §7): 1. List a small batch (15). 2. Let it run. 3. The hit rate decides. Scale = add 20 like the winners. Mixed = add 10 in other styles. Stop = find better products. Click a row to see the numbers.">
+          <Panel className="mb-4" pad={false} title={`What to add this month: ${MONTHS[month]} · ${country}`} sub="Start here. Each clothing type whose searches are going up, and how many products each of our stores should add: +15 = test batch, +20 = it sells, add more like the winners, +10 = mixed, try other styles, stop = find better products first. Click a row to see why.">
             {nextList.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No clothing type needs listing or more spend in {MONTHS[month]}.</div> : (
               <div className="overflow-x-auto">
                 <table className="w-full whitespace-nowrap">
@@ -462,11 +384,80 @@ export default function SeasonBoardPage() {
             )}
             <div className="px-4 py-3 text-[10.5px]" style={{ color: "var(--text-dim)" }}>Priority = next month&apos;s searches × growth, on a scale of 0 to 100. Hit rate = products of this type with ROAS at or above breakeven and at least 1 sale ÷ products with €10+ ad spend (last 30 days, product catalog).</div>
           </Panel>
+
+          {/* List now */}
+          <Panel className="mb-4" pad={false} title={`Keywords to list now: ${MONTHS[month]} · ${country}`} sub="The exact searches that start going up next month. A red Missing badge = that store has no product for it yet: add one before the season.">
+            {listNow.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No keyword starts going up next month.</div> : (
+              <div className="overflow-x-auto">
+                <table className="w-full whitespace-nowrap">
+                  <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Spend more from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Live in stores</th></tr></thead>
+                  <tbody>
+                    {listNow.map((r) => (
+                      <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
+                        <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}</td>
+                        <td className={TD} style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</td>
+                        <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
+                        <td className={TD}><span className="flex flex-wrap gap-1">{r.covered.map((c) => <Badge key={c.store} tone={c.n ? "green" : "red"}>{c.n ? `${c.store}: ${c.n} live` : `Missing: ${c.store}`}</Badge>)}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+
+          {/* All keywords */}
+          <div id="all-keywords" />
+          {!showAll ? (
+            <div className="mb-4"><Button onClick={() => setShowAll(true)}>Show all {rows.length} keywords (status and 12-month trend)</Button></div>
+          ) : (
+          <Panel className="mb-4" title="All keywords" right={<Button size="sm" variant="ghost" onClick={() => { setShowAll(false); setFilter("all") }}>Hide</Button>} sub="How the timing works. Climb month = the first month searches are 15% of the way from the lowest month to the top month (Dashboard Guide §7 says 15% of the top; same result when the quiet months are near zero). List by = one month before the climb (Google picks it up, low spend). Push budget = spend more from the climb month. Evergreen = even the quietest month has 60%+ of the top. Phase out does not mean delete: just stop spending on it. Source: Dashboard Guide §7.">
+            <FilterBar>
+              <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} placeholder="Search keywords…" className="px-3 py-1.5 rounded-lg text-[12.5px] w-[220px]" style={field} />
+              {(["all", "list_now", "indexing", "push_budget", "at_peak", "phase_out", "evergreen", "off_season"] as const).map((f) => (
+                <Button key={f} size="sm" variant={filter === f ? "primary" : "secondary"} onClick={() => { setFilter(f); setPage(0) }}>
+                  {f === "all" ? "All" : STATUS_LABEL[f]}{f !== "all" && <span style={{ opacity: 0.6 }}>{counts[f] || 0}</span>}
+                </Button>
+              ))}
+            </FilterBar>
+            <div className="overflow-x-auto -mx-4">
+              <table className="w-full whitespace-nowrap">
+                <thead><tr style={{ color: "var(--text-dim)" }}>
+                  <th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>12-month trend</th><th className={`${TH} text-right`}>Avg / month</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`} title="List by this month → spend more from this month">List → push</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`} title="Stores with a live product for this keyword">Coverage</th>
+                </tr></thead>
+                <tbody>
+                  {filtered.slice(page * PAGE, page * PAGE + PAGE).map((r) => {
+                    const missing = r.covered.filter((c) => c.n === 0)
+                    return (
+                      <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
+                        <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}<div className="text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>{r.category}</div></td>
+                        <td className={TD}><Spark months={r.months} now={month} /></td>
+                        <td className={`${TD} text-right tabular-nums`}>{k(r.avg_monthly)}</td>
+                        <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
+                        <td className={TD}>{r.t.evergreen ? <span style={{ color: "var(--text-dim)" }}>year-round</span> : <>{MONTHS[r.t.listBy]} → <span style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</span></>}</td>
+                        <td className={TD}><Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge></td>
+                        <td className={TD}><span className="tabular-nums">{r.covered.filter((c) => c.n > 0).length}/{r.covered.length}</span> {missing.length > 0 && <Badge tone="red">Missing: {missing.map((c) => c.store).join(", ")}</Badge>}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-center gap-2 mt-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              <Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+              Page {page + 1} of {pages}
+              <Button size="sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Next</Button>
+            </div>
+          </Panel>
+          )}
         </>
       )}
 
       {/* Keyword suggestions */}
-      {data && (
+      {data && !showSug && pendingSug.length === 0 && (
+        <div className="mb-4"><Button variant="ghost" onClick={() => setShowSug(true)}>Suggest a new keyword</Button></div>
+      )}
+      {data && (showSug || pendingSug.length > 0) && (
         <Panel className="mb-4" title={<>Keyword suggestions {pendingSug.length > 0 && <Badge tone="amber">{pendingSug.length} to review</Badge>}</>} sub="New keywords the team suggests. When approved: add it as a start word in that country's next Keyword Planner download.">
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <input value={sug.keyword} onChange={(e) => setSug({ ...sug, keyword: e.target.value })} placeholder="e.g. wool wrap coat" className="px-3 py-1.5 rounded-lg text-[12.5px] flex-1 min-w-[160px]" style={field} />
@@ -492,36 +483,6 @@ export default function SeasonBoardPage() {
         </Panel>
       )}
 
-      {/* Store budget board + product movers */}
-      <Panel className="mb-4" title="Store budget board" sub="Last 30 days. Scale = ROAS above 1.3× breakeven. Cut = ROAS below breakeven.">
-        {!catalog ? <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Loading store data…</div> : budget.length === 0 ? <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>No stores with ad spend in the last 30 days.</div> : (
-          <div className="space-y-1.5">
-            {budget.map((s) => (
-              <div key={s.store} className="flex flex-wrap items-center gap-3 p-2 rounded-lg text-[11.5px]" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}>
-                <span className="font-medium text-[12.5px] w-[130px]" style={{ color: "var(--text)" }}>{s.store}</span>
-                <span className="tabular-nums" style={{ color: "var(--text-dim)" }}>ROAS {s.roas ? `${s.roas.toFixed(2)}x` : "—"} · breakeven {s.be_roas ? `${s.be_roas.toFixed(2)}x` : "—"} · {s.winners} winners / {s.losers} losers</span>
-                <span className="ml-auto flex items-center gap-2"><span style={{ color: "var(--text-dim)" }}>{s.advice[2]}</span><Badge tone={s.advice[1]}>{s.advice[0]}</Badge></span>
-              </div>
-            ))}
-          </div>
-        )}
-        {(rising.length > 0 || declining.length > 0) && (
-          <div className="grid md:grid-cols-2 mt-4 gap-std">
-            {movers.map(([title, list, color]) => (
-              <div key={title}>
-                <SectionLabel>{title}</SectionLabel>
-                {list.map((p, i) => (
-                  <div key={i} className="row-hover flex items-center justify-between py-1 text-[11.5px]" style={ROW_BORDER}>
-                    <span className="min-w-0 flex items-center gap-1"><ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} maxWidth={220} /><span style={{ color: "var(--text-dim)" }}>{p.store}</span></span>
-                    <span className="tabular-nums" style={{ color }}>{(p.roas || 0).toFixed(2)}x</span>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="mt-3"><Link href="/product-performance" className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }}>All products on Product Performance</Link></div>
-      </Panel>
     </PageShell>
   )
 }

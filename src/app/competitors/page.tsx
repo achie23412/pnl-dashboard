@@ -9,6 +9,7 @@ import { fetchLatestEurRates } from "@/lib/currency"
 import { db } from "@/lib/db-client"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
+import { VisitorLinesPanel, useSeasonVisits } from "@/components/SeasonVisits"
 import { Panel, Button, Badge, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from "@/components/FilterSelect"
 
@@ -517,7 +518,22 @@ export default function CompetitorsPage() {
           </div>
         </Panel>
       )}
+      <CompetitorVisitorTypes />
     </PageShell>
+  )
+}
+
+// Competitor visitors per clothing type (moved here from Seasons): when a type goes up, its season is starting.
+function CompetitorVisitorTypes() {
+  const visits = useSeasonVisits()
+  const [market, setMarket] = useState("US")
+  return (
+    <div className="mt-4">
+      <div className="flex justify-end mb-2">
+        <PillSelect label="Market" value={market} onChange={setMarket} options={["US", "UK", "IE", "AU"]} align="right" />
+      </div>
+      <VisitorLinesPanel data={visits.data} error={visits.error} market={market} onReload={visits.reload} />
+    </div>
   )
 }
 

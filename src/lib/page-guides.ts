@@ -333,6 +333,15 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "Revenue: TrendTrack's guess in USD, shown in EUR at today's rate.",
         ],
       },
+      {
+        title: "Are competitors getting more visitors? (bottom of the page)",
+        steps: [
+          "Pick the Market above the table.",
+          "Each row is a clothing type: the total monthly visitors of our competitors that sell it.",
+          "Going up (20%+ in a month) means its season is starting: open Seasons to see what our stores should add.",
+          "Read TrendTrack now gets the latest numbers. It also runs by itself every morning.",
+        ],
+      },
     ],
     watch: [
       "Visits and revenue are estimates. Compare stores with each other; don't treat the number as exact.",
@@ -345,7 +354,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     connects: [
       { label: "Find Competitors", href: "/keyword-maker", why: "find new stores to add here" },
       { label: "Product Ideas", href: "/opportunities?fast=1", why: "products the fast growers sell that we don't" },
-      { label: "Seasons", href: "/season-board", why: "uses these stores' visits to show which clothing types are starting their season" },
+      { label: "Seasons", href: "/season-board", why: "what our stores should add when a clothing type starts its season" },
       { label: "Product Importer", href: "/product-importer", why: "import a competitor product you want to sell (or keep it under Saved for later on Product Ideas)" },
     ],
     shots: [
@@ -420,16 +429,15 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/season-board": {
-    what: "What customers search for in each country and month. It tells you which keywords to list now, when to spend more, when to spend less, and which of our stores still miss a product for them. Open it to list products before the searches go up.",
+    what: "Plan our own stores by the season: which clothing types to add this month, how many per store, and when to spend more or less. Finding new competitor stores is a different job: that's Find Competitors.",
     steps: [
       "Pick the Country at the top right: US (Susan & Allen), UK (Carter & Collins), IE (Walsh & Farley) or AU (Helen Downey).",
-      "Check the orange Peak starting box if it shows. Click a line to see what to push in our store and which competitor best-sellers to add.",
-      "Look at the year strip. NOW marks this month. Click another month to plan ahead; the page then shows what to do in that month.",
-      "Click a tile to see only those keywords: List now, Push budget or Phase out. Click it again to see all. Keywords shows every keyword.",
-      "Go through the List now table. A red Missing badge means that store has no live product with all the words of the keyword. Copy list plan copies the list as text.",
-      "In What to list next, click a clothing type. It shows how many products to add per store (+15, +10, +20 or stop) and why.",
-      "Add the missing products: the buttons in that row open Product Ideas (Upload planner) and the Product Importer.",
-      "New keyword idea? Type it under Keyword suggestions, add where you saw it, and click Suggest. The owner clicks Approve or Reject.",
+      "Check the orange Peak starting box if it shows: a clothing type is starting its season at our competitors. Click a line to see what to push.",
+      "Look at the year strip. NOW marks this month. Click another month to plan ahead; the whole page then shows that month.",
+      "Start with What to add this month. Each row is a clothing type whose searches are going up, with how many products each store should add (+15, +20, +10 or stop). Click a row to see why.",
+      "Click Plan the next upload or Product Importer in that row to add the products.",
+      "Check Keywords to list now. A red Missing badge means that store has no product for the search yet: add one before the season. Copy list plan copies the list as text.",
+      "Want the full list? Click Show all keywords, or one of the tiles: List now, Push budget or Phase out.",
     ],
     parts: [
       {
@@ -443,44 +451,23 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "Evergreen: even the quietest month has 60% or more of the top month. Off-season: nothing to do now.",
         ],
       },
-      {
-        title: "The All keywords table",
-        steps: [
-          "12-month trend: move the mouse over the line to see the searches of each month.",
-          "Avg / month: the average searches per month. Peak: the top month and its searches.",
-          "List → push: list it in the first month, spend more from the second (yellow) month.",
-          "Coverage: how many of our stores have a live product for it, with Missing for the ones that don't.",
-          "Competitors: how many tracked competitors sell it, against how many we want. \"need more\" or \"none\": click Find stores.",
-        ],
-      },
     ],
     watch: [
       "List before the season starts. A new product needs a few weeks before Google shows it.",
       "Phase out does not mean delete. It means stop spending on it.",
-      "The monthly numbers are estimates: Keyword Planner rounds them for our accounts. The timing per clothing type is reliable; the exact numbers are not.",
-      "Keywords under 1,000 searches a month are hidden. Change this in Settings (saved in this browser only).",
-      "A new Keyword Planner file asks: OK replaces all keywords of that country, Cancel only adds and updates. Brand and non-clothing searches are left out.",
+      "The search numbers are estimates. The timing per clothing type is reliable; the exact numbers are not.",
       "Start with a small test batch of 15. The hit rate (winners ÷ products with €10+ spend in the last 30 days) decides if you add more.",
-      "The Store budget board at the bottom is the last 30 days per store: Scale = ROAS above 1.3× breakeven, Cut = below breakeven.",
+      "Keywords under 1,000 searches a month are hidden. Change this in Settings (saved in this browser only).",
+      "A new Keyword Planner file asks: OK replaces all keywords of that country, Cancel only adds and updates.",
+      "Have an idea for a new keyword? Click Suggest a new keyword at the bottom. The owner approves or rejects it.",
     ],
     connects: [
       { label: "Product Ideas", href: "/opportunities", why: "competitor products to fill the Missing gaps, and the upload planner" },
       { label: "Product Importer", href: "/product-importer", why: "bring the missing products into the store as drafts" },
-      { label: "Find Competitors", href: "/keyword-maker", why: "Find stores opens a keyword there when too few competitors sell it" },
+      { label: "Find Competitors", href: "/keyword-maker", why: "uses the same keywords to find new competitor stores" },
+      { label: "Competitors", href: "/competitors", why: "competitor visitors per clothing type (moved there from this page)" },
+      { label: "Product Performance", href: "/product-performance", why: "ROAS vs breakeven per store (the old Store budget board)" },
       { label: "Calendar", href: "/calendar", why: "the same dates; the events of the chosen month show on this page" },
-      { label: "Competitors", href: "/competitors", why: "their monthly visitors fill the \"Are competitors getting more visitors?\" table" },
-    ],
-    shots: [
-      {
-        src: "/guides/season-board-1.jpg",
-        caption: "Seasons, top of the page.",
-        marks: [{ n: 1, x: 67.2, y: 9.7 }, { n: 4, x: 2.4, y: 30.7 }],
-      },
-      {
-        src: "/guides/season-board-2.jpg",
-        caption: "Seasons, scrolled down.",
-        marks: [{ n: 3, x: 2.4, y: 10.6 }, { n: 5, x: 2.4, y: 51.1 }],
-      },
     ],
     when: "Every month",
     who: "Owner",
