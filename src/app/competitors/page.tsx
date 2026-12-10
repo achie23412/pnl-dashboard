@@ -85,9 +85,11 @@ function isFastGrower(c: { last_full_month_visits: number | null; prior_month_vi
   if (last == null || last < FAST_MIN || prior == null) return false
   return prior < FAST_FROM || (last - prior) / prior >= 1
 }
+// "2026-11" → "Nov"; the month before → "Oct"
+const shortMonth = (ym: string, back = 0) => { const d = new Date(`${ym}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - back); return d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }) }
 const monthName = (ym: string) => new Date(`${ym}-01T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
 
-type SyncInfo = { month: string; hasKey: boolean; last: { ran_at: string; ok: boolean; result: { refreshed?: number; remaining?: number; waiting?: number; errors?: string[]; month?: string; historySkipped?: string } | null } | null }
+type SyncInfo = { month: string; hasKey: boolean; last: { ran_at: string; ok: boolean; result: { refreshed?: number; remaining?: number; waiting?: number; rateLimited?: boolean; errors?: string[]; month?: string; historySkipped?: string } | null } | null }
 
 export default function CompetitorsPage() {
   const [competitors, setCompetitors] = useState<Competitor[]>([])
@@ -106,7 +108,7 @@ export default function CompetitorsPage() {
   const [fastOnly, setFastOnly] = useState(false)
   const loadSyncInfo = () => fetch("/api/competitors/sync-status").then((r) => (r.ok ? r.json() : null)).then((j) => j && setSyncInfo(j)).catch(() => {})
   useEffect(() => { loadSyncInfo() }, [])
-  const [sortBy, setSortBy] = useState<string>("monthly_visits")
+  const [sortBy, setSortBy] = useState<string>("last_full_month_visits")
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc")
   const [coverageSums, setCoverageSums] = useState<Record<string, CoverageSum>>({})
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -280,7 +282,13 @@ export default function CompetitorsPage() {
   const wantMonth = syncInfo?.month || null
   const upToDate = wantMonth ? competitors.filter((c) => c.visits_month === wantMonth).length : 0
   const lastRun = syncInfo?.last || null
-  const lastErr = lastRun?.result?.errors?.[0] || (syncInfo && !syncInfo.hasKey ? "TRENDTRACK_API_KEY is not set in Vercel" : null)
+  // Column names: the last full month and the one before (e.g. "Nov visits", "Oct visits")
+  const lfmYm = wantMonth || new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 7)
+  // Visits = newest full month; Last month visits = the month before. When the next month comes in
+  // from TrendTrack, Visits moves over to Last month visits (snapshotCompetitorVisits does that).
+  const curLabel = `Visits (${shortMonth(lfmYm)})`
+  const prevLabel = `Last month visits (${shortMonth(lfmYm, 1)})`
+  const lastErr = lastRun?.result?.errors?.find((e) => !/rate limit/i.test(e)) || (syncInfo && !syncInfo.hasKey ? "TRENDTRACK_API_KEY is not set in Vercel" : null)
   const watchingCount = competitors.filter((c) => c.status === "watching").length
   const jump = () => setTimeout(() => document.getElementById("competitor-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const statusOn = (v: string) => statusFilter.mode === "include" && statusFilter.values.length === 1 && statusFilter.values[0] === v
@@ -313,7 +321,7 @@ export default function CompetitorsPage() {
     <PageShell
       title="Competitors"
       breadcrumb="Front End → Competitors"
-      description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself: from the 1st of each month every store is checked daily until TrendTrack has its new month, then once a week for the latest visits and ads (free lookups). Last month = the month that just ended. MoM % = change vs the month before.`}
+      description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself: from the 1st of each month every store is checked daily until TrendTrack has its new month, then once a week for the latest visits and ads (free lookups). Visits = the last full month, Last month visits = the month before. When the next month comes in, Visits moves over to Last month visits (grey = the new month isn't in from TrendTrack yet for that store). MoM % = change between them.`}
       stats={[
         { label: "Tracked", value: String(competitors.length), sub: "Click to see all", onClick: () => { setStatusFilter(EMPTY_FILTER); jump() } },
         { label: "Scaling", value: String(scalingCount), color: "var(--green)", ...statusTile("scaling") },
@@ -326,7 +334,7 @@ export default function CompetitorsPage() {
         {
           label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)",
           sub: adsSorted ? "Sorted most ads first · click again to reset" : "Click to sort most ads first", active: adsSorted,
-          onClick: () => { if (adsSorted) { setSortBy("monthly_visits"); setSortDir("desc") } else { setSortBy("active_ads"); setSortDir("desc"); jump() } },
+          onClick: () => { if (adsSorted) { setSortBy("last_full_month_visits"); setSortDir("desc") } else { setSortBy("active_ads"); setSortDir("desc"); jump() } },
         },
       ]}
       actions={
@@ -366,10 +374,10 @@ export default function CompetitorsPage() {
           value={`${sortBy}:${sortDir}`}
           onChange={(v) => { const [f, d] = v.split(":"); setSortBy(f); setSortDir(d as "asc" | "desc") }}
           options={[
-            { value: "monthly_visits:desc", label: "Visits: high → low" },
-            { value: "monthly_visits:asc", label: "Visits: low → high" },
-            { value: "last_full_month_visits:desc", label: "Last month: high → low" },
-            { value: "last_full_month_visits:asc", label: "Last month: low → high" },
+            { value: "last_full_month_visits:desc", label: `${curLabel}: high → low` },
+            { value: "last_full_month_visits:asc", label: `${curLabel}: low → high` },
+            { value: "prior_month_visits:desc", label: `${prevLabel}: high → low` },
+            { value: "prior_month_visits:asc", label: `${prevLabel}: low → high` },
             { value: "mom_pct:desc", label: "MoM %: high → low" },
             { value: "mom_pct:asc", label: "MoM %: low → high" },
             { value: "growth_30d:desc", label: "Growth: high → low" },
@@ -422,8 +430,8 @@ export default function CompetitorsPage() {
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Competitor</th>
-                <ThSort label="Visits" field="monthly_visits" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
-                <ThSort label="Last month" field="last_full_month_visits" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
+                <ThSort label={curLabel} field="last_full_month_visits" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
+                <ThSort label={prevLabel} field="prior_month_visits" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <ThSort label="MoM %" field="mom_pct" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <ThSort label="30d growth" field="growth_30d" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <th className={`${TH} text-center`}>Markets</th>
@@ -443,6 +451,7 @@ export default function CompetitorsPage() {
                 const isExpanded = expanded === c.domain
                 return (
                   <CompetitorRow
+                    lfmYm={lfmYm}
                     key={c.id}
                     c={c}
                     mom={mom}
@@ -472,10 +481,10 @@ export default function CompetitorsPage() {
 }
 
 function CompetitorRow({
-  c, mom, cov, isExpanded, usdPerEur, onToggleExpand, onUpdateStatus, onRemove,
+  lfmYm, c, mom, cov, isExpanded, usdPerEur, onToggleExpand, onUpdateStatus, onRemove,
   covProducts, covMap, covLoading, autoMatchLoading, onAutoMatch, onVerify, onSetStatus,
 }: {
-  c: Competitor; mom: number | null; cov: CoverageSum | undefined
+  lfmYm: string; c: Competitor; mom: number | null; cov: CoverageSum | undefined
   isExpanded: boolean; usdPerEur: number
   onToggleExpand: () => void; onUpdateStatus: (s: Competitor["status"]) => void; onRemove: () => void
   covProducts: CpProduct[]; covMap: Map<number, CoverageRow>; covLoading: boolean
@@ -497,13 +506,17 @@ function CompetitorRow({
           )}
           {c.niche && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{c.niche}</div>}
         </td>
-        <td className={`${TD} text-right tabular-nums`}>{fmt(c.monthly_visits)}</td>
         <td className={`${TD} text-right tabular-nums`}>
-          {c.last_full_month_visits != null ? (
-            <span title={c.visits_month ? `Data from ${c.visits_month}` : undefined}>
-              {fmt(c.last_full_month_visits)}
+          {c.last_full_month_visits != null || c.monthly_visits != null ? (
+            // grey = the newest month isn't in yet for this store (older numbers shown)
+            <span title={c.visits_month && c.visits_month !== lfmYm ? `Still ${c.visits_month}: the new month isn't in from TrendTrack yet` : c.visits_month ? `Visits in ${c.visits_month}` : undefined}
+              style={{ color: c.visits_month && c.visits_month !== lfmYm ? "var(--text-dim)" : undefined }}>
+              {fmt(c.last_full_month_visits ?? c.monthly_visits)}
             </span>
           ) : <span style={{ color: "var(--text-muted)" }}>—</span>}
+        </td>
+        <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
+          {c.prior_month_visits != null ? fmt(c.prior_month_visits) : "—"}
         </td>
         <td className={`${TD} text-right tabular-nums`}>
           {mom != null ? (

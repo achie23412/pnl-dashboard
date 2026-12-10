@@ -330,7 +330,7 @@
     },
     {
       "path": "/api/cron/competitor-visits",
-      "schedule": "40 4-9 * * *"
+      "schedule": "*/15 4-9 * * *"
     },
     {
       "path": "/api/cron/price-advance",

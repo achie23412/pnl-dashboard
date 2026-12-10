@@ -99,6 +99,7 @@ export interface SnapshotResult {
   errors: string[]
   remaining: number
   waiting?: number // stores where TrendTrack hasn't switched to the new month yet
+  rateLimited?: boolean // TrendTrack said "too many requests": stopped early, the next run goes on
   historySkipped?: string
 }
 
@@ -181,12 +182,15 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; histor
   }
 
   let i = 0
-  const runners = Array.from({ length: 4 }, async () => {
-    while (i < todo.length && Date.now() - started < budget) {
+  // 2 at a time: with 4, TrendTrack's rate limit stopped a run after ~120 stores
+  const runners = Array.from({ length: 2 }, async () => {
+    while (i < todo.length && Date.now() - started < budget && !out.rateLimited) {
       const c = todo[i++]
       try {
         await work(c)
       } catch (e) {
+        // rate limit (already retried once): stop this run quietly; the store stays due for the next run
+        if (e instanceof TrendTrackError && e.status === 429) { out.rateLimited = true; i--; continue }
         out.errors.push(`${c.domain}: ${e instanceof Error ? e.message : String(e)}`)
         // a bad key: stop instead of failing 140 times
         if (e instanceof TrendTrackError && e.status === 401) i = todo.length
