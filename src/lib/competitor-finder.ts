@@ -273,15 +273,14 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
 
   // Candidates first (cheap demand score), then count sellers only for those.
   const demandOf = (x: FinderKeyword) => Math.log10((x.volume || 0) + 10) + x.bestsellerHits * 0.6 + (x.sources.length - 1) * 0.5
-  // Every Seasons keyword (Keyword Planner upload for this country), plus the 1,500 strongest of the rest
-  // (base list and competitor product phrases)
-  const all = Array.from(map.values())
-  const fromPlanner = all.filter((x) => x.sources.includes("planner"))
-  const rest = all
-    .filter((x) => !x.sources.includes("planner") && (x.volume != null || x.bestsellerHits > 0 || x.sources.length > 1))
+  // The 2,500 strongest keywords by demand: Seasons keywords (Keyword Planner upload for this country),
+  // the base list and competitor product phrases. All ~12K US keywords don't fit: the list must stay under
+  // Next's 2 MB cache item and Vercel's 4.5 MB response, or every load takes ~30 s. Pages that show every
+  // Seasons keyword (Seasons, All keywords) get their tracked sellers from buildCoverage instead.
+  const keywords = Array.from(map.values())
+    .filter((x) => x.volume != null || x.bestsellerHits > 0 || x.sources.length > 1)
     .sort((a, b) => demandOf(b) - demandOf(a))
-    .slice(0, 1500)
-  const keywords = [...fromPlanner, ...rest]
+    .slice(0, 2500)
 
   // Per tracked store: which (non-brand) keywords it sells, for the Competitors page
   const perDomain = new Map<string, FinderKeyword[]>()
@@ -290,9 +289,9 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     x.typeNoun = r.typeNoun
     x.brand = r.brand
     x.sellers = r.sellerDomains.length
-    x.sellerDomains = r.sellerDomains.slice(0, 12)
+    x.sellerDomains = r.sellerDomains.slice(0, 8)
     x.typeSellers = r.typeSellerDomains.length
-    x.typeSellerDomains = r.typeSellerDomains.slice(0, 12)
+    x.typeSellerDomains = r.typeSellerDomains.slice(0, 8)
     x.near = Math.max(r.near, r.sellerDomains.length)
     x.ours = md.ours(x.keyword)
     x.rising = x.brand ? null : md.risingOf(x.keyword)
