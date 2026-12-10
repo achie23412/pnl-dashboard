@@ -42,9 +42,6 @@ function CoachIcon() {
 function SearchIcon() {
   return <Icon d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-4.35-4.35" />
 }
-function SheetIcon() {
-  return <Icon d="M3 3h18v18H3z M3 9h18 M3 15h18 M9 3v18" />
-}
 function ListingsIcon() {
   return <Icon d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z M7 7h.01" />
 }
@@ -328,7 +325,6 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/opportunities", label: "Product Ideas", icon: <ProductsIcon /> },
       // 2. List them
       { href: "/product-importer", label: "Product Importer", icon: <ImportIcon /> },
-      { href: "/research", label: "Product ROAS Sheet", icon: <SheetIcon /> },
       { href: "/listings", label: "Listings", icon: <ListingsIcon /> },
       // 3. Measure and act on what's live
       { href: "/product-performance", label: "Product Performance", icon: <PerfIcon /> },

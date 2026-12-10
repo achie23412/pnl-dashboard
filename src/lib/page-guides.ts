@@ -540,58 +540,6 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "A few times a week",
     who: "Owner",
   },
-  "/research": {
-    what: "Two tabs. Testing tracks the products we test with Meta ads and tells you when to kill or scale them. Research holds the checks a product must pass before we test it.",
-    steps: [
-      "Before a new test, click Research at the top right, then New research.",
-      "Fill in the product name and niche, then the checks: 1. Google Trends, 2. Top-3 best-sellers (TrendTrack + Claude), 3. active ads of the competitor.",
-      "Fill in 4. Reach and Ad age (days). Tick Collection ad if it is one. The line below shows Pass or Fail.",
-      "Fill in the tiebreakers: 5a new ads per day, 5b momentum, 5c sold by more than one store. Pick a Verdict (Test, Skip or Maybe) and click Save research.",
-      "To start a test, go to Testing and click + Add Test. Pick the store and the product, the launch date, budget per day and COGS per order, and click Add Product Test.",
-      "Every day, click Edit on the test, type the new totals and the today and yesterday numbers, and click Save.",
-      "Read Kill Progress and Scale. The status changes to killed or scaling by itself when you save.",
-    ],
-    parts: [
-      {
-        title: "Kill and scale rules (Testing tab)",
-        steps: [
-          "Kill: $10 spend with CPC over $1 and 0 ATC · $20 and 0 ATC · $30 and 0 sales · $60 and fewer than 2 sales.",
-          "Kill Progress shows spend against the next kill step. Orange is close; red with KILL means a rule is hit.",
-          "Scale: 4 dots, one per gate: spend over $60, total profit over 20%, today over 20%, yesterday over 20%. SCALE shows when all 4 are green.",
-          "After $30 spend, Edit also shows the Scale gate status with the numbers.",
-        ],
-      },
-      {
-        title: "The reach check (Research tab)",
-        steps: [
-          "Ad age up to 7 days: 50,000 reach. 8 to 14 days: 100,000. 15 to 21 days: 200,000. Over 21 days: 300,000.",
-          "A collection ad needs double.",
-          "Active ads: 25 or more is a pass.",
-        ],
-      },
-    ],
-    watch: [
-      "Testing is for the Meta stores. Its numbers are typed in by hand in dollars, so they are only as good as the last update.",
-      "Only test products whose Research verdict is Test.",
-      "The page doesn't check Google Trends or best-sellers for you. Look them up and write down what you found.",
-      "Delete in Edit removes the test for good.",
-      "The Product catalog under the tests shows units and revenue for the last 30 days, with COGS in USD from ShipGoods or the COGS Sheet.",
-    ],
-    connects: [
-      { label: "Product Ideas", href: "/opportunities", why: "where product ideas come from" },
-      { label: "Competitors", href: "/competitors", why: "check how many stores sell it" },
-      { label: "Product Performance", href: "/product-performance", why: "how the product does once it sells" },
-    ],
-    shots: [
-      {
-        src: "/guides/research-1.jpg",
-        caption: "Product ROAS Sheet, top of the page.",
-        marks: [{ n: 1, x: 91.9, y: 9.8 }, { n: 5, x: 92.3, y: 32.3 }, { n: 7, x: 74.5, y: 23.9 }],
-      },
-    ],
-    when: "Before every new product test",
-    who: "Owner",
-  },
   "/product-importer": {
     what: "Step 5, the last step after Product Ideas: bring new products into a Google store with a listing that follows the Google (GMC) rules. The ideas you sent from Product Ideas wait here; the AI writes the listing, you check it, it goes into Shopify as a draft and you publish (max 10 a day).",
     steps: [
