@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { generateSteps } from "@/lib/price-ladder-steps"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
@@ -42,33 +43,7 @@ export const maxDuration = 30
   GRANT ALL ON price_ladder_log TO postgres;
 */
 
-// Generate .95-ending ladder steps between start and target.
-// E.g. 79.95 → 89.95 produces [79.95, 82.95, 84.95, 86.95, 89.95].
-function generateSteps(start: number, target: number): number[] {
-  if (target <= start + 2) return [start, target]
-
-  const steps = [start]
-  const floorStart = Math.ceil(start)
-  const floorTarget = Math.floor(target)
-
-  const candidates: number[] = []
-  for (let n = floorStart; n <= floorTarget; n++) {
-    const p = n + 0.95
-    if (p > start + 1 && p < target - 1) candidates.push(p)
-  }
-
-  if (candidates.length <= 4) {
-    for (const c of candidates) steps.push(c)
-  } else {
-    const skip = Math.ceil(candidates.length / 4)
-    for (let i = skip - 1; i < candidates.length; i += skip) {
-      steps.push(candidates[i])
-    }
-  }
-
-  steps.push(target)
-  return Array.from(new Set(steps)).sort((a, b) => a - b)
-}
+// .95-ending steps: shared with the page preview (src/lib/price-ladder-steps.ts)
 
 interface CatalogProduct {
   product_name: string

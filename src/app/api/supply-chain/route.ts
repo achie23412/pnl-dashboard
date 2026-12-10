@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { unstable_cache } from "next/cache"
+import { revalidateTag, unstable_cache } from "next/cache"
 import { fetchOrders, fetchProducts, fetchSummary, resolveStore } from "@/lib/shipgoods"
 import type { SGOrder, SGProduct } from "@/lib/shipgoods"
 
@@ -21,6 +21,7 @@ interface OrderRow {
   created_at: string
   updated_at: string
   age_hours: number
+  quote_pending: boolean
   trackings: {
     tracking_number: string
     carrier: string
@@ -126,6 +127,7 @@ async function buildSupplyChain(): Promise<SupplyChainData> {
       created_at: o.created_at,
       updated_at: o.updated_at,
       age_hours: Math.round(hoursSince(o.created_at)),
+      quote_pending: !!o.quote_pending,
       trackings: o.trackings.map((t) => ({
         tracking_number: t.tracking_number,
         carrier: t.carrier,
@@ -175,14 +177,20 @@ async function buildSupplyChain(): Promise<SupplyChainData> {
   }
 }
 
+const TAG = "supply-chain"
 const cached = unstable_cache(buildSupplyChain, ["supply-chain"], {
   revalidate: 600,
+  tags: [TAG],
 })
 
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url)
-    const data = url.searchParams.has("fresh") ? await buildSupplyChain() : await cached()
+    // ?fresh (the Refresh buttons): read ShipGoods now and drop the 10-minute copy, so the
+    // next live reload doesn't bring the old numbers back
+    const fresh = url.searchParams.has("fresh")
+    const data = fresh ? await buildSupplyChain() : await cached()
+    if (fresh) revalidateTag(TAG)
     return NextResponse.json(data)
   } catch (e) {
     return NextResponse.json(

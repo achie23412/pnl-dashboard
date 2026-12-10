@@ -171,6 +171,7 @@ export default function StoreCreditPage() {
     if (r.ok) setRows((x) => x.map((y) => (y.id === id ? j.row : y)))
   }
   const remove = async (id: number) => {
+    if (!window.confirm("Delete this store credit? This can't be undone.")) return
     const r = await fetch(`/api/cs-log?kind=credit&id=${id}`, { method: "DELETE" })
     if (r.ok) setRows((x) => x.filter((y) => y.id !== id))
   }

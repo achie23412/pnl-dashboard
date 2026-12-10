@@ -282,7 +282,7 @@ export default function GmcHealthPage() {
     <PageShell
       title="GMC Health"
       breadcrumb="Front End → GMC Health"
-      description="Google stores (S&A, C&C, W&F). Shows products Google rejected (disapproved), counterfeit drafts, Google's lower-price suggestions and the 10% daily feed change limit."
+      description="Google stores (S&A, C&C, W&F, HD). Shows products Google rejected (disapproved), counterfeit drafts, Google's lower-price suggestions and the 10% daily feed change limit."
       actions={owner && data?.configured ? <Button size="sm" onClick={() => post("sync", { action: "sync" }, (j) => `Synced: ${((j.results as { store: string; error?: string; open_issues?: number }[]) || []).map((r) => `${short(r.store)} ${r.error ? `error (${r.error})` : `${r.open_issues} issues`}`).join(", ")}`)} disabled={!!busy}>{busy === "sync" ? "Syncing…" : "Sync now"}</Button> : undefined}
     >
       <FeedLimitBar />
@@ -312,10 +312,10 @@ export default function GmcHealthPage() {
               <ol className="text-[12.5px] list-decimal pl-4 space-y-1 mb-3" style={{ color: "var(--text-muted)" }}>
                 <li className={data.configured ? "line-through opacity-60" : ""}>Google Cloud console: create a project (or use one), turn on <b>Merchant API</b>, create a <b>service account</b> and download its JSON key.</li>
                 <li className={data.configured ? "line-through opacity-60" : ""}>Vercel → pnl-dashboard → Settings → Environment Variables: add <code>GOOGLE_MERCHANT_SA_JSON</code> with the whole JSON file as the value, then redeploy.</li>
-                <li>Merchant Center (each of the 3 accounts) → Settings → People and access: add {data.service_account ? <code>{data.service_account}</code> : "the service account's email"} with <b>Standard</b> access.</li>
+                <li>Merchant Center (each of the 4 accounts: S&amp;A, C&amp;C, W&amp;F, HD) → Settings → People and access: add {data.service_account ? <code>{data.service_account}</code> : "the service account's email"} with <b>Standard</b> access.</li>
                 <li>Fill in each store&apos;s Merchant Center ID below. Then click <b>Register API access</b> once per store with your Google login email. Then click <b>Sync now</b>.</li>
               </ol>
-              <div className="grid sm:grid-cols-3 gap-2">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 {stores.map((s) => (
                   <div key={s.store} className="rounded-lg p-2" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
                     <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{s.store}</div>
@@ -342,7 +342,7 @@ export default function GmcHealthPage() {
           )}
 
           {/* Feed change limit per store */}
-          <div className="grid sm:grid-cols-3 gap-2 mb-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-3">
             {stores.map((s) => {
               const full = s.limit > 0 && s.changed >= s.limit
               return (
@@ -604,7 +604,7 @@ export default function GmcHealthPage() {
                         if (!confirm(`Change ${items.length} price${items.length > 1 ? "s" : ""} in Shopify to Google's suggestion?`)) return
                         post("price", { action: "price", items }, summarize).then(() => setSelPrice({}))
                       }}>{busy === "price" ? "Applying…" : `Apply selected (${Object.values(selPrice).filter(Boolean).length})`}</Button>
-                      <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Changes the variant&apos;s price in Shopify and saves it in Price Suggestions. Then wait 7 days before the next change.</span>
+                      <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Changes the variant&apos;s price in Shopify (today, or the next day when today&apos;s 10% feed limit is full) and saves it in Price Suggestions. Then wait 7 days before the next change.</span>
                     </div>
                   )}
                 </>

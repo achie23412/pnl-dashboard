@@ -218,7 +218,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
           rule: "Drafting SOP rule 9",
           issue: "ROAS is falling",
           why: [trend],
-          fix: "Raise the price by at least 10%, once. Re-check after 7 days and draft if ROAS didn't go up.",
+          fix: "Raise the price by at least 10%, once, and re-check after 7 days. Don't draft it: the 30-day ROAS is 1.9 or higher (Kevin's rule). It only becomes a draft if the 30-day ROAS drops under 1.9.",
           caveat: null,
         })
         continue
@@ -249,7 +249,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
         rule: "Breakeven ROAS",
         issue: "Below breakeven ROAS",
         why: [`ROAS ${x(roas30)} vs breakeven ${x(p.be_roas)}`, `${money(spend, cur)} spend in 30 days`],
-        fix: "Either raise the price (lowers the breakeven) or exclude/draft it. Check the competitor price first so you stay competitive on Google Shopping.",
+        fix: "Raise the price (lowers the breakeven) and review it next week. Don't draft it: the 30-day ROAS is 1.9 or higher (Kevin's rule). Check the competitor price first so you stay competitive on Google Shopping.",
         caveat: null,
       })
     }
@@ -269,8 +269,8 @@ export function buildAlerts(input: AlertInput): Alert[] {
         issue: "Store is below breakeven",
         why: [`30-day ROAS ${x(s.roas)} vs breakeven ${x(s.be_roas)}`, `${money(s.ad_spend, s.currency)} ad spend, ${money(s.revenue, s.currency)} revenue`],
         fix: s.product_level_spend
-          ? "Start with the product alerts below (draft rule 1/4/7/8 products first). If CPC is above €1 across the store for 7 days, the SOP advises a domain switch instead."
-          : "Meta/TikTok store: apply the kill rules per campaign (Simo): $20 with 0 ATC, $30 with 0 sales, $60 with fewer than 2 sales.",
+          ? "Start with the product alerts below (draft rule 1/4/8 products first). If CPC is above €1 across the store for 7 days, the SOP advises a domain switch instead."
+          : "Meta/TikTok store: apply the kill rules per campaign (Simo): $10 with CPC over $1 and 0 ATC, $20 with 0 ATC, $30 with 0 sales, $60 with fewer than 2 sales.",
         caveat: null,
       })
     }
@@ -343,7 +343,8 @@ export type ProductVerdict = "scale" | "live" | "review" | "draft" | "new"
 export type ProductStatus = { verdict: ProductVerdict; rule: string; alert: Alert | null }
 
 // Status per product (key "store|product"), from the same alerts as Product Alerts:
-// rules 1, 4, 7, 8, 10 = Draft · rule 6, rule 9 and below breakeven = Review · no alert = rule 11 / Live / Scale / New.
+// rules 1, 4 and 8 (Kevin: sold, €30+ spend, 30-day ROAS under 1.9) = Draft · rules 6, 7, 9, 10 and below breakeven = Review
+// (Kevin keeps 30-day ROAS 1.9+ live) · no alert = rule 11 / Live / Scale / New.
 export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string, ProductStatus> {
   const byProduct = new Map<string, Alert>()
   for (const a of alerts) {

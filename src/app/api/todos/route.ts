@@ -9,6 +9,7 @@ import type { MarketCode } from "@/lib/competitor-finder"
 import { usadropOrderCosts, usadropSheetUrl } from "@/lib/usadrop-cogs"
 import { complaintEvents, riskyProducts, daysAgo } from "@/lib/product-complaints"
 import { dropStopped } from "@/lib/constants"
+import { coachParts, readLog } from "@/lib/coach-report-send"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -82,6 +83,21 @@ export async function GET() {
   ])
   const usadrop = ud ? { stores: Array.from(new Set(ud.orders.map((o) => o.store))), sheetLinked: !!usadropSheetUrl(), missing: ud.missing, orders: ud.orders.length } : undefined
 
+  // Automatic coach post: which of today's images went out (coach_report_log; without that table the
+  // cron claims each sent image in todos as coach-report:<date>:<part>)
+  const parts = coachParts()
+  const coachLog = parts.length ? await readLog(today) : null
+  const sentParts = new Set(coachLog
+    ? coachLog.filter((r) => r.status === "sent").map((r) => r.part)
+    : (todos.data || []).map((t) => String(t.auto_key || "")).filter((k) => k.startsWith(`coach-report:${today}:`)).map((k) => k.slice(`coach-report:${today}:`.length)))
+  const amsHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", hourCycle: "h23" }).format(new Date()))
+  const coachReport = {
+    configured: parts.length > 0,
+    missing: parts.filter((p) => !sentParts.has(p)),
+    failed: (coachLog || []).filter((r) => r.status === "error" && r.attempts >= 3 && parts.includes(r.part)).map((r) => ({ part: r.part, error: r.error })),
+    afterWindow: amsHour >= 11,
+  }
+
   const rates = await fetchEurRates(from, today)
   const auto = buildAutoTodos({
     today,
@@ -98,6 +114,7 @@ export async function GET() {
     usadrop,
     finderSearchedToday: (todos.data || []).filter((t) => String(t.auto_key || "").startsWith(`finder-search:${today}:`)).length,
     feeSettings: await loadFeeSettings(),
+    coachReport,
   })
 
   const rows = todos.data || []

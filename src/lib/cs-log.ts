@@ -36,8 +36,9 @@ export type RefundReason = (typeof REFUND_REASONS)[number]["value"]
 // What the CS picker shows (old-only codes hidden)
 export const PICK_REASONS = REFUND_REASONS.filter((r) => !("legacy" in r && r.legacy))
 export const reasonLabel = (v: string) => REFUND_REASONS.find((r) => r.value === v)?.label || v
-// Problems that get the full remedy, never the goodwill ladder (CS playbook)
-export const FULL_REMEDY_REASONS = ["quality_defect", "damaged", "wrong_item", "not_received", "missing_item", "wrong_size_received", "no_tracking", "chargeback", "escalation_lawyer"]
+// Problems that get the full remedy, never the goodwill ladder (CS playbook). "Not as described" is a
+// legal remedy (goods not matching the description), so it is here too.
+export const FULL_REMEDY_REASONS = ["quality_defect", "not_as_described", "damaged", "wrong_item", "not_received", "missing_item", "wrong_size_received", "no_tracking", "chargeback", "escalation_lawyer"]
 
 // Goodwill ladder (CLAUDE.md): customer picks refund OR store credit per stage; move up only after a decline.
 // Never for defects, wrong items, non-delivery, legal remedies or open disputes.

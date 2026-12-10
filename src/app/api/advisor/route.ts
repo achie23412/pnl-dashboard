@@ -105,7 +105,7 @@ export async function GET() {
       id: `cogs-${store}`, priority: "medium", category: "data",
       title: `${store}: COGS ${c ? `stops on ${c}` : "missing"}`,
       description: `Revenue runs until ${r}, but COGS ${c ? `stops on ${c}` : "has no rows in 30 days"}.`,
-      action: "Check that the store's orders are in ShipGoods (Supply Chain page) or in the COGS launch sheet.",
+      action: "Check the supplier costs. ShipGoods orders: Supplier Costs page (/supplier-costs) or the COGS launch sheet. USAdrop orders (switched Google stores): the USAdrop quote sheet, linked on Store Settings (/store-settings).",
       impact: "Profit is overstated while COGS is missing.",
     })
     if (!sessions.get(store) || age(sessions.get(store)!) > 3) items.push({

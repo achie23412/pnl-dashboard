@@ -52,6 +52,9 @@ export type TodoInput = {
   finderTop?: { market: string; keyword: string; volume: number | null; sellers: number; want: number; rising: boolean }[]
   // Media buyer fee per store with its start date (Store Settings)
   feeSettings?: FeeSettings
+  // Automatic coach post (Coach Report, Slack, 09:00-10:00 Amsterdam): images that should go out today,
+  // the ones still not sent, and the ones that failed. Undefined = not checked (no to-do).
+  coachReport?: { configured: boolean; missing: string[]; failed: { part: string; error: string | null }[]; afterWindow: boolean }
 }
 
 export function buildAutoTodos(input: TodoInput): AutoTodo[] {
@@ -190,16 +193,30 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
     })
   }
 
-  todos.push({
-    key: `coach-report:${today}`,
-    priority: "normal",
-    title: "Send P&L to coach",
-    why: "Per store: date, revenue, spend, ROAS, COGS % — plus a screenshot of the full-month dashboard.",
-    source: "Coach requirement (Daily Report page)",
-    fix: "Open the Daily Report for yesterday, screenshot it plus the month view on the Main Hub, and send both to the coach.",
-    href: "/daily-report",
-    hrefLabel: "Daily Report",
-  })
+  // The Coach Report posts to Slack by itself every morning (09:00-10:00 Amsterdam). Only ask for a
+  // hand send when that did not work: Slack not set up, an image failed 3 times, or it's 11:00+ and
+  // an image still has not gone out.
+  const cr = input.coachReport
+  if (cr) {
+    const gaveUp = cr.failed.map((f) => f.part)
+    const late = cr.afterWindow ? cr.missing : []
+    const notSent = Array.from(new Set([...gaveUp, ...late]))
+    if (!cr.configured || notSent.length > 0) {
+      const errs = cr.failed.filter((f) => f.error).map((f) => `${f.part}: ${f.error}`).join("; ")
+      todos.push({
+        key: `coach-report:${today}`,
+        priority: "high",
+        title: cr.configured ? "Coach report did not go out today" : "Coach report is not set up",
+        why: cr.configured
+          ? `Not sent yet: ${notSent.join(", ")}.${errs ? ` Error: ${errs.slice(0, 200)}` : ""}`
+          : "SLACK_BOT_TOKEN / SLACK_COACH_CHANNEL are not set in Vercel, so the daily post can't run.",
+        source: "Coach Report (automatic Slack post, 09:00-10:00 Amsterdam)",
+        fix: "Open the Coach Report page, check the status of each image and press Send now for the ones that did not go out.",
+        href: "/coach-report",
+        hrefLabel: "Coach Report",
+      })
+    }
+  }
 
   // ── Data health
   const lr = input.lastRefresh

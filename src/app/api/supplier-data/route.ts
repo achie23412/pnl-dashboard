@@ -23,8 +23,10 @@ let cached: { at: number; res: Promise<{ status: number; body: unknown }> } | nu
 // Last good answer: a ShipGoods error (e.g. 429 rate limit) shows this instead of an error page
 let lastGood: { body: Record<string, unknown> } | null = null
 
-export async function GET() {
-  if (!cached || Date.now() - cached.at > TTL) {
+export async function GET(req: Request) {
+  // ?fresh (the Refresh buttons): skip the 2-minute shared copy and read ShipGoods now
+  const fresh = new URL(req.url).searchParams.has("fresh")
+  if (fresh || !cached || Date.now() - cached.at > TTL) {
     const p = build().then(async (r) => ({ status: r.status, body: await r.json() }))
     const entry = { at: Date.now(), res: p }
     cached = entry

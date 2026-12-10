@@ -63,13 +63,13 @@ export default function FulfillmentRisksPage() {
   const [error, setError] = useState("")
   const [riskFilter, setRiskFilter] = useState<"all" | "high" | "medium">("all")
 
-  const fetchData = useCallback(async (silent = false) => {
+  const fetchData = useCallback(async (silent = false, fresh = false) => {
     if (!silent) {
       setLoading(true)
       setError("")
     }
     try {
-      const res = await fetch("/api/supply-chain")
+      const res = await fetch(fresh ? "/api/supply-chain?fresh=1" : "/api/supply-chain")
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed")
       setProducts(data.products_at_risk || [])
@@ -103,7 +103,9 @@ export default function FulfillmentRisksPage() {
 
   const highCount = products.filter((p) => p.risk === "high").length
   const medCount = products.filter((p) => p.risk === "medium").length
+  // Stores with ShipGoods orders in the last 30 days, and how many of them had an order in the last 7 days
   const totalStores = summary ? Object.keys(summary.stores).length : 0
+  const activeStores = new Set(orders.filter((o) => o.age_hours <= 7 * 24).map((o) => o.store)).size
   const issueRate = summary && summary.total_orders > 0
     ? ((summary.address_errors + summary.waiting_process) / summary.total_orders * 100).toFixed(1)
     : "0"
@@ -121,7 +123,7 @@ export default function FulfillmentRisksPage() {
         { label: "ShipGoods balance", value: summary ? `$${summary.balance_usd.toFixed(2)}` : "—" },
       ]}
       actions={
-        <Button onClick={() => fetchData()} disabled={loading}>
+        <Button onClick={() => fetchData(false, true)} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }
@@ -141,7 +143,7 @@ export default function FulfillmentRisksPage() {
               color: summary.address_errors > 0 ? "var(--red)" : "var(--green)",
             },
             {
-              label: "Stuck orders",
+              label: "Waiting to be processed",
               value: summary.waiting_process,
               total: summary.total_orders,
               color: summary.waiting_process > 3 ? "var(--red)" : summary.waiting_process > 0 ? "var(--orange)" : "var(--green)",
@@ -153,9 +155,9 @@ export default function FulfillmentRisksPage() {
               color: summary.quote_pending > 0 ? "var(--orange)" : "var(--green)",
             },
             {
-              label: "Active stores",
-              value: totalStores,
-              total: 5,
+              label: "Active stores (last 7 days)",
+              value: activeStores,
+              total: totalStores,
               color: "var(--text)",
             },
           ].map((card) => (
@@ -167,7 +169,7 @@ export default function FulfillmentRisksPage() {
                 {card.value}
               </div>
               <div className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>
-                of {card.total} {card.label === "Active stores" ? "stores" : "orders"}
+                of {card.total} {card.label.startsWith("Active stores") ? "stores (30 days)" : "orders"}
               </div>
             </div>
           ))}
@@ -254,7 +256,8 @@ export default function FulfillmentRisksPage() {
                                           {o.problem}
                                         </td>
                                         <td className="py-1.5 px-2 text-right tabular-nums" style={{ color: "var(--text)" }}>
-                                          {o.currency === "USD" ? "$" : o.currency === "GBP" ? "£" : "€"}{Math.abs(o.amount).toFixed(2)}
+                                          {/* ShipGoods amounts are always USD */}
+                                          ${Math.abs(o.amount).toFixed(2)}
                                         </td>
                                         <td className="py-1.5 px-2 text-right tabular-nums" style={{ color: o.age_hours > 72 ? "var(--red)" : "var(--text-muted)" }}>
                                           {o.age_hours < 24 ? `${o.age_hours}h` : `${Math.floor(o.age_hours / 24)}d`}
@@ -385,7 +388,7 @@ export default function FulfillmentRisksPage() {
       <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
         <div>• Risk is based on stock and on when ShipGoods last updated the product.</div>
         <div>• High risk: out of stock, or 5 units or less. Medium risk: 20 units or less, or not updated for 30+ days.</div>
-        <div>• Issue rate = (wrong addresses + stuck orders) ÷ all orders in the last 30 days.</div>
+        <div>• Issue rate = (wrong addresses + orders waiting to be processed) ÷ all orders in the last 30 days.</div>
       </div>
     </PageShell>
   )

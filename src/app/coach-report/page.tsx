@@ -91,7 +91,7 @@ export default function CoachReportPage() {
   return (
     <PageShell
       title="Coach Report"
-      breadcrumb="Finance → Coach Report"
+      breadcrumb="Home → Coach Report"
       description="Every day between 09:00 and 10:00 (Amsterdam time) the dashboard posts ONE image to the coach's Slack channel: the Profit & Loss of yesterday for all Google stores (profit, where each euro of revenue went, totals vs the day before, one row per store, total and month to date). The Walsh & Farley day-by-day image still goes to the OAK Media channel (#oak_keano_walsh-and-farley)."
       actions={
         <div className="flex gap-2">

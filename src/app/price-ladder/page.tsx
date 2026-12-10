@@ -8,6 +8,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
+import { generateSteps } from "@/lib/price-ladder-steps"
 
 const CURRENCY_SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 
@@ -322,7 +323,11 @@ export default function PriceLadderPage() {
           {formError && <div className="mt-2 text-[11.5px]" style={{ color: "var(--red, #ff453a)" }}>{formError}</div>}
           {currentFormPrice !== null && formTarget && parseFloat(formTarget) > currentFormPrice && (
             <div className="mt-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-              Preview: {money(currentFormPrice, formStore)} → {money(parseFloat(formTarget), formStore)} in ~{Math.max(2, Math.round(Math.abs(parseFloat(formTarget) - currentFormPrice) / 3) + 2)} steps
+              {(() => {
+                // Same generator as the API, so the preview shows the exact steps the ladder gets
+                const preview = generateSteps(currentFormPrice, parseFloat(formTarget))
+                return <>Preview: {preview.length} steps: {preview.map((x) => money(x, formStore)).join(" → ")}</>
+              })()}
             </div>
           )}
         </Panel>
@@ -341,7 +346,7 @@ export default function PriceLadderPage() {
         <Panel className="mb-4" title="How it works" sub="This page only suggests. It never changes Shopify prices by itself.">
           <div className="flex flex-wrap gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
             <Badge tone="green">1. Create a ladder: start price → target price</Badge>
-            <Badge tone="blue">2. Steps are made for you (.95 endings, about 3€ apart)</Badge>
+            <Badge tone="blue">2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency)</Badge>
             <Badge tone="amber">3. Go to the next step only if orders per day drop less than 15%</Badge>
             <Badge tone="grey">4. Every step is saved here. You change the price in Shopify yourself</Badge>
           </div>

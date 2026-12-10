@@ -30,6 +30,8 @@ interface CatalogProduct {
   profit: number | null
   margin: number | null
   margin_basis: "net" | "before_ads" | null
+  // Same money in EUR from the catalog API (shown here; the rules keep using store currency)
+  eur?: { revenue: number; ad_spend: number | null; profit: number | null }
 }
 
 interface StoreSummary {
@@ -207,8 +209,8 @@ export default function ProductRulesPage() {
         // Ranked changes first (#1 on top), then the rest by status
         case "priority": cmp = (rankOf.get(a) ?? 1e6) - (rankOf.get(b) ?? 1e6) || VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict]; break
         case "units": cmp = a.units_sold - b.units_sold; break
-        case "revenue": cmp = a.sales_revenue - b.sales_revenue; break
-        case "spend": cmp = (a.ad_spend ?? 0) - (b.ad_spend ?? 0); break
+        case "revenue": cmp = (a.eur?.revenue ?? a.sales_revenue) - (b.eur?.revenue ?? b.sales_revenue); break
+        case "spend": cmp = (a.eur?.ad_spend ?? a.ad_spend ?? 0) - (b.eur?.ad_spend ?? b.ad_spend ?? 0); break
         case "roas": cmp = (a.roas ?? 0) - (b.roas ?? 0); break
         case "be_roas": cmp = (a.be_roas ?? 0) - (b.be_roas ?? 0); break
         case "margin": cmp = (a.margin ?? 0) - (b.margin ?? 0); break
@@ -419,10 +421,10 @@ export default function ProductRulesPage() {
                     </td>
                     <td className={`${TD} text-right tabular-nums`}>{p.units_sold}</td>
                     <td className={`${TD} text-right tabular-nums`}>
-                      {p.sales_revenue > 0 ? money(p.sales_revenue, STORE_CURRENCY[p.store] || "EUR") : "—"}
+                      {p.sales_revenue > 0 ? (p.eur ? money(p.eur.revenue, "EUR") : money(p.sales_revenue, STORE_CURRENCY[p.store] || "EUR")) : "—"}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: p.ad_spend != null ? "var(--text)" : "var(--text-dim)" }}>
-                      {p.ad_spend != null ? money(p.ad_spend, STORE_CURRENCY[p.store] || "EUR") : "—"}
+                      {p.ad_spend != null ? (p.eur?.ad_spend != null ? money(p.eur.ad_spend, "EUR") : money(p.ad_spend, STORE_CURRENCY[p.store] || "EUR")) : "—"}
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
@@ -453,7 +455,7 @@ export default function ProductRulesPage() {
                       title={
                         p.margin == null
                           ? p.cogs_usd == null ? "No COGS known for this product" : "No sales in this period"
-                          : `Profit ${money(p.profit!, STORE_CURRENCY[p.store] || "EUR")} on ${money(p.sales_revenue, STORE_CURRENCY[p.store] || "EUR")} revenue${p.margin_basis === "before_ads" ? " (before ads: this store has no ad spend per product)" : ""}`
+                          : `Profit ${p.eur?.profit != null ? money(p.eur.profit, "EUR") : money(p.profit!, STORE_CURRENCY[p.store] || "EUR")} on ${p.eur ? money(p.eur.revenue, "EUR") : money(p.sales_revenue, STORE_CURRENCY[p.store] || "EUR")} revenue${p.margin_basis === "before_ads" ? " (before ads: this store has no ad spend per product)" : ""}`
                       }
                     >
                       {p.margin != null ? `${p.margin.toFixed(1)}%` : p.cogs_usd == null ? <span className="text-[10.5px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
@@ -474,13 +476,13 @@ export default function ProductRulesPage() {
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
           <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: €30+ spend with no sales (SOP 1), ROAS below 1 (SOP 4), or Kevin's rule: €30+ spend and 30-day ROAS under 1.9. ROAS 1.9 or higher is never drafted</div>
           <div><span style={{ color: VERDICT_META.price.color }} className="font-semibold">Raise price</span>: on review (30-day ROAS 1.9–2.2, kept live) and it sells. Raise the price 10% once first for a better margin (Price Suggestions), then check again after 7 days</div>
-          <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: SOP rules 6, 9: ROAS going up or down, or below breakeven but not bad enough to draft yet</div>
+          <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: 30-day ROAS 1.9 or higher, so kept live (Kevin) but worth a look: SOP 6 (ROAS going up), SOP 7 (high spend at ROAS under 2 in the last 7 or 14 days), SOP 9 (ROAS going down), SOP 10 (no sales in 14 days), below its own breakeven ROAS, or SOP 11 (30-day ROAS 2.2 or lower with no other alert: check again next week)</div>
           <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS above 2.2x with 3+ sales and spend above the threshold: add budget</div>
           <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: product is fine, nothing to do</div>
         </div>
         <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
-          Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen) have ad spend per product from Google Shopping. The Meta store (LUMEGLASSES) only gets a status based on the whole store and on margin. Click a row to see the rule.
-          {" "}Margin = (revenue − COGS − ad spend − media buyer fee − transaction fee) ÷ revenue, same as the profit sheet. Google stores: 6% transaction fee. Media buyer fee counts from its start date in Store Settings. Meta stores show margin before ads (pre-ads). Revenue and spend are in the store&apos;s own currency. Green = above the 20% net profit rule (Simo), orange = 0–20%, red = losing money.
+          Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen, Helen Downey) have ad spend per product from Google Shopping. The Meta store (LUMEGLASSES) only gets a status based on the whole store and on margin. Click a row to see the rule.
+          {" "}Margin = (revenue − COGS − ad spend − media buyer fee − transaction fee) ÷ revenue, same as the profit sheet. Google stores: 6% transaction fee. Media buyer fee counts from its start date in Store Settings. Meta stores show margin before ads (pre-ads). Revenue, spend and profit are shown in EUR (ECB rate of the period&apos;s days). The rules themselves work in each store&apos;s own currency (€30 threshold converted). Green = above the 20% net profit rule (Simo), orange = 0–20%, red = losing money.
         </div>
       </Panel>
     </PageShell>

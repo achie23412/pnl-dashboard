@@ -21,8 +21,8 @@ interface Order {
 interface SupplierProduct {
   title: string
   store: string
-  cogs_pct: number
-  price_alert: boolean
+  cogs_pct: number | null
+  price_alert: string | null
   negotiation_alert: boolean
   cogs_alert: string | null
   cogs_action: string | null
@@ -46,6 +46,8 @@ interface AggregatedCase {
   store: string
   description: string
   affected_orders: number
+  // "units" for overcharged products (units bought in 30 days), "orders" for the rest
+  affected_unit: "orders" | "units"
   severity: "high" | "medium" | "low"
   action: string
 }
@@ -56,6 +58,19 @@ const CASE_BADGE: Record<CaseType, { label: string; tone: "red" | "amber" | "gre
   stuck_order: { label: "Stuck", tone: "amber" },
   quality: { label: "Quality", tone: "amber" },
 }
+
+// Names for the Type filter (the raw codes are not readable)
+const CASE_TYPE_NAME: Record<CaseType, string> = {
+  overcharged: "Overcharged",
+  address_error: "Wrong address",
+  stuck_order: "Stuck order (48h+)",
+  quality: "Quality",
+}
+
+// The API's cogs_alert is a sentence ("COGS% 35.0% — above 32% target" or "... below 28% floor"),
+// so check for the "above" case in the sentence, with cogs_pct as a fallback
+const cogsAbove = (p: SupplierProduct) =>
+  (p.cogs_alert != null && p.cogs_alert.includes("above")) || (p.cogs_pct != null && p.cogs_pct > 32)
 
 export default function SupplierCasesPage() {
   const [cases, setCases] = useState<AggregatedCase[]>([])
@@ -73,15 +88,16 @@ export default function SupplierCasesPage() {
     if (show === "high" || show === "medium") setSev(show)
   }, [])
 
-  const fetchData = useCallback(async (silent = false) => {
+  const fetchData = useCallback(async (silent = false, fresh = false) => {
     if (!silent) {
       setLoading(true)
       setError("")
     }
     try {
+      const q = fresh ? "?fresh=1" : ""
       const [scRes, sdRes] = await Promise.all([
-        fetch("/api/supply-chain"),
-        fetch("/api/supplier-data"),
+        fetch(`/api/supply-chain${q}`),
+        fetch(`/api/supplier-data${q}`),
       ])
       const scData = await scRes.json()
       const sdData = await sdRes.json()
@@ -104,6 +120,7 @@ export default function SupplierCasesPage() {
           store,
           description: `${count} order${count > 1 ? "s have" : " has"} a wrong address that must be fixed`,
           affected_orders: count,
+          affected_unit: "orders",
           severity: count >= 3 ? "high" : "medium",
           action: "Fix the address in the ShipGoods dashboard",
         })
@@ -122,6 +139,7 @@ export default function SupplierCasesPage() {
           store,
           description: `${count} order${count > 1 ? "s" : ""} stuck in processing for 48+ hours`,
           affected_orders: count,
+          affected_unit: "orders",
           severity: count >= 5 ? "high" : "medium",
           action: "Contact ShipGoods support",
         })
@@ -131,7 +149,7 @@ export default function SupplierCasesPage() {
       const overcharged: SupplierProduct[] = []
       if (sdRes.ok && sdData.products) {
         for (const p of sdData.products as SupplierProduct[]) {
-          if (p.price_alert || p.cogs_alert === "above") {
+          if (p.price_alert || cogsAbove(p)) {
             overcharged.push(p)
           }
         }
@@ -141,11 +159,17 @@ export default function SupplierCasesPage() {
           storeGroups[p.store].push(p)
         }
         for (const [store, products] of Object.entries(storeGroups)) {
+          const overQuote = products.filter((p) => p.price_alert).length
+          const highCogs = products.filter((p) => !p.price_alert && cogsAbove(p)).length
+          const parts: string[] = []
+          if (overQuote) parts.push(`${overQuote} product${overQuote > 1 ? "s" : ""} charged more than the quote`)
+          if (highCogs) parts.push(`${highCogs} product${highCogs > 1 ? "s" : ""} with COGS above 32% of the sale price`)
           aggregated.push({
             type: "overcharged",
             store,
-            description: `${products.length} product${products.length > 1 ? "s" : ""} charged more than the quote`,
+            description: parts.join(", "),
             affected_orders: products.reduce((a, p) => a + p.total_qty, 0),
+            affected_unit: "units",
             severity: products.length >= 3 ? "high" : "medium",
             action: "Ask the supplier for the quoted price, or update the quote",
           })
@@ -169,7 +193,8 @@ export default function SupplierCasesPage() {
   useLiveReload(() => fetchData(true))
 
   const stores = Array.from(new Set(cases.map((c) => c.store)))
-  const types = Array.from(new Set(cases.map((c) => c.type)))
+  // Only types that have cases (so "Quality", which nothing creates yet, stays hidden)
+  const types = Array.from(new Set(cases.map((c) => c.type))).map((t) => ({ value: t, label: CASE_TYPE_NAME[t] }))
   const filtered = cases.filter((c) => {
     if (!passes(filterStore, c.store)) return false
     if (!passes(filterType, c.type)) return false
@@ -192,7 +217,7 @@ export default function SupplierCasesPage() {
       supplierNote="shipgoods-only"
       title="Supplier Cases"
       breadcrumb="Supply Chain → Supplier Cases"
-      description="Supplier problems in one list: COGS (what we pay the supplier) above the quote, wrong addresses and stuck orders. Built from ShipGoods orders and invoices."
+      description="Supplier problems in one list: COGS (what we pay the supplier) above the quote or above 32% of the sale price, wrong addresses and stuck orders. Built from ShipGoods orders and invoices."
       stats={[
         { label: "Open cases", value: loading ? "—" : String(cases.length), sub: "Click to see all", onClick: () => { setSev(null); jump("cases-table") } },
         { label: "High priority", value: loading ? "—" : String(highCount), ...sevTile("high") },
@@ -200,7 +225,7 @@ export default function SupplierCasesPage() {
         { label: "Overcharged products", value: loading ? "—" : String(overchargedProducts.length), sub: "Click to jump to the list", onClick: () => jump("overcharged-products") },
       ]}
       actions={
-        <Button onClick={() => fetchData()} disabled={loading}>
+        <Button onClick={() => fetchData(false, true)} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }
@@ -229,7 +254,7 @@ export default function SupplierCasesPage() {
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Type</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Problem</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Orders affected</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Affected</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>What to do</th>
               </tr>
             </thead>
@@ -252,7 +277,7 @@ export default function SupplierCasesPage() {
                   </td>
                   <td className={TD} style={{ color: "var(--text)" }}>{c.description}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
-                    {c.affected_orders} orders
+                    {c.affected_orders} {c.affected_unit === "units" ? (c.affected_orders === 1 ? "unit" : "units") : (c.affected_orders === 1 ? "order" : "orders")}
                   </td>
                   <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{c.action}</td>
                 </tr>
@@ -273,7 +298,7 @@ export default function SupplierCasesPage() {
       {/* Overcharged products detail */}
       <div id="overcharged-products" />
       {!loading && overchargedProducts.length > 0 && (
-        <Panel title="Overcharged products (charged more than the quote)" pad={false}>
+        <Panel title="Overcharged products (above the quote, or COGS above 32%)" pad={false}>
           <table className="w-full text-[12.5px]">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
@@ -303,8 +328,8 @@ export default function SupplierCasesPage() {
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
                     {p.quote_price != null ? `$${p.quote_price.toFixed(2)}` : "—"}
                   </td>
-                  <td className={`${TD} text-right tabular-nums`} style={{ color: p.cogs_pct > 32 ? "var(--red)" : "var(--text)" }}>
-                    {p.cogs_pct.toFixed(1)}%
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: p.cogs_pct != null && p.cogs_pct > 32 ? "var(--red)" : "var(--text)" }}>
+                    {p.cogs_pct != null ? `${p.cogs_pct.toFixed(1)}%` : "—"}
                   </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.total_qty}</td>
                 </tr>
@@ -317,7 +342,8 @@ export default function SupplierCasesPage() {
       <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
         <div>• Cases are made automatically from ShipGoods orders and by comparing COGS invoices.</div>
         <div>• ShipGoods has no ticket API, so cases you open by hand are not shown here yet.</div>
-        <div>• &quot;Overcharged&quot; = ShipGoods charged more than the COG $ in the launch sheet for that product.</div>
+        <div>• &quot;Overcharged&quot; = ShipGoods charged more than the COG $ in the launch sheet for that product, or COGS is above 32% of the sale price.</div>
+        <div>• For overcharged cases, &quot;Affected&quot; counts units bought in the last 30 days, not orders.</div>
       </div>
     </PageShell>
   )

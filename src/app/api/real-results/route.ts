@@ -6,7 +6,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
 import { selectAll } from "@/lib/opportunity-db"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur } from "@/lib/currency"
-import { WINDSOR_ACCOUNT_MAP, TRANSACTION_FEE_RATE, isHiddenRow } from "@/lib/constants"
+import { WINDSOR_ACCOUNT_MAP, TRANSACTION_FEE_RATE, AVG_COGS_PER_ORDER, isHiddenRow } from "@/lib/constants"
 import { mediaBuyerRate, toFeeSettings } from "@/lib/fee-settings"
 import { GOOGLE_STORES, type AutoNumbers, type AutoKey, type MonthData } from "@/lib/real-results"
 
@@ -20,7 +20,7 @@ const prevMonth = (m: string) => {
 }
 const r2 = (n: number) => Math.round(n * 100) / 100
 
-type Rev = { date: string; store: string; revenue: number }
+type Rev = { date: string; store: string; revenue: number; orders: number }
 type Spend = { date: string; store: string; channel: string; account: string; spend: number }
 type Cogs = { date: string; store: string; cogs: number }
 type Refund = { date: string; store: string; amount: number }
@@ -31,7 +31,7 @@ async function autoNumbers(month: string): Promise<AutoNumbers> {
   const to = lastDay(month)
   const range = (q: any) => q.gte("date", from).lte("date", to) // eslint-disable-line @typescript-eslint/no-explicit-any
   const [rev, spend, cogs, refunds, settings, rates] = await Promise.all([
-    selectAll<Rev>(db, "daily_revenue", "date,store,revenue", range, "id"),
+    selectAll<Rev>(db, "daily_revenue", "date,store,revenue,orders", range, "id"),
     selectAll<Spend>(db, "daily_spend", "date,store,channel,account,spend", range, "id"),
     selectAll<Cogs>(db, "daily_cogs", "date,store,cogs", range, "id"),
     selectAll<Refund>(db, "refunds", "date,store,amount", range),
@@ -63,7 +63,18 @@ async function autoNumbers(month: string): Promise<AutoNumbers> {
     put(store, "media_buyer", eur * mediaBuyerRate(settings, r.store, r.date))
   }
   let cogsEur = 0
-  for (const r of keep(cogs)) { const v = toEur(Number(r.cogs) || 0, COGS_CURRENCY, r.date, rates); cogsEur += v; put(r.store, "cogs", v) }
+  const cogsDays = new Set<string>()
+  for (const r of keep(cogs)) {
+    const v = toEur(Number(r.cogs) || 0, COGS_CURRENCY, r.date, rates); cogsEur += v; put(r.store, "cogs", v)
+    if (Number(r.cogs) > 0) cogsDays.add(`${r.store}|${r.date}`)
+  }
+  // Same as Profit & Loss: a day with orders but no supplier costs yet → orders × the store's average COGS per order
+  for (const r of keep(rev)) {
+    const orders = Number(r.orders) || 0
+    if (!orders || cogsDays.has(`${r.store}|${r.date}`)) continue
+    const v = orders * toEur(AVG_COGS_PER_ORDER[r.store] || 0, COGS_CURRENCY, r.date, rates)
+    cogsEur += v; put(r.store, "cogs", v)
+  }
   let refundEur = 0
   for (const r of keep(refunds)) { const v = toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates); refundEur += v; put(r.store, "refunds", v) }
 

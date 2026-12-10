@@ -457,7 +457,7 @@ export async function POST(req: NextRequest) {
     success: true, change,
     ladder_id,
     message: ladder_id
-      ? `Step 1 applied. ${all_steps.length - 1} more steps will auto-advance every 7 days.`
+      ? `Step 1 logged (Shopify push coming when tokens are set up). ${all_steps.length - 1} more steps will auto-advance every 7 days.`
       : "Logged. Shopify push coming when tokens are set up.",
   })
 }

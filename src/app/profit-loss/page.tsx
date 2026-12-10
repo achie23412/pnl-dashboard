@@ -95,7 +95,7 @@ const SPLIT = [
 export default function ProfitLossPage() {
   const feeSettings = useFeeSettings()
   const thisMonth = localDay().slice(0, 7)
-  // Default = the 3 Google stores (the profit sheet). "all" = every store with data.
+  // Default = the 4 Google stores (the profit sheet, SHEET_STORES). "all" = every store with data.
   const [storeF, setStoreF] = useState<FilterValue>({ mode: "include", values: SHEET_STORES })
   const [month, setMonth] = useState(thisMonth)
   // Default = yesterday (a full day, like the coach report)
@@ -494,9 +494,9 @@ export default function ProfitLossPage() {
 
           <div className="text-[11.5px] space-y-1" style={{ color: "var(--text-dim)" }}>
             <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = net ÷ ad spend · gross ROAS = gross ÷ ad spend.</div>
-            <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. LUMEGLASSES (and Blinky until it stopped on 25 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
+            <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. LUMEGLASSES (and Blinky until it stopped on 26 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
             <div>Refunds &quot;(€… pending)&quot;: part of the refunds is still &quot;Refund pending&quot; in Shopify (e.g. a Whop refund that is processing). It counts on the day the refund was made and loses the &quot;pending&quot; by itself once Shopify finishes it.</div>
-            <div>* A star on cost of goods means part of it is an estimate. On days without ShipGoods COGS we use the average COGS per order. The sheet uses a flat 30% for now.</div>
+            <div>* A star on cost of goods means part of it is an estimate. Cost of goods comes from the supplier: what ShipGoods billed, or for USAdrop stores (from their switch order in Store Settings) the USAdrop quote × quantity (the store&apos;s average COGS per order while there is no quote sheet). Days without any supplier COGS yet use the store&apos;s average COGS per order. The sheet uses a flat 30% for now.</div>
             <div>Differences with the sheet: 1. We use the ECB exchange rate of each day. The sheet uses one rate per month. 2. Ad spend is the full Google Ads day from Windsor. In the sheet the daily split is typed by hand. 3. Dashboard data starts {firstData ? new Date(firstData + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "late Oct 2026"}, so September only exists in the sheet.</div>
           </div>
         </>

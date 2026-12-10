@@ -812,9 +812,9 @@ export const IMPORTABLE: OppStatus[] = ["approved", "failed", "queued"]
 
 // Listing checks that must all be done before "Ready for final review".
 export const ADAPT_CHECKS: { key: string; label: string; via: string }[] = [
-  { key: "title", label: "Title rewritten (GMC format, no competitor brand)", via: "Redo Listing" },
-  { key: "description", label: "Original description + 3 key features", via: "Redo Listing" },
-  { key: "seo", label: "SEO image file names applied", via: "Redo Listing" },
+  { key: "title", label: "Title rewritten (GMC format, no competitor brand)", via: "AI listing tool" },
+  { key: "description", label: "Original description + 3 key features", via: "AI listing tool" },
+  { key: "seo", label: "SEO image file names applied", via: "AI listing tool" },
   { key: "images", label: "Images checked: no competitor logos/watermarks, rights OK", via: "Shopify (manual)" },
   { key: "variants", label: "Variants and options checked", via: "Shopify (manual)" },
   { key: "sizing", label: "Size chart added or not needed", via: "Shopify (manual)" },

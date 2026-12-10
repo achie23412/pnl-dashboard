@@ -12,13 +12,13 @@ const HEAD = "text-[11px] font-semibold uppercase tracking-[0.06em]"
 const RED = { background: "#e5484d", color: "#fff" }
 const BLUE = { background: "rgba(10,132,255,0.18)", color: "#64b5ff" }
 
-function Steps({ items, red }: { items: string[]; red?: boolean }) {
+function Steps({ items, red }: { items: string[]; red?: Set<number> }) {
   return (
     <ol className="mt-2 space-y-1.5">
       {items.map((s, i) => (
         <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
           <span className="shrink-0 w-5 h-5 mt-[1px] rounded-full grid place-items-center text-[11px] font-semibold tabular-nums"
-            style={red ? RED : BLUE}>{i + 1}</span>
+            style={red?.has(i + 1) ? RED : BLUE}>{i + 1}</span>
           <span>{s}</span>
         </li>
       ))}
@@ -72,14 +72,14 @@ export function PageGuide() {
                 style={{ left: `${m.x}%`, top: `${m.y}%`, ...RED, boxShadow: "0 0 0 2px rgba(255,255,255,0.9), 0 2px 6px rgba(0,0,0,0.5)" }}>{m.n}</span>
             ))}
           </a>
-          <figcaption className="mt-1.5 text-[12px]" style={{ color: "var(--text-dim)" }}>{guide.shot.caption} · the red numbers match the steps below</figcaption>
+          <figcaption className="mt-1.5 text-[12px]" style={{ color: "var(--text-dim)" }}>{guide.shot.caption} The red numbers match the red steps below.</figcaption>
         </figure>
       )}
 
       <div className={`mt-4 grid gap-x-8 gap-y-4 ${side ? "lg:grid-cols-2" : ""}`}>
         <div>
           <div className={HEAD} style={{ color: "var(--text-dim)" }}>How to use it</div>
-          <Steps items={guide.steps} red={!!guide.shot} />
+          <Steps items={guide.steps} red={guide.shot ? new Set(guide.shot.marks.map((m) => m.n)) : undefined} />
           {guide.parts?.map((p) => (
             <div key={p.title} className="mt-4">
               <div className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>{p.title}</div>

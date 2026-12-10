@@ -125,7 +125,7 @@ export default function RiskyProductsPage() {
       {!events && !error && <Loading>Loading complaints…</Loading>}
       {events && shown.length === 0 && (
         <EmptyState title={show !== "all" ? "No products in this view" : `No product has ${RISKY_COMPLAINTS}+ complaints in the last ${RISKY_DAYS} days`}>
-          Complaints come from refunds with a product reason (defect, not as described, damaged, wrong item, size) and Inbox Queue tickets marked as a product complaint. {events.length} complaints logged so far.
+          Complaints come from refunds with a product reason (defect, not as described, damaged, wrong item, missing item, size, wrong size received) and Inbox Queue tickets marked as a product complaint. {events.length} complaints logged so far.
         </EmptyState>
       )}
       {events && shown.length > 0 && (
@@ -168,7 +168,7 @@ export default function RiskyProductsPage() {
         </Panel>
       )}
       <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-        Complaint = a refund with reason defect, not as described, damaged, wrong item or size (counted per product on the order), or an Inbox Queue ticket marked &quot;product complaint&quot;. What to do: 1. Tell the supplier in the supplier WhatsApp group, with photos and order numbers. 2. Log it in the inbound sheet (CS playbook 9.5). &quot;Clear&quot; hides the product until a new complaint comes in. Products with a high quality refund rate also show on Quality Checks.
+        Complaint = a refund with reason defect, not as described, damaged, wrong item, missing item, size or wrong size received (counted per product on the order), or an Inbox Queue ticket marked &quot;product complaint&quot;. What to do: 1. Tell the supplier in the supplier WhatsApp group, with photos and order numbers. 2. Log it in the inbound sheet (CS playbook 9.5). &quot;Clear&quot; hides the product until a new complaint comes in. Products with a high quality refund rate also show on Quality Checks.
       </div>
     </PageShell>
   )

@@ -83,8 +83,8 @@ const REVIEW_RULES = [
   {
     id: 7,
     situation: "ROAS below 2 over 7d or 14d, with €100 or more spend in that period.",
-    action: "Draft",
-    note: "Exception: keep 7 more days. Then draft if ROAS is still below 2",
+    action: "Keep",
+    note: "The SOP says draft, but Kevin's rule wins: 30-day ROAS is 1.9+ here (under 1.9 is already rule 8), so it stays live. Watch it",
   },
   {
     id: 8,
@@ -96,13 +96,13 @@ const REVIEW_RULES = [
     id: 9,
     situation: "Going down: ROAS falls from 30d → 14d → 7d, and 30d ROAS is 1.9–2.2.",
     action: "Price +10%",
-    note: "Only once. Check again after 7 days: draft if ROAS did not go up",
+    note: "Only once. Check again after 7 days. Not drafted while 30-day ROAS is 1.9+ (Kevin)",
   },
   {
     id: 10,
     situation: "No sale in 14 days, and spend in the last 7 days is the same or lower than the 7 days before.",
-    action: "Draft",
-    note: "",
+    action: "Keep",
+    note: "The SOP says draft, but Kevin's rule wins: 30-day ROAS is 1.9+ here, so it stays live. Watch it",
   },
   {
     id: 11,
@@ -285,11 +285,11 @@ export default function DraftingSystemPage() {
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>Numbers source</div>
             <div style={{ color: "var(--text-muted)" }}>
-              All numbers come from{" "}
+              The numbers on this page come from Windsor (Google Ads spend per product) and Shopify (sales and revenue). The SOP checks them by hand in{" "}
               <a href="https://app.adgain.io" target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:decoration-solid" style={{ color: "var(--accent)" }}>
                 Adgain
               </a>
-              . Code ASCEND50 for 50% off first month.
+              {" "}(see below). Code ASCEND50 for 50% off first month. Kevin&apos;s rule (9 Dec 2026): 30-day ROAS 1.9 or higher is never drafted.
             </div>
           </div>
           <div>

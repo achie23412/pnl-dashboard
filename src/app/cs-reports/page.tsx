@@ -2,7 +2,7 @@
 // Customer Service → Reports. Built from the CS log (Refunds + Store Credit pages).
 // A "case" is one logged refund or store credit. "Kept the sale" = the customer took
 // store credit or a partial refund instead of a full refund (the funnel worked).
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { db } from "@/lib/db-client"
 import { useLiveReload } from "@/lib/live"
@@ -108,6 +108,10 @@ export default function CSReportsPage() {
   const [shopify, setShopify] = useState<ShopifyRefund[]>([])
   const [rates, setRates] = useState<EurRates | null>(null)
   const [loading, setLoading] = useState(true)
+  // Refunds logged without clicking Find have no Shopify order id, so the same refund would also show
+  // as "No reason" from Shopify. Look up their order id by store + order number (key: "store|number").
+  const [foundIds, setFoundIds] = useState<Record<string, string>>({})
+  const asked = useRef(new Set<string>()) // lookups already started (live reload must not repeat them)
   const [error, setError] = useState<string | null>(null)
 
   const load = (silent = false) =>
@@ -138,6 +142,33 @@ export default function CSReportsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useLiveReload(() => load(true))
+  useEffect(() => {
+    const keyOf = (r: CsRefund) => `${r.store}|${digits(r.order_number)}`
+    const todo = Array.from(new Set(
+      refunds
+        .filter((r) => !digits(r.shopify_order_id) && digits(r.order_number) && r.refund_date >= day(120))
+        .map(keyOf)
+        .filter((k) => !asked.current.has(k)),
+    )).slice(0, 40) // the Refunds page links these for good in the background; this only fixes the count now
+    if (!todo.length) return
+    todo.forEach((k) => asked.current.add(k))
+    ;(async () => {
+      const out: Record<string, string> = {}
+      for (let i = 0; i < todo.length; i += 5) {
+        await Promise.all(todo.slice(i, i + 5).map(async (k) => {
+          const [store, num] = k.split("|")
+          try {
+            const res = await fetch(`/api/shopify-order?store=${encodeURIComponent(store)}&order=${encodeURIComponent(num)}`)
+            const j = await res.json()
+            out[k] = res.ok && j.shopify_order_id ? String(j.shopify_order_id) : ""
+          } catch {
+            out[k] = ""
+          }
+        }))
+      }
+      setFoundIds((x) => ({ ...x, ...out }))
+    })()
+  }, [refunds])
 
   const from = day(Number(days) - 1)
   const cases: Case[] = useMemo(() => {
@@ -163,13 +194,16 @@ export default function CSReportsPage() {
       })),
     ]
     // Shopify refunds without a CS log entry (matched on the Shopify order id) count as "no reason logged yet".
-    const loggedIds = new Set(refunds.map((r) => digits(r.shopify_order_id)).filter(Boolean))
+    // A logged refund without the order id is matched on store + order number (its id looked up above).
+    const loggedIds = new Set(
+      refunds.map((r) => digits(r.shopify_order_id) || digits(foundIds[`${r.store}|${digits(r.order_number)}`])).filter(Boolean),
+    )
     for (const r of shopify) {
       if (digits(r.order_id) && loggedIds.has(digits(r.order_id))) continue
       list.push({ kind: "unlogged", date: r.date, store: r.store, reason: UNLOGGED, eur: eur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date), by: "(not logged)", products: [] })
     }
     return list.filter((c) => c.date >= from && passes(stores, c.store))
-  }, [refunds, credits, shopify, rates, from, stores])
+  }, [refunds, credits, shopify, rates, from, stores, foundIds])
 
   const unloggedN = cases.filter((c) => c.kind === "unlogged").length
   const loggedCases = cases.length - unloggedN

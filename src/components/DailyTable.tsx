@@ -54,7 +54,7 @@ export function DailyTable({ data }: { data: DailyBriefingRow[] }) {
           <tbody>
             {rows.map((row, i) => {
               const isEven = i % 2 === 0
-              const roasColor = row.roas >= 2.5 ? "var(--green)" : row.roas >= 1 ? "var(--orange)" : "var(--red)"
+              const roasColor = row.roas >= 2.5 ? "var(--green)" : row.roas >= 1.5 ? "var(--orange)" : "var(--red)" // same as the Daily Report
               const cogsPct = row.revenue > 0 ? row.cogs / row.revenue * 100 : 0
               const cogsPctColor = row.revenue > 0 ? (cogsPct > 35 ? "var(--red)" : cogsPct > 25 ? "var(--orange)" : "var(--text-muted)") : "var(--text-dim)"
               const refPctColor = row.refundRate <= 3 ? "var(--green)" : row.refundRate <= 5 ? "var(--orange)" : "var(--red)"

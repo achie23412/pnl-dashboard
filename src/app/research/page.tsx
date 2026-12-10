@@ -37,8 +37,10 @@ const REACH_TABLE: Record<string, number> = {
   "21+": 300000,
 }
 
-function checkReach(reach: number | null, ageDays: number | null, isCollection: boolean): { pass: boolean; required: number } | null {
+// The TSA table starts at 3 days: a younger ad has no bracket yet, so it is "too new", not a pass or fail.
+function checkReach(reach: number | null, ageDays: number | null, isCollection: boolean): { pass: boolean; required: number; tooNew?: false } | { tooNew: true } | null {
   if (reach === null || ageDays === null) return null
+  if (ageDays < 3) return { tooNew: true }
   let bracket: string
   if (ageDays <= 7) bracket = "3-7"
   else if (ageDays <= 14) bracket = "7-14"
@@ -87,7 +89,7 @@ export default function ResearchPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const entry = { ...form, reach_pass: reachResult?.pass ?? null }
+    const entry = { ...form, reach_pass: reachResult && !reachResult.tooNew ? reachResult.pass : null }
     await supabase.from("research").insert(entry)
     setForm({
       product_name: "", niche: "", google_trends: "unknown", top_sellers: "",
@@ -218,7 +220,12 @@ export default function ResearchPage() {
                   </label>
                 </div>
               </div>
-              {reachResult && (
+              {reachResult?.tooNew && (
+                <div className="text-[10.5px]" style={{ color: "var(--orange)" }}>
+                  Too new (under 3 days): the TSA table starts at 3 days. Check the reach again when the ad is 3+ days old.
+                </div>
+              )}
+              {reachResult && !reachResult.tooNew && (
                 <div className="text-[10.5px]" style={{ color: reachResult.pass ? "var(--green)" : "var(--red)" }}>
                   {reachResult.pass ? "Pass" : "Fail"}: reach {(form.reach ?? 0).toLocaleString()} vs required {reachResult.required.toLocaleString()}
                   {" "}(TSA table: {form.reach_age_days}d{isCollection ? ", collection 2x" : ""})
@@ -304,9 +311,11 @@ export default function ResearchPage() {
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{e.active_ads ?? "—"}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{e.reach ? e.reach.toLocaleString() : "—"}</td>
                       <td className={TD}>
-                        {e.reach_pass !== null && (
+                        {e.reach_pass !== null ? (
                           <Badge tone={e.reach_pass ? "green" : "red"}>{e.reach_pass ? "Pass" : "Fail"}</Badge>
-                        )}
+                        ) : e.reach != null && e.reach_age_days != null && e.reach_age_days < 3 ? (
+                          <Badge tone="grey">Too new (under 3 days)</Badge>
+                        ) : null}
                       </td>
                       <td className={TD}>
                         <Badge tone={e.verdict === "test" ? "green" : e.verdict === "skip" ? "red" : "amber"}>

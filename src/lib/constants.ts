@@ -93,6 +93,9 @@ export const AVG_COGS_PER_ORDER: Record<string, number> = {
   "Walsh & Farley": 20.08,
   "Carter & Collins": 15.48,
   "Susan & Allen": 24.64,
+  // No order history of its own yet: the average of the other 3 Google stores (W&F, C&C, S&A),
+  // so a day without supplier costs is not counted as $0 COGS. Replace with its real average later.
+  "Helen Downey": 20.07,
 }
 
 export const COGS_SHEET_ID = "1AIROoLY9Is6y4YI-c3I9kFkd4Clm5PymCy4leGR1fYQ"

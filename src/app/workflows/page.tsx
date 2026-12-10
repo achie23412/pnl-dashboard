@@ -28,14 +28,16 @@ const SLACK: { group: string; channels: [string, string][] }[] = [
     ],
   },
   {
-    group: "USAdrop (supplier of the Google stores)",
+    group: "Supplier: USAdrop (Google stores, after the switch) and ShipGoods (Lumé, older Google orders)",
     channels: [
-      ["#quality-check", "Broken, wrong or damaged items. Post the photo and order number"],
+      ["#usadrop-quality-check", "USAdrop: broken, wrong or damaged items. Post the photo and order number"],
+      ["#usadrop-price-deductions", "USAdrop: price problems and volume discounts"],
+      ["#quality-check", "ShipGoods: broken, wrong or damaged items. Post the photo and order number"],
       ["#order-updates", "Tracking, lost or late parcels"],
       ["#open-orders", "Orders that are not shipped yet"],
       ["#address-errors", "Wrong or missing address on an order"],
       ["#sizing", "Size problems and size charts"],
-      ["#price-deductions", "Price problems and volume discounts"],
+      ["#price-deductions", "ShipGoods: price problems and volume discounts"],
       ["#supplier-payments", "Invoices and payments"],
       ["#supplier-discussions", "Everything else for the supplier"],
     ],
@@ -116,7 +118,7 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
       "Write it down as a complaint on the Refunds page.",
       "Post the photo and order number in Slack.",
     ],
-    slack: "#quality-check",
+    slack: "#usadrop-quality-check (Google stores) or #quality-check (ShipGoods)",
     href: "/risky-products",
   },
   {
@@ -268,7 +270,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Post the photo and order number in Slack.",
       "Same product, 2 complaints in 7 days: it shows on Risky Products. Tell the supplier.",
     ],
-    slack: "#quality-check",
+    slack: "#usadrop-quality-check (Google stores) or #quality-check (ShipGoods)",
     href: "/risky-products",
   },
   {
@@ -290,7 +292,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Send the ready-made message to the supplier.",
       "Write down what they answer.",
     ],
-    slack: "#price-deductions",
+    slack: "#usadrop-price-deductions (Google stores) or #price-deductions (ShipGoods)",
     href: "/cogs-invoices",
   },
   {
@@ -378,7 +380,7 @@ export default function WorkflowsPage() {
   const rows: { name: string; what: string; when: string; status: [string, Tone]; result: string; href?: string }[] = data ? [
     {
       name: "Hourly data refresh",
-      what: "Brings new numbers into the dashboard: Shopify sales and orders, ad spend (Windsor), COGS (ShipGoods), visits and refunds.",
+      what: "Brings new numbers into the dashboard: Shopify sales and orders, ad spend (Windsor), COGS (supplier: ShipGoods bills, plus USAdrop quotes for the switched Google stores), visits and refunds.",
       when: "Every hour. ShipGoods costs and product lists 20 minutes later · runs by itself (Vercel)",
       status: [last ? (last.status === "success" ? "Ran OK" : last.status === "running" ? "Running" : last.status === "partial" ? "Partly failed" : "Failed") : "Not run yet", lastTone],
       result: last ? `${when(last.started_at)} · ${last.revenue_rows ?? 0} revenue, ${last.spend_rows ?? 0} spend, ${last.cogs_rows ?? 0} COGS rows${last.error ? ` · ${last.error.slice(0, 120)}` : ""}` : "—",
@@ -395,7 +397,7 @@ export default function WorkflowsPage() {
     {
       name: "To-do list rules",
       what: "Makes the must-do list from our numbers and SOPs: ROAS below break-even, drafting reviews, coach report, refresh problems, season keyword updates.",
-      when: "Every time someone opens the Calendar",
+      when: "Every time the to-do list loads (To-do, Home or Calendar)",
       status: todos == null ? ["Loading", "grey"] : [todos ? `${todos} open` : "All done", todos ? "amber" : "green"],
       result: todos == null ? "" : `${todos} must-do${todos === 1 ? "" : "s"} still open today`,
       href: "/calendar",
@@ -434,7 +436,7 @@ export default function WorkflowsPage() {
     },
     {
       name: "Volume discount tracker",
-      what: "Shows products that sold 20 or 60 units in 30 days (ShipGoods). Also what we asked the supplier and the prices we agreed.",
+      what: "Shows products that sold 20 or 60 units in 30 days. Units come from ShipGoods only, so USAdrop orders of the switched Google stores are not counted yet. Also what we asked the supplier and the prices we agreed.",
       when: "Always up to date, on Price Deductions",
       status: [data.priceAsked ? `${data.priceAsked} waiting on supplier` : "Up to date", data.priceAsked ? "amber" : "green"],
       result: "",

@@ -91,6 +91,7 @@ export default function ProductConfirmationsPage() {
   }
 
   async function handleDelete(id: number) {
+    if (!window.confirm("Delete this question? This can't be undone.")) return
     await db.from("product_confirmations").delete().eq("id", id)
     load()
   }
@@ -122,7 +123,7 @@ export default function ProductConfirmationsPage() {
     <PageShell
       title="Product Confirmations"
       breadcrumb="Supply Chain / Product Confirmations"
-      description="To-do list: ShipGoods questions about a product that need our reply. 1. Add the question. 2. Reply. 3. Mark it shipped."
+      description="To-do list: supplier questions (ShipGoods or USAdrop) about a product that need our reply. 1. Add the question. 2. Write down your reply here (it is not sent to the supplier: send it yourself in Slack or email). 3. Mark it shipped."
       stats={[
         { label: "Total", value: String(counts.all), sub: filter === "all" ? undefined : "Click to see all", active: filter === "all", onClick: () => setFilter("all") },
         { label: "Waiting for reply", value: String(counts.pending), color: counts.pending > 0 ? "var(--red)" : "var(--green)", ...tile("pending") },
@@ -137,7 +138,7 @@ export default function ProductConfirmationsPage() {
     >
       {/* Add form */}
       {showForm && (
-        <Panel title="Add a ShipGoods question" className="mb-4">
+        <Panel title="Add a supplier question" className="mb-4">
           <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-2 gap-std">
             <div>
               <label className="block text-[11.5px] font-medium mb-1" style={{ color: "var(--text-muted)" }}>PID (product ID)</label>
@@ -225,7 +226,7 @@ export default function ProductConfirmationsPage() {
                           className="px-2 py-1 rounded text-[11.5px] font-medium"
                           style={{ background: "rgba(10,132,255,0.15)", color: "#cfe6ff", border: "1px solid rgba(10,132,255,0.3)" }}
                         >
-                          Reply
+                          Write down reply
                         </button>
                       )}
                       {item.status === "replied" && (
@@ -282,7 +283,7 @@ export default function ProductConfirmationsPage() {
                     <div className="mt-2 flex gap-2">
                       <input
                         className={`${INPUT} flex-1`}
-                        placeholder="Type your reply…"
+                        placeholder="Your reply (saved here only, not sent to the supplier)…"
                         value={replyText}
                         onChange={e => setReplyText(e.target.value)}
                         onKeyDown={e => { if (e.key === "Enter" && replyText.trim()) handleReply(item.id) }}
@@ -295,7 +296,7 @@ export default function ProductConfirmationsPage() {
                         className="px-3 py-1.5 rounded text-[11.5px] font-medium"
                         style={{ background: "rgba(10,132,255,0.2)", color: "#cfe6ff", border: "1px solid rgba(10,132,255,0.3)", opacity: replyText.trim() ? 1 : 0.4 }}
                       >
-                        Save
+                        Save reply (not sent)
                       </button>
                     </div>
                   )}

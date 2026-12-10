@@ -428,6 +428,7 @@ export default function RefundsPage() {
   }
 
   const remove = async (id: number) => {
+    if (!window.confirm("Delete this refund? This can't be undone.")) return
     const r = await fetch(`/api/cs-log?kind=refund&id=${id}`, { method: "DELETE" })
     if (r.ok) setRows((x) => x.filter((y) => y.id !== id))
   }

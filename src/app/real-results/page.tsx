@@ -4,6 +4,7 @@
 // target model, ROAS and the goals loop (last month's goals → did we fix it → next month's goals).
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { STOPPED_STORES } from "@/lib/constants"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, Button, Badge, StatTile, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -247,7 +248,7 @@ export default function RealResultsPage() {
               <div className="space-y-3 text-[13px]">
                 <Row label="ROAS, all stores (income ÷ all ad spend)" value={c.roas.total !== null ? `${c.roas.total.toFixed(2)}x` : "–"} good={c.roas.total !== null && c.targetRoas !== null && c.roas.total >= c.targetRoas} />
                 <Row label={`Google stores (income ÷ Google spend ${eur(c.roas.googleSpend)})`} value={c.roas.google !== null ? `${c.roas.google.toFixed(2)}x` : "–"} good={c.roas.google !== null && c.targetRoas !== null && c.roas.google >= c.targetRoas} />
-                <Row label={`Lumé and Blinky (income ÷ Meta + TikTok spend ${eur(c.roas.metaTiktokSpend)})`} value={c.roas.metaTiktok !== null ? `${c.roas.metaTiktok.toFixed(2)}x` : "–"} good={c.roas.metaTiktok !== null && c.targetRoas !== null && c.roas.metaTiktok >= c.targetRoas} />
+                <Row label={`${month <= STOPPED_STORES.Blinky.slice(0, 7) ? "Lumé and Blinky" : "Lumé"} (income ÷ Meta + TikTok spend ${eur(c.roas.metaTiktokSpend)})`} value={c.roas.metaTiktok !== null ? `${c.roas.metaTiktok.toFixed(2)}x` : "–"} good={c.roas.metaTiktok !== null && c.targetRoas !== null && c.roas.metaTiktok >= c.targetRoas} />
                 <div className="pt-3" style={{ borderTop: "1px solid var(--border)" }}>
                   {c.wrongPlace.length === 0 ? (
                     <div className="flex items-center gap-2"><Badge tone="green">OK</Badge><span style={{ color: "var(--text-muted)" }}>Every bill sits in its department, and departments add up to the total outcome.</span></div>

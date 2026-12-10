@@ -124,7 +124,7 @@ export function KPICards({
 
   const confColor = data.cogsConfidence === "actual" ? "var(--green)"
     : data.cogsConfidence === "partial" ? "var(--orange)" : "var(--red)"
-  const confLabel = data.cogsConfidence === "actual" ? "ShipGoods"
+  const confLabel = data.cogsConfidence === "actual" ? "Supplier" // ShipGoods bill or USAdrop quote
     : data.cogsConfidence === "partial" ? "Partial" : "Estimated"
   const estLabel =
     data.estCogs > 0

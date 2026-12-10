@@ -117,7 +117,7 @@ export default function PriceSuggestionsPage() {
     const isMultiStep = s.all_steps && s.all_steps.length > 1
     const sign = CURRENCY_SIGN[STORE_CURRENCY[s.store] || "EUR"] || ""
     // Two confirmations; Google stores also show today's 10% feed counter
-    const ok = await confirmTwice(s.store, `${isMultiStep ? "Start a price ladder" : "Apply a price change"} for "${s.product_name}" (${s.store}): ${sign}${s.current_price} → ${sign}${s.suggested_price}${isMultiStep ? ` (first step, target ${sign}${s.target_price})` : ""}.`)
+    const ok = await confirmTwice(s.store, `${isMultiStep ? "Start a price ladder" : "Log a price change"} for "${s.product_name}" (${s.store}): ${sign}${s.current_price} → ${sign}${s.suggested_price}${isMultiStep ? ` (first step, target ${sign}${s.target_price})` : ""}.`)
     if (!ok) return
     setApplying(key)
     try {
@@ -224,14 +224,14 @@ export default function PriceSuggestionsPage() {
 
       {/* Rules legend */}
       {!loading && suggestions.length > 0 && (
-        <Panel className="mb-4" title="Rules we use" sub="After a price change, a product waits 7 days. We only check products with €5+ ad spend. Max +10% per step (same as Price Ladder).">
+        <Panel className="mb-4" title="Rules we use" sub="Only products with 1+ sale. Checked in this order; the first rule that matches decides. After a price change, a product waits 7 days. Max +10% per step (same as Price Ladder).">
           <div className="flex flex-wrap gap-2">
-            <Badge tone="red">On Review: sales and ROAS 1.9–2.2 → +10% once (under 1.9 is drafted, Kevin)</Badge>
-            <Badge tone="red">Low margin: margin under 25% → raise to 35%</Badge>
-            <Badge tone="amber">ROAS going down: 1.9–2.2 → +10% (SOP rule 9)</Badge>
-            <Badge tone="red">Losing money: ROAS under BE ROAS (break-even) → raise by the same gap</Badge>
-            <Badge tone="amber">COGS% too high: over 40% of price → aim for 30%</Badge>
-            <Badge tone="blue">Maybe too expensive: ROAS over 5 but 2 sales or less → −8%</Badge>
+            <Badge tone="red">On Review (Google, €5+ ad spend): ROAS 1.9–2.2 → +10% once (under 1.9 is drafted, Kevin)</Badge>
+            <Badge tone="red">Low margin (any store with COGS, any spend): margin under 25% → raise to 35%, in steps</Badge>
+            <Badge tone="amber">ROAS 1.7–2.2 (Google, €5+ ad spend) → +10%. Does not check if ROAS is going down</Badge>
+            <Badge tone="blue">Maybe too expensive (Google, €5+ ad spend): ROAS over 5 but 2 sales or less → −8%</Badge>
+            <Badge tone="red">Losing money (€5+ ad spend): ROAS more than 15% under BE ROAS (break-even) → raise by 40% of the gap, max +10%</Badge>
+            <Badge tone="amber">COGS% too high (any store with COGS, any spend): over 40% of price → aim for 30%, in steps</Badge>
           </div>
         </Panel>
       )}
@@ -377,7 +377,7 @@ export default function PriceSuggestionsPage() {
                         <Badge tone="green">Done</Badge>
                       ) : (
                         <Button size="sm" onClick={() => handleApply(s)} disabled={applying === key}>
-                          {applying === key ? "Applying…" : (s.all_steps && s.all_steps.length > 1 ? "Start ladder" : "Apply")}
+                          {applying === key ? "Saving…" : (s.all_steps && s.all_steps.length > 1 ? "Start ladder (log only)" : "Log change")}
                         </Button>
                       )}
                     </td>
@@ -391,7 +391,7 @@ export default function PriceSuggestionsPage() {
       )}
 
       {!loading && suggestions.length === 0 && !error && (
-        <EmptyState title="No price suggestions">All prices look fine. Or no product has €5+ ad spend yet.</EmptyState>
+        <EmptyState title="No price suggestions">All prices look fine. Or no product has a sale yet.</EmptyState>
       )}
     </PageShell>
   )

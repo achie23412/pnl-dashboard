@@ -102,7 +102,8 @@ const TABS: { key: string; label: string; statuses: OppStatus[] }[] = [
 const PRIORITY_TONE = { high: "green", medium: "amber", low: "grey" } as const
 const PRIORITY_LABEL = { high: "High priority", medium: "Medium priority", low: "Low priority" }
 const STORE_TZ: Record<string, string> = Object.fromEntries(TARGET_STORES.map((s) => [s.name, s.timezone]))
-const STORE_NAMES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey", "LUMEGLASSES"]
+// Google stores only: Product Ideas are products from Google Shopping competitors (Lumé is a Meta store)
+const STORE_NAMES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 
 const border = { borderColor: "rgba(255,255,255,0.1)", color: "var(--text)" }
 
@@ -360,7 +361,7 @@ export default function OpportunitiesPage() {
     <PageShell
       title="Product Ideas"
       breadcrumb="Front End → Product Ideas"
-      description="Products our competitors sell that we don't. Steps: 1. Review. 2. Import as draft. 3. Fix the listing with Redo Listing. 4. Final check. Nothing goes live from this page."
+      description="Products our competitors sell that we don't. Steps: 1. Review. 2. Import as draft. 3. Fix the listing with the AI listing tool (Product Importer). 4. Final check. Nothing goes live from this page."
       actions={
         <Button variant="primary" onClick={startScan} disabled={scanning || setupNeeded}>
           {scanning ? "Scanning…" : "Scan competitors"}
@@ -631,7 +632,7 @@ function OpportunityCard(props: {
               <Button variant="primary" size="sm" onClick={async () => { if (await go("adapting")) window.location.href = `/product-importer?opportunity=${o.id}` }}>Adapt listing</Button>
             )}
             {o.status === "adapting" && (
-              <Button size="sm" href={`/product-importer?opportunity=${o.id}`}>Open Redo Listing</Button>
+              <Button size="sm" href={`/product-importer?opportunity=${o.id}`}>Open AI listing tool</Button>
             )}
             {o.status === "rejected" && (
               <Button size="sm" onClick={() => go("under_review")}>Reconsider</Button>

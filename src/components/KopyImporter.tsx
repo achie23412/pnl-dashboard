@@ -9,7 +9,8 @@ import { fetchSourceProduct, listCollectionProducts } from "@/lib/competitor-sca
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
 import { PillSelect } from "@/components/PillSelect"
 
-const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey", "LUMEGLASSES"]
+// Google stores only (Kopy-style relisting from Google Shopping competitors; Lumé is a Meta store)
+const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 type Mode = "single" | "multiple" | "collection"
 type Rule = "keep" | "multiply" | "fixed"
 

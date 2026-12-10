@@ -234,7 +234,7 @@ export default function SupplierCostsPage() {
 
   return (
     <PageShell
-      supplierNote="cogs"
+      supplierNote="shipgoods-only"
       title="Supplier Costs"
       breadcrumb="Finance → Supplier Costs"
       description="COGS (what we pay the supplier) per product, from ShipGoods. Goal: COGS is 28–32% of the sale price. Check the alerts below and act on them."
@@ -460,7 +460,7 @@ export default function SupplierCostsPage() {
                   COGS%
                   <span className="block text-[9.5px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>target 28–32%</span>
                 </th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Break-even ROAS. Formula: (1 + media buyer fee) ÷ (1 − COGS% − transaction fee). Google stores: 6% transaction fee + 10% media buyer fee. Meta stores: 2.9% transaction fee. Your ROAS must be above this to make profit.">
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Break-even ROAS. Formula: (1 + media buyer fee) ÷ (1 − COGS% − transaction fee). Google stores: 6% transaction fee. Meta stores: 2.9% transaction fee. Media buyer fee: the % of ad spend set per store in Store Settings (0 before its start date). Your ROAS must be above this to make profit.">
                   BE ROAS
                   <span className="block text-[9.5px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>ROAS must be higher</span>
                 </th>

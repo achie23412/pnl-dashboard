@@ -27,6 +27,7 @@ interface Order {
   created_at: string
   updated_at: string
   age_hours: number
+  quote_pending?: boolean
   trackings: Tracking[]
 }
 
@@ -62,27 +63,29 @@ export default function OrderIssuesPage() {
   const [error, setError] = useState("")
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterStatus, setFilterStatus] = useState<FilterValue>(EMPTY_FILTER)
-  // tile filter: only stuck orders (waiting over 48h)
+  // tile filters: only stuck orders (waiting over 48h), only orders waiting for a price quote
   const [onlyStuck, setOnlyStuck] = useState(false)
+  const [onlyQuote, setOnlyQuote] = useState(false)
 
   // deep link: ?show=address or ?show=stuck
   useEffect(() => {
     const show = new URLSearchParams(window.location.search).get("show")
     if (show === "address") setFilterStatus({ mode: "include", values: ["address_error"] })
     if (show === "stuck") setOnlyStuck(true)
+    if (show === "quote") setOnlyQuote(true)
   }, [])
 
-  const fetchData = useCallback(async (silent = false) => {
+  const fetchData = useCallback(async (silent = false, fresh = false) => {
     if (!silent) {
       setLoading(true)
       setError("")
     }
     try {
-      const res = await fetch("/api/supply-chain")
+      const res = await fetch(fresh ? "/api/supply-chain?fresh=1" : "/api/supply-chain")
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed")
       const issues = (data.orders as Order[]).filter(
-        (o) => o.status === "address_error" || o.status === "waiting_process"
+        (o) => o.status === "address_error" || o.status === "waiting_process" || o.quote_pending
       )
       setOrders(issues)
       setSummary(data.summary)
@@ -103,16 +106,18 @@ export default function OrderIssuesPage() {
     if (!passes(filterStore, o.store)) return false
     if (!passes(filterStatus, o.status)) return false
     if (onlyStuck && !isStuck(o)) return false
+    if (onlyQuote && !o.quote_pending) return false
     return true
   })
 
   const stuck = orders.filter(isStuck).length
+  const quoteCount = orders.filter((o) => o.quote_pending).length
   const addressCount = orders.filter((o) => o.status === "address_error").length
 
   const onlyAddress = filterStatus.mode === "include" && filterStatus.values.length === 1 && filterStatus.values[0] === "address_error"
   const jump = () => setTimeout(() => document.getElementById("issues-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
-  const clearTiles = () => { setOnlyStuck(false); if (onlyAddress) setFilterStatus(EMPTY_FILTER) }
+  const clearTiles = () => { setOnlyStuck(false); setOnlyQuote(false); if (onlyAddress) setFilterStatus(EMPTY_FILTER) }
 
   return (
     <PageShell
@@ -124,16 +129,19 @@ export default function OrderIssuesPage() {
         { label: "Open issues", value: summary ? String(orders.length) : "—", sub: "Click to see all", onClick: () => { clearTiles(); jump() } },
         {
           label: "Address errors", value: summary ? String(addressCount) : "—", sub: hint(onlyAddress), active: onlyAddress,
-          onClick: () => { if (onlyAddress) setFilterStatus(EMPTY_FILTER); else { setOnlyStuck(false); setFilterStatus({ mode: "include", values: ["address_error"] }); jump() } },
+          onClick: () => { if (onlyAddress) setFilterStatus(EMPTY_FILTER); else { setOnlyStuck(false); setOnlyQuote(false); setFilterStatus({ mode: "include", values: ["address_error"] }); jump() } },
         },
         {
           label: "Stuck (over 48h)", value: summary ? String(stuck) : "—", sub: hint(onlyStuck), active: onlyStuck,
-          onClick: () => { if (onlyStuck) setOnlyStuck(false); else { if (onlyAddress) setFilterStatus(EMPTY_FILTER); setOnlyStuck(true); jump() } },
+          onClick: () => { if (onlyStuck) setOnlyStuck(false); else { if (onlyAddress) setFilterStatus(EMPTY_FILTER); setOnlyQuote(false); setOnlyStuck(true); jump() } },
         },
-        { label: "Waiting for quote", value: summary ? String(summary.quote_pending) : "—" },
+        {
+          label: "Waiting for quote", value: summary ? String(quoteCount) : "—", sub: hint(onlyQuote), active: onlyQuote,
+          onClick: () => { if (onlyQuote) setOnlyQuote(false); else { if (onlyAddress) setFilterStatus(EMPTY_FILTER); setOnlyStuck(false); setOnlyQuote(true); jump() } },
+        },
       ]}
       actions={
-        <Button onClick={() => fetchData()} disabled={loading}>
+        <Button onClick={() => fetchData(false, true)} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }
@@ -210,7 +218,7 @@ export default function OrderIssuesPage() {
       )}
 
       {!loading && orders.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No issues match these filters">Remove the store or status filter{onlyStuck ? ", or click the Stuck tile again" : ""}.</EmptyState>
+        <EmptyState title="No issues match these filters">Remove the store or status filter{onlyStuck ? ", or click the Stuck tile again" : onlyQuote ? ", or click the Waiting for quote tile again" : ""}.</EmptyState>
       )}
 
       {!loading && orders.length === 0 && !error && (

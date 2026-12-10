@@ -9,7 +9,7 @@ import { loadFeeSettings } from "@/lib/fee-settings-server"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { fetchShopifyOrderTotals, fetchGoogleProductSpend } from "@/lib/windsor"
 import type { GoogleProductSpend } from "@/lib/windsor"
-import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
+import { STORE_CURRENCY, fetchLatestEurRates, fetchEurRates, toEur } from "@/lib/currency"
 import type { Currency } from "@/lib/currency"
 import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
@@ -390,6 +390,11 @@ interface CatalogProduct {
   // Refunded on this product in the period (refund log, store currency), already taken off profit.
   refunds?: number
   refunded_orders?: number
+  // The same money in EUR (the fields above stay in store currency for the drafting rules). Revenue
+  // and refunds use the store's ECB rate of each day in the period (weighted by that day's revenue),
+  // ad spend is the EUR Windsor spend itself, COGS/unit is USD at the period's ECB rate.
+  // profit: same formula as `profit` (revenue − COGS − ad spend − media buyer fee − transaction fee − refunds), in EUR.
+  eur?: { revenue: number; ad_spend: number | null; refunds: number; cogs_unit: number | null; profit: number | null }
 }
 
 interface StoreContext {
@@ -695,7 +700,7 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
-type DbRow = { store: string; revenue?: number | string; spend?: number | string }
+type DbRow = { date?: string; store: string; revenue?: number | string; spend?: number | string }
 
 // Supabase returns at most 1000 rows per request, so page through long ranges.
 async function selectAllInRange(
@@ -726,6 +731,8 @@ interface StoreSummary {
   product_level_spend: boolean // true when per-product spend exists (Google)
   spend_threshold: number // drafting SOP threshold: €30 in store currency
   currency: string
+  revenue_eur: number // revenue in EUR at each day's ECB rate
+  ad_spend_eur: number // daily_spend is EUR already
 }
 
 async function buildResponse(req: Request) {
@@ -788,6 +795,28 @@ async function buildResponse(req: Request) {
   }
 
   const perEur = (cur: Currency) => (cur === "EUR" ? 1 : fx[cur])
+  // EUR conversion per store, at the ECB rate of each day (like the rest of the dashboard). Product
+  // sales are summed over the period, so they use the store's revenue-weighted rate of these days.
+  const dayRates = await fetchEurRates(dateFrom, dateTo)
+  const eurFx = new Map<string, { revenueEur: number; toEur: number; usdToEur: number }>()
+  for (const st of storeNames) {
+    const cur = STORE_CURRENCY[st] || "EUR"
+    let revCur = 0, revEur = 0, usdW = 0
+    for (const x of revRes.data || []) {
+      if (x.store !== st) continue
+      const v = Number(x.revenue) || 0
+      const d = String(x.date)
+      const e = toEur(v, cur, d, dayRates)
+      revCur += v
+      revEur += e
+      usdW += e * toEur(1, "USD", d, dayRates)
+    }
+    eurFx.set(st, {
+      revenueEur: revEur,
+      toEur: revCur > 0 ? revEur / revCur : toEur(1, cur, dateTo, dayRates),
+      usdToEur: revEur > 0 ? usdW / revEur : toEur(1, "USD", dateTo, dayRates),
+    })
+  }
   const feeSettings = await loadFeeSettings()
   const ctxFor = (s: string): StoreContext => {
     const cur = STORE_CURRENCY[s] || "EUR"
@@ -875,6 +904,8 @@ async function buildResponse(req: Request) {
       product_level_spend: ctx.productSpend != null,
       spend_threshold: Math.round(30 * perEur(STORE_CURRENCY[s] || "EUR") * 100) / 100,
       currency: STORE_CURRENCY[s] || "EUR",
+      revenue_eur: Math.round((eurFx.get(s)?.revenueEur || 0) * 100) / 100,
+      ad_spend_eur: Math.round((adSpend / perEur(STORE_CURRENCY[s] || "EUR")) * 100) / 100,
     })
   })
 
@@ -918,6 +949,25 @@ async function buildResponse(req: Request) {
     errors.push(`Refunds per product: ${e instanceof Error ? e.message : String(e)}`)
   }
 
+  // EUR copy of each product's money (see CatalogProduct.eur)
+  const r2 = (n: number) => Math.round(n * 100) / 100
+  for (const p of allProducts) {
+    const f = eurFx.get(p.store) || { revenueEur: 0, toEur: 1, usdToEur: 1 / perEur("USD") }
+    p.eur = {
+      revenue: r2(p.sales_revenue * f.toEur),
+      ad_spend: p.ad_spend != null ? r2(p.ad_spend / perEur(STORE_CURRENCY[p.store] || "EUR")) : null, // back to the EUR Windsor spend
+      refunds: r2((p.refunds || 0) * f.toEur),
+      cogs_unit: p.cogs_usd != null ? r2(p.cogs_usd * f.usdToEur) : null,
+      profit: null,
+    }
+    if (p.profit != null) {
+      const ctx = contexts[storeNames.indexOf(p.store)]
+      const e = p.eur
+      const ads = e.ad_spend ?? 0
+      e.profit = r2(e.revenue - (e.cogs_unit ?? 0) * p.units_sold - ads * (1 + (ctx?.mbRate ?? 0)) - e.revenue * (ctx?.txnRate ?? 0) - e.refunds)
+    }
+  }
+
   allProducts.sort((a, b) => b.units_sold - a.units_sold)
 
   const totalSold = allProducts.reduce((s, p) => s + p.units_sold, 0)
@@ -946,7 +996,8 @@ async function buildResponse(req: Request) {
     cogs_from_shipgoods: sgCount,
     cogs_from_sheet: sheetCount,
     total_units_sold: totalSold,
-    total_revenue: totalRevenue,
+    total_revenue: totalRevenue, // mixed store currencies
+    total_revenue_eur: r2(allProducts.reduce((a, p) => a + (p.eur?.revenue || 0), 0)),
     most_sold: mostSold
       ? { name: mostSold.product_name, store: mostSold.store, units: mostSold.units_sold }
       : null,
@@ -971,7 +1022,7 @@ const cachedCatalog = unstable_cache(
     if (res.status !== 200) throw new NotCached(res.status, body)
     return body
   },
-  ["product-catalog-v3"],
+  ["product-catalog-v4"],
   { revalidate: 900 },
 )
 

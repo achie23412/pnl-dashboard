@@ -451,7 +451,7 @@ export default function SeasonBoardPage() {
                           <tr><td colSpan={5} className="px-3 pb-3 text-[11.5px] whitespace-normal" style={{ color: "var(--text-muted)" }}>
                             {c.perStore.map((p) => <div key={p.store}>{p.store}: {p.live} live · {p.tested} tested (€10+ spend, last 30 days) · {p.winners} winners → {p.why}</div>)}
                             <div className="mt-1">Keywords: {c.keywords.slice(0, 12).map((r) => r.keyword).join(", ")}{c.keywords.length > 12 ? "…" : ""}</div>
-                            <div className="mt-2 flex gap-2"><Button size="sm" href="/opportunities">Upload planner</Button><Button size="sm" href="/product-importer">Product Importer</Button></div>
+                            <div className="mt-2 flex gap-2"><Button size="sm" href="/opportunities">Plan the next upload</Button><Button size="sm" href="/product-importer">Product Importer</Button></div>
                           </td></tr>
                         )}
                       </Fragment>

@@ -158,7 +158,7 @@ export default function ProductImporterPage() {
               <div className="rounded-lg px-3 py-2 mb-3 text-[11.5px]" style={{ background: "rgba(10,132,255,0.12)", color: "var(--text)" }}>
                 Rewriting <b>{fromOpportunity.title}</b> (opportunity #{fromOpportunity.id}).
                 {fromOpportunity.adminUrl && <> Draft: <a href={fromOpportunity.adminUrl} target="_blank" rel="noreferrer" className="underline">open in Shopify</a>.</>}{" "}
-                Paste the results into the draft. Then tick the listing checks on <Link href="/opportunities" className="underline">Product opportunities</Link>.
+                Paste the results into the draft. Then tick the listing checks on <Link href="/opportunities" className="underline">Product Ideas</Link>.
               </div>
             )}
             <p className="text-[11.5px] mb-3" style={{ color: "var(--text-muted)" }}>

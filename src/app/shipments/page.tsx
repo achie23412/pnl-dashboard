@@ -62,13 +62,13 @@ export default function ShipmentsPage() {
   const jumpTo = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const noFilters = !filterStore.values.length && !filterCarrier.values.length
 
-  const fetchData = useCallback(async (silent = false) => {
+  const fetchData = useCallback(async (silent = false, fresh = false) => {
     if (!silent) {
       setLoading(true)
       setError("")
     }
     try {
-      const res = await fetch("/api/supply-chain")
+      const res = await fetch(fresh ? "/api/supply-chain?fresh=1" : "/api/supply-chain")
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed")
       const shipped = (data.orders as Order[]).filter((o) => o.status === "trace_added")
@@ -109,7 +109,7 @@ export default function ShipmentsPage() {
         { label: "Carriers", value: summary ? String(Object.keys(summary.carriers).length) : "—", sub: "Click to see the carrier list", onClick: () => jumpTo("carriers-table") },
       ]}
       actions={
-        <Button onClick={() => fetchData()} disabled={loading}>
+        <Button onClick={() => fetchData(false, true)} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
       }

@@ -2,11 +2,12 @@
 import { useEffect, useState, useMemo, useRef } from "react"
 import { useLiveReload } from "@/lib/live"
 import { db } from "@/lib/db-client"
-import { STORES, AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_TIMEZONE, STORE_MARKET, dropStopped, stoppedWithData, breakEvenRoas } from "@/lib/constants"
+import { STORES, TRANSACTION_FEE_RATE, STORE_TIMEZONE, STORE_MARKET, dropStopped, stoppedWithData, breakEvenRoas } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 import { STORE_CURRENCY, COGS_CURRENCY, fetchEurRates, toEur, FALLBACK_RATES } from "@/lib/currency"
 import type { EurRates } from "@/lib/currency"
+import { orderCogsDayEur, avgCogsPerOrderEur } from "@/lib/cogs-estimate"
 import type { RevenueRow, SpendRow, CogsRow, RefundRow } from "@/lib/types"
 import { FixBanner } from "@/components/FixBanner"
 import { QuoteMismatchBanner } from "@/components/QuoteMismatchBanner"
@@ -51,7 +52,7 @@ interface StoreRow {
   profit: number
   txnFee: number
   mbFee: number
-  cogsPending: number // orders without a ShipGoods price yet (average used)
+  cogsPending: number // orders the supplier hasn't billed yet (counted at the average cost per order)
   spendByChannel: Record<string, number>
 }
 
@@ -102,6 +103,25 @@ export default function DailyReportPage() {
     setFStoreState(f)
     try {
       localStorage.setItem("daily-report:stores", JSON.stringify(f))
+    } catch {
+      // optional
+    }
+  }
+  // Notes: saved in this browser (localStorage), one note per day (or per range)
+  const noteKey = `daily-report:note:${from === to ? from : `${from}_${to}`}`
+  const [note, setNote] = useState("")
+  useEffect(() => {
+    try {
+      setNote(localStorage.getItem(noteKey) || "")
+    } catch {
+      setNote("")
+    }
+  }, [noteKey])
+  const saveNote = (v: string) => {
+    setNote(v)
+    try {
+      if (v.trim()) localStorage.setItem(noteKey, v)
+      else localStorage.removeItem(noteKey)
     } catch {
       // optional
     }
@@ -211,20 +231,25 @@ export default function DailyReportPage() {
       const totalSpend = sp.reduce((sum, r) => sum + r.spend, 0)
       const totalRefund = ref.reduce((sum, r) => sum + toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates), 0)
 
-      // USD → EUR at each order day's own ECB rate (not the range's last day)
-      const oc = (orderCogs || []).filter((r) => r.store === s)
-      const ocPriced = oc.reduce((sum, r) => sum + r.priced, 0)
-      let totalCogs: number
+      // COGS per day, the same way as Home (src/lib/cogs-estimate.ts), USD → EUR at each day's own ECB rate:
+      // 1. supplier cost of the orders placed that day, unbilled orders at the day's average billed cost
+      // 2. else the saved daily COGS  3. else orders × the store's average COGS per order (never €0)
+      const ordersAt = new Map<string, number>()
+      for (const r of rev) ordersAt.set(`${s}|${r.date}`, (ordersAt.get(`${s}|${r.date}`) || 0) + r.orders)
+      const supplier = orderCogsDayEur((orderCogs || []).filter((r) => r.store === s), ordersAt, rates)
+      const savedAt = new Map<string, number>()
+      for (const r of cg) savedAt.set(r.date, (savedAt.get(r.date) || 0) + toEur(r.cogs, COGS_CURRENCY, r.date, rates))
+      let totalCogs = 0
       let cogsPending = 0
-      if (ocPriced > 0) {
-        totalCogs = oc.reduce((sum, r) => sum + toEur(r.cogs_usd, COGS_CURRENCY, r.date, rates), 0)
-        cogsPending = oc.reduce((sum, r) => sum + r.pending, 0)
-      } else if (cg.length > 0) {
-        totalCogs = cg.reduce((sum, r) => sum + toEur(r.cogs, COGS_CURRENCY, r.date, rates), 0)
-      } else {
-        totalCogs = 0
-        cogsPending = totalOrders
-      }
+      const days = new Set([...Array.from(ordersAt.keys()).map((k) => k.split("|")[1]), ...Array.from(savedAt.keys()), ...Array.from(supplier.keys()).map((k) => k.split("|")[1])])
+      days.forEach((d) => {
+        const sup = supplier.get(`${s}|${d}`)
+        if (sup) { totalCogs += sup.cogs; cogsPending += sup.estOrders; return }
+        if (savedAt.has(d)) { totalCogs += savedAt.get(d) || 0; return }
+        const n = ordersAt.get(`${s}|${d}`) || 0
+        totalCogs += n * avgCogsPerOrderEur(s, d, rates)
+        cogsPending += n
+      })
 
       // Revenue is gross (order rows only); refunds are subtracted here.
       // Same as the profit sheet: minus transaction fee (% of gross) and media buyer fee (% of ad spend)
@@ -337,7 +362,7 @@ export default function DailyReportPage() {
       <RelatedPages links={[
         { label: "Profit & Loss", href: "/profit-loss" },
         { label: "Product Performance", href: "/product-performance" },
-        { label: "Google Scaling", href: "/google-scaling" },
+        { label: "Google Ads Scaling", href: "/google-scaling" },
       ]} />
       <FixBanner />
       <QuoteMismatchBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
@@ -410,7 +435,9 @@ export default function DailyReportPage() {
                           <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{s.store}</td>
                           <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>
                             {STORE_MARKET[s.store] || ""}
-                            {isFuture && <span className="ml-1 text-[10.5px]" style={{ color: "var(--orange)" }} title="This day is not over yet in this store's time zone">(day not over)</span>}
+                            {isFuture
+                              ? <span className="ml-1 text-[10.5px]" style={{ color: "var(--orange)" }} title="This day has not started yet in this store's time zone">(day not started)</span>
+                              : localDate >= from && localDate <= to && <span className="ml-1 text-[10.5px]" style={{ color: "var(--orange)" }} title="This day is not over yet in this store's time zone">(day not over)</span>}
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{fmt(s.revenue)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.orders}</td>
@@ -429,8 +456,8 @@ export default function DailyReportPage() {
                               </span>
                             )}
                           </td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders === 0 ? "var(--text-dim)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not billed by ShipGoods yet` : "All orders have the real billed COGS"}>{fmt(s.cogs)}</td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.revenue > 0 ? (s.cogs / s.revenue * 100 > 35 ? "var(--red)" : s.cogs / s.revenue * 100 > 25 ? "var(--orange)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not billed by ShipGoods yet` : "All orders have the real billed COGS"}>{s.revenue > 0 ? `${(s.cogs / s.revenue * 100).toFixed(1)}%` : "—"}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders === 0 ? "var(--text-dim)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not billed by the supplier yet, counted at the average cost per order` : "All orders have the real billed COGS"}>{fmt(s.cogs)}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.revenue > 0 ? (s.cogs / s.revenue * 100 > 35 ? "var(--red)" : s.cogs / s.revenue * 100 > 25 ? "var(--orange)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not billed by the supplier yet, counted at the average cost per order` : "All orders have the real billed COGS"}>{s.revenue > 0 ? `${(s.cogs / s.revenue * 100).toFixed(1)}%` : "—"}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{fmt(s.refunds)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }} title={`Transaction fee ${fmt(s.txnFee)}${s.mbFee > 0 ? ` + media buyer fee ${fmt(s.mbFee)}` : " · no media buyer fee"}`}>
                             {fmt(s.txnFee + s.mbFee)}
@@ -454,8 +481,8 @@ export default function DailyReportPage() {
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.roas >= 2.5 ? "var(--green)" : totals.roas >= 1.5 ? "var(--orange)" : "var(--red)" }}>{totals.roas.toFixed(2)}x</td>
                       <td className={`${TD} text-right tabular-nums font-bold`}>{beCell(totals.roas, totalBe, totals.spend)}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text-muted)" }}>{fmt(totals.spend)}</td>
-                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.orders === 0 ? "var(--text-dim)" : totals.cogsPending === 0 ? "var(--green)" : "var(--orange)" }} title={totals.cogsPending ? `${totals.cogsPending} order(s) not billed by ShipGoods yet` : "All orders have the real billed COGS"}>{fmt(totals.cogs)}</td>
-                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.revenue > 0 ? (totals.cogs / totals.revenue * 100 > 35 ? "var(--red)" : totals.cogs / totals.revenue * 100 > 25 ? "var(--orange)" : totals.cogsPending === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }} title={totals.cogsPending ? `${totals.cogsPending} order(s) not billed by ShipGoods yet` : "All orders have the real billed COGS"}>{totals.revenue > 0 ? `${(totals.cogs / totals.revenue * 100).toFixed(1)}%` : "—"}</td>
+                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.orders === 0 ? "var(--text-dim)" : totals.cogsPending === 0 ? "var(--green)" : "var(--orange)" }} title={totals.cogsPending ? `${totals.cogsPending} order(s) not billed by the supplier yet, counted at the average cost per order` : "All orders have the real billed COGS"}>{fmt(totals.cogs)}</td>
+                      <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.revenue > 0 ? (totals.cogs / totals.revenue * 100 > 35 ? "var(--red)" : totals.cogs / totals.revenue * 100 > 25 ? "var(--orange)" : totals.cogsPending === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }} title={totals.cogsPending ? `${totals.cogsPending} order(s) not billed by the supplier yet, counted at the average cost per order` : "All orders have the real billed COGS"}>{totals.revenue > 0 ? `${(totals.cogs / totals.revenue * 100).toFixed(1)}%` : "—"}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: totals.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{fmt(totals.refunds)}</td>
                       <td className={`${TD} text-right tabular-nums font-bold`} style={{ color: "var(--text-muted)" }}>
                         {fmt(totals.txnFee + totals.mbFee)}
@@ -468,7 +495,7 @@ export default function DailyReportPage() {
                 </table>
               </div>
               <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                All amounts in EUR · Revenue is converted with the ECB rate of each day{rates.fallback ? " (backup rates)" : ""} · Times are in each store&apos;s own market time zone · Profit = revenue − refunds − ad spend − COGS ({nDays <= 31 ? "ShipGoods price of the orders placed on these days" : "saved daily COGS, because for more than 31 days we don't read ShipGoods per order"}) − transaction fee − media buyer fee (from its start date in Store Settings) · BE ROAS = break-even ROAS for this period, from its COGS % and fees{orderCogs == null ? " · Loading ShipGoods costs…" : totals.cogsPending > 0 ? ` · ${totals.cogsPending} order(s) not billed by ShipGoods yet (no estimate used)` : ""}
+                All amounts in EUR · Revenue is converted with the ECB rate of each day{rates.fallback ? " (backup rates)" : ""} · Times are in each store&apos;s own market time zone · Profit = revenue − refunds − ad spend − COGS ({nDays <= 31 ? "supplier cost (ShipGoods bill or USAdrop quote) of the orders placed on these days" : "saved daily COGS, because for more than 31 days we don't read the supplier per order"}) − transaction fee − media buyer fee (from its start date in Store Settings) · BE ROAS = break-even ROAS for this period, from its COGS % and fees{orderCogs == null ? " · Loading supplier costs…" : totals.cogsPending > 0 ? ` · ${totals.cogsPending} order(s) not billed by the supplier yet, counted at the average cost per order (same as Home)` : ""}
               </div>
             </Panel>
           )}
@@ -549,8 +576,13 @@ export default function DailyReportPage() {
             <textarea
               className="w-full bg-transparent border rounded-lg p-3 text-[12.5px] resize-none"
               style={{ borderColor: "rgba(255,255,255,0.08)", color: "var(--text)", minHeight: 80 }}
-              placeholder="Notes for today: what happened, what to check tomorrow…"
+              placeholder={oneDay ? "Notes for this day: what happened, what to check tomorrow…" : "Notes for this period: what happened, what to check next…"}
+              value={note}
+              onChange={(e) => saveNote(e.target.value)}
             />
+            <div className="mt-1.5 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
+              Saved in this browser, per {oneDay ? "day" : "date range"}. Other people and other browsers don&apos;t see it.
+            </div>
           </Panel>
         </div>
       )}

@@ -20,6 +20,7 @@ import {
   RevenueByStoreChart,
   SpendByAccountChart,
 } from "@/components/Charts"
+import { orderCogsDayEur, avgCogsPerOrderEur } from "@/lib/cogs-estimate"
 import { STORE_COLORS, CHANNEL_COLORS, AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORES, breakEvenRoas, dropStopped, stoppedWithData } from "@/lib/constants"
 import { mediaBuyerRate, mediaBuyerRateNow } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
@@ -157,8 +158,8 @@ export default function Dashboard() {
     () => spend.map((r) => ({ ...r, spend: toEur(r.spend, AD_SPEND_CURRENCY, r.date, rates) })),
     [spend, rates],
   )
-  // COGS like the Daily Report: what ShipGoods charged for the orders placed that day (per store,
-  // store's local day), orders it hasn't priced at the store's average. Read for the last 31 days of
+  // COGS like the Daily Report: what the supplier (ShipGoods bill or USAdrop quote) costs for the orders placed
+  // that day (per store, store's local day), orders it hasn't priced at the day's or store's average. Read for the last 31 days of
   // the selected range; older days keep the saved daily COGS.
   const [orderCogsDay, setOrderCogsDay] = useState<{ store: string; date: string; cogs_usd: number; priced: number; pending: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }[]>([])
   const cogsEur = useMemo(() => {
@@ -166,27 +167,19 @@ export default function Dashboard() {
     if (!orderCogsDay.length) return base
     const ordersAt = new Map<string, number>()
     for (const r of revenue) ordersAt.set(`${r.store}|${r.date}`, (ordersAt.get(`${r.store}|${r.date}`) || 0) + r.orders)
-    const shipgoods = new Map<string, number>()
-    for (const o of orderCogsDay) {
-      const n = o.priced + o.pending
-      if (n <= 0) continue
-      // Unpriced = pending in ShipGoods + orders ShipGoods doesn't have yet; each at the day's average
-      // priced cost (store average when nothing is priced yet), never at $0
-      const unpriced = Math.max(n, ordersAt.get(`${o.store}|${o.date}`) || 0) - o.priced
-      const avg = o.priced > 0 ? o.cogs_usd / o.priced : AVG_COGS_PER_ORDER[o.store] || 0
-      shipgoods.set(`${o.store}|${o.date}`, toEur(o.cogs_usd + unpriced * avg, COGS_CURRENCY, o.date, rates))
-    }
+    // Unbilled orders at the day's average billed cost (store average when nothing is billed yet), never at €0.
+    // Same function as the Daily Report (src/lib/cogs-estimate.ts).
+    const supplier = orderCogsDayEur(orderCogsDay, ordersAt, rates)
     return [
-      ...base.filter((r) => !shipgoods.has(`${r.store}|${r.date}`)),
-      ...Array.from(shipgoods.entries()).map(([k, v]) => ({ store: k.split("|")[0], date: k.split("|")[1], cogs: v })),
+      ...base.filter((r) => !supplier.has(`${r.store}|${r.date}`)),
+      ...Array.from(supplier.entries()).map(([k, v]) => ({ store: k.split("|")[0], date: k.split("|")[1], cogs: v.cogs })),
     ]
   }, [cogs, rates, orderCogsDay, revenue])
   const refundsEur = useMemo(
     () => refunds.map((r) => ({ ...r, amount: toEur(Number(r.amount) || 0, STORE_CURRENCY[r.store] || "EUR", r.date, rates) })),
     [refunds, rates],
   )
-  const estCogsPerOrderEur =(storeName: string, date: string) =>
-    toEur(AVG_COGS_PER_ORDER[storeName] || 0, COGS_CURRENCY, date, rates)
+  const estCogsPerOrderEur = (storeName: string, date: string) => avgCogsPerOrderEur(storeName, date, rates)
 
   const [dateFrom, dateTo] = getDateRange(preset, customFrom, customTo)
   // Browser's own calendar day, the same day the date presets use (not UTC)
@@ -201,7 +194,7 @@ export default function Dashboard() {
   const showComparison = preset !== "today" && preset !== "all_time"
   const cmpLabel = `vs the ${Math.round((Date.parse(prevTo) - Date.parse(prevFrom)) / 86400000) + 1} days before${live ? " (full days)" : ""}`
 
-  // ShipGoods order costs per store per day for the last 31 days of the range (same source as Daily Report)
+  // Supplier order costs (ShipGoods / USAdrop) per store per day for the last 31 days of the range (same source as Daily Report)
   const cogsRange = (from: string, to: string) => {
     const from31 = new Date(Date.parse(to) - 30 * 86400000).toISOString().slice(0, 10)
     return `/api/order-cogs?from=${from > from31 ? from : from31}&to=${to}&by=day`
@@ -218,7 +211,7 @@ export default function Dashboard() {
       live = false
     }
   }, [dateFrom, dateTo])
-  // Live reload of the ShipGoods order costs: keep the old rows on a failed read or when the range changed meanwhile.
+  // Live reload of the supplier order costs: keep the old rows on a failed read or when the range changed meanwhile.
   useLiveReload(() => {
     const url = cogsUrl.current
     return fetch(url)
@@ -657,14 +650,14 @@ export default function Dashboard() {
                 <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
               </svg>
               <span className="text-[12.5px] font-medium" style={{ color: "var(--orange)" }}>
-                Could not get today&apos;s ECB exchange rates. We use backup rates (€1 = $1.11 / £0.835), so amounts can be a little off.
+                Could not get today&apos;s ECB exchange rates. We use backup rates (€1 = $1.11 / £0.835 / A$1.70), so amounts can be a little off.
               </span>
             </div>
           )}
 
           <div className="mb-4">
             <div className="flex items-center justify-end gap-1.5 mb-2.5">
-              <span className="text-[10.5px] uppercase tracking-wider font-medium" style={{ color: "var(--text-dim)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (10% of Google ad spend)">Fees (profit sheet)</span>
+              <span className="text-[10.5px] uppercase tracking-wider font-medium" style={{ color: "var(--text-dim)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (the % of ad spend set per store in Store Settings, from its start date)">Fees (profit sheet)</span>
               <button
                 onClick={() => setIncludeTxnFees(!includeTxnFees)}
                 className="relative w-7 h-4 rounded-full transition-all"
@@ -808,10 +801,10 @@ export default function Dashboard() {
             className="text-center text-[10.5px] py-3"
             style={{ color: "var(--text-dim)" }}
           >
-            All amounts in EUR · Lumé &amp; S&amp;A revenue is converted from USD, C&amp;C from GBP, and COGS from USD, with the ECB rate of each day
+            All amounts in EUR · Lumé &amp; S&amp;A revenue is converted from USD, C&amp;C from GBP, Helen Downey from AUD, and COGS from USD, with the ECB rate of each day
             {rates.fallback
-              ? " (could not get ECB rates, using €1 = $1.11 / £0.835)"
-              : ` (latest €1 = $${rates.byDate[rates.dates[rates.dates.length - 1]].USD.toFixed(4)} / £${rates.byDate[rates.dates[rates.dates.length - 1]].GBP.toFixed(4)})`}
+              ? " (could not get ECB rates, using €1 = $1.11 / £0.835 / A$1.70)"
+              : ` (latest €1 = $${rates.byDate[rates.dates[rates.dates.length - 1]].USD.toFixed(4)} / £${rates.byDate[rates.dates[rates.dates.length - 1]].GBP.toFixed(4)} / A$${(rates.byDate[rates.dates[rates.dates.length - 1]].AUD || 0).toFixed(4)})`}
             {kpi.estCogs > 0 && (
               <span style={{ color: "var(--orange)" }}> · Some COGS are estimated, because real costs are missing</span>
             )}
