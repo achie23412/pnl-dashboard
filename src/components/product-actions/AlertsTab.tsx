@@ -9,8 +9,12 @@ import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
+import { STORE_CURRENCY } from "@/lib/currency"
+
+const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
+const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, type ActionKind, type ProductFacts, type Room, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -103,9 +107,12 @@ export function AlertsTab() {
   const loadAlerts = (silent = false) => {
     // 30 / 14 / 7 days and the 7 days before that (drafting SOP windows).
     const gmc = fetch("/api/gmc-disapproved", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { products: [] })).then((j) => (j.products || []) as DisapprovedInput[]).catch(() => [] as DisapprovedInput[])
-    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc])
-      .then(([d30, d14, d7, prev7, dis]) => {
-        setAlerts([...disapprovedAlerts(dis), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores })])
+    // Price Suggestions and ready Price Ladder steps change the feed too, so they join the same ranked list
+    const prices = fetch("/api/price-suggestions", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { suggestions?: PriceSuggestionInput[] }) => (j.suggestions || []) as PriceSuggestionInput[]).catch(() => [] as PriceSuggestionInput[])
+    const ladders = fetch("/api/price-ladder", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { ladders?: LadderInput[] }) => (j.ladders || []) as LadderInput[]).catch(() => [] as LadderInput[])
+    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders])
+      .then(([d30, d14, d7, prev7, dis, pr, ld]) => {
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }), ...priceAlerts(pr, signOf)])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)
@@ -133,13 +140,16 @@ export function AlertsTab() {
   for (const a of openAll) {
     const f = (a.product_ids[0] && cf?.facts[factKey(a.store, a.product_ids[0])]) || (a.product && cf?.facts[factKey(a.store, a.product)]) || null
     const kind = actionOf(a)
-    prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null } : scoreChange({ action: kind, m: f, changePct: 10 }))
+    const pct = Number(a.issue.match(/\(([+-]?\d+(?:\.\d+)?)%\)/)?.[1] ?? 10)
+    prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null }
+      : scoreChange({ action: kind === "ladder" ? "raise" : kind, m: f, changePct: pct }))
   }
   // One ranked list for every kind of fix, from the numbers: euros per month at stake (with trend) first,
   // then how urgent (critical before warning), then fix before draft before raise when equal.
   const SEV_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 }
-  const KIND_ORDER: Record<ActionKind, number> = { fix: 0, draft: 1, raise: 2, watch: 3 }
-  openAll.sort((a, b) => (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || KIND_ORDER[actionOf(a)] - KIND_ORDER[actionOf(b)])
+  const KIND_ORDER: Record<ActionKind, number> = { ladder: 0, fix: 1, draft: 2, raise: 3, lower: 4, watch: 5 }
+  // Price Ladder steps due today come first (scheduled), then everything by euros at stake
+  openAll.sort((a, b) => Number(actionOf(b) === "ladder") - Number(actionOf(a) === "ladder") || (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || KIND_ORDER[actionOf(a)] - KIND_ORDER[actionOf(b)])
   // One action per product (drafting it makes a fix or price raise pointless)
   const { keep: deduped, covered } = onePerProduct(openAll)
   const open = deduped.filter((a) => actionOf(a) !== "watch")

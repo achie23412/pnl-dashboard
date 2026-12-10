@@ -633,13 +633,14 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "Everything you change on a live product in the Google stores, on one page: what to draft, raise in price or fix today (To do), every product with its status (All products), and the numbers behind it (Numbers). All of it counts toward the same 10% feed limit shown at the top.",
     steps: [
       "Check the Google feed changes today bar at the top: each store may change at most 10% of its feed per day, and drafts count. \"Full\" means changes wait until tomorrow.",
-      "To do (opens first): start with Today's batch per store. It is built from the numbers by itself: every fix (Draft, Fix listing, Raise price) ranked by euros per month at stake, as many as each store's 10% feed room allows today. The store with the most euros at stake is first.",
+      "To do (opens first): start with Today's batch per store. It is built from the numbers by itself: Price Ladder steps that are due today first (they reserve their room), then every fix (Draft, Fix listing, Raise or Lower price from the price suggestions) ranked by euros per month at stake, as many as each store's 10% feed room allows today. The store with the most euros at stake is first.",
       "Work each store's batch from the top and click Done after each fix. The rest moves into tomorrow's batch by itself.",
       "Below the batches: All fixes, ranked. Each product shows only its biggest fix (a product you draft doesn't also need a price raise). Read Why (the numbers) and How to fix there; hover the #rank to see why it ranks there.",
       "Keep an eye on (folded): products that need no change now, so they take no feed room.",
       "Do the fix in Shopify (click the product name) or on Price Suggestions, then click Mark done. A product drafted in Shopify turns Done by itself.",
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
       "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Click a tile or status pill to filter; click a row to read the rule.",
+      "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Apply asks twice and counts toward today's 10%. The same suggestions are also in To do's ranked list and batch.",
       "Numbers: units, revenue, ad spend, ROAS against breakeven, COGS, profit and margin per product. Pick the date range at the top right; red ROAS is below breakeven.",
     ],
     watch: [
@@ -649,7 +650,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     connects: [
       { label: "GMC Health", href: "/gmc-health", why: "the 10% feed counter and products Google rejected" },
-      { label: "Price Suggestions", href: "/price-suggestions", why: "where \"Raise price first\" sends you" },
+      { label: "Price Suggestions", href: "/product-actions?tab=prices", why: "where \"Raise price first\" sends you" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "exclude bad products from the campaign, not only the store" },
     ],
     when: "Daily (To do), weekly (drafting cleanup)",
@@ -690,7 +691,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     connects: [
       { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting", why: "the other reason to draft a Google product" },
-      { label: "Price Suggestions", href: "/price-suggestions", why: "applied Google price changes are saved there" },
+      { label: "Price Suggestions", href: "/product-actions?tab=prices", why: "applied Google price changes are saved there" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "shows the disapproved count per store" },
       { label: "Listings", href: "/listings", why: "fix titles and listings of products" },
     ],
@@ -759,55 +760,6 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "Every day",
     who: "Owner",
   },
-  "/price-suggestions": {
-    what: "Price changes the dashboard suggests per product, based on ROAS, break-even ROAS, COGS% and margin. Open it to see which prices to raise or lower, and why.",
-    steps: [
-      "Click a tile to see only those: Price increases, Price decreases or High priority. Click it again to see all.",
-      "Filter by Store or Rule if you want.",
-      "Read Rules we use to see why a product can show up.",
-      "Work from the top. Do first ranks the changes by euros per month at stake. \"waiting\" means the price changed less than 7 days ago.",
-      "Click a row to see the reason, sales, spend, BE ROAS, margin and COGS. Big raises show a Price Ladder with dated steps to the target.",
-      "Check COGS% now and after. Green is 28–32%, orange is close, red is outside.",
-      "Click Apply, or Start ladder for a multi-step raise. You confirm twice. For a Google store the second check shows today's feed counter.",
-      "Change the price in Shopify yourself. Apply saves the change here, but does not change the Shopify price.",
-    ],
-    parts: [
-      {
-        title: "The rules",
-        steps: [
-          "Review: raise price first (Google, with sales, 30-day ROAS 1.9–2.2) → +10% once.",
-          "Thin margin: margin under 25% → raise toward 35%, max +10% per step.",
-          "Google stores: 30-day ROAS under 1.9 → no price raise. Draft it on Product Actions instead (Kevin's rule). Every raise rule starts at ROAS 1.9.",
-          "Below break-even: ROAS more than 15% under BE ROAS → raise the price, max +10%.",
-          "COGS% too high: cost over 40% of the price → raise toward 30%, max +10% per step.",
-          "Possibly overpriced (Google): ROAS over 5 but 2 sales or less → −8%.",
-        ],
-      },
-    ],
-    watch: [
-      "Apply does not change Shopify. It saves the change, starts the 7-day wait and counts in the Google feed limit. Change the price in Shopify the same day.",
-      "After a change, a product waits 7 days before the next one. Max +10% per step.",
-      "Prices are in the store's own currency (S&A and Lumé USD, C&C GBP). Ad spend is always EUR.",
-      "Google products with 30-day ROAS under 1.9 are drafted on Product Actions, not saved with a price raise.",
-      "No COGS means the COGS% columns are empty. Check the cost on Supplier Costs before you raise.",
-      "Each Google store can change at most 10% of its feed per day. If it's full, do it tomorrow.",
-    ],
-    connects: [
-      { label: "Price Ladder", href: "/price-ladder", why: "Start ladder creates a ladder there" },
-      { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting", why: "rule 9 sends price raises here" },
-      { label: "Supplier Costs", href: "/supplier-costs", why: "where the COGS come from" },
-      { label: "GMC Health", href: "/gmc-health", why: "the feed change counter and Google's own price suggestions" },
-    ],
-    shots: [
-      {
-        src: "/guides/price-suggestions-1.jpg",
-        caption: "Price Suggestions, top of the page.",
-        marks: [{ n: 1, x: 28.8, y: 28.4 }, { n: 2, x: 1.6, y: 57.1 }, { n: 3, x: 2.4, y: 64.4 }, { n: 4, x: 2.2, y: 90.7 }, { n: 5, x: 17.4, y: 91.5 }, { n: 6, x: 71.0, y: 85 }, { n: 7, x: 87.2, y: 91.5 }],
-      },
-    ],
-    when: "Twice a week",
-    who: "Owner",
-  },
   "/price-ladder": {
     what: "Raise a product's price in small steps instead of one big jump, and check orders per day after each step. Open it when a ladder is ready for its next step.",
     steps: [
@@ -828,7 +780,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Each price step of a Google store counts toward the 10% feed limit of that day.",
     ],
     connects: [
-      { label: "Price Suggestions", href: "/price-suggestions", why: "Start ladder there creates a ladder here" },
+      { label: "Price Suggestions", href: "/product-actions?tab=prices", why: "Start ladder there creates a ladder here" },
       { label: "To-do", href: "/todos", why: "tells you when a step is ready" },
       { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers", why: "check sales and ROAS after a step" },
       { label: "GMC Health", href: "/gmc-health", why: "the daily feed change counter" },

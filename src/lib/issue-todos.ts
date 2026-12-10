@@ -393,7 +393,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       priority: "normal",
       store,
       fix: "1. Open Price Suggestions. 2. Read why. 3. Apply or skip each one.",
-      href: "/price-suggestions",
+      href: "/product-actions?tab=prices",
       hrefLabel: "Price Suggestions",
     })
   }

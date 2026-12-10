@@ -325,15 +325,64 @@ export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch"
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 10% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "raise" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
-  a.id.startsWith("gmc-disapproved") ? "fix" : DRAFT_RULES.test(a.id) ? "draft" : /\|(r9|be)$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", raise: "Raise price", watch: "Watch" }
+  a.id.startsWith("gmc-disapproved") ? "fix"
+  : a.id.startsWith("ladder|") ? "ladder"
+  : a.id.startsWith("price-up|") ? "raise"
+  : a.id.startsWith("price-down|") ? "lower"
+  : DRAFT_RULES.test(a.id) ? "draft" : /\|(r9|be)$/.test(a.id) ? "raise" : "watch"
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", watch: "Watch" }
+
+// Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
+export interface PriceSuggestionInput {
+  product_name: string; store: string; current_price: number; suggested_price: number; change_pct: number
+  rule: string; rule_id: string; reason: string; priority: "high" | "normal" | "low"; cooldown_until: string | null
+  metrics: { roas: number; be_roas: number | null; units_sold: number; ad_spend: number; margin_pct: number | null }
+}
+export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) => string): Alert[] {
+  const now = new Date().toISOString()
+  return list.filter((p) => !(p.cooldown_until && p.cooldown_until > now) && p.change_pct !== 0).map((p) => {
+    const up = p.change_pct > 0
+    const c = sign(p.store)
+    return {
+      id: `price-${up ? "up" : "down"}|${p.store}|${p.product_name}`,
+      severity: p.priority === "high" ? "warning" : "info",
+      store: p.store,
+      product: p.product_name,
+      product_ids: [],
+      rule: `Price Suggestions: ${p.rule}`,
+      issue: `${up ? "Raise" : "Lower"} price ${c}${p.current_price} → ${c}${p.suggested_price} (${up ? "+" : ""}${p.change_pct}%)`,
+      why: [p.reason, `ROAS ${p.metrics.roas.toFixed(2)}x${p.metrics.be_roas ? ` · breakeven ${p.metrics.be_roas.toFixed(2)}x` : ""}${p.metrics.margin_pct != null ? ` · margin ${p.metrics.margin_pct.toFixed(0)}%` : ""} · ${p.metrics.units_sold} sold`],
+      fix: "Open the Prices tab and click Apply (or Start ladder), then change the price in Shopify. Apply counts toward today's 10%.",
+      caveat: null,
+      action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
+    } satisfies Alert
+  })
+}
+
+// Price Ladder steps that are ready today. They're scheduled, so they get today's feed room before anything else.
+export interface LadderInput { id: number; store: string; product_name: string; current_price: number; next_price: number | null; is_last: boolean; can_advance: boolean; advance_reason: string; status: string }
+export function ladderAlerts(list: LadderInput[], sign: (store: string) => string): Alert[] {
+  return list.filter((l) => l.status === "active" && l.can_advance && !l.is_last && l.next_price != null).map((l) => ({
+    id: `ladder|${l.store}|${l.id}`,
+    severity: "warning",
+    store: l.store,
+    product: l.product_name,
+    product_ids: [],
+    rule: "Price Ladder",
+    issue: `Next ladder step ${sign(l.store)}${l.current_price} → ${sign(l.store)}${l.next_price}`,
+    why: [l.advance_reason],
+    fix: "Open Price Ladder and click Next step, then change the price in Shopify. It counts toward today's 10%.",
+    caveat: null,
+    action: { href: "/price-ladder", label: "Open Price Ladder" },
+  }))
+}
 
 // One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
 // fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
-  const order: Record<ActionKind, number> = { draft: 0, fix: 1, raise: 2, watch: 3 }
+  const order: Record<ActionKind, number> = { draft: 0, fix: 1, ladder: 2, raise: 3, lower: 3, watch: 4 }
   const best = new Map<string, Alert>()
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
@@ -359,7 +408,9 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>)
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
-  for (const a of open) {
+  // Price Ladder steps first: they are due today, so they reserve their room before the ranked fixes
+  const ordered = [...open.filter((a) => actionOf(a) === "ladder"), ...open.filter((a) => actionOf(a) !== "ladder")]
+  for (const a of ordered) {
     const kind = actionOf(a)
     if (kind === "watch") continue
     const r = room[a.store]
