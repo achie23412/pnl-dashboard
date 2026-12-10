@@ -112,20 +112,24 @@ export function AlertsTab() {
 
   // Which fixes the dashboard can make in Shopify by itself (Google rejections and listing fixes need a person)
   const applyOf = (a: Alert): ApplyPayload | null => a.apply ?? (actionOf(a) === "draft" ? { kind: "draft", rule: a.rule } : null)
+  // One store at a time: ticking in a store clears what was ticked in another store
+  const storeOfId = (id: string) => alerts.find((a) => a.id === id)?.store
   const togglePick = (ids: string[], on: boolean) => setPicked((s) => {
-    const n = new Set(s)
+    const st = on && ids.length ? storeOfId(ids[0]) : null
+    const n = new Set(st ? Array.from(s).filter((id) => storeOfId(id) === st) : s)
     for (const id of ids) on ? n.add(id) : n.delete(id)
     return n
   })
   const approveAndApply = async (list: Alert[]) => {
     const items = list.filter((a) => picked.has(a.id) && applyOf(a))
     if (!items.length) return
+    const storeName = items[0].store
     const per = Array.from(new Set(items.map((a) => a.store))).map((st) => {
       const xs = items.filter((a) => a.store === st)
       const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
       return `${st}: ${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("ladder") && `${k("ladder")} ladder step`].filter(Boolean).join(", ")}`
     }).join("\n")
-    if (!window.confirm(`Apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, prices change on every variant (compare-at kept while higher, cleared if not, never raised). Google stores stay within the 15% / 20% feed rule.`)) return
+    if (!window.confirm(`${storeName}: apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, prices change on every variant (compare-at kept while higher, cleared if not, never raised). Google stores stay within the 15% / 20% feed rule.`)) return
     if (!window.confirm(`Sure? This changes ${items.length} product${items.length === 1 ? "" : "s"} in Shopify right away.`)) return
     const res: Record<string, { ok: boolean; msg: string }> = {}
     // In chunks, so each request stays well inside the server time limit
@@ -268,22 +272,9 @@ export function AlertsTab() {
           <div className="text-[11.5px] mb-3" style={{ color: "var(--text-dim)" }}>
             Built from the numbers, in this order: Google rejections first, then urgent drafts, Price Ladder steps (these also go to Shopify by themselves every morning at 07:45, before anything else, so they take their room first), other drafts and price changes (most euros per month first within each), as many as each store&apos;s 15% feed room allows today. Do these first; the rest moves up tomorrow.
           </div>
-          {(() => {
-            const all = open.filter((a) => plan.get(a.id) !== "tomorrow" && applyOf(a))
-            const n = all.filter((a) => picked.has(a.id)).length
-            const failed = Object.values(applied).filter((r) => !r.ok).length
-            const okN = Object.values(applied).filter((r) => r.ok).length
-            return (
-              <div className="flex flex-wrap items-center gap-2 mb-3">
-                <Button size="sm" variant="ghost" onClick={() => togglePick(all.map((a) => a.id), n < all.length)}>{n < all.length ? `Select all (${all.length})` : "Clear selection"}</Button>
-                <Button size="sm" disabled={!n || !!applying} onClick={() => approveAndApply(all)}>{applying ? `Applying ${applying}…` : `Approve and apply ${n || ""}`.trim()}</Button>
-                <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>
-                  Drafts, price changes and ladder steps can be applied in Shopify in one go. Google rejections and listing fixes stay by hand.
-                  {okN || failed ? ` · ${okN} done${failed ? `, ${failed} failed (see the rows)` : ""}` : ""}
-                </span>
-              </div>
-            )
-          })()}
+          <div className="text-[11px] mb-3" style={{ color: "var(--text-dim)" }}>
+            Pick one store at a time: tick its fixes (or Select all in that store) and click that store&apos;s Approve and apply. Drafts, price changes and ladder steps go to Shopify in one go; Google rejections and listing fixes stay by hand.
+          </div>
           <div className="grid gap-3 lg:grid-cols-2">
             {batchStores.map((store) => {
               const today = open.filter((a) => a.store === store && plan.get(a.id) !== "tomorrow")
@@ -310,9 +301,19 @@ export function AlertsTab() {
                       })()}
                     </span>
                     {today.some((a) => applyOf(a)) && (() => {
-                      const ids = today.filter((a) => applyOf(a)).map((a) => a.id)
-                      const allOn = ids.every((id) => picked.has(id))
-                      return <button className="ml-auto text-[11px] underline" style={{ color: "#64b5ff" }} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>
+                      const able = today.filter((a) => applyOf(a))
+                      const ids = able.map((a) => a.id)
+                      const n = ids.filter((id) => picked.has(id)).length
+                      const allOn = n === ids.length
+                      const okN = today.filter((a) => applied[a.id]?.ok).length
+                      const bad = today.filter((a) => applied[a.id] && !applied[a.id].ok).length
+                      return (
+                        <span className="ml-auto flex items-center gap-2">
+                          {(okN > 0 || bad > 0) && <span className="text-[10.5px]" style={{ color: bad ? "var(--red)" : "var(--green)" }}>{okN} done{bad ? `, ${bad} failed` : ""}</span>}
+                          <button className="text-[11px] underline" style={{ color: "#64b5ff" }} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>
+                          <Button size="sm" disabled={!n || !!applying} onClick={() => approveAndApply(able)}>{applying && n ? `Applying ${applying}…` : `Approve and apply${n ? ` ${n}` : ""}`}</Button>
+                        </span>
+                      )
                     })()}
                   </div>
                   {today.length === 0 ? (
