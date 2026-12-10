@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag, unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
-import { categoryOf, timing, MONTHS, COUNTRY_STORES, indexTitles, coveredBy } from "@/lib/season-keywords"
+import { categoryOf, timing, MONTHS, COUNTRY_STORES, indexTitles, coveredBy, categorySeasons } from "@/lib/season-keywords"
 import { liveTitles } from "@/lib/live-titles"
 import { isFashionKeyword, titleWordSet } from "@/lib/fashion-words"
 
@@ -85,6 +85,12 @@ export async function GET(req: NextRequest) {
     if (p.get("view") === "calendar") return NextResponse.json({ events: await cachedCalendar() })
 
     const country = p.get("country") || "US"
+    // Season per clothing type for this month (Product Ideas and the upload planner)
+    if (p.get("view") === "categories") {
+      const data = await cachedCountry(country)
+      const month = Number(new Date().toLocaleString("en-US", { timeZone: "Europe/Amsterdam", month: "numeric" })) - 1
+      return NextResponse.json({ country, month, categories: categorySeasons(data.keywords || [], month, 1000) })
+    }
     const [data, sug] = await Promise.all([
       cachedCountry(country),
       getServiceClient().from("season_keyword_suggestions").select("*").order("created_at", { ascending: false }).limit(200),

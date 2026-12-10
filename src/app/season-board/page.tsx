@@ -6,6 +6,7 @@
 // page and the to-do list (src/lib/calendar-hardcoded.ts + season schedule).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { ResearchFlow } from "@/components/ResearchFlow"
 import { useLiveReload } from "@/lib/live"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -279,6 +280,7 @@ export default function SeasonBoardPage() {
         { label: "Keywords", value: String(rows.length), sub: `${country}${data?.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}` : ""} · click to see all`, onClick: () => { setPage(0); setFilter("all"); setShowAll(true); jump() } },
       ]}
     >
+      <ResearchFlow />
       {showSettings && (
         <Panel className="mb-4" title="Settings" sub="Saved in this browser.">
           <label className="flex items-center gap-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
@@ -374,7 +376,7 @@ export default function SeasonBoardPage() {
                           <tr><td colSpan={5} className="px-3 pb-3 text-[11.5px] whitespace-normal" style={{ color: "var(--text-muted)" }}>
                             {c.perStore.map((p) => <div key={p.store}>{p.store}: {p.live} live · {p.tested} tested (€10+ spend, last 30 days) · {p.winners} winners → {p.why}</div>)}
                             <div className="mt-1">Keywords: {c.keywords.slice(0, 12).map((r) => r.keyword).join(", ")}{c.keywords.length > 12 ? "…" : ""}</div>
-                            <div className="mt-2 flex gap-2"><Button size="sm" href="/opportunities">Plan the next upload</Button><Button size="sm" href="/product-importer">Product Importer</Button></div>
+                            <div className="mt-2 flex flex-wrap gap-2">{c.perStore.filter((p) => p.add > 0).map((p) => <Button key={p.store} size="sm" variant="primary" href={`/opportunities?plan=${encodeURIComponent(p.store)}&category=${encodeURIComponent(c.category)}`}>Pick {c.category.toLowerCase()} for {p.store} on Product Ideas</Button>)}<Button size="sm" href="/product-importer">Product Importer</Button></div>
                           </td></tr>
                         )}
                       </Fragment>

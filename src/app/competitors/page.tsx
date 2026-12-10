@@ -9,6 +9,7 @@ import { fetchLatestEurRates } from "@/lib/currency"
 import { db } from "@/lib/db-client"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
+import { ResearchFlow } from "@/components/ResearchFlow"
 import { VisitorLinesPanel, useSeasonVisits } from "@/components/SeasonVisits"
 import { Panel, Button, Badge, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from "@/components/FilterSelect"
@@ -372,6 +373,7 @@ export default function CompetitorsPage() {
         </>
       }
     >
+      <ResearchFlow />
       {syncInfo && wantMonth && (
         <div className="mb-3 px-3 py-2 rounded-xl text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1"
           style={{ background: upToDate >= competitors.length * 0.9 ? "rgba(48,209,88,0.08)" : "rgba(255,159,10,0.08)", border: `1px solid ${upToDate >= competitors.length * 0.9 ? "rgba(48,209,88,0.25)" : "rgba(255,159,10,0.3)"}` }}>

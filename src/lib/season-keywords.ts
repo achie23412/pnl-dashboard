@@ -163,3 +163,47 @@ const nhSeason = (m: number) => (m === 11 || m <= 1 ? "Winter" : m <= 4 ? "Sprin
 const shSeason = (m: number) => (m === 11 || m <= 1 ? "Summer" : m <= 4 ? "Autumn" : m <= 7 ? "Winter" : "Spring")
 export const seasonOfMonth = (m: number, country?: string) => (country && SOUTHERN_HEMISPHERE.has(country) ? shSeason(m) : nhSeason(m))
 export const SEASON_COLOR: Record<string, string> = { Winter: "#94a3b8", Spring: "#34d399", Summer: "#f59e0b", Autumn: "#f472b6" }
+
+// ── Season per clothing type (one rule for Seasons, Product Ideas and the upload planner)
+// A type is "in season" when some of its keywords are List now / Indexing / Push budget in that month;
+// its status is the most common status among those keywords (same as "What to add this month" on Seasons).
+// Otherwise its status is the most common status among all its keywords.
+export type CategorySeason = { category: string; status: Status; inSeason: boolean; now: number; next: number; growth: number; peakMonth: number; keywords: number }
+const ACTIVE: Status[] = ["list_now", "indexing", "push_budget"]
+export function categorySeasons(keywords: { keyword: string; category?: string | null; months: number[]; avg_monthly?: number }[], month: number, minVol = 0): CategorySeason[] {
+  const by = new Map<string, { months: number[]; statuses: Status[] }[]>()
+  for (const kw of keywords) {
+    if (!kw.months?.length || Math.max(...kw.months) <= 0) continue
+    if (minVol && (kw.avg_monthly ?? kw.months.reduce((a, b) => a + b, 0) / 12) < minVol) continue
+    const cat = kw.category || categoryOf(kw.keyword)
+    if (cat === "Other") continue
+    const st = statusFor(timing(kw.months), month, false)
+    by.set(cat, [...(by.get(cat) || []), { months: kw.months, statuses: [st] }])
+  }
+  const out: CategorySeason[] = []
+  by.forEach((list, category) => {
+    const all = list.map((x) => x.statuses[0])
+    const active = all.filter((s) => ACTIVE.includes(s))
+    const pool = active.length ? active : all
+    const count: Record<string, number> = {}
+    for (const s of pool) count[s] = (count[s] || 0) + 1
+    const status = Object.entries(count).sort((a, b) => b[1] - a[1])[0][0] as Status
+    const sum = (m: number) => list.reduce((a, x) => a + (x.months[m] || 0), 0)
+    const now = sum(month), next = sum((month + 1) % 12)
+    let peakMonth = 0
+    for (let i = 1; i < 12; i++) if (sum(i) > sum(peakMonth)) peakMonth = i
+    out.push({ category, status, inSeason: active.length > 0, now, next, growth: now > 0 ? (next - now) / now : 0, peakMonth, keywords: list.length })
+  })
+  return out.sort((a, b) => Number(b.inSeason) - Number(a.inSeason) || b.next - a.next)
+}
+
+// How much the season should weigh when picking products of a type to list now.
+export function seasonWeight(s: CategorySeason | undefined): { mult: number; why: string } {
+  if (!s) return { mult: 1, why: "no season data for this type" }
+  if (s.status === "list_now" || s.status === "indexing") return { mult: 1.6, why: "season starts next month: list now" }
+  if (s.status === "push_budget") return { mult: 1.4, why: "in season, searches going up" }
+  if (s.status === "evergreen") return { mult: 1, why: "sells all year" }
+  if (s.status === "at_peak") return { mult: 0.7, why: `at its peak now (${MONTHS[s.peakMonth]}): late to list` }
+  if (s.status === "phase_out") return { mult: 0.3, why: "season ending: list later" }
+  return { mult: 0.4, why: `off-season (peak ${MONTHS[s.peakMonth]})` }
+}

@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
+import { ResearchFlow } from "@/components/ResearchFlow"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passesAny, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -261,6 +262,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
       ]}
       actions={<>{switcher}<PillSelect label="Market" value={market} onChange={(v) => { setMarket(v); setLimit(60) }} options={MARKETS.map((x) => ({ value: x.code, label: x.label }))} align="right" /></>}
     >
+      <ResearchFlow />
       {error && <Notice tone="error">Could not load keywords: {error}</Notice>}
       {data && data.plannerCount === 0 && (
         <Notice tone="info">

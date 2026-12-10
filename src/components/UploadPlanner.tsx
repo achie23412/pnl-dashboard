@@ -7,9 +7,11 @@
 //  - your own results per category (Google ad spend + sales, last 30 days)
 //  - coverage: how many live products you already have per category
 //  - deadlines: season/event launch-by dates inside the upload window go first
-import { useState } from "react"
+//  - season: the clothing type's season this month (Seasons page, same rule): in season → more, off-season → fewer
+import { useEffect, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { tokenize, detectCategory, type OppStatus } from "@/lib/opportunity-engine"
+import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
 
 export type PlannerOpp = {
   id: number
@@ -52,6 +54,7 @@ type CatPlan = {
   ownRevenue: number
   ownRoas: number | null
   live: number
+  season: CategorySeason | null
   why: string[]
 }
 
@@ -70,9 +73,11 @@ type Plan = {
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10)
 const eur = (n: number) => `€${Math.round(n).toLocaleString("en-IE")}`
 
-export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: (ids: number[], store: string) => void }) {
+export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { opps: PlannerOpp[]; onApply: (ids: number[], store: string) => void; initialStore?: string | null; focusCategory?: string | null }) {
   const [open, setOpen] = useState(false)
   const [store, setStore] = useState("Walsh & Farley")
+  // Deep link from Seasons: ?plan=<store> opens the planner for that store
+  useEffect(() => { if (initialStore && STORES[initialStore]) { setStore(initialStore); setOpen(true) } }, [initialStore])
   const [days, setDays] = useState(7)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [busy, setBusy] = useState(false)
@@ -84,11 +89,12 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
     try {
       const to = new Date().toISOString().slice(0, 10)
       const from = addDays(to, -30)
-      const [catRes, liveRes] = await Promise.all([
+      const [catRes, liveRes, seasonRes] = await Promise.all([
         fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`).then((r) => r.json()).catch(() => null),
         fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
+        fetch(`/api/season?country=${STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
       ])
-      setPlan(makePlan({ opps, store, days, today: to, catalog: catRes?.products || [], live: liveRes?.listings || [] }))
+      setPlan(makePlan({ opps, store, days, today: to, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }))
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     }
@@ -155,6 +161,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                     <thead>
                       <tr style={{ color: "var(--text-dim)" }}>
                         <th className="text-left font-medium pb-1">Category</th>
+                        <th className="text-left font-medium pb-1 px-2">Season (Seasons page)</th>
                         <th className="text-right font-medium pb-1 px-2">Upload</th>
                         <th className="text-right font-medium pb-1 px-2">Candidates</th>
                         <th className="text-right font-medium pb-1 px-2">Live now</th>
@@ -165,7 +172,8 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                     <tbody>
                       {plan.cats.filter((c) => c.slots > 0).map((c) => (
                         <tr key={c.category} style={{ borderTop: "1px solid rgba(255,255,255,0.05)", opacity: c.slots ? 1 : 0.5 }}>
-                          <td className="py-1.5 pr-2 font-medium">{c.category}</td>
+                          <td className="py-1.5 pr-2 font-medium" style={focusCategory === c.category ? { color: "#64b5ff" } : undefined}>{c.category}</td>
+                          <td className="py-1.5 px-2" style={{ color: c.season?.inSeason ? "#30d158" : "var(--text-dim)" }}>{c.season ? STATUS_LABEL[c.season.status] : "—"}</td>
                           <td className="py-1.5 px-2 text-right font-bold" style={{ color: c.slots ? "#30d158" : "var(--text-dim)" }}>{c.slots}</td>
                           <td className="py-1.5 px-2 text-right">{c.candidates}{c.urgent ? <span style={{ color: "#f97316" }}> ({c.urgent} deadline)</span> : ""}</td>
                           <td className="py-1.5 px-2 text-right">{c.live}</td>
@@ -181,7 +189,7 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
                     </div>
                   )}
                   <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Max 40% of the batch per category.
+                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category.
                   </div>
                 </div>
               )}
@@ -209,11 +217,14 @@ export function UploadPlanner({ opps, onApply }: { opps: PlannerOpp[]; onApply: 
 type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number }
 type LiveRow = { store: string; title: string; productType: string }
 
-function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; catalog: CatalogRow[]; live: LiveRow[] }): Plan {
+function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[] }): Plan {
+  const seasonOf = new Map(a.seasons.map((x) => [x.category, x]))
+  const notes0: string[] = []
+  if (!a.seasons.length) notes0.push("No season data for this market (upload a Keyword Planner file on Seasons). Season timing is not used this time.")
   const { opps, store, days, today } = a
   const markets = STORES[store]
   const windowEnd = addDays(today, days)
-  const notes: string[] = []
+  const notes: string[] = [...notes0]
   const catOf = (title: string, pt = "") => detectCategory(tokenize(title), pt || null) || "Other"
 
   // Capacity vs pipeline
@@ -266,13 +277,16 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       else if (roas !== null && roas < 1.8) { mult *= 0.8; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
       else why.push(`your ROAS ${roas?.toFixed(1)}x, ok`)
     } else why.push("not enough of your own data yet")
+    const sea = seasonOf.get(category)
+    const sw = seasonWeight(sea)
+    if (a.seasons.length) { mult *= sw.mult; why.push(sw.why) }
     if (live === 0) { mult *= 1.2; why.push("none live yet → a few more") }
     else if (live / liveTotal >= 0.3) { mult *= 0.8; why.push(`already ${Math.round((live / liveTotal) * 100)}% of the store → fewer`) }
     const urgent = list.filter((o) => o.launch_by && o.launch_by <= windowEnd).length
     if (urgent) why.push(`${urgent} with a launch deadline in this period`)
     const comp = list.reduce((s, o) => s + o.competitor_count, 0)
     why.unshift(`${comp} competitor listings`)
-    cats.push({ category, slots: 0, candidates: list.length, urgent, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, why })
+    cats.push({ category, slots: 0, candidates: list.length, urgent, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, season: sea || null, why })
   })
 
   // Allocate slots: deadline items first, then by weight (largest remainder), max 40% per category

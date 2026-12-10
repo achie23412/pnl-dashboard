@@ -10,6 +10,8 @@ import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
 import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from "@/components/FilterSelect"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
+import { ResearchFlow } from "@/components/ResearchFlow"
+import { STATUS_LABEL as SEASON_LABEL, type CategorySeason } from "@/lib/season-keywords"
 import { Panel, Badge, Button, Notice, Loading, EmptyState } from "@/components/ui"
 import { FixBanner } from "@/components/FixBanner"
 import { UploadPlanner } from "@/components/UploadPlanner"
@@ -104,6 +106,7 @@ const PRIORITY_LABEL = { high: "High priority", medium: "Medium priority", low: 
 const STORE_TZ: Record<string, string> = Object.fromEntries(TARGET_STORES.map((s) => [s.name, s.timezone]))
 // Google stores only: Product Ideas are products from Google Shopping competitors (Lumé is a Meta store)
 const STORE_NAMES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
+const STORE_MARKET: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
 
 const border = { borderColor: "rgba(255,255,255,0.1)", color: "var(--text)" }
 
@@ -135,6 +138,11 @@ export default function OpportunitiesPage() {
   const [kwq, setKwq] = useState("")
   // Fast growers (Competitors page rule): only products from stores that shot up last month (coach Kevin, 10 Dec)
   const [fastOnly, setFastOnly] = useState(false)
+  const [inSeasonOnly, setInSeasonOnly] = useState(false)
+  const [planStore, setPlanStore] = useState<string | null>(null)
+  const [focusCat, setFocusCat] = useState<string | null>(null)
+  // Season per clothing type and market, this month (same rule as the Seasons page)
+  const [seasons, setSeasons] = useState<Record<string, Map<string, CategorySeason>>>({})
   const [fastDomains, setFastDomains] = useState<Set<string> | null>(null)
   useEffect(() => {
     if (!fastOnly || fastDomains) return
@@ -218,9 +226,23 @@ export default function OpportunitiesPage() {
     const kq = sp.get("q")
     if (kq) setKwq(kq)
     if (sp.get("fast") === "1") setFastOnly(true)
+    const cat = sp.get("category")
+    if (cat) { setFCategory({ mode: "include", values: [cat] }); setFocusCat(cat) }
+    const plan = sp.get("plan")
+    if (plan) setPlanStore(plan)
+    if (sp.get("inseason") === "1") setInSeasonOnly(true)
     if (season) setFSeason(season)
     if (st) setFStore(st)
     if (t && TABS.some((x) => x.key === t)) setTab(t)
+  }, [])
+
+  useEffect(() => {
+    let live = true
+    Promise.all(["US", "UK", "IE", "AU"].map((mk) =>
+      fetch(`/api/season?country=${mk}&view=categories`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        .then((j) => [mk, new Map(((j?.categories || []) as CategorySeason[]).map((c) => [c.category, c]))] as const),
+    )).then((rows) => { if (live) setSeasons(Object.fromEntries(rows)) })
+    return () => { live = false }
   }, [])
 
   useEffect(() => {
@@ -328,6 +350,10 @@ export default function OpportunitiesPage() {
     }
   }, [opps, fSeason])
 
+  const seasonFor = useCallback((o: Opportunity) => {
+    const mks = o.target_store ? [STORE_MARKET[o.target_store]].filter(Boolean) : Array.from(new Set(o.markets.map((m) => (m === "GB" ? "UK" : m))))
+    return mks.map((market) => ({ market, s: o.category ? seasons[market]?.get(o.category) : undefined })).filter((x): x is { market: string; s: CategorySeason } => !!x.s)
+  }, [seasons])
   const tabStatuses = TABS.find((t) => t.key === tab)?.statuses || []
   const visible = useMemo(
     () =>
@@ -342,9 +368,10 @@ export default function OpportunitiesPage() {
           passesAny(fSeason, [o.event_label || o.season, o.season]) &&
           passes(fPriority, o.priority) &&
           kwMatch(o.title) &&
-          (!fastOnly || !fastDomains || (o.competitor_domains || []).some((d) => fastDomains.has(d.toLowerCase().replace(/^www\./, "")))),
+          (!fastOnly || !fastDomains || (o.competitor_domains || []).some((d) => fastDomains.has(d.toLowerCase().replace(/^www\./, "")))) &&
+          (!inSeasonOnly || seasonFor(o).some((x) => x.s.inSeason)),
       ),
-    [opps, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch, fastOnly, fastDomains],
+    [opps, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch, fastOnly, fastDomains, inSeasonOnly, seasonFor],
   )
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, opps.filter((o) => t.statuses.includes(o.status)).length])), [opps])
   const jobById = useMemo(() => new Map(jobs.map((j) => [j.id, j])), [jobs])
@@ -361,7 +388,7 @@ export default function OpportunitiesPage() {
     <PageShell
       title="Product Ideas"
       breadcrumb="Front End → Product Ideas"
-      description="Products our competitors sell that we don't. Steps: 1. Review. 2. Import as draft. 3. Fix the listing with the AI listing tool (Product Importer). 4. Final check. Nothing goes live from this page."
+      description="Exactly what to list: products our competitors sell that we don't, with the season of each clothing type (from Seasons). Steps: 1. Plan the next upload (it puts in-season types first). 2. Review. 3. Import as draft. 4. Fix the listing in the Product Importer. 5. Final check. Nothing goes live from this page."
       actions={
         <Button variant="primary" onClick={startScan} disabled={scanning || setupNeeded}>
           {scanning ? "Scanning…" : "Scan competitors"}
@@ -375,6 +402,7 @@ export default function OpportunitiesPage() {
         {" · Updates by itself every morning at 06:30. Season dates move to next year by themselves."}
       </div>
 
+      <ResearchFlow />
       <FixBanner />
 
       {scan && (
@@ -413,6 +441,8 @@ export default function OpportunitiesPage() {
 
       <UploadPlanner
         opps={opps}
+        initialStore={planStore}
+        focusCategory={focusCat}
         onApply={(ids, store) => {
           setTab("review")
           setFStoreF(EMPTY_FILTER); setFMarket(EMPTY_FILTER); setFCompetitor(EMPTY_FILTER)
@@ -477,6 +507,10 @@ export default function OpportunitiesPage() {
           title="Only products sold by fast growers: stores with 30K+ visits last month, up from under 10K or doubled (Competitors page)">
           {fastOnly ? `From fast growers${fastDomains ? ` (${fastDomains.size} stores)` : "…"}` : "From fast growers"}
         </Button>
+        <Button size="sm" variant={inSeasonOnly ? "primary" : "secondary"} onClick={() => setInSeasonOnly(!inSeasonOnly)}
+          title="Only clothing types that are in season this month in their market (List now or Push budget on Seasons)">
+          {inSeasonOnly ? "In season now ✓" : "In season now"}
+        </Button>
         <FilterSelect label="Store" options={[...STORE_NAMES.map((s) => ({ value: s })), { value: "none", label: "No store chosen" }]} value={fStore} onChange={setFStoreF} />
         <FilterSelect label="Market" options={options.markets} value={fMarket} onChange={setFMarket} />
         <FilterSelect label="Competitor" options={options.competitors} value={fCompetitor} onChange={setFCompetitor} />
@@ -532,6 +566,7 @@ export default function OpportunitiesPage() {
               queue={queue}
               reload={load}
               flash={flash}
+              season={seasonFor(o)}
             />
           ))}
         </div>
@@ -554,6 +589,7 @@ function OpportunityCard(props: {
   queue: (ids: number[]) => Promise<void>
   reload: () => Promise<void>
   flash: (m: string) => void
+  season: { market: string; s: CategorySeason }[]
 }) {
   const { o, job, patch } = props
   const [notes, setNotes] = useState(o.notes || "")
@@ -607,6 +643,15 @@ function OpportunityCard(props: {
             {o.launch_by ? ` · launch by ${o.launch_by}${daysLeft != null ? ` (${daysLeft >= 0 ? `${daysLeft} days left` : `${-daysLeft} days late`}, ${tz})` : ""}` : ""}
             {o.timing_source === "assumed" ? " · timing is a guess" : ""}
           </div>
+          {props.season.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1">
+              {props.season.map(({ market, s }) => (
+                <Badge key={market} tone={s.inSeason ? "green" : s.status === "evergreen" ? "blue" : "grey"} title={`${o.category} in ${market}: searches ${Math.round(s.now / 1000)}K now → ${Math.round(s.next / 1000)}K next month (Seasons page)`}>
+                  {market}: {SEASON_LABEL[s.status]}
+                </Badge>
+              ))}
+            </div>
+          )}
           {o.catalogue_match && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--orange)" }}>Possible duplicate: {o.catalogue_match}</div>}
         </div>
         <div className="flex flex-col items-end gap-1.5">

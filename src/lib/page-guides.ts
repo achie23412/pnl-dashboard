@@ -309,7 +309,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
 
   // ---- Front end ----
   "/competitors": {
-    what: "Every Google dropshipping competitor we follow, with their visitors, growth, ads, Trustpilot reviews and best-sellers. Use it to spot the stores that are growing and see what they sell, so we can sell it too.",
+    what: "Step 1 of 4 in product research: who we watch. Every Google dropshipping competitor we follow, with their visitors, growth, ads, Trustpilot reviews and best-sellers. Product Ideas scans these stores every morning, so the more good stores here, the better the ideas.",
     steps: [
       "Check the TrendTrack sync line at the top. Green: most stores have last month's numbers. Orange: TrendTrack is still updating, and the page checks again by itself.",
       "Click a tile to see only those stores: Scaling, Watching or Fast growers (30K+ visits a month, up from under 10K or doubled). Click it again to see all.",
@@ -368,7 +368,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/keyword-maker": {
-    what: "Find competitor stores we don't track yet. It lists the fashion keywords people search for and shows how many of our tracked competitors sell each one. When too few do, there are stores out there we haven't found yet.",
+    what: "Step 2 of 4 in product research: find more stores. It lists the fashion keywords people search for and shows how many of our tracked competitors sell each one. When too few do, there are stores out there we haven't found yet. Stores you add go to Competitors.",
     steps: [
       "Pick the market at the top right, for example United States or United Kingdom.",
       "Start on Research first (the default). It puts the keywords we need most on top: our competitors sell it or something like it, but fewer stores than we want. \"Today #1\" and \"Today #2\" are today's picks.",
@@ -429,7 +429,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/season-board": {
-    what: "Plan our own stores by the season: which clothing types to add this month, how many per store, and when to spend more or less. Finding new competitor stores is a different job: that's Find Competitors.",
+    what: "Step 3 of 4 in product research: when to list. Which clothing types to add this month, how many per store, and when to spend more or less. Product Ideas uses the same season rule to put in-season products first.",
     steps: [
       "Pick the Country at the top right: US (Susan & Allen), UK (Carter & Collins), IE (Walsh & Farley) or AU (Helen Downey).",
       "Check the orange Peak starting box if it shows: a clothing type is starting its season at our competitors. Click a line to see what to push.",
@@ -485,11 +485,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/opportunities": {
-    what: "Products our competitors sell that we don't have yet. You review them, import the good ones as a draft, fix the listing and do a final check. Nothing goes live from this page.",
+    what: "Step 4 of 4 in product research: exactly what to list. Products our competitors sell that we don't have yet, with the season of each clothing type from Seasons. Plan the next upload picks the best mix for a store; you review, import as a draft, fix the listing and do a final check. Nothing goes live from this page.",
     steps: [
       "Check the line under the title: when the last scan ran and how many products it read. It scans by itself every morning at 06:30. Click Scan competitors only if you need it now.",
-      "Optional: open Plan the next upload. Pick a Store and Plan for (next 1, 3, 7 or 14 days), click Build batch, then Select these ... for the store. Only that batch shows below.",
-      "On To review, read each card: category, competitors, Evidence and Potential (out of 100), season and launch by date. Click the title for the sources, what we saw and the risks.",
+      "Open Plan the next upload. Pick a Store and Plan for (next 1, 3, 7 or 14 days) and click Build batch. In-season clothing types get more products, off-season ones fewer (see the Season column). Then click Select these ... for the store. Only that batch shows below. From Seasons, the Pick ... button opens this with the store and type filled in.",
+      "On To review, read each card: category, competitors, Evidence and Potential (out of 100), and the green season badge per market (for example US: List now). Click the title for the sources, what we saw and the risks.",
       "Choose the store top right on the card (Choose store…). Then click Approve, Later or Reject. Tick several cards to do this in one go in the bar.",
       "On Approved, click Send to importer. On Importing, pick the price (keep competitor price, multiply by, or fixed price) and click Import now (draft). Or import in Kopy, paste the Shopify admin link and click Mark imported.",
       "On Adapting, click Adapt listing. It opens the AI listing tool on the Product Importer. Paste the new text into the Shopify draft.",
@@ -503,6 +503,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "Keyword box: shows only products with every word of the keyword in the title.",
           "Searched a lot, competitors sell it, we don't: click a keyword to fill the keyword box.",
           "From fast growers: only products of stores with 30K+ visits last month, up from under 10K or doubled.",
+          "In season now: only clothing types that are List now or Push budget this month in their market (same rule as Seasons).",
           "Store, Market, Competitor, Category, Season/event and Priority filter the cards.",
         ],
       },
@@ -512,6 +513,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "\"Possible duplicate\" in orange means we may already sell it. Check the store before you approve.",
       "A price with * is a guess of the currency, based on the competitor's country.",
       "\"timing is a guess\" means the season date was not found in the calendar.",
+      "No season badge means there is no Keyword Planner data for that type and market yet. Upload a file on Seasons.",
       "Ready for final review stays grey until every check is ticked.",
       "A rejected product only comes back if 2 or more extra competitors start selling it.",
       "What many competitors sell counts stores that list it. It is not a sales number.",
