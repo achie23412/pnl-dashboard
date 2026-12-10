@@ -42,9 +42,6 @@ function CoachIcon() {
 function SearchIcon() {
   return <Icon d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-4.35-4.35" />
 }
-function ListingsIcon() {
-  return <Icon d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z M7 7h.01" />
-}
 function ArchiveIcon() {
   return <Icon d="M21 8v13H3V8 M1 3h22v5H1z M10 12h4" />
 }
@@ -322,7 +319,6 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/opportunities", label: "Product Ideas", icon: <ProductsIcon /> },
       // 2. List them
       { href: "/product-importer", label: "Product Importer", icon: <ImportIcon /> },
-      { href: "/listings", label: "Listings", icon: <ListingsIcon /> },
       // 3. Measure and act on what's live
       // GMC Health first (daily priority: rejected products and the feed counter), then the ranked fixes
       { href: "/gmc-health", label: "GMC Health", icon: <ShieldIcon /> },

@@ -523,7 +523,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Competitors", href: "/competitors", why: "the stores we scan; fast growers come from there" },
       { label: "Seasons", href: "/season-board", why: "what to list before the season starts" },
       { label: "Find Competitors", href: "/keyword-maker", why: "the keywords competitors sell and we don't" },
-      { label: "Listings", href: "/listings", why: "check the product once it is live" },
+      { label: "Product Actions", href: "/product-actions", why: "live products with a listing problem show there as Fix listing" },
     ],
     shots: [
       {
@@ -577,7 +577,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     connects: [
       { label: "Product Ideas", href: "/opportunities", why: "approved ideas land in the Import queue here" },
       { label: "Seasons", href: "/season-board", why: "which products to add before the season" },
-      { label: "Listings", href: "/listings", why: "check the product once it is live" },
+      { label: "Product Actions", href: "/product-actions", why: "live products with a listing problem show there as Fix listing" },
       { label: "GMC Health", href: "/gmc-health", why: "the 15% feed limit and products Google rejected" },
     ],
     shots: [
@@ -588,45 +588,6 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       },
     ],
     when: "When adding products",
-    who: "Owner / team",
-  },
-  "/listings": {
-    what: "All live products in the Google stores, checked for feed and listing problems, with how to fix each one. Open it to clean up titles and listings that hurt us on Google Shopping.",
-    steps: [
-      "Pick a Store, or leave it on all stores.",
-      "Click a tile: Must fix, Tips only or Sold out. Live products shows all. The page starts on Must fix when there are any.",
-      "Look at Most common problems. Click one to see the products with that problem and how to fix it.",
-      "For repeated words, colour in the title or size in the title, click Check & fix ... products (or Fix on one product).",
-      "In the window, untick any change you don't want. Click Confirm and save ... changes to Shopify.",
-      "For other problems, open the product in the list, read How to fix, and click Edit in Shopify or the fix button.",
-      "Use the search box to find one product by name.",
-    ],
-    watch: [
-      "Nothing changes in Shopify until you click Confirm in the window.",
-      "Each fix counts for the 15% feed limit of the day (the bar at the top). Don't fix more than the store has left.",
-      "Auto-fix only works for repeated words, colour in the title and size in the title. The rest you fix by hand in Shopify.",
-      "Live means published on the online store. Drafts are not on this page.",
-      "The list comes from each store's public product feed, updated every 15 minutes. A fix you just made can take that long to show.",
-      "If a store failed to load, its products may be missing. Reload in a few minutes.",
-    ],
-    connects: [
-      { label: "GMC Health", href: "/gmc-health", why: "what Google itself rejected, and the 15% feed limit" },
-      { label: "Product Importer", href: "/product-importer", why: "new products get the same GMC check before they go live" },
-      { label: "Product Actions → To do", href: "/product-actions?tab=todo", why: "products to draft or fix for their numbers" },
-    ],
-    shots: [
-      {
-        src: "/guides/listings-1.jpg",
-        caption: "Listings, top of the page.",
-        marks: [{ n: 1, x: 1.6, y: 55.2 }, { n: 2, x: 26.7, y: 26.1 }, { n: 3, x: 2.4, y: 62.1 }, { n: 4, x: 51.1, y: 74.7 }, { n: 7, x: 85.2, y: 55.2 }],
-      },
-      {
-        src: "/guides/listings-2.jpg",
-        caption: "Listings, scrolled down.",
-        marks: [{ n: 6, x: 5.2, y: 35.6 }],
-      },
-    ],
-    when: "Weekly",
     who: "Owner / team",
   },
   "/product-actions": {
@@ -650,7 +611,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     connects: [
       { label: "GMC Health", href: "/gmc-health", why: "the 15% feed counter and products Google rejected" },
-      { label: "Price Suggestions", href: "/product-actions?tab=prices", why: "where \"Raise price first\" sends you" },
+      { label: "Product Actions → Prices", href: "/product-actions?tab=prices", why: "where \"Raise price first\" sends you" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "exclude bad products from the campaign, not only the store" },
     ],
     when: "Daily (To do), weekly (drafting cleanup)",
@@ -691,9 +652,9 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     connects: [
       { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting", why: "the other reason to draft a Google product" },
-      { label: "Price Suggestions", href: "/product-actions?tab=prices", why: "applied Google price changes are saved there" },
+      { label: "Product Actions → Prices", href: "/product-actions?tab=prices", why: "applied Google price changes are saved there" },
       { label: "Google Ads Scaling", href: "/google-scaling", why: "shows the disapproved count per store" },
-      { label: "Listings", href: "/listings", why: "fix titles and listings of products" },
+      { label: "Product Actions", href: "/product-actions", why: "fix titles and listings of live products (Fix listing)" },
     ],
     shots: [
       {
@@ -780,7 +741,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Each price step of a Google store counts toward the 15% feed limit of that day.",
     ],
     connects: [
-      { label: "Price Suggestions", href: "/product-actions?tab=prices", why: "Start ladder there creates a ladder here" },
+      { label: "Product Actions → Prices", href: "/product-actions?tab=prices", why: "Start ladder there creates a ladder here" },
       { label: "To-do", href: "/todos", why: "tells you when a step is ready" },
       { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers", why: "check sales and ROAS after a step" },
       { label: "GMC Health", href: "/gmc-health", why: "the daily feed change counter" },

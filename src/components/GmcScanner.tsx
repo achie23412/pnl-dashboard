@@ -109,7 +109,7 @@ export function GmcScanner() {
           </div>
           <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             Making a listing in &quot;New listings&quot;? That page runs this check for you. Product already live? See{" "}
-            <Link href="/listings" className="underline">Listings</Link>.
+            <Link href="/product-actions" className="underline">Product Actions</Link> (shows as Fix listing).
           </div>
         </div>
 

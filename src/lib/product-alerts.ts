@@ -75,6 +75,32 @@ export function disapprovedAlerts(list: DisapprovedInput[]): Alert[] {
   }))
 }
 
+// Must-fix listing problems on live Google-store products (the old Listings page, /api/listings).
+// Only "critical" ones (Google would reject or mislead); tips are left out. GMC rejections come from disapprovedAlerts.
+export interface ListingInput {
+  id: number; store: string; title: string; adminUrl: string
+  issues: { level: string; field: string; message: string; fix: string }[]
+}
+export function listingAlerts(list: ListingInput[]): Alert[] {
+  return list.flatMap((l) => {
+    const must = l.issues.filter((i) => i.level === "critical" && i.field !== "Google Merchant Center")
+    if (!must.length) return []
+    return [{
+      id: `listing|${l.store}|${l.id}`,
+      severity: "critical" as Severity,
+      store: l.store,
+      product: l.title,
+      product_ids: [String(l.id)],
+      rule: "Listing check",
+      issue: `Listing problem: ${must.map((i) => `${i.field}: ${i.message}`).join(" · ")}`,
+      why: must.map((i) => `${i.field}: ${i.message}`),
+      fix: must.map((i) => i.fix).join(" "),
+      caveat: "Clears by itself once the product is fixed in Shopify (checked every 15 minutes).",
+      action: { href: l.adminUrl, label: "Open in Shopify →" },
+    }]
+  })
+}
+
 const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$" }
 const money = (n: number, cur: string) => `${SYM[cur] || cur + " "}${n.toFixed(n >= 100 ? 0 : 2)}`
 const x = (r: number | null) => (r == null ? "—" : `${r.toFixed(2)}x`)
@@ -328,7 +354,7 @@ export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch"
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
 export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
-  a.id.startsWith("gmc-disapproved") ? "fix"
+  a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
