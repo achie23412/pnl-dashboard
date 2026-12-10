@@ -26,6 +26,16 @@ const SOURCE_LABEL: Record<string, string> = { planner: "Keyword Planner", compe
 const NICHES = ["mix clothing", "womens clothing", "mens clothing", "niche"]
 const inputCls = "rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
 const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
+// Clickable column header: ▼ high → low, ▲ low → high
+function SortHead({ k, label, sort, dir, onSort }: { k: string; label: string; sort: string; dir: "asc" | "desc"; onSort: (k: string) => void }) {
+  const on = sort === k
+  return (
+    <button type="button" onClick={() => onSort(k)} className="inline-flex items-center gap-1 hover:underline" style={{ color: on ? "var(--text)" : undefined }} title="Click to sort; click again to flip">
+      {label}<span className="text-[9px]" style={{ opacity: on ? 1 : 0.35 }}>{on && dir === "asc" ? "▲" : "▼"}</span>
+    </button>
+  )
+}
+
 const fmtVol = (n: number | null) => (n == null ? "—" : n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}K` : String(n))
 
 // Google location pin ("uule"): makes Google show results as if you search from a city in that market,
@@ -75,6 +85,9 @@ export default function CompetitorFinderPage() {
   const [q, setQ] = useState("")
   const [show, setShow] = useState("research")
   const [sort, setSort] = useState("research")
+  const [dir, setDir] = useState<"desc" | "asc">("desc") // for the column sorts
+  // Click a column header: sort by it high → low, click again for low → high
+  const sortBy = (key: string) => { if (sort === key) setDir(dir === "desc" ? "asc" : "desc"); else { setSort(key); setDir(key === "keyword" ? "asc" : "desc") } }
   const [sources, setSources] = useState<FilterValue>(EMPTY_FILTER)
   const [limit, setLimit] = useState(60)
   const [activeKw, setActiveKw] = useState("")
@@ -146,10 +159,26 @@ export default function CompetitorFinderPage() {
     if (show === "searched") l = l.filter((k) => searched.has(k.keyword))
     // Research first: highest need on top; keywords you already searched move below the rest
     if (sort === "research") l = [...l].sort((a, b) => Number(searched.has(a.keyword)) - Number(searched.has(b.keyword)) || researchScore(b) - researchScore(a) || (b.volume || 0) - (a.volume || 0))
-    if (sort === "volume") l = [...l].sort((a, b) => (b.volume || 0) - (a.volume || 0))
-    if (sort === "sellers") l = [...l].sort((a, b) => a.sellers - b.sellers || (b.volume || 0) - (a.volume || 0))
+    // Column sorts (high → low or low → high); ties by searches
+    const val: Record<string, (k: FinderKeyword) => number | string> = {
+      keyword: (k) => k.keyword,
+      volume: (k) => k.volume ?? -1,
+      now: (k) => k.now ?? -1,
+      sellers: (k) => k.sellers,
+      need: (k) => (k.brand ? -1 : wanted(k.volume) - k.sellers), // stores still missing
+      ours: (k) => k.ours ?? -1,
+    }
+    const f = val[sort]
+    if (f) {
+      const m = dir === "desc" ? -1 : 1
+      l = [...l].sort((a, b) => {
+        const x = f(a), y = f(b)
+        const c = typeof x === "string" ? x.localeCompare(String(y)) : (x as number) - (y as number)
+        return c * m || (b.volume || 0) - (a.volume || 0)
+      })
+    }
     return l
-  }, [data, q, show, sort, sources, searched])
+  }, [data, q, show, sort, dir, sources, searched])
 
   const check = async () => {
     setCheckError(null)
@@ -245,7 +274,7 @@ export default function CompetitorFinderPage() {
           <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
             <PillSelect label="Show" value={show} onChange={setShow} options={SHOWS} />
-            <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "research", label: "Research first" }, { value: "score", label: "Gap score" }, { value: "volume", label: "Searches" }, { value: "sellers", label: "Fewest sellers" }]} />
+            <PillSelect label="Sort" value={sort} onChange={(v) => { setSort(v); setDir(v === "keyword" ? "asc" : "desc") }} options={[{ value: "research", label: "Research first" }, { value: "score", label: "Gap score" }, { value: "volume", label: "Searches (year avg)" }, { value: "now", label: "Searches this month" }, { value: "sellers", label: "Tracked sellers" }, { value: "need", label: "Stores missing" }, { value: "ours", label: "Our products" }, { value: "keyword", label: "Keyword A–Z" }]} />
             <FilterSelect label="Source" options={Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label }))} value={sources} onChange={setSources} />
           </FilterBar>
         </div>
@@ -268,11 +297,12 @@ export default function CompetitorFinderPage() {
           <table className="w-full">
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
-                <th className={`${TH} text-left`}>Keyword</th>
-                <th className={`${TH} text-right`}>Searches / month</th>
-                <th className={`${TH} text-right`} title="Tracked competitors with a product that has every word of this search (exact product). Click to see the stores, and stores that sell the same product type.">Tracked sellers</th>
-                <th className={`${TH} text-right`} title="Do we need to find more competitors for this? Yes when fewer tracked stores sell it than we want: 5 for 50K+ searches, 3 for 5K+, 2 below that. Brand searches: no.">Need more stores?</th>
-                <th className={`${TH} text-right`} title={`Live products in our store in ${market} (${(data?.ourStores || []).join(", ") || "none"}) whose title has every word of the keyword. No = a product to add: open Product Ideas.`}>Our store sells it?</th>
+                <th className={`${TH} text-left`}><SortHead k="keyword" label="Keyword" sort={sort} dir={dir} onSort={sortBy} /></th>
+                <th className={`${TH} text-right`} title="Average searches per month over the last 12 months (Keyword Planner)."><SortHead k="volume" label="Searches / month (avg)" sort={sort} dir={dir} onSort={sortBy} /></th>
+                <th className={`${TH} text-right`} title={`Searches in ${new Date().toLocaleDateString("en-GB", { month: "long" })} (same month in the Keyword Planner data). — = no month data for this keyword.`}><SortHead k="now" label="This month" sort={sort} dir={dir} onSort={sortBy} /></th>
+                <th className={`${TH} text-right`} title="Tracked competitors with a product that has every word of this search (exact product). Click to see the stores, and stores that sell the same product type."><SortHead k="sellers" label="Tracked sellers" sort={sort} dir={dir} onSort={sortBy} /></th>
+                <th className={`${TH} text-right`} title="Do we need to find more competitors for this? Yes when fewer tracked stores sell it than we want: 5 for 50K+ searches, 3 for 5K+, 2 below that. Brand searches: no."><SortHead k="need" label="Need more stores?" sort={sort} dir={dir} onSort={sortBy} /></th>
+                <th className={`${TH} text-right`} title={`Live products in our store in ${market} (${(data?.ourStores || []).join(", ") || "none"}) whose title has every word of the keyword. No = a product to add: open Product Ideas.`}><SortHead k="ours" label="Our store sells it?" sort={sort} dir={dir} onSort={sortBy} /></th>
                 <th className={`${TH} text-left`}>Source</th>
                 <th className={`${TH} text-right`}>Search in {market}</th>
               </tr>
@@ -310,6 +340,7 @@ export default function CompetitorFinderPage() {
                       )}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{fmtVol(k.volume)}</td>
+                    <td className={`${TD} text-right tabular-nums`} style={{ color: k.now != null && k.volume ? (k.now > k.volume * 1.1 ? "var(--green)" : k.now < k.volume * 0.9 ? "var(--text-dim)" : "var(--text-muted)") : "var(--text-dim)" }} title={k.now != null && k.volume ? `${Math.round((k.now / k.volume - 1) * 100)}% vs the yearly average` : undefined}>{fmtVol(k.now)}</td>
                     <td className={`${TD} text-right whitespace-nowrap`}>
                       <button type="button" onClick={() => setOpenKw(openKw === k.keyword ? null : k.keyword)} title="Click to see which tracked stores sell this"
                         className="inline-flex items-center gap-1.5">

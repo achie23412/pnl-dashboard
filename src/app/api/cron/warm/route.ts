@@ -29,6 +29,8 @@ export async function GET(req: NextRequest) {
     // Google Ads Scaling: saves every campaign's daily budget in google_budget_history each hour,
     // so the budget history outlives Google's 30-day change history
     "/api/google-scaling",
+    // Find Competitors per Google market (cached 1 h): keeps the daily to-do's top-5 keywords complete
+    ...["US", "UK", "IE", "AU"].flatMap((m) => [`/api/competitor-finder?market=${m}&view=notours&limit=1`, `/api/competitor-finder?market=${m}&view=coverage`]),
   ]
   const results = await Promise.all(urls.map(async (u) => {
     const t = Date.now()

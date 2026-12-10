@@ -26,7 +26,8 @@ const LOCAL_KW_FILE: Partial<Record<MarketCode, string>> = { DE: "keywords-de.js
 
 export interface FinderKeyword {
   keyword: string
-  volume: number | null // monthly searches in this market, if known
+  volume: number | null // monthly searches in this market, if known (yearly average)
+  now: number | null // searches in this calendar month (Keyword Planner month data), null = no month data
   sources: ("planner" | "competitors" | "base")[]
   sellers: number // tracked competitors in this market selling it
   sellerDomains: string[]
@@ -220,7 +221,7 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     if (!k || k.split(" ").length < 2) return null
     let x = map.get(k)
     if (!x) {
-      x = { keyword: k, volume: null, sources: [], sellers: 0, sellerDomains: [], typeNoun: "", typeSellers: 0, typeSellerDomains: [], near: 0, brand: false, bestsellerHits: 0, ours: null, rising: null, score: 0 }
+      x = { keyword: k, volume: null, now: null, sources: [], sellers: 0, sellerDomains: [], typeNoun: "", typeSellers: 0, typeSellerDomains: [], near: 0, brand: false, bestsellerHits: 0, ours: null, rising: null, score: 0 }
       map.set(k, x)
     }
     return x
@@ -240,6 +241,8 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     const x = get(r.keyword)
     if (!x) continue
     x.volume = Math.max(x.volume || 0, Number(r.avg_monthly) || 0)
+    const mv = Array.isArray(r.months) && r.months.length === 12 ? Number(r.months[new Date().getUTCMonth()]) : NaN
+    if (Number.isFinite(mv)) x.now = Math.max(x.now || 0, mv)
     if (!x.sources.includes("planner")) x.sources.push("planner")
   }
   // Product nouns competitors actually use ("coat", "dress", "boots"…): generic keywords must end in one.
