@@ -321,19 +321,52 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
 
 // Alerts whose fix changes the Google feed (drafting): these use up the 10% daily feed room
 const DRAFT_RULES = /\|(r1|r4|r8)$/ // r7 / r10 only flag 1.9+ ROAS products now: Kevin keeps those live
-export const needsFeedChange = (a: Alert) => DRAFT_RULES.test(a.id)
+export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch"
 
-// Which open feed-changing alerts fit in today's room (per store, most urgent first) and which wait
+// What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
+// so they share each store's daily 10% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
+export type ActionKind = "draft" | "fix" | "raise" | "watch"
+export const actionOf = (a: Alert): ActionKind =>
+  a.id.startsWith("gmc-disapproved") ? "fix" : DRAFT_RULES.test(a.id) ? "draft" : /\|(r9|be)$/.test(a.id) ? "raise" : "watch"
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", raise: "Raise price", watch: "Watch" }
+
+// One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
+// fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
+export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
+  const order: Record<ActionKind, number> = { draft: 0, fix: 1, raise: 2, watch: 3 }
+  const best = new Map<string, Alert>()
+  const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
+  const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
+  for (const a of open) {
+    for (const k of [pk(a), pkTitle(a)]) {
+      const b = best.get(k)
+      if (!b || order[actionOf(a)] < order[actionOf(b)]) best.set(k, a)
+    }
+  }
+  const covered = new Map<string, string>()
+  const keep = open.filter((a) => {
+    const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && order[actionOf(b)] < order[actionOf(a)])
+    if (winner) { covered.set(a.id, `${ACTION_LABEL[actionOf(winner)]} covers this: ${winner.issue}`); return false }
+    return true
+  })
+  return { keep, covered }
+}
+
+// Today's batch: walk the ranked list (highest euros at stake first) and give each feed-changing action a slot
+// in its store's 10% room for today; drafts also need a free draft slot. The rest waits until tomorrow.
 export type Room = { left: number; draftsLeft: number; limit: number; used: number; pct: number }
 export function planToday(open: Alert[], room: Record<string, Room | undefined>): Map<string, "today" | "tomorrow"> {
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
+  const drafts: Record<string, number> = {}
   for (const a of open) {
-    if (!needsFeedChange(a)) continue
+    const kind = actionOf(a)
+    if (kind === "watch") continue
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
-    if (left[a.store] === undefined) left[a.store] = Math.min(r.left, r.draftsLeft)
-    if (left[a.store] > 0) { out.set(a.id, "today"); left[a.store]-- }
+    if (left[a.store] === undefined) { left[a.store] = r.left; drafts[a.store] = r.draftsLeft }
+    const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
+    if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
     else out.set(a.id, "tomorrow")
   }
   return out

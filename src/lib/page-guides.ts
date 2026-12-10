@@ -633,8 +633,10 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "Everything you change on a live product in the Google stores, on one page: what to draft, raise in price or fix today (To do), every product with its status (All products), and the numbers behind it (Numbers). All of it counts toward the same 10% feed limit shown at the top.",
     steps: [
       "Check the Google feed changes today bar at the top: each store may change at most 10% of its feed per day, and drafts count. \"Full\" means changes wait until tomorrow.",
-      "To do (opens first): click Critical (act now) and work from the top. The #rank is the euros per month at stake; hover it to see why.",
-      "Read Why (the numbers) and How to fix. \"Fits today's 10%\" means do it today; \"Wait\" means tomorrow.",
+      "To do (opens first): start with Today's batch per store. It is built from the numbers by itself: every fix (Draft, Fix listing, Raise price) ranked by euros per month at stake, as many as each store's 10% feed room allows today. The store with the most euros at stake is first.",
+      "Work each store's batch from the top and click Done after each fix. The rest moves into tomorrow's batch by itself.",
+      "Below the batches: All fixes, ranked. Each product shows only its biggest fix (a product you draft doesn't also need a price raise). Read Why (the numbers) and How to fix there; hover the #rank to see why it ranks there.",
+      "Keep an eye on (folded): products that need no change now, so they take no feed room.",
       "Do the fix in Shopify (click the product name) or on Price Suggestions, then click Mark done. A product drafted in Shopify turns Done by itself.",
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
       "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Click a tile or status pill to filter; click a row to read the rule.",

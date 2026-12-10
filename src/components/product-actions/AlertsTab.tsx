@@ -10,7 +10,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, type ProductFacts, type Room, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, type ActionKind, type ProductFacts, type Room, type Alert, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -124,21 +124,32 @@ export function AlertsTab() {
 
   const stores = useMemo(() => Array.from(new Set(alerts.map((a) => a.store))).sort(), [alerts])
   const states = new Map(alerts.map((a) => [a.id, alertState(a, doneKeys, facts)]))
-  const open = alerts.filter((a) => states.get(a.id)?.state === "open")
+  const openAll = alerts.filter((a) => states.get(a.id)?.state === "open")
   const done = alerts.filter((a) => states.get(a.id)?.state === "done")
   const autoDone = done.filter((a) => { const s = states.get(a.id); return s?.state === "done" && s.how === "drafted" }).length
   // Which alert to act on first: euros per month at stake + trend (facts), highest first
   const cf = useChangeFacts()
   const prio = new Map<string, Priority>()
-  for (const a of open) {
+  for (const a of openAll) {
     const f = (a.product_ids[0] && cf?.facts[factKey(a.store, a.product_ids[0])]) || (a.product && cf?.facts[factKey(a.store, a.product)]) || null
-    const action = a.id.startsWith("gmc-disapproved") ? "fix" : /\|(r1|r4|r8)$/.test(a.id) ? "draft" : "raise"
-    prio.set(a.id, scoreChange({ action, m: f, changePct: 10 }))
+    const kind = actionOf(a)
+    prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null } : scoreChange({ action: kind, m: f, changePct: 10 }))
   }
-  open.sort((a, b) => (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0))
+  // One ranked list for every kind of fix, from the numbers: euros per month at stake (with trend) first,
+  // then how urgent (critical before warning), then fix before draft before raise when equal.
+  const SEV_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 }
+  const KIND_ORDER: Record<ActionKind, number> = { fix: 0, draft: 1, raise: 2, watch: 3 }
+  openAll.sort((a, b) => (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || KIND_ORDER[actionOf(a)] - KIND_ORDER[actionOf(b)])
+  // One action per product (drafting it makes a fix or price raise pointless)
+  const { keep: deduped, covered } = onePerProduct(openAll)
+  const open = deduped.filter((a) => actionOf(a) !== "watch")
+  const watching = deduped.filter((a) => actionOf(a) === "watch")
   const rankOf = new Map(open.map((a, i) => [a.id, i + 1]))
-  // 10% feed rule: which drafting alerts fit in today's room, which wait until tomorrow (in rank order)
+  // Today's batch per store: every feed change (draft, fix, raise) in rank order until the store's 10% room is used
   const plan = planToday(open, room)
+  const batchStores = Array.from(new Set(open.map((a) => a.store))).sort((x, y) =>
+    open.filter((a) => a.store === y && plan.get(a.id) !== "tomorrow").reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
+    open.filter((a) => a.store === x && plan.get(a.id) !== "tomorrow").reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0))
   const matchesFilters = (a: Alert) => passes(fStore, a.store) && passes(fSev, a.severity)
   const visible = open.filter(matchesFilters)
   const visibleDone = done.filter(matchesFilters)
@@ -153,8 +164,9 @@ export function AlertsTab() {
       description="Each alert shows the problem, why (the numbers) and how to fix it. First products Google (GMC) rejected, then the Ascend Drafting System rules (last 30 / 14 / 7 days)."
       stats={[
         // Click a tile → the list below shows exactly those (click again = all)
-        { label: "Open alerts", value: loading ? "—" : String(open.length), sub: "Click to see all open alerts", active: !fSev.values.length && !fStore.values.length && !showDone, onClick: () => { setFSevF(EMPTY_FILTER); setFStoreF(EMPTY_FILTER); setShowDone(false); jump("alert-list") } },
+        { label: "Fixes to do", value: loading ? "—" : String(open.length), sub: "Click to see all open alerts", active: !fSev.values.length && !fStore.values.length && !showDone, onClick: () => { setFSevF(EMPTY_FILTER); setFStoreF(EMPTY_FILTER); setShowDone(false); jump("alert-list") } },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined, sub: sevOnly("critical") ? "Showing only critical · click again for all" : "Click to see only these", active: sevOnly("critical"), onClick: () => { if (sevOnly("critical")) setFSevF(EMPTY_FILTER); else { setFSev("critical"); setShowDone(false); jump("alert-list") } } },
+        { label: "Today's batch", value: loading ? "—" : String(open.filter((x) => plan.get(x.id) !== "tomorrow").length), color: "var(--green)", sub: `Fixes that fit today's 10% in all stores · click to see`, onClick: () => jump("todays-batch") },
         { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify) · click to see` : "Click to see them", active: showDone, onClick: () => { const on = !showDone; setShowDone(on); if (on) jump("done-list") } },
         { label: "Products monitored", value: loading ? "—" : String(monitored), sub: "Click to open the Numbers tab", onClick: () => { window.location.href = "/product-actions?tab=numbers" } },
       ]}
@@ -182,6 +194,57 @@ export function AlertsTab() {
       {factsError && <Notice tone="warning">Shopify product check: {factsError}</Notice>}
       <FeedLimitBar className="mb-3" />
 
+      {!loading && open.length > 0 && (
+        <div className="glass rounded-2xl card-pad mb-4" id="todays-batch">
+          <div className="text-[14px] font-semibold" style={{ color: "var(--text)" }}>Today&apos;s batch per store</div>
+          <div className="text-[11.5px] mb-3" style={{ color: "var(--text-dim)" }}>
+            Built from the numbers: the fixes worth the most euros per month, in order, as many as each store&apos;s 10% feed room allows today. Do these first; the rest moves up tomorrow.
+          </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {batchStores.map((store) => {
+              const today = open.filter((a) => a.store === store && plan.get(a.id) !== "tomorrow")
+              const later = open.filter((a) => a.store === store && plan.get(a.id) === "tomorrow").length
+              const r = room[store]
+              const eur = today.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
+              return (
+                <div key={store} className="rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <span className="w-2 h-2 rounded-full" style={{ background: STORE_COLORS[store] || "#666" }} />
+                    <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>{store}</span>
+                    <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+                      {today.length} today{eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
+                      {r?.limit ? ` · room left ${r.left} (drafts ${r.draftsLeft})` : " · no feed limit"}
+                    </span>
+                  </div>
+                  {today.length === 0 ? (
+                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Today&apos;s 10% is used: nothing more for this store today.</div>
+                  ) : (
+                    <ol className="space-y-1">
+                      {today.map((a) => {
+                        const kind = actionOf(a)
+                        const link = shopifyLink(a)
+                        return (
+                          <li key={a.id} className="flex items-center gap-2 text-[12px]">
+                            <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>#{rankOf.get(a.id)}</span>
+                            <Badge tone={kind === "draft" ? "red" : kind === "fix" ? "amber" : "blue"}>{ACTION_LABEL[kind]}</Badge>
+                            <span className="truncate" style={{ color: "var(--text)" }} title={a.issue}>
+                              {a.product ? (link ? <a href={link} target="_blank" rel="noreferrer" className="underline">{a.product}</a> : a.product) : a.issue}
+                            </span>
+                            {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
+                            <span className="ml-auto shrink-0"><Button size="sm" variant="ghost" onClick={() => setDone(a, true)}>Done</Button></span>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {!loading && visible.length > 0 && <SectionLabel>All fixes, ranked (most euros at stake first)</SectionLabel>}
       {loading ? (
         <Loading>Checking products against the drafting rules…</Loading>
       ) : visible.length === 0 ? (
@@ -200,9 +263,10 @@ export function AlertsTab() {
                 <div className="flex flex-wrap items-center gap-2">
                   {rankOf.get(a.id) && prio.get(a.id) && (prio.get(a.id)!.eur > 0) && <span title={PRIORITY_HELP}><PriorityCell rank={rankOf.get(a.id)!} p={prio.get(a.id)!} /></span>}
                   <Badge tone={sev.tone}>{sev.label}</Badge>
+                  <Badge tone={actionOf(a) === "draft" ? "red" : actionOf(a) === "fix" ? "amber" : "blue"}>{ACTION_LABEL[actionOf(a)]}</Badge>
                   <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.issue}</span>
                   <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>· {a.rule}</span>
-                  {plan.get(a.id) === "today" && <Badge tone="green">Fits today&apos;s 10%</Badge>}
+                  {plan.get(a.id) === "today" && <Badge tone="green">In today&apos;s batch</Badge>}
                   {plan.get(a.id) === "tomorrow" && <Badge tone="amber">Wait: today&apos;s 10% is used, do it tomorrow</Badge>}
                   <span className="ml-auto">
                     <Button size="sm" onClick={() => setDone(a, true)} title="Done. It stays done. It also closes by itself once Shopify shows the product as draft.">
@@ -235,6 +299,25 @@ export function AlertsTab() {
               </div>
             )
           })}
+        </div>
+      )}
+      {!loading && watching.filter(matchesFilters).length > 0 && (
+        <details className="mt-4 glass rounded-2xl px-4 py-3">
+          <summary className="cursor-pointer text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>
+            Keep an eye on ({watching.filter(matchesFilters).length}) <span className="font-normal" style={{ color: "var(--text-dim)" }}>no change needed now, so not in a batch</span>
+          </summary>
+          <div className="space-y-1 mt-2">
+            {watching.filter(matchesFilters).map((a) => (
+              <div key={a.id} className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                <span style={{ color: STORE_COLORS[a.store] || "#666" }}>●</span> {a.store} · {a.product || ""} · <b>{a.issue}</b>: {a.fix}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+      {!loading && covered.size > 0 && (
+        <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
+          {covered.size} extra alert{covered.size === 1 ? " is" : "s are"} hidden because the same product already has a bigger fix (for example: a product being drafted doesn&apos;t need a price raise).
         </div>
       )}
       {!loading && visibleDone.length > 0 && (
