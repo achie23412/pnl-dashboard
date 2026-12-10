@@ -30,19 +30,14 @@ export type WhopRisk = {
   errors: string[]
 }
 
+// Whop dates come as ISO text or as unix seconds, depending on the object
+const iso = (v: unknown) => (typeof v === "number" ? new Date(v * 1000).toISOString() : String(v ?? ""))
 const since = (days: number) => new Date(Date.now() - days * 86400000).toISOString()
 
-async function total(a: WhopAccount, params: Record<string, string>): Promise<number> {
-  const j = await whopFetch<J>("/payments", { account_id: a.accountId, first: "1", include_total_count: "true", ...params }, a.key)
-  const n = j.page_info?.total_count
-  if (typeof n !== "number") throw new Error("Whop gave no total count for payments")
-  return n
-}
-
-async function all(a: WhopAccount, path: string, params: Record<string, string>): Promise<J[]> {
+async function all(a: WhopAccount, path: string, params: Record<string, string>, maxPages = 10): Promise<J[]> {
   const out: J[] = []
   let after: string | undefined
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < maxPages; i++) {
     const j = await whopFetch<J>(path, { account_id: a.accountId, first: "100", ...params, ...(after ? { after } : {}) }, a.key)
     out.push(...((j.data as J[]) || []))
     if (!j.page_info?.has_next_page || !j.page_info?.end_cursor) break
@@ -56,19 +51,22 @@ const rate = (n: number | null, d: number | null) => (n != null && d ? Math.roun
 export async function whopRiskFor(a: WhopAccount): Promise<WhopRisk> {
   const errors: string[] = []
   const safe = async <T,>(what: string, p: Promise<T>): Promise<T | null> => p.catch((e) => { errors.push(`${what}: ${e instanceof Error ? e.message.slice(0, 120) : String(e)}`); return null })
-  const [paid30, paid90, ref30, ref90, disputes, alerts, bal] = await Promise.all([
-    safe("payments", total(a, { status: "paid", created_after: since(30) })),
-    safe("payments", total(a, { status: "paid", created_after: since(90) })),
-    safe("refunds", total(a, { refunded_after: since(30) })),
-    safe("refunds", total(a, { refunded_after: since(90) })),
+  // Whop gives no total count here, so the payments of the last 90 days are read page by page and counted
+  const [payments, disputes, alerts, bal] = await Promise.all([
+    safe("payments", all(a, "/payments", { created_after: since(90) }, 40)),
     safe("disputes", all(a, "/disputes", { created_after: since(90) })),
     safe("dispute alerts", all(a, "/dispute_alerts", { created_after: since(90) })),
     safe("balance", fetchWhopBalance(a)),
   ])
+  const isPaid = (p: J) => !!p.paid_at || p.status === "paid"
+  const isRefunded = (p: J) => !!p.refunded_at || ["refunded", "partially_refunded", "auto_refunded"].includes(String(p.substatus))
+  const count = (days: number, f: (p: J) => boolean) => (payments ? payments.filter((p) => iso(p.created_at) >= since(days) && f(p)).length : null)
+  const paid30 = count(30, isPaid), paid90 = count(90, isPaid)
+  const ref30 = count(30, (p) => isPaid(p) && isRefunded(p)), ref90 = count(90, (p) => isPaid(p) && isRefunded(p))
   const win = (days: number, paid: number | null, refunded: number | null): WhopWindow => {
     const from = since(days)
-    const d = disputes?.filter((x) => String(x.created_at) >= from) ?? null
-    const al = alerts?.filter((x) => String(x.created_at || x.reported_at) >= from) ?? null
+    const d = disputes?.filter((x) => iso(x.created_at) >= from) ?? null
+    const al = alerts?.filter((x) => iso(x.created_at || x.reported_at) >= from) ?? null
     const chargebacks = d ? d.filter((x) => !x.inquiry && !String(x.status || "").startsWith("warning")).length : null
     const inquiries = d ? d.length - chargebacks! : null
     const fraud = al ? al.filter((x) => x.type === "early_fraud_warning").length : null
