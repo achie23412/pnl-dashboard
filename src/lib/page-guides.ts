@@ -601,7 +601,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "For a fix you do by hand: do it in Shopify (click the product name) or on the Prices tab, then click Mark done. A product drafted in Shopify turns Done by itself.",
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
       "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Click a tile or status pill to filter; click a row to read the rule.",
-      "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Each one also says what to do with the compare-at price: keep it if it stays higher than the new price, clear it if not. Never raise it. Apply asks twice and counts toward today's 15%. The same suggestions are also in To do's ranked list and batch.",
+      "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Rules: Review (Google, ROAS 1.9–2.2, €30+ spend) +10% once; Google stores: a product whose own break-even ROAS is above 1.9 (Kevin's keep-live line) is raised toward 1.9 in steps of max 10%, and Google prices are never cut by cost (Kevin prices from competitors); Lumé uses TSA's USA band (break-even 1.3–1.4): raise above 1.4, lower under 1.3 with $30+ spend and ROAS 2.2 or less, never so far that ROAS falls under 1.4.",
       "Numbers: units, revenue, ad spend, ROAS against breakeven, COGS, profit and margin per product. Pick the date range at the top right; red ROAS is below breakeven.",
     ],
     watch: [

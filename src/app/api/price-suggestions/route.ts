@@ -69,7 +69,30 @@ export interface PriceSuggestion {
 }
 
 const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
-const MIN_SPEND_GOOGLE = 5
+
+// Enough data before a price is judged on its ads: the Drafting System spend threshold (€30 in 30 days,
+// converted to the store currency below).
+const SPEND_THRESHOLD_EUR = 30
+
+// TSA front-end course, BE-ROAS by market (FRONT_END.md 2.1): USA 1.3–1.4 (cost ×3.5–4.3), Europe ±1.5
+// (cost ×3.0), "1.7 sounds safe but isn't". Product BE-ROAS = price ÷ (price − COGS − payment fees).
+// Above the band = price too low for its cost (thin margin) → raise toward the target.
+// Below the band = priced above the market multiplier → lower toward the band, only with enough data and
+// no winner (30-day ROAS ≤ 2.2, the Drafting System review line).
+// Google stores (owner, 2026-12-10): TSA's table is for Meta stores, and Kevin prices Google products from
+// competitors. So a Google product is only raised when its own BE-ROAS is above Kevin's 1.9 keep-live line
+// (kept live at ROAS 1.9 it would lose money), toward 1.9; Google prices are never cut by cost.
+type Band = { low: number; target: number; high: number; market: string }
+const US_BAND: Band = { low: 1.3, target: 1.35, high: 1.4, market: "USA (TSA)" }
+const EU_BAND: Band = { low: 1.4, target: 1.5, high: 1.6, market: "Europe (TSA)" }
+const GOOGLE_BAND: Band = { low: 0, target: 1.9, high: 1.9, market: "Google stores: Kevin's 1.9 keep-live line" }
+const MARKET_BAND: Record<string, Band> = {
+  LUMEGLASSES: US_BAND, Blinky: EU_BAND,
+  "Susan & Allen": GOOGLE_BAND, "Walsh & Farley": GOOGLE_BAND, "Carter & Collins": GOOGLE_BAND, "Helen Downey": GOOGLE_BAND,
+}
+// Price at which a product's BE-ROAS equals t: price = cost ÷ (1 − fees − 1/t)
+const priceForBe = (cost: number, fee: number, t: number) => cost / (1 - fee - 1 / t)
+const MAX_LOWER_PCT = 10
 
 // "104,95" / "1.234,56" / "$104.95" / "1,234.56" -> number. The launch sheets use a decimal comma,
 // which the old parser turned into 10495.
@@ -177,6 +200,10 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       productMargin = 1 - (cogs / price) - txnRate
     }
 
+    const spendThreshold = SPEND_THRESHOLD_EUR * perEur(STORE_CURRENCY[p.store] || "EUR")
+    const band = MARKET_BAND[p.store] || EU_BAND
+    // This product's own BE-ROAS from its price, COGS and fees (null without COGS)
+    const productBe = cogs !== null && cogs > 0 && price > cogs ? 1 / (1 - cogs / price - txnRate) : null
     const metrics = { roas, be_roas: beRoas, units_sold: p.units_sold, ad_spend: spend, cogs_usd: p.cogs_usd, cogs_local: cogs, margin_pct: productMargin != null ? Math.round(productMargin * 1000) / 10 : null }
 
     // Coach Kevin (9 Dec 2026): a Google product with a 30-day ROAS under 1.9 goes to the Drafting System
@@ -187,7 +214,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a
     // 30-day ROAS of 1.9–2.2 is kept live (never drafted), so raise the price 10% once first to get a better
     // margin. Under 1.9 it's drafted (no price step). The raise has a 7-day cooldown; after that it drops off.
-    if (isGoogle && hasRoas && roas >= 1.9 && roas <= 2.2 && spend >= MIN_SPEND_GOOGLE && p.units_sold > 0) {
+    if (isGoogle && hasRoas && roas >= 1.9 && roas <= 2.2 && spend >= spendThreshold && p.units_sold > 0) {
       const newPrice = Math.ceil(price * 1.10 * 100) / 100
       suggestions.push({
         product_name: p.product_name, store: p.store, current_price: price,
@@ -200,79 +227,46 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       continue
     }
 
-    // Rule 1: Thin margin (margin < 25%) — all stores with COGS data (Google: ROAS 1.9+ or no ROAS)
-    if (!googleUnder19 && productMargin !== null && productMargin < 0.25 && cogs !== null && cogs > 0 && p.cogs_usd !== null) {
-      const targetMargin = 0.35
-      const targetPrice = cogs / (1 - targetMargin - txnRate)
+    // Rule 1: Price under the market multiplier (TSA): product BE-ROAS above the market band → raise toward
+    // the target BE-ROAS, max +10% per step (Price Ladder for more). Google: not under 30-day ROAS 1.9.
+    if (!googleUnder19 && productBe !== null && productBe > band.high && cogs !== null) {
+      const targetPrice = priceForBe(cogs, txnRate, band.target)
       const step = ladderStep(price, targetPrice)
       if (step) {
+        const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
         const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, cogs) : []
         suggestions.push({
           product_name: p.product_name, store: p.store, current_price: price,
-          suggested_price: step.price,
-          change_pct: step.pct,
-          rule: "Thin margin", rule_id: "thin_margin",
-          reason: `Margin is ${(productMargin * 100).toFixed(0)}% (target 35%).${step.stepsInfo ? ` ${step.stepsInfo} toward target.` : ""} COGS $${p.cogs_usd.toFixed(2)} + ${(txnRate * 100).toFixed(1)}% fees leave too little.`,
-          priority: "high", metrics, cooldown_until: null,
+          suggested_price: step.price, change_pct: step.pct,
+          rule: "Under market price", rule_id: "under_market",
+          reason: `Break-even ROAS is ${productBe.toFixed(2)}x at this price (COGS ${cogs.toFixed(2)} + ${(txnRate * 100).toFixed(1)}% fees); ${isGoogle ? "a Google product kept live at ROAS 1.9 loses money above 1.9 (Kevin's line)" : `${band.market} target is ${band.low}–${band.high}x`}. Target price ${Math.ceil(targetPrice * 100) / 100} = BE-ROAS ${band.target}x.${step.stepsInfo ? ` ${step.stepsInfo}.` : ""}${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
+          priority: losing ? "high" : "normal", metrics, cooldown_until: null,
           target_price: step.stepsInfo ? Math.ceil(targetPrice * 100) / 100 : null,
-          steps_info: step.stepsInfo,
-          all_steps: allSteps,
+          steps_info: step.stepsInfo, all_steps: allSteps,
         })
         continue
       }
     }
 
-    // (Old rule 2 "ROAS 1.7–2.2 → +10%" is gone: under 1.9 is drafted (Kevin), and 1.9–2.2 is rule 0.)
-
-    // Rule 3: Possibly overpriced — ROAS > 5 but very few sales (Google only)
-    if (isGoogle && hasRoas && roas > 5 && p.units_sold <= 2 && spend >= MIN_SPEND_GOOGLE) {
-      const newPrice = Math.ceil(price * 0.92 * 100) / 100
-      suggestions.push({
-        product_name: p.product_name, store: p.store, current_price: price,
-        suggested_price: newPrice, change_pct: -8,
-        rule: "Possibly overpriced", rule_id: "overpriced",
-        reason: `High ROAS ${roas.toFixed(2)}x but only ${p.units_sold} sales. Price may be too high for conversion volume.`,
-        priority: "low", metrics, cooldown_until: null,
-        target_price: null, steps_info: "", all_steps: [],
-      })
-      continue
-    }
-
-    // Rule 4: Below break-even with spend — losing money (Google: ROAS 1.9+ only)
-    if (!googleUnder19 && beRoas !== null && hasRoas && roas < beRoas && roas > 0 && spend >= MIN_SPEND_GOOGLE) {
-      const gap = ((beRoas - roas) / beRoas) * 100
-      if (gap > 15) {
-        const increase = Math.min(gap * 0.4, MAX_STEP_PCT)
-        const newPrice = Math.ceil(price * (1 + increase / 100) * 100) / 100
+    // Rule 2: Price above the market multiplier (TSA: "you price yourself out of the market"): product
+    // BE-ROAS under the band, with enough data (spend ≥ threshold) and not a winner (30-day ROAS ≤ 2.2;
+    // Google 1.9+, under that it's drafted) → lower toward the band's low edge, max −10% per change.
+    if (!isGoogle && productBe !== null && productBe < band.low && cogs !== null && hasRoas && spend >= spendThreshold && roas <= 2.2) {
+      const floor = priceForBe(cogs, txnRate, band.low)
+      // Same buyers at a lower price = a lower ROAS. Never cut so far that the ROAS would drop under the line
+      // that keeps it live (Google 1.9, Kevin) or under the market band (other stores).
+      const roasFloor = band.high
+      const keepLive = Math.ceil(price * (roasFloor / roas) * 100) / 100
+      const newPrice = Math.max(Math.ceil(floor * 100) / 100, Math.ceil(price * (1 - MAX_LOWER_PCT / 100) * 100) / 100, keepLive)
+      const pct = Math.round(((newPrice - price) / price) * 1000) / 10
+      if (pct <= -3) {
         suggestions.push({
           product_name: p.product_name, store: p.store, current_price: price,
-          suggested_price: newPrice, change_pct: Math.round(increase * 10) / 10,
-          rule: "Below break-even", rule_id: "below_be",
-          reason: `ROAS ${roas.toFixed(2)}x vs ${beRoas.toFixed(2)}x break-even (${gap.toFixed(0)}% gap). Raise price to close the margin gap.`,
+          suggested_price: newPrice, change_pct: pct,
+          rule: "Over market price", rule_id: "over_market",
+          reason: `Break-even ROAS is only ${productBe.toFixed(2)}x at this price: above the ${band.market} multiplier (target ${band.low}–${band.high}x). ${p.units_sold} sold at ROAS ${roas.toFixed(2)}x on ${spend.toFixed(0)} spend (not a winner). Lower toward break-even ${band.low}x to sell more, but not so far that ROAS would drop under ${isGoogle ? "1.9 (Kevin)" : band.high + "x"} at the same sales; re-check after 7 days.`,
           priority: "normal", metrics, cooldown_until: null,
           target_price: null, steps_info: "", all_steps: [],
-        })
-        continue
-      }
-    }
-
-    // Rule 5: COGS% too high (> 40% of price) — all stores with COGS data (Google: ROAS 1.9+ or no ROAS)
-    if (!googleUnder19 && cogs !== null && cogs > 0 && p.cogs_usd !== null && price > 0 && (cogs / price) > 0.40) {
-      const cogsPct = (cogs / price) * 100
-      const targetPrice = cogs / 0.30
-      const step = ladderStep(price, targetPrice)
-      if (step) {
-        const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, cogs) : []
-        suggestions.push({
-          product_name: p.product_name, store: p.store, current_price: price,
-          suggested_price: step.price,
-          change_pct: step.pct,
-          rule: "COGS% too high", rule_id: "high_cogs",
-          reason: `COGS is ${cogsPct.toFixed(0)}% of price ($${p.cogs_usd.toFixed(2)} USD vs ${price.toFixed(2)} ${STORE_CURRENCY[p.store] || "EUR"}).${step.stepsInfo ? ` ${step.stepsInfo} toward target 30%.` : " Target: under 30%."}`,
-          priority: "normal", metrics, cooldown_until: null,
-          target_price: step.stepsInfo ? Math.ceil(targetPrice * 100) / 100 : null,
-          steps_info: step.stepsInfo,
-          all_steps: allSteps,
         })
       }
     }

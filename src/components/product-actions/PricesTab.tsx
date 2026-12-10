@@ -69,10 +69,9 @@ const PRIORITY_BADGE: Record<string, { tone: Tone; label: string }> = {
 }
 
 const RULE_TONE: Record<string, Tone> = {
-  thin_margin: "red",
-  overpriced: "blue",
-  below_be: "red",
-  high_cogs: "amber",
+  before_draft: "red",
+  under_market: "amber",
+  over_market: "blue",
 }
 
 export function PricesTab() {
@@ -229,11 +228,11 @@ export function PricesTab() {
         <Panel className="mb-4" title="Rules we use" sub="Only products with 1+ sale. Checked in this order; the first rule that matches decides. After a price change, a product waits 7 days. Max +10% per step (same as Price Ladder).">
           <div className="flex flex-wrap gap-2">
             <Badge tone="grey">Google stores: 30-day ROAS under 1.9 → no price raise. Draft it on Product Actions (Kevin)</Badge>
-            <Badge tone="red">On Review (Google, €5+ ad spend): ROAS 1.9–2.2 → +10% once</Badge>
-            <Badge tone="red">Low margin (any store with COGS, any spend; Google: ROAS 1.9+ or no ad spend): margin under 25% → raise to 35%, in steps</Badge>
-            <Badge tone="blue">Maybe too expensive (Google, €5+ ad spend): ROAS over 5 but 2 sales or less → −8%</Badge>
-            <Badge tone="red">Losing money (€5+ ad spend; Google: ROAS 1.9+): ROAS more than 15% under BE ROAS (break-even) → raise by 40% of the gap, max +10%</Badge>
-            <Badge tone="amber">COGS% too high (any store with COGS, any spend; Google: ROAS 1.9+ or no ad spend): over 40% of price → aim for 30%, in steps</Badge>
+            <Badge tone="red">On Review (Google, €30+ ad spend in 30 days): ROAS 1.9–2.2 → +10% once</Badge>
+            <Badge tone="amber">Under market price, Google stores (Kevin): own break-even ROAS above 1.9 → raise toward 1.9, max +10% per step. Google prices are never cut by cost (Kevin prices from competitors)</Badge>
+            <Badge tone="amber">Under market price, Lumé (TSA USA band 1.3–1.4): break-even ROAS above 1.4 → raise toward 1.35, max +10% per step</Badge>
+            <Badge tone="blue">Over market price, Lumé (TSA): break-even ROAS under 1.3, $30+ spend, ROAS 2.2 or less → lower up to 10%, never so far that ROAS would drop under 1.4</Badge>
+            <Badge tone="grey">Break-even ROAS = price ÷ (price − COGS − payment fees)</Badge>
           </div>
         </Panel>
       )}
