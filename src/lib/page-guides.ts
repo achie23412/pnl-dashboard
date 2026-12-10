@@ -469,6 +469,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Product Performance", href: "/product-performance", why: "ROAS vs breakeven per store (the old Store budget board)" },
       { label: "Calendar", href: "/calendar", why: "the same dates; the events of the chosen month show on this page" },
     ],
+    shots: [
+      {
+        src: "/guides/season-board-1.jpg",
+        caption: "Seasons, top of the page.",
+        marks: [{ n: 1, x: 67.5, y: 9.7 }, { n: 3, x: 89.3, y: 62.5 }, { n: 7, x: 2.5, y: 30.6 }],
+      },
+      {
+        src: "/guides/season-board-2.jpg",
+        caption: "Seasons, scrolled down.",
+        marks: [{ n: 4, x: 2.5, y: 10.2 }, { n: 6, x: 71.9, y: 61.2 }],
+      },
+    ],
     when: "Every month",
     who: "Owner",
   },
