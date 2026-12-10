@@ -18,6 +18,11 @@ export function getDateRange(preset: string, customFrom: string, customTo: strin
       d.setDate(d.getDate() - 6)
       return [fmt(d), fmt(today)]
     }
+    case "last_14d": {
+      const d = new Date(today)
+      d.setDate(d.getDate() - 13)
+      return [fmt(d), fmt(today)]
+    }
     case "last_30d": {
       const d = new Date(today)
       d.setDate(d.getDate() - 29)

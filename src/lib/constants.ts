@@ -161,6 +161,7 @@ export const DATE_PRESETS = [
   { label: "Today", value: "today" },
   { label: "Yesterday", value: "yesterday" },
   { label: "Last 7 days", value: "last_7d" },
+  { label: "Last 14 days", value: "last_14d" },
   { label: "Last 30 days", value: "last_30d" },
   { label: "Last 90 days", value: "last_90d" },
   { label: "Last 12 months", value: "last_1y" },
