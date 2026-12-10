@@ -87,7 +87,7 @@ export function buildShopifyPayload(src: SourceProduct, store: string, rule: Pri
       vendor: store,
       product_type: src.product_type || "",
       tags: Array.from(new Set([...srcTags.filter((t) => !/^(sale|new|bestseller)$/i.test(t)), ...extraTags])).join(", "),
-      status: "draft" as const,
+      status: "draft" as const, // owner rule: every upload goes in as a draft, never live
       ...(options.length ? { options } : {}),
       variants: variants.length ? variants : [{ price: "0.00" }],
       images: (src.images || []).slice(0, 20).map((i) => ({ src: i.src })),

@@ -201,7 +201,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     Select these {plan.picks.length} for {plan.store}
                   </button>
                   <span style={{ color: "var(--text-dim)" }}>
-                    1. Click to show only this batch below, with the store filled in. 2. Then click Approve in the bar.
+                    1. Click to show only this batch below, with the store filled in. 2. Untick any you don't want. 3. Click Approve all and open Product Importer.
                   </span>
                 </div>
               ) : (

@@ -338,6 +338,27 @@ export default function OpportunitiesPage() {
     load()
   }
 
+  // One click from the batch: approve the selected ideas (with the store), then send them to the Product Importer
+  const [sending, setSending] = useState(false)
+  const approveAndSend = async () => {
+    const ids = Array.from(selected)
+    if (!ids.length) return
+    setSending(true)
+    const res = await fetch("/api/opportunities/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, to: "approved", target_store: bulkStore || undefined }) })
+    const json = await res.json().catch(() => ({}))
+    const ok = ((json.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
+    const failed = ((json.results || []) as { ok: boolean; error?: string }[]).filter((r) => !r.ok)
+    if (!ok.length) {
+      setSending(false)
+      flash(`Nothing approved${failed.length ? `: ${failed[0].error}` : ""}.`)
+      return
+    }
+    if (failed.length) alert(`${failed.length} not approved: ${failed[0].error}. The other ${ok.length} go to the Product Importer.`)
+    setBatch(null)
+    await queue(ok)
+    setSending(false)
+  }
+
   // Approved ideas → Product Importer (New listings): it writes the listing, checks GMC, makes the Shopify draft
   // and publishes (max 10 a day). The importer shows the sent ideas per store and loads them into its box.
   const queue = async (ids: number[]) => {
@@ -472,8 +493,9 @@ export default function OpportunitiesPage() {
       {batch && (
         <Notice tone="success">
           <div className="flex flex-wrap items-center gap-2">
-            <span>You see only the planned batch: {batch.ids.size} products for <b>{batch.store}</b>. 1. Check them. 2. Untick any you don&apos;t want. 3. Click <b>Approve</b> in the bar below.</span>
-            <span className="ml-auto">
+            <span>You see only the planned batch: {batch.ids.size} products for <b>{batch.store}</b>. 1. Check them. 2. Untick any you don&apos;t want. 3. Click <b>Approve all and open Product Importer</b>.</span>
+            <span className="ml-auto flex items-center gap-2">
+              <Button variant="primary" size="sm" onClick={approveAndSend} disabled={sending || selected.size === 0}>{sending ? "Approving…" : `Approve all ${selected.size} and open Product Importer`}</Button>
               <Button variant="ghost" size="sm" onClick={() => { setBatch(null); setSelected(new Set()) }}>Show all again</Button>
             </span>
           </div>
@@ -548,7 +570,8 @@ export default function OpportunitiesPage() {
                 onChange={setBulkStore}
                 options={[{ value: "", label: "Store for products without a store…" }, ...STORE_NAMES.map((s) => ({ value: s }))]}
               />
-              <Button variant="primary" size="sm" onClick={() => bulk("approved")}>Approve</Button>
+              <Button variant="primary" size="sm" onClick={approveAndSend} disabled={sending}>{sending ? "Approving…" : `Approve all ${selected.size} and open Product Importer`}</Button>
+              <Button size="sm" onClick={() => bulk("approved")}>Approve only</Button>
               <Button size="sm" onClick={() => bulk("saved")}>Save for later</Button>
               <Button variant="danger" size="sm" onClick={() => bulk("rejected")}>Reject</Button>
             </>

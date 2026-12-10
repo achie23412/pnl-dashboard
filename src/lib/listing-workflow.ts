@@ -184,7 +184,7 @@ export async function createDraftInShopify(job: {
       descriptionHtml,
       productType: before.productType || undefined,
       tags: before.tags,
-      status: "DRAFT",
+      status: "DRAFT", // owner rule: every upload goes in as a draft; only the Publish click makes it live
       productOptions: options.map((o, i) => ({ name: o.name, position: i + 1, values: o.values.map((v) => ({ name: v })) })),
       variants,
       files: withFilenames ? files : files.map(({ originalSource, contentType, alt }) => ({ originalSource, contentType, alt })),
