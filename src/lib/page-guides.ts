@@ -600,7 +600,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Open the Check tab. Click a product to compare before and after: title (70 to 100 characters), description, key features, photos and the GMC check.",
       "Fix the red GMC items and set Your price. Click Save edits, or type what to change and click Rewrite.",
       "Click Approve. Approve all approves every product that passes the GMC check and has a price.",
-      "On Approved, click Put in Shopify as draft (or Put all in Shopify as draft).",
+      "On Approved, click Put in Shopify as draft (or Put all in Shopify as draft). The draft also gets the competitor's size chart (in our sizes, cm) and goes into the right collections (gender, category, New In). The line under the product says what was added.",
       "On In Shopify (draft), click Publish (put live). Max 10 per store per day; the count is under Published today.",
     ],
     parts: [
@@ -617,6 +617,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     watch: [
       "The list follows Shopify by itself: every load, every minute while the page is open and every hour in the background. A product published, archived or deleted in Shopify moves to Live or Rejected with the reason. Sync with Shopify checks right now.",
       "Nothing goes to Shopify until you approve it, and it goes in as a draft first. Quick import also only makes drafts.",
+      "Every listing is written with the Google Merchant Center SEO listing prompt, word for word (title, 5 sentences, 3 key features, 20 file names).",
+      "No size chart when the competitor page has none you can read; sale, gift, price and home page collections are never picked. Add those by hand if needed.",
       "Publish 10 a day per store at most, and keep within the 10% feed limit.",
       "The GMC check here covers text, title, price and images. GTIN/brand, shipping and the landing page are checked by Merchant Center after the feed updates.",
       "No competitor brand names or logos in the title, text or photos.",

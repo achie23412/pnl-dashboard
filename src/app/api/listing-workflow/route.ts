@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
+import { addSizeChart } from "@/lib/size-chart"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  WORKFLOW_STORES, fetchSourceProduct, generateListing, createDraftInShopify, publishInShopify, adminUrl, shopifyStatuses,
+  WORKFLOW_STORES, fetchSourceProduct, generateListing, createDraftInShopify, publishInShopify, adminUrl, shopifyStatuses, addToCollections,
   type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange } from "@/lib/gmc-health"
 
-export const maxDuration = 60
+export const maxDuration = 120 // a draft now also copies the size chart and picks collections
 export const dynamic = "force-dynamic"
 
 const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP: publish 10 a day per store
@@ -181,11 +182,17 @@ export async function PATCH(req: NextRequest) {
         if (j.status !== "approved") throw new Error("Approve the listing first")
         if (!j.before || !j.after || !j.price) throw new Error("Listing or price missing")
         const created = await createDraftInShopify({ store: j.store, before: j.before, after: j.after, price: j.price })
+        // Straight after the draft: the competitor's size chart (our sizes, cm) and the right collections. Neither can fail the draft.
+        const [chart, cols] = await Promise.all([
+          j.source_url ? addSizeChart(j.store, created.id, j.source_url) : Promise.resolve("no size chart: no source link"),
+          addToCollections(j.store, created.id, { title: j.after.title, productType: j.before.productType, tags: j.before.tags }),
+        ])
         return NextResponse.json(await update({
           status: "in_shopify",
           shopify_product_id: created.id,
           shopify_admin_url: adminUrl(j.store, created.id),
           error: null,
+          notes: `Draft made · ${chart} · ${cols}`,
         }))
       }
       case "publish": {

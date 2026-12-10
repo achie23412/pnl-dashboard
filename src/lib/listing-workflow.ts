@@ -241,3 +241,40 @@ export async function shopifyStatuses(store: string, productGids: string[]): Pro
   }
   return out
 }
+
+// ── 6. Collections: put a new draft in the store's matching hand-picked collections (gender + category, and
+// "New In" when the store has one). Rule-based (smart) collections pick products up by their own rules.
+// Home page, sale, price, gift and holiday collections are never chosen. Never throws.
+const SKIP_COLLECTION = /home ?page|sale|clearance|under\s*[$£€]?\d|gift|christmas|stocking|black friday|best ?seller|^best$/i
+export async function addToCollections(store: string, productGid: string, listing: { title: string; productType: string; tags: string[] }): Promise<string> {
+  try {
+    const data = await shopify(store, `{ collections(first: 250) { nodes { id title ruleSet { appliedDisjunctively } } } }`, {})
+    const all = (data.collections.nodes || []) as { id: string; title: string; ruleSet: unknown }[]
+    const manual = all.filter((c) => !c.ruleSet && !SKIP_COLLECTION.test(c.title))
+    if (!manual.length) return "collections: the store only has rule-based collections (they add products by their own rules)"
+    if (!process.env.ANTHROPIC_API_KEY) return "collections: ANTHROPIC_API_KEY missing"
+    const res = await new Anthropic().messages.create({
+      model: "claude-sonnet-5-5",
+      max_tokens: 300,
+      system: `You sort a new fashion product into a store's collections. Pick ONLY from the list, using the exact titles.
+Pick: the gender collection (e.g. "Women" or "Men") if it exists, the one category collection that matches the product (e.g. "Women's Dresses"), and "New In" if it exists.
+Never pick a collection for the other gender or a different product category. If nothing fits a step, skip it.
+Return JSON only: {"collections": ["...", "..."]}`,
+      messages: [{ role: "user", content: `Product title: ${listing.title}\nProduct type: ${listing.productType || "-"}\nTags: ${listing.tags.slice(0, 20).join(", ") || "-"}\n\nCollections:\n${manual.map((c) => `- ${c.title}`).join("\n")}` }],
+    } as unknown as Anthropic.MessageCreateParamsNonStreaming)
+    const out = (res.content as Anthropic.ContentBlock[]).filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("")
+    const picked = ((JSON.parse(out.match(/\{[\s\S]*\}/)?.[0] || "{}").collections || []) as string[])
+      .map((t) => manual.find((c) => c.title.toLowerCase() === String(t).trim().toLowerCase()))
+      .filter((c): c is (typeof manual)[number] => !!c)
+      .slice(0, 4)
+    if (!picked.length) return "collections: none matched, add it by hand"
+    const done: string[] = []
+    for (const c of picked) {
+      const r = await shopify(store, `mutation($id: ID!, $p: [ID!]!) { collectionAddProducts(id: $id, productIds: $p) { userErrors { message } } }`, { id: c.id, p: [productGid] })
+      if (!r.collectionAddProducts.userErrors?.length) done.push(c.title)
+    }
+    return done.length ? `collections: ${done.join(", ")}` : "collections: Shopify refused, add it by hand"
+  } catch (e) {
+    return `collections: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
+  }
+}

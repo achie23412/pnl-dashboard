@@ -695,7 +695,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
         {job.status !== "published" && job.status !== "in_shopify" && (
           <button onClick={remove} className="ml-auto text-[11.5px] px-2 py-1 rounded" style={{ color: "#ff453a" }}>Delete</button>
         )}
-        {job.notes && job.status === "published" && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{job.notes}</span>}
+        {job.notes && (job.status === "published" || job.status === "in_shopify") && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{job.notes}</span>}
       </div>
     </div>
   )
