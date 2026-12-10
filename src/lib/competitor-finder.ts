@@ -8,6 +8,9 @@ import { readFile } from "fs/promises"
 import path from "path"
 import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
+import { liveTitles } from "@/lib/live-titles"
+import { COUNTRY_STORES, coveredBy, indexTitles, timing, MONTHS } from "@/lib/season-keywords"
+import type { CoverageMap } from "@/lib/keyword-coverage"
 
 export const MARKETS = [
   { code: "US", label: "United States", gl: "us", google: "www.google.com", ads: "US", competitorCodes: ["US"] },
@@ -35,6 +38,8 @@ export interface FinderKeyword {
   // dropshippers can't sell. Kept, but moved down and left out of the gap counts.
   brand: boolean
   bestsellerHits: number // times it shows up in a competitor's top-20 best-sellers
+  ours: number | null // our live products in this market matching it (null = no store of ours there)
+  rising: string | null // why it's rising now (season starting / trend up), null = not rising
   score: number
 }
 
@@ -91,13 +96,17 @@ const OPTIONAL = new Set(["women", "men", "unisex", "for", "the", "and", "with",
 
 const norm = (s: string) => s.toLowerCase().replace(/[‘’]s\b/g, "").replace(/[^a-zA-Z\u00C0-\u024F ]+/g, " ").replace(/\s+/g, " ").trim()
 
-export async function buildKeywords(market: MarketCode): Promise<{ keywords: FinderKeyword[]; competitorsInMarket: number; plannerCount: number; productsScanned: number; productsInMarket: number }> {
+type MarketData = Awaited<ReturnType<typeof loadMarket>>
+
+// Everything both builds need for one market: competitor titles per store, our live titles, planner
+// months and the base list, plus matchers. Loaded once per build.
+async function loadMarket(market: MarketCode) {
   const db = getServiceClient()
   const m = MARKETS.find((x) => x.code === market) || MARKETS[0]
   const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10)
 
-  const [planner, products, competitors, base] = await Promise.all([
-    selectAll<{ keyword: string; avg_monthly: number }>(db, "season_keywords", "keyword,avg_monthly", (q) => q.eq("country", market), "keyword").catch(() => []),
+  const [planner, products, competitors, base, own] = await Promise.all([
+    selectAll<{ keyword: string; avg_monthly: number; months: number[] | null }>(db, "season_keywords", "keyword,avg_monthly,months", (q) => q.eq("country", market), "keyword").catch(() => []),
     selectAll<{ competitor_domain: string; title: string; vendor: string | null; markets: string[]; bestseller_rank: number | null }>(
       db,
       "competitor_products",
@@ -107,8 +116,10 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     ).catch(() => []),
     selectAll<{ domain: string; markets: string[] | null; status: string }>(db, "competitors", "domain,markets,status", undefined, "id").catch(() => []),
     readFile(path.join(process.cwd(), "public", LOCAL_KW_FILE[market] || "keywords.json"), "utf8")
-      .then((t) => JSON.parse(t) as { k: string; uk?: number; us?: number; vol?: number }[])
+      .then((t) => JSON.parse(t) as { k: string; uk?: number; us?: number; vol?: number; tu?: number; ta?: number }[])
       .catch(() => []),
+    // Our own Google store(s) in this market: live product titles (public feed)
+    COUNTRY_STORES[market] ? liveTitles(COUNTRY_STORES[market]).catch(() => []) : Promise.resolve(null),
   ])
 
   // A competitor is in this market when the tracker row OR its scanned products say so.
@@ -118,26 +129,96 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
   const inMarket = new Set(competitors.filter((c) => c.status !== "dead" && inCodes(c.markets)).map((c) => host(c.domain)))
   for (const p of products) if (inCodes(p.markets) && !dead.has(host(p.competitor_domain))) inMarket.add(host(p.competitor_domain))
 
-  // Normalised title index per competitor in this market (for "who already sells this").
   const titlesByDomain = new Map<string, string[]>()
-  const map = new Map<string, FinderKeyword>()
-  const get = (kw: string) => {
-    const k = norm(kw)
-    if (!k || k.split(" ").length < 2) return null
-    let x = map.get(k)
-    if (!x) {
-      x = { keyword: k, volume: null, sources: [], sellers: 0, sellerDomains: [], typeNoun: "", typeSellers: 0, typeSellerDomains: [], brand: false, bestsellerHits: 0, score: 0 }
-      map.set(k, x)
-    }
-    return x
-  }
-
   for (const p of products) {
     const d = host(p.competitor_domain)
     if (!inMarket.has(d)) continue
     const list = titlesByDomain.get(d) || []
     list.push(norm(p.title))
     titlesByDomain.set(d, list)
+  }
+
+  // Every word any tracked store uses in a title (all markets): a keyword word that's not in here is
+  // most likely a brand name (hokas, barbour, karen millen).
+  const knownWords = new Set<string>()
+  for (const p of products) for (const w of stemAll(norm(p.title))) knownWords.add(w)
+
+  // Per competitor: word → set of title indexes, so "sells every word of the keyword" is a set intersection.
+  const index = Array.from(titlesByDomain.entries()).map(([d, titles]) => {
+    const byWord = new Map<string, Set<number>>()
+    titles.forEach((t, i) => {
+      for (const w of Array.from(new Set(stemAll(t)))) {
+        if (!w) continue
+        if (!byWord.has(w)) byWord.set(w, new Set())
+        byWord.get(w)!.add(i)
+      }
+    })
+    return { d, byWord }
+  })
+  const match = (keyword: string) => {
+    const all = Array.from(new Set(stemAll(keyword)))
+    const words = all.filter((w) => !OPTIONAL.has(w))
+    if (!words.length) words.push(...all)
+    const typeNoun = keyword.split(" ").pop() || ""
+    const noun = stem(typeNoun)
+    const brand = knownWords.size > 0 && words.some((w) => w.length > 1 && !knownWords.has(w))
+    const sellerDomains: string[] = []
+    const typeSellerDomains: string[] = []
+    for (const { d, byWord } of index) {
+      if (byWord.has(noun)) typeSellerDomains.push(d)
+      const sets = words.map((w) => byWord.get(w))
+      if (sets.some((st) => !st)) continue
+      const [first, ...rest] = (sets as Set<number>[]).sort((a, b) => a.size - b.size)
+      for (const i of Array.from(first)) if (rest.every((st) => st.has(i))) { sellerDomains.push(d); break }
+    }
+    return { sellerDomains, typeNoun, typeSellerDomains, brand }
+  }
+
+  // "Our stores sell it?": live products of our store(s) in this market whose title has every word
+  // (same rule as the Season Board's coverage). null = we have no store in this market.
+  const ownIdx = own ? indexTitles(own.map((t) => t.title)) : null
+  const ours = (keyword: string) => (ownIdx ? coveredBy(keyword, ownIdx) : null)
+
+  // Rising now: the Season Board says its season is starting (list-by month or the climb), or the
+  // Keyword Planner trend in keywords.json is above +10% (US trend for the US, UK trend elsewhere).
+  const month = new Date().getUTCMonth()
+  const inRange = (x: number, from: number, to: number) => (from <= to ? x >= from && x <= to : x >= from || x <= to)
+  const seasonRising = new Map<string, string>()
+  for (const r of planner) {
+    if (!Array.isArray(r.months) || r.months.length !== 12) continue
+    const t = timing(r.months)
+    if (t.evergreen || t.peakVol <= 0) continue
+    const starting = month === t.listBy || (t.onset !== t.peak && inRange(month, t.onset, (t.peak + 11) % 12))
+    if (starting) seasonRising.set(norm(r.keyword), `Season starts: list by ${MONTHS[t.listBy]}, peak in ${MONTHS[t.peak]}`)
+  }
+  const trendRising = new Map<string, string>()
+  for (const b of base) {
+    const tr = market === "US" ? b.ta : b.tu
+    if (tr != null && tr > 10) trendRising.set(norm(b.k), `Searches trending up +${Math.round(tr)}% (${market === "US" ? "US" : "UK"} Keyword Planner)`)
+  }
+  const risingOf = (k: string) => seasonRising.get(k) || trendRising.get(k) || null
+
+  return { m, planner, products, base, inMarket, titlesByDomain, match, ours, risingOf }
+}
+
+export async function buildKeywords(market: MarketCode): Promise<{ keywords: FinderKeyword[]; competitorsInMarket: number; plannerCount: number; productsScanned: number; productsInMarket: number; ourStores: string[]; byDomain: Record<string, { n: number; top: string[] }> }> {
+  const md: MarketData = await loadMarket(market)
+  const { planner, products, base, inMarket, titlesByDomain } = md
+
+  const map = new Map<string, FinderKeyword>()
+  const get = (kw: string) => {
+    const k = norm(kw)
+    if (!k || k.split(" ").length < 2) return null
+    let x = map.get(k)
+    if (!x) {
+      x = { keyword: k, volume: null, sources: [], sellers: 0, sellerDomains: [], typeNoun: "", typeSellers: 0, typeSellerDomains: [], brand: false, bestsellerHits: 0, ours: null, rising: null, score: 0 }
+      map.set(k, x)
+    }
+    return x
+  }
+
+  for (const p of products) {
+    if (!inMarket.has(host(p.competitor_domain))) continue
     for (const ph of phrasesFromTitle(p.title, p.vendor)) {
       const x = get(ph)
       if (!x) continue
@@ -163,17 +244,8 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     if (OFF_NICHE.test(k)) return false
     return nouns.size === 0 || (nouns.get(stem(k.split(" ").pop() || "")) || 0) >= 3
   }
-  const baseVol = (b: { uk?: number; us?: number; vol?: number }): number => {
-    if (b.vol != null) return b.vol
-    if (market === "US") return b.us || 0
-    if (market === "UK") return b.uk || 0
-    // Australia: English keywords, no own list yet. Estimate ~40% of UK volume (population ratio)
-    // until Keyword Planner data for AU is uploaded on the Season Board.
-    if (market === "AU") return Math.round((b.uk || 0) * 0.4)
-    return Math.round((b.uk || 0) / 12)
-  }
   for (const b of base) {
-    const v = baseVol(b)
+    const v = baseVol(b, market)
     if (!v) continue
     const x = map.get(norm(b.k)) || (v >= 1000 && relevant(b.k) ? get(b.k) : null)
     if (!x) continue
@@ -188,54 +260,59 @@ export async function buildKeywords(market: MarketCode): Promise<{ keywords: Fin
     .sort((a, b) => demandOf(b) - demandOf(a))
     .slice(0, 1500)
 
-  // Every word any tracked store uses in a title (all markets): a keyword word that's not in here is
-  // most likely a brand name (hokas, barbour, karen millen).
-  const knownWords = new Set<string>()
-  for (const p of products) for (const w of stemAll(norm(p.title))) knownWords.add(w)
-
-  // Per competitor: word → set of title indexes, so "sells every word of the keyword" is a set intersection.
-  const index = Array.from(titlesByDomain.entries()).map(([d, titles]) => {
-    const byWord = new Map<string, Set<number>>()
-    titles.forEach((t, i) => {
-      for (const w of Array.from(new Set(stemAll(t)))) {
-        if (!w) continue
-        if (!byWord.has(w)) byWord.set(w, new Set())
-        byWord.get(w)!.add(i)
-      }
-    })
-    return { d, byWord }
-  })
+  // Per tracked store: which (non-brand) keywords it sells, for the Competitors page
+  const perDomain = new Map<string, FinderKeyword[]>()
   for (const x of keywords) {
-    const all = Array.from(new Set(stemAll(x.keyword)))
-    const words = all.filter((w) => !OPTIONAL.has(w))
-    if (!words.length) words.push(...all)
-    x.typeNoun = x.keyword.split(" ").pop() || ""
-    const noun = stem(x.typeNoun)
-    x.brand = knownWords.size > 0 && words.some((w) => w.length > 1 && !knownWords.has(w))
-    x.typeSellerDomains = []
-    for (const { d, byWord } of index) {
-      if (byWord.has(noun)) x.typeSellerDomains.push(d)
-      const sets = words.map((w) => byWord.get(w))
-      if (sets.some((st) => !st)) continue
-      const [first, ...rest] = (sets as Set<number>[]).sort((a, b) => a.size - b.size)
-      let hit = false
-      for (const i of Array.from(first)) if (rest.every((st) => st.has(i))) { hit = true; break }
-      if (hit) x.sellerDomains.push(d)
-    }
-    x.sellers = x.sellerDomains.length
-    x.sellerDomains = x.sellerDomains.slice(0, 12)
-    x.typeSellers = x.typeSellerDomains.length
-    x.typeSellerDomains = x.typeSellerDomains.slice(0, 12)
+    const r = md.match(x.keyword)
+    x.typeNoun = r.typeNoun
+    x.brand = r.brand
+    x.sellers = r.sellerDomains.length
+    x.sellerDomains = r.sellerDomains.slice(0, 12)
+    x.typeSellers = r.typeSellerDomains.length
+    x.typeSellerDomains = r.typeSellerDomains.slice(0, 12)
+    x.ours = md.ours(x.keyword)
+    x.rising = x.brand ? null : md.risingOf(x.keyword)
+    if (!x.brand) for (const d of r.sellerDomains) perDomain.set(d, [...(perDomain.get(d) || []), x])
     // Gap score: demand divided by how covered it already is among tracked competitors.
-    // Brand searches go down: we can't sell those brands.
-    x.score = Math.round((demandOf(x) / (1 + x.sellers * 0.35)) * (x.brand ? 0.25 : 1) * 100) / 100
+    // Brand searches go down: we can't sell those brands. Rising keywords go up: find their sellers first.
+    x.score = Math.round((demandOf(x) / (1 + x.sellers * 0.35)) * (x.brand ? 0.25 : 1) * (x.rising ? 1.5 : 1) * 100) / 100
   }
+  const byDomain: Record<string, { n: number; top: string[] }> = {}
+  perDomain.forEach((list, d) => {
+    byDomain[d] = { n: list.length, top: list.slice().sort((a, b) => (b.volume || 0) - (a.volume || 0)).slice(0, 6).map((x) => x.keyword) }
+  })
 
-  const filtered = keywords
-  filtered.sort((a, b) => b.score - a.score)
+  keywords.sort((a, b) => b.score - a.score)
   let productsInMarket = 0
   titlesByDomain.forEach((t) => (productsInMarket += t.length))
-  return { keywords: filtered, competitorsInMarket: inMarket.size, plannerCount: planner.length, productsScanned: products.length, productsInMarket }
+  return { keywords, competitorsInMarket: inMarket.size, plannerCount: planner.length, productsScanned: products.length, productsInMarket, ourStores: COUNTRY_STORES[market] || [], byDomain }
+}
+
+const baseVol = (b: { uk?: number; us?: number; vol?: number }, market: MarketCode): number => {
+  if (b.vol != null) return b.vol
+  if (market === "US") return b.us || 0
+  if (market === "UK") return b.uk || 0
+  // Australia: English keywords, no own list yet. Estimate ~40% of UK volume (population ratio)
+  // until Keyword Planner data for AU is uploaded on the Season Board.
+  if (market === "AU") return Math.round((b.uk || 0) * 0.4)
+  return Math.round((b.uk || 0) / 12)
+}
+
+// Coverage for every keyword other pages show (Keyword Research list + Season Board uploads) in one
+// market: [tracked sellers, our live products, brand 1/0]. Keyed by the normalised keyword.
+export async function buildCoverage(market: MarketCode): Promise<{ market: MarketCode; coverage: CoverageMap; ourStores: string[] }> {
+  const md = await loadMarket(market)
+  const coverage: CoverageMap = {}
+  const add = (raw: string) => {
+    const k = norm(raw)
+    if (!k || coverage[k]) return
+    const r = md.match(k)
+    coverage[k] = [r.sellerDomains.length, md.ours(k), r.brand ? 1 : 0]
+  }
+  for (const r of md.planner) add(r.keyword)
+  // The base list is shared by the US and UK on Keyword Research: compute it for every market that has it
+  for (const b of md.base) add(b.k)
+  return { market, coverage, ourStores: COUNTRY_STORES[market] || [] }
 }
 
 // ── Store check: is a found domain a Shopify store, and do we track it already?

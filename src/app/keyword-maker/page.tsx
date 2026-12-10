@@ -10,6 +10,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passesAny, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import type { FinderKeyword, StoreCheck } from "@/lib/competitor-finder"
+import { wanted, needsMore, ideasHref } from "@/lib/keyword-coverage"
 
 const MARKETS = [
   { code: "US", label: "United States", gl: "us", google: "www.google.com", ads: "US" },
@@ -50,9 +51,24 @@ function searchLinks(kw: string, code: string) {
 
 type AddForm = { visits: string; tp: string; niche: string; busy: boolean; done: string | null }
 
+const amsDay = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" })
+
+const SHOWS = [
+  { value: "gaps", label: "Gaps (2 or fewer tracked sellers)" },
+  { value: "none", label: "No tracked seller yet" },
+  { value: "covered", label: "Already covered (1+ tracked sellers)" },
+  { value: "improve", label: "Covered, but needs more stores" },
+  { value: "rising", label: "Rising now (season starting / trend up)" },
+  { value: "notours", label: "Competitors sell it, we don't" },
+  { value: "new", label: "Not searched yet" },
+  { value: "searched", label: "Already searched" },
+  { value: "brand", label: "Brand searches" },
+  { value: "all", label: "All" },
+]
+
 export default function CompetitorFinderPage() {
   const [market, setMarket] = useState("US")
-  const [data, setData] = useState<{ keywords: FinderKeyword[]; competitorsInMarket: number; plannerCount: number } | null>(null)
+  const [data, setData] = useState<{ keywords: FinderKeyword[]; competitorsInMarket: number; plannerCount: number; ourStores?: string[] } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [q, setQ] = useState("")
@@ -63,10 +79,15 @@ export default function CompetitorFinderPage() {
   const [activeKw, setActiveKw] = useState("")
   const [openKw, setOpenKw] = useState<string | null>(null) // keyword whose tracked sellers are shown
   const [searched, setSearched] = useState<Set<string>>(new Set())
-  // Deep link from other pages: ?show=gaps|none|new|searched|all
+  // Deep links from other pages (Keyword Research, Seasons, To-do): ?market=UK&q=wool coat&show=gaps|none|covered|improve|rising|notours|new|searched|brand|all
   useEffect(() => {
-    const v = new URLSearchParams(window.location.search).get("show")
-    if (v === "gaps" || v === "none" || v === "new" || v === "searched" || v === "covered" || v === "brand" || v === "all") setShow(v)
+    const sp = new URLSearchParams(window.location.search)
+    const v = sp.get("show")
+    if (v && SHOWS.some((x) => x.value === v)) setShow(v)
+    const mk = (sp.get("market") || "").toUpperCase()
+    if (MARKETS.some((x) => x.code === mk)) setMarket(mk)
+    const kw = sp.get("q")
+    if (kw) setQ(kw)
   }, [])
 
   const [paste, setPaste] = useState("")
@@ -95,6 +116,8 @@ export default function CompetitorFinderPage() {
 
   const markSearched = (kw: string) => {
     setActiveKw(kw)
+    // Logged on the server too: the daily to-do "Search 5 keywords that need more stores" ticks itself off
+    fetch("/api/todos", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ auto_key: `finder-search:${amsDay()}:${market}:${kw}`.slice(0, 200), label: `Searched "${kw}" on Find Competitors (${market})`, done: true }) }).catch(() => {})
     setSearched((s) => {
       const n = new Set(s).add(kw)
       try {
@@ -114,6 +137,9 @@ export default function CompetitorFinderPage() {
     if (show === "none") l = l.filter((k) => k.sellers === 0 && !k.brand)
     if (show === "brand") l = l.filter((k) => k.brand)
     if (show === "covered") l = l.filter((k) => k.sellers > 0 && !k.brand)
+    if (show === "improve") l = l.filter((k) => k.sellers > 0 && needsMore(k))
+    if (show === "rising") l = l.filter((k) => !!k.rising)
+    if (show === "notours") l = l.filter((k) => k.sellers > 0 && !k.brand && k.ours === 0)
     if (show === "new") l = l.filter((k) => !searched.has(k.keyword))
     if (show === "searched") l = l.filter((k) => searched.has(k.keyword))
     if (sort === "volume") l = [...l].sort((a, b) => (b.volume || 0) - (a.volume || 0))
@@ -154,6 +180,9 @@ export default function CompetitorFinderPage() {
 
   const gaps = data ? data.keywords.filter((k) => k.sellers === 0 && !k.brand).length : 0
   const covered = data ? data.keywords.filter((k) => k.sellers > 0 && !k.brand).length : 0
+  const risingN = data ? data.keywords.filter((k) => !!k.rising).length : 0
+  const notOurs = data ? data.keywords.filter((k) => k.sellers > 0 && !k.brand && k.ours === 0).length : 0
+  const improve = data ? data.keywords.filter((k) => k.sellers > 0 && needsMore(k)).length : 0
   const searchedN = data ? data.keywords.filter((k) => searched.has(k.keyword)).length : searched.size
   const m = MARKETS.find((x) => x.code === market)!
 
@@ -182,7 +211,9 @@ export default function CompetitorFinderPage() {
       stats={[
         { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: show === "all" && noExtra ? m.label : `${m.label} · Click to see all`, active: show === "all" && noExtra, onClick: () => pick("all") },
         { label: "Not covered yet", value: data ? String(gaps) : "—", ...tile("none", "no tracked competitor sells it") },
-        { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", ...tile("covered", `in ${market} · they sell ${covered} of ${data ? data.keywords.length : "—"} keywords`) },
+        { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", ...tile("covered", `in ${market} · they sell ${covered} of ${data ? data.keywords.length : "—"} keywords · ${improve} need more stores`) },
+        { label: "Rising now", value: data ? String(risingN) : "—", ...tile("rising", "season starting or searches trending up") },
+        { label: "We don't sell yet", value: data ? String(notOurs) : "—", ...tile("notours", `competitors sell it, ${(data?.ourStores || []).join(", ") || "our store"} doesn't`) },
         { label: "Searched", value: String(searchedN), ...tile("searched", "keywords you already opened") },
       ]}
       actions={<PillSelect label="Market" value={market} onChange={(v) => { setMarket(v); setLimit(60) }} options={MARKETS.map((x) => ({ value: x.code, label: x.label }))} align="right" />}
@@ -200,7 +231,7 @@ export default function CompetitorFinderPage() {
         <div className="px-4 pb-3">
           <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
-            <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "gaps", label: "Gaps (2 or fewer tracked sellers)" }, { value: "none", label: "No tracked seller yet" }, { value: "covered", label: "Already covered (1+ tracked sellers)" }, { value: "new", label: "Not searched yet" }, { value: "searched", label: "Already searched" }, { value: "brand", label: "Brand searches" }, { value: "all", label: "All" }]} />
+            <PillSelect label="Show" value={show} onChange={setShow} options={SHOWS} />
             <PillSelect label="Sort" value={sort} onChange={setSort} options={[{ value: "score", label: "Gap score" }, { value: "volume", label: "Searches" }, { value: "sellers", label: "Fewest sellers" }]} />
             <FilterSelect label="Source" options={Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label }))} value={sources} onChange={setSources} />
           </FilterBar>
@@ -208,7 +239,18 @@ export default function CompetitorFinderPage() {
         {loading && !data ? (
           <div className="px-4 pb-4"><Loading>Loading keywords for {m.label}…</Loading></div>
         ) : list.length === 0 ? (
-          <div className="px-4 pb-4"><EmptyState title="No keywords match">Change the filters or pick another market.</EmptyState></div>
+          <div className="px-4 pb-4"><EmptyState title="No keywords match">
+            {q.trim() ? (
+              <>
+                &quot;{q.trim()}&quot; isn&apos;t in the top 1,500 keywords for {m.label} (or the filters hide it). You can still search it:{" "}
+                <span className="inline-flex gap-1 align-middle">
+                  <a href={searchLinks(q.trim(), market).shopping} target="_blank" rel="noreferrer" onClick={() => markSearched(q.trim())}><Button size="sm" variant="primary">Shopping</Button></a>
+                  <a href={searchLinks(q.trim(), market).shopify} target="_blank" rel="noreferrer" onClick={() => markSearched(q.trim())}><Button size="sm">Shopify stores</Button></a>
+                  <a href={searchLinks(q.trim(), market).meta} target="_blank" rel="noreferrer" onClick={() => markSearched(q.trim())}><Button size="sm">Meta ads</Button></a>
+                </span>
+              </>
+            ) : "Change the filters or pick another market."}
+          </EmptyState></div>
         ) : (
           <table className="w-full">
             <thead>
@@ -216,6 +258,8 @@ export default function CompetitorFinderPage() {
                 <th className={`${TH} text-left`}>Keyword</th>
                 <th className={`${TH} text-right`}>Searches / month</th>
                 <th className={`${TH} text-right`} title="Tracked competitors that sell this exact search. When none do, how many sell the same product type. Click to see the stores.">Tracked sellers</th>
+                <th className={`${TH} text-right`} title="Do we need to find more competitors for this? Yes when fewer tracked stores sell it than we want: 5 for 50K+ searches, 3 for 5K+, 2 below that. Brand searches: no.">Need more stores?</th>
+                <th className={`${TH} text-right`} title={`Live products in our store in ${market} (${(data?.ourStores || []).join(", ") || "none"}) whose title has every word of the keyword. No = a product to add: open Product Ideas.`}>Our store sells it?</th>
                 <th className={`${TH} text-left`}>Source</th>
                 <th className={`${TH} text-right`}>Search in {market}</th>
               </tr>
@@ -230,6 +274,7 @@ export default function CompetitorFinderPage() {
                       <span style={{ color: done ? "var(--text-muted)" : "var(--text)" }}>{k.keyword}</span>
                       {done && <span className="ml-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>searched</span>}
                       {k.bestsellerHits > 0 && <span className="ml-2"><Badge tone="green">best-seller ×{k.bestsellerHits}</Badge></span>}
+                      {k.rising && <span className="ml-2" title={`${k.rising}. Moved up the list: find its sellers before the demand peaks.`}><Badge tone="blue">rising</Badge></span>}
                       {k.brand && <span className="ml-2" title="A word in this search isn't used by any tracked store: most likely a brand name. Dropshippers can't sell other brands, so it's moved down."><Badge tone="grey">brand search</Badge></span>}
                       {openKw === k.keyword && (
                         <div className="mt-2 text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
@@ -256,6 +301,24 @@ export default function CompetitorFinderPage() {
                         <Badge tone={k.sellers === 0 ? "green" : k.sellers <= 2 ? "amber" : "grey"}>{k.sellers === 0 ? "none" : k.sellers}</Badge>
                         {k.sellers === 0 && k.typeSellers > 0 && <span className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }}>{k.typeSellers} sell {k.typeNoun}</span>}
                       </button>
+                    </td>
+                    <td className={`${TD} text-right whitespace-nowrap`} title={k.brand ? "Brand search: we can't sell this brand" : `${k.sellers} of ${wanted(k.volume)} wanted tracked stores sell this`}>
+                      {k.brand ? <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>—</span> : (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{k.sellers}/{wanted(k.volume)}</span>
+                          <Badge tone={needsMore(k) ? "amber" : "grey"}>{needsMore(k) ? "Yes" : "No"}</Badge>
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${TD} text-right whitespace-nowrap`}>
+                      {k.ours == null || k.brand ? <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>—</span>
+                        : k.ours > 0 ? <span title={`${k.ours} live product${k.ours === 1 ? "" : "s"} match`}><Badge tone="grey">Yes · {k.ours}</Badge></span>
+                        : (
+                          <span className="inline-flex items-center gap-1.5">
+                            {k.sellers > 0 && <Link href={ideasHref(k.keyword)} className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }} title="Competitor products for this keyword on Product Ideas">Product ideas</Link>}
+                            <Badge tone={k.sellers > 0 ? "amber" : "grey"}>No</Badge>
+                          </span>
+                        )}
                     </td>
                     <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{k.sources.map((s) => SOURCE_LABEL[s]).join(", ")}</td>
                     <td className={`${TD} text-right whitespace-nowrap`}>

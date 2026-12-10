@@ -68,11 +68,14 @@ export async function GET() {
     lastRefresh: log.data?.[0] || null,
     seasonUpdated,
     riskyProducts: risky,
+    finderSearchedToday: (todos.data || []).filter((t) => String(t.auto_key || "").startsWith(`finder-search:${today}:`)).length,
     feeSettings: await loadFeeSettings(),
   })
 
   const rows = todos.data || []
   const doneKeys = new Set(rows.filter((t) => t.source === "auto" && t.done).map((t) => t.auto_key))
+  // "Search 5 keywords" ticks itself off once 5 searches are logged today
+  if (rows.filter((t) => String(t.auto_key || "").startsWith(`finder-search:${today}:`)).length >= 5) doneKeys.add(`finder-search-5:${today}`)
   return NextResponse.json({
     today,
     auto: auto.map((t) => ({ ...t, done: doneKeys.has(t.key) })),

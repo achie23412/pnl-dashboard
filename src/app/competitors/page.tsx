@@ -1,4 +1,6 @@
 "use client"
+import Link from "next/link"
+import { FINDER_MARKETS } from "@/lib/keyword-coverage"
 import { useEffect, useState, useCallback } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { useLiveReload } from "@/lib/live"
@@ -248,6 +250,23 @@ export default function CompetitorsPage() {
   }
 
   const allCountries = Array.from(new Set(competitors.flatMap((c) => Array.isArray(c.markets) ? c.markets.map((m) => m.toUpperCase()) : []))).sort()
+  // Find Competitors keywords each store sells (per market it's in; the market where it sells the most wins)
+  const [kwByDomain, setKwByDomain] = useState<Record<string, { n: number; top: string[]; market: string }>>({})
+  const finderMarkets = allCountries.map((m) => (m === "GB" ? "UK" : m)).filter((m) => FINDER_MARKETS.includes(m)).sort().join(",")
+  useEffect(() => {
+    if (!finderMarkets) return
+    let live = true
+    Promise.all(finderMarkets.split(",").map((mk) =>
+      fetch(`/api/competitor-finder?market=${mk}&view=domains`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        .then((j) => ({ mk, byDomain: (j?.byDomain || {}) as Record<string, { n: number; top: string[] }> })),
+    )).then((rows) => {
+      if (!live) return
+      const out: Record<string, { n: number; top: string[]; market: string }> = {}
+      for (const { mk, byDomain } of rows) for (const [d, v] of Object.entries(byDomain)) if (!out[d] || v.n > out[d].n) out[d] = { ...v, market: mk }
+      setKwByDomain(out)
+    })
+    return () => { live = false }
+  }, [finderMarkets])
   const allNiches = Array.from(new Set(competitors.map((c) => c.niche).filter(Boolean))).sort()
   // CSS options with their store counts, most used first; "Not known" last
   const cssCounts = new Map<string, number>()
@@ -438,6 +457,7 @@ export default function CompetitorsPage() {
                 <th className={`${TH} text-left`} title="Shopping partner on their Google ads (the name after 'By' or 'Van')">CSS</th>
                 <ThSort label="Ads" field="active_ads" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <ThSort label="Products" field="products_count" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
+                <th className={`${TH} text-right`} title="How many Find Competitors keywords (out of the top 1,500 searches in its market) this store sells. More = a store worth studying. Hover for the biggest ones.">Keywords</th>
                 <ThSort label="TP" field="tp_reviews" sortBy={sortBy} setSortBy={setSortBy} sortDir={sortDir} setSortDir={setSortDir} />
                 <th className={`${TH} text-right`}>Revenue</th>
                 <th className={`${TH} text-center`} title="How many of their best-sellers we also sell">Coverage</th>
@@ -452,6 +472,7 @@ export default function CompetitorsPage() {
                 return (
                   <CompetitorRow
                     lfmYm={lfmYm}
+                    kw={kwByDomain[(c.domain || "").toLowerCase().replace(/^www\./, "")]}
                     key={c.id}
                     c={c}
                     mom={mom}
@@ -481,10 +502,10 @@ export default function CompetitorsPage() {
 }
 
 function CompetitorRow({
-  lfmYm, c, mom, cov, isExpanded, usdPerEur, onToggleExpand, onUpdateStatus, onRemove,
+  lfmYm, kw, c, mom, cov, isExpanded, usdPerEur, onToggleExpand, onUpdateStatus, onRemove,
   covProducts, covMap, covLoading, autoMatchLoading, onAutoMatch, onVerify, onSetStatus,
 }: {
-  lfmYm: string; c: Competitor; mom: number | null; cov: CoverageSum | undefined
+  lfmYm: string; kw: { n: number; top: string[]; market: string } | undefined; c: Competitor; mom: number | null; cov: CoverageSum | undefined
   isExpanded: boolean; usdPerEur: number
   onToggleExpand: () => void; onUpdateStatus: (s: Competitor["status"]) => void; onRemove: () => void
   covProducts: CpProduct[]; covMap: Map<number, CoverageRow>; covLoading: boolean
@@ -543,6 +564,11 @@ function CompetitorRow({
         <td className={`${TD} text-right tabular-nums`}>{c.active_ads != null ? fmt(c.active_ads) : "—"}</td>
         <td className={`${TD} text-right tabular-nums`}>{fmt(c.products_count)}</td>
         <td className={`${TD} text-right tabular-nums`}>
+          {kw ? (
+            <Link href={`/keyword-maker?market=${kw.market}&show=covered`} className="hover:underline" title={`Sells ${kw.n} of the top keywords in ${kw.market}: ${kw.top.join(", ")}`}>{kw.n}</Link>
+          ) : <span style={{ color: "var(--text-muted)" }}>—</span>}
+        </td>
+        <td className={`${TD} text-right tabular-nums`}>
           {c.tp_reviews != null || c.tp_rating != null ? (
             <a href={`https://www.trustpilot.com/review/${c.domain}`} target="_blank" rel="noopener noreferrer"
               className="hover:underline whitespace-nowrap" title={c.tp_checked ? `Trustpilot checked ${c.tp_checked}` : "Trustpilot"}>
@@ -597,7 +623,7 @@ function CompetitorRow({
       </tr>
       {isExpanded && (
         <tr>
-          <td colSpan={13} style={{ padding: 0, background: "rgba(255,255,255,0.02)" }}>
+          <td colSpan={14} style={{ padding: 0, background: "rgba(255,255,255,0.02)" }}>
             <CoverageDetail
               domain={c.domain}
               products={covProducts}

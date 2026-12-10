@@ -4,6 +4,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from "@/components/FilterSelect"
+import { useCoverage, coverageOf, SellersCell, OursCell } from "@/components/KeywordCoverage"
 
 interface Keyword {
   k: string
@@ -91,6 +92,11 @@ export default function KeywordsPage() {
   const [activeGeo, setActiveGeo] = useState("IE")
   const [linkMode, setLinkMode] = useState<LinkMode>("shopping")
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [covFilter, setCovFilter] = useState("all")
+  // Competitor coverage (Find Competitors data) for the chosen market; US / UK / IE only
+  const covMarket = activeGeo === "US" ? "US" : activeGeo === "IE" ? "IE" : "UK"
+  const cov = useCoverage(covMarket)
+  const volIn = useCallback((d: Keyword) => (covMarket === "US" ? d.us : covMarket === "IE" ? Math.round(d.uk / 12) : d.uk), [covMarket])
 
   useEffect(() => {
     fetch("/keywords.json")
@@ -109,6 +115,14 @@ export default function KeywordsPage() {
       const rising = d.tu > 10 || d.ta > 10
       const falling = d.tu < -10 || d.ta < -10
       if (!passesAny(trendFilter, [rising ? "rising" : null, falling ? "falling" : null, !rising && !falling ? "flat" : null])) return false
+      if (covFilter !== "all") {
+        const c = coverageOf(cov?.map, d.k, volIn(d))
+        if (!c || c.brand) return false
+        if (covFilter === "none" && c.sellers > 0) return false
+        if (covFilter === "more" && !(c.sellers > 0 && c.more)) return false
+        if (covFilter === "enough" && c.more) return false
+        if (covFilter === "notours" && !(c.sellers > 0 && c.ours === 0)) return false
+      }
       return true
     })
     result.sort((a, b) => {
@@ -118,7 +132,7 @@ export default function KeywordsPage() {
       return sortDir * ((av as number) - (bv as number))
     })
     return result
-  }, [data, search, category, trendFilter, minVol, minWords, sortCol, sortDir])
+  }, [data, search, category, trendFilter, minVol, minWords, sortCol, sortDir, covFilter, cov, volIn])
 
   const totalPages = Math.ceil(filtered.length / PER_PAGE)
   const pageData = filtered.slice(page * PER_PAGE, (page + 1) * PER_PAGE)
@@ -144,7 +158,7 @@ export default function KeywordsPage() {
     setSelected((prev) => { const next = new Set(prev); next.delete(kw); return next })
   }, [])
 
-  useEffect(() => { setPage(0) }, [search, category, trendFilter, minVol, minWords])
+  useEffect(() => { setPage(0) }, [search, category, trendFilter, minVol, minWords, covFilter])
 
   const otherGeos = GEOS.filter((g) => g.code !== activeGeo).slice(0, 3)
 
@@ -194,6 +208,12 @@ export default function KeywordsPage() {
           options={LINK_MODES.map((m) => ({ value: m.mode, label: m.label }))}
         />
         <PillSelect
+          label={`Competitors (${covMarket})`}
+          value={covFilter}
+          onChange={setCovFilter}
+          options={[{ value: "all", label: "all" }, { value: "none", label: "No tracked seller yet" }, { value: "more", label: "Covered, needs more stores" }, { value: "enough", label: "Enough stores" }, { value: "notours", label: "Competitors sell it, we don't" }]}
+        />
+        <PillSelect
           label="Market"
           value={activeGeo}
           onChange={setActiveGeo}
@@ -237,7 +257,7 @@ export default function KeywordsPage() {
       ) : (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-          <table className="w-full" style={{ minWidth: 700 }}>
+          <table className="w-full" style={{ minWidth: 1000 }}>
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} w-9 text-center`}>
@@ -264,6 +284,8 @@ export default function KeywordsPage() {
                 <SortTh col="tu" label="UK trend" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
                 <SortTh col="us" label="US searches" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
                 <SortTh col="ta" label="US trend" sortCol={sortCol} sortDir={sortDir} onSort={handleSort} align="right" />
+                <th className={`${TH} text-left whitespace-nowrap`} title={`Tracked competitors in ${covMarket} that sell this (from Find Competitors) / how many we want. Need more = open Find stores. Market IE uses Ireland, US the US, the rest the UK.`}>Tracked sellers ({covMarket})</th>
+                <th className={`${TH} text-left whitespace-nowrap`} title={`Our live store in ${covMarket} (${(cov?.ourStores || []).join(", ")}) sells it`}>Our store</th>
                 <th className={`${TH} text-left`}>
                   {linkMode === "shopping" ? "Google Shopping" : linkMode === "ads" ? "Ads Library" : "Google Trends"}
                 </th>
@@ -295,6 +317,8 @@ export default function KeywordsPage() {
                       <TrendCell value={d.tu} hasData={!!d.uk} />
                       <td className={`${TD} text-right tabular-nums`}>{fmtVol(d.us)}</td>
                       <TrendCell value={d.ta} hasData={!!d.us} />
+                      <td className={TD}><SellersCell info={cov ? coverageOf(cov.map, d.k, volIn(d)) : undefined} keyword={d.k} market={covMarket} /></td>
+                      <td className={TD}><OursCell info={cov ? coverageOf(cov.map, d.k, volIn(d)) : undefined} keyword={d.k} /></td>
                       <td className={TD}>
                         <div className="flex gap-1 flex-wrap">
                           <KeywordLink keyword={d.k} geo={activeGeo} mode={linkMode} />

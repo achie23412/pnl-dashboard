@@ -1,19 +1,37 @@
 import { NextResponse } from "next/server"
 import { unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
-import { buildKeywords, checkStores, cleanDomain, MARKETS, type MarketCode } from "@/lib/competitor-finder"
+import { buildKeywords, buildCoverage, checkStores, cleanDomain, MARKETS, type MarketCode } from "@/lib/competitor-finder"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
 
-const cachedKeywords = unstable_cache((m: MarketCode) => buildKeywords(m), ["competitor-finder-v5"], { revalidate: 3600 })
+const cachedKeywords = unstable_cache((m: MarketCode) => buildKeywords(m), ["competitor-finder-v6"], { revalidate: 3600 })
+const cachedCoverage = unstable_cache((m: MarketCode) => buildCoverage(m), ["competitor-coverage-v1"], { revalidate: 3600 })
 
 // GET ?market=US → ranked keywords for that market
+// GET ?market=US&view=coverage → [tracked sellers, our products, brand] for every Keyword Research / Season keyword
+// GET ?market=US&view=domains → per tracked store: how many finder keywords it sells (Competitors page)
 export async function GET(req: Request) {
-  const market = (new URL(req.url).searchParams.get("market") || "US").toUpperCase() as MarketCode
+  const sp = new URL(req.url).searchParams
+  const market = (sp.get("market") || "US").toUpperCase() as MarketCode
   if (!MARKETS.some((m) => m.code === market)) return NextResponse.json({ error: "Unknown market" }, { status: 400 })
   try {
-    return NextResponse.json({ market, ...(await cachedKeywords(market)) })
+    if (sp.get("view") === "coverage") return NextResponse.json(await cachedCoverage(market))
+    if (sp.get("view") === "notours") {
+      // Product Ideas: top keywords competitors sell and our store in this market doesn't
+      const d = await cachedKeywords(market)
+      const list = d.keywords.filter((k) => k.sellers > 0 && !k.brand && k.ours === 0)
+        .sort((a, b) => (b.volume || 0) - (a.volume || 0)).slice(0, Number(sp.get("limit")) || 10)
+        .map((k) => ({ keyword: k.keyword, volume: k.volume, sellers: k.sellers }))
+      return NextResponse.json({ market, ourStores: d.ourStores, list })
+    }
+    if (sp.get("view") === "domains") {
+      const d = await cachedKeywords(market)
+      return NextResponse.json({ market, byDomain: d.byDomain, keywords: d.keywords.length })
+    }
+    const { byDomain: _skip, ...rest } = await cachedKeywords(market) // eslint-disable-line @typescript-eslint/no-unused-vars
+    return NextResponse.json({ market, ...rest })
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

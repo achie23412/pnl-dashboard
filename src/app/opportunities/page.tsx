@@ -1,5 +1,6 @@
 "use client"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import Link from "next/link"
 import { safeHref } from "@/lib/safe-href"
 import { useLiveReload } from "@/lib/live"
 import { runCompetitorScan, type ScanProgress } from "@/lib/competitor-scan"
@@ -128,6 +129,10 @@ export default function OpportunitiesPage() {
   const [fCategory, setFCategory] = useState<FilterValue>(EMPTY_FILTER)
   const [fSeason, setFSeasonF] = useState<FilterValue>(EMPTY_FILTER)
   const [fPriority, setFPriority] = useState<FilterValue>(EMPTY_FILTER)
+  // Keyword filter (deep link ?q= from Find Competitors / Keyword Research): every word must be in the title
+  const [kwq, setKwq] = useState("")
+  // Keywords competitors sell but our store doesn't, per market (Find Competitors data)
+  const [gapKws, setGapKws] = useState<{ market: string; stores: string[]; list: { keyword: string; volume: number | null; sellers: number }[] }[]>([])
   // Deep links (?store=, ?season=) set a single included value.
   const setFStore = (v: string) => setFStoreF({ mode: "include", values: [v] })
   const setFSeason = (v: string) => setFSeasonF({ mode: "include", values: [v] })
@@ -191,10 +196,33 @@ export default function OpportunitiesPage() {
     const season = sp.get("season")
     const st = sp.get("store")
     const t = sp.get("tab")
+    const kq = sp.get("q")
+    if (kq) setKwq(kq)
     if (season) setFSeason(season)
     if (st) setFStore(st)
     if (t && TABS.some((x) => x.key === t)) setTab(t)
   }, [])
+
+  useEffect(() => {
+    let live = true
+    Promise.all(["US", "UK", "IE", "AU"].map((mk) =>
+      fetch(`/api/competitor-finder?market=${mk}&view=notours&limit=10`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+        if (!j?.list) return null
+        return { market: mk, stores: (j.ourStores || []) as string[], list: j.list as { keyword: string; volume: number | null; sellers: number }[] }
+      }),
+    )).then((rows) => { if (live) setGapKws(rows.filter((r): r is NonNullable<typeof r> => !!r && r.list.length > 0)) })
+    return () => { live = false }
+  }, [])
+
+  const kwWords = useMemo(() => {
+    const OPT = new Set(["women", "womens", "men", "mens", "for", "the", "and", "with", "ladies"])
+    return kwq.toLowerCase().replace(/[^a-z\u00C0-\u024F ]+/g, " ").split(/\s+/).filter((w) => w && !OPT.has(w)).map((w) => w.replace(/(ies)$/, "y").replace(/(es|s)$/, ""))
+  }, [kwq])
+  const kwMatch = useCallback((title: string) => {
+    if (!kwWords.length) return true
+    const words = title.toLowerCase().replace(/[^a-z\u00C0-\u024F ]+/g, " ").split(/\s+/)
+    return kwWords.every((w) => words.some((t) => t.startsWith(w)))
+  }, [kwWords])
 
   const flash = (m: string) => {
     if (!m) return
@@ -292,9 +320,10 @@ export default function OpportunitiesPage() {
           passesAny(fCompetitor, o.competitor_domains || []) &&
           passes(fCategory, o.category) &&
           passesAny(fSeason, [o.event_label || o.season, o.season]) &&
-          passes(fPriority, o.priority),
+          passes(fPriority, o.priority) &&
+          kwMatch(o.title),
       ),
-    [opps, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority],
+    [opps, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch],
   )
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, opps.filter((o) => t.statuses.includes(o.status)).length])), [opps])
   const jobById = useMemo(() => new Map(jobs.map((j) => [j.id, j])), [jobs])
@@ -402,7 +431,27 @@ export default function OpportunitiesPage() {
       </div>
 
       {/* Filters */}
+      {gapKws.length > 0 && (
+        <Panel className="mb-4" title="Searched a lot, competitors sell it, we don't" sub="From Find Competitors: keywords with many searches that tracked competitors sell and our store in that market has no live product for. Click one to see matching product ideas below.">
+          <div className="space-y-1.5">
+            {gapKws.map((g) => (
+              <div key={g.market} className="text-[11.5px] leading-relaxed">
+                <span style={{ color: "var(--text-muted)" }}>{g.market}{g.stores.length ? ` (${g.stores.join(", ")})` : ""}: </span>
+                {g.list.map((k, i) => (
+                  <span key={k.keyword}>{i > 0 && " · "}
+                    <button type="button" onClick={() => setKwq(k.keyword)} className="underline" style={{ color: kwq === k.keyword ? "var(--accent)" : "var(--text)" }} title={`${k.sellers} tracked competitor${k.sellers === 1 ? "" : "s"} sell it`}>{k.keyword}</button>
+                  </span>
+                ))}
+                <Link href={`/keyword-maker?market=${g.market}&show=notours`} className="ml-2 underline" style={{ color: "var(--text-dim)" }}>all</Link>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
+
       <FilterBar>
+        <input value={kwq} onChange={(e) => setKwq(e.target.value)} placeholder="Keyword, e.g. barn jacket" className="px-2.5 py-1 rounded-lg text-[11.5px] outline-none w-[180px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
+        {kwq && <Button size="sm" variant="ghost" onClick={() => setKwq("")}>Clear keyword</Button>}
         <FilterSelect label="Store" options={[...STORE_NAMES.map((s) => ({ value: s })), { value: "none", label: "No store chosen" }]} value={fStore} onChange={setFStoreF} />
         <FilterSelect label="Market" options={options.markets} value={fMarket} onChange={setFMarket} />
         <FilterSelect label="Competitor" options={options.competitors} value={fCompetitor} onChange={setFCompetitor} />
@@ -441,7 +490,7 @@ export default function OpportunitiesPage() {
         opps.length === 0 ? (
           <EmptyState title="No products yet">Click &ldquo;Scan competitors&rdquo;. It reads all products of the competitors we track.</EmptyState>
         ) : (
-          <EmptyState title="Nothing here with these filters">Try another tab or clear a filter.</EmptyState>
+          <EmptyState title="Nothing here with these filters">{kwq ? <>No product idea in this tab has every word of &ldquo;{kwq}&rdquo;. Try another tab, or clear the keyword.</> : "Try another tab or clear a filter."}</EmptyState>
         )
       ) : (
         <div className="space-y-2">

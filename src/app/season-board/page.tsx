@@ -13,6 +13,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { HARDCODED_EVENTS } from "@/lib/calendar-hardcoded"
 import { PeakAlerts, VisitorLinesPanel, useSeasonVisits } from "@/components/SeasonVisits"
+import { useCoverage, coverageOf, SellersCell } from "@/components/KeywordCoverage"
 import {
   MONTHS, COUNTRIES, STATUS_LABEL, SEASON_COLOR, seasonOfMonth, timing, statusFor, indexTitles, coveredBy,
   decodeExport, parseKeywordPlanner, categoryOf, type Status, type Timing, type TitleIndex,
@@ -110,6 +111,8 @@ export default function SeasonBoardPage() {
     if (show === "list_now" || show === "push_budget" || show === "phase_out") setFilter(show)
   }, [])
 
+  // Competitor coverage per keyword (Find Competitors data) for this country
+  const cov = useCoverage(country)
   const countryRef = useRef(country)
   countryRef.current = country
   const load = useCallback(async (silent = false) => {
@@ -369,7 +372,7 @@ export default function SeasonBoardPage() {
             {listNow.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No keyword starts going up next month.</div> : (
               <div className="overflow-x-auto">
                 <table className="w-full whitespace-nowrap">
-                  <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Spend more from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Live in stores</th></tr></thead>
+                  <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>Spend more from</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`}>Live in stores</th><th className={`${TH} text-left`} title="Tracked competitors in this market that sell it / how many we want (Find Competitors). Rising keywords with too few: open Find stores before the season starts.">Competitors</th></tr></thead>
                   <tbody>
                     {listNow.map((r) => (
                       <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
@@ -377,6 +380,7 @@ export default function SeasonBoardPage() {
                         <td className={TD} style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</td>
                         <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
                         <td className={TD}><span className="flex flex-wrap gap-1">{r.covered.map((c) => <Badge key={c.store} tone={c.n ? "green" : "red"}>{c.n ? `${c.store}: ${c.n} live` : `Missing: ${c.store}`}</Badge>)}</span></td>
+                        <td className={TD}><SellersCell info={cov ? coverageOf(cov.map, r.keyword, r.avg_monthly) : undefined} keyword={r.keyword} market={country} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -399,7 +403,7 @@ export default function SeasonBoardPage() {
             <div className="overflow-x-auto -mx-4">
               <table className="w-full whitespace-nowrap">
                 <thead><tr style={{ color: "var(--text-dim)" }}>
-                  <th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>12-month trend</th><th className={`${TH} text-right`}>Avg / month</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`} title="List by this month → spend more from this month">List → push</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`} title="Stores with a live product for this keyword">Coverage</th>
+                  <th className={`${TH} text-left`}>Keyword</th><th className={`${TH} text-left`}>12-month trend</th><th className={`${TH} text-right`}>Avg / month</th><th className={`${TH} text-right`}>Peak</th><th className={`${TH} text-left`} title="List by this month → spend more from this month">List → push</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`} title="Stores with a live product for this keyword">Coverage</th><th className={`${TH} text-left`} title="Tracked competitors in this market that sell it / how many we want (Find Competitors). Rising keywords with too few: open Find stores before the season starts.">Competitors</th>
                 </tr></thead>
                 <tbody>
                   {filtered.slice(page * PAGE, page * PAGE + PAGE).map((r) => {
@@ -413,6 +417,7 @@ export default function SeasonBoardPage() {
                         <td className={TD}>{r.t.evergreen ? <span style={{ color: "var(--text-dim)" }}>year-round</span> : <>{MONTHS[r.t.listBy]} → <span style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</span></>}</td>
                         <td className={TD}><Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge></td>
                         <td className={TD}><span className="tabular-nums">{r.covered.filter((c) => c.n > 0).length}/{r.covered.length}</span> {missing.length > 0 && <Badge tone="red">Missing: {missing.map((c) => c.store).join(", ")}</Badge>}</td>
+                        <td className={TD}><SellersCell info={cov ? coverageOf(cov.map, r.keyword, r.avg_monthly) : undefined} keyword={r.keyword} market={country} /></td>
                       </tr>
                     )
                   })}

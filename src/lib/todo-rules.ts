@@ -44,6 +44,8 @@ export type TodoInput = {
   seasonUpdated?: Record<string, string | null>
   // Risky Products: 2+ complaints in 7 days, supplier not told yet
   riskyProducts?: { store: string; product: string; complaints: number; reasons: string }[]
+  // Find Competitors: keywords searched today (logged when a Shopping / Shopify / Meta link is opened)
+  finderSearchedToday?: number
   // Media buyer fee per store with its start date (Store Settings)
   feeSettings?: FeeSettings
 }
@@ -249,6 +251,22 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
       fix: `Ask Claude "refresh the Season Board keywords for ${country}": it pulls Keyword Planner ideas (winter + summer seed words, last 12 months) and the Google Trends pattern per clothing type, then re-uploads. Or upload a Keyword Planner export yourself on the Season Board.`,
       href: "/season-board",
       hrefLabel: "Season Board",
+    })
+  }
+
+  // Find Competitors: every day, search 5 keywords that tracked competitors sell but too few of them
+  // (more competitors = more products, prices and best-sellers to learn from). Ticks itself off at 5.
+  if (input.finderSearchedToday != null) {
+    const n = input.finderSearchedToday
+    todos.push({
+      key: `finder-search-5:${today}`,
+      priority: "normal",
+      title: "Search 5 keywords that need more competitors",
+      why: `Find Competitors lists keywords with many searches but fewer tracked stores than we want (5 for 50K+ searches, 3 for 5K+, 2 below). ${n ? `${n} searched today.` : "None searched yet today."}`,
+      source: "Find Competitors (own rule: stores wanted per keyword)",
+      fix: "Open Find Competitors → \"Covered, but needs more stores\". From the top, open Shopping or Shopify stores for 5 keywords, paste the stores you find in step 2, check them and add the good ones. Ticks itself off after 5 searches.",
+      href: "/keyword-maker?show=improve",
+      hrefLabel: "Find Competitors",
     })
   }
 
