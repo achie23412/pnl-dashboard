@@ -54,7 +54,7 @@ export interface Alert {
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder"
+  kind: "draft" | "price" | "ladder" | "duplicate"
   old_price?: number; new_price?: number
   rule_id?: string; rule?: string
   target_price?: number | null; all_steps?: { price: number }[]
@@ -358,18 +358,19 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
 
 // Alerts whose fix changes the Google feed (drafting): these use up the 15% daily feed room
 const DRAFT_RULES = /\|(r1|r4|r8)$/ // r7 / r10 only flag 1.9+ ROAS products now: Kevin keeps those live
-export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch"
+export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate"
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "duplicate" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
   a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
+  : a.id.startsWith("dup|") ? "duplicate"
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|(r9|be)$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", duplicate: "Duplicate", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -420,14 +421,40 @@ export function ladderAlerts(list: LadderInput[], sign: (store: string) => strin
   }))
 }
 
+// Bestseller duplicates (coach Kevin, 10 Dec 2026): top 10 sellers per Google store, copied into a new product at
+// ~30% COGS with a new title and description. Made as a draft, so it uses no feed room until it is published.
+export interface DuplicateInput { product_name: string; store: string; units_sold: number; current_price: number; cogs_local: number; cogs_pct_now: number; duplicate_price: number; rank: number }
+export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) => string): Alert[] {
+  return list.map((d) => {
+    const c = sign(d.store)
+    return {
+      id: `dup|${d.store}|${d.product_name}`,
+      severity: "info",
+      store: d.store,
+      product: d.product_name,
+      product_ids: [],
+      rule: "Bestseller duplicate (Kevin)",
+      issue: `Copy at ${c}${d.duplicate_price} (~30% COGS) next to the original at ${c}${d.current_price}`,
+      why: [
+        `#${d.rank} bestseller in ${d.store}: ${d.units_sold} sold in 30 days. COGS is ${d.cogs_pct_now}% of today's price.`,
+        `Kevin: duplicate your top 10 bestsellers at a higher price (28–30% COGS) with a slightly different title and description; those often pick up too.`,
+      ],
+      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt. The original stays as it is. No feed change until you publish the draft; connect it in USAdrop first.`,
+      caveat: "Kevin hasn't yet answered whether duplicates are a problem for GMC: check before publishing.",
+      apply: { kind: "duplicate" as const, old_price: d.current_price, new_price: d.duplicate_price, rule: "Bestseller duplicate" },
+    } satisfies Alert
+  })
+}
+
 // One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
 // fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
-  const order: Record<ActionKind, number> = { draft: 0, fix: 1, ladder: 2, raise: 3, lower: 3, watch: 4 }
+  const order: Record<ActionKind, number> = { draft: 0, fix: 1, ladder: 2, raise: 3, lower: 3, duplicate: 5, watch: 4 }
   const best = new Map<string, Alert>()
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
   for (const a of open) {
+    if (actionOf(a) === "duplicate") continue // a copy is a new product: it never clashes with a change to the original
     for (const k of [pk(a), pkTitle(a)]) {
       const b = best.get(k)
       // Same kind: a price suggestion (exact new price, can be applied in one go) beats a plain "raise 10%" alert
@@ -437,6 +464,7 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   }
   const covered = new Map<string, string>()
   const keep = open.filter((a) => {
+    if (actionOf(a) === "duplicate") return true
     // Same product twice (e.g. a "ROAS is falling" raise and a price suggestion): the higher-ranked one stays
     const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && (order[actionOf(b)] < order[actionOf(a)] || (order[actionOf(b)] === order[actionOf(a)] && (b.apply ? 0 : 1) <= (a.apply ? 0 : 1))))
     if (winner) { covered.set(a.id, `${ACTION_LABEL[actionOf(winner)]} covers this: ${winner.issue}`); return false }
@@ -456,6 +484,7 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>)
   for (const a of open) {
     const kind = actionOf(a)
     if (kind === "watch") continue
+    if (kind === "duplicate") { out.set(a.id, "today"); continue } // made as a draft: no feed room used
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
     if (left[a.store] === undefined) { left[a.store] = r.left; drafts[a.store] = r.draftsLeft }

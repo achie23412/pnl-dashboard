@@ -14,7 +14,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -68,6 +68,7 @@ export function AlertsTab() {
     const ap = applyOf(a)
     const c = signOf(a.store)
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
+    if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt. The original is not changed. No feed change until you publish the draft.`
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
@@ -142,15 +143,20 @@ export function AlertsTab() {
     const per = Array.from(new Set(items.map((a) => a.store))).map((st) => {
       const xs = items.filter((a) => a.store === st)
       const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
-      return `${st}: ${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("ladder") && `${k("ladder")} ladder step`].filter(Boolean).join(", ")}`
+      return `${st}: ${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate (new draft)`].filter(Boolean).join(", ")}`
     }).join("\n")
-    if (!window.confirm(`${storeName}: apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, prices change on every variant (compare-at kept while higher, cleared if not, never raised). Google stores stay within the 15% / 20% feed rule.`)) return
+    if (!window.confirm(`${storeName}: apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, duplicates are made as new drafts (about a minute each), prices change on every variant (compare-at kept while higher, cleared if not, never raised). Google stores stay within the 15% / 20% feed rule.`)) return
     if (!window.confirm(`Sure? This changes ${items.length} product${items.length === 1 ? "" : "s"} in Shopify right away.`)) return
     const res: Record<string, { ok: boolean; msg: string }> = {}
     // In chunks, so each request stays well inside the server time limit
-    for (let i = 0; i < items.length; i += 10) {
-      const chunk = items.slice(i, i + 10)
-      setApplying(`${Math.min(i + chunk.length, items.length)} of ${items.length}`)
+    const fast = items.filter((a) => applyOf(a)!.kind !== "duplicate"), slow = items.filter((a) => applyOf(a)!.kind === "duplicate")
+    const chunks: Alert[][] = []
+    for (let i = 0; i < fast.length; i += 10) chunks.push(fast.slice(i, i + 10))
+    for (let i = 0; i < slow.length; i += 2) chunks.push(slow.slice(i, i + 2)) // ~1 minute each (listing prompt)
+    let sent = 0
+    for (const chunk of chunks) {
+      sent += chunk.length
+      setApplying(`${sent} of ${items.length}`)
       try {
         const r = await fetch("/api/product-actions/apply", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -176,7 +182,7 @@ export function AlertsTab() {
     // 30 / 14 / 7 days and the 7 days before that (drafting SOP windows).
     const gmc = fetch("/api/gmc-disapproved", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { products: [] })).then((j) => (j.products || []) as DisapprovedInput[]).catch(() => [] as DisapprovedInput[])
     // Price Suggestions and ready Price Ladder steps change the feed too, so they join the same ranked list
-    const prices = fetch("/api/price-suggestions", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { suggestions?: PriceSuggestionInput[] }) => (j.suggestions || []) as PriceSuggestionInput[]).catch(() => [] as PriceSuggestionInput[])
+    const prices = fetch("/api/price-suggestions", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { suggestions?: PriceSuggestionInput[]; duplicates?: DuplicateInput[] }) => j).catch(() => ({} as { suggestions?: PriceSuggestionInput[]; duplicates?: DuplicateInput[] }))
     const ladders = fetch("/api/price-ladder", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { ladders?: LadderInput[] }) => (j.ladders || []) as LadderInput[]).catch(() => [] as LadderInput[])
     // Live listings with a must-fix problem (the old Listings page) are listing fixes too
     const listings = fetch("/api/listings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { listings?: ListingInput[] }) => j.listings || []).catch(() => [] as ListingInput[])
@@ -185,7 +191,7 @@ export function AlertsTab() {
         const daily: Record<string, number> = {}
         for (const l of ld) if (l.status === "active" && !l.is_last && l.can_advance) daily[l.store] = (daily[l.store] || 0) + 1
         setLadderDaily(daily)
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }), ...priceAlerts(pr, signOf)])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }), ...priceAlerts(pr.suggestions || [], signOf), ...duplicateAlerts(pr.duplicates || [], signOf)])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)
@@ -215,6 +221,7 @@ export function AlertsTab() {
     const kind = actionOf(a)
     const pct = Number(a.issue.match(/\(([+-]?\d+(?:\.\d+)?)%\)/)?.[1] ?? 10)
     prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null }
+      : kind === "duplicate" ? { eur: 0, score: 0, reasons: [a.why[0] || "bestseller"], trend: null }
       : scoreChange({ action: kind === "ladder" ? "raise" : kind, m: f, changePct: pct, spend30: a.numbers?.spend30, revenue30: a.numbers?.revenue30, units30: a.numbers?.units30, beRoas: a.numbers?.beRoas ?? undefined }))
   }
   // One ranked list for every kind of fix, from the numbers: euros per month at stake (with trend) first,
@@ -224,7 +231,7 @@ export function AlertsTab() {
   // sales or losing money), 3 Price Ladder steps due today, 4 other drafts, 5 price changes. Within a group: euros at stake.
   const tier = (a: Alert): number => {
     const k = actionOf(a)
-    return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : 5
+    return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : k === "duplicate" ? 5 : 6
   }
   openAll.sort((a, b) => tier(a) - tier(b) || (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
   // One action per product (drafting it makes a fix or price raise pointless)
@@ -288,11 +295,14 @@ export function AlertsTab() {
             Built from the numbers, in this order: Google rejections first, then urgent drafts, Price Ladder steps (ready ones also go to Shopify by themselves in the 07:45 morning run, before anything else, so they take their room first), other drafts and price changes (most euros per month first within each), as many as each store&apos;s 15% feed room allows today. Do these first; the rest moves up tomorrow.
           </div>
           <div className="text-[11px] mb-3" style={{ color: "var(--text-dim)" }}>
-            Pick one store at a time: tick its fixes (or Select all in that store) and click that store&apos;s Approve and apply. Drafts, price changes and ladder steps go to Shopify in one go; Google rejections and listing fixes stay by hand.
+            Pick one store at a time: tick its fixes (or Select all in that store) and click that store&apos;s Approve and apply. Drafts, price changes, ladder steps and bestseller duplicates (made as new drafts, no feed room) go to Shopify in one go; Google rejections and listing fixes stay by hand.
           </div>
           <div className="grid gap-3 lg:grid-cols-2">
             {batchStores.map((store) => {
               const today = open.filter((a) => a.store === store && plan.get(a.id) !== "tomorrow")
+              // Duplicates are made as drafts: they are in the batch but use no feed room
+              const feedToday = today.filter((a) => actionOf(a) !== "duplicate").length
+              const dupToday = today.length - feedToday
               const later = open.filter((a) => a.store === store && plan.get(a.id) === "tomorrow").length
               const r = room[store]
               const eur = today.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
@@ -305,11 +315,11 @@ export function AlertsTab() {
                       {(() => {
                         // Share of the feed: today's batch plus what already changed today (target 10–15%, never over 20%)
                         const feed = r?.limit && r.pct ? Math.round((r.limit * 100) / r.pct) : 0
-                        const pctToday = feed ? Math.round(((r!.used + today.length) / feed) * 1000) / 10 : null
+                        const pctToday = feed ? Math.round(((r!.used + feedToday) / feed) * 1000) / 10 : null
                         return <>
-                          {today.length} today{pctToday != null ? ` = ${pctToday}% of the feed${r!.used ? ` (incl. ${r!.used} already changed)` : ""}` : ""}
+                          {feedToday} today{pctToday != null ? ` = ${pctToday}% of the feed${r!.used ? ` (incl. ${r!.used} already changed)` : ""}` : ""}
                           {pctToday != null && pctToday < 10 ? " · under 10%: no more fixes worth doing today" : ""}
-                          {eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
+                          {dupToday ? ` · + ${dupToday} bestseller duplicate${dupToday === 1 ? "" : "s"} (drafts, no feed room)` : ""}{eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
                           {r?.limit ? ` · room left ${r.left} (drafts ${r.draftsLeft})` : " · no feed limit"}
                           {ladderDaily[store] ? ` · ${ladderDaily[store]} Price Ladder step${ladderDaily[store] === 1 ? "" : "s"} ready: go to Shopify by themselves in the 07:45 run first (counted in that day's 15%)` : ""}
                         </>
@@ -345,7 +355,7 @@ export function AlertsTab() {
                               ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
                             <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}.</span>
-                            <Badge tone={kind === "draft" ? "red" : kind === "fix" ? "amber" : "blue"}>{ACTION_LABEL[kind]}</Badge>
+                            <Badge tone={kind === "draft" ? "red" : kind === "fix" ? "amber" : kind === "duplicate" ? "green" : "blue"}>{ACTION_LABEL[kind]}</Badge>
                             <button className="truncate text-left hover:underline" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
                               <span className="mr-1" style={{ color: "var(--text-dim)" }}>{openRow.has(a.id) ? "▾" : "▸"}</span>{a.product || a.issue}
                             </button>

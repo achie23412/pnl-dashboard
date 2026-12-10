@@ -3,11 +3,13 @@
 //  - price:  every variant to the new price; compare-at kept while higher, cleared once the new price reaches it
 //            (never raised, lib/compare-at.ts); saved like Apply on the Prices tab (7-day wait, ladders)
 //  - ladder: same price change to the ladder's next step, then the ladder moves one step
+//  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
 import { findProductIds, setPrice, applyLadderStep } from "@/lib/product-apply"
+import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { getServiceClient } from "@/lib/supabase"
 import type { ApplyPayload } from "@/lib/product-alerts"
 
@@ -28,6 +30,11 @@ async function internal(req: NextRequest, path: string, method: string, body: un
 }
 
 async function applyOne(req: NextRequest, it: Item): Promise<Result> {
+  if (it.kind === "duplicate") {
+    if (!isGoogleStore(it.store) || !it.product || !(Number(it.new_price) > 0)) return { id: it.id, ok: false, status: "failed", msg: "Duplicates are for Google store products with a price" }
+    const d = await createBestsellerDuplicate(it.store, it.product, Number(it.new_price))
+    return { id: it.id, ok: true, status: "applied", msg: `Draft made: ${d.title} · ${d.url}` }
+  }
   const ids = await findProductIds(it.store, it.product, it.product_ids || [])
   if (!ids.length) return { id: it.id, ok: false, status: "failed", msg: "Product not found in Shopify by its title" }
   const google = isGoogleStore(it.store)

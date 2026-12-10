@@ -77,22 +77,6 @@ const RULE_TONE: Record<string, Tone> = {
 
 export function PricesTab() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
-  // Kevin: top-10 bestsellers per Google store, copied at ~30% COGS (as a draft)
-  type Dup = { product_name: string; store: string; units_sold: number; current_price: number; cogs_local: number; cogs_pct_now: number; duplicate_price: number; rank: number }
-  const [dups, setDups] = useState<Dup[]>([])
-  const [dupBusy, setDupBusy] = useState<string | null>(null)
-  const [dupDone, setDupDone] = useState<Record<string, { ok: boolean; msg: string; url?: string }>>({})
-  const makeDuplicate = async (d: Dup) => {
-    const key = `${d.product_name}::${d.store}`
-    const sign = CURRENCY_SIGN[STORE_CURRENCY[d.store] || "EUR"] || ""
-    if (!window.confirm(`${d.store}: make a copy of "${d.product_name}" at ${sign}${d.duplicate_price} (about 30% COGS)?\n\nA new title and description are written with your GMC SEO prompt. It is created as a DRAFT; the original stays as it is. Takes about a minute.`)) return
-    setDupBusy(key)
-    try {
-      const res = await fetch("/api/product-actions/duplicate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: d.store, product_name: d.product_name, price: d.duplicate_price }) })
-      const j = await res.json().catch(() => ({}))
-      setDupDone((s) => ({ ...s, [key]: res.ok ? { ok: true, msg: `Draft made: ${j.title}`, url: j.url } : { ok: false, msg: j.error || `Failed (${res.status})` } }))
-    } finally { setDupBusy(null) }
-  }
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -118,7 +102,6 @@ export function PricesTab() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed")
       setSuggestions(data.suggestions || [])
-      setDups(data.duplicates || [])
       setSummary(data.summary || null)
       if (silent) setError("")
     } catch (e) {
@@ -252,40 +235,6 @@ export function PricesTab() {
             <Badge tone="amber">Under market price, Lumé (TSA USA band 1.3–1.4): break-even ROAS above 1.4 → raise toward 1.35, max +10% per step</Badge>
             <Badge tone="blue">Over market price, Lumé (TSA): break-even ROAS under 1.3, $30+ spend, ROAS 2.2 or less → lower up to 10%, never so far that ROAS would drop under 1.4</Badge>
             <Badge tone="grey">Break-even ROAS = price ÷ (price − COGS − payment fees)</Badge>
-          </div>
-        </Panel>
-      )}
-
-      {/* Bestseller duplicates (Kevin) */}
-      {!loading && dups.length > 0 && (
-        <Panel className="mb-4" title={`Bestseller duplicates (${dups.length})`} sub="Coach Kevin: copy your top 10 bestsellers per store and list the copy at 28–30% COGS, with a slightly different title and description; those often pick up too. Top 10 by sales in the last 30 days (5+ sold). The copy is made as a draft, the original stays live. Publishing it later counts toward that day's feed %.">
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px]">
-              <thead><tr><th className={TH}>Store</th><th className={TH}>#</th><th className={TH}>Product</th><th className={TH}>Sold 30d</th><th className={TH}>Price now</th><th className={TH}>COGS now</th><th className={TH}>Copy at</th><th className={TH}></th></tr></thead>
-              <tbody>
-                {dups.map((d) => {
-                  const key = `${d.product_name}::${d.store}`
-                  const sign = CURRENCY_SIGN[STORE_CURRENCY[d.store] || "EUR"] || ""
-                  const done = dupDone[key]
-                  return (
-                    <tr key={key} style={ROW_BORDER}>
-                      <td className={TD}>{d.store}</td>
-                      <td className={TD}>{d.rank}</td>
-                      <td className={TD}><span className="truncate inline-block max-w-[360px] align-bottom" title={d.product_name}>{d.product_name}</span></td>
-                      <td className={TD}>{d.units_sold}</td>
-                      <td className={TD}>{sign}{d.current_price.toFixed(2)}</td>
-                      <td className={TD}>{d.cogs_pct_now}%</td>
-                      <td className={TD}><b>{sign}{d.duplicate_price.toFixed(2)}</b> <span style={{ color: "var(--text-dim)" }}>(~30%)</span></td>
-                      <td className={TD}>
-                        {done
-                          ? <span className="text-[11px]" style={{ color: done.ok ? "var(--green)" : "var(--red)" }}>{done.msg}{done.url && <> · <a href={done.url} target="_blank" rel="noreferrer" className="underline">Open draft →</a></>}</span>
-                          : <Button size="sm" disabled={!!dupBusy} onClick={() => makeDuplicate(d)}>{dupBusy === key ? "Writing…" : "Create duplicate (draft)"}</Button>}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
           </div>
         </Panel>
       )}
