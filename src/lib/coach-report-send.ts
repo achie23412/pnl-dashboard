@@ -81,19 +81,26 @@ export async function sendAndLog(part: string, date = amsDate(0)): Promise<{ par
 }
 
 // Cron: send the first image of today that hasn't gone out yet (one per run, in order).
-export async function sendNextPart(): Promise<Record<string, unknown>> {
+export async function sendNextPart(run = 1): Promise<Record<string, unknown>> {
   const parts = coachParts()
   if (!parts.length) return { skipped: "SLACK_BOT_TOKEN / SLACK_COACH_CHANNEL not set in Vercel" }
   const date = amsDate(0)
   const db = getServiceClient()
   const rows = await readLog(date)
   if (!rows) {
-    // Log table not created yet: send everything in one go, as before (may run out of time)
+    // Log table not created yet. Without it every one of the 10 runs used to post again (10 Dec:
+    // the coach got the same image over and over). Now: only the first 09:00 run posts, and each
+    // image is claimed once per day in the todos table, so it can never go out twice.
+    const warning = "coach_report_log table missing: run supabase/coach-report-log.sql"
+    if (run !== 1) return { warning, skipped: "only run 1 posts while the log table is missing" }
     const results = []
     for (const p of parts) {
+      const now = new Date().toISOString()
+      const claim = await db.from("todos").insert({ auto_key: `coach-report:${date}:${p}`, label: `Coach report sent: ${p} (${date})`, source: "auto", date, done: true, done_at: now })
+      if (claim.error) { results.push({ part: p, ok: false, error: "already sent today" }); continue }
       try { await sendPart(p); results.push({ part: p, ok: true }) } catch (e) { results.push({ part: p, ok: false, error: e instanceof Error ? e.message : String(e) }) }
     }
-    return { warning: "coach_report_log table missing: run supabase/coach-report-log.sql", results }
+    return { warning, results }
   }
   const byPart = new Map(rows.map((r) => [r.part, r]))
   for (const part of parts) {
