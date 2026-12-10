@@ -46,6 +46,11 @@ const fmtWhen = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(
 export function AlertsTab() {
   const [alerts, setAlerts] = useState<Alert[]>([])
   const [monitored, setMonitored] = useState(0)
+  // All live products (Shopify, all stores), so the card shows "723 of 1,184 live"
+  const [liveTotal, setLiveTotal] = useState<number | null>(null)
+  useEffect(() => {
+    fetch("/api/store-summary").then((r) => (r.ok ? r.json() : null)).then((j) => { const n = Number(j?.total?.live ?? j?.live); if (n > 0) setLiveTotal(n) }).catch(() => {})
+  }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
@@ -262,7 +267,7 @@ export function AlertsTab() {
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined, sub: sevOnly("critical") ? "Showing only critical · click again for all" : "Click to see only these", active: sevOnly("critical"), onClick: () => { if (sevOnly("critical")) setFSevF(EMPTY_FILTER); else { setFSev("critical"); setShowDone(false); jump("alert-list") } } },
         { label: "Today's batch", value: loading ? "—" : String(open.filter((x) => plan.get(x.id) !== "tomorrow").length), color: "var(--green)", sub: `Fixes that fit today's 15% in all stores · click to see`, onClick: () => jump("todays-batch") },
         { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify) · click to see` : "Click to see them", active: showDone, onClick: () => { const on = !showDone; setShowDone(on); if (on) jump("done-list") } },
-        { label: "Products monitored", value: loading ? "—" : String(monitored), sub: "Click to open the Numbers tab", onClick: () => { window.location.href = "/product-actions?tab=numbers" } },
+        { label: "Products with metrics", value: loading ? "—" : liveTotal ? `${monitored} of ${liveTotal.toLocaleString("en-GB")} live` : String(monitored), sub: "Sales or ad spend in the last 30 days · click to open the Numbers tab", onClick: () => { window.location.href = "/product-actions?tab=numbers" } },
       ]}
     >
       <FixBanner onApply={(ctx) => {
