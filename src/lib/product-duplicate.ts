@@ -8,6 +8,7 @@ import { findProductIds } from "@/lib/product-apply"
 import { generateListing, createDraftInShopify, adminUrl, type SourceProduct } from "@/lib/listing-workflow"
 import { getServiceClient } from "@/lib/supabase"
 import { newAngles, higgsfieldConfigured, isNoCredits } from "@/lib/higgsfield"
+import { newAnglesOpenAI, openaiImagesConfigured } from "@/lib/openai-images"
 
 type RestProduct = {
   title: string; body_html: string | null; vendor: string; product_type: string; tags: string
@@ -17,8 +18,9 @@ type RestProduct = {
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
 // Photos (owner, 10 Dec 2026, after Kevin: changing photos is optional): the copy keeps the original's photos in the
-// same order. Higgsfield adds a side and a back view, but only when the Higgsfield account has credits.
-export async function createBestsellerDuplicate(store: string, product_name: string, newPrice: number): Promise<{ title: string; url: string; aiPhotos: number; aiNote: string }> {
+// same order. Higgsfield adds a side and a back view when the Higgsfield account has credits; otherwise OpenAI's image
+// model (ChatGPT) makes them, when OPENAI_API_KEY is set (owner, 10 Dec 2026). Neither → no new photos.
+export async function createBestsellerDuplicate(store: string, product_name: string, newPrice: number): Promise<{ title: string; url: string; aiPhotos: number; aiNote: string; aiBy: string }> {
   const ids = await findProductIds(store, product_name, [])
   if (!ids.length) throw new Error("Product not found in Shopify by its title")
   const { product: p } = await shopify<{ product: RestProduct }>(store, `products/${ids[0]}.json`)
@@ -48,20 +50,32 @@ export async function createBestsellerDuplicate(store: string, product_name: str
     product_name, store, old_price: old, new_price: newPrice, change_pct: old ? Math.round(((newPrice - old) / old) * 1000) / 10 : null,
     rule: "duplicate", status: "duplicated", applied_at: new Date().toISOString(),
   }).then(() => {}, () => {})
-  // Higgsfield: a side and a back view made from the product's own photos, added to the draft (owner choice: 2 per copy)
-  let aiPhotos = 0, aiNote = ""
-  if (higgsfieldConfigured()) {
-    const own = (p.images || []).map((i) => i.src)
-    const r = await newAngles(own.slice(0, 3)).catch((e) => ({ photos: [], errors: [e instanceof Error ? e.message : String(e)] }))
-    const pid = draft.id.split("/").pop()
-    for (const ph of r.photos) {
-      try {
-        await shopify(store, `products/${pid}/images.json`, { method: "POST", body: { image: { src: ph.url, alt: `${listing.title} - ${ph.label}` } } })
-        aiPhotos++
-      } catch (e) { r.errors.push(`${ph.label}: adding to Shopify failed (${e instanceof Error ? e.message.slice(0, 80) : String(e)})`) }
-    }
-    // No credits: skipped, nothing charged, not an error
-    aiNote = r.errors.some(isNoCredits) ? "skipped: no Higgsfield credits" : r.errors.join("; ")
+  // New angles: Higgsfield first; no credits (or not connected) → OpenAI (ChatGPT images). Owner choice: 2 per copy.
+  let aiPhotos = 0, aiNote = "", aiBy = ""
+  const own = (p.images || []).map((i) => i.src)
+  const pid = draft.id.split("/").pop()
+  const add = async (image: Record<string, string>, label: string, errs: string[]) => {
+    try {
+      await shopify(store, `products/${pid}/images.json`, { method: "POST", body: { image: { ...image, alt: `${listing.title} - ${label}` } } })
+      aiPhotos++
+    } catch (e) { errs.push(`${label}: adding to Shopify failed (${e instanceof Error ? e.message.slice(0, 80) : String(e)})`) }
   }
-  return { title: listing.title, url: adminUrl(store, draft.id), aiPhotos, aiNote }
+  let hfSkipped = !higgsfieldConfigured()
+  const aiNotes: string[] = []
+  if (!hfSkipped) {
+    const r = await newAngles(own.slice(0, 3)).catch((e) => ({ photos: [], errors: [e instanceof Error ? e.message : String(e)] }))
+    for (const ph of r.photos) await add({ src: ph.url }, ph.label, r.errors)
+    if (r.photos.length) aiBy = "Higgsfield"
+    // No credits: skipped, nothing charged, not an error
+    if (r.errors.some(isNoCredits)) { hfSkipped = true; aiNotes.push("Higgsfield skipped: no credits") }
+    else if (r.errors.length) aiNotes.push(`Higgsfield ${r.errors.join("; ")}`)
+  }
+  if (hfSkipped && !aiPhotos && openaiImagesConfigured()) {
+    const r = await newAnglesOpenAI(own.slice(0, 3))
+    for (const ph of r.photos) await add({ attachment: ph.attachment, filename: `${pid}-${ph.label.replace(/\s+/g, "-")}.png` }, ph.label, r.errors)
+    if (r.photos.length) aiBy = "ChatGPT (OpenAI)"
+    if (r.errors.length) aiNotes.push(`OpenAI ${r.errors.join("; ")}`)
+  } else if (hfSkipped && !aiPhotos) aiNotes.push("no new angles: no Higgsfield credits and OpenAI isn't connected")
+  aiNote = aiNotes.join(" · ")
+  return { title: listing.title, url: adminUrl(store, draft.id), aiPhotos, aiNote, aiBy }
 }

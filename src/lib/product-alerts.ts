@@ -439,8 +439,8 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
         `#${d.rank} bestseller in ${d.store}: ${d.units_sold} sold in 30 days. COGS is ${d.cogs_pct_now}% of today's price.`,
         `Kevin: duplicate your top 10 bestsellers at a higher price (28–30% COGS) with a slightly different title and description; those often pick up too.`,
       ],
-      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt and the same photos. When the Higgsfield account has credits, a side and a back view are added too (skipped otherwise). The original stays as it is. It takes 1 place in today's 15% batch; connect it in USAdrop before you publish it.`,
-      caveat: "Kevin: no issue for GMC. New photos are optional. Check any Higgsfield photo in the draft before you publish: delete it if it doesn't show the product exactly as it ships.",
+      fix: `Tick it and click the store's Approve and apply: a new product is made as a DRAFT at ${c}${d.duplicate_price}, with a new title and description from your GMC SEO prompt and the same photos. A side and a back view are added too: by Higgsfield when it has credits, otherwise by ChatGPT (OpenAI) when its key is set; skipped if neither. The original stays as it is. It takes 1 place in today's 15% batch; connect it in USAdrop before you publish it.`,
+      caveat: "Kevin: no issue for GMC. New photos are optional. Check any AI photo (Higgsfield or ChatGPT) in the draft before you publish: delete it if it doesn't show the product exactly as it ships.",
       apply: { kind: "duplicate" as const, old_price: d.current_price, new_price: d.duplicate_price, rule: "Bestseller duplicate" },
     } satisfies Alert
   })

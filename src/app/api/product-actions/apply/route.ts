@@ -40,7 +40,7 @@ async function applyOne(req: NextRequest, it: Item): Promise<Result> {
     const d = await createBestsellerDuplicate(it.store, it.product, Number(it.new_price))
     // A duplicate takes 1 place in the day's 15% (owner): logged, so the batch is rebuilt with the room that's left
     await logFeedChange({ store: it.store, product_id: d.url.split("/").pop() || it.id, title: d.title, kind: "publish", old_value: null, new_value: String(it.new_price), reason: "Bestseller duplicate made (draft)" }, BY).catch(() => {})
-    return { id: it.id, ok: true, status: "applied", msg: `Draft made: ${d.title}${d.aiPhotos ? ` · + ${d.aiPhotos} new angle${d.aiPhotos === 1 ? "" : "s"} by Higgsfield` : ""}${d.aiNote ? ` · Higgsfield ${d.aiNote}` : ""} · ${d.url}` }
+    return { id: it.id, ok: true, status: "applied", msg: `Draft made: ${d.title}${d.aiPhotos ? ` · + ${d.aiPhotos} new angle${d.aiPhotos === 1 ? "" : "s"} by ${d.aiBy}` : ""}${d.aiNote ? ` · ${d.aiNote}` : ""} · ${d.url}` }
   }
   const ids = await findProductIds(it.store, it.product, it.product_ids || [])
   if (!ids.length) return { id: it.id, ok: false, status: "failed", msg: "Product not found in Shopify by its title" }
