@@ -208,7 +208,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
       body: JSON.stringify({ action: "add", domain: s.domain, name: s.name, market, niche: f.niche, keyword: activeKw, monthly_visits: f.visits, tp_reviews: f.tp, products: s.products }),
     })
     const j = await r.json()
-    setForms((x) => ({ ...x, [s.domain]: { ...f, busy: false, done: r.ok ? (j.passes ? "Added · passes the rule" : "Added · check visits and reviews") : `Couldn't add: ${j.error}` } }))
+    setForms((x) => ({ ...x, [s.domain]: { ...f, busy: false, done: r.ok ? "Added to the tracker" : `Couldn't add: ${j.error}` } }))
     if (r.ok) setStores((x) => x.map((y) => (y.domain === s.domain ? { ...y, tracked: true, trackedStatus: "new" } : y)))
   }
 
@@ -403,7 +403,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
       {stores.length > 0 && (
         <Panel
           title="3. Check and add"
-          sub="Rule (competitor-check): add a store when it is a Shopify fashion store for this market AND has 20k+ visits a month OR 50+ Trustpilot reviews. 1. Fill in what you find. 2. Click Add to tracker."
+          sub="Add every Shopify fashion store for this market. There is no minimum for visits or reviews. Leave out big marketplaces, affiliate brands (like Miinto), eBay sellers and non-fashion stores. 1. Fill in the visits and Trustpilot reviews you find. 2. Click Add to tracker."
           pad={false}
         >
           <table className="w-full">
@@ -442,7 +442,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                           <input value={f?.visits || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, visits: e.target.value } }))} placeholder="visits/month" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
                           <input value={f?.tp || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, tp: e.target.value } }))} placeholder="Trustpilot reviews" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
                           <a href={`https://www.trustpilot.com/review/${s.domain}`} target="_blank" rel="noreferrer" className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }}>Trustpilot</a>
-                          {(visits > 0 || tp > 0) && <Badge tone={passes ? "green" : "red"}>{passes ? "passes the rule" : "below the rule"}</Badge>}
+                          {(visits > 0 || tp > 0) && <span title="Information only: every fashion store is added. 20K+ visits or 50+ reviews is the old bar for a big store."><Badge tone={passes ? "green" : "grey"}>{passes ? "big store" : "smaller store"}</Badge></span>}
                         </div>
                       )}
                     </td>
@@ -453,7 +453,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                       {f?.done ? (
                         <span className="text-[11.5px]" style={{ color: f.done.startsWith("Couldn") ? "var(--red)" : "var(--green)" }}>{f.done}</span>
                       ) : !s.tracked ? (
-                        <Button size="sm" variant={passes ? "primary" : "secondary"} disabled={f?.busy || !s.shopify} onClick={() => add(s)}>Add to tracker</Button>
+                        <Button size="sm" variant="primary" disabled={f?.busy || !s.shopify} onClick={() => add(s)}>Add to tracker</Button>
                       ) : (
                         <Link href="/competitors" className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Open tracker</Link>
                       )}
