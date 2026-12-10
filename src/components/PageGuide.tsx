@@ -9,13 +9,16 @@ import { PAGE_GUIDES } from "@/lib/page-guides"
 
 const HEAD = "text-[11px] font-semibold uppercase tracking-[0.06em]"
 
-function Steps({ items }: { items: string[] }) {
+const RED = { background: "#e5484d", color: "#fff" }
+const BLUE = { background: "rgba(10,132,255,0.18)", color: "#64b5ff" }
+
+function Steps({ items, red }: { items: string[]; red?: boolean }) {
   return (
     <ol className="mt-2 space-y-1.5">
       {items.map((s, i) => (
         <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
           <span className="shrink-0 w-5 h-5 mt-[1px] rounded-full grid place-items-center text-[11px] font-semibold tabular-nums"
-            style={{ background: "rgba(10,132,255,0.18)", color: "#64b5ff" }}>{i + 1}</span>
+            style={red ? RED : BLUE}>{i + 1}</span>
           <span>{s}</span>
         </li>
       ))}
@@ -58,10 +61,25 @@ export function PageGuide() {
         </button>
       </div>
 
+      {guide.shot && (
+        <figure className="mt-4">
+          <a href={guide.shot.src} target="_blank" rel="noreferrer" title="Open the picture full size"
+            className="relative block rounded-xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.1)" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={guide.shot.src} alt={guide.shot.caption} className="block w-full h-auto" loading="lazy" />
+            {guide.shot.marks.map((m) => (
+              <span key={`${m.n}-${m.x}-${m.y}`} className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full grid place-items-center text-[12px] font-bold tabular-nums"
+                style={{ left: `${m.x}%`, top: `${m.y}%`, ...RED, boxShadow: "0 0 0 2px rgba(255,255,255,0.9), 0 2px 6px rgba(0,0,0,0.5)" }}>{m.n}</span>
+            ))}
+          </a>
+          <figcaption className="mt-1.5 text-[12px]" style={{ color: "var(--text-dim)" }}>{guide.shot.caption} · the red numbers match the steps below</figcaption>
+        </figure>
+      )}
+
       <div className={`mt-4 grid gap-x-8 gap-y-4 ${side ? "lg:grid-cols-2" : ""}`}>
         <div>
           <div className={HEAD} style={{ color: "var(--text-dim)" }}>How to use it</div>
-          <Steps items={guide.steps} />
+          <Steps items={guide.steps} red={!!guide.shot} />
           {guide.parts?.map((p) => (
             <div key={p.title} className="mt-4">
               <div className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>{p.title}</div>

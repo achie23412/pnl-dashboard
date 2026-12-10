@@ -10,6 +10,9 @@ export type PageGuide = {
   parts?: { title: string; steps: string[] }[] // a tab or part of the page, with its own steps
   watch?: string[] // what to look out for
   connects?: { label: string; href: string; why: string }[] // how it connects to other pages
+  // A picture of the page with red numbers on it, like Kevin's guide. Each mark is a step number placed at
+  // x/y in % of the picture. Pictures live in public/guides/ (behind the login like every page).
+  shot?: { src: string; caption: string; marks: { n: number; x: number; y: number }[] }
 }
 
 export const PAGE_GUIDES: Record<string, PageGuide> = {
@@ -282,6 +285,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Seasons", href: "/season-board", why: "uses these stores' visits to show which clothing types are starting their season" },
       { label: "Product Importer", href: "/product-importer", why: "import a competitor product you want to sell (or keep it under Saved for later on Product Ideas)" },
     ],
+    shot: {
+      src: "/guides/competitors.jpg",
+      caption: "Competitors, sorted by visits",
+      marks: [{ n: 1, x: 13.8, y: 56.3 }, { n: 2, x: 30.4, y: 44 }, { n: 3, x: 13.8, y: 60.9 }, { n: 4, x: 13.8, y: 65.1 }, { n: 5, x: 28.2, y: 75.5 }, { n: 6, x: 86.3, y: 75.5 }, { n: 8, x: 89.7, y: 75.5 }, { n: 9, x: 90.7, y: 9.7 }],
+    },
     when: "Weekly",
     who: "Owner",
   },
@@ -331,6 +339,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { label: "Seasons", href: "/season-board", why: "the keywords and their monthly searches come from there" },
       { label: "Product Ideas", href: "/opportunities", why: "the products competitors sell for a keyword" },
     ],
+    shot: {
+      src: "/guides/find-competitors.jpg",
+      caption: "Find Competitors, Find stores tab (boxes 2 and 3 are further down the page)",
+      marks: [{ n: 1, x: 89.1, y: 10.1 }, { n: 2, x: 25.9, y: 33.6 }, { n: 3, x: 38, y: 33.6 }, { n: 4, x: 14.7, y: 57.8 }, { n: 5, x: 81.9, y: 70.1 }],
+    },
     when: "A few keywords every day (from the to-do)",
     who: "Owner",
   },
