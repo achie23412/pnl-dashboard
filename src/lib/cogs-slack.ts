@@ -7,7 +7,8 @@ import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
 import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 import { cogsHighProducts, type IssueInput } from "./issue-todos"
-import { PRICE_REPLY_HOURS, PRICE_CHANNEL_SHIPGOODS, PRICE_CHANNEL_USADROP, type PriceData } from "./price-deductions"
+import { PRICE_REPLY_HOURS, type PriceData } from "./price-deductions"
+import { channelId, channelName } from "./slack-channels"
 
 const MAX_PER_DAY = 5
 const usd = (n: number) => `$${n.toFixed(2)}`
@@ -39,7 +40,8 @@ export async function runCogsSlack(origin: string, headers: Record<string, strin
   const errors: string[] = []
   for (const p of list.slice(0, room)) {
     const usadrop = hasSwitched(sw, p.store)
-    const channel = usadrop ? PRICE_CHANNEL_USADROP : PRICE_CHANNEL_SHIPGOODS
+    let channel: string
+    try { channel = await channelId(channelName("price-deductions", usadrop ? "usadrop" : "shipgoods")) } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); break }
     const variants = p.variants.map((v) => v.variant_title).filter(Boolean)
     const text = [
       `:chart_with_downwards_trend: *PRICE REQUEST: ${p.title}*`,
@@ -49,6 +51,10 @@ export async function runCogsSlack(origin: string, headers: Record<string, strin
       "`Old price | New price | Supplier | Valid from`",
       `_Please reply within ${PRICE_REPLY_HOURS} hours._`,
     ].join("\n")
+    // Claim first (unique todos key): a product is asked once, ever, even if two runs start at the same moment
+    const claimKey = `slack:cogs:${p.store}|${p.title.toLowerCase()}`.slice(0, 300)
+    const claim = await db.from("todos").insert({ auto_key: claimKey, label: `COGS price asked in Slack: ${p.store} ${p.title}`.slice(0, 300), source: "auto", date: today, done: true, done_at: now() })
+    if (claim.error) continue
     try {
       const ts = await postText(channel, text)
       const prev = flagOf.get(`${p.store}|${p.title.toLowerCase()}`)
@@ -65,6 +71,7 @@ export async function runCogsSlack(origin: string, headers: Record<string, strin
       posted++
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
+      await db.from("todos").delete().eq("auto_key", claimKey) // not posted: next run tries again
       errors.push(/not_in_channel|channel_not_found/.test(msg) ? `${msg}: add the PnL Coach Report app to ${usadrop ? "#usadrop-price-deductions" : "#price-deductions"}` : msg)
       break
     }

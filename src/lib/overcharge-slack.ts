@@ -72,25 +72,28 @@ export async function runOverchargeSlack(origin: string, headers: Record<string,
   let posted = 0, orders = 0
   const errors: string[] = []
   for (const [store, all] of Array.from(byStore)) {
-    const list = all.sort((a, b) => a.date.localeCompare(b.date)).slice(0, MAX_LINES)
     // These invoices come from ShipGoods (supplier-data), also old ones after a store switched to USAdrop:
     // the refund is owed by ShipGoods, so they always go to ShipGoods' #supplier-payments.
     const channel = OVERCHARGE_CHANNEL_SHIPGOODS
+    // Claim first (unique todos key per invoice): only invoices this run claimed are posted, never twice
+    const now = new Date().toISOString()
+    const mine: Inv[] = []
+    for (const inv of all.sort((a, b) => a.date.localeCompare(b.date))) {
+      if (mine.length >= MAX_LINES) break
+      const { error } = await db.from("todos").insert({ auto_key: keyOf(inv), label: `Posted overcharge in Slack: ${store} #${inv.order_id_in_shop}`.slice(0, 300), source: "auto", date: now.slice(0, 10), done: true, done_at: now })
+      if (!error) mine.push(inv)
+    }
+    if (!mine.length) continue
     try {
-      await postText(channel, message(store, list))
+      await postText(channel, message(store, mine))
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
+      await db.from("todos").delete().in("auto_key", mine.map(keyOf)) // not posted: next run tries again
       errors.push(/not_in_channel|channel_not_found/.test(msg) ? `${msg}: add the PnL Coach Report app to #supplier-payments` : `${store}: ${msg}`)
       continue
     }
     posted++
-    orders += list.length
-    const now = new Date().toISOString()
-    const { error } = await db.from("todos").upsert(
-      list.map((inv) => ({ auto_key: keyOf(inv), label: `Posted overcharge in Slack: ${store} #${inv.order_id_in_shop}`.slice(0, 300), source: "auto", date: now.slice(0, 10), done: true, done_at: now })),
-      { onConflict: "auto_key" },
-    )
-    if (error) errors.push(`${store}: posted, but couldn't save it as posted: ${error.message}`)
+    orders += mine.length
   }
   return { posted, orders, waiting: todo.length - orders, errors }
 }

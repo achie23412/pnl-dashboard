@@ -12,7 +12,8 @@ export type IssueInput = {
     invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string; amount?: number; charged_quoted_lines?: number; quoted_total?: number | null }[]
   } | null
   overchargePosted?: string[] | null
-  addressSent?: string[] | null // "<store>:<order>" already sent to Angel in #cs-angel (todos "slack:address:…") // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
+  slackMissing?: string[] | null // supplier/team channels the bot isn't in (src/lib/slack-channels.ts)
+  addressSent?: string[] | null // "<store>:<order>" already posted in #address-errors / #usadrop-address-errors (todos "slack:address:…") // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
   priceFlags?: { store: string; product_title: string }[] // price-deduction flags already logged
   supplyChain?: {
     orders: { order_number: string; store: string; status: string; age_hours: number }[]
@@ -219,6 +220,20 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     })
   }
 
+  // ---- Slack: the bot must be in every supplier channel, or its posts there fail ----
+  if (input.slackMissing?.length) {
+    out.push({
+      key: keyOf("slack-missing", "all", input.slackMissing),
+      title: `Add the Slack bot to ${plural(input.slackMissing.length, "channel")}`,
+      why: `The automatic posts (address errors, price requests, overcharges, quality checks) can't go to: ${input.slackMissing.map((c) => `#${c}`).join(", ")}.`,
+      source: "Slack channel check",
+      priority: "high",
+      fix: "In Slack, open each channel → channel name → Integrations → Add apps → PnL Coach Report. The to-do disappears by itself once the bot is in all of them.",
+      href: "/workflows",
+      hrefLabel: "Workflows",
+    })
+  }
+
   // ---- Supplier costs and invoices ----
   if (input.supplier) {
     // Same rule as the daily Slack post (src/lib/overcharge-slack.ts): only orders that cost more than quoted AS A
@@ -286,7 +301,7 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
 
   // ---- Supply chain (ShipGoods) ----
   if (input.supplyChain) {
-    // Address errors go to Angel in #cs-angel automatically (src/lib/address-slack.ts, every 2 hours); only orders
+    // Address errors are posted for Angel in #address-errors / #usadrop-address-errors (by order number) automatically (src/lib/address-slack.ts, every 2 hours); only orders
     // not sent yet are a to-do, plus ones Angel has had for over 2 days without the address being fixed.
     const sent = new Set((input.addressSent || []).map(String))
     const addrAll = ours(input.supplyChain.orders).filter((o) => o.status === "address_error")
@@ -297,14 +312,14 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
         key: keyOf("address-error", store, xs.map((o) => o.order_number)),
         title: waiting.length === xs.length
           ? `Address still wrong on ${plural(xs.length, "order")} after Angel's email`
-          : `Fix the address on ${plural(xs.length, "order")} (not sent to Angel yet)`,
-        why: `ShipGoods can't ship until the address is fixed: ${list(xs.map((o) => o.order_number))}.${waiting.length ? ` Angel got ${waiting.length === xs.length ? "them" : waiting.length} in #cs-angel; no new address yet.` : ""}`,
-        source: "Order Issues: address errors · #cs-angel",
+          : `Fix the address on ${plural(xs.length, "order")} (not posted in Slack yet)`,
+        why: `Can't ship until the address is fixed: ${list(xs.map((o) => o.order_number))}.${waiting.length ? ` Posted for Angel in #address-errors${waiting.length === xs.length ? "" : ` (${waiting.length})`}; no new address yet.` : ""}`,
+        source: "Order Issues: address errors · Slack #address-errors",
         priority: "high",
         store,
         fix: waiting.length === xs.length
-          ? "Check with Angel in #cs-angel whether the customer answered. No answer after 3 days: cancel and refund the order."
-          : "The bot sends these to Angel in #cs-angel every 2 hours with a ready email. Still here after that? Check that the PnL Coach Report app is in #cs-angel.",
+          ? "Check the order's thread in #address-errors: did the customer answer? No answer after 3 days: cancel and refund the order."
+          : "The bot posts these every 2 hours in #address-errors (ShipGoods orders) or #usadrop-address-errors (from the USAdrop switch order on), with a ready email for Angel. Still here after that? The bot isn't in that channel: add the PnL Coach Report app.",
         href: "/order-issues",
         hrefLabel: "Order Issues",
       })
