@@ -14,7 +14,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -290,14 +290,7 @@ export function AlertsTab() {
   // Owner's order (2026-12-10): 1 GMC fixes (Google rejected it), 2 urgent drafts (critical: spending with no
   // sales or losing money), 3 Price Ladder steps due today, 4 other drafts, 5 price changes,
   // then 6 variant price fixes (owner, 11 Dec 2026: one price per product, max 70% off; "for the next ones"). Within a group: euros at stake.
-  const tier = (a: Alert): number => {
-    const k = actionOf(a)
-    // Broken live prices first in every batch until they're all fixed (owner, 11 Dec 2026: "find all these issues and
-    // do them ready for next batch"; was today only)
-    if (k === "variants") return -1
-    if (k === "raise" && a.rule === "Losing money on every sale") return 0.5 // every order costs money: right after GMC fixes (owner, 11 Dec 2026)
-    return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : k === "duplicate" ? 6 : 7
-  }
+  const tier = batchTier
   openAll.sort((a, b) => tier(a) - tier(b) || (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
   // One action per product (drafting it makes a fix or price raise pointless)
   const { keep: deduped, covered } = onePerProduct(openAll)
@@ -306,10 +299,12 @@ export function AlertsTab() {
   const rankOf = new Map(open.map((a, i) => [a.id, i + 1]))
   // Today's batch per store: every feed change (draft, fix, raise) in rank order until the store's 15% room is used
   // Today's 30 (override) counts what already changed today, so a finished store doesn't refill
-  const plan = planToday(open, room, appliedOk)
+  // Only needed fixes get a place; optional ones never use the store's room
+  const plan = planToday(open.filter(batchNeeded), room, appliedOk)
+  const inBatch = (a: Alert) => batchNeeded(a) && plan.get(a.id) !== "tomorrow"
   const batchStores = Array.from(new Set(open.map((a) => a.store))).sort((x, y) =>
-    open.filter((a) => a.store === y && plan.get(a.id) !== "tomorrow").reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
-    open.filter((a) => a.store === x && plan.get(a.id) !== "tomorrow").reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0))
+    open.filter((a) => a.store === y && inBatch(a)).reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
+    open.filter((a) => a.store === x && inBatch(a)).reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0))
   const matchesFilters = (a: Alert) => passes(fStore, a.store) && passes(fSev, a.severity)
   const visible = open.filter(matchesFilters)
   const visibleDone = done.filter(matchesFilters)
@@ -326,7 +321,7 @@ export function AlertsTab() {
         // Click a tile → the list below shows exactly those (click again = all)
         { label: "Fixes to do", value: loading ? "—" : String(open.length), sub: "Click to see all open alerts", active: !fSev.values.length && !fStore.values.length && !showDone, onClick: () => { setFSevF(EMPTY_FILTER); setFStoreF(EMPTY_FILTER); setShowDone(false); jump("alert-list") } },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined, sub: sevOnly("critical") ? "Showing only critical · click again for all" : "Click to see only these", active: sevOnly("critical"), onClick: () => { if (sevOnly("critical")) setFSevF(EMPTY_FILTER); else { setFSev("critical"); setShowDone(false); jump("alert-list") } } },
-        { label: "Today's batch", value: loading ? "—" : String(open.filter((x) => plan.get(x.id) !== "tomorrow").length), color: "var(--green)", sub: `Fixes that fit today's 15% in all stores · click to see`, onClick: () => jump("todays-batch") },
+        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: `Fixes that fit today's 15% in all stores · click to see`, onClick: () => jump("todays-batch") },
         { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify) · click to see` : "Click to see them", active: showDone, onClick: () => { const on = !showDone; setShowDone(on); if (on) jump("done-list") } },
         { label: "Products with metrics", value: loading ? "—" : liveTotal ? `${monitored} of ${liveTotal.toLocaleString("en-GB")} live` : String(monitored), sub: "Sales or ad spend in the last 30 days · click to open the Numbers tab", onClick: () => { window.location.href = "/product-actions?tab=numbers" } },
       ]}
@@ -374,11 +369,11 @@ export function AlertsTab() {
           </div>
           <div className="grid gap-3 lg:grid-cols-2">
             {batchStores.map((store) => {
-              const today = open.filter((a) => a.store === store && plan.get(a.id) !== "tomorrow")
+              const today = open.filter((a) => a.store === store && inBatch(a))
               // Everything in the batch counts toward the store's 15%, duplicates included (owner, 10 Dec 2026)
               const feedToday = today.length
               const dupToday = today.filter((a) => actionOf(a) === "duplicate").length
-              const later = open.filter((a) => a.store === store && plan.get(a.id) === "tomorrow").length
+              const later = open.filter((a) => a.store === store && batchNeeded(a) && plan.get(a.id) === "tomorrow").length
               const r = room[store]
               const eur = today.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
               return (
@@ -570,7 +565,8 @@ export function AlertsTab() {
                   <Badge tone={actionOf(a) === "draft" ? "red" : actionOf(a) === "fix" ? "amber" : "blue"}>{ACTION_LABEL[actionOf(a)]}</Badge>
                   <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.issue}</span>
                   <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>· {a.rule}</span>
-                  {plan.get(a.id) === "today" && <Badge tone="green">In today&apos;s batch</Badge>}
+                  {!batchNeeded(a) && <Badge tone="grey" title="Not really needed now: it never takes a place in a batch. Apply it from Prices if you want it.">Optional: not in a batch</Badge>}
+                  {batchNeeded(a) && plan.get(a.id) === "today" && <Badge tone="green">In today&apos;s batch</Badge>}
                   {plan.get(a.id) === "tomorrow" && <Badge tone="amber">Wait: today&apos;s 15% is used, do it tomorrow</Badge>}
                   <span className="ml-auto">
                     <Button size="sm" onClick={() => setDone(a, true)} title="Done. It stays done. It also closes by itself once Shopify shows the product as draft.">

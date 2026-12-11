@@ -94,6 +94,7 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     await internal(ctx, "/api/price-suggestions", "POST", {
       product_name: it.product, store: it.store, old_price: oldP, new_price: newP,
       change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual",
+      ...(it.urgent ? { urgent: true } : {}),
       ...(multi ? { target_price: it.target_price, all_steps: it.all_steps } : {}),
     })
   }

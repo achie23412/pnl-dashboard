@@ -59,6 +59,7 @@ export interface ApplyPayload {
   rule_id?: string; rule?: string
   target_price?: number | null; all_steps?: { price: number }[]
   ladder_id?: number
+  urgent?: boolean // loses money on every sale: skips the 7-day wait when it's logged
 }
 
 // Products disapproved in Google Merchant Center (from /api/gmc-disapproved) as critical alerts
@@ -407,6 +408,31 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
 
 // Alerts whose fix changes the Google feed (drafting): these use up the 15% daily feed room
 const DRAFT_RULES = /\|(r1|r4|r8)$/ // r7 / r10 only flag 1.9+ ROAS products now: Kevin keeps those live
+// Only what's really needed goes into a batch (owner, 11 Dec 2026: "most critical first and not really needed then
+// don't put it"). Needed: Google rejections, broken live prices, loses-money raises, drafts, due ladder steps and
+// high-priority exact price changes (COGS 70%+, review raise, losing margin). Not needed: "watch", bestseller
+// duplicates, plain raise/lower without an exact price, and normal-priority market nudges (under/over market band):
+// they stay in the list as optional and never take a place in a batch.
+export const batchNeeded = (a: Alert): boolean => {
+  const k = actionOf(a)
+  if (k === "watch" || k === "duplicate") return false
+  if (k === "raise" || k === "lower") return !!a.apply && (a.rule === "Losing money on every sale" || a.severity !== "info")
+  return true
+}
+// Batch order, most critical first (owner, 11 Dec 2026). Within a tier: euros per month at stake.
+// 0 Google rejected it (no traffic at all) · 1 broken live price (GMC price mismatch risk, shoppers see another price)
+// · 2 loses money on every sale · 3 urgent drafts (spend, no sales) · 4 Price Ladder step due · 5 other drafts
+// · 6 needed price changes · 9 optional (not in a batch)
+export const batchTier = (a: Alert): number => {
+  if (!batchNeeded(a)) return 9
+  const k = actionOf(a)
+  if (k === "fix") return 0
+  if (k === "variants") return 1
+  if (k === "raise" && a.rule === "Losing money on every sale") return 2
+  if (k === "draft") return a.severity === "critical" ? 3 : 5
+  if (k === "ladder") return 4
+  return 6
+}
 export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate"
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
@@ -457,7 +483,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       fix: `Check the competitor price, then tick it and click the store's Approve and apply (all variants; compare-at moves with it). If it can't sell at this price, pause its ads or draft it instead.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Counts toward today's 15%.`,
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
-      apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [] },
+      apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [], urgent: true },
       numbers: { spend30: p.metrics.ad_spend, revenue30: p.metrics.ad_spend * p.metrics.roas, units30: p.metrics.units_sold, beRoas: p.metrics.be_roas },
     } satisfies Alert
     return {

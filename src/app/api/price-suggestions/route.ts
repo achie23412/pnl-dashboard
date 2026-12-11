@@ -392,6 +392,20 @@ export async function GET(req: NextRequest) {
     // Compare-at: read live per store, then what to do with it at the new price
     const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
     const live = await liveCompareAt(suggestions.map((s) => s.store)).catch(() => new Map())
+    // Already done in Shopify (owner, 11 Dec 2026: C&C suit live £149.95 and W&F overcoat €200.95 still showed
+    // "raise £54.95 → £149.95"): the sale price lags behind the live price, so a raise whose live price is already at or
+    // above the target (or a cut already at or below it) is dropped, and a live price that moved part of the way is used.
+    for (let i = suggestions.length - 1; i >= 0; i--) {
+      const s = suggestions[i]
+      const livePrice = live.get(s.store)?.get(normTitle(s.product_name))?.price
+      if (!livePrice) continue
+      const up = s.change_pct > 0
+      if (up ? livePrice >= s.suggested_price - 0.01 : livePrice <= s.suggested_price + 0.01) { suggestions.splice(i, 1); continue }
+      if (Math.abs(livePrice - s.current_price) > 0.01) {
+        s.current_price = livePrice
+        s.change_pct = Math.round(((s.suggested_price - livePrice) / livePrice) * 1000) / 10
+      }
+    }
     for (const s of suggestions) {
       const m = live.get(s.store)
       const hit = m?.get(normTitle(s.product_name))
@@ -430,7 +444,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json()
-  const { product_name, store, old_price, new_price, change_pct, rule, target_price, all_steps } = body
+  const { product_name, store, old_price, new_price, change_pct, rule, target_price, all_steps, urgent } = body
 
   if (!product_name || !store || !old_price || !new_price) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
@@ -450,7 +464,8 @@ export async function POST(req: NextRequest) {
     .order("created_at", { ascending: false })
     .limit(1)
 
-  if (recent && recent.length > 0) {
+  // Urgent (loses money on every sale) skips the 7-day wait: the Shopify price is already written when this logs it
+  if (recent && recent.length > 0 && !urgent) {
     const cooldownEnd = new Date(new Date(recent[0].created_at).getTime() + 7 * 86400000)
     return NextResponse.json({
       error: `Price was changed on ${new Date(recent[0].created_at).toLocaleDateString()}. Cooldown until ${cooldownEnd.toLocaleDateString()}.`,
