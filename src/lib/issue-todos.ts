@@ -9,8 +9,9 @@ export type IssueInput = {
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
     products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number }[]
-    invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string }[]
+    invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string; amount?: number; charged_quoted_lines?: number; quoted_total?: number | null }[]
   } | null
+  overchargePosted?: string[] | null // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
   priceFlags?: { store: string; product_title: string }[] // price-deduction flags already logged
   supplyChain?: {
     orders: { order_number: string; store: string; status: string; age_hours: number }[]
@@ -219,16 +220,22 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
 
   // ---- Supplier costs and invoices ----
   if (input.supplier) {
-    const overQuote = ours(input.supplier.invoices).filter((i) => i.has_price_discrepancy)
+    // Same rule as the daily Slack post (src/lib/overcharge-slack.ts): only orders that cost more than quoted AS A
+    // WHOLE (over $0.50 and 3%). Orders the bot already posted in #supplier-payments are handled there, so they're
+    // not a to-do (owner, 11 Dec 2026: "these can be sent automatic in the right slack channels right?").
+    const posted = new Set((input.overchargePosted || []).map(String))
+    const extra = (i: (typeof input.supplier.invoices)[number]) => (i.charged_quoted_lines ?? i.amount ?? 0) - (i.quoted_total ?? 0)
+    const overQuote = ours(input.supplier.invoices).filter((i) =>
+      i.has_price_discrepancy && extra(i) > 0.5 && extra(i) > 0.03 * (i.quoted_total ?? 0) && !posted.has(String(i.id)))
     for (const [store, xs] of Array.from(byStore(overQuote))) {
       out.push({
         key: keyOf("over-quote", store, xs.map((i) => i.id)),
-        title: `Supplier charged above quote on ${plural(xs.length, "invoice")}`,
-        why: `Orders ${list(xs.map((i) => i.order_number))} cost more than the launch-sheet quote (>$0.50 and >3%).`,
-        source: "COGS Invoices: charged above quote",
+        title: `Supplier charged above quote on ${plural(xs.length, "order")} (not posted in Slack yet)`,
+        why: `Orders ${list(xs.map((i) => i.order_number))} cost more than the quote in total (>$0.50 and >3%), and the bot hasn't posted them in #supplier-payments yet.`,
+        source: "COGS Invoices: charged above quote · Slack post 09:45",
         priority: "high",
         store,
-        fix: "On COGS Invoices, check the lines marked over quote and ask the supplier for the difference back.",
+        fix: "The bot posts these in the supplier's #supplier-payments channel every day at 09:45 Amsterdam. Still here after that? Open COGS Invoices and press the Slack button, or check that the PnL Coach Report app is in that channel.",
         href: "/cogs-invoices",
         hrefLabel: "COGS Invoices",
       })

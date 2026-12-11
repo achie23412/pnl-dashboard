@@ -44,7 +44,8 @@ export async function GET(req: NextRequest) {
   const cookie = req.headers.get("cookie") || ""
   const db = getServiceClient()
 
-  const [refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop] = await Promise.all([
+  const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop] = await Promise.all([
+    db.from("todos").select("auto_key").like("auto_key", "slack:overcharge:%").limit(5000),
     db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by,refund_confirmed_at").gte("refund_date", daysAgo(45)),
     db.from("refunds").select("store,order_id,amount,date").eq("source", "shopify").gte("date", daysAgo(14)),
     db.from("cs_refunds").select("shopify_order_id").gte("refund_date", daysAgo(30)),
@@ -68,6 +69,7 @@ export async function GET(req: NextRequest) {
     refunds: refunds.data || [],
     unloggedShopifyRefunds: unlogged,
     supplier,
+    overchargePosted: overchargePosted.error ? null : (overchargePosted.data || []).map((r) => String(r.auto_key).slice("slack:overcharge:".length)),
     priceFlags: priceFlags.data || [],
     supplyChain,
     disputes: disputes?.disputes || null,
