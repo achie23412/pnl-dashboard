@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { useState, useEffect, useRef } from "react"
 import { db } from "@/lib/db-client"
 import { CS_PAGES } from "@/lib/cs-access"
+import { SUPPLIER_PAGES } from "@/lib/supplier-access"
 import { fireLive, isUserEditing, liveListenerCount, isChangeRequest } from "@/lib/live"
 
 const TICK_MS = 60_000 // pages re-read their data every minute
@@ -56,6 +57,10 @@ function LadderIcon() {
 }
 function TargetIcon() {
   return <Icon d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />
+}
+// Hand-drawn: a box with a speech bubble (supplier issues to talk through)
+function SupplierIssueIcon() {
+  return <Icon d="M3 10l7-4 7 4v7l-7 4-7-4z M3 10l7 4 7-4 M10 14v7 M15 3h6v4h-3l-2 2V7h-1z" />
 }
 function BoxCheckIcon() {
   return <Icon d="M21 16V8l-9-5-9 5v8l9 5 9-5z M3.3 7l8.7 5 8.7-5 M12 22V12" />
@@ -359,6 +364,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/shipments", label: "Shipments", icon: <ShipmentIcon /> },
       { href: "/fulfillment-risks", label: "Fulfillment Risks", icon: <FulfillmentRiskIcon /> },
       { href: "/product-confirmations", label: "Product Confirmations", icon: <BoxCheckIcon /> },
+      { href: "/supplier-issues", label: "USAdrop Issues", icon: <SupplierIssueIcon /> },
     ],
   },
   {
@@ -638,7 +644,7 @@ export function NavBar() {
       .then((j) => {
         const r: string | null = j.role ?? null
         setRole(r)
-        if (r === "cs") return
+        if (r === "cs" || r === "supplier") return
         const badge = () =>
           fetch("/api/supplier-data")
             .then((res) => res.json())
@@ -713,7 +719,8 @@ export function NavBar() {
   if (supplierBadge > 0) badgeMap["/supplier-costs"] = supplierBadge
   // Customer service only sees its own pages (middleware blocks the rest anyway); nothing until the role is known
   const csPages: readonly string[] = CS_PAGES
-  const allowed = (href: string) => (role === undefined ? false : role === "cs" ? csPages.includes(href) : true)
+  const supplierPages: readonly string[] = SUPPLIER_PAGES
+  const allowed = (href: string) => (role === undefined ? false : role === "cs" ? csPages.includes(href) : role === "supplier" ? supplierPages.includes(href) : true)
   const visibleSections = NAV_SECTIONS.map((section) => ({
     section,
     items: section.items.filter((i) => allowed(i.href) && matches(section, i)).map((i) => badgeMap[i.href] ? { ...i, badge: badgeMap[i.href] } : i),
@@ -771,7 +778,7 @@ export function NavBar() {
 
       {/* Store selector */}
       <div className="py-2">
-        <StoreSelector enabled={pathname !== "/login" && role != null && role !== "cs"} />
+        <StoreSelector enabled={pathname !== "/login" && role != null && role !== "cs" && role !== "supplier"} />
       </div>
 
       <div className="mx-3 h-px" style={{ background: "rgba(255,255,255,0.06)" }} />

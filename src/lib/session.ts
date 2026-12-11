@@ -2,9 +2,9 @@
 // pnl_session cookie. Only the server knows the secret, so a made-up or edited cookie fails the
 // check in middleware. Uses Web Crypto so the same code runs in middleware (Edge) and API routes.
 // owner = DASHBOARD_USER, coach = COACH_USER, cs = CS_USER (customer service: only the pages in
-// src/lib/cs-access.ts)
-export type Role = "owner" | "coach" | "cs"
-const ROLES: readonly string[] = ["owner", "coach", "cs"]
+// src/lib/cs-access.ts), supplier = SUPPLIER_USER (USAdrop: only src/lib/supplier-access.ts)
+export type Role = "owner" | "coach" | "cs" | "supplier"
+const ROLES: readonly string[] = ["owner", "coach", "cs", "supplier"]
 export const SESSION_COOKIE = "pnl_session"
 export const SESSION_DAYS = 30
 

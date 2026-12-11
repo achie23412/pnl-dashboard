@@ -1586,6 +1586,23 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "Every day",
     who: "Team",
   },
+  "/supplier-issues": {
+    what: "USAdrop's order and supplier problems (colour difference, other style, size) in one place, instead of their Google Sheet. USAdrop logs in with its own supplier login and sees only this page; you approve or reject what they suggest.",
+    steps: [
+      "Issues waiting on you are at the top (orange 'Waiting on Keano').",
+      "Look at USAdrop's photos and the 1688 alternative link, then click Approve alternative or Reject.",
+      "Ask or answer in the message box and press Enter. The issue moves to 'Waiting on USAdrop'.",
+      "When it is sorted, click Mark resolved. Reopen brings it back.",
+      "New issue: pick the store and the product (from the live store), the variant, order number and problem, and add photos.",
+    ],
+    watch: [
+      "USAdrop's login (SUPPLIER_USER / SUPPLIER_PASS in Vercel) can add issues, photos, links and messages, but only you decide and close.",
+      "Photos are private: links to them work for 10 minutes and only for logged-in users.",
+      "Nothing here changes Shopify or the order: handle the customer yourself (refund, exchange) if needed.",
+    ],
+    when: "Every day",
+    who: "Owner + USAdrop",
+  },
   "/product-confirmations": {
     what: "A to-do list of supplier questions about a product (ship it, which size, find the exact item) that need our answer. Open it when the supplier asks something, so no order waits.",
     steps: [

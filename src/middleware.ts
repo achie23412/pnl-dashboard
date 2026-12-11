@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { SESSION_COOKIE, verifySession } from "@/lib/session"
 import { CS_HOME, csCanOpen } from "@/lib/cs-access"
+import { SUPPLIER_HOME, supplierCanOpen } from "@/lib/supplier-access"
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
@@ -48,6 +49,12 @@ export async function middleware(req: NextRequest) {
   if (role === "cs" && !csCanOpen(pathname)) {
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Not available for the customer service login" }, { status: 403 })
     return NextResponse.redirect(new URL(CS_HOME, req.url))
+  }
+
+  // The supplier (USAdrop) only gets the USAdrop Issues page and its API
+  if (role === "supplier" && !supplierCanOpen(pathname)) {
+    if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Not available for the supplier login" }, { status: 403 })
+    return NextResponse.redirect(new URL(SUPPLIER_HOME, req.url))
   }
 
   // The coach login only reads: no changes to stores, prices or data. /api/db sends reads as POST,

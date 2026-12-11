@@ -53,8 +53,10 @@ export async function POST(req: NextRequest) {
   const isOwner = same(username, ownerUser) && same(password, ownerPass)
   const isCoach = !isOwner && same(username, coachUser) && same(password, coachPass)
   const isCs = !isOwner && !isCoach && same(username, csUser) && same(password, csPass)
+  // Supplier (USAdrop): only the USAdrop Issues page (src/lib/supplier-access.ts). No login until both are set.
+  const isSupplier = !isOwner && !isCoach && !isCs && same(username, process.env.SUPPLIER_USER) && same(password, process.env.SUPPLIER_PASS)
 
-  if (!isOwner && !isCoach && !isCs) {
+  if (!isOwner && !isCoach && !isCs && !isSupplier) {
     // Count the failure and slow down password guessing
     const { error } = await getServiceClient().from("login_attempts").insert({ ip })
     if (error) console.error("login_attempts insert failed:", error.message)
@@ -62,7 +64,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 })
   }
 
-  const role = isOwner ? "owner" : isCoach ? "coach" : "cs"
+  const role = isOwner ? "owner" : isCoach ? "coach" : isCs ? "cs" : "supplier"
   // A good login clears this IP's failures
   await getServiceClient().from("login_attempts").delete().eq("ip", ip)
   const cookieStore = await cookies()

@@ -23,7 +23,7 @@ export default function LoginPage() {
     if (res.ok) {
       // Customer service starts on its own home page; the others on the overview
       const { role } = await res.json().catch(() => ({ role: null }))
-      router.push(role === "cs" ? "/inbox-queue" : "/")
+      router.push(role === "cs" ? "/inbox-queue" : role === "supplier" ? "/supplier-issues" : "/")
     } else {
       setError("Wrong username or password. Please try again.")
     }
