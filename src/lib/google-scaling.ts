@@ -161,7 +161,7 @@ export async function buildScaling(): Promise<ScalingData> {
   const dashTo = addDays(today, 1)
   const [gmcSetRes, gmcIssRes, spendRes, revRes, dayRates, perfRows] = await Promise.all([
     sb.from("gmc_settings").select("store,last_sync_at,last_sync_error"),
-    sb.from("gmc_issues").select("store,product_id,contexts").eq("severity", "DISAPPROVED").is("resolved_on", null),
+    sb.from("gmc_issues").select("store,product_id,contexts").eq("severity", "DISAPPROVED").is("resolved_on", null).not("issue_code", "like", "pending%"),
     sb.from("daily_spend").select("date,store,channel,spend").in("store", GMC_STORES).eq("channel", "Google").gte("date", from35).lte("date", dashTo).limit(5000),
     sb.from("daily_revenue").select("date,store,revenue,orders").in("store", GMC_STORES).gte("date", from35).lte("date", dashTo).limit(5000),
     fetchEurRates(from35, dashTo),

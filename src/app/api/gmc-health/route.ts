@@ -93,7 +93,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ today, stores: usage })
     }
     const [issues, changes, queued] = await Promise.all([
-      selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").order("first_seen")).then((r) => onlyLiveProducts(r.filter(blocksShopping))),
+      selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").not("issue_code", "like", "pending%").order("first_seen")).then((r) => onlyLiveProducts(r.filter(blocksShopping))),
       selectAll("feed_changes", (q) => q.gte("planned_for", daysAgo(14)).order("created_at", { ascending: false }), 2000),
       selectAll("feed_changes", (q) => q.eq("status", "queued")),
     ])

@@ -23,7 +23,7 @@ export interface DisapprovedProduct {
 export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
   const { data, error } = await getServiceClient().from("gmc_issues")
     .select("store,product_id,offer_id,title,description,issue_code,attribute,contexts,first_seen")
-    .eq("severity", "DISAPPROVED").is("resolved_on", null).limit(10000)
+    .eq("severity", "DISAPPROVED").is("resolved_on", null).not("issue_code", "like", "pending%").limit(10000)
   if (error) throw new Error(error.message)
   const by: Record<string, DisapprovedProduct & { offers: Set<string> }> = {}
   for (const r of (data || []) as { store: string; product_id: string | null; offer_id: string; title: string | null; description: string | null; issue_code: string; attribute: string | null; contexts: string[] | null; first_seen: string }[]) {
@@ -177,6 +177,11 @@ export async function syncStore(s: GmcSettings) {
   for (let i = 0; i < rows.length; i += 500) {
     const { error } = await db.from("gmc_issues").upsert(rows.slice(i, i + 500), { onConflict: "store,offer_id,issue_code" })
     if (error) throw new Error(error.message)
+  }
+  // Old "pending review" rows from before they were left out: close them in one go (they were never rejections)
+  {
+    const { error: pErr } = await db.from("gmc_issues").update({ resolved_on: today }).eq("store", s.store).like("issue_code", "pending%").is("resolved_on", null)
+    if (pErr) throw new Error(pErr.message)
   }
   // Close every open issue GMC no longer reports (also when it was still open at an earlier sync today)
   const goneByCode: Record<string, string[]> = {}
