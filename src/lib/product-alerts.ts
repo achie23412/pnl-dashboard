@@ -578,7 +578,8 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     if (left[a.store] === undefined) { left[a.store] = batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left; drafts[a.store] = r.draftsLeft }
     // Today only (owner, 11 Dec 2026: "add more", 112 products still had mixed variant prices): after the 30, "Fix
     // variant prices" may use the rest of the 20% maximum. Other kinds stay within the normal room.
-    if (extra[a.store] === undefined) extra[a.store] = batchOverrideToday() ? Math.max(0, (r.hardLeft ?? r.left) - left[a.store]) : 0
+    // Every day until they're all fixed (owner, 11 Dec 2026): variant fixes may also use the room up to the 20% maximum
+    if (extra[a.store] === undefined) extra[a.store] = Math.max(0, (r.hardLeft ?? r.left) - left[a.store])
     const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
     else if (kind === "variants" && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }

@@ -292,9 +292,11 @@ export function AlertsTab() {
   // then 6 variant price fixes (owner, 11 Dec 2026: one price per product, max 70% off; "for the next ones"). Within a group: euros at stake.
   const tier = (a: Alert): number => {
     const k = actionOf(a)
-    if (k === "variants" && batchOverrideToday()) return -1 // today only: variant price fixes before everything (owner, 11 Dec 2026)
+    // Broken live prices first in every batch until they're all fixed (owner, 11 Dec 2026: "find all these issues and
+    // do them ready for next batch"; was today only)
+    if (k === "variants") return -1
     if (k === "raise" && a.rule === "Losing money on every sale") return 0.5 // every order costs money: right after GMC fixes (owner, 11 Dec 2026)
-    return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : k === "variants" ? 5 : k === "duplicate" ? 6 : 7
+    return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : k === "duplicate" ? 6 : 7
   }
   openAll.sort((a, b) => tier(a) - tier(b) || (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
   // One action per product (drafting it makes a fix or price raise pointless)
