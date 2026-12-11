@@ -240,7 +240,17 @@ export function AlertsTab() {
         const daily: Record<string, number> = {}
         for (const l of ld) if (l.status === "active" && !l.is_last && l.can_advance) daily[l.store] = (daily[l.store] || 0) + 1
         setLadderDaily(daily)
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li, signOf), ...duplicateAlerts(pr.duplicates || [], signOf)])
+        // A price changed less than 7 days ago (Prices cooldown) or on an active Price Ladder is waiting for its
+        // check: a plain "raise / lower the price" alert for it (no exact price) is left out, not sent to "Fix by
+        // hand" (owner, 11 Dec 2026). It comes back as an exact price suggestion once the wait is over.
+        const nowIso = new Date().toISOString()
+        const waitKey = (st: string, name: string) => `${st}|${name.trim().toLowerCase()}`
+        const waiting = new Set([
+          ...(pr.suggestions || []).filter((x) => x.cooldown_until && x.cooldown_until > nowIso).map((x) => waitKey(x.store, x.product_name)),
+          ...ld.filter((x) => x.status === "active").map((x) => waitKey(x.store, x.product_name)),
+        ])
+        const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }).filter(notWaiting), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li, signOf), ...duplicateAlerts(pr.duplicates || [], signOf)])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)
