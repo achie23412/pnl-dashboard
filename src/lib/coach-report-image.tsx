@@ -202,16 +202,16 @@ function Delta({ cur, prev, goodUp, size = 12 }: { cur: number; prev: number; go
   return <div style={{ display: "flex", fontSize: size, color: good ? C.green : C.red }}>{`${ch > 0 ? "+" : "−"}${Math.abs(ch).toFixed(0)}%`}</div>
 }
 
+// Column order from coach Kevin (Slack, 11 Dec 2026): "Store, Revenue, Ad spend, ROAS, COGS %, Fees, Refunds, Profit";
+// he wants to see revenue, ad spend, ROAS and COGS % at once. COGS % replaces the margin column (and the COGS amount).
 const PNL_COLS: { label: string; w: number; get: (l: PnlLine) => string; color?: (l: PnlLine) => string | undefined }[] = [
-  { label: "Orders", w: 100, get: (l) => String(l.orders) },
   { label: "Revenue", w: 150, get: (l) => eur(l.gross) },
-  { label: "COGS", w: 140, get: (l) => eur(l.cogs) + (l.cogsEst > 0.005 ? "*" : "") },
   { label: "Ad spend", w: 140, get: (l) => eur(l.ad) },
-  { label: "Refunds", w: 130, get: (l) => eur(l.refunds), color: (l) => (l.refunds > 0.005 ? C.red : undefined) },
+  { label: "ROAS", w: 110, get: (l) => roasText(l.roas) },
+  { label: "COGS %", w: 120, get: (l) => (l.cogPct === null ? "–" : `${l.cogPct.toFixed(1)}%`) + (l.cogsEst > 0.005 ? "*" : ""), color: (l) => (l.cogPct !== null && l.cogPct > 35 ? C.red : undefined) },
   { label: "Fees", w: 130, get: (l) => eur(feesOf(l)) },
+  { label: "Refunds", w: 130, get: (l) => eur(l.refunds), color: (l) => (l.refunds > 0.005 ? C.red : undefined) },
   { label: "Profit", w: 150, get: (l) => eur(l.profit), color: (l) => (l.profit > 0.005 ? C.green : l.profit < -0.005 ? C.red : undefined) },
-  { label: "Margin", w: 100, get: (l) => (l.profitPct === null ? "–" : `${l.profitPct.toFixed(1)}%`), color: (l) => (l.profitPct === null ? undefined : l.profitPct >= 0 ? C.green : C.red) },
-  { label: "ROAS", w: 100, get: (l) => roasText(l.roas) },
 ]
 const STORE_W = PW - 2 * 36 - 12 - PNL_COLS.reduce((a, c) => a + c.w, 0)
 
@@ -317,7 +317,7 @@ export function renderPnlImage(r: CoachReport, label = "Google stores"): ImageRe
           <PnlRow name="Month to date" sub={`1 – ${new Date(r.lastDay + "T00:00:00Z").getUTCDate()} ${new Date(r.lastDay + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`} line={mtd} bold />
         </div>
         <div style={{ display: "flex", fontSize: 12, color: C.dim, marginTop: 14 }}>
-          Profit = revenue − COGS − ad spend − fees (media buyer + 6% transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · * includes an estimated COGS
+          Profit = revenue − COGS − ad spend − fees (media buyer + 6% transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · COGS % = COGS ÷ revenue · * includes an estimated COGS
         </div>
       </div>
     ),
