@@ -78,6 +78,11 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
       <div className="flex items-center justify-between mb-2">
         <div className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>
           Google feed changes today <span className="font-normal" style={{ color: "var(--text-dim)" }}>· target 15% of each store&apos;s feed per day, never over 20%</span>
+          <span className="ml-3 inline-flex items-center gap-3 text-[11px] font-normal" style={{ color: "var(--text-dim)" }}>
+            <span className="inline-flex items-center gap-1"><span className="inline-block w-3 h-[6px] rounded-full" style={{ background: "var(--green)" }} />changed, confirmed by Shopify</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block w-3 h-[6px] rounded-full" style={{ background: "rgba(255,255,255,0.45)" }} />applied, not confirmed yet</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block w-[2px] h-[10px] rounded" style={{ background: "rgba(255,255,255,0.55)" }} />15% target</span>
+          </span>
         </div>
         <span className="flex items-center gap-3">
           {at && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>Shopify checked {new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>}
@@ -108,8 +113,8 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                 </span>
               </div>
               <div className="relative h-[6px] rounded-full mt-1.5" style={{ background: "rgba(255,255,255,0.06)" }}>
-                <div className="absolute left-0 top-0 h-[6px] rounded-full" style={{ width: `${pct}%`, minWidth: s.changed ? 6 : 0, background: color, transition: "width .4s" }} />
-                {pending > 0 && <div className="absolute top-0 h-[6px] rounded-full animate-pulse" style={{ left: `${pct}%`, width: `${pendPct}%`, background: "#64b5ff", transition: "left .4s, width .4s" }} title={`${pending} still being applied`} />}
+                <div className="absolute left-0 top-0 h-[6px] rounded-full" style={{ width: `${pct}%`, minWidth: s.changed ? 6 : 0, background: "var(--green)", transition: "width .4s" }} title={`${s.changed} changed in Shopify (confirmed)`} />
+                {pending > 0 && <div className="absolute top-0 h-[6px] rounded-full animate-pulse" style={{ left: `${pct}%`, width: `${pendPct}%`, background: "rgba(255,255,255,0.45)", transition: "left .4s, width .4s" }} title={`${pending} applied, not confirmed by Shopify yet`} />}
                 {s.limit > 0 && <span className="absolute top-[-2px] h-[10px] w-[2px] rounded" style={{ left: `${targetAt}%`, background: "rgba(255,255,255,0.55)" }} title="15% target" />}
               </div>
               <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
@@ -117,8 +122,8 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                 {s.limit ? ` · drafts ${s.drafts} of ${s.max_drafts}` : ""}
               </div>
               {run && (
-                <div className="text-[10.5px] mt-0.5" style={{ color: "#64b5ff" }}>
-                  Applying now: <b style={{ color: "var(--green)" }}>{run.ok} confirmed</b>{run.failed ? <>, <b style={{ color: "var(--red)" }}>{run.failed} failed</b></> : null}, {pending} still being done
+                <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                  Applying now: <b style={{ color: "var(--green)" }}>{run.ok} confirmed</b>{run.failed ? <>, <b style={{ color: "var(--red)" }}>{run.failed} failed</b></> : null}, <b style={{ color: "var(--text)" }}>{pending} not confirmed yet</b>
                 </div>
               )}
             </div>
