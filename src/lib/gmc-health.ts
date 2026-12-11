@@ -131,6 +131,7 @@ export async function syncStore(s: GmcSettings) {
   const products = await listProducts(s.merchant_id)
 
   const productKeys: Record<string, 1> = {}
+  const pendingKeys: Record<string, 1> = {}
   const current: Record<string, Omit<IssueRow, "first_seen">> = {}
   for (const p of products) {
     const offer = p.offerId || (p.name || "").split("~").pop() || ""
@@ -140,6 +141,10 @@ export async function syncStore(s: GmcSettings) {
     for (const iss of p.productStatus?.itemLevelIssues || []) {
       if (iss.severity !== "DISAPPROVED" && iss.severity !== "DEMOTED") continue
       const code = iss.code || iss.description || "unknown"
+      // "Pending initial review" (pending_initial_policy_review_*) is Google still checking a new feed, not a
+      // rejection: never count it as disapproved, never offer to draft it (11 Dec 2026: 1880 new Helen Downey items
+      // showed as 259 products "to draft"). Counted apart so the page can say how many wait for review.
+      if (/^pending_/i.test(code)) { pendingKeys[ids.productId || offer] = 1; continue }
       const key = `${offer}|${code}`
       const countries = iss.applicableCountries || []
       const ctx = iss.reportingContext || "UNKNOWN"
@@ -198,7 +203,9 @@ export async function syncStore(s: GmcSettings) {
   try {
     const list = (await listPriceInsights(s.merchant_id)).filter((x) => x.price != null && x.suggestedPrice != null && x.suggestedPrice < x.price)
     await db.from("gmc_price_insights").delete().eq("store", s.store)
-    const ins = list.map((x) => {
+    // Google can list the same offer twice (one per country): keep one row per offer (primary key store+offer)
+    const seenOffer = new Set<string>()
+    const ins = list.filter((x) => (seenOffer.has(x.offerId) ? false : (seenOffer.add(x.offerId), true))).map((x) => {
       const ids = shopifyIds(x.offerId)
       return {
         store: s.store, offer_id: x.offerId, product_id: ids.productId, variant_id: ids.variantId, title: x.title,
@@ -221,8 +228,11 @@ export async function syncStore(s: GmcSettings) {
     last_sync_at: new Date().toISOString(), last_sync_error: insightsError ? `Price suggestions: ${insightsError}` : null,
   }).eq("store", s.store)
 
+  // Products still in Google's first review (not rejected): shown as a note on GMC Health
+  await db.from("sync_status").upsert({ key: `gmc-pending:${s.store}`, ran_at: new Date().toISOString(), ok: true, result: { products: Object.keys(pendingKeys).length } }, { onConflict: "key" })
+
   return {
-    store: s.store, items: products.length, products: Object.keys(productKeys).length,
+    store: s.store, items: products.length, products: Object.keys(productKeys).length, pending_review: Object.keys(pendingKeys).length,
     open_issues: rows.length, new_issues: rows.filter((r) => r.first_seen === today && !openSince[`${r.offer_id}|${r.issue_code}`]).length,
     resolved: (resolved || []).length, price_suggestions: insights, price_suggestions_error: insightsError,
   }

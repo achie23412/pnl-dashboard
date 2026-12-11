@@ -2,6 +2,7 @@
 // GMC Health for the Google stores: weekly disapproved list, counterfeit drafts, Google's
 // lower-price suggestions (with the COG% check) and the daily feed change limit.
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { STORE_COLORS } from "@/lib/constants"
 import { PageShell } from "@/components/PageShell"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
@@ -12,6 +13,7 @@ import { productHref } from "@/components/ProductLink"
 
 interface Stats { spend: number; units: number; revenue_eur: number }
 interface StoreRow {
+  pending_review?: number
   store: string; merchant_id: string | null; max_cog_pct: number; feed_change_pct: number; max_drafts_per_day: number
   feed_products: number | null; feed_items: number | null; last_sync_at: string | null; last_sync_error: string | null
   limit: number; changed: number; drafts: number; outside: number; queued: number; write_products: boolean | null; first_sync: string | null
@@ -85,6 +87,7 @@ export default function GmcHealthPage() {
   const [role, setRole] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>("disapproved")
   const [storeFilter, setStoreFilter] = useState("all")
+  const [sortBy, setSortBy] = useState<"fix" | "store">("fix")
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ tone: "error" | "success" | "warning" | "info"; text: string } | null>(null)
   const [ids, setIds] = useState<Record<string, string>>({})
@@ -266,8 +269,8 @@ export default function GmcHealthPage() {
   const groups = useMemo(() => {
     const g: Record<string, Issue[]> = {}
     for (const i of issues) (g[i.issue_code] ||= []).push(i)
-    return Object.keys(g).map((k) => ({ code: k, rows: g[k].slice().sort((a, b) => prioOf(b).score - prioOf(a).score) })).sort((a, b) => b.rows.length - a.rows.length)
-  }, [issues, cf]) // eslint-disable-line react-hooks/exhaustive-deps
+    return Object.keys(g).map((k) => ({ code: k, rows: g[k].slice().sort((a, b) => (sortBy === "store" ? a.store.localeCompare(b.store) : 0) || prioOf(b).score - prioOf(a).score) })).sort((a, b) => b.rows.length - a.rows.length)
+  }, [issues, cf, sortBy]) // eslint-disable-line react-hooks/exhaustive-deps
   // Same unit as the sidebar card: one product = one Shopify product, however many variants are hit
   const disapprovedProducts = new Set(issues.map((i) => `${i.store}|${i.product_id || i.offer_id}`)).size
   const counterfeit = inStore(data?.counterfeit || [])
@@ -373,11 +376,32 @@ export default function GmcHealthPage() {
             ] as [Tab, string][]).map(([k, label]) => (
               <Button key={k} size="sm" variant={tab === k ? "primary" : "secondary"} onClick={() => setTab(k)}>{label}</Button>
             ))}
-            <select value={storeFilter} onChange={(e) => setStoreFilter(e.target.value)} className="ml-auto px-2 py-1 rounded-md text-[11.5px]" style={box}>
-              <option value="all">All Google stores</option>
-              {stores.map((s) => <option key={s.store} value={s.store}>{s.store}</option>)}
-            </select>
           </div>
+          {/* Per store (owner, 11 Dec 2026: "able to sort per store like before"): one click per store, with its count */}
+          <div className="flex flex-wrap items-center gap-1.5 mb-3">
+            {[{ store: "all" }, ...stores].map((s) => {
+              const n = new Set((data.issues || []).filter((i) => s.store === "all" || i.store === s.store).map((i) => `${i.store}|${i.product_id || i.offer_id}`)).size
+              const on = storeFilter === s.store
+              return (
+                <button key={s.store} onClick={() => setStoreFilter(s.store)} className="px-2.5 py-1 rounded-full text-[11.5px] flex items-center gap-1.5"
+                  style={{ background: on ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.04)", border: `1px solid ${on ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.08)"}`, color: on ? "var(--text)" : "var(--text-muted)" }}>
+                  {s.store !== "all" && <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />}
+                  {s.store === "all" ? "All stores" : s.store} <span style={{ color: "var(--text-dim)" }}>{n}</span>
+                </button>
+              )
+            })}
+            <span className="ml-auto flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+              Sort:
+              {(["fix", "store"] as const).map((k) => (
+                <button key={k} onClick={() => setSortBy(k)} className="px-2 py-0.5 rounded" style={{ background: sortBy === k ? "rgba(255,255,255,0.12)" : "transparent", color: sortBy === k ? "var(--text)" : "var(--text-muted)" }}>{k === "fix" ? "Fix first" : "Store"}</button>
+              ))}
+            </span>
+          </div>
+          {stores.some((s) => (s.pending_review || 0) > 0) && (
+            <div className="mb-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              Waiting for Google&apos;s first review (not rejected, nothing to do): {stores.filter((s) => (s.pending_review || 0) > 0).map((s) => `${s.store} ${s.pending_review} product${s.pending_review === 1 ? "" : "s"}`).join(" · ")}. Google takes up to 3 business days.
+            </div>
+          )}
 
           {tab === "disapproved" && (
             <>

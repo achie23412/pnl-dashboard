@@ -107,6 +107,7 @@ export async function GET(req: NextRequest) {
       limit: dailyLimit(s),
       ...(await usageToday(s.store)),
       queued: queued.filter((q) => q.store === s.store).length,
+      pending_review: Number(((await db.from("sync_status").select("result").eq("key", `gmc-pending:${s.store}`).maybeSingle()).data?.result as { products?: number } | null)?.products) || 0,
     })))
 
     let stats: Record<string, { spend: number; units: number; revenue_eur: number }> = {}
