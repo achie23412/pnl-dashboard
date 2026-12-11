@@ -277,33 +277,8 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
 
   // Find Competitors: every day, search 5 keywords that tracked competitors sell but too few of them
   // (more competitors = more products, prices and best-sellers to learn from). Ticks itself off at 5.
-  if (input.usadrop && input.usadrop.stores.length) {
-    const u = input.usadrop
-    if (!u.sheetLinked) {
-      todos.push({
-        key: `usadrop-sheet:${today}`,
-        priority: "high",
-        title: "Link the USAdrop quote sheet",
-        why: `USAdrop ships ${u.stores.join(", ")} now, but there's no USAdrop quote sheet, so ${u.orders} USAdrop order${u.orders === 1 ? "" : "s"} (last 14 days) are costed at the store average, not the real price.`,
-        source: "USAdrop switch (Store Settings) · quote-first COGS rule",
-        fix: "Make a Google Sheet with columns Store · Product link · Variant (blank = all) · Quote ($, product + shipping) with USAdrop's prices, share it as 'anyone with the link can view' and send me the link so it's set in the dashboard.",
-        href: "/store-settings",
-        hrefLabel: "Store Settings",
-      })
-    } else if (u.missing.length) {
-      const top = u.missing.slice().sort((a, b) => b.qty - a.qty)
-      todos.push({
-        key: `usadrop-quotes:${today}`,
-        priority: "normal",
-        title: `Add USAdrop quotes for ${top.length} product${top.length === 1 ? "" : "s"}`,
-        why: `Sold via USAdrop without a quote (costed at the store average): ${top.slice(0, 6).map((m) => `${m.title}${m.variant ? ` (${m.variant})` : ""}, ${m.store}`).join("; ")}${top.length > 6 ? ` and ${top.length - 6} more` : ""}.`,
-        source: "USAdrop switch · quote-first COGS rule",
-        fix: "Ask USAdrop for the price (product + shipping) and add a row per product to the USAdrop quote sheet. The P&L updates on the next refresh.",
-        href: "/store-settings",
-        hrefLabel: "Store Settings",
-      })
-    }
-  }
+  // USAdrop: no quote sheet (owner, 11 Dec 2026: USAdrop's quotes are in its own dashboard and get entered in Product
+  // Actions → Numbers). Products sold without a price are one to-do per store from issue-todos ("Add the USAdrop price").
 
   if (input.finderSearchedToday != null) {
     const n = input.finderSearchedToday

@@ -93,9 +93,12 @@ export async function GET() {
   // cron claims each sent image in todos as coach-report:<date>:<part>)
   const parts = coachPartsList
   const coachLog = await coachLogP
-  const sentParts = new Set(coachLog
-    ? coachLog.filter((r) => r.status === "sent").map((r) => r.part)
-    : (todos.data || []).map((t) => String(t.auto_key || "")).filter((k) => k.startsWith(`coach-report:${today}:`)).map((k) => k.slice(`coach-report:${today}:`.length)))
+  // Sent = in the log as sent, OR claimed in todos (the 09:00 send before the log table existed writes there;
+  // 11 Dec 2026 both images went out but the to-do said "did not go out")
+  const sentParts = new Set([
+    ...(coachLog || []).filter((r) => r.status === "sent").map((r) => r.part),
+    ...(todos.data || []).map((t) => String(t.auto_key || "")).filter((k) => k.startsWith(`coach-report:${today}:`)).map((k) => k.slice(`coach-report:${today}:`.length)),
+  ])
   const amsHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", hourCycle: "h23" }).format(new Date()))
   const coachReport = {
     configured: parts.length > 0,

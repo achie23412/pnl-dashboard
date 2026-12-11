@@ -111,9 +111,12 @@ export async function sendNextPart(run = 1): Promise<Record<string, unknown>> {
     return { warning, results }
   }
   const byPart = new Map(rows.map((r) => [r.part, r]))
+  // Already claimed in todos today (sent before the log table existed): never post it twice
+  const { data: claims } = await db.from("todos").select("auto_key").like("auto_key", `coach-report:${date}:%`)
+  const claimed = new Set((claims || []).map((c) => String(c.auto_key).slice(`coach-report:${date}:`.length)))
   for (const part of parts) {
     const row = byPart.get(part)
-    if (row?.status === "sent") continue
+    if (row?.status === "sent" || claimed.has(part)) continue
     if (row?.status === "sending" && Date.now() - Date.parse(row.started_at) < BUSY_MS) return { busy: part }
     if (row && row.attempts >= MAX_ATTEMPTS) continue // gave up on this one today; go on with the next
     // Claim it so two runs at the same moment don't both post it

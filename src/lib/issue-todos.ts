@@ -420,14 +420,12 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       key: keyOf("usadrop-quote", store, xs.map((m) => `${m.handle}|${m.variant}`)),
       title: `Add the USAdrop price for ${plural(xs.length, "product")}`,
       why: `Sold without a USAdrop quote, so the P&L uses a guess: ${list(xs.map((m) => m.title))}.`,
-      source: "USAdrop quote sheet",
+      source: "USAdrop quotes (USAdrop dashboard)",
       priority: "normal",
       store,
-      fix: input.usadrop?.sheet
-        ? "1. Ask the USAdrop agent for the price (product + shipping). 2. Open the quote sheet. 3. Add store, product link, variant and price."
-        : "1. Ask the USAdrop agent for the price (product + shipping). 2. The USAdrop quote sheet isn't set up yet: send the sheet link to Claude.",
-      href: input.usadrop?.sheet || null,
-      hrefLabel: input.usadrop?.sheet ? "USAdrop quote sheet" : undefined,
+      fix: "1. Open the USAdrop dashboard: My Orders → Quoted, and find the product's quote (product + shipping). 2. In Product Actions → Numbers, enter it as the product's USAdrop price. The P&L uses it from the next refresh.",
+      href: "/product-actions?tab=numbers",
+      hrefLabel: "Product Actions → Numbers",
     })
   }
 
