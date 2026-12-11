@@ -2,7 +2,7 @@
 // Google feed change limit for today, per Google store: target 15% of the store's feed products, never over 20%; they may
 // change per day (price, title, photo, draft, publish; counted on GMC Health, including changes made
 // in Shopify outside the dashboard). Shown on every page that changes the feed.
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useLiveReload } from "@/lib/live"
 import { STORE_COLORS } from "@/lib/constants"
 import { EmbeddedShell } from "@/components/PageShell"
@@ -23,7 +23,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   const [at, setAt] = useState<string | null>(null)
   // Same numbers on every page: /api/feed-watch re-reads Shopify first when the last check is over
   // 10 minutes old, so changes made in Shopify (by hand, Kopy, an app) are counted too
-  const load = useCallback(() => fetch("/api/feed-watch?sync=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+  const load = useCallback((fast = false) => fetch(`/api/feed-watch?sync=${fast ? "fast" : "1"}`, { cache: "no-store" }).then((r) => r.json()).then((j) => {
     const room = (j.room || {}) as Record<string, Room>
     const list = Object.keys(room).map((store) => ({ store, limit: room[store].limit, hard: room[store].hard || room[store].limit, changed: room[store].used, drafts: room[store].drafts, max_drafts: room[store].drafts + room[store].draftsLeft, outside: room[store].outside }))
     list.sort((a, b) => (ORDER.indexOf(a.store) + 99) % 99 - (ORDER.indexOf(b.store) + 99) % 99)
@@ -32,10 +32,27 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   }).catch(() => {}), [])
   useEffect(() => {
     load()
-    const t = setInterval(load, 60 * 1000) // every minute, so changes from other tabs, devices and Shopify show quickly
+    // Shopify itself (changes made outside the dashboard): re-read every 2 minutes while the page is open
+    const t = setInterval(() => { if (document.visibilityState === "visible") load(true) }, 2 * 60 * 1000)
     return () => clearInterval(t)
   }, [load])
-  useLiveReload(load)
+  // Direct: every 3 seconds ask whether anything changed (any tab, device, the morning run, a Shopify re-check);
+  // only then reload the numbers. Also straight away when you come back to the tab.
+  const stamp = useRef<string | null>(null)
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== "visible") return
+      fetch("/api/feed-watch?v=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+        if (stamp.current !== null && j.v !== stamp.current) load()
+        stamp.current = j.v
+      }).catch(() => {})
+    }
+    const t = setInterval(check, 3000)
+    const vis = () => { if (document.visibilityState === "visible") { check(); load() } }
+    document.addEventListener("visibilitychange", vis)
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis) }
+  }, [load])
+  useLiveReload(() => load())
   // Batches being applied right now (any tab or device, api/product-actions/run): shown in the bar as a blue
   // "still being done" part after the green (owner, 11 Dec 2026). Polls every 5 s while one runs, else every 30 s.
   const [runs, setRuns] = useState<Record<string, { total: number; ok: number; failed: number }>>({})
