@@ -239,7 +239,7 @@ export function AlertsTab() {
   // then 6 variant price fixes (owner, 11 Dec 2026: one price per product, max 70% off; "for the next ones"). Within a group: euros at stake.
   const tier = (a: Alert): number => {
     const k = actionOf(a)
-    if (k === "variants" && batchOverrideToday()) return 0.5 // today only: variant price fixes first (owner, 11 Dec 2026)
+    if (k === "variants" && batchOverrideToday()) return -1 // today only: variant price fixes before everything (owner, 11 Dec 2026)
     return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : k === "variants" ? 5 : k === "duplicate" ? 6 : 7
   }
   openAll.sort((a, b) => tier(a) - tier(b) || (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
@@ -327,7 +327,7 @@ export function AlertsTab() {
                         const pctToday = feed ? Math.round(((r!.used + feedToday) / feed) * 1000) / 10 : null
                         return <>
                           {feedToday} today{pctToday != null ? ` = ${pctToday}% of the feed${r!.used ? ` (incl. ${r!.used} already changed)` : ""}` : ""}
-                          {batchOverrideToday() ? ` · today only: max ${BATCH_OVERRIDE.perStore}, variant price fixes first` : pctToday != null && pctToday < 10 ? " · under 10%: no more fixes worth doing today" : ""}
+                          {batchOverrideToday() && r?.limit ? ` · today only: max ${BATCH_OVERRIDE.perStore}, variant price fixes first` : pctToday != null && pctToday < 10 ? " · under 10%: no more fixes worth doing today" : ""}
                           {dupToday ? ` · incl. ${dupToday} bestseller duplicate${dupToday === 1 ? "" : "s"}` : ""}{eur > 0 ? ` · ~€${eur}/month at stake` : ""}{later ? ` · ${later} tomorrow or later` : ""}
                           {r?.limit ? ` · room left ${r.left} (drafts ${r.draftsLeft})` : " · no feed limit"}
                           {ladderDaily[store] ? ` · ${ladderDaily[store]} Price Ladder step${ladderDaily[store] === 1 ? "" : "s"} ready: go to Shopify by themselves in the 07:45 run first (counted in that day's 15%)` : ""}
