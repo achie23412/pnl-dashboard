@@ -514,7 +514,7 @@ export const BATCH_OVERRIDE: { day: string; perStore: number } = { day: "2026-12
 export const batchOverrideToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) === BATCH_OVERRIDE.day
 
-export function planToday(open: Alert[], room: Record<string, Room | undefined>): Map<string, "today" | "tomorrow"> {
+export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
@@ -526,7 +526,7 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>)
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
-    if (left[a.store] === undefined) { left[a.store] = batchOverrideToday() ? Math.min(r.left, BATCH_OVERRIDE.perStore) : r.left; drafts[a.store] = r.draftsLeft }
+    if (left[a.store] === undefined) { left[a.store] = batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left; drafts[a.store] = r.draftsLeft }
     const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
     else out.set(a.id, "tomorrow")

@@ -36,6 +36,17 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
     return () => clearInterval(t)
   }, [load])
   useLiveReload(load)
+  // Approve and apply: Shopify confirmed n changes, so the bar moves now (the server count follows a moment later)
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const h = (e: Event) => {
+      const d = (e as CustomEvent<{ store: string; n: number }>).detail
+      setRows((rs) => rs && rs.map((r) => (r.store === d.store ? { ...r, changed: r.changed + d.n } : r)))
+      clearTimeout(t); t = setTimeout(load, 4000)
+    }
+    window.addEventListener("feed-applied", h)
+    return () => { window.removeEventListener("feed-applied", h); clearTimeout(t) }
+  }, [load])
   if (!rows || rows.length === 0) return null
   return (
     <div className={`glass rounded-2xl px-4 py-3 ${className}`}>

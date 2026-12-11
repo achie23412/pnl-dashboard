@@ -61,8 +61,27 @@ export function AlertsTab() {
   const [factsError, setFactsError] = useState<string | null>(null)
   // "Approve and apply": tick fixes in today's batch, then one click makes them in Shopify
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [applying, setApplying] = useState<string | null>(null)
-  const [applied, setApplied] = useState<Record<string, { ok: boolean; msg: string }>>({})
+  // A running Approve and apply: counts only what Shopify CONFIRMED (owner, 11 Dec 2026: the old counter showed what
+  // was sent, and applied rows vanished, so it looked like nothing was applied)
+  const [run, setRun] = useState<{ store: string; total: number; ok: number; failed: number; busy: Set<string>; queued: Set<string> } | null>(null)
+  // Today's applied fixes stay in the batch as green rows (kept in this browser for the day, so a reload keeps them)
+  type AppliedRow = { ok: boolean; msg: string; store?: string; product?: string; kind?: ActionKind; at?: string }
+  const appliedKey = `pa-applied-${new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date())}`
+  const [applied, setAppliedRaw] = useState<Record<string, AppliedRow>>({})
+  useEffect(() => { try { setAppliedRaw(JSON.parse(localStorage.getItem(appliedKey) || "{}")) } catch {} }, [appliedKey])
+  const setApplied = (f: (p: Record<string, AppliedRow>) => Record<string, AppliedRow>) => setAppliedRaw((p) => {
+    const n = f(p)
+    try { localStorage.setItem(appliedKey, JSON.stringify(n)) } catch {}
+    return n
+  })
+  const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
+  // Don't let the tab close halfway through a run
+  useEffect(() => {
+    if (!run) return
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = "" }
+    window.addEventListener("beforeunload", h)
+    return () => window.removeEventListener("beforeunload", h)
+  }, [run])
   // Price Ladder steps that are ready (7+ days, orders held): they go to Shopify by themselves in the next morning run, first
   const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
   // Batch rows opened to read what changes and why
@@ -153,16 +172,18 @@ export function AlertsTab() {
     }).join("\n")
     if (!window.confirm(`${storeName}: apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, duplicates are made as new drafts (1-3 minutes each; new angles by Higgsfield, or ChatGPT when Higgsfield has no credits), prices change on every variant (compare-at moves with the price: same % off, max 70% off). Google stores stay within the 15% / 20% feed rule.`)) return
     if (!window.confirm(`Sure? This changes ${items.length} product${items.length === 1 ? "" : "s"} in Shopify right away.`)) return
-    const res: Record<string, { ok: boolean; msg: string }> = {}
-    // In chunks, so each request stays well inside the server time limit
+    const res: Record<string, AppliedRow> = {}
+    // In small chunks, so each request stays well inside the server time limit and progress moves often
     const fast = items.filter((a) => applyOf(a)!.kind !== "duplicate"), slow = items.filter((a) => applyOf(a)!.kind === "duplicate")
     const chunks: Alert[][] = []
-    for (let i = 0; i < fast.length; i += 10) chunks.push(fast.slice(i, i + 10))
+    for (let i = 0; i < fast.length; i += 5) chunks.push(fast.slice(i, i + 5))
     for (const one of slow) chunks.push([one]) // ~2-3 minutes each (listing prompt + Higgsfield photos): one per request
-    let sent = 0
+    const queued = new Set(items.map((a) => a.id))
+    let ok = 0, failed = 0
+    setRun({ store: storeName, total: items.length, ok, failed, busy: new Set(), queued: new Set(queued) })
     for (const chunk of chunks) {
-      sent += chunk.length
-      setApplying(`${sent} of ${items.length}`)
+      for (const a of chunk) queued.delete(a.id)
+      setRun({ store: storeName, total: items.length, ok, failed, busy: new Set(chunk.map((a) => a.id)), queued: new Set(queued) })
       try {
         const r = await fetch("/api/product-actions/apply", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -171,15 +192,23 @@ export function AlertsTab() {
         const j = await r.json().catch(() => ({}))
         if (!r.ok) { for (const a of chunk) res[a.id] = { ok: false, msg: j.error || `Failed (${r.status})` } }
         else for (const x of (j.results || []) as { id: string; ok: boolean; msg: string }[]) res[x.id] = { ok: x.ok, msg: x.msg }
+        // An item the server didn't answer for counts as failed, never as applied
+        for (const a of chunk) if (!res[a.id]) res[a.id] = { ok: false, msg: "No answer from the server: check it in Shopify, then retry" }
       } catch (e) {
-        for (const a of chunk) res[a.id] = { ok: false, msg: e instanceof Error ? e.message : String(e) }
+        for (const a of chunk) res[a.id] = { ok: false, msg: `${e instanceof Error ? e.message : String(e)} (check it in Shopify, then retry)` }
       }
-      setApplied((p) => ({ ...p, ...res }))
+      const at = new Date().toISOString()
+      for (const a of chunk) { res[a.id] = { ...res[a.id], store: a.store, product: a.product || a.issue, kind: actionOf(a), at }; if (res[a.id].ok) ok++; else failed++ }
+      setApplied((p) => ({ ...p, ...Object.fromEntries(chunk.map((a) => [a.id, res[a.id]])) }))
+      setRun({ store: storeName, total: items.length, ok, failed, busy: new Set(), queued: new Set(queued) })
+      // Shopify confirmed these: the feed bars count them straight away
+      const n = chunk.filter((a) => res[a.id].ok).length
+      if (n) window.dispatchEvent(new CustomEvent("feed-applied", { detail: { store: storeName, n } }))
     }
-    setApplying(null)
+    setRun(null)
     const okIds = items.filter((a) => res[a.id]?.ok)
     await Promise.all(okIds.map((a) => setDone(a, true)))
-    togglePick(okIds.map((a) => a.id), false)
+    togglePick(okIds.map((a) => a.id), false) // failed ones stay ticked, ready for a retry
     loadAlerts(true)
     loadFacts()
   }
@@ -249,7 +278,8 @@ export function AlertsTab() {
   const watching = deduped.filter((a) => actionOf(a) === "watch")
   const rankOf = new Map(open.map((a, i) => [a.id, i + 1]))
   // Today's batch per store: every feed change (draft, fix, raise) in rank order until the store's 15% room is used
-  const plan = planToday(open, room)
+  // Today's 30 (override) counts what already changed today, so a finished store doesn't refill
+  const plan = planToday(open, room, appliedOk)
   const batchStores = Array.from(new Set(open.map((a) => a.store))).sort((x, y) =>
     open.filter((a) => a.store === y && plan.get(a.id) !== "tomorrow").reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
     open.filter((a) => a.store === x && plan.get(a.id) !== "tomorrow").reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0))
@@ -339,17 +369,47 @@ export function AlertsTab() {
                       const ids = able.map((a) => a.id)
                       const n = ids.filter((id) => picked.has(id)).length
                       const allOn = n === ids.length
-                      const okN = today.filter((a) => applied[a.id]?.ok).length
-                      const bad = today.filter((a) => applied[a.id] && !applied[a.id].ok).length
+                      const bad = today.filter((a) => applied[a.id] && !applied[a.id].ok)
+                      const mine = run?.store === store
                       return (
                         <span className="ml-auto flex items-center gap-2">
-                          {(okN > 0 || bad > 0) && <span className="text-[10.5px]" style={{ color: bad ? "var(--red)" : "var(--green)" }}>{okN} done{bad ? `, ${bad} failed` : ""}</span>}
-                          <button className="text-[11px] underline" style={{ color: "#64b5ff" }} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>
-                          <Button size="sm" disabled={!n || !!applying} onClick={() => approveAndApply(able)}>{applying && n ? `Applying ${applying}…` : `Approve and apply${n ? ` ${n}` : ""}`}</Button>
+                          {!mine && <button className="text-[11px] underline" style={{ color: "#64b5ff" }} disabled={!!run} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
+                          {!mine && bad.length > 0 && <Button size="sm" variant="danger" disabled={!!run} onClick={() => togglePick(bad.map((a) => a.id), true)}>Tick {bad.length} failed to retry</Button>}
+                          <Button size="sm" disabled={!n || !!run} onClick={() => approveAndApply(able)}>{mine ? `Applying… ${run!.ok + run!.failed} of ${run!.total}` : `Approve and apply${n ? ` ${n}` : ""}`}</Button>
                         </span>
                       )
                     })()}
                   </div>
+                  {run?.store === store && (
+                    <div className="mb-2">
+                      <div className="h-2 rounded-full overflow-hidden flex" style={{ background: "rgba(255,255,255,0.08)" }}>
+                        <div style={{ width: `${(run.ok / run.total) * 100}%`, background: "var(--green)", transition: "width .4s" }} />
+                        <div style={{ width: `${(run.failed / run.total) * 100}%`, background: "var(--red)", transition: "width .4s" }} />
+                      </div>
+                      <div className="mt-1 text-[11.5px]" style={{ color: "var(--text)" }}>
+                        Applying {run.total} change{run.total === 1 ? "" : "s"} in Shopify: <b style={{ color: "var(--green)" }}>{run.ok} confirmed</b>{run.failed ? <>, <b style={{ color: "var(--red)" }}>{run.failed} failed</b></> : null}, {run.total - run.ok - run.failed} to go. Keep this tab open.
+                      </div>
+                    </div>
+                  )}
+                  {(() => {
+                    const doneRows = Object.entries(applied).filter(([id, x]) => x.ok && x.store === store && !today.some((a) => a.id === id))
+                    if (!doneRows.length) return null
+                    return (
+                      <details className="mb-2 rounded-lg" style={{ background: "rgba(76,175,80,0.08)", border: "1px solid rgba(76,175,80,0.3)" }} open={!run}>
+                        <summary className="cursor-pointer px-2.5 py-1.5 text-[12px] font-semibold" style={{ color: "var(--green)" }}>✓ {doneRows.length} applied in Shopify today</summary>
+                        <ol className="px-2.5 pb-2 space-y-0.5">
+                          {doneRows.map(([id, x]) => (
+                            <li key={id} className="flex items-center gap-2 text-[11.5px]">
+                              <span style={{ color: "var(--green)" }}>✓</span>
+                              {x.kind && <Badge tone="green">{ACTION_LABEL[x.kind]}</Badge>}
+                              <span className="truncate" style={{ color: "var(--text)" }}>{x.product}</span>
+                              <span className="ml-auto shrink-0 truncate max-w-[260px]" style={{ color: "var(--text-dim)" }} title={x.msg}>{x.msg}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    )
+                  })()}
                   {today.length === 0 ? (
                     <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Today&apos;s 15% target is used: nothing more planned for this store today.</div>
                   ) : (
@@ -359,7 +419,7 @@ export function AlertsTab() {
                         const link = shopifyLink(a)
                         return (
                           <li key={a.id} className="text-[12px]">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 rounded px-1 -mx-1" style={{ background: applied[a.id]?.ok ? "rgba(76,175,80,0.12)" : run?.busy.has(a.id) ? "rgba(100,181,255,0.1)" : applied[a.id] ? "rgba(244,67,54,0.08)" : undefined }}>
                             {applyOf(a)
                               ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
@@ -369,7 +429,9 @@ export function AlertsTab() {
                               <span className="mr-1" style={{ color: "var(--text-dim)" }}>{openRow.has(a.id) ? "▾" : "▸"}</span>{a.product || a.issue}
                             </button>
                             {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
-                            {applied[a.id] && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: applied[a.id].ok ? "var(--green)" : "var(--red)" }} title={applied[a.id].msg}>{applied[a.id].msg}</span>}
+                            {run?.busy.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "#64b5ff" }}>applying…</span>}
+                            {run?.queued.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
+                            {applied[a.id] && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: applied[a.id].ok ? "var(--green)" : "var(--red)" }} title={applied[a.id].msg}>{applied[a.id].ok ? "✓ applied · " : "✗ "}{applied[a.id].msg}</span>}
                             <span className="ml-auto shrink-0"><Button size="sm" variant="ghost" onClick={() => setDone(a, true)}>Done</Button></span>
                           </div>
                           {openRow.has(a.id) && (
