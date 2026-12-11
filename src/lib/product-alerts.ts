@@ -481,7 +481,9 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
 // One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
 // fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
-  const order: Record<ActionKind, number> = { draft: 0, fix: 1, ladder: 2, raise: 3, lower: 3, variants: 4, duplicate: 6, watch: 5 }
+  // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
+  // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
+  const order: Record<ActionKind, number> = { draft: 0, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, duplicate: 6, watch: 5 }
   const best = new Map<string, Alert>()
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)

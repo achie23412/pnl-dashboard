@@ -54,6 +54,25 @@ export async function setPrice(store: string, pid: string, _oldPrice: number, ne
     const errs = d.productVariantsBulkUpdate.userErrors
     if (errs.length) throw new Error(`Shopify: ${errs.map((e) => e.message).join("; ").slice(0, 200)}`)
   }
+  // Check it really landed: read the variants back; every one must have the new price (else it counts as failed)
+  if (out.length) {
+    const want = new Map(out.map((x) => [x.id, x]))
+    let wrong = 0
+    let after2: string | null = null
+    for (let page = 0; page < 10; page++) {
+      const d: { product: { variants: { nodes: V[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } | null } = await shopifyGql(store,
+        `query($id: ID!, $after: String) { product(id: $id) { variants(first: 250, after: $after) { nodes { id price compareAtPrice } pageInfo { hasNextPage endCursor } } } }`,
+        { id: `gid://shopify/Product/${pid}`, after: after2 })
+      for (const v of d.product?.variants.nodes || []) {
+        const w = want.get(v.id)
+        if (Math.abs(Number(v.price) - newPrice) > 0.005) wrong++
+        else if (w && "compareAtPrice" in w && Math.abs((Number(v.compareAtPrice) || 0) - (Number(w.compareAtPrice) || 0)) > 0.005) wrong++
+      }
+      if (!d.product?.variants.pageInfo.hasNextPage) break
+      after2 = d.product.variants.pageInfo.endCursor
+    }
+    if (wrong) throw new Error(`Only partly changed in Shopify: ${wrong} variant${wrong === 1 ? "" : "s"} not at ${newPrice.toFixed(2)} yet. Apply it again.`)
+  }
   return `${moved ? ` · compare-at moved with the price on ${moved} variant${moved === 1 ? "" : "s"} (same % off)` : ""}${capped ? `, ${capped} held at max 70% off` : ""}`
 }
 
