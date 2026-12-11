@@ -33,6 +33,16 @@ export async function GET() {
   const today = amsterdamToday()
   const from = new Date(Date.parse(today + "T00:00:00Z") - 11 * 86400000).toISOString().slice(0, 10)
 
+  // Slow parts that don't depend on anything start right away and run side by side (owner, 11 Dec 2026: the page
+  // waited 26 s because these ran one after another)
+  const timeout = <T,>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))])
+  const finderP = Promise.all((["US", "UK", "IE", "AU"] as MarketCode[]).map((mk) =>
+    timeout(cachedKeywords(mk).then((d) => ({ mk, list: d.keywords })), 8000)))
+  const udP = timeout(usadropOrderCosts(new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), today), 8000)
+  const ratesP = fetchEurRates(from, today)
+  const feeP = loadFeeSettings()
+  const coachPartsList = coachParts()
+  const coachLogP = coachPartsList.length ? readLog(today).catch(() => null) : Promise.resolve(null)
   const [rev, sp, cg, ses, log, todos] = await Promise.all([
     db.from("daily_revenue").select("date,store,revenue,orders").gte("date", from),
     db.from("daily_spend").select("date,channel,account,store,spend").gte("date", from),
@@ -66,8 +76,7 @@ export async function GET() {
   // Skips keywords searched on an earlier day; today's searches keep their place so the list stays
   // the same all day. Each market waits max 8 s (a cold build takes ~20 s; then it's cached for an hour).
   const searchedBefore = new Set((todos.data || []).map((t) => String(t.auto_key || "")).filter((k) => k.startsWith("finder-search:") && !k.startsWith(`finder-search:${today}:`)).map((k) => k.split(":").slice(2).join(":")))
-  const finderLists = await Promise.all((["US", "UK", "IE", "AU"] as MarketCode[]).map((mk) =>
-    Promise.race([cachedKeywords(mk).then((d) => ({ mk, list: d.keywords })).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 8000))])))
+  const finderLists = await finderP
   const finderTop = finderLists.flatMap((f) => (f ? f.list.filter((k) => !searchedBefore.has(`${f.mk}:${k.keyword}`)).map((k) => ({ k, mk: f.mk, score: researchScore(k) })) : []))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
@@ -77,16 +86,13 @@ export async function GET() {
     .map(({ k, mk }) => ({ market: mk, keyword: k.keyword, volume: k.volume, sellers: k.sellers, want: wanted(k.volume), rising: !!k.rising }))
 
   // USAdrop: switched stores, quote sheet linked?, products sold without a quote (last 14 days, max 8 s)
-  const ud = await Promise.race([
-    usadropOrderCosts(new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10), today).catch(() => null),
-    new Promise<null>((r) => setTimeout(() => r(null), 8000)),
-  ])
+  const ud = await udP
   const usadrop = ud ? { stores: Array.from(new Set(ud.orders.map((o) => o.store))), sheetLinked: !!usadropSheetUrl(), missing: ud.missing, orders: ud.orders.length } : undefined
 
   // Automatic coach post: which of today's images went out (coach_report_log; without that table the
   // cron claims each sent image in todos as coach-report:<date>:<part>)
-  const parts = coachParts()
-  const coachLog = parts.length ? await readLog(today) : null
+  const parts = coachPartsList
+  const coachLog = await coachLogP
   const sentParts = new Set(coachLog
     ? coachLog.filter((r) => r.status === "sent").map((r) => r.part)
     : (todos.data || []).map((t) => String(t.auto_key || "")).filter((k) => k.startsWith(`coach-report:${today}:`)).map((k) => k.slice(`coach-report:${today}:`.length)))
@@ -98,7 +104,7 @@ export async function GET() {
     afterWindow: amsHour >= 11,
   }
 
-  const rates = await fetchEurRates(from, today)
+  const rates = await ratesP
   const auto = buildAutoTodos({
     today,
     // Stopped stores (Blinky) drop out from their stop date
@@ -113,7 +119,7 @@ export async function GET() {
     finderTop,
     usadrop,
     finderSearchedToday: (todos.data || []).filter((t) => String(t.auto_key || "").startsWith(`finder-search:${today}:`)).length,
-    feeSettings: await loadFeeSettings(),
+    feeSettings: await feeP,
     coachReport,
   })
 

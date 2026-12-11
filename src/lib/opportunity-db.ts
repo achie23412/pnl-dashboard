@@ -21,6 +21,25 @@ export const ACTIVE_WINDOW_DAYS = 45
 export async function selectAll<T>(db: Db, table: string, columns: string, apply?: (q: any) => any, key?: string): Promise<T[]> {
   const out: T[] = []
   const PAGE = 1000
+  // Unique "id" key: page by "id > last seen id" instead of skipping rows (offset). Skipping 9,000 filtered rows made
+  // Product Ideas time out in the database (owner, 11 Dec 2026: "make all pages work bulletproof"). Other keys can
+  // repeat (e.g. product_id across stores), so they keep the old way.
+  if (key === "id") {
+    const cols = columns === "*" || columns.split(",").map((c) => c.trim()).includes("id") ? columns : `${columns},id`
+    let last: unknown = null
+    for (let n = 0; n < 200; n++) {
+      let q = db.from(table).select(cols)
+      if (apply) q = apply(q)
+      if (last !== null) q = q.gt("id", last)
+      const { data, error } = await q.order("id").limit(PAGE)
+      if (error) throw new Error(`${table}: ${error.message}`)
+      const rows = (data || []) as T[]
+      out.push(...rows)
+      if (rows.length < PAGE) break
+      last = (rows[rows.length - 1] as Record<string, unknown>).id
+    }
+    return out
+  }
   for (let offset = 0; offset < 100000; offset += PAGE) {
     let q = db.from(table).select(columns).range(offset, offset + PAGE - 1)
     if (apply) q = apply(q)

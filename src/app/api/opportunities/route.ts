@@ -40,11 +40,14 @@ const getPatterns = unstable_cache(
 export async function GET() {
   const db = getServiceClient()
   try {
-    const [opps, jobs, summary] = await Promise.all([
-      selectAll<Record<string, unknown>>(db, "opportunities", "*", (q) => q.order("updated_at", { ascending: false }), "id"),
+    const [opps, jobs, summaryR] = await Promise.all([
+      selectAll<Record<string, unknown>>(db, "opportunities", "*", undefined, "id")
+        .then((r) => r.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")))),
       db.from("import_jobs").select("*").order("updated_at", { ascending: false }).limit(300),
-      getPatterns(),
+      // The patterns summary is extra: if it fails or is slow, the list still shows
+      getPatterns().then((v) => v, (e) => { console.error("[opportunities] patterns", e); return null }),
     ])
+    const summary = summaryR || { patterns: null, scan: null, patterns_error: "Pattern summary not available right now" }
     if (jobs.error) throw new Error(jobs.error.message)
     // List view stays light: evidence (titles, images, prices of every source)
     // and the long explanations are loaded per item from /api/opportunities/[id]

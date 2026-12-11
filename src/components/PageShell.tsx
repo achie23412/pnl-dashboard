@@ -1,4 +1,5 @@
 "use client"
+import { SafeBoundary } from "@/components/SafeBoundary"
 import { PageGuide } from "@/components/PageGuide"
 import { StatTile, DeltaPill } from "@/components/ui"
 import { UsadropNote } from "@/components/UsadropNote"
@@ -54,7 +55,7 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
             ))}
           </div>
         )}
-        {children}
+        <SafeBoundary label={title}>{children}</SafeBoundary>
       </div>
     )
   }
@@ -132,7 +133,7 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
 
       {/* Content: pages put their own Panels here; placeholder pages get one box. */}
       {children ? (
-        <div>{children}</div>
+        <div><SafeBoundary label={title}>{children}</SafeBoundary></div>
       ) : (
         <div className="glass rounded-2xl">
           <PlaceholderTable />

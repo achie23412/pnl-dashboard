@@ -5,6 +5,7 @@ import { parseTimeproof } from "@/lib/timeproof"
 import { fetchOrganizations, fetchMembers, fetchDailyActivities, isHiddenMember } from "@/lib/hubstaff"
 
 export const dynamic = "force-dynamic"
+export const maxDuration = 60
 
 const MONTH = /^\d{4}-\d{2}$/
 const amsterdamToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date())
@@ -38,7 +39,8 @@ export async function GET(req: NextRequest) {
   let hubstaff: { user_id: number; name: string; days: Record<string, number> }[] = []
   let hubstaffError: string | null = null
   if (process.env.HUBSTAFF_REFRESH_TOKEN && from <= to) {
-    try {
+    // Hubstaff is slow (~16 s): it gets 20 s, then the saved Timeproof hours show without it
+    const hub = (async () => {
       const orgs = await fetchOrganizations()
       const orgId = process.env.HUBSTAFF_ORG_ID ? Number(process.env.HUBSTAFF_ORG_ID) : orgs[0]?.id
       if (orgId) {
@@ -52,6 +54,10 @@ export async function GET(req: NextRequest) {
         hubstaff = members.filter((x) => (x.membership_status === "active" || byUser.has(x.user_id)) && !isHiddenMember(x.user?.name))
           .map((x) => ({ user_id: x.user_id, name: x.user?.name || `User #${x.user_id}`, days: byUser.get(x.user_id) || {} }))
       }
+    })()
+    hub.catch(() => {}) // a late failure after the 20 s cut is ignored
+    try {
+      await Promise.race([hub, new Promise((_, rej) => setTimeout(() => rej(new Error("Hubstaff is slow right now: try again in a minute")), 20000))])
     } catch (e) {
       hubstaffError = e instanceof Error ? e.message : String(e)
     }

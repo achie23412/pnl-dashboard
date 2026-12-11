@@ -22,15 +22,27 @@ const TTL = 2 * 60_000
 let cached: { at: number; res: Promise<{ status: number; body: unknown }> } | null = null
 // Last good answer: a ShipGoods error (e.g. 429 rate limit) shows this instead of an error page
 let lastGood: { body: Record<string, unknown> } | null = null
+let refreshing = false
 
 export async function GET(req: Request) {
   // ?fresh (the Refresh buttons): skip the 2-minute shared copy and read ShipGoods now
   const fresh = new URL(req.url).searchParams.has("fresh")
-  if (fresh || !cached || Date.now() - cached.at > TTL) {
+  const rebuild = () => {
     const p = build().then(async (r) => ({ status: r.status, body: await r.json() }))
     const entry = { at: Date.now(), res: p }
+    p.then((r) => { if (r.status === 200) { lastGood = { body: r.body as Record<string, unknown> }; cached = entry } }, () => {})
+    return entry
+  }
+  // Show the last good copy at once (up to 30 minutes old) and refresh it in the background: a cold ShipGoods read
+  // takes 20–30 s and the Supplier pages sat on "Loading" (owner, 11 Dec 2026: "make all pages work bulletproof")
+  if (!fresh && lastGood && cached && Date.now() - cached.at > TTL && Date.now() - cached.at < 30 * 60_000) {
+    if (!refreshing) { refreshing = true; rebuild().res.finally(() => { refreshing = false }) }
+    return NextResponse.json({ ...lastGood.body, refreshing: true }, { headers: { "Cache-Control": "no-store" } })
+  }
+  if (fresh || !cached || Date.now() - cached.at > TTL) {
+    const entry = rebuild()
     cached = entry
-    p.then((r) => { if (r.status !== 200 && cached === entry) cached = null }, () => { if (cached === entry) cached = null })
+    entry.res.then((r) => { if (r.status !== 200 && cached === entry) cached = null }, () => { if (cached === entry) cached = null })
   }
   const r = await cached.res
   if (r.status === 200) lastGood = { body: r.body as Record<string, unknown> }

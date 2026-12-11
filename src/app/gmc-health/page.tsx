@@ -89,6 +89,11 @@ export default function GmcHealthPage() {
   const [tab, setTab] = useState<Tab>("disapproved")
   const [storeFilter, setStoreFilter] = useState("all")
   const [sortBy, setSortBy] = useState<"fix" | "store">("fix")
+  // Long lists show 100 rows at a time: thousands of rows at once froze the browser (owner, 11 Dec 2026: "bulletproof")
+  const STEP = 100
+  const [limits, setLimits] = useState<Record<string, number>>({})
+  const shown = (k: string) => limits[k] || STEP
+  const showMore = (k: string) => setLimits((m) => ({ ...m, [k]: (m[k] || STEP) + STEP }))
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ tone: "error" | "success" | "warning" | "info"; text: string } | null>(null)
   const [ids, setIds] = useState<Record<string, string>>({})
@@ -450,7 +455,7 @@ export default function GmcHealthPage() {
                           <th className={`${TH} text-left`}>How to fix this one</th>
                         </tr></thead>
                         <tbody>
-                          {g.rows.map((r, ri) => {
+                          {g.rows.slice(0, shown(`g:${g.code}`)).map((r, ri) => {
                             const st = stores.find((s) => s.store === r.store)
                             const pr = prioOf(r)
                             const atFirstSync = st?.first_sync === r.first_seen
@@ -535,6 +540,7 @@ export default function GmcHealthPage() {
                           })}
                         </tbody>
                       </table>
+                      {g.rows.length > shown(`g:${g.code}`) && <div className="px-4 py-3"><button onClick={() => showMore(`g:${g.code}`)} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, g.rows.length - shown(`g:${g.code}`))} more ({g.rows.length - shown(`g:${g.code}`)} left)</button></div>}
                     </div>
                   </Panel>
                 )
@@ -554,7 +560,7 @@ export default function GmcHealthPage() {
                         <th className={`${TH} text-left`}>Shopify</th><th className={`${TH} text-right`}>Spend 30d</th><th className={`${TH} text-right`}>Sales 30d</th><th className={`${TH} text-left`}>Draft</th>
                       </tr></thead>
                       <tbody>
-                        {counterfeit.map((c) => {
+                        {counterfeit.slice(0, shown("counterfeit")).map((c) => {
                           const k = `${c.store}|${c.product_id}`
                           return (
                             <tr key={k} className="row-hover" style={ROW_BORDER}>
@@ -571,6 +577,7 @@ export default function GmcHealthPage() {
                         })}
                       </tbody>
                     </table>
+                    {counterfeit.length > shown("counterfeit") && <div className="px-4 py-3"><button onClick={() => showMore("counterfeit")} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, counterfeit.length - shown("counterfeit"))} more ({counterfeit.length - shown("counterfeit")} left)</button></div>}
                   </div>
                   {owner && (
                     <div className="flex items-center gap-2 px-4 py-3">
@@ -603,7 +610,7 @@ export default function GmcHealthPage() {
                         <th className={`${TH} text-right`}>Clicks / conv.</th><th className={`${TH} text-left`}>Status</th>
                       </tr></thead>
                       <tbody>
-                        {prices.map((p) => {
+                        {prices.slice(0, shown("prices")).map((p) => {
                           const k = `${p.store}|${p.offer_id}`
                           const logged = data.changes.find((c) => c.kind === "price" && c.store === p.store && c.product_id === p.product_id && (c.status === "queued" || c.status === "applied"))
                           return (
@@ -626,6 +633,7 @@ export default function GmcHealthPage() {
                         })}
                       </tbody>
                     </table>
+                    {prices.length > shown("prices") && <div className="px-4 py-3"><button onClick={() => showMore("prices")} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, prices.length - shown("prices"))} more ({prices.length - shown("prices")} left)</button></div>}
                   </div>
                   {owner && (
                     <div className="flex items-center gap-2 px-4 py-3">
@@ -652,7 +660,7 @@ export default function GmcHealthPage() {
                       <th className={`${TH} text-left`}>Change</th><th className={`${TH} text-left`}>Reason</th><th className={`${TH} text-left`}>Status</th><th className={TH}></th>
                     </tr></thead>
                     <tbody>
-                      {changes.map((c) => (
+                      {changes.slice(0, shown("changes")).map((c) => (
                         <tr key={c.id} className="row-hover" style={ROW_BORDER}>
                           <td className={TD}>{dayLabel(c.planned_for)}</td>
                           <td className={TD}>{short(c.store)}</td>
@@ -665,6 +673,7 @@ export default function GmcHealthPage() {
                       ))}
                     </tbody>
                   </table>
+                  {changes.length > shown("changes") && <div className="px-4 py-3"><button onClick={() => showMore("changes")} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, changes.length - shown("changes"))} more ({changes.length - shown("changes")} left)</button></div>}
                 </div>
               )}
             </Panel>
