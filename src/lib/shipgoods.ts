@@ -6,7 +6,7 @@ const BASE = "https://dashboard.shipgoods.eu/api/v1/shop"
 // at the same time and the cost-items list is many pages, so every request goes through sgFetch:
 // at most SG_MAX_PARALLEL requests at once per server, and a 429/503 is retried after Retry-After
 // (or a short backoff) instead of failing the whole page.
-const SG_MAX_PARALLEL = 5 // ShipGoods handles 5 at once fine (tested 2026-12-09: 10 pages in 20 s vs ~65 s one by one)
+const SG_MAX_PARALLEL = 3 // 5 at once got HTTP 429 during the hourly refresh (11 Dec 2026); 3 plus shared weeks stays under it
 const SG_MAX_RETRIES = 4
 const SG_MAX_WAIT_MS = 20_000 // total time spent waiting on retries for one request
 let sgActive = 0
@@ -170,8 +170,36 @@ export function mapStoreName(sgStoreName: string): string {
   return SG_STORE_MAP[sgStoreName] || sgStoreName
 }
 
-export function fetchOrderCostItems(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {
-  return shared(`cost-items|${dateFrom}|${dateTo}`, 5 * 60_000, () => loadOrderCostItems(dateFrom, dateTo))
+// Bills are read in fixed weeks (Monday–Sunday) that every caller shares. The hourly refresh asked for the same bills
+// twice over different ranges (P&L ~10 days, "billed by ShipGoods?" check ~48 days), nothing was shared, and the burst
+// got HTTP 429 (owner, 11 Dec 2026). Finished weeks are kept 25 minutes, the current week 5 minutes.
+const DAY = 86400000
+const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10)
+export async function fetchOrderCostItems(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {
+  const from = Date.parse(dateFrom.slice(0, 10) + "T00:00:00Z"), to = Date.parse(dateTo.slice(0, 10) + "T00:00:00Z")
+  if (!isFinite(from) || !isFinite(to) || to < from) return shared(`cost-items|${dateFrom}|${dateTo}`, 5 * 60_000, () => loadOrderCostItems(dateFrom, dateTo))
+  const monday = from - (((new Date(from).getUTCDay() + 6) % 7) * DAY)
+  const weeks: [string, string][] = []
+  for (let w = monday; w <= to; w += 7 * DAY) weeks.push([isoDay(w), isoDay(w + 6 * DAY)])
+  const today = Date.now()
+  const got = await Promise.all(weeks.map(([a, b]) => {
+    const done = Date.parse(b + "T00:00:00Z") + 2 * DAY < today // late bills can still land a day or two after
+    return shared(`cost-week|${a}`, done ? 25 * 60_000 : 5 * 60_000, () => loadOrderCostItems(a, b))
+  }))
+  const seen = new Set<string>()
+  const lo = dateFrom.slice(0, 10), hi = dateTo.slice(0, 10)
+  const out: OrderCostItem[] = []
+  for (const list of got) for (const it of list) {
+    // Same rows as asking ShipGoods for the exact range: kept when its bill date or ledger date falls in it
+    const inRange = (v?: string) => { const d = String(v || "").slice(0, 10); return !d || (d >= lo && d <= hi) }
+    if (!inRange(it.bill_date) && !inRange(it.ledger_date)) continue
+    const r = it as unknown as { id?: number | string }
+    const k = r.id != null ? String(r.id) : JSON.stringify(it)
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push(it)
+  }
+  return out
 }
 
 async function loadOrderCostItems(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {
