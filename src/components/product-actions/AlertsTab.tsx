@@ -74,6 +74,26 @@ export function AlertsTab() {
     try { localStorage.setItem(appliedKey, JSON.stringify(n)) } catch {}
     return n
   })
+  // Shared with every tab/device: runs in progress and what really changed in Shopify today (api/product-actions/run)
+  type SharedRun = { store: string; total: number; ok: number; failed: number; busy: string[]; queued: string[]; results: Record<string, { ok: boolean; msg: string }> }
+  type ChangedRow = { product_id: string; title: string | null; kind: string; old_value: string | null; new_value: string | null; reason: string | null; applied_at: string | null }
+  const [shared, setShared] = useState<{ runs: SharedRun[]; changed: Record<string, ChangedRow[]> }>({ runs: [], changed: {} })
+  const loadShared = () => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setShared({ runs: j.runs || [], changed: j.changed || {} }) }).catch(() => {})
+  const otherRunning = shared.runs.some((r) => r.store !== run?.store)
+  useEffect(() => {
+    loadShared()
+    const t = setInterval(loadShared, run || otherRunning ? 5000 : 30000)
+    return () => clearInterval(t)
+  }, [!!run, otherRunning]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The run for one store: this tab's own, else one running in another tab or device
+  const runFor = (store: string) => {
+    if (run?.store === store) return { ...run, remote: false }
+    const r = shared.runs.find((x) => x.store === store)
+    return r ? { store, total: r.total, ok: r.ok, failed: r.failed, busy: new Set(r.busy), queued: new Set(r.queued), results: r.results, remote: true } : null
+  }
+  const anyRun = !!run || shared.runs.length > 0
+  const postRun = (st: { store: string; total: number; ok: number; failed: number; busy: Set<string>; queued: Set<string> }, results: Record<string, { ok: boolean; msg: string }>, finished = false) =>
+    fetch("/api/product-actions/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: st.store, total: st.total, ok: st.ok, failed: st.failed, busy: Array.from(st.busy), queued: Array.from(st.queued), results, finished }) }).catch(() => {})
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Don't let the tab close halfway through a run
   useEffect(() => {
@@ -180,10 +200,13 @@ export function AlertsTab() {
     for (const one of slow) chunks.push([one]) // ~2-3 minutes each (listing prompt + Higgsfield photos): one per request
     const queued = new Set(items.map((a) => a.id))
     let ok = 0, failed = 0
-    setRun({ store: storeName, total: items.length, ok, failed, busy: new Set(), queued: new Set(queued) })
+    const slim = () => Object.fromEntries(Object.entries(res).map(([k, v]) => [k, { ok: v.ok, msg: v.msg }]))
+    const first = { store: storeName, total: items.length, ok, failed, busy: new Set<string>(), queued: new Set(queued) }
+    setRun(first); postRun(first, {})
     for (const chunk of chunks) {
       for (const a of chunk) queued.delete(a.id)
-      setRun({ store: storeName, total: items.length, ok, failed, busy: new Set(chunk.map((a) => a.id)), queued: new Set(queued) })
+      const going = { store: storeName, total: items.length, ok, failed, busy: new Set(chunk.map((a) => a.id)), queued: new Set(queued) }
+      setRun(going); postRun(going, slim())
       try {
         const r = await fetch("/api/product-actions/apply", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -200,12 +223,15 @@ export function AlertsTab() {
       const at = new Date().toISOString()
       for (const a of chunk) { res[a.id] = { ...res[a.id], store: a.store, product: a.product || a.issue, kind: actionOf(a), at }; if (res[a.id].ok) ok++; else failed++ }
       setApplied((p) => ({ ...p, ...Object.fromEntries(chunk.map((a) => [a.id, res[a.id]])) }))
-      setRun({ store: storeName, total: items.length, ok, failed, busy: new Set(), queued: new Set(queued) })
+      const after = { store: storeName, total: items.length, ok, failed, busy: new Set<string>(), queued: new Set(queued) }
+      setRun(after); postRun(after, slim())
       // Shopify confirmed these: the feed bars count them straight away
       const n = chunk.filter((a) => res[a.id].ok).length
       if (n) window.dispatchEvent(new CustomEvent("feed-applied", { detail: { store: storeName, n } }))
     }
+    await postRun({ store: storeName, total: items.length, ok, failed, busy: new Set(), queued: new Set() }, slim(), true)
     setRun(null)
+    loadShared()
     const okIds = items.filter((a) => res[a.id]?.ok)
     await Promise.all(okIds.map((a) => setDone(a, true)))
     togglePick(okIds.map((a) => a.id), false) // failed ones stay ticked, ready for a retry
@@ -370,39 +396,49 @@ export function AlertsTab() {
                       const n = ids.filter((id) => picked.has(id)).length
                       const allOn = n === ids.length
                       const bad = today.filter((a) => applied[a.id] && !applied[a.id].ok)
-                      const mine = run?.store === store
+                      const sr = runFor(store)
+                      const mine = !!sr
                       return (
                         <span className="ml-auto flex items-center gap-2">
-                          {!mine && <button className="text-[11px] underline" style={{ color: "#64b5ff" }} disabled={!!run} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
-                          {!mine && bad.length > 0 && <Button size="sm" variant="danger" disabled={!!run} onClick={() => togglePick(bad.map((a) => a.id), true)}>Tick {bad.length} failed to retry</Button>}
-                          <Button size="sm" disabled={!n || !!run} onClick={() => approveAndApply(able)}>{mine ? `Applying… ${run!.ok + run!.failed} of ${run!.total}` : `Approve and apply${n ? ` ${n}` : ""}`}</Button>
+                          {!mine && <button className="text-[11px] underline" style={{ color: "#64b5ff" }} disabled={anyRun} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
+                          {!mine && bad.length > 0 && <Button size="sm" variant="danger" disabled={anyRun} onClick={() => togglePick(bad.map((a) => a.id), true)}>Tick {bad.length} failed to retry</Button>}
+                          <Button size="sm" disabled={!n || anyRun} onClick={() => approveAndApply(able)}>{sr ? `Applying… ${sr.ok + sr.failed} of ${sr.total}` : `Approve and apply${n ? ` ${n}` : ""}`}</Button>
                         </span>
                       )
                     })()}
                   </div>
-                  {run?.store === store && (
-                    <div className="mb-2">
-                      <div className="h-2 rounded-full overflow-hidden flex" style={{ background: "rgba(255,255,255,0.08)" }}>
-                        <div style={{ width: `${(run.ok / run.total) * 100}%`, background: "var(--green)", transition: "width .4s" }} />
-                        <div style={{ width: `${(run.failed / run.total) * 100}%`, background: "var(--red)", transition: "width .4s" }} />
-                      </div>
-                      <div className="mt-1 text-[11.5px]" style={{ color: "var(--text)" }}>
-                        Applying {run.total} change{run.total === 1 ? "" : "s"} in Shopify: <b style={{ color: "var(--green)" }}>{run.ok} confirmed</b>{run.failed ? <>, <b style={{ color: "var(--red)" }}>{run.failed} failed</b></> : null}, {run.total - run.ok - run.failed} to go. Keep this tab open.
-                      </div>
-                    </div>
-                  )}
                   {(() => {
-                    const doneRows = Object.entries(applied).filter(([id, x]) => x.ok && x.store === store && !today.some((a) => a.id === id))
-                    if (!doneRows.length) return null
+                    const sr = runFor(store)
+                    if (!sr) return null
                     return (
-                      <details className="mb-2 rounded-lg" style={{ background: "rgba(76,175,80,0.08)", border: "1px solid rgba(76,175,80,0.3)" }} open={!run}>
-                        <summary className="cursor-pointer px-2.5 py-1.5 text-[12px] font-semibold" style={{ color: "var(--green)" }}>✓ {doneRows.length} applied in Shopify today</summary>
+                      <div className="mb-2">
+                        <div className="h-2 rounded-full overflow-hidden flex" style={{ background: "rgba(255,255,255,0.08)" }}>
+                          <div style={{ width: `${(sr.ok / sr.total) * 100}%`, background: "var(--green)", transition: "width .4s" }} />
+                          <div style={{ width: `${(sr.failed / sr.total) * 100}%`, background: "var(--red)", transition: "width .4s" }} />
+                        </div>
+                        <div className="mt-1 text-[11.5px]" style={{ color: "var(--text)" }}>
+                          Applying {sr.total} change{sr.total === 1 ? "" : "s"} in Shopify: <b style={{ color: "var(--green)" }}>{sr.ok} confirmed</b>{sr.failed ? <>, <b style={{ color: "var(--red)" }}>{sr.failed} failed</b></> : null}, {sr.total - sr.ok - sr.failed} still being done.
+                          {sr.remote ? " Running in another tab or device: this updates every 5 seconds." : " Keep this tab open."}
+                        </div>
+                      </div>
+                    )
+                  })()}
+                  {(() => {
+                    const server = shared.changed[store] || []
+                    const local = Object.entries(applied).filter(([id, x]) => x.ok && x.store === store && !today.some((a) => a.id === id))
+                    const rows = server.length
+                      ? server.map((c, i) => ({ key: `${c.product_id}-${i}`, label: c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : c.kind, title: c.title || c.product_id, msg: c.kind === "price" && c.new_value ? `${c.old_value ? `${c.old_value} → ` : ""}${c.new_value}` : c.reason || "" }))
+                      : local.map(([id, x]) => ({ key: id, label: x.kind ? ACTION_LABEL[x.kind] : "", title: x.product || "", msg: x.msg }))
+                    if (!rows.length) return null
+                    return (
+                      <details className="mb-2 rounded-lg" style={{ background: "rgba(76,175,80,0.08)", border: "1px solid rgba(76,175,80,0.3)" }}>
+                        <summary className="cursor-pointer px-2.5 py-1.5 text-[12px] font-semibold" style={{ color: "var(--green)" }}>✓ {rows.length} changed in Shopify today <span className="font-normal" style={{ color: "var(--text-dim)" }}>(click to see)</span></summary>
                         <ol className="px-2.5 pb-2 space-y-0.5">
-                          {doneRows.map(([id, x]) => (
-                            <li key={id} className="flex items-center gap-2 text-[11.5px]">
+                          {rows.map((x) => (
+                            <li key={x.key} className="flex items-center gap-2 text-[11.5px]">
                               <span style={{ color: "var(--green)" }}>✓</span>
-                              {x.kind && <Badge tone="green">{ACTION_LABEL[x.kind]}</Badge>}
-                              <span className="truncate" style={{ color: "var(--text)" }}>{x.product}</span>
+                              {x.label && <Badge tone="green">{x.label}</Badge>}
+                              <span className="truncate" style={{ color: "var(--text)" }}>{x.title}</span>
                               <span className="ml-auto shrink-0 truncate max-w-[260px]" style={{ color: "var(--text-dim)" }} title={x.msg}>{x.msg}</span>
                             </li>
                           ))}
@@ -416,10 +452,12 @@ export function AlertsTab() {
                     <ol className="space-y-1">
                       {today.map((a, i) => {
                         const kind = actionOf(a)
+                        const sr = runFor(a.store)
+                        const res = applied[a.id] || sr?.results?.[a.id]
                         const link = shopifyLink(a)
                         return (
                           <li key={a.id} className="text-[12px]">
-                          <div className="flex items-center gap-2 rounded px-1 -mx-1" style={{ background: applied[a.id]?.ok ? "rgba(76,175,80,0.12)" : run?.busy.has(a.id) ? "rgba(100,181,255,0.1)" : applied[a.id] ? "rgba(244,67,54,0.08)" : undefined }}>
+                          <div className="flex items-center gap-2 rounded px-1 -mx-1" style={{ background: res?.ok ? "rgba(76,175,80,0.12)" : sr?.busy.has(a.id) ? "rgba(100,181,255,0.1)" : res ? "rgba(244,67,54,0.08)" : undefined }}>
                             {applyOf(a)
                               ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
@@ -429,9 +467,9 @@ export function AlertsTab() {
                               <span className="mr-1" style={{ color: "var(--text-dim)" }}>{openRow.has(a.id) ? "▾" : "▸"}</span>{a.product || a.issue}
                             </button>
                             {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
-                            {run?.busy.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "#64b5ff" }}>applying…</span>}
-                            {run?.queued.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
-                            {applied[a.id] && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: applied[a.id].ok ? "var(--green)" : "var(--red)" }} title={applied[a.id].msg}>{applied[a.id].ok ? "✓ applied · " : "✗ "}{applied[a.id].msg}</span>}
+                            {sr?.busy.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "#64b5ff" }}>applying…</span>}
+                            {sr?.queued.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
+                            {res && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: res.ok ? "var(--green)" : "var(--red)" }} title={res.msg}>{res.ok ? "✓ applied · " : "✗ "}{res.msg}</span>}
                             <span className="ml-auto shrink-0"><Button size="sm" variant="ghost" onClick={() => setDone(a, true)}>Done</Button></span>
                           </div>
                           {openRow.has(a.id) && (
