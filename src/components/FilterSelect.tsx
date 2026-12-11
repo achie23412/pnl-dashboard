@@ -38,12 +38,14 @@ export function FilterSelect({
   value,
   onChange,
   allowExclude = true,
+  summaryText,
 }: {
   label: string
   options: (FilterOption | string)[]
   value: FilterValue
   onChange: (v: FilterValue) => void
   allowExclude?: boolean
+  summaryText?: string // replaces "4 selected" when the page has a better name for the selection (e.g. "Google stores")
 }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState("")
@@ -69,7 +71,7 @@ export function FilterSelect({
   }, [open])
 
   const active = value.values.length > 0
-  const summary = !active
+  const summary = active && summaryText ? summaryText : !active
     ? "all"
     : value.values.length <= 2
       ? `${value.mode === "exclude" ? "not " : ""}${value.values.map(nameOf).join(", ")}`

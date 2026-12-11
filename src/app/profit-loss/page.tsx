@@ -5,11 +5,13 @@
 import { useEffect, useMemo, useState } from "react"
 import { db } from "@/lib/db-client"
 import { PageShell } from "@/components/PageShell"
-import { PillSelect, FilterBar } from "@/components/PillSelect"
+import { FilterBar } from "@/components/PillSelect"
+import { DatePicker } from "@/components/DatePicker"
+import { RangeButtons } from "@/components/RangeButtons"
+import { getDateRange } from "@/lib/date-range"
 import { FilterSelect, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { RelatedPages } from "@/components/RelatedPages"
-import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_COLORS, dropStopped } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
@@ -65,14 +67,6 @@ const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") 
 const dayCount = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000) + 1
 const fmtDay = (d: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { ...opts, timeZone: "UTC" })
 const rangeLabel = (a: string, b: string) => (a === b ? fmtDay(a, { weekday: "short", day: "numeric", month: "short" }) : `${fmtDay(a)} – ${fmtDay(b)}`)
-const PERIODS = [
-  { value: "yesterday", label: "Yesterday" },
-  { value: "today", label: "Today" },
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "month", label: "Month" },
-  { value: "custom", label: "Pick dates" },
-]
 // % change vs the period before; up = good for revenue/orders/ROAS/profit, bad for costs
 function Delta({ now, prev, upGood, same }: { now: number; prev: number; upGood: boolean; same?: boolean }) {
   const pill = (text: string, color: string) => (
@@ -97,11 +91,11 @@ export default function ProfitLossPage() {
   const thisMonth = localDay().slice(0, 7)
   // Default = the 4 Google stores (the profit sheet, SHEET_STORES). "all" = every store with data.
   const [storeF, setStoreF] = useState<FilterValue>({ mode: "include", values: SHEET_STORES })
-  const [month, setMonth] = useState(thisMonth)
   // Default = yesterday (a full day, like the coach report)
-  const [period, setPeriod] = useState("yesterday")
-  const [cFrom, setCFrom] = useState(addDays(localDay(), -7))
-  const [cTo, setCTo] = useState(addDays(localDay(), -1))
+  // Standard date layout (owner, 11 Dec 2026): quick buttons + the shared date picker, like Home. Default yesterday.
+  const [preset, setPreset] = useState("yesterday")
+  const [customFrom, setCustomFrom] = useState(addDays(localDay(), -7))
+  const [customTo, setCustomTo] = useState(addDays(localDay(), -1))
   const [raw, setRaw] = useState<Raw | null>(null)
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [error, setError] = useState<string | null>(null)
@@ -196,13 +190,12 @@ export default function ProfitLossPage() {
   const today = localDay()
   // Chosen days (from–to) and the same number of days just before (for the % changes)
   const [from, to] = (() => {
-    if (period === "today") return [today, today]
-    if (period === "yesterday") return [addDays(today, -1), addDays(today, -1)]
-    if (period === "7" || period === "30") return [addDays(today, -Number(period)), addDays(today, -1)]
-    if (period === "custom") return cFrom <= cTo ? [cFrom, cTo] : [cTo, cFrom]
-    const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10)
-    return [`${month}-01`, last < today ? last : today]
+    const [a, b] = getDateRange(preset, customFrom, customTo)
+    const lo = a <= b ? a : b, hi = a <= b ? b : a
+    return [lo, hi > today ? today : hi]
   })()
+  // A calendar month compares with the same days of the month before (1–8 Dec vs 1–8 Nov)
+  const period = preset === "this_month" || preset === "last_month" ? "month" : preset
   const nDays = dayCount(from, to)
   const pTo = addDays(from, -1)
   const pFrom = period === "month" ? `${pTo.slice(0, 7)}-01` : addDays(from, -nDays)
@@ -216,7 +209,8 @@ export default function ProfitLossPage() {
   const mtdFrom = `${to.slice(0, 7)}-01`
   const mtd = lineFor(storesInScope, (d) => d >= mtdFrom && d <= to)
   const showMtd = from !== mtdFrom
-  const dayLines = Array.from({ length: Math.min(nDays, 400) }, (_, i) => addDays(from, i))
+  // Long ranges ("All time", "Last 12 months"): the day table shows the last 400 days
+  const dayLines = Array.from({ length: Math.min(nDays, 400) }, (_, i) => addDays(nDays > 400 ? addDays(to, -399) : from, i))
     .filter((d) => d <= today)
     .map((d) => ({ date: d, line: lineFor(storesInScope, (v) => v === d) }))
   const yearLines = YEAR_MONTHS.filter((m) => m <= thisMonth).map((m) => ({
@@ -226,7 +220,6 @@ export default function ProfitLossPage() {
   }))
   const yearTotal = lineFor(storesInScope, (d) => d >= "2026-09-01" && d < "2027-09-01")
   const firstData = raw?.rev[0]?.date
-  const monthsWithData = YEAR_MONTHS.filter((m) => m <= thisMonth)
 
   const cols: { key: string; label: string; fmt: (l: Line) => string; color?: (l: Line) => string | undefined }[] = [
     { key: "gross", label: "Gross revenue", fmt: (l) => eur(l.gross) },
@@ -274,7 +267,9 @@ export default function ProfitLossPage() {
   const t = monthTotal
   const isGoogle = storeF.mode === "include" && storeF.values.length === SHEET_STORES.length && SHEET_STORES.every((s) => storeF.values.includes(s))
   const scopeKey = `${storeF.mode}:${storesInScope.join(",")}:${from}:${to}`
-  const scopeLabel = !storeF.values.length ? "all stores" : isGoogle ? "Google stores" : storesInScope.length <= 2 ? storesInScope.join(" + ") : `${storesInScope.length} stores`
+  // Selected stores with no data at all (e.g. Helen Downey before its first sale): named under the heading
+  const noDataStores = storeF.mode === "include" && dataStores.length ? storeF.values.filter((st) => !dataStores.includes(st)) : []
+  const scopeLabel = !storeF.values.length ? "all stores" : isGoogle ? `Google stores (${SHEET_STORES.length})` : storesInScope.length <= 2 ? storesInScope.join(" + ") : `${storesInScope.length} stores`
 
   return (
     <PageShell
@@ -292,38 +287,24 @@ export default function ProfitLossPage() {
       <FilterBar>
         <FilterSelect
           label="Stores"
-          options={(dataStores.length ? dataStores : ALL_STORES).map((st) => ({ value: st, label: SHEET_STORES.includes(st) ? `${st} (Google)` : st }))}
+          // Every Google store and every selected store is listed, also without data yet (Helen Downey was selected but
+          // missing from the list, so "4 selected" showed 3 stores; owner, 11 Dec 2026)
+          options={Array.from(new Set([...(dataStores.length ? dataStores : ALL_STORES), ...SHEET_STORES, ...storeF.values])).map((st) => ({ value: st, label: `${st}${SHEET_STORES.includes(st) ? " (Google)" : ""}${dataStores.length && !dataStores.includes(st) ? " · no data yet" : ""}` }))}
+          summaryText={isGoogle ? `Google stores (${SHEET_STORES.length})` : undefined}
           value={storeF}
           onChange={setStoreF}
         />
-        <div className="inline-flex rounded-lg p-[3px] gap-[2px]" style={{ background: "rgba(118,118,128,0.14)", border: "1px solid rgba(255,255,255,0.06)" }}>
-          {PERIODS.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              onClick={() => setPeriod(o.value)}
-              className="px-2.5 py-1 rounded-md text-[12px] font-medium whitespace-nowrap transition-colors"
-              style={period === o.value ? { background: "rgba(10,132,255,0.22)", color: "#cfe6ff" } : { color: "var(--text-muted)" }}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-        {period === "month" && (
-          <PillSelect
-            label="Month"
-            value={month}
-            onChange={setMonth}
-            options={monthsWithData.map((m) => ({ value: m, label: monthLabel(m) }))}
-          />
-        )}
-        {period === "custom" && (
-          <>
-            <SingleDatePicker value={cFrom} onChange={setCFrom} allowEmpty={false} align="left" />
-            <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>to</span>
-            <SingleDatePicker value={cTo} onChange={setCTo} allowEmpty={false} align="left" />
-          </>
-        )}
+        <RangeButtons preset={preset} onChange={setPreset} />
+        <DatePicker
+          preset={preset}
+          customFrom={customFrom}
+          customTo={customTo}
+          onChange={(p, f, t) => {
+            setPreset(p)
+            if (f) setCustomFrom(f)
+            if (t) setCustomTo(t)
+          }}
+        />
       </FilterBar>
 
       {error && <Notice tone="error">Could not load the profit numbers: {error}.</Notice>}
@@ -374,6 +355,11 @@ export default function ProfitLossPage() {
                     <div className="text-[18px] md:text-[20px] font-semibold tracking-[-0.01em]" style={{ color: "var(--text)" }}>
                       {from === to ? fmtDay(from, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : `${fmtDay(from, { day: "numeric", month: "long" })} – ${fmtDay(to, { day: "numeric", month: "long", year: "numeric" })}`} · {scopeLabel} · EUR
                     </div>
+                    {noDataStores.length > 0 && (
+                      <div className="text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>
+                        {noDataStores.join(", ")}: no sales, ad spend or COGS yet, so not in the table
+                      </div>
+                    )}
                   </div>
                   <div className="text-[12px] rounded-full px-3 py-1" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}>% = vs {prevLabel}</div>
                 </div>
