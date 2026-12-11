@@ -436,37 +436,28 @@ export function AlertsTab() {
                     )
                   })()}
                   {(() => {
-                    const server = shared.changed[store] || []
-                    const local = Object.entries(applied).filter(([id, x]) => x.ok && x.store === store && !today.some((a) => a.id === id))
-                    const rows = server.length
-                      ? server.map((c, i) => ({ key: `${c.product_id}-${i}`, label: c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : c.kind, title: c.title || c.product_id, msg: c.kind === "price" && c.new_value ? `${c.old_value ? `${c.old_value} → ` : ""}${c.new_value}` : c.reason || "" }))
-                      : local.map(([id, x]) => ({ key: id, label: x.kind ? ACTION_LABEL[x.kind] : "", title: x.product || "", msg: x.msg }))
-                    if (!rows.length) return null
-                    return (
-                      <details className="mb-2 rounded-lg" style={{ background: "rgba(76,175,80,0.08)", border: "1px solid rgba(76,175,80,0.3)" }}>
-                        <summary className="cursor-pointer px-2.5 py-1.5 text-[12px] font-semibold" style={{ color: "var(--green)" }}>✓ {rows.length} changed in Shopify today <span className="font-normal" style={{ color: "var(--text-dim)" }}>(click to see)</span></summary>
-                        <ol className="px-2.5 pb-2 space-y-0.5">
-                          {rows.map((x) => (
-                            <li key={x.key} className="flex items-center gap-2 text-[11.5px]">
-                              <span style={{ color: "var(--green)" }}>✓</span>
-                              {x.label && <Badge tone="green">{x.label}</Badge>}
-                              <span className="truncate" style={{ color: "var(--text)" }}>{x.title}</span>
-                              <span className="ml-auto shrink-0 truncate max-w-[260px]" style={{ color: "var(--text-dim)" }} title={x.msg}>{x.msg}</span>
-                            </li>
-                          ))}
-                        </ol>
-                      </details>
-                    )
-                  })()}
-                  {today.length === 0 ? (
-                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Today&apos;s 15% target is used: nothing more planned for this store today.</div>
-                  ) : (
-                    <ol className="space-y-1">
-                      {today.map((a, i) => {
+                    // Three clear groups (owner, 11 Dec 2026: "not clear what is applied, what not, what is fix"):
+                    // 1 applied in Shopify today (green) · 2 the button can apply (tick + Approve and apply) · 3 by hand
+                    const fmtT = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }) : "")
+                    const resOf = (a: Alert) => {
+                      const ch = changedOf(a)
+                      return applied[a.id] || runFor(a.store)?.results?.[a.id] || (ch ? { ok: true, msg: `${ch.kind === "price" && ch.new_value && !ch.new_value.includes(",") ? `now ${ch.new_value} · ` : ""}${fmtT(ch.applied_at)}` } : undefined)
+                    }
+                    const doneA = today.filter((a) => resOf(a)?.ok)
+                    const autoA = today.filter((a) => !resOf(a)?.ok && applyOf(a))
+                    const handA = today.filter((a) => !resOf(a)?.ok && !applyOf(a))
+                    // Changed today but no longer in the batch (its alert closed by itself): still listed as done
+                    const inBatch = new Set(today.flatMap((a) => [`${a.product_ids[0] || ""}`, (a.product || "").toLowerCase()]))
+                    const seen = new Set<string>()
+                    const extra = (shared.changed[store] || []).filter((c) => {
+                      if (inBatch.has(c.product_id) || (c.title && inBatch.has(c.title.toLowerCase())) || seen.has(c.product_id)) return false
+                      seen.add(c.product_id); return true
+                    })
+                    const nDone = doneA.length + extra.length
+                    const renderRow = (a: Alert, i: number) => {
                         const kind = actionOf(a)
                         const sr = runFor(a.store)
-                        const ch = changedOf(a)
-                        const res = applied[a.id] || sr?.results?.[a.id] || (ch ? { ok: true, msg: `changed in Shopify today${ch.kind === "price" && ch.new_value && !ch.new_value.includes(",") ? ` → ${ch.new_value}` : ""}${ch.applied_at ? ` (${new Date(ch.applied_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })})` : ""}` } : undefined)
+                        const res = resOf(a)
                         const link = shopifyLink(a)
                         return (
                           <li key={a.id} className="text-[12px]">
@@ -484,8 +475,8 @@ export function AlertsTab() {
                             {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
                             {sr?.busy.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "#64b5ff" }}>applying…</span>}
                             {sr?.queued.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
-                            {res && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: res.ok ? "var(--green)" : "var(--red)" }} title={res.msg}>{res.ok ? "✓ applied · " : "✗ "}{res.msg}</span>}
-                            <span className="ml-auto shrink-0"><Button size="sm" variant="ghost" onClick={() => setDone(a, true)}>Done</Button></span>
+                            {res && <span className="shrink-0 text-[10.5px] truncate max-w-[260px]" style={{ color: res.ok ? "var(--green)" : "var(--red)" }} title={res.msg}>{res.ok ? "" : "✗ failed: "}{res.msg}</span>}
+                            {!res?.ok && <span className="ml-auto shrink-0"><Button size="sm" variant="ghost" onClick={() => setDone(a, true)} title="Hide it: you did it yourself, or it's not needed">Mark done</Button></span>}
                           </div>
                           {openRow.has(a.id) && (
                             <div className="ml-[52px] mt-1 mb-2 p-2.5 rounded-lg text-[11.5px] leading-relaxed space-y-1" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>
@@ -503,9 +494,44 @@ export function AlertsTab() {
                           )}
                           </li>
                         )
-                      })}
-                    </ol>
-                  )}
+                    }
+                    return (
+                      <>
+                        <div className="flex flex-wrap gap-2 text-[11.5px] mb-1">
+                          <span className="px-2 py-0.5 rounded-full" style={{ background: "rgba(76,175,80,0.15)", color: "var(--green)" }}>✓ {nDone} applied today</span>
+                          <span className="px-2 py-0.5 rounded-full" style={{ background: "rgba(100,181,255,0.15)", color: "#64b5ff" }}>☐ {autoA.length} to apply with the button</span>
+                          <span className="px-2 py-0.5 rounded-full" style={{ background: "rgba(251,146,60,0.15)", color: "#fb923c" }}>✋ {handA.length} to fix by hand</span>
+                        </div>
+                        {nDone > 0 && (
+                          <BatchSection tone="var(--green)" title="✓ Applied in Shopify today" sub="nothing to do" n={nDone}>
+                            <ol className="space-y-1">
+                              {doneA.map((a, i) => renderRow(a, i))}
+                              {extra.map((c, i) => (
+                                <li key={`x-${c.product_id}-${i}`} className="text-[12px] flex items-center gap-2 rounded px-1 -mx-1" style={{ background: "rgba(76,175,80,0.12)" }}>
+                                  <span className="w-[13px] shrink-0 text-center" style={{ color: "var(--green)" }}>✓</span>
+                                  <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>{doneA.length + i + 1}.</span>
+                                  <Badge tone="green">{c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : c.kind}</Badge>
+                                  <span className="truncate" style={{ color: "var(--text)" }}>{c.title || c.product_id}</span>
+                                  <span className="shrink-0 text-[10.5px]" style={{ color: "var(--green)" }}>{c.kind === "price" && c.new_value && !c.new_value.includes(",") ? `now ${c.new_value} · ` : ""}{fmtT(c.applied_at)}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          </BatchSection>
+                        )}
+                        {autoA.length > 0 && (
+                          <BatchSection tone="#64b5ff" title="☐ To apply with the button" sub="tick them (or Select all) and click Approve and apply; the dashboard changes them in Shopify" n={autoA.length}>
+                            <ol className="space-y-1">{autoA.map((a, i) => renderRow(a, i))}</ol>
+                          </BatchSection>
+                        )}
+                        {handA.length > 0 && (
+                          <BatchSection tone="#fb923c" title="✋ Fix by hand" sub="the button can't do these: click a row to see what to fix, fix it in Shopify, then Mark done (or it clears by itself once fixed)" n={handA.length}>
+                            <ol className="space-y-1">{handA.map((a, i) => renderRow(a, i))}</ol>
+                          </BatchSection>
+                        )}
+                        {today.length === 0 && nDone === 0 && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Nothing planned for this store today.</div>}
+                      </>
+                    )
+                  })()}
                 </div>
               )
             })}
@@ -622,3 +648,11 @@ export function AlertsTab() {
     </PageShell>
   )
 }
+
+// A titled group in a store's batch (applied / to apply / by hand)
+const BatchSection = ({ tone, title, sub, n, children }: { tone: string; title: string; sub: string; n: number; children: React.ReactNode }) => (
+  <div className="mt-2 rounded-lg p-2" style={{ border: `1px solid color-mix(in srgb, ${tone} 35%, transparent)`, background: `color-mix(in srgb, ${tone} 6%, transparent)` }}>
+    <div className="text-[12px] font-semibold mb-1" style={{ color: tone }}>{title} ({n}) <span className="font-normal" style={{ color: "var(--text-dim)" }}>· {sub}</span></div>
+    {children}
+  </div>
+)
