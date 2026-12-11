@@ -365,7 +365,7 @@ export default function PriceLadderPage() {
             <Badge tone="green">1. Create a ladder: start price → target price</Badge>
             <Badge tone="blue">2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency)</Badge>
             <Badge tone="amber">3. After 7 full days on a price, each morning at 07:45: orders per day on this step vs the step before. Drop under 15% (or up) = the next step goes to Shopify by itself, within the 15% target. Bigger drop = it stays on this price</Badge>
-            <Badge tone="grey">4. Next step here moves it now instead (same as the morning run). Every variant gets the new price; compare-at kept while higher, cleared if not, never raised</Badge>
+            <Badge tone="grey">4. Next step here moves it now instead (same as the morning run). Every variant gets the new price; compare-at moves with the price (same % off, max 70% off)</Badge>
           </div>
         </Panel>
       )}

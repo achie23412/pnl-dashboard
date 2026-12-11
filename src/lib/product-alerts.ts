@@ -115,7 +115,7 @@ export function variantPriceAlerts(list: ListingInput[], sign: (store: string) =
         f.maxOff > 70 ? `A sale above 70% off: the owner's limit is 70%.` : "",
         `New price from ${f.targetFrom}.`,
       ].filter(Boolean),
-      fix: `Tick it and click the store's Approve and apply: every variant goes to ${c}${f.target.toFixed(2)}; compare-at is lowered to max 70% off where higher${f.compareAfter ? ` (highest ${c}${f.compareAfter.toFixed(2)})` : ""}, never raised. Counts toward today's 15%.`,
+      fix: `Tick it and click the store's Approve and apply: every variant goes to ${c}${f.target.toFixed(2)}; compare-at moves with the price (same % off), max 70% off${f.compareAfter ? ` (highest ${c}${f.compareAfter.toFixed(2)})` : ""}. Counts toward today's 15%.`,
       caveat: "Closes by itself once all variants have one price within 70% off (live store checked every 15 minutes).",
       action: { href: l.adminUrl, label: "Open in Shopify →" },
       apply: { kind: "variants" as const, old_price: f.prices[0], new_price: f.target, rule: "One price, max 70% off" },

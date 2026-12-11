@@ -214,7 +214,7 @@ export async function GET(req: NextRequest) {
         ...(nextPrice && ladder.status === "active" ? (() => {
           const m = live.get(ladder.store as string)
           const hit = m?.get(normTitle(ladder.product_name as string))
-          return compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, nextPrice, SIGN[STORE_CURRENCY[ladder.store as string] || "EUR"] || "")
+          return compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, nextPrice, SIGN[STORE_CURRENCY[ladder.store as string] || "EUR"] || "", hit?.price)
         })() : {}),
       }
     }))

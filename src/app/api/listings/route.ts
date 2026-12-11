@@ -3,7 +3,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { checkLiveProduct, type LiveIssue } from "@/lib/gmc-check"
 import { disapprovedProducts, type DisapprovedProduct } from "@/lib/gmc-health"
 import { getServiceClient } from "@/lib/supabase"
-import { cappedCompareAt, offPct, MAX_OFF } from "@/lib/sale-cap"
+import { followCompareAt, offPct, MAX_OFF } from "@/lib/sale-cap"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -141,7 +141,7 @@ export async function GET() {
       if (uniq.length > 1 || maxOff > MAX_OFF * 100 + 0.05) {
         const lp = last.get(`${r.store}|${norm(p.title)}`)
         const target = lp ? lp.price : uniq[0]
-        const after = variants.map((v) => cappedCompareAt(target, v.compareAt)).filter((x): x is number => x != null)
+        const after = variants.map((v) => followCompareAt(v.price, v.compareAt, target)).filter((x): x is number => x != null)
         priceFix = {
           prices: uniq, maxOff: Math.round(maxOff), target,
           targetFrom: lp ? `the dashboard's last price change (${lp.at})` : "the lowest variant price (what Google and the collection page show)",

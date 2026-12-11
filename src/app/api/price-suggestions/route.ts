@@ -59,7 +59,7 @@ export interface PriceSuggestion {
     margin_pct: number | null
   }
   cooldown_until: string | null
-  // Compare-at price to go with the change (live from the store; never raised, see lib/compare-at.ts)
+  // Compare-at price to go with the change (live from the store; moves with the price, same % off, max 70%: lib/sale-cap.ts)
   compare_at_now?: number | null
   compare_at_new?: number | null
   compare_at_note?: string
@@ -395,7 +395,7 @@ export async function GET(req: NextRequest) {
     for (const s of suggestions) {
       const m = live.get(s.store)
       const hit = m?.get(normTitle(s.product_name))
-      Object.assign(s, compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, s.suggested_price, SIGN[STORE_CURRENCY[s.store] || "EUR"] || ""))
+      Object.assign(s, compareAtPlan(m && m.size ? (hit ? hit.compareAt : undefined) : undefined, s.suggested_price, SIGN[STORE_CURRENCY[s.store] || "EUR"] || "", hit?.price || s.current_price))
     }
 
     // Bestseller duplicates already made (any time) drop off the list

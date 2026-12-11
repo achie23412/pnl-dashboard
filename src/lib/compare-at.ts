@@ -1,8 +1,9 @@
 // Compare-at ("was") price to go with a price change. Read live from each store's public products.json.
-// Honest rule (MARKETING_PSYCHOLOGY.md, DP-05, High risk): never raise or invent a compare-at price.
+// Owner rule (11 Dec 2026): the compare-at moves with the price (same % off), max 70% off. Risk flag
+// (MARKETING_PSYCHOLOGY.md, DP-05, High): a raised "was" price you never charged can break these rules:
 // EU: the "was" price must be the lowest price of the 30 days before; US: a real former price.
 // Google also flags a compare-at that isn't higher than the price (gmc-check.ts).
-import { compareAtCap } from "@/lib/sale-cap"
+import { followCompareAt } from "@/lib/sale-cap"
 import { SHOPIFY_STORES } from "@/lib/constants"
 
 export const normTitle = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
@@ -43,16 +44,13 @@ export interface CompareAtPlan { compare_at_now: number | null; compare_at_new: 
 
 const r2 = (n: number) => Math.round(n * 100) / 100
 
-export function compareAtPlan(now: number | null | undefined, newPrice: number, sign = ""): CompareAtPlan {
-  if (now === undefined) return { compare_at_now: null, compare_at_new: null, compare_at_note: "Compare-at not found (product not in the live store feed): check it in Shopify. It must be higher than the new price or empty." }
-  if (!now) return { compare_at_now: null, compare_at_new: null, compare_at_note: "No compare-at price now: leave it empty." }
-  if (now > compareAtCap(newPrice)) {
-    const cap = compareAtCap(newPrice)
-    return { compare_at_now: now, compare_at_new: cap, compare_at_note: `Lower compare-at ${sign}${r2(now)} to ${sign}${r2(cap)}: a sale may show at most 70% off (owner rule). Never raise it.` }
-  }
-  if (now > newPrice) {
-    const off = Math.round((1 - newPrice / now) * 100)
-    return { compare_at_now: now, compare_at_new: now, compare_at_note: `Keep compare-at ${sign}${r2(now)} (shows ${off}% off). Don't raise it.` }
-  }
-  return { compare_at_now: now, compare_at_new: null, compare_at_note: `Clear the compare-at price (${sign}${r2(now)} is not higher than the new price ${sign}${r2(newPrice)}). Don't raise it: a "was" price you never charged is a legal risk, and Google flags a compare-at that isn't higher.` }
+// Owner (11 Dec 2026): the compare-at moves with the price so the "% off" stays the same, max 70% off.
+export function compareAtPlan(now: number | null | undefined, newPrice: number, sign = "", oldPrice?: number): CompareAtPlan {
+  if (now === undefined) return { compare_at_now: null, compare_at_new: null, compare_at_note: "Compare-at not found (product not in the live store feed): check it in Shopify." }
+  if (!now || !oldPrice || now <= oldPrice) return { compare_at_now: now || null, compare_at_new: null, compare_at_note: "No sale now: the compare-at stays empty." }
+  const next = followCompareAt(oldPrice, now, newPrice)
+  const off = Math.round((1 - oldPrice / now) * 100)
+  if (next === null) return { compare_at_now: now, compare_at_new: null, compare_at_note: `Compare-at ${sign}${r2(now)} is cleared.` }
+  const offNew = Math.round((1 - newPrice / next) * 100)
+  return { compare_at_now: now, compare_at_new: next, compare_at_note: `Compare-at moves with the price: ${sign}${r2(now)} → ${sign}${r2(next)} (${offNew}% off${offNew < off - 1 ? `, capped at 70%; was ${off}%` : ", same as now"}).` }
 }

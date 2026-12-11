@@ -74,7 +74,7 @@ export function AlertsTab() {
     const c = signOf(a.store)
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
     if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield (or by ChatGPT when Higgsfield has no credits). The original is not changed. Takes 1 place in today's 15% batch.`
-    if (ap.kind === "variants") return `Every variant to ${c}${ap.new_price} (one price for the whole product); compare-at lowered to max 70% off where higher, never raised. Counts as 1 feed change.`
+    if (ap.kind === "variants") return `Every variant to ${c}${ap.new_price} (one price for the whole product); compare-at moves with the price (same % off), max 70% off. Counts as 1 feed change.`
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
@@ -151,7 +151,7 @@ export function AlertsTab() {
       const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
       return `${st}: ${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate (new draft)`].filter(Boolean).join(", ")}`
     }).join("\n")
-    if (!window.confirm(`${storeName}: apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, duplicates are made as new drafts (1-3 minutes each; new angles by Higgsfield, or ChatGPT when Higgsfield has no credits), prices change on every variant (compare-at kept while higher, cleared if not, never raised). Google stores stay within the 15% / 20% feed rule.`)) return
+    if (!window.confirm(`${storeName}: apply ${items.length} fix${items.length === 1 ? "" : "es"} in Shopify now?\n\n${per}\n\nDrafts go offline, duplicates are made as new drafts (1-3 minutes each; new angles by Higgsfield, or ChatGPT when Higgsfield has no credits), prices change on every variant (compare-at moves with the price: same % off, max 70% off). Google stores stay within the 15% / 20% feed rule.`)) return
     if (!window.confirm(`Sure? This changes ${items.length} product${items.length === 1 ? "" : "s"} in Shopify right away.`)) return
     const res: Record<string, { ok: boolean; msg: string }> = {}
     // In chunks, so each request stays well inside the server time limit

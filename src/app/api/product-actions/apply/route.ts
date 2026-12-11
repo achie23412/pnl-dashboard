@@ -1,7 +1,7 @@
 // "Approve and apply" on Product Actions → To do: makes the approved fixes in Shopify in one go.
 //  - draft:  product status → draft (Google stores go through requestChanges, so the 15%/20% feed rule counts it)
 //  - price:  every variant to the new price; compare-at kept while higher, cleared once the new price reaches it
-//            (never raised, lib/compare-at.ts); saved like Apply on the Prices tab (7-day wait, ladders)
+//            (moves with the price, same % off, max 70%: lib/sale-cap.ts); saved like Apply on the Prices tab (7-day wait, ladders)
 //  - ladder: same price change to the ladder's next step, then the ladder moves one step
 //  - variants: every variant to one price, compare-at lowered to max 70% off (owner, 11 Dec 2026)
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
