@@ -60,7 +60,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   const loadRuns = useCallback(() => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => {
     if (!j) return
     const next: Record<string, { total: number; ok: number; failed: number }> = {}
-    for (const r of (j.runs || []) as { store: string; total: number; ok: number; failed: number }[]) next[r.store] = { total: r.total, ok: r.ok, failed: r.failed }
+    for (const r of (j.runs || []) as { store: string; total: number; ok: number; failed: number; stale?: boolean; finished?: boolean }[]) if (!r.stale && !r.finished) next[r.store] = { total: r.total, ok: r.ok, failed: r.failed }
     setRuns((prev) => { if (Object.keys(prev).length && !Object.keys(next).length) load(); return next })
   }).catch(() => {}), [load])
   useEffect(() => {

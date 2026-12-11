@@ -234,21 +234,46 @@ export async function markSyncError(store: string, message: string) {
 
 // ---- Shopify changes ----
 
+// Shopify allows 2 REST calls per second per store (a bucket of 40). Calls go one after another per store, at least
+// 0.55 s apart, and slow down further when the bucket is almost full; a 429 ("Exceeded 2 calls per second") or a
+// 5xx waits and tries again, up to 6 times (owner, 11 Dec 2026: a batch failed 17 times on 429).
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const lane = new Map<string, Promise<unknown>>()
+const nextAt = new Map<string, number>()
+async function paced<T>(domain: string, fn: () => Promise<T>): Promise<T> {
+  const prev = lane.get(domain) || Promise.resolve()
+  const run = prev.catch(() => {}).then(async () => {
+    const wait = (nextAt.get(domain) || 0) - Date.now()
+    if (wait > 0) await sleep(wait)
+    try { return await fn() } finally { if ((nextAt.get(domain) || 0) < Date.now() + 550) nextAt.set(domain, Date.now() + 550) }
+  })
+  lane.set(domain, run)
+  return run
+}
 export async function shopify<T>(store: string, path: string, init?: { method: string; body: unknown }): Promise<T> {
   const cfg = SHOPIFY_STORES[store]
   if (!cfg) throw new Error(`Unknown store ${store}`)
   const token = await getShopifyToken(cfg.domain, cfg.envKey)
   if (!token) throw new Error(`No Shopify access for ${store}`)
-  const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/${path}`, {
-    method: init?.method || "GET",
-    headers: { "X-Shopify-Access-Token": token, "Content-Type": "application/json" },
-    body: init ? JSON.stringify(init.body) : undefined,
-    cache: "no-store",
-    signal: AbortSignal.timeout(15000),
-  })
-  const j = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(`Shopify ${res.status}: ${JSON.stringify(j?.errors ?? j).slice(0, 160)}`)
-  return j as T
+  for (let attempt = 0; ; attempt++) {
+    const { res, j } = await paced(cfg.domain, async () => {
+      const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/${path}`, {
+        method: init?.method || "GET",
+        headers: { "X-Shopify-Access-Token": token, "Content-Type": "application/json" },
+        body: init ? JSON.stringify(init.body) : undefined,
+        cache: "no-store",
+        signal: AbortSignal.timeout(20000),
+      })
+      // Bucket almost full ("35/40"): give it a few seconds to drain
+      const [used, max] = (res.headers.get("x-shopify-shop-api-call-limit") || "").split("/").map(Number)
+      if (used && max && used >= max - 6) nextAt.set(cfg.domain, Date.now() + 3000)
+      if (res.status === 429) nextAt.set(cfg.domain, Date.now() + Math.max(2, Number(res.headers.get("retry-after")) || 2) * 1000)
+      return { res, j: await res.json().catch(() => ({})) }
+    })
+    if (res.ok) return j as T
+    if ((res.status === 429 || res.status >= 500) && attempt < 6) { await sleep(res.status === 429 ? 500 : 1500 * (attempt + 1)); continue }
+    throw new Error(`Shopify ${res.status}: ${JSON.stringify(j?.errors ?? j).slice(0, 160)}`)
+  }
 }
 
 // Shopify status of products (active / draft / archived), by product id

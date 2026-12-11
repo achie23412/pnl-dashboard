@@ -2,16 +2,19 @@
 // that in the dashboard"). The page that runs the batch posts its progress here after each group of 5; any other open
 // Product Actions page polls it and shows the same bar and row states. Also returns what really changed in Shopify
 // today (feed_changes, the same rows the 15% room counts), so the green "applied today" list doesn't depend on one browser.
-// Storage: sync_status (key "apply-run:<store>"). A run not updated for 3 minutes counts as stopped.
+// Storage: sync_status (key "apply-run:<store>"). A running page posts at least every 20 seconds; a run not updated
+// for 60 seconds counts as stopped (page refreshed or closed): it comes back with stale: true for 12 hours, so the
+// page can offer "Continue N not confirmed".
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { amsterdamDay } from "@/lib/gmc-health"
 
 export const dynamic = "force-dynamic"
-const STALE_MS = 3 * 60 * 1000
+const STALE_MS = 4 * 60 * 1000 // the background job saves after every item; one item (a duplicate) can take ~3 minutes
+const KEEP_MS = 12 * 60 * 60 * 1000
 
-export type RunState = { store: string; total: number; ok: number; failed: number; busy: string[]; queued: string[]; results: Record<string, { ok: boolean; msg: string }>; finished: boolean; updated_at: string }
+export type RunState = { store: string; total: number; ok: number; failed: number; busy: string[]; queued: string[]; results: Record<string, { ok: boolean; msg: string }>; finished: boolean; updated_at: string; stale?: boolean }
 export type ChangedRow = { product_id: string; title: string | null; kind: string; old_value: string | null; new_value: string | null; reason: string | null; applied_at: string | null; by: string | null }
 
 export async function GET() {
@@ -26,8 +29,14 @@ export async function GET() {
   const active: RunState[] = []
   for (const r of runs.data || []) {
     const s = r.result as RunState | null
-    if (!s || s.finished || now - new Date(s.updated_at || r.ran_at).getTime() > STALE_MS) continue
-    active.push(s)
+    const age = now - new Date(s?.updated_at || r.ran_at).getTime()
+    if (!s || age > KEEP_MS) continue
+    // Finished runs of today stay in the list (finished: true), so their results keep showing (also for Lumé,
+    // whose changes aren't in feed_changes); the item payloads stay on the server
+    if (s.finished && amsterdamDay(new Date(s.updated_at)) !== amsterdamDay()) continue
+    const { items: _items, ...rest } = s as RunState & { items?: unknown }
+    void _items
+    active.push({ ...rest, stale: !s.finished && age > STALE_MS })
   }
   const byStore: Record<string, ChangedRow[]> = {}
   for (const c of changed.data || []) (byStore[c.store] ||= []).push({ product_id: c.product_id, title: c.title, kind: c.kind, old_value: c.old_value, new_value: c.new_value, reason: c.reason, applied_at: c.applied_at, by: c.created_by })

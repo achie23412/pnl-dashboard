@@ -23,6 +23,10 @@ export async function findProductIds(store: string, title: string | null, ids: s
 export async function setPrice(store: string, pid: string, _oldPrice: number, newPrice: number): Promise<string> {
   const j = await shopify<{ product: { variants: { id: number; price: string; compare_at_price: string | null }[] } }>(store, `products/${pid}.json?fields=id,variants`)
   let moved = 0, capped = 0
+  // All variants in ONE call (was one call per variant: a 10-variant product hit Shopify's 2-calls-per-second limit).
+  // Every variant id is sent, so none is removed; unchanged ones are sent with their id only.
+  const out: { id: number; price?: string; compare_at_price?: string | null }[] = []
+  let changes = 0
   for (const v of j.product?.variants || []) {
     const cur = Number(v.price)
     const cmp = Number(v.compare_at_price) || 0
@@ -31,7 +35,13 @@ export async function setPrice(store: string, pid: string, _oldPrice: number, ne
     if (cmpChange) moved++
     if (want !== null && cmp > cur && Math.abs(want - Math.round(newPrice * (cmp / cur)) + 0.05) > 0.01) capped++
     if (Math.abs(cur - newPrice) < 0.005 && !cmpChange) continue
-    await shopify(store, `variants/${v.id}.json`, { method: "PUT", body: { variant: { id: v.id, price: newPrice.toFixed(2), ...(cmpChange ? { compare_at_price: want === null ? null : want.toFixed(2) } : {}) } } })
+    out.push({ id: v.id, price: newPrice.toFixed(2), ...(cmpChange ? { compare_at_price: want === null ? null : want.toFixed(2) } : {}) })
+    changes++
+  }
+  if (changes) {
+    const done = new Set(out.map((x) => x.id))
+    for (const v of j.product?.variants || []) if (!done.has(v.id)) out.push({ id: v.id })
+    await shopify(store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), variants: out } } })
   }
   return `${moved ? ` · compare-at moved with the price on ${moved} variant${moved === 1 ? "" : "s"} (same % off)` : ""}${capped ? `, ${capped} held at max 70% off` : ""}`
 }
