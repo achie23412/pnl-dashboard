@@ -508,6 +508,12 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
 // Today's batch: walk the ranked list (highest euros at stake first) and give each feed-changing action a slot
 // in its store's 15% room for today; drafts also need a free draft slot. The rest waits until tomorrow.
 export type Room = { left: number; draftsLeft: number; limit: number; used: number; pct: number }
+// One-day override (owner, 11 Dec 2026): today's batch is 30 changes per store, "Fix variant prices" first, so the
+// mixed variant prices ($49.95 / $89.95) get fixed. Other days: the normal 15% room. Remove after the day has passed.
+export const BATCH_OVERRIDE: { day: string; perStore: number } = { day: "2026-12-11", perStore: 30 }
+export const batchOverrideToday = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) === BATCH_OVERRIDE.day
+
 export function planToday(open: Alert[], room: Record<string, Room | undefined>): Map<string, "today" | "tomorrow"> {
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
@@ -520,7 +526,7 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>)
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
-    if (left[a.store] === undefined) { left[a.store] = r.left; drafts[a.store] = r.draftsLeft }
+    if (left[a.store] === undefined) { left[a.store] = batchOverrideToday() ? Math.min(r.left, BATCH_OVERRIDE.perStore) : r.left; drafts[a.store] = r.draftsLeft }
     const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
     else out.set(a.id, "tomorrow")
