@@ -70,7 +70,9 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     if (!(target > 0)) return { id: it.id, ok: false, status: "failed", msg: "No price to set" }
     const pid = ids[0]
     if (google) {
-      const room = await feedRoom(it.store, pid, "price", "target")
+      // Fixing a broken live price (mixed variants / over 70% off) may use the room up to the 20% maximum
+      // (owner, 11 Dec 2026: "add more"); every other batch change stays within the 15% target
+      const room = await feedRoom(it.store, pid, "price", "hard")
       if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
     }
     const extra = await setPrice(it.store, pid, Number(it.old_price) || target, target)

@@ -555,9 +555,9 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
 
 // Today's batch: walk the ranked list (highest euros at stake first) and give each feed-changing action a slot
 // in its store's 15% room for today; drafts also need a free draft slot. The rest waits until tomorrow.
-export type Room = { left: number; draftsLeft: number; limit: number; used: number; pct: number }
+export type Room = { left: number; draftsLeft: number; limit: number; used: number; pct: number; hard?: number; hardLeft?: number }
 // One-day override (owner, 11 Dec 2026): today's batch is 30 changes per store, "Fix variant prices" first, so the
-// mixed variant prices ($49.95 / $89.95) get fixed. Other days: the normal 15% room. Remove after the day has passed.
+// mixed variant prices ($49.95 / $89.95) get fixed; then more variant fixes up to the 20% maximum ("add more"). Other days: the normal 15% room. Remove after the day has passed.
 export const BATCH_OVERRIDE: { day: string; perStore: number } = { day: "2026-12-11", perStore: 30 }
 export const batchOverrideToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) === BATCH_OVERRIDE.day
@@ -566,6 +566,7 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
+  const extra: Record<string, number> = {}
   // The list comes in the owner's order (GMC fixes, urgent drafts, ladder steps, drafts, prices), so walk it as given
   for (const a of open) {
     const kind = actionOf(a)
@@ -575,8 +576,12 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
     if (left[a.store] === undefined) { left[a.store] = batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left; drafts[a.store] = r.draftsLeft }
+    // Today only (owner, 11 Dec 2026: "add more", 112 products still had mixed variant prices): after the 30, "Fix
+    // variant prices" may use the rest of the 20% maximum. Other kinds stay within the normal room.
+    if (extra[a.store] === undefined) extra[a.store] = batchOverrideToday() ? Math.max(0, (r.hardLeft ?? r.left) - left[a.store]) : 0
     const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
+    else if (kind === "variants" && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
     else out.set(a.id, "tomorrow")
   }
   return out
