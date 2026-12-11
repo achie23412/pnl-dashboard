@@ -45,8 +45,14 @@ export function ChangesTab() {
 
   const value = (r: AppliedChange, v: string | null) => {
     if (v == null || v === "") return "—"
-    if (r.kind === "price" && !isNaN(Number(v))) return `${SIGN[STORE_CURRENCY[r.store] || "EUR"] || ""}${Number(v).toFixed(2)}`
-    return v
+    // The hourly Shopify check logs one price per variant ("54.95,54.95,…"): show one price, or the range when they differ
+    const nums = v.split(",").map((x) => Number(x.trim())).filter((n) => !isNaN(n) && n > 0)
+    if (r.kind === "price" && nums.length) {
+      const c = SIGN[STORE_CURRENCY[r.store] || "EUR"] || ""
+      const lo = Math.min(...nums), hi = Math.max(...nums)
+      return lo === hi ? `${c}${lo.toFixed(2)}` : `${c}${lo.toFixed(2)}–${c}${hi.toFixed(2)} (mixed)`
+    }
+    return v.length > 60 ? `${v.slice(0, 57)}…` : v
   }
 
   return (
