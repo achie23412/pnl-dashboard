@@ -1597,7 +1597,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "The three tiles show where every issue is: Waiting on Keano (Keano must decide or answer), Waiting on USAdrop (USAdrop must act), Resolved. Click a tile to see only those.",
       "Click a row to open it: the photos big, the alternative and the messages. Orange status = waits on Keano.",
       "Messages: ask or answer in the box. Enter sends, Shift+Enter is a new line.",
-      "Keano clicks Approve alternative or Reject. The issue moves to Waiting on USAdrop.",
+      "Keano clicks Approve alternative or Reject (with a short reason). Both move the issue to Waiting on USAdrop. After a Reject, USAdrop sees a red note with the reason; the rejected option moves to Earlier options (rejected), so the Alternative box is empty. USAdrop adds new alternative photos or a new 1688 link (or replies), then clicks Send new option to Keano. The issue comes back to Keano to decide again.",
       "USAdrop does what was decided and ticks Handled (USAdrop column). After an approval the issue closes by itself and moves to Resolved.",
     ],
     watch: [

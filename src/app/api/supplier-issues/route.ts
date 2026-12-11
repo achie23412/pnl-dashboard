@@ -81,6 +81,16 @@ export async function PATCH(req: NextRequest) {
   }
   // The sheet's "Supplier Response" tick: USAdrop says it is handled (e.g. ordered the approved alternative).
   // Done after an approval closes the issue; done without one puts it with Keano to check.
+  // Reject → back to USAdrop for another option (owner, 11 Dec 2026). The rejected alternative (photos + link) is
+  // kept apart as history, so the Alternative box is empty for the new one. USAdrop replies and/or adds a new
+  // alternative, then "Send new option to Keano" puts it back with Keano to decide again.
+  if (b.resend === true) {
+    if (issue.decision !== "rejected") return NextResponse.json({ error: "Only a rejected issue can get a new option" }, { status: 400 })
+    patch.decision = "pending"
+    patch.status = "waiting_owner"
+    patch.supplier_done = false
+    notes.push("New option sent: please look again")
+  }
   if (typeof b.supplier_done === "boolean") {
     patch.supplier_done = b.supplier_done
     notes.push(b.supplier_done ? "Marked as handled by USAdrop" : "Handled tick removed")
@@ -94,6 +104,11 @@ export async function PATCH(req: NextRequest) {
       patch.decision = b.decision
       notes.push(b.decision === "approved" ? "Approved the alternative" : b.decision === "rejected" ? "Rejected: please find another option" : "Decision reset")
       patch.status = b.decision === "pending" ? "waiting_owner" : "waiting_supplier"
+      if (b.decision === "rejected") {
+        patch.supplier_done = false
+        patch.photos = (issue.photos || []).map((p) => (p.kind === "alternative" ? { ...p, kind: "rejected" } : p))
+        if (issue.alt_link) { notes.push(`Rejected option: ${issue.alt_link}`); patch.alt_link = null }
+      }
     }
     if (b.status !== undefined) {
       if (!["waiting_owner", "waiting_supplier", "resolved"].includes(b.status)) return NextResponse.json({ error: "Bad status" }, { status: 400 })

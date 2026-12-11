@@ -31,7 +31,7 @@ const input = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(25
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
 const photoUrl = (p: IssuePhoto) => `/api/supplier-issues/photo?path=${encodeURIComponent(p.path)}`
-const kindOf = (p: IssuePhoto): PhotoKind => p.kind || "problem"
+const kindOf = (p: IssuePhoto): PhotoKind | "rejected" => p.kind || "problem"
 // Photos from a paste or a drop (images only)
 const imagesFrom = (list: FileList | DataTransferItemList | null | undefined): File[] => {
   if (!list) return []
@@ -328,8 +328,30 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
   }
   const probs = it.photos.filter((p) => kindOf(p) === "problem")
   const alts = it.photos.filter((p) => kindOf(p) === "alternative")
+  const old = it.photos.filter((p) => kindOf(p) === "rejected")
+  const rejected = it.decision === "rejected" && it.status !== "resolved"
+  // Keano's last words when rejecting (the message sent with the Reject)
+  const reason = (() => {
+    const i = it.messages.map((m) => m.text).lastIndexOf("Rejected: please find another option")
+    const next = i >= 0 ? it.messages.slice(i + 1).find((m) => m.by === "Keano" && !/^Rejected option:/.test(m.text)) : undefined
+    return next?.text
+  })()
+  const reject = () => {
+    const r = window.prompt("Why? USAdrop sees this and looks for another option (you can leave it empty):", "")
+    if (r === null) return
+    send({ decision: "rejected", ...(r.trim() ? { message: r.trim() } : {}) })
+  }
 
   return (
+    <>
+    {rejected && (
+      <div className="mb-3 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(244,67,54,0.08)", border: "1px solid rgba(244,67,54,0.35)", color: "var(--text)" }}>
+        <b style={{ color: "var(--red)" }}>Rejected.</b>{reason ? <> Keano: &ldquo;{reason}&rdquo;</> : null}{" "}
+        {isOwner
+          ? "Waiting for USAdrop's new option; it comes back to you to decide again."
+          : <>Please find another option: add new <b>Alternative photos</b> and/or a new 1688 link, or reply below, then click <b>Send new option to Keano</b>.</>}
+      </div>
+    )}
     <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
       <div className="flex flex-col gap-3">
         <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>
@@ -337,7 +359,8 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
           {it.order_number && <> · Order {it.order_number}</>}
         </div>
         <PhotoBox title="Problem photos" hint="What came from the factory" list={probs} canEdit={canEdit} busy={busy === "problem"} onAdd={(f) => add(f, "problem")} onRemove={(i) => remove(probs[i])} />
-        <PhotoBox title="Alternative photos" hint="The option USAdrop suggests" list={alts} canEdit={canEdit} busy={busy === "alternative"} onAdd={(f) => add(f, "alternative")} onRemove={(i) => remove(alts[i])} />
+        <PhotoBox title={rejected ? "New alternative photos" : "Alternative photos"} hint={rejected ? "The new option USAdrop suggests" : "The option USAdrop suggests"} list={alts} canEdit={canEdit} busy={busy === "alternative"} onAdd={(f) => add(f, "alternative")} onRemove={(i) => remove(alts[i])} />
+        {old.length > 0 && <PhotoBox title="Earlier options (rejected)" hint="Kept for the history" list={old} canEdit={false} onAdd={() => {}} onRemove={() => {}} />}
         <div className="text-[12.5px]">
           Alternative link: {it.alt_link ? <a href={it.alt_link} target="_blank" rel="noopener noreferrer" className="underline break-all" style={{ color: "#64b5ff" }}>{it.alt_link}</a> : <span style={{ color: "var(--text-dim)" }}>none yet</span>}
           {canEdit && <button className="ml-2 text-[11.5px] underline" style={{ color: "var(--text-dim)" }} onClick={() => { const l = window.prompt("1688 link for the alternative (empty = remove):", it.alt_link || ""); if (l !== null) send({ alt_link: l }) }}>{it.alt_link ? "change" : "add"}</button>}
@@ -372,18 +395,20 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
             </div>
             <div className="flex flex-wrap gap-2 mt-1">
               {isOwner && it.decision !== "approved" && <Button size="sm" variant="primary" disabled={!!busy} onClick={() => send({ decision: "approved" })}>Approve alternative</Button>}
-              {isOwner && it.decision !== "rejected" && <Button size="sm" variant="danger" disabled={!!busy} onClick={() => send({ decision: "rejected" })}>Reject</Button>}
-              {!isOwner && <Button size="sm" variant={it.supplier_done ? "secondary" : "primary"} disabled={!!busy} onClick={() => send({ supplier_done: !it.supplier_done })}>{it.supplier_done ? "Undo handled" : "Mark handled"}</Button>}
+              {isOwner && it.decision !== "rejected" && <Button size="sm" variant="danger" disabled={!!busy} onClick={reject}>Reject</Button>}
+              {!isOwner && rejected && <Button size="sm" variant="primary" disabled={!!busy || (!alts.length && !it.alt_link && !msg.trim())} title={!alts.length && !it.alt_link ? "Add new alternative photos or a 1688 link first (or write a reply)" : ""} onClick={async () => { if (await send({ resend: true, ...(msg.trim() ? { message: msg } : {}) })) setMsg("") }}>Send new option to Keano</Button>}
+              {!isOwner && !rejected && <Button size="sm" variant={it.supplier_done ? "secondary" : "primary"} disabled={!!busy} onClick={() => send({ supplier_done: !it.supplier_done })}>{it.supplier_done ? "Undo handled" : "Mark handled"}</Button>}
               {isOwner && (it.status === "resolved"
                 ? <Button size="sm" disabled={!!busy} onClick={() => send({ status: "waiting_owner" })}>Reopen</Button>
                 : <Button size="sm" disabled={!!busy} onClick={() => send({ status: "resolved" })}>Mark resolved</Button>)}
             </div>
             <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
-              {isOwner ? "Approve or Reject tells USAdrop what to do; they tick Handled when it's done (closes it after an approval)." : "Tick Handled when you've ordered the approved alternative or fixed it. After an approval that closes the issue."}
+              {isOwner ? "Approve or Reject tells USAdrop what to do. Reject sends it back to USAdrop for another option; they tick Handled when an approved one is done (that closes it)." : rejected ? "Keano rejected the last option: send a new one, or reply if there is no other option." : "Tick Handled when you've ordered the approved alternative or fixed it. After an approval that closes the issue."}
             </div>
           </>
         )}
       </div>
     </div>
+    </>
   )
 }

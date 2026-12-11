@@ -11,7 +11,8 @@ export type Decision = "pending" | "approved" | "rejected"
 export type IssueStatus = "waiting_owner" | "waiting_supplier" | "resolved"
 // kind: "problem" = what came from the factory; "alternative" = the option USAdrop suggests (the sheet's Image 1–3)
 export type PhotoKind = "problem" | "alternative"
-export type IssuePhoto = { path: string; name: string; by: string; uploaded_at: string; kind?: PhotoKind }
+// "rejected" = an alternative Keano rejected (kept for the history, shown apart; set by the server only)
+export type IssuePhoto = { path: string; name: string; by: string; uploaded_at: string; kind?: PhotoKind | "rejected" }
 export type IssueMessage = { by: string; text: string; at: string }
 export interface SupplierIssue {
   id: number
