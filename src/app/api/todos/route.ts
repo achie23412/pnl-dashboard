@@ -63,6 +63,7 @@ export async function GET() {
     .map((r) => ({ store: r.store, product: r.product, complaints: r.events.length, reasons: Array.from(new Set(r.events.map((e) => e.reasonLabel))).join(", ") }))
   // Latest Season Board keyword upload per country (for the 3-monthly refresh reminder)
   const seasonUpdated: Record<string, string | null> = {}
+  // (index season_keywords_country_uploaded makes this a lookup, not a scan of 38k keywords: supabase/disk-io-indexes.sql)
   await Promise.all(["US", "UK", "IE", "AU"].map(async (c) => {
     const { data } = await db.from("season_keywords").select("uploaded_at").eq("country", c).order("uploaded_at", { ascending: false }).limit(1)
     seasonUpdated[c] = data?.[0]?.uploaded_at || null

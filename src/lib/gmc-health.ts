@@ -189,14 +189,20 @@ export async function syncStore(s: GmcSettings) {
 
   // Keep "since when" for issues that were already open
   const openSince: Record<string, string> = {}
+  const seenToday = new Set<string>()
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await db.from("gmc_issues").select("offer_id,issue_code,first_seen")
+    const { data, error } = await db.from("gmc_issues").select("offer_id,issue_code,first_seen,last_seen")
       .eq("store", s.store).is("resolved_on", null).range(i, i + 999)
     if (error) throw new Error(error.message)
-    for (const r of data || []) openSince[`${r.offer_id}|${r.issue_code}`] = r.first_seen
+    for (const r of data || []) {
+      openSince[`${r.offer_id}|${r.issue_code}`] = r.first_seen
+      if (r.last_seen === today) seenToday.add(`${r.offer_id}|${r.issue_code}`)
+    }
     if (!data || data.length < 1000) break
   }
-  const rows: IssueRow[] = Object.keys(current).map((k) => ({ ...current[k], first_seen: openSince[k] || today }))
+  // Only new issues, or open ones not written yet today (Supabase disk IO, 11 Dec 2026: the sync runs every
+  // 10 minutes and rewrote all 9,340 Helen Downey issues each time, ~2 million writes)
+  const rows: IssueRow[] = Object.keys(current).filter((k) => !seenToday.has(k)).map((k) => ({ ...current[k], first_seen: openSince[k] || today }))
   for (let i = 0; i < rows.length; i += 500) {
     const { error } = await db.from("gmc_issues").upsert(rows.slice(i, i + 500), { onConflict: "store,offer_id,issue_code" })
     if (error) throw new Error(error.message)
@@ -239,6 +245,9 @@ export async function syncStore(s: GmcSettings) {
   let insights = 0
   let insightsError: string | null = null
   try {
+    // Once a day per store: Google updates these daily, and replacing them every 10 minutes was ~13 million writes
+    const { data: fresh } = await db.from("gmc_price_insights").select("offer_id").eq("store", s.store).eq("fetched_on", today).limit(1)
+    if (fresh?.length) throw new Error("__skip__")
     const list = (await listPriceInsights(s.merchant_id)).filter((x) => x.price != null && x.suggestedPrice != null && x.suggestedPrice < x.price)
     await db.from("gmc_price_insights").delete().eq("store", s.store)
     // Google can list the same offer twice (one per country): keep one row per offer (primary key store+offer)
@@ -258,7 +267,8 @@ export async function syncStore(s: GmcSettings) {
     }
     insights = ins.length
   } catch (e) {
-    insightsError = e instanceof Error ? e.message : String(e)
+    const msg = e instanceof Error ? e.message : String(e)
+    if (msg !== "__skip__") insightsError = msg
   }
 
   await db.from("gmc_settings").update({

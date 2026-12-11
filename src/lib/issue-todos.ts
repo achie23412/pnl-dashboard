@@ -13,6 +13,7 @@ export type IssueInput = {
   } | null
   overchargePosted?: string[] | null
   slackMissing?: string[] | null // supplier/team channels the bot isn't in (src/lib/slack-channels.ts)
+  slackCheckError?: string | null // the channel check itself failed (e.g. missing scope)
   addressSent?: string[] | null // "<store>:<order>" already posted in #address-errors / #usadrop-address-errors (todos "slack:address:…") // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
   priceFlags?: { store: string; product_title: string }[] // price-deduction flags already logged
   supplyChain?: {

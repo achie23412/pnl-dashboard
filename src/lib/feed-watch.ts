@@ -118,10 +118,15 @@ export async function watchStore(store: string): Promise<{ store: string; produc
     }
   }
 
-  for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await db.from("feed_snapshot").upsert(rows.slice(i, i + 500).map((r) => ({ ...r, checked_at: now })), { onConflict: "store,product_id" })
+  // Only new or changed products are written (Supabase disk IO, 11 Dec 2026: rewriting every product every
+  // check was ~700k writes). The check time itself goes in sync_status ("feed-watch").
+  const same = (a: Snap, b: Snap | undefined) => !!b && a.status === b.status && a.title === b.title && a.price_sig === b.price_sig && a.image === b.image && a.status_changed_at === b.status_changed_at
+  const changed = rows.filter((r) => !same(r, prev.get(r.product_id)))
+  for (let i = 0; i < changed.length; i += 500) {
+    const { error } = await db.from("feed_snapshot").upsert(changed.slice(i, i + 500).map((r) => ({ ...r, checked_at: now })), { onConflict: "store,product_id" })
     if (error) throw new Error(`feed_snapshot: ${error.message}`)
   }
+  await db.from("sync_status").upsert({ key: "feed-watch", ran_at: now, ok: true, result: { store, changed: changed.length } }, { onConflict: "key" })
   if (gone.length) await db.from("feed_snapshot").delete().eq("store", store).in("product_id", gone.map((r) => r.product_id))
   return { store, products: products.length, changes, ...(seeded ? { seeded: true } : {}) }
 }
@@ -146,6 +151,8 @@ export async function watchAllStores() {
 
 // Last check time (newest checked_at)
 export async function lastWatch(): Promise<string | null> {
+  const { data: st } = await getServiceClient().from("sync_status").select("ran_at").eq("key", "feed-watch").maybeSingle()
+  if (st?.ran_at) return String(st.ran_at)
   const { data } = await getServiceClient().from("feed_snapshot").select("checked_at").order("checked_at", { ascending: false }).limit(1)
   return (data?.[0] as { checked_at?: string } | undefined)?.checked_at || null
 }

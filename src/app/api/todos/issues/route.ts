@@ -73,6 +73,7 @@ export async function GET(req: NextRequest) {
     unloggedShopifyRefunds: unlogged,
     supplier,
     slackMissing: slack && !slack.error ? slack.missing : null,
+    slackCheckError: slack?.error || null,
     addressSent: addressSent.error ? null : (addressSent.data || []).map((r) => String(r.auto_key).slice("slack:address:".length)),
     overchargePosted: overchargePosted.error ? null : (overchargePosted.data || []).map((r) => String(r.auto_key).slice("slack:overcharge:".length)),
     priceFlags: priceFlags.data || [],

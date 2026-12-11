@@ -12,14 +12,26 @@ export type Supplier = "shipgoods" | "usadrop"
 export const channelName = (topic: Topic, supplier: Supplier) => (supplier === "usadrop" ? `usadrop-${topic}` : topic)
 export const TEAM_CHANNELS = ["cs-angel"]
 
-// Ids we already know (faster, and works even without the channels:read scope)
+// Every channel's id (read from Slack, 11 Dec 2026; the bot was added to all 17 that day). The app has no
+// channels:read / groups:read scope, so it can't look channels up by name: these ids are the source.
 const KNOWN: Record<string, string> = {
+  "address-errors": "C0CRE8BBE5N",
+  "open-orders": "C0CQ4G6GJ4X",
+  "order-updates": "C0CQ4GFHWJK",
   "price-deductions": "C0CQDM4V7JP",
-  "usadrop-price-deductions": "C0CQQG3LPJ7",
   "quality-check": "C0CQ4GXPDU7",
-  "usadrop-quality-check": "C0CQYKL8WE5",
+  "sizing": "C0CQPKQJESY",
+  "supplier-discussions": "C0CQEJSLWER",
   "supplier-payments": "C0CRE96BAGY",
+  "usadrop-address-errors": "C0CQF9P8JQ7",
+  "usadrop-open-orders": "C0CQQFA6VFD",
+  "usadrop-order-updates": "C0CQQFVKLHH",
+  "usadrop-price-deductions": "C0CQQG3LPJ7",
+  "usadrop-quality-check": "C0CQYKL8WE5",
+  "usadrop-sizing": "C0CRR4NGYJU",
+  "usadrop-supplier-discussions": "C0CQYL0G8DP",
   "usadrop-supplier-payments": "C0CQYL8BX17",
+  "cs-angel": "C0CQ0QC5J9F",
 }
 
 // Who ships this order: USAdrop from the store's switch order number on, ShipGoods before it
@@ -47,9 +59,12 @@ async function memberChannels(): Promise<Map<string, string>> {
 export async function channelId(name: string): Promise<string> {
   const env = process.env[`SLACK_CH_${name.toUpperCase().replace(/-/g, "_")}`]
   if (env) return env
-  const found = await memberChannels().then((m) => m.get(name)).catch(() => undefined)
+  if (KNOWN[name]) return KNOWN[name]
+  let lookupError = ""
+  const found = await memberChannels().then((m) => m.get(name)).catch((e) => { lookupError = e instanceof Error ? e.message : String(e); return undefined })
   if (found) return found
   if (KNOWN[name]) return KNOWN[name]
+  if (/missing_scope/.test(lookupError)) throw new Error(`Can't find #${name}: the Slack app needs the groups:read and channels:read scopes (or set SLACK_CH_${name.toUpperCase().replace(/-/g, "_")} in Vercel to the channel id)`)
   throw new Error(`The bot isn't in #${name}: add the PnL Coach Report app to #${name} (channel → Integrations → Add apps)`)
 }
 
