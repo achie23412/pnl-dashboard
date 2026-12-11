@@ -97,7 +97,7 @@ export async function setStatus(db: Db, id: number, to: OppStatus, note: string,
 export async function recomputeOpportunities(db: Db): Promise<{ created: number; updated: number; resurfaced: number; removed: number; total: number }> {
   const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
   const [products, own, events, existing] = await Promise.all([
-    selectAll<CompetitorProduct>(db, "competitor_products", "*", (q) => q.gte("last_seen", since), "id"),
+    selectAllFast<CompetitorProduct>(db, "competitor_products", "*", (q) => q.gte("last_seen", since)),
     selectAll<OwnProduct>(db, "own_products", "store,shopify_product_id,title,product_type", undefined, "id"),
     loadEvents(db),
     selectAll<OppRow>(db, "opportunities", "id,cluster_key,status,evidence,competitor_count,competitor_count_at_decision,target_store,notes", undefined, "id"),
@@ -200,4 +200,37 @@ export async function savePatternSummary(db: Db, products: CompetitorProduct[]) 
   }
   await db.from("sync_status").upsert({ key: PATTERN_KEY, ran_at: new Date().toISOString(), ok: true, result }, { onConflict: "key" })
   return result
+}
+
+// Big tables (74k competitor products): split the id range into blocks of 2,000 and read 8 blocks at a time. One batch
+// after another took over 60 s on Vercel (owner, 11 Dec 2026: "bulletproof").
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function selectAllFast<T>(db: Db, table: string, columns: string, apply?: (q: any) => any): Promise<T[]> {
+  const ends = await Promise.all([
+    db.from(table).select("id").order("id", { ascending: true }).limit(1),
+    db.from(table).select("id").order("id", { ascending: false }).limit(1),
+  ])
+  const lo = Number(ends[0].data?.[0]?.id), hi = Number(ends[1].data?.[0]?.id)
+  if (!isFinite(lo) || !isFinite(hi)) return selectAll<T>(db, table, columns, apply, "id")
+  const BLOCK = 2000
+  const starts: number[] = []
+  for (let a = lo; a <= hi; a += BLOCK) starts.push(a)
+  const out: T[] = []
+  const readBlock = async (a: number) => {
+    const rows: T[] = []
+    for (let from = 0; ; from += 1000) {
+      let q = db.from(table).select(columns).gte("id", a).lt("id", a + BLOCK)
+      if (apply) q = apply(q)
+      const { data, error } = await q.order("id").range(from, from + 999)
+      if (error) throw new Error(`${table}: ${error.message}`)
+      rows.push(...((data || []) as T[]))
+      if (!data || data.length < 1000) break
+    }
+    return rows
+  }
+  for (let i = 0; i < starts.length; i += 8) {
+    const got = await Promise.all(starts.slice(i, i + 8).map(readBlock))
+    for (const g of got) out.push(...g)
+  }
+  return out
 }

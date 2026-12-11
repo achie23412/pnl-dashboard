@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag, unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
-import { recomputeOpportunities, selectAll, savePatternSummary, PATTERN_KEY, ACTIVE_WINDOW_DAYS } from "@/lib/opportunity-db"
+import { recomputeOpportunities, selectAll, selectAllFast, savePatternSummary, PATTERN_KEY, ACTIVE_WINDOW_DAYS } from "@/lib/opportunity-db"
 import { patternSummary, type CompetitorProduct } from "@/lib/opportunity-engine"
 
 export const maxDuration = 60
@@ -21,7 +21,7 @@ const getPatterns = unstable_cache(
     const db = getServiceClient()
     const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
     const [products, scan] = await Promise.all([
-      selectAll<CompetitorProduct>(db, "competitor_products", "competitor_domain,title,product_type,price,currency,published_at,first_seen,last_seen", (q) => q.gte("last_seen", since), "id"),
+      selectAllFast<CompetitorProduct>(db, "competitor_products", "competitor_domain,title,product_type,price,currency,published_at,first_seen,last_seen", (q) => q.gte("last_seen", since)),
       db.from("competitor_products").select("last_seen").order("last_seen", { ascending: false }).limit(1),
     ])
     return savePatternSummary(db, products).catch(() => ({
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("build_patterns")) {
     try {
       const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
-      const products = await selectAll<CompetitorProduct>(db, "competitor_products", "competitor_domain,title,product_type,price,currency,published_at,first_seen,last_seen", (q) => q.gte("last_seen", since), "id")
+      const products = await selectAllFast<CompetitorProduct>(db, "competitor_products", "competitor_domain,title,product_type,price,currency,published_at,first_seen,last_seen", (q) => q.gte("last_seen", since))
       const r = await savePatternSummary(db, products)
       return NextResponse.json({ ok: true, products: r.scan.products_in_window, patterns: r.patterns.length })
     } catch (e) {
