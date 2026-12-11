@@ -41,5 +41,8 @@ const under = (path: string, base: string) => path === base || path.startsWith(b
 
 export function csCanOpen(pathname: string): boolean {
   if (pathname.startsWith("/api/")) return CS_API.some((b) => under(pathname, b))
+  // The guide pictures of their own pages (public/guides/<page>-1.jpg …)
+  const g = pathname.match(/^\/guides\/([a-z-]+)-\d+\.jpg$/)
+  if (g) return CS_PAGES.some((b) => b === `/${g[1]}`)
   return CS_PAGES.some((b) => under(pathname, b))
 }
