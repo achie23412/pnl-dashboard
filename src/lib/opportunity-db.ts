@@ -3,6 +3,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { HARDCODED_EVENTS } from "@/lib/calendar-hardcoded"
 import {
   buildOpportunities,
+  patternSummary,
   findExisting,
   shouldResurface,
   type CompetitorProduct,
@@ -101,6 +102,9 @@ export async function recomputeOpportunities(db: Db): Promise<{ created: number;
     loadEvents(db),
     selectAll<OppRow>(db, "opportunities", "id,cluster_key,status,evidence,competitor_count,competitor_count_at_decision,target_store,notes", undefined, "id"),
   ])
+  // The Product Ideas page shows a summary of all ~74k competitor products: saved here once per rebuild, so the page
+  // reads one row instead of every product (that took over 60 s after each deploy; owner, 11 Dec 2026: "bulletproof")
+  await savePatternSummary(db, products).catch(() => {})
   const drafts = buildOpportunities({ products, own, events })
   let resurfaced = 0
   const claimed = new Set<number>()
@@ -185,4 +189,15 @@ export async function recomputeOpportunities(db: Db): Promise<{ created: number;
     if (error) throw new Error(error.message)
   }
   return { created: inserts.length, updated: updates.length, resurfaced, removed: stale.length, total: drafts.length }
+}
+
+export const PATTERN_KEY = "opportunity-patterns"
+export async function savePatternSummary(db: Db, products: CompetitorProduct[]) {
+  const last = products.reduce((m, p) => (String(p.last_seen || "") > m ? String(p.last_seen) : m), "")
+  const result = {
+    patterns: patternSummary(products),
+    scan: { products_in_window: products.length, competitors_in_window: new Set(products.map((p) => p.competitor_domain)).size, last_scan: last || null },
+  }
+  await db.from("sync_status").upsert({ key: PATTERN_KEY, ran_at: new Date().toISOString(), ok: true, result }, { onConflict: "key" })
+  return result
 }

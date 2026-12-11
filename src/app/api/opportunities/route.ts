@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag, unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
-import { recomputeOpportunities, selectAll, ACTIVE_WINDOW_DAYS } from "@/lib/opportunity-db"
+import { recomputeOpportunities, selectAll, savePatternSummary, PATTERN_KEY, ACTIVE_WINDOW_DAYS } from "@/lib/opportunity-db"
 import { patternSummary, type CompetitorProduct } from "@/lib/opportunity-engine"
 
 export const maxDuration = 60
@@ -24,28 +24,41 @@ const getPatterns = unstable_cache(
       selectAll<CompetitorProduct>(db, "competitor_products", "competitor_domain,title,product_type,price,currency,published_at,first_seen,last_seen", (q) => q.gte("last_seen", since), "id"),
       db.from("competitor_products").select("last_seen").order("last_seen", { ascending: false }).limit(1),
     ])
-    return {
+    return savePatternSummary(db, products).catch(() => ({
       patterns: patternSummary(products),
       scan: {
         products_in_window: products.length,
         competitors_in_window: new Set(products.map((p) => p.competitor_domain)).size,
         last_scan: (scan.data?.[0]?.last_seen as string | undefined) || null,
       },
-    }
+    }))
   },
   ["opportunity-patterns-v1"],
   { revalidate: 3600, tags: [PATTERNS_TAG] },
 )
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const db = getServiceClient()
+  // ?build_patterns=1 → build and save the summary now (the daily competitor scan also does it after each rebuild)
+  if (req.nextUrl.searchParams.get("build_patterns")) {
+    try {
+      const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
+      const products = await selectAll<CompetitorProduct>(db, "competitor_products", "competitor_domain,title,product_type,price,currency,published_at,first_seen,last_seen", (q) => q.gte("last_seen", since), "id")
+      const r = await savePatternSummary(db, products)
+      return NextResponse.json({ ok: true, products: r.scan.products_in_window, patterns: r.patterns.length })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
+  }
   try {
     const [opps, jobs, summaryR] = await Promise.all([
       selectAll<Record<string, unknown>>(db, "opportunities", "*", undefined, "id")
         .then((r) => r.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")))),
       db.from("import_jobs").select("*").order("updated_at", { ascending: false }).limit(300),
-      // The patterns summary is extra: if it fails or is slow, the list still shows
-      getPatterns().then((v) => v, (e) => { console.error("[opportunities] patterns", e); return null }),
+      // The patterns summary is extra and saved by each rebuild (one row). Not saved yet: build it, but the list
+      // never waits more than 8 s for it
+      db.from("sync_status").select("result").eq("key", PATTERN_KEY).maybeSingle().then(({ data }) => (data?.result as Record<string, unknown> | null) || null, () => null)
+        .then((saved) => saved || Promise.race([getPatterns().then((v) => v, () => null), new Promise<null>((r) => setTimeout(() => r(null), 8000))])),
     ])
     const summary = summaryR || { patterns: null, scan: null, patterns_error: "Pattern summary not available right now" }
     if (jobs.error) throw new Error(jobs.error.message)
