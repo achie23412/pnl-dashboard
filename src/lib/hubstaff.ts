@@ -205,5 +205,6 @@ export async function fetchProjects(orgId: number): Promise<HubstaffProject[]> {
 // People who no longer work for us but are still in the Hubstaff organisation: left out of
 // Team Hub (members, totals, tasks, Timeproof comparison). Removing them in Hubstaff itself
 // makes this list unnecessary. Owner, 1 Dec 2026.
-const HIDDEN_MEMBERS = new Set(["grae penat", "jun carlo balante"])
+// Also the owner (Keano; owner, 11 Dec 2026: "remove me from this page"): the Team Hub shows only the team
+const HIDDEN_MEMBERS = new Set(["grae penat", "jun carlo balante", "keano soetodirijo"])
 export const isHiddenMember = (name: string | null | undefined) => HIDDEN_MEMBERS.has(String(name || "").trim().toLowerCase())
