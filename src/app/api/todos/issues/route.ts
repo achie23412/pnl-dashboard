@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
   const cookie = req.headers.get("cookie") || ""
   const db = getServiceClient()
 
-  const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop] = await Promise.all([
+  const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop, addressSent] = await Promise.all([
     db.from("todos").select("auto_key").like("auto_key", "slack:overcharge:%").limit(5000),
     db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by,refund_confirmed_at").gte("refund_date", daysAgo(45)),
     db.from("refunds").select("store,order_id,amount,date").eq("source", "shopify").gte("date", daysAgo(14)),
@@ -60,6 +60,7 @@ export async function GET(req: NextRequest) {
     pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000),
     pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000),
     pageData<NonNullable<IssueInput["usadrop"]>>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000),
+    db.from("todos").select("auto_key").like("auto_key", "slack:address:%").limit(5000),
   ])
 
   const loggedIds = new Set((logged.data || []).map((r) => digits(r.shopify_order_id)).filter(Boolean))
@@ -69,6 +70,7 @@ export async function GET(req: NextRequest) {
     refunds: refunds.data || [],
     unloggedShopifyRefunds: unlogged,
     supplier,
+    addressSent: addressSent.error ? null : (addressSent.data || []).map((r) => String(r.auto_key).slice("slack:address:".length)),
     overchargePosted: overchargePosted.error ? null : (overchargePosted.data || []).map((r) => String(r.auto_key).slice("slack:overcharge:".length)),
     priceFlags: priceFlags.data || [],
     supplyChain,

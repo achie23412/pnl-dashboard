@@ -11,7 +11,8 @@ export type IssueInput = {
     products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number }[]
     invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string; amount?: number; charged_quoted_lines?: number; quoted_total?: number | null }[]
   } | null
-  overchargePosted?: string[] | null // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
+  overchargePosted?: string[] | null
+  addressSent?: string[] | null // "<store>:<order>" already sent to Angel in #cs-angel (todos "slack:address:…") // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
   priceFlags?: { store: string; product_title: string }[] // price-deduction flags already logged
   supplyChain?: {
     orders: { order_number: string; store: string; status: string; age_hours: number }[]
@@ -254,9 +255,12 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
         hrefLabel: "COGS Invoices",
       })
     }
-    out.push(...cogsHighTodos(input.supplier.products))
     // Price deductions: 20+ units in 30 days and nothing asked yet
     const asked = new Set((input.priceFlags || []).map((f) => `${f.store}|${f.product_title.trim().toLowerCase()}`))
+    // COGS above 32%: the bot asks the supplier in Slack (5 a day, src/lib/cogs-slack.ts); asked ones follow up on
+    // Price Deductions, so only products not asked yet stay here
+    const cogsOpen = cogsHighProducts(input.supplier.products).filter((p) => !asked.has(`${p.store}|${p.title.toLowerCase()}`)).map((p) => p.key)
+    out.push(...cogsHighTodos(input.supplier.products).filter((t) => cogsOpen.includes(t.key)))
     const qty = new Map<string, { store: string; title: string; qty: number }>()
     for (const p of ours(input.supplier.products)) {
       const k = `${p.store}|${p.title.trim().toLowerCase()}`
@@ -282,16 +286,25 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
 
   // ---- Supply chain (ShipGoods) ----
   if (input.supplyChain) {
-    const addr = ours(input.supplyChain.orders).filter((o) => o.status === "address_error")
+    // Address errors go to Angel in #cs-angel automatically (src/lib/address-slack.ts, every 2 hours); only orders
+    // not sent yet are a to-do, plus ones Angel has had for over 2 days without the address being fixed.
+    const sent = new Set((input.addressSent || []).map(String))
+    const addrAll = ours(input.supplyChain.orders).filter((o) => o.status === "address_error")
+    const addr = addrAll.filter((o) => !sent.has(`${o.store}:${o.order_number}`) || o.age_hours > 48 + 24)
     for (const [store, xs] of Array.from(byStore(addr))) {
+      const waiting = xs.filter((o) => sent.has(`${o.store}:${o.order_number}`))
       out.push({
         key: keyOf("address-error", store, xs.map((o) => o.order_number)),
-        title: `Fix the address on ${plural(xs.length, "order")}`,
-        why: `ShipGoods can't ship: address validation failed on ${list(xs.map((o) => o.order_number))}.`,
-        source: "Order Issues: address errors",
+        title: waiting.length === xs.length
+          ? `Address still wrong on ${plural(xs.length, "order")} after Angel's email`
+          : `Fix the address on ${plural(xs.length, "order")} (not sent to Angel yet)`,
+        why: `ShipGoods can't ship until the address is fixed: ${list(xs.map((o) => o.order_number))}.${waiting.length ? ` Angel got ${waiting.length === xs.length ? "them" : waiting.length} in #cs-angel; no new address yet.` : ""}`,
+        source: "Order Issues: address errors · #cs-angel",
         priority: "high",
         store,
-        fix: "On Order Issues, correct the address in ShipGoods (ask the customer if needed).",
+        fix: waiting.length === xs.length
+          ? "Check with Angel in #cs-angel whether the customer answered. No answer after 3 days: cancel and refund the order."
+          : "The bot sends these to Angel in #cs-angel every 2 hours with a ready email. Still here after that? Check that the PnL Coach Report app is in #cs-angel.",
         href: "/order-issues",
         hrefLabel: "Order Issues",
       })
@@ -310,19 +323,24 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
         hrefLabel: "Order Issues",
       })
     }
-    // Only products that actually sold in the last 30 days (ShipGoods bills), not the whole catalog
-    const selling = new Set(ours(input.supplier?.products || []).map((p) => norm(p.title)))
-    const oos = input.supplyChain.products_at_risk.filter((p) => p.risk === "high" && selling.has(norm(p.name)))
+    // Stock = ShipGoods' own warehouse count per variant (their product list). Only Lumé keeps stock there; the
+    // Google stores are dropshipped (made per order, now by USAdrop), so their ShipGoods count means nothing
+    // (owner, 11 Dec 2026: "almost out of stock, how did you get that"). Only Lumé products that sold in 30 days.
+    const selling = new Set((input.supplier?.products || []).filter((p) => p.store === "LUMEGLASSES").map((p) => norm(p.title)))
+    const oos = input.supplyChain.products_at_risk.filter((p) => p.stock <= 5 && selling.has(norm(p.name)))
     if (oos.length) {
       const byProduct = new Map<string, string[]>()
-      for (const p of oos) byProduct.set(p.name.trim(), [...(byProduct.get(p.name.trim()) || []), `${p.variant || "default"} ${p.stock}`])
+      const clean = (v: string | null | undefined) => (v || "default").replace(/\s*-\s*LOW STOCK/i, "").trim()
+      for (const p of oos) byProduct.set(p.name.trim(), [...(byProduct.get(p.name.trim()) || []), p.stock < 0 ? `${clean(p.variant)} ${-p.stock} short` : `${clean(p.variant)} ${p.stock} left`])
+      const short = oos.filter((p) => p.stock < 0).length
       out.push({
-        key: keyOf("stock", "all", oos.map((p) => `${p.name}|${p.variant}`)),
-        title: `${plural(byProduct.size, "selling product")} out of stock or almost (≤5)`,
-        why: list(Array.from(byProduct.entries()).map(([n, v]) => `${n} (${v.length} variant${v.length === 1 ? "" : "s"})`), 5),
-        source: "Fulfillment Risks: stock",
-        priority: "high",
-        fix: "On Fulfillment Risks, restock with the supplier or draft the product so no new orders come in.",
+        key: keyOf("stock", "LUMEGLASSES", oos.map((p) => `${p.name}|${p.variant}`)),
+        title: `Lumé: restock ${plural(byProduct.size, "glasses model")} at ShipGoods`,
+        why: `ShipGoods warehouse count${short ? ` (below 0 = more orders than units in the warehouse, so those orders wait)` : ""}: ${list(Array.from(byProduct.entries()).map(([n, v]) => `${n}: ${v.join(", ")}`), 5)}.`,
+        source: "Fulfillment Risks: ShipGoods warehouse stock (Lumé only)",
+        priority: short ? "high" : "normal",
+        store: "LUMEGLASSES",
+        fix: "Order a new batch from ShipGoods for these variants (biggest shortage first). If a variant can't be restocked soon, set it to out of stock in Shopify so no new orders come in.",
         href: "/fulfillment-risks",
         hrefLabel: "Fulfillment Risks",
       })
@@ -376,6 +394,28 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   // ---- Google Merchant Center: products Google turned down ----
   for (const [store, xs] of Array.from(byStore(input.gmcIssues || []))) {
     const products = Array.from(new Set(xs.map((i) => i.title || i.offer_id)))
+    // Every product turned down for the same account-level reason (e.g. Helen Downey, 11 Dec 2026: all 9,340 for
+    // "misrepresentation") = Google suspended the account. Fixing products one by one does nothing then.
+    const codes = new Map<string, number>()
+    for (const i of xs) codes.set(i.issue_code, (codes.get(i.issue_code) || 0) + 1)
+    const [topCode, topN] = Array.from(codes.entries()).sort((a, b) => b[1] - a[1])[0] || ["", 0]
+    const ACCOUNT = /misrepresentation|suspend|policy_violation|account/i
+    if (ACCOUNT.test(topCode) && topN >= 0.9 * xs.length && products.length >= 50) {
+      out.push({
+        key: keyOf("gmc-account", store, [topCode]),
+        title: `${store}: Google suspended the Merchant Center account (${topCode.replace(/_/g, " ")})`,
+        why: `All ${products.length.toLocaleString("en-GB")} products are off Google Shopping for one account-wide reason, not product problems. Nothing sells on Google until the review is approved.`,
+        source: "GMC Health: account-level issue",
+        priority: "high",
+        store,
+        fix: topCode === "misrepresentation"
+          ? "1. Check the store as a shopper: real business name, email, phone and address on Contact and in the footer; refund, return, shipping and terms pages that match the published policy (30 days, no exchanges). 2. Remove anything Google sees as misleading: made-up reviews or ratings, \"was\" prices that were never charged, fake countdowns or stock badges. 3. In Merchant Center (Products → Needs attention / account issues) fill in the business info and request a review. Don't change products one by one."
+          : "Open Merchant Center → account issues, fix what it lists for the whole store, then request a review. Don't change products one by one.",
+        href: "/gmc-health",
+        hrefLabel: "GMC Health",
+      })
+      continue
+    }
     out.push({
       key: keyOf("gmc", store, xs.map((i) => `${i.offer_id}|${i.issue_code}`)),
       title: `Fix ${plural(products.length, "product")} Google turned down`,

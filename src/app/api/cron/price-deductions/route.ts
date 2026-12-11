@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { runPriceSlack } from "@/lib/price-slack"
 import { runOverchargeSlack } from "@/lib/overcharge-slack"
+import { runCogsSlack } from "@/lib/cogs-slack"
+import { runAddressSlack } from "@/lib/address-slack"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 180
@@ -18,7 +20,13 @@ export async function GET(req: NextRequest) {
     const overcharge = req.nextUrl.searchParams.get("run") === "h08"
       ? await runOverchargeSlack(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
       : null
-    return NextResponse.json({ ...price, overcharge })
+    const auth = { authorization: `Bearer ${process.env.CRON_SECRET}` }
+    const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
+    // Every run (every 2 h): new address errors → #cs-angel, so Angel emails the customer the same day
+    const address = await runAddressSlack(req.nextUrl.origin, auth).catch(err)
+    // Once a day: products with COGS above 32% → the supplier's price channel, max 5 a day (src/lib/cogs-slack.ts)
+    const cogs = req.nextUrl.searchParams.get("run") === "h10" ? await runCogsSlack(req.nextUrl.origin, auth).catch(err) : null
+    return NextResponse.json({ ...price, overcharge, address, cogs })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
