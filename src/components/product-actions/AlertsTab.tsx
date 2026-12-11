@@ -92,6 +92,17 @@ export function AlertsTab() {
     return r ? { store, total: r.total, ok: r.ok, failed: r.failed, busy: new Set(r.busy), queued: new Set(r.queued), results: r.results, remote: true } : null
   }
   const anyRun = !!run || shared.runs.length > 0
+  // A product changed in Shopify today (feed_changes, every device): its batch row shows green, also when the run that
+  // made it was cut off before it could mark it done (owner, 11 Dec 2026)
+  const changedToday = useMemo(() => {
+    const m = new Map<string, ChangedRow>()
+    for (const [st, list] of Object.entries(shared.changed)) for (const c of list) {
+      m.set(`${st}|${c.product_id}`, c)
+      if (c.title) m.set(`${st}|${c.title.toLowerCase()}`, c)
+    }
+    return m
+  }, [shared.changed])
+  const changedOf = (a: Alert) => changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (a.product ? changedToday.get(`${a.store}|${a.product.toLowerCase()}`) : undefined)
   const postRun = (st: { store: string; total: number; ok: number; failed: number; busy: Set<string>; queued: Set<string> }, results: Record<string, { ok: boolean; msg: string }>, finished = false) => (
     window.dispatchEvent(new CustomEvent("apply-run", { detail: { store: st.store, total: st.total, ok: st.ok, failed: st.failed, finished } })),
     fetch("/api/product-actions/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: st.store, total: st.total, ok: st.ok, failed: st.failed, busy: Array.from(st.busy), queued: Array.from(st.queued), results, finished }) }).catch(() => {}))
@@ -224,6 +235,7 @@ export function AlertsTab() {
       const at = new Date().toISOString()
       for (const a of chunk) { res[a.id] = { ...res[a.id], store: a.store, product: a.product || a.issue, kind: actionOf(a), at }; if (res[a.id].ok) ok++; else failed++ }
       setApplied((p) => ({ ...p, ...Object.fromEntries(chunk.map((a) => [a.id, res[a.id]])) }))
+      await Promise.all(chunk.filter((a) => res[a.id].ok).map((a) => setDone(a, true).catch(() => {})))
       const after = { store: storeName, total: items.length, ok, failed, busy: new Set<string>(), queued: new Set(queued) }
       setRun(after); postRun(after, slim())
       // Shopify confirmed these: the feed bars count them straight away
@@ -234,7 +246,6 @@ export function AlertsTab() {
     setRun(null)
     loadShared()
     const okIds = items.filter((a) => res[a.id]?.ok)
-    await Promise.all(okIds.map((a) => setDone(a, true)))
     togglePick(okIds.map((a) => a.id), false) // failed ones stay ticked, ready for a retry
     loadAlerts(true)
     loadFacts()
@@ -392,7 +403,7 @@ export function AlertsTab() {
                       })()}
                     </span>
                     {today.some((a) => applyOf(a)) && (() => {
-                      const able = today.filter((a) => applyOf(a))
+                      const able = today.filter((a) => applyOf(a) && !changedOf(a) && !applied[a.id]?.ok)
                       const ids = able.map((a) => a.id)
                       const n = ids.filter((id) => picked.has(id)).length
                       const allOn = n === ids.length
@@ -454,12 +465,15 @@ export function AlertsTab() {
                       {today.map((a, i) => {
                         const kind = actionOf(a)
                         const sr = runFor(a.store)
-                        const res = applied[a.id] || sr?.results?.[a.id]
+                        const ch = changedOf(a)
+                        const res = applied[a.id] || sr?.results?.[a.id] || (ch ? { ok: true, msg: `changed in Shopify today${ch.kind === "price" && ch.new_value && !ch.new_value.includes(",") ? ` → ${ch.new_value}` : ""}${ch.applied_at ? ` (${new Date(ch.applied_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })})` : ""}` } : undefined)
                         const link = shopifyLink(a)
                         return (
                           <li key={a.id} className="text-[12px]">
                           <div className="flex items-center gap-2 rounded px-1 -mx-1" style={{ background: res?.ok ? "rgba(76,175,80,0.12)" : sr?.busy.has(a.id) ? "rgba(100,181,255,0.1)" : res ? "rgba(244,67,54,0.08)" : undefined }}>
-                            {applyOf(a)
+                            {res?.ok
+                              ? <span className="w-[13px] shrink-0 text-center text-[12px]" style={{ color: "var(--green)" }} title="Changed in Shopify">✓</span>
+                              : applyOf(a)
                               ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
                             <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}.</span>

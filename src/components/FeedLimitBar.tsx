@@ -32,7 +32,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   }).catch(() => {}), [])
   useEffect(() => {
     load()
-    const t = setInterval(load, 5 * 60 * 1000)
+    const t = setInterval(load, 60 * 1000) // every minute, so changes from other tabs, devices and Shopify show quickly
     return () => clearInterval(t)
   }, [load])
   useLiveReload(load)
