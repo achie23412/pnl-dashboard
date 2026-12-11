@@ -64,9 +64,27 @@ export interface ApplyPayload {
 // Products disapproved in Google Merchant Center (from /api/gmc-disapproved) as critical alerts
 export interface DisapprovedInput {
   store: string; product_id: string; title: string; reasons: string[]; variants: number; colours: string[]; first_seen: string; fix: string; fix_url: string
+  account?: boolean
 }
-export function disapprovedAlerts(list: DisapprovedInput[]): Alert[] {
-  return list.map((d) => ({
+export function disapprovedAlerts(all: DisapprovedInput[]): Alert[] {
+  // Account problem (Google rejected the store itself): one alert per store, never a draft per product
+  const acct: Record<string, DisapprovedInput[]> = {}
+  for (const d of all) if (d.account) (acct[d.store] ||= []).push(d)
+  const storeAlerts: Alert[] = Object.entries(acct).map(([store, ds]) => ({
+    id: `gmc-account|${store}`,
+    severity: "critical" as Severity,
+    store,
+    product: `Whole store (${ds.length} products)`,
+    product_ids: [],
+    rule: "Google Merchant Center",
+    issue: `Google rejected the store: ${Array.from(new Set(ds.flatMap((d) => d.reasons))).join(", ") || "account problem"}`,
+    why: [`${ds.length} products / ${ds.reduce((n, d) => n + d.variants, 0)} variants not shown on Google Shopping`, `Open since ${ds.map((d) => d.first_seen).sort()[0]}`],
+    fix: ds[0].fix,
+    caveat: "Don't draft these products: it would take the store offline and not fix it. Clears once Google approves the review.",
+    action: { href: "/gmc-health", label: "Open GMC Health →" },
+  }))
+  const list = all.filter((d) => !d.account)
+  return [...storeAlerts, ...list.map((d) => ({
     id: `gmc-disapproved|${d.store}|${d.product_id}`,
     severity: "critical" as Severity,
     store: d.store,
@@ -82,7 +100,7 @@ export function disapprovedAlerts(list: DisapprovedInput[]): Alert[] {
     fix: d.fix,
     caveat: "Clears by itself once Google approves the product (synced hourly).",
     action: { href: d.fix_url, label: "Fix disapproved product →" },
-  }))
+  }))]
 }
 
 // Must-fix listing problems on live Google-store products (the old Listings page, /api/listings).

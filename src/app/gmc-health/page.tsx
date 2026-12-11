@@ -22,6 +22,7 @@ interface Issue {
   store: string; offer_id: string; issue_code: string; product_id: string | null; variant_id: string | null; title: string | null; description: string | null
   detail: string | null; resolution: string | null; attribute: string | null; countries: string[] | null; documentation: string | null
   first_seen: string; fix: string; counterfeit: boolean; stats: Stats | null
+  account?: boolean // Google rejected the store itself (account problem): never offered for drafting
 }
 interface Counterfeit {
   store: string; product_id: string; title: string | null; offers: string[]; first_seen: string
@@ -237,7 +238,7 @@ export default function GmcHealthPage() {
 
   // Coach Kevin: disapproved + 0 sales (30 days) → draft, never delete. Has sales → fix the photo.
   // The server re-reads all Shopify orders before drafting; unknown sales never count as 0.
-  const zeroSales = (r: Issue) => !!data && !data.stats_error && (r.stats?.units ?? 0) === 0
+  const zeroSales = (r: Issue) => !r.account && !!data && !data.stats_error && (r.stats?.units ?? 0) === 0
   const draftLog = (r: Issue) => (data?.changes || []).find((c) => c.kind === "draft" && c.store === r.store && c.product_id === r.product_id && (c.status === "queued" || c.status === "applied"))
   const draftZero = (rows: Issue[]) => {
     const seen: Record<string, 1> = {}
@@ -432,6 +433,11 @@ export default function GmcHealthPage() {
                 return (
                   <Panel key={g.code} title={<span>{first.description || g.code} <span style={{ color: "var(--text-dim)", fontWeight: 400 }}>· {g.rows.length} item{g.rows.length > 1 ? "s" : ""} · {eur(spend)} spend</span></span>} sub={g.code} className="mb-3" pad={false}>
                     <div className="px-4 pb-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                      {g.rows.some((r) => r.account) && (
+                        <div className="mb-2"><Notice tone="warning">
+                          <b>Account problem in {Array.from(new Set(g.rows.filter((r) => r.account).map((r) => r.store))).join(", ")}:</b> this hits most of the store, so Google rejected the store itself, not single products. Drafting won&apos;t fix it and would take the store offline, so there&apos;s no Draft button here. Fix the store (contact page, address, returns and shipping policy, about us, no claims Google can&apos;t check), then request a review in Merchant Center.
+                        </Notice></div>
+                      )}
                       <div><b style={{ color: "var(--text)" }}>How to fix:</b> {first.fix}</div>
                       {first.resolution && <div className="mt-0.5">Google: {first.resolution}{first.detail ? ` – ${first.detail}` : ""}</div>}
                       {first.documentation && <a href={first.documentation} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>Google help page</a>}

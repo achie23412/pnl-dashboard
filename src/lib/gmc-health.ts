@@ -14,11 +14,30 @@ export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley"
 const SHOPPING_CONTEXTS = new Set(["SHOPPING_ADS", "FREE_LISTINGS", "UNKNOWN"])
 export const blocksShopping = (i: { contexts?: string[] | null }) => !i.contexts || i.contexts.some((c) => SHOPPING_CONTEXTS.has(c))
 
+// Account problem (owner, 11 Dec 2026: Helen Downey, all 300 products "Misrepresentation"): when one Google issue hits
+// at least half of a store's feed (and 20+ products), it is about the store/account, not the products. Drafting
+// would take the store offline and fix nothing, so these are never offered for drafting anywhere.
+export const ACCOUNT_FIX = "Account problem: Google rejected the store itself, not these products. Don't draft them. Fix the store (contact page, address, returns/shipping policy, about us, no claims Google can't check), then request a review in Merchant Center."
+export async function accountWideCodes(rows: { store: string; product_id: string | null; offer_id?: string; issue_code: string }[]): Promise<Set<string>> {
+  const { data } = await getServiceClient().from("gmc_settings").select("store,feed_products")
+  const feed: Record<string, number> = {}
+  for (const r of (data || []) as { store: string; feed_products: number | null }[]) feed[r.store] = r.feed_products || 0
+  const prods: Record<string, Set<string>> = {}
+  for (const r of rows) (prods[`${r.store}|${r.issue_code}`] ||= new Set()).add(r.product_id || r.offer_id || "")
+  const out = new Set<string>()
+  for (const [k, set] of Object.entries(prods)) {
+    const store = k.slice(0, k.lastIndexOf("|"))
+    if (set.size >= 20 && feed[store] && set.size >= feed[store] * 0.5) out.add(k)
+  }
+  return out
+}
+
 // One row per disapproved product (Shopify parent), for every page that shows products:
 // Listings, Product Alerts, the sidebar card. The fix lives on /gmc-health?product=<id>.
 export interface DisapprovedProduct {
   store: string; product_id: string; title: string; reasons: string[]; codes: string[]
   variants: number; colours: string[]; first_seen: string; fix: string; fix_url: string; image_issue: boolean
+  account?: boolean // every issue on it is an account problem (see accountWideCodes): never draft
 }
 export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
   const { data, error } = await getServiceClient().from("gmc_issues")
@@ -26,6 +45,7 @@ export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
     .eq("severity", "DISAPPROVED").is("resolved_on", null).not("issue_code", "like", "pending%").limit(10000)
   if (error) throw new Error(error.message)
   const by: Record<string, DisapprovedProduct & { offers: Set<string> }> = {}
+  const acct = await accountWideCodes(((data || []) as { store: string; product_id: string | null; issue_code: string; contexts: string[] | null }[]).filter(blocksShopping))
   for (const r of (data || []) as { store: string; product_id: string | null; offer_id: string; title: string | null; description: string | null; issue_code: string; attribute: string | null; contexts: string[] | null; first_seen: string }[]) {
     if (!blocksShopping(r) || !r.product_id) continue
     const k = `${r.store}|${r.product_id}`
@@ -46,7 +66,10 @@ export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
   const list = Object.values(by).map(({ offers, ...p }) => ({
     ...p,
     variants: offers.size,
-    fix: (p.image_issue
+    account: p.codes.every((c) => acct.has(`${p.store}|${c}`)),
+  })).map((p) => ({
+    ...p,
+    fix: p.account ? ACCOUNT_FIX : (p.image_issue
       ? "0 sales in 30 days → draft it (never delete). Has sales → replace the flagged photo with a clean one (no text, logo, watermark or border)."
       : "0 sales in 30 days → draft it (never delete). Has sales → fix Google's issue.") + " Both on GMC Health.",
   })).sort((a, b) => b.variants - a.variants)
@@ -179,9 +202,19 @@ export async function syncStore(s: GmcSettings) {
     if (error) throw new Error(error.message)
   }
   // Old "pending review" rows from before they were left out: close them in one go (they were never rejections)
-  {
-    const { error: pErr } = await db.from("gmc_issues").update({ resolved_on: today }).eq("store", s.store).like("issue_code", "pending%").is("resolved_on", null)
-    if (pErr) throw new Error(pErr.message)
+  // In small chunks: one update over thousands of rows hit the database statement timeout (HD, 11 Dec 2026)
+  for (let round = 0; round < 50; round++) {
+    const { data: pend, error: pSel } = await db.from("gmc_issues").select("offer_id,issue_code")
+      .eq("store", s.store).like("issue_code", "pending%").is("resolved_on", null).limit(300)
+    if (pSel) throw new Error(pSel.message)
+    if (!pend?.length) break
+    const byCode: Record<string, string[]> = {}
+    for (const r of pend) (byCode[r.issue_code] ||= []).push(r.offer_id)
+    for (const [code, offers] of Object.entries(byCode)) {
+      const { error: pErr } = await db.from("gmc_issues").update({ resolved_on: today })
+        .eq("store", s.store).eq("issue_code", code).in("offer_id", offers).is("resolved_on", null)
+      if (pErr) throw new Error(pErr.message)
+    }
   }
   // Close every open issue GMC no longer reports (also when it was still open at an earlier sync today)
   const goneByCode: Record<string, string[]> = {}

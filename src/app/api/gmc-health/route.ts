@@ -7,7 +7,7 @@ import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
   GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, hardLimit, FEED_HARD_MAX_PCT, FEED_TARGET_PCT, usageToday, syncStore, markSyncError,
-  isCounterfeit, blocksShopping, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
+  isCounterfeit, blocksShopping, accountWideCodes, ACCOUNT_FIX, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
 } from "@/lib/gmc-health"
 import { productStats30d, storeUnits30d } from "@/lib/gmc-health-stats"
 import { analyseOverlay, analyseOverlayData, generateProductPhoto } from "@/lib/gmc-image-fix"
@@ -97,6 +97,7 @@ export async function GET(req: NextRequest) {
       selectAll("feed_changes", (q) => q.gte("planned_for", daysAgo(14)).order("created_at", { ascending: false }), 2000),
       selectAll("feed_changes", (q) => q.eq("status", "queued")),
     ])
+    const acct = await accountWideCodes(issues)
     const firstSync: Record<string, string> = {}
     for (const s of GMC_STORES) {
       const { data } = await db.from("gmc_issues").select("first_seen").eq("store", s).order("first_seen").limit(1)
@@ -153,7 +154,7 @@ export async function GET(req: NextRequest) {
       service_account: serviceAccountEmail(),
       today, monday: mondayOf(today),
       stores: stores.map((s) => ({ ...s, write_products: scopes[s.store] ?? null, first_sync: firstSync[s.store] || null })),
-      issues: issues.map((i) => ({ ...i, fix: howToFix(i.issue_code, i.description), counterfeit: isCounterfeit(i), stats: i.product_id ? stats[`${i.store}|${i.product_id}`] || null : null })),
+      issues: issues.map((i) => ({ ...i, account: acct.has(`${i.store}|${i.issue_code}`), fix: acct.has(`${i.store}|${i.issue_code}`) ? ACCOUNT_FIX : howToFix(i.issue_code, i.description), counterfeit: isCounterfeit(i), stats: i.product_id ? stats[`${i.store}|${i.product_id}`] || null : null })),
       stats_error: statsError,
       counterfeit, status_error: statusError,
       price_rows: price.rows, price_error: price.error,
@@ -243,6 +244,7 @@ export async function POST(req: NextRequest) {
         const pid = String(it.product_id || "")
         const d = open.find((x) => x.store === it.store && x.product_id === pid)
         if (!d) { skipped.push(`${it.title || pid}: no open disapproval`); continue }
+        if (d.account) { skipped.push(`${d.title}: account problem, fix the store in Merchant Center instead of drafting`); continue }
         if (!units[it.store]) units[it.store] = await storeUnits30d(it.store) // throws if sales can't be read fully
         const sold = units[it.store][pid] || 0
         if (sold > 0) { skipped.push(`${d.title}: ${sold} sold in 30 days, fix the photo instead`); continue }
