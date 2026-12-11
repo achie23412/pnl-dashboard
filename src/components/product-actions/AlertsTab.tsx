@@ -109,6 +109,7 @@ export function AlertsTab() {
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Don't let the tab close halfway through a run
   useEffect(() => {
+    ;(window as unknown as { __applyRunning?: boolean }).__applyRunning = !!run // the auto-update reload waits for this
     if (!run) return
     const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = "" }
     window.addEventListener("beforeunload", h)

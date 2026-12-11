@@ -1,7 +1,7 @@
 "use client"
 // Reloads the page when a new version of the dashboard is live (after a push), so an open tab never
 // keeps showing an old page. Checks every 2 minutes and when you come back to the tab. While you're
-// typing in a field it waits and shows a small "New version" button instead.
+// typing in a field, or while a batch is being applied, it waits and shows a small "New version" button instead.
 import { useEffect, useState } from "react"
 
 const BUILT = process.env.NEXT_PUBLIC_BUILD_SHA || "dev"
@@ -19,7 +19,9 @@ export function UpdateWatcher() {
       if (done) return
       const j = await fetch("/api/version", { cache: "no-store" }).then((r) => r.json()).catch(() => null)
       if (!j?.sha || j.sha === "dev" || j.sha === BUILT) return
-      if (!document.hidden && !typing()) { done = true; window.location.reload(); return }
+      // Never while Approve and apply is changing Shopify: a reload stops the run halfway (owner, 11 Dec 2026)
+      const applying = !!(window as unknown as { __applyRunning?: boolean }).__applyRunning
+      if (!document.hidden && !typing() && !applying) { done = true; window.location.reload(); return }
       setStale(true)
     }
     const onVisible = () => { if (!document.hidden) check() }
