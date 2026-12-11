@@ -92,8 +92,9 @@ export function AlertsTab() {
     return r ? { store, total: r.total, ok: r.ok, failed: r.failed, busy: new Set(r.busy), queued: new Set(r.queued), results: r.results, remote: true } : null
   }
   const anyRun = !!run || shared.runs.length > 0
-  const postRun = (st: { store: string; total: number; ok: number; failed: number; busy: Set<string>; queued: Set<string> }, results: Record<string, { ok: boolean; msg: string }>, finished = false) =>
-    fetch("/api/product-actions/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: st.store, total: st.total, ok: st.ok, failed: st.failed, busy: Array.from(st.busy), queued: Array.from(st.queued), results, finished }) }).catch(() => {})
+  const postRun = (st: { store: string; total: number; ok: number; failed: number; busy: Set<string>; queued: Set<string> }, results: Record<string, { ok: boolean; msg: string }>, finished = false) => (
+    window.dispatchEvent(new CustomEvent("apply-run", { detail: { store: st.store, total: st.total, ok: st.ok, failed: st.failed, finished } })),
+    fetch("/api/product-actions/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: st.store, total: st.total, ok: st.ok, failed: st.failed, busy: Array.from(st.busy), queued: Array.from(st.queued), results, finished }) }).catch(() => {}))
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Don't let the tab close halfway through a run
   useEffect(() => {

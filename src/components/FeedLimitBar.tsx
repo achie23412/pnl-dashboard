@@ -36,6 +36,31 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
     return () => clearInterval(t)
   }, [load])
   useLiveReload(load)
+  // Batches being applied right now (any tab or device, api/product-actions/run): shown in the bar as a blue
+  // "still being done" part after the green (owner, 11 Dec 2026). Polls every 5 s while one runs, else every 30 s.
+  const [runs, setRuns] = useState<Record<string, { total: number; ok: number; failed: number }>>({})
+  const busy = Object.keys(runs).length > 0
+  const loadRuns = useCallback(() => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (!j) return
+    const next: Record<string, { total: number; ok: number; failed: number }> = {}
+    for (const r of (j.runs || []) as { store: string; total: number; ok: number; failed: number }[]) next[r.store] = { total: r.total, ok: r.ok, failed: r.failed }
+    setRuns((prev) => { if (Object.keys(prev).length && !Object.keys(next).length) load(); return next })
+  }).catch(() => {}), [load])
+  useEffect(() => {
+    loadRuns()
+    const t = setInterval(loadRuns, busy ? 5000 : 30000)
+    return () => clearInterval(t)
+  }, [loadRuns, busy])
+  // The tab that runs the batch tells the bar at once (no 5 s wait)
+  useEffect(() => {
+    const h = (e: Event) => {
+      const d = (e as CustomEvent<{ store: string; total: number; ok: number; failed: number; finished?: boolean }>).detail
+      setRuns((p) => { const n = { ...p }; if (d.finished) delete n[d.store]; else n[d.store] = { total: d.total, ok: d.ok, failed: d.failed }; return n })
+      if (d.finished) setTimeout(load, 1500)
+    }
+    window.addEventListener("apply-run", h)
+    return () => window.removeEventListener("apply-run", h)
+  }, [load])
   // Approve and apply: Shopify confirmed n changes, so the bar moves now (the server count follows a moment later)
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined
@@ -68,6 +93,9 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
           const targetAt = s.hard ? Math.min(100, (s.limit / s.hard) * 100) : 75
           const full = s.hard > 0 && s.changed >= s.hard
           const past = s.limit > 0 && s.changed >= s.limit
+          const run = runs[s.store]
+          const pending = run ? Math.max(0, run.total - run.ok - run.failed) : 0
+          const pendPct = s.hard ? Math.min(100 - pct, (pending / s.hard) * 100) : 0
           const color = full ? "var(--red)" : past ? "#fb923c" : s.limit && s.changed >= s.limit * 0.75 ? "#fbbf24" : "var(--green)"
           return (
             <div key={s.store} title={s.outside ? `${s.outside} of these were changed in Shopify outside the dashboard` : undefined}>
@@ -76,17 +104,23 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />{s.store}
                 </span>
                 <span className="tabular-nums px-2 py-[1px] rounded-full text-[11px] font-medium" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>
-                  {!s.limit ? "—" : full ? "20% max reached" : past ? `target met · ${hardLeft} to max` : `${left} left`}
+                  {run ? `applying ${run.ok + run.failed} of ${run.total}` : !s.limit ? "—" : full ? "20% max reached" : past ? `target met · ${hardLeft} to max` : `${left} left`}
                 </span>
               </div>
               <div className="relative h-[6px] rounded-full mt-1.5" style={{ background: "rgba(255,255,255,0.06)" }}>
-                <div className="h-[6px] rounded-full" style={{ width: `${pct}%`, minWidth: s.changed ? 6 : 0, background: color }} />
+                <div className="absolute left-0 top-0 h-[6px] rounded-full" style={{ width: `${pct}%`, minWidth: s.changed ? 6 : 0, background: color, transition: "width .4s" }} />
+                {pending > 0 && <div className="absolute top-0 h-[6px] rounded-full animate-pulse" style={{ left: `${pct}%`, width: `${pendPct}%`, background: "#64b5ff", transition: "left .4s, width .4s" }} title={`${pending} still being applied`} />}
                 {s.limit > 0 && <span className="absolute top-[-2px] h-[10px] w-[2px] rounded" style={{ left: `${targetAt}%`, background: "rgba(255,255,255,0.55)" }} title="15% target" />}
               </div>
               <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
                 {!s.limit ? "Limit shows after the first GMC sync" : full ? `${s.changed} changed: 20% max (${s.hard}) reached, everything waits until tomorrow` : past ? `${s.changed} changed: 15% target (${s.limit}) met, only urgent ones up to ${s.hard}` : `${s.changed} of ${s.limit} changed (max ${s.hard})`}
                 {s.limit ? ` · drafts ${s.drafts} of ${s.max_drafts}` : ""}
               </div>
+              {run && (
+                <div className="text-[10.5px] mt-0.5" style={{ color: "#64b5ff" }}>
+                  Applying now: <b style={{ color: "var(--green)" }}>{run.ok} confirmed</b>{run.failed ? <>, <b style={{ color: "var(--red)" }}>{run.failed} failed</b></> : null}, {pending} still being done
+                </div>
+              )}
             </div>
           )
         })}
