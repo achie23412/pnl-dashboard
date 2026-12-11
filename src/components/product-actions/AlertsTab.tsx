@@ -387,18 +387,18 @@ export function AlertsTab() {
                       {feedToday} today{r?.limit ? ` · ${r.left} room left` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
                     </span>
                     {today.some((a) => applyOf(a)) && (() => {
-                      const able = today.filter((a) => applyOf(a) && !changedOf(a) && !applied[a.id]?.ok)
+                      const able = today.filter((a) => applyOf(a) && !changedOf(a) && !applied[a.id]?.ok && !jobResult(a.id)?.ok)
                       const ids = able.map((a) => a.id)
                       const n = ids.filter((id) => picked.has(id)).length
                       const allOn = n === ids.length
-                      const bad = today.filter((a) => applied[a.id] && !applied[a.id].ok)
+                      const bad = today.filter((a) => jobResult(a.id) && !jobResult(a.id)!.ok && !changedOf(a))
                       const sr = runFor(store)
                       const mine = !!sr
                       const stopped = stoppedFor(store)
                       const left = stopped ? today.filter((a) => applyOf(a) && (stopped.queued.includes(a.id) || stopped.busy.includes(a.id) || stopped.results[a.id]?.ok === false) && !changedOf(a) && !applied[a.id]?.ok) : []
                       return (
                         <span className="ml-auto flex items-center gap-2">
-                          {!mine && <button className="text-[11px] underline" style={{ color: "#64b5ff" }} disabled={mine} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
+                          {!mine && <button className="text-[11px] underline" style={{ color: "var(--text-muted)" }} disabled={mine} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
                           {!mine && bad.length > 0 && <button className="text-[11px] underline" style={{ color: "var(--red)" }} onClick={() => togglePick(bad.map((a) => a.id), true)}>Tick {bad.length} failed</button>}
                           {!mine && left.length > 0 && <Button size="sm" variant="primary" onClick={() => approveAndApply(left, true)} title="The job stopped before these were confirmed">Continue {left.length} not confirmed</Button>}
                           {mine && <Button size="sm" variant="ghost" onClick={() => stopJob(store)}>Stop</Button>}
@@ -438,7 +438,9 @@ export function AlertsTab() {
                     const fmtT = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }) : "")
                     const resOf = (a: Alert) => {
                       const ch = changedOf(a)
-                      return applied[a.id] || jobResult(a.id) || (ch ? { ok: true, msg: `${ch.kind === "price" && ch.new_value && !ch.new_value.includes(",") ? `now ${ch.new_value} · ` : ""}${fmtT(ch.applied_at)}` } : undefined)
+                      // Server job result first; this browser's old saved results only when they were a success (an old
+                      // "Shopify busy" from the in-browser runs is stale: those products simply still need applying)
+                      return (jobResult(a.id)?.ok || !ch ? jobResult(a.id) : undefined) || (applied[a.id]?.ok ? applied[a.id] : undefined) || (ch ? { ok: true, msg: `${ch.kind === "price" && ch.new_value && !ch.new_value.includes(",") ? `now ${ch.new_value} · ` : ""}${fmtT(ch.applied_at)}` } : undefined)
                     }
                     const doneA = today.filter((a) => resOf(a)?.ok)
                     const autoA = today.filter((a) => !resOf(a)?.ok && applyOf(a))
@@ -458,19 +460,19 @@ export function AlertsTab() {
                         const link = shopifyLink(a)
                         return (
                           <li key={a.id} className="text-[12px]">
-                          <div className="group flex items-center gap-2 rounded px-1 -mx-1 min-h-[22px]" style={{ background: res?.ok ? "rgba(76,175,80,0.12)" : sr?.busy.has(a.id) ? "rgba(100,181,255,0.1)" : res ? "rgba(244,67,54,0.08)" : undefined }}>
+                          <div className="group flex items-center gap-2 rounded px-1 -mx-1 min-h-[22px]" style={{ background: sr?.busy.has(a.id) ? "rgba(255,255,255,0.05)" : undefined }}>
                             {res?.ok
                               ? <span className="w-[13px] shrink-0 text-center text-[12px]" style={{ color: "var(--green)" }} title="Changed in Shopify">✓</span>
                               : applyOf(a)
                               ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
                             <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}.</span>
-                            <Badge tone={kind === "draft" ? "red" : kind === "fix" ? "amber" : kind === "duplicate" ? "green" : "blue"}>{ACTION_LABEL[kind]}</Badge>
+                            <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: kind === "draft" ? "var(--red)" : "var(--text-muted)" }}>{ACTION_LABEL[kind]}</span>
                             <button className="truncate text-left hover:underline" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
                               <span className="mr-1" style={{ color: "var(--text-dim)" }}>{openRow.has(a.id) ? "▾" : "▸"}</span>{a.product || a.issue}
                             </button>
                             {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
-                            {sr?.busy.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "#64b5ff" }}>applying…</span>}
+                            {sr?.busy.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text)" }}>applying…</span>}
                             {sr?.queued.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
                             {res && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: res.ok ? "var(--green)" : "var(--red)" }} title={res.msg}>{res.ok ? res.msg : `✗ ${shortFail(res.msg)}`}</span>}
                             {!res?.ok && !sr?.busy.has(a.id) && !sr?.queued.has(a.id) && <button className="ml-auto shrink-0 text-[10.5px] underline opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }} onClick={() => setDone(a, true)} title="Hide it: you did it yourself, or it's not needed">Mark done</button>}
@@ -499,10 +501,10 @@ export function AlertsTab() {
                             <ol className="space-y-1">
                               {doneA.map((a, i) => renderRow(a, i))}
                               {extra.map((c, i) => (
-                                <li key={`x-${c.product_id}-${i}`} className="text-[12px] flex items-center gap-2 rounded px-1 -mx-1" style={{ background: "rgba(76,175,80,0.12)" }}>
+                                <li key={`x-${c.product_id}-${i}`} className="text-[12px] flex items-center gap-2 rounded px-1 -mx-1">
                                   <span className="w-[13px] shrink-0 text-center" style={{ color: "var(--green)" }}>✓</span>
                                   <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>{doneA.length + i + 1}.</span>
-                                  <Badge tone="green">{c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : c.kind}</Badge>
+                                  <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : c.kind}</span>
                                   <span className="truncate" style={{ color: "var(--text)" }}>{c.title || c.product_id}</span>
                                   <span className="shrink-0 text-[10.5px]" style={{ color: "var(--green)" }}>{c.kind === "price" && c.new_value && !c.new_value.includes(",") ? `now ${c.new_value} · ` : ""}{fmtT(c.applied_at)}</span>
                                 </li>
@@ -511,12 +513,12 @@ export function AlertsTab() {
                           </BatchSection>
                         )}
                         {autoA.length > 0 && (
-                          <BatchSection tone="#64b5ff" title="To apply" sub="tick and click Approve and apply" n={autoA.length}>
+                          <BatchSection tone="var(--text)" title="To apply" sub="tick and click Approve and apply" n={autoA.length}>
                             <ol className="space-y-1">{autoA.map((a, i) => renderRow(a, i))}</ol>
                           </BatchSection>
                         )}
                         {handA.length > 0 && (
-                          <BatchSection tone="#fb923c" title="Fix by hand" sub="click a row for what to do" n={handA.length}>
+                          <BatchSection tone="var(--text-muted)" title="Fix by hand" sub="click a row for what to do" n={handA.length}>
                             <ol className="space-y-1">{handA.map((a, i) => renderRow(a, i))}</ol>
                           </BatchSection>
                         )}
@@ -654,7 +656,7 @@ function shortFail(msg: string) {
 function BatchSection({ tone, title, sub, n, children, closed = false }: { tone: string; title: string; sub?: string; n: number; children: React.ReactNode; closed?: boolean }) {
   const [open, setOpen] = useState(!closed)
   return (
-    <div className="mt-2 rounded-lg px-2 py-1.5" style={{ border: `1px solid color-mix(in srgb, ${tone} 30%, transparent)`, background: `color-mix(in srgb, ${tone} 5%, transparent)` }}>
+    <div className="mt-2 rounded-lg px-2 py-1.5" style={{ border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.02)" }}>
       <button className="w-full text-left text-[12px] font-semibold" style={{ color: tone }} onClick={() => setOpen((o) => !o)}>
         <span className="inline-block w-3" style={{ color: "var(--text-dim)" }}>{open ? "▾" : "▸"}</span>{title} ({n})
         {sub && <span className="font-normal" style={{ color: "var(--text-dim)" }}> · {sub}</span>}

@@ -276,6 +276,32 @@ export async function shopify<T>(store: string, path: string, init?: { method: s
   }
 }
 
+// Shopify GraphQL (2024-10), paced in the same per-store lane as the REST calls. Needed for products with more than
+// 100 variants: REST can't read or update those any more (owner, 11 Dec 2026: Shopify 422 on a Carter & Collins
+// product). A THROTTLED answer or a 429/5xx waits and tries again, up to 6 times.
+export async function shopifyGql<T>(store: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  const cfg = SHOPIFY_STORES[store]
+  if (!cfg) throw new Error(`Unknown store ${store}`)
+  const token = await getShopifyToken(cfg.domain, cfg.envKey)
+  if (!token) throw new Error(`No Shopify access for ${store}`)
+  for (let attempt = 0; ; attempt++) {
+    const { res, j } = await paced(cfg.domain, async () => {
+      const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/graphql.json`, {
+        method: "POST",
+        headers: { "X-Shopify-Access-Token": token, "Content-Type": "application/json" },
+        body: JSON.stringify({ query, variables }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(25000),
+      })
+      return { res, j: (await res.json().catch(() => ({}))) as { data?: T; errors?: { message?: string; extensions?: { code?: string } }[] } }
+    })
+    const throttled = res.status === 429 || (j.errors || []).some((e) => e.extensions?.code === "THROTTLED")
+    if ((throttled || res.status >= 500) && attempt < 6) { await sleep(throttled ? 2000 : 1500 * (attempt + 1)); continue }
+    if (!res.ok || j.errors?.length) throw new Error(`Shopify ${res.status}: ${JSON.stringify(j.errors || j).slice(0, 200)}`)
+    return j.data as T
+  }
+}
+
 // Shopify status of products (active / draft / archived), by product id
 export async function productStatuses(store: string, ids: string[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
