@@ -453,6 +453,7 @@ export function NavBar() {
   const [lastRefresh, setLastRefresh] = useState<string | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [supplierBadge, setSupplierBadge] = useState(0)
+  const [issueBadge, setIssueBadge] = useState(0)
   const [todoCounts, setTodoCounts] = useState<Record<string, number>>({})
   useEffect(() => {
     const on = (e: Event) => setTodoCounts((e as CustomEvent<TodoPages>).detail.counts)
@@ -644,6 +645,12 @@ export function NavBar() {
       .then((j) => {
         const r: string | null = j.role ?? null
         setRole(r)
+        // USAdrop Issues: red count of issues waiting on this login (owner: on Keano; supplier: on USAdrop)
+        if (r === "owner" || r === "supplier") {
+          const issuesBadge = () => fetch("/api/supplier-issues?count=1").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setIssueBadge(Number(j.waiting) || 0) }).catch(() => {})
+          issuesBadge()
+          setInterval(issuesBadge, 120000)
+        }
         if (r === "cs" || r === "supplier") return
         const badge = () =>
           fetch("/api/supplier-data")
@@ -717,6 +724,7 @@ export function NavBar() {
   }
   const badgeMap: Record<string, number> = {}
   if (supplierBadge > 0) badgeMap["/supplier-costs"] = supplierBadge
+  if (issueBadge > 0) badgeMap["/supplier-issues"] = issueBadge
   // Customer service only sees its own pages (middleware blocks the rest anyway); nothing until the role is known
   const csPages: readonly string[] = CS_PAGES
   const supplierPages: readonly string[] = SUPPLIER_PAGES

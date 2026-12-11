@@ -14,12 +14,14 @@ create table if not exists supplier_issues (
   problem text not null,                   -- Colour difference | Different style | Size | Material | Out of stock | Other
   details text,
   alt_link text,                           -- 1688 link for the alternative
-  photos jsonb not null default '[]',      -- [{ path, name, by, uploaded_at }] in the private bucket below
+  photos jsonb not null default '[]',      -- [{ path, name, by, uploaded_at, kind: problem | alternative }] in the private bucket below
+  supplier_done boolean not null default false, -- the sheet's "Supplier Response" tick: USAdrop handled it
   decision text not null default 'pending',-- pending | approved | rejected
   status text not null default 'waiting_owner', -- waiting_owner | waiting_supplier | resolved
   messages jsonb not null default '[]',    -- [{ by, text, at }]
   created_by text
 );
+alter table supplier_issues add column if not exists supplier_done boolean not null default false;
 grant select, insert, update, delete on supplier_issues to service_role;
 grant usage, select on sequence supplier_issues_id_seq to service_role;
 alter table supplier_issues enable row level security;

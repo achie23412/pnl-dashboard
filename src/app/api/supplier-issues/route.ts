@@ -1,7 +1,7 @@
 // USAdrop Issues (replaces the shared Google Sheet). Owner and supplier (USAdrop login) both use it:
 //  GET                      → all issues, newest first
 //  POST   { store, product_name, product_id?, variant?, order_number?, problem, details?, alt_link? } → new issue
-//  PATCH  { id, message? , details?, alt_link?, order_number?, decision?, status? }
+//  PATCH  { id, message? , details?, alt_link?, order_number?, variant?, problem?, decision?, status?, supplier_done? }
 // The supplier can add issues, messages, details and the 1688 link; only the owner decides (approve / reject)
 // and closes an issue. Who wrote what comes from the login, not from the request.
 import { NextRequest, NextResponse } from "next/server"
@@ -16,8 +16,14 @@ const clean = (v: unknown, max = 2000) => (typeof v === "string" ? v.trim().slic
 const linkOk = (v: string) => !v || /^https?:\/\//i.test(v)
 const err = (e: { message: string }) => NextResponse.json({ error: /supplier_issues/.test(e.message) && /exist|schema cache/.test(e.message) ? SETUP_HINT : e.message }, { status: 500 })
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const role = await getRole()
+  // ?count=1: only how many wait on this login (menu badge)
+  if (req.nextUrl.searchParams.get("count")) {
+    const status = role === "supplier" ? "waiting_supplier" : "waiting_owner"
+    const { count } = await getServiceClient().from("supplier_issues").select("id", { count: "exact", head: true }).eq("status", status)
+    return NextResponse.json({ waiting: count || 0 })
+  }
   const { data, error } = await getServiceClient().from("supplier_issues").select("*").order("created_at", { ascending: false }).limit(500)
   if (error) return err(error)
   return NextResponse.json({ issues: data as SupplierIssue[], role })
@@ -68,6 +74,19 @@ export async function PATCH(req: NextRequest) {
   }
   if (typeof b.order_number === "string") patch.order_number = clean(b.order_number, 60) || null
   if (typeof b.details === "string") patch.details = clean(b.details) || null
+  if (typeof b.variant === "string") patch.variant = clean(b.variant, 300) || null
+  if (typeof b.problem === "string") {
+    if (!(PROBLEMS as readonly string[]).includes(b.problem)) return NextResponse.json({ error: "Bad problem" }, { status: 400 })
+    patch.problem = b.problem
+  }
+  // The sheet's "Supplier Response" tick: USAdrop says it is handled (e.g. ordered the approved alternative).
+  // Done after an approval closes the issue; done without one puts it with Keano to check.
+  if (typeof b.supplier_done === "boolean") {
+    patch.supplier_done = b.supplier_done
+    notes.push(b.supplier_done ? "Marked as handled by USAdrop" : "Handled tick removed")
+    if (b.supplier_done) patch.status = issue.decision === "approved" ? "resolved" : "waiting_owner"
+    else if (issue.status === "resolved") patch.status = "waiting_supplier"
+  }
   if (b.decision !== undefined || b.status !== undefined) {
     if (role !== "owner") return NextResponse.json({ error: "Only Keano decides and closes issues" }, { status: 403 })
     if (b.decision !== undefined) {

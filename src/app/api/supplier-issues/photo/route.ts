@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
-import { SETUP_HINT, type IssuePhoto } from "@/lib/supplier-issues"
+import { SETUP_HINT, type IssuePhoto, type PhotoKind } from "@/lib/supplier-issues"
 
 export const dynamic = "force-dynamic"
 const BUCKET = "supplier-issues"
@@ -26,6 +26,7 @@ export async function POST(req: Request) {
   const form = await req.formData()
   const id = Number(form.get("id"))
   const file = form.get("file")
+  const kind: PhotoKind = form.get("kind") === "alternative" ? "alternative" : "problem"
   if (!id || !(file instanceof File)) return NextResponse.json({ error: "Pick a photo." }, { status: 400 })
   if (file.size > MAX) return NextResponse.json({ error: "Photo is over 4 MB. Make it smaller and try again." }, { status: 400 })
   const bytes = Buffer.from(await file.arrayBuffer())
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
   if (up.error) return NextResponse.json({ error: `${up.error.message}. ${SETUP_HINT}` }, { status: 500 })
   const cur = await db.from("supplier_issues").select("photos").eq("id", id).single()
   if (cur.error) return NextResponse.json({ error: cur.error.message }, { status: 500 })
-  const photos = ((cur.data?.photos || []) as IssuePhoto[]).concat({ path, name: file.name, by: role === "supplier" ? "USAdrop" : "Keano", uploaded_at: new Date().toISOString() })
+  const photos = ((cur.data?.photos || []) as IssuePhoto[]).concat({ path, name: file.name, by: role === "supplier" ? "USAdrop" : "Keano", uploaded_at: new Date().toISOString(), kind })
   const res = await db.from("supplier_issues").update({ photos, updated_at: new Date().toISOString() }).eq("id", id).select("*").single()
   if (res.error) return NextResponse.json({ error: res.error.message }, { status: 500 })
   return NextResponse.json({ issue: res.data })

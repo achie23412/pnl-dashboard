@@ -9,7 +9,9 @@ export const ISSUE_DOMAINS: Record<string, string> = {
 export const PROBLEMS = ["Colour difference", "Different style", "Size", "Material / quality", "Out of stock", "Other"] as const
 export type Decision = "pending" | "approved" | "rejected"
 export type IssueStatus = "waiting_owner" | "waiting_supplier" | "resolved"
-export type IssuePhoto = { path: string; name: string; by: string; uploaded_at: string }
+// kind: "problem" = what came from the factory; "alternative" = the option USAdrop suggests (the sheet's Image 1–3)
+export type PhotoKind = "problem" | "alternative"
+export type IssuePhoto = { path: string; name: string; by: string; uploaded_at: string; kind?: PhotoKind }
 export type IssueMessage = { by: string; text: string; at: string }
 export interface SupplierIssue {
   id: number
@@ -26,6 +28,7 @@ export interface SupplierIssue {
   alt_link: string | null
   photos: IssuePhoto[]
   decision: Decision
+  supplier_done: boolean
   status: IssueStatus
   messages: IssueMessage[]
   created_by: string | null
