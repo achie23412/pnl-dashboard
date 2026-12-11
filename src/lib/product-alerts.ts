@@ -427,13 +427,39 @@ export interface PriceSuggestionInput {
   product_name: string; store: string; current_price: number; suggested_price: number; change_pct: number
   rule: string; rule_id: string; reason: string; priority: "high" | "normal" | "low"; cooldown_until: string | null; compare_at_note?: string
   target_price?: number | null; all_steps?: { price: number }[]
-  metrics: { roas: number; be_roas: number | null; units_sold: number; ad_spend: number; margin_pct: number | null }
+  metrics: { roas: number; be_roas: number | null; units_sold: number; ad_spend: number; margin_pct: number | null; cogs_usd?: number | null; cogs_local?: number | null }
 }
+// Loses money on every sale (owner, 11 Dec 2026, C&C Three-Piece Suit: USAdrop $62.02 vs 54.95 GBP): it sells, but
+// less than 15% is left after COGS and fees and the ads don't cover it (ROAS under breakeven). Urgent, so the 7-day
+// wait and an active ladder don't hold it back; it goes to the top as a priority raise.
+export const losesMoney = (p: PriceSuggestionInput) =>
+  p.change_pct > 0 && p.metrics.units_sold > 0 && p.metrics.margin_pct != null && p.metrics.margin_pct < 15 &&
+  p.metrics.be_roas != null && p.metrics.roas < p.metrics.be_roas
 export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) => string): Alert[] {
   const now = new Date().toISOString()
-  return list.filter((p) => !(p.cooldown_until && p.cooldown_until > now) && p.change_pct !== 0).map((p) => {
+  return list.filter((p) => (losesMoney(p) || !(p.cooldown_until && p.cooldown_until > now)) && p.change_pct !== 0).map((p) => {
     const up = p.change_pct > 0
     const c = sign(p.store)
+    const waiting = !!(p.cooldown_until && p.cooldown_until > now)
+    if (losesMoney(p)) return {
+      id: `price-up|${p.store}|${p.product_name}`,
+      severity: "critical" as Severity,
+      store: p.store,
+      product: p.product_name,
+      product_ids: [],
+      rule: "Losing money on every sale",
+      issue: `Raise price ${c}${p.current_price} → ${c}${p.suggested_price} (+${p.change_pct}%): it loses money on every sale`,
+      why: [
+        `Only ${(p.metrics.margin_pct ?? 0).toFixed(0)}% left after COGS and fees: breakeven ROAS ${(p.metrics.be_roas ?? 0).toFixed(1)}x, ads bring ${p.metrics.roas.toFixed(2)}x`,
+        `${p.metrics.units_sold} sold · ${c}${(p.metrics.cogs_local ?? 0).toFixed(2)} COGS${p.metrics.cogs_usd ? ` (USAdrop $${p.metrics.cogs_usd.toFixed(2)})` : ""}`,
+        ...(waiting ? [`Skips the 7-day wait (until ${(p.cooldown_until || "").slice(0, 10)}) and replaces a running Price Ladder: every order costs money`] : []),
+      ],
+      fix: `Check the competitor price, then tick it and click the store's Approve and apply (all variants; compare-at moves with it). If it can't sell at this price, pause its ads or draft it instead.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Counts toward today's 15%.`,
+      caveat: null,
+      action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
+      apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [] },
+      numbers: { spend30: p.metrics.ad_spend, revenue30: p.metrics.ad_spend * p.metrics.roas, units30: p.metrics.units_sold, beRoas: p.metrics.be_roas },
+    } satisfies Alert
     return {
       id: `price-${up ? "up" : "down"}|${p.store}|${p.product_name}`,
       severity: p.priority === "high" ? "warning" : "info",
@@ -502,6 +528,8 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
   const order: Record<ActionKind, number> = { draft: 0, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, duplicate: 6, watch: 5 }
+  // A product that loses money on every sale is raised before its slow ladder step (owner, 11 Dec 2026)
+  const rank = (x: Alert) => (actionOf(x) === "raise" && x.rule === "Losing money on every sale" ? 1.8 : order[actionOf(x)])
   const best = new Map<string, Alert>()
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
@@ -511,7 +539,7 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
       const b = best.get(k)
       // Same kind: a price suggestion (exact new price, can be applied in one go) beats a plain "raise 10%" alert
       const exact = (x: Alert) => (x.apply ? 0 : 1)
-      if (!b || order[actionOf(a)] < order[actionOf(b)] || (order[actionOf(a)] === order[actionOf(b)] && exact(a) < exact(b))) best.set(k, a)
+      if (!b || rank(a) < rank(b) || (rank(a) === rank(b) && exact(a) < exact(b))) best.set(k, a)
     }
   }
   const covered = new Map<string, string>()

@@ -132,7 +132,11 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
   const first = stores.map((s) => sw[s].date).sort()[0]
   const start = from > first ? from : first
   if (start > to) return { orders: [], missing: [], errors: [] }
-  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}`
+  // The saved USAdrop prices are part of the key: a price saved a minute ago must never be hidden by an order list
+  // cached before it (11 Dec 2026: C&C went back to store averages after 29 quotes were saved)
+  const ownPrices = await loadUsadropPrices().catch(() => ({ rows: [] as { updated_at: string }[], map: new Map<string, number>() }))
+  const priceSig = `${ownPrices.rows.length}:${ownPrices.rows.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), "")}`
+  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}`
   const hit = orderCache.get(ck)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
   if (orderCache.size > 50) orderCache = new Map()
@@ -142,7 +146,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
     errors.push(e instanceof Error ? e.message : String(e))
     return new Map<string, number>()
   })
-  const own = await loadUsadropPrices().then((p) => p.map).catch(() => new Map<string, number>())
+  const own = ownPrices.map
   const orders: UsadropOrderCost[] = []
   const missing = new Map<string, UsadropMissing>()
 
