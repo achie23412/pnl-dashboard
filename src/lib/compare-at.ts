@@ -2,6 +2,7 @@
 // Honest rule (MARKETING_PSYCHOLOGY.md, DP-05, High risk): never raise or invent a compare-at price.
 // EU: the "was" price must be the lowest price of the 30 days before; US: a real former price.
 // Google also flags a compare-at that isn't higher than the price (gmc-check.ts).
+import { compareAtCap } from "@/lib/sale-cap"
 import { SHOPIFY_STORES } from "@/lib/constants"
 
 export const normTitle = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
@@ -45,6 +46,10 @@ const r2 = (n: number) => Math.round(n * 100) / 100
 export function compareAtPlan(now: number | null | undefined, newPrice: number, sign = ""): CompareAtPlan {
   if (now === undefined) return { compare_at_now: null, compare_at_new: null, compare_at_note: "Compare-at not found (product not in the live store feed): check it in Shopify. It must be higher than the new price or empty." }
   if (!now) return { compare_at_now: null, compare_at_new: null, compare_at_note: "No compare-at price now: leave it empty." }
+  if (now > compareAtCap(newPrice)) {
+    const cap = compareAtCap(newPrice)
+    return { compare_at_now: now, compare_at_new: cap, compare_at_note: `Lower compare-at ${sign}${r2(now)} to ${sign}${r2(cap)}: a sale may show at most 70% off (owner rule). Never raise it.` }
+  }
   if (now > newPrice) {
     const off = Math.round((1 - newPrice / now) * 100)
     return { compare_at_now: now, compare_at_new: now, compare_at_note: `Keep compare-at ${sign}${r2(now)} (shows ${off}% off). Don't raise it.` }

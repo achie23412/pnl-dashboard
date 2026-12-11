@@ -14,7 +14,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, disapprovedAlerts, alertDoneKey, alertState, planToday, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -74,6 +74,7 @@ export function AlertsTab() {
     const c = signOf(a.store)
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
     if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield (or by ChatGPT when Higgsfield has no credits). The original is not changed. Takes 1 place in today's 15% batch.`
+    if (ap.kind === "variants") return `Every variant to ${c}${ap.new_price} (one price for the whole product); compare-at lowered to max 70% off where higher, never raised. Counts as 1 feed change.`
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`
@@ -196,7 +197,7 @@ export function AlertsTab() {
         const daily: Record<string, number> = {}
         for (const l of ld) if (l.status === "active" && !l.is_last && l.can_advance) daily[l.store] = (daily[l.store] || 0) + 1
         setLadderDaily(daily)
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }), ...priceAlerts(pr.suggestions || [], signOf), ...duplicateAlerts(pr.duplicates || [], signOf)])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li, signOf), ...duplicateAlerts(pr.duplicates || [], signOf)])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)
@@ -227,16 +228,18 @@ export function AlertsTab() {
     const pct = Number(a.issue.match(/\(([+-]?\d+(?:\.\d+)?)%\)/)?.[1] ?? 10)
     prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null }
       : kind === "duplicate" ? { eur: 0, score: 0, reasons: [a.why[0] || "bestseller"], trend: null }
+      : kind === "variants" ? { eur: 0, score: 0, reasons: [a.why[0] || "variant prices differ"], trend: null }
       : scoreChange({ action: kind === "ladder" ? "raise" : kind, m: f, changePct: pct, spend30: a.numbers?.spend30, revenue30: a.numbers?.revenue30, units30: a.numbers?.units30, beRoas: a.numbers?.beRoas ?? undefined }))
   }
   // One ranked list for every kind of fix, from the numbers: euros per month at stake (with trend) first,
   // then how urgent (critical before warning), then fix before draft before raise when equal.
   const SEV_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 }
   // Owner's order (2026-12-10): 1 GMC fixes (Google rejected it), 2 urgent drafts (critical: spending with no
-  // sales or losing money), 3 Price Ladder steps due today, 4 other drafts, 5 price changes. Within a group: euros at stake.
+  // sales or losing money), 3 Price Ladder steps due today, 4 other drafts, 5 price changes,
+  // then 6 variant price fixes (owner, 11 Dec 2026: one price per product, max 70% off; "for the next ones"). Within a group: euros at stake.
   const tier = (a: Alert): number => {
     const k = actionOf(a)
-    return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : k === "duplicate" ? 5 : 6
+    return k === "fix" ? 0 : k === "draft" && a.severity === "critical" ? 1 : k === "ladder" ? 2 : k === "draft" ? 3 : k === "raise" || k === "lower" ? 4 : k === "variants" ? 5 : k === "duplicate" ? 6 : 7
   }
   openAll.sort((a, b) => tier(a) - tier(b) || (prio.get(b.id)?.score || 0) - (prio.get(a.id)?.score || 0) || SEV_ORDER[a.severity] - SEV_ORDER[b.severity])
   // One action per product (drafting it makes a fix or price raise pointless)

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { checkLiveProduct, type LiveIssue } from "@/lib/gmc-check"
 import { disapprovedProducts, type DisapprovedProduct } from "@/lib/gmc-health"
+import { getServiceClient } from "@/lib/supabase"
+import { cappedCompareAt, offPct, MAX_OFF } from "@/lib/sale-cap"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -31,6 +33,16 @@ export type LiveListing = {
   publishedAt: string
   issues: LiveIssue[]
   alsoOn: string[]
+  // Set when the variants have different prices or a sale shows more than 70% off (owner, 11 Dec 2026)
+  priceFix: PriceFix | null
+}
+
+export type PriceFix = {
+  prices: number[] // the different variant prices now, low to high
+  maxOff: number // highest % off now
+  target: number // the one price every variant gets
+  targetFrom: string // where that price comes from
+  compareAfter: number | null // highest compare-at after the fix
 }
 
 type RawProduct = {
@@ -66,10 +78,23 @@ async function fetchStore(store: string, domain: string): Promise<{ products: Ra
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
+// Last price the dashboard set per product (Price Suggestions / Price Ladder / Product Actions), newest first
+async function lastPrices(): Promise<Map<string, { price: number; at: string; rule: string }>> {
+  const out = new Map<string, { price: number; at: string; rule: string }>()
+  const { data } = await getServiceClient().from("price_changes").select("store,product_name,new_price,applied_at,rule,status")
+    .in("store", Object.keys(GOOGLE_STORES)).not("applied_at", "is", null).neq("rule", "duplicate").order("applied_at", { ascending: false }).limit(5000)
+  for (const r of data || []) {
+    const k = `${r.store}|${norm(String(r.product_name || ""))}`
+    if (!out.has(k) && Number(r.new_price) > 0) out.set(k, { price: Number(r.new_price), at: String(r.applied_at).slice(0, 10), rule: String(r.rule || "") })
+  }
+  return out
+}
+
 export async function GET() {
-  const [results, gmc] = await Promise.all([
+  const [results, gmc, last] = await Promise.all([
     Promise.all(Object.entries(GOOGLE_STORES).map(async ([store, domain]) => ({ store, domain, ...(await fetchStore(store, domain)) }))),
     disapprovedProducts().catch(() => [] as DisapprovedProduct[]),
+    lastPrices().catch(() => new Map<string, { price: number; at: string; rule: string }>()),
   ])
   // Disapproved in Merchant Center = must fix, with the link to the fix on GMC Health
   const gmcBy = new Map(gmc.map((d) => [`${d.store}|${d.product_id}`, d]))
@@ -108,6 +133,21 @@ export async function GET() {
       for (const k of [`h:${p.handle}`, `t:${norm(p.title)}`]) where.get(k)?.forEach((s) => { if (s !== r.store) others.add(s) })
       const prices = variants.map((v) => v.price).filter((x) => x > 0)
       const compare = variants.map((v) => v.compareAt).filter((x): x is number => !!x)
+      // One price for every variant, max 70% off: the dashboard's last price change if there was one (and it's one of
+      // the prices now or the product has only one price), otherwise the lowest price (what Google and the collection show)
+      let priceFix: PriceFix | null = null
+      const uniq = Array.from(new Set(prices.map((x) => Math.round(x * 100) / 100))).sort((a, b) => a - b)
+      const maxOff = Math.max(0, ...variants.map((v) => offPct(v.price, v.compareAt)))
+      if (uniq.length > 1 || maxOff > MAX_OFF * 100 + 0.05) {
+        const lp = last.get(`${r.store}|${norm(p.title)}`)
+        const target = lp ? lp.price : uniq[0]
+        const after = variants.map((v) => cappedCompareAt(target, v.compareAt)).filter((x): x is number => x != null)
+        priceFix = {
+          prices: uniq, maxOff: Math.round(maxOff), target,
+          targetFrom: lp ? `the dashboard's last price change (${lp.at})` : "the lowest variant price (what Google and the collection page show)",
+          compareAfter: after.length ? Math.max(...after) : null,
+        }
+      }
       listings.push({
         id: p.id,
         store: r.store,
@@ -125,6 +165,7 @@ export async function GET() {
         publishedAt: p.published_at,
         issues,
         alsoOn: Array.from(others),
+        priceFix,
       })
     }
   }

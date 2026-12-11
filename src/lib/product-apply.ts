@@ -3,6 +3,7 @@
 // (/api/cron/price-advance).
 import { getServiceClient } from "@/lib/supabase"
 import { shopify, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
+import { cappedCompareAt } from "@/lib/sale-cap"
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
@@ -15,24 +16,24 @@ export async function findProductIds(store: string, title: string | null, ids: s
   return (live.length ? live : hits).slice(0, 1).map((p) => String(p.id))
 }
 
-// x.95 ending for variants that had a different price than the product's main price
-const scaled = (v: number, ratio: number) => Math.max(0.95, Math.round(v * ratio) - 0.05)
-
-// Every variant to the new price; compare-at kept while higher, cleared once the new price reaches it (never raised)
-export async function setPrice(store: string, pid: string, oldPrice: number, newPrice: number): Promise<string> {
+// EVERY variant to the same new price (owner, 11 Dec 2026: "when price change always change all variants the same
+// time"; variants used to be scaled from their own price, which left e.g. red boots at $89.95 next to black at $49.95).
+// Compare-at: kept while higher and within 70% off, lowered to the 70% cap when over, cleared when not higher.
+// Never raised (lib/sale-cap.ts). oldPrice is only used in the log message by the callers.
+export async function setPrice(store: string, pid: string, _oldPrice: number, newPrice: number): Promise<string> {
   const j = await shopify<{ product: { variants: { id: number; price: string; compare_at_price: string | null }[] } }>(store, `products/${pid}.json?fields=id,variants`)
-  const ratio = newPrice / oldPrice
-  let cleared = 0
+  let cleared = 0, capped = 0
   for (const v of j.product?.variants || []) {
     const cur = Number(v.price)
-    const np = Math.abs(cur - oldPrice) < 0.01 ? newPrice : scaled(cur, ratio)
     const cmp = Number(v.compare_at_price) || 0
-    const clear = cmp > 0 && cmp <= np
-    if (clear) cleared++
-    if (Math.abs(cur - np) < 0.005 && !clear) continue
-    await shopify(store, `variants/${v.id}.json`, { method: "PUT", body: { variant: { id: v.id, price: np.toFixed(2), ...(clear ? { compare_at_price: null } : {}) } } })
+    const want = cappedCompareAt(newPrice, cmp || null)
+    const cmpChange = Math.abs((want ?? 0) - cmp) > 0.005
+    if (cmpChange && want === null && cmp > 0) cleared++
+    else if (cmpChange && want !== null) capped++
+    if (Math.abs(cur - newPrice) < 0.005 && !cmpChange) continue
+    await shopify(store, `variants/${v.id}.json`, { method: "PUT", body: { variant: { id: v.id, price: newPrice.toFixed(2), ...(cmpChange ? { compare_at_price: want === null ? null : want.toFixed(2) } : {}) } } })
   }
-  return cleared ? ` · compare-at cleared on ${cleared} variant${cleared === 1 ? "" : "s"}` : ""
+  return `${cleared ? ` · compare-at cleared on ${cleared} variant${cleared === 1 ? "" : "s"}` : ""}${capped ? ` · compare-at lowered to max 70% off on ${capped} variant${capped === 1 ? "" : "s"}` : ""}`
 }
 
 type Ladder = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string }

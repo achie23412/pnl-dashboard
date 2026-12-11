@@ -3,6 +3,7 @@
 //  - price:  every variant to the new price; compare-at kept while higher, cleared once the new price reaches it
 //            (never raised, lib/compare-at.ts); saved like Apply on the Prices tab (7-day wait, ladders)
 //  - ladder: same price change to the ladder's next step, then the ladder moves one step
+//  - variants: every variant to one price, compare-at lowered to max 70% off (owner, 11 Dec 2026)
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
 import { NextRequest, NextResponse } from "next/server"
@@ -63,6 +64,19 @@ async function applyOne(req: NextRequest, it: Item): Promise<Result> {
     if (!ladder) return { id: it.id, ok: false, status: "failed", msg: "Ladder not found" }
     const r = await applyLadderStep(ladder, BY, "target")
     return { id: it.id, ok: r.ok, status: r.ok ? "applied" : "failed", msg: r.msg }
+  }
+
+  if (it.kind === "variants") {
+    const target = Number(it.new_price)
+    if (!(target > 0)) return { id: it.id, ok: false, status: "failed", msg: "No price to set" }
+    const pid = ids[0]
+    if (google) {
+      const room = await feedRoom(it.store, pid, "price", "target")
+      if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
+    }
+    const extra = await setPrice(it.store, pid, Number(it.old_price) || target, target)
+    if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: it.old_price ? Number(it.old_price).toFixed(2) : null, new_value: target.toFixed(2), reason: "One price for every variant, max 70% off" }, BY)
+    return { id: it.id, ok: true, status: "applied", msg: `All variants → ${target}${extra}` }
   }
 
   const oldP = Number(it.old_price), newP = Number(it.new_price)

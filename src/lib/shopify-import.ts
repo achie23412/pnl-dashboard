@@ -1,6 +1,7 @@
 // Kopy-style product import: copy a product from a public Shopify product feed
 // (/products/<handle>.json) into one of our stores via the Admin API.
 // Always created as DRAFT. Never published here.
+import { cappedCompareAt } from "@/lib/sale-cap"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 
@@ -73,7 +74,7 @@ export function buildShopifyPayload(src: SourceProduct, store: string, rule: Pri
       option2: v.option2 ?? undefined,
       option3: v.option3 ?? undefined,
       price: price.toFixed(2),
-      compare_at_price: cmp != null && cmp > price ? cmp.toFixed(2) : null,
+      compare_at_price: (() => { const c = cappedCompareAt(price, cmp); return c != null ? c.toFixed(2) : null })(), // max 70% off (owner)
       sku: v.sku || undefined,
       grams: v.grams ?? undefined,
       inventory_management: null,

@@ -54,7 +54,7 @@ export interface Alert {
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants"
   old_price?: number; new_price?: number
   rule_id?: string; rule?: string
   target_price?: number | null; all_steps?: { price: number }[]
@@ -90,6 +90,37 @@ export function disapprovedAlerts(list: DisapprovedInput[]): Alert[] {
 export interface ListingInput {
   id: number; store: string; title: string; adminUrl: string
   issues: { level: string; field: string; message: string; fix: string }[]
+  priceFix?: { prices: number[]; maxOff: number; target: number; targetFrom: string; compareAfter: number | null } | null
+}
+
+// Live products whose variants have different prices, or whose sale shows more than 70% off (owner, 11 Dec 2026:
+// "always change all variants the same time", "compare price % sale should never go above 70%"). Fixed through the
+// normal batches (1 feed change each), after the price changes.
+export function variantPriceAlerts(list: ListingInput[], sign: (store: string) => string): Alert[] {
+  return list.filter((l) => l.priceFix).map((l) => {
+    const f = l.priceFix!
+    const c = sign(l.store)
+    const mixed = f.prices.length > 1
+    const problems = [mixed ? `variants at ${f.prices.map((p) => `${c}${p.toFixed(2)}`).join(" / ")}` : "", f.maxOff > 70 ? `sale shows ${f.maxOff}% off` : ""].filter(Boolean)
+    return {
+      id: `variants|${l.store}|${l.id}`,
+      severity: "warning" as Severity,
+      store: l.store,
+      product: l.title,
+      product_ids: [String(l.id)],
+      rule: "One price, max 70% off",
+      issue: `Fix variant prices: ${problems.join(" · ")} → all ${c}${f.target.toFixed(2)}`,
+      why: [
+        mixed ? `The collection page and Google show the lowest price (${c}${f.prices[0].toFixed(2)}), but other variants cost up to ${c}${f.prices[f.prices.length - 1].toFixed(2)}: a shopper sees a different price after clicking.` : "",
+        f.maxOff > 70 ? `A sale above 70% off: the owner's limit is 70%.` : "",
+        `New price from ${f.targetFrom}.`,
+      ].filter(Boolean),
+      fix: `Tick it and click the store's Approve and apply: every variant goes to ${c}${f.target.toFixed(2)}; compare-at is lowered to max 70% off where higher${f.compareAfter ? ` (highest ${c}${f.compareAfter.toFixed(2)})` : ""}, never raised. Counts toward today's 15%.`,
+      caveat: "Closes by itself once all variants have one price within 70% off (live store checked every 15 minutes).",
+      action: { href: l.adminUrl, label: "Open in Shopify →" },
+      apply: { kind: "variants" as const, old_price: f.prices[0], new_price: f.target, rule: "One price, max 70% off" },
+    } satisfies Alert
+  })
 }
 export function listingAlerts(list: ListingInput[]): Alert[] {
   return list.flatMap((l) => {
@@ -362,15 +393,16 @@ export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "duplicate" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "duplicate" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
   a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
   : a.id.startsWith("dup|") ? "duplicate"
+  : a.id.startsWith("variants|") ? "variants"
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|(r9|be)$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", duplicate: "Duplicate", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", duplicate: "Duplicate", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -449,7 +481,7 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
 // One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
 // fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
-  const order: Record<ActionKind, number> = { draft: 0, fix: 1, ladder: 2, raise: 3, lower: 3, duplicate: 5, watch: 4 }
+  const order: Record<ActionKind, number> = { draft: 0, fix: 1, ladder: 2, raise: 3, lower: 3, variants: 4, duplicate: 6, watch: 5 }
   const best = new Map<string, Alert>()
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
