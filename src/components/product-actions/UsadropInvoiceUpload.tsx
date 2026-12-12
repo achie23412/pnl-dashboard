@@ -9,7 +9,8 @@ import { daysWaiting } from "@/components/UnpaidOrdersModal"
 type Order = { store: string; order_name: string; order_date: string | null; paid_date?: string | null; billed_usd: number; billed_eur: number | null; currency: string; products?: string }
 type Problem = { order: string; reason: string }
 type Duplicate = { store: string; order_name: string; billed_usd: number; first_usd: number; first_file: string; first_uploaded: string }
-type Open = { store: string; order: string; date: string; estimate_usd: number; unquoted: number; shipped?: boolean; fulfillment?: string | null }
+type Open = { store: string; order: string; date: string; estimate_usd: number; unquoted: number; shipped?: boolean; fulfillment?: string | null; quote_order?: boolean }
+type QuoteOrder = { store: string; order: string; date: string | null; amount_usd: number; lines: { title: string; variant: string; qty: number; unit_usd: number; product_id: string | null }[] }
 type Preview = { orders: Order[]; problems: Problem[]; duplicates: Duplicate[] }
 
 const fmtWhen = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
@@ -25,6 +26,32 @@ export function UsadropInvoiceUpload() {
   const [saved, setSaved] = useState<{ count: number; total: number; open: Open[]; last: { at: string; file: string } | null; openError?: string | null; error?: string } | null>(null)
   const [showOpen, setShowOpen] = useState(false)
   const [showDupes, setShowDupes] = useState(false)
+  // USAdrop's order list (quotes for orders not paid yet), pasted from USAdrop's Orders page
+  const [qText, setQText] = useState("")
+  const [qOpen, setQOpen] = useState(false)
+  const [qBusy, setQBusy] = useState<"" | "reading" | "saving">("")
+  const [qPreview, setQPreview] = useState<{ orders: QuoteOrder[]; problems: Problem[] } | null>(null)
+  const [qMsg, setQMsg] = useState<{ tone: "success" | "error"; text: string } | null>(null)
+  const sendQuotes = async (preview: boolean) => {
+    const r = await fetch("/api/usadrop-quotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: qText, preview }) })
+    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }))
+    if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
+    return j
+  }
+  const readQuotes = async () => {
+    setQBusy("reading"); setQMsg(null); setQPreview(null)
+    try { const j = await sendQuotes(true); setQPreview({ orders: j.orders || [], problems: j.problems || [] }) } catch (e) { setQMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+    setQBusy("")
+  }
+  const saveQuotes = async () => {
+    setQBusy("saving")
+    try {
+      const j = await sendQuotes(false)
+      setQMsg({ tone: "success", text: `Saved ${j.orders?.length || 0} quoted orders: their COGS is now USAdrop's exact quote until the invoice is in. ${j.prices} product price${j.prices === 1 ? "" : "s"} updated.` })
+      setQPreview(null); setQText(""); loadSaved()
+    } catch (e) { setQMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+    setQBusy("")
+  }
 
   const loadSaved = () => fetch("/api/usadrop-invoices", { cache: "no-store" }).then((r) => r.json())
     .then((j) => setSaved({ count: j.billed_count || 0, total: j.billed_usd || 0, open: j.open || [], last: j.last_upload || null, openError: j.open_error, error: j.error }))
@@ -182,6 +209,47 @@ export function UsadropInvoiceUpload() {
           </div>
         )}
 
+        {/* Quotes for orders not paid yet */}
+        <div className="mt-4 rounded-xl p-3" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
+          <button className="text-[13px] font-semibold" onClick={() => setQOpen((v) => !v)}>{qOpen ? "▾" : "▸"} Paste USAdrop&apos;s order list (quotes, not paid yet)</button>
+          <span className="text-[12px] ml-2" style={{ color: "var(--text-dim)" }}>Each order then uses USAdrop&apos;s exact quote as COGS until its invoice is in, and each product gets its USAdrop price.</span>
+          {qOpen && (
+            <div className="mt-2">
+              <textarea value={qText} onChange={(e) => { setQText(e.target.value); setQPreview(null) }} rows={6} placeholder="Select the orders on USAdrop's Orders page, copy and paste them here" className="w-full rounded-lg p-2 text-[12px]" style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.12)" }} />
+              <div className="flex gap-2 mt-2 items-center">
+                <button onClick={readQuotes} disabled={!qText.trim() || !!qBusy} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", opacity: !qText.trim() || qBusy ? 0.5 : 1 }}>{qBusy === "reading" ? "Reading…" : "Check"}</button>
+                {qPreview && qPreview.orders.length > 0 && (
+                  <button onClick={saveQuotes} disabled={!!qBusy} className="px-4 py-1.5 rounded-lg text-[12.5px] font-semibold" style={{ background: "var(--green)", color: "#fff", opacity: qBusy ? 0.6 : 1 }}>
+                    {qBusy === "saving" ? "Saving…" : `Save ${qPreview.orders.length} quoted orders · $${qPreview.orders.reduce((s, o) => s + o.amount_usd, 0).toFixed(2)}`}
+                  </button>
+                )}
+              </div>
+              {qMsg && <div className="mt-2"><Notice tone={qMsg.tone}>{qMsg.text}</Notice></div>}
+              {qPreview && qPreview.problems.length > 0 && (
+                <div className="mt-2"><Notice tone="warning">{qPreview.problems.map((p) => <div key={p.order} className="text-[11.5px]">{p.order}: {p.reason}</div>)}</Notice></div>
+              )}
+              {qPreview && qPreview.orders.length > 0 && (
+                <div className="overflow-x-auto max-h-[360px] mt-2">
+                  <table className="w-full text-[12px]">
+                    <thead><tr><th className={TH}>Store</th><th className={TH}>Order</th><th className={TH}>Day</th><th className={TH}>Items (USD each)</th><th className={`${TH} text-right`}>Quote</th></tr></thead>
+                    <tbody>
+                      {qPreview.orders.map((o) => (
+                        <tr key={o.store + o.order} style={ROW_BORDER}>
+                          <td className={TD}>{o.store}</td>
+                          <td className={TD}>{o.order}</td>
+                          <td className={TD}>{o.date || "—"}</td>
+                          <td className={TD} style={{ color: "var(--text-dim)" }}>{o.lines.map((l, i) => <div key={i} className="truncate max-w-[520px]" title={l.title}>{l.qty}× {l.title.slice(0, 48)}{l.variant ? ` (${l.variant})` : ""} · ${l.unit_usd.toFixed(2)}{l.product_id ? "" : " · product not found"}</div>)}</td>
+                          <td className={`${TD} text-right font-semibold`}>${o.amount_usd.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Not paid yet */}
         {open.length > 0 && (
           <div className="mt-4 text-[12px]" style={{ color: "var(--text-dim)" }}>
@@ -200,7 +268,7 @@ export function UsadropInvoiceUpload() {
                         <td className={TD}>{o.date}</td>
                         <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? "Added (not shipped until paid)" : "No tracking yet"}</td>
                         <td className={`${TD} text-right`}>${o.estimate_usd.toFixed(2)}</td>
-                        <td className={TD} style={{ color: "var(--text-dim)" }}>{o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price ($0)` : "USAdrop prices"}</td>
+                        <td className={TD} style={{ color: "var(--text-dim)" }}>{o.quote_order ? "USAdrop's quote for this order" : o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price ($0)` : "USAdrop prices"}</td>
                       </tr>
                     ))}
                   </tbody>

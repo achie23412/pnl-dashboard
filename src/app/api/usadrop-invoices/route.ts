@@ -22,7 +22,7 @@ export async function GET() {
         const to = new Date().toISOString().slice(0, 10)
         const from = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)
         const { orders: ud } = await usadropOrderCosts(from, to)
-        return ud.filter((o) => !o.invoiced).map((o) => ({ store: o.store, order: o.order, date: o.date, estimate_usd: o.cogs_usd, unquoted: o.unquoted, shipped: !!o.shipped, fulfillment: o.fulfillment || null }))
+        return ud.filter((o) => !o.invoiced).map((o) => ({ store: o.store, order: o.order, date: o.date, estimate_usd: o.cogs_usd, unquoted: o.unquoted, quote_order: !!o.quote_order, shipped: !!o.shipped, fulfillment: o.fulfillment || null }))
           .sort((a, b) => (a.date < b.date ? 1 : -1))
       })().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     ])

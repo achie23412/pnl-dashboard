@@ -1,0 +1,26 @@
+// USAdrop's order list with quotes for orders not paid yet (pasted from USAdrop's Orders page). POST (owner):
+// { text, preview? }. preview only reads it; otherwise each order's exact quoted amount becomes its COGS until its
+// invoice is uploaded, and each product gets its USAdrop price (highest variant). See lib/usadrop-order-quotes.ts.
+import { NextRequest, NextResponse } from "next/server"
+import { revalidateTag } from "next/cache"
+import { getRole } from "@/lib/auth-role"
+import { parseOrderQuotes, saveOrderQuotes } from "@/lib/usadrop-order-quotes"
+
+export const dynamic = "force-dynamic"
+export const maxDuration = 60
+
+export async function POST(req: NextRequest) {
+  if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+  const body = await req.json().catch(() => ({}))
+  const text = String(body.text || "")
+  if (!text.trim()) return NextResponse.json({ error: "Paste USAdrop's order list first" }, { status: 400 })
+  try {
+    const { orders, problems } = await parseOrderQuotes(text)
+    if (body.preview) return NextResponse.json({ preview: true, orders, problems })
+    const saved = await saveOrderQuotes(orders)
+    revalidateTag("product-catalog"); revalidateTag("price-suggestions")
+    return NextResponse.json({ ok: true, ...saved, orders, problems })
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+  }
+}

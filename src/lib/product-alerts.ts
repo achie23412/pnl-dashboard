@@ -416,7 +416,11 @@ const DRAFT_RULES = /\|(r1|r4|r8)$/ // r7 / r10 only flag 1.9+ ROAS products now
 export const batchNeeded = (a: Alert): boolean => {
   const k = actionOf(a)
   if (k === "watch" || k === "duplicate") return false
-  if (k === "raise" || k === "lower") return !!a.apply && (a.rule === "Losing money on every sale" || a.severity !== "info")
+  // Owner, 12 Dec 2026: "increase our prices based on the usadrop prices, make the batches": every exact price RAISE
+  // (from a real USAdrop cost: under market / Kevin's 1.9 line, no sales yet, COGS 70%+, review) goes into the batch.
+  // A raise without an exact price stays optional; a price cut only when it's high priority.
+  if (k === "raise") return !!a.apply
+  if (k === "lower") return !!a.apply && a.severity !== "info"
   return true
 }
 // Batch order, most critical first (owner, 11 Dec 2026). Within a tier: euros per month at stake.
