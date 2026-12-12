@@ -21,6 +21,9 @@ export interface OrderCogsRow {
   unpaid?: number
   unpaid_shipped?: number
   unpaid_missing_items?: number // items in those orders without a USAdrop price (counted $0)
+  usadrop_usd?: number // COGS of the USAdrop orders (the rest of cogs_usd is ShipGoods bills)
+  paid?: number // USAdrop orders on an uploaded invoice (paid)
+  paid_usd?: number // what those invoices billed
 }
 
 const localDay = (iso: string, tz: string) =>
@@ -70,7 +73,7 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     }
   }
 
-  const groups = new Map<string, { store: string; date: string; priced: number[]; pending: number; over: number; over_usd: number; under: number; under_usd: number; usadrop?: number; unpaid?: number; unpaid_shipped?: number; unpaid_missing_items?: number }>()
+  const groups = new Map<string, { store: string; date: string; priced: number[]; pending: number; over: number; over_usd: number; under: number; under_usd: number; usadrop?: number; unpaid?: number; unpaid_shipped?: number; unpaid_missing_items?: number; usadrop_usd?: number; paid?: number; paid_usd?: number }>()
   for (const o of orders) {
     const store = SHIPGOODS_SHOP_MAP[o.shop_admin_id]
     if (!store || String(o.status).toLowerCase().includes("cancel")) continue
@@ -96,6 +99,8 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     const cur = groups.get(key) || { store: o.store, date: perDay ? o.date : to, priced: [], pending: 0, over: 0, over_usd: 0, under: 0, under_usd: 0 }
     cur.priced.push(o.cogs_usd)
     cur.usadrop = (cur.usadrop || 0) + 1
+    cur.usadrop_usd = (cur.usadrop_usd || 0) + o.cogs_usd
+    if (o.invoiced) { cur.paid = (cur.paid || 0) + 1; cur.paid_usd = (cur.paid_usd || 0) + o.cogs_usd }
     if (!o.invoiced) {
       cur.unpaid = (cur.unpaid || 0) + 1
       if (o.shipped) cur.unpaid_shipped = (cur.unpaid_shipped || 0) + 1
@@ -110,7 +115,7 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     return {
       store: v.store, date: v.date, cogs_usd: r2(pricedSum), priced: v.priced.length, pending: v.pending, priced_usd: r2(pricedSum),
       quote_over: v.over, quote_over_usd: r2(v.over_usd), quote_under: v.under, quote_under_usd: r2(v.under_usd),
-      usadrop: v.usadrop || 0, unpaid: v.unpaid || 0, unpaid_shipped: v.unpaid_shipped || 0, unpaid_missing_items: v.unpaid_missing_items || 0,
+      usadrop: v.usadrop || 0, usadrop_usd: r2(v.usadrop_usd || 0), paid: v.paid || 0, paid_usd: r2(v.paid_usd || 0), unpaid: v.unpaid || 0, unpaid_shipped: v.unpaid_shipped || 0, unpaid_missing_items: v.unpaid_missing_items || 0,
     }
   })
 }

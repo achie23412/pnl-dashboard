@@ -57,7 +57,7 @@ interface StoreRow {
   spendByChannel: Record<string, number>
 }
 
-interface OrderCogsRow { store: string; date: string; cogs_usd: number; priced: number; pending: number; priced_usd: number; usadrop?: number; unpaid?: number; unpaid_shipped?: number; unpaid_missing_items?: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }
+interface OrderCogsRow { store: string; date: string; cogs_usd: number; priced: number; pending: number; priced_usd: number; usadrop?: number; usadrop_usd?: number; paid?: number; paid_usd?: number; unpaid?: number; unpaid_shipped?: number; unpaid_missing_items?: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }
 
 interface AdPerfRow {
   store: string
@@ -333,6 +333,20 @@ export default function DailyReportPage() {
   const hasData = !loading && storeRows.length > 0
   const adRows = adPerf.filter((r) => passes(fStore, r.store))
   // Tiles are totals: a click jumps to the table with the numbers per store
+  // COGS paid (owner, 12 Dec 2026): real money only. USAdrop = orders on an uploaded invoice; ShipGoods = what ShipGoods
+  // billed. Not paid = USAdrop orders without an invoice (shipped per Shopify) + ShipGoods orders not billed yet.
+  const cogsPaid = (() => {
+    let paidEur = 0, sgEur = 0, paid = 0, unpaid = 0, shipped = 0, sgPending = 0
+    for (const r of (orderCogs || []).filter((x) => passes(fStore, x.store))) {
+      paidEur += toEur(r.paid_usd || 0, "USD", r.date, rates)
+      sgEur += toEur(Math.max(0, r.cogs_usd - (r.usadrop_usd || 0)), "USD", r.date, rates)
+      paid += r.paid || 0
+      unpaid += r.unpaid || 0
+      shipped += r.unpaid_shipped || 0
+      sgPending += r.pending || 0
+    }
+    return { eur: paidEur + sgEur, paid, unpaid, shipped, sgPending, hasUsadrop: (orderCogs || []).some((x) => (x.usadrop || 0) > 0) }
+  })()
   const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const toStores = () => jump("store-table")
   const storeOptions = Array.from(new Set([...STORES.filter((x) => x !== "Overall"), ...revenue.map((r) => r.store), ...spend.map((r) => r.store)]))
@@ -349,6 +363,7 @@ export default function DailyReportPage() {
         { label: "AOV", value: hasData && totals.orders > 0 ? fmt(totals.revenue / totals.orders) : "—", sub: hasData ? "Average order value · click to see per store" : undefined, onClick: hasData ? toStores : undefined },
         { label: "Ad spend", value: hasData ? fmt(totals.spend) : "—", sub: hasData ? (adRows.length > 0 ? "Click to see the ad results" : "Click to see per store") : undefined, onClick: hasData ? () => jump(adRows.length > 0 ? "ad-results" : "store-table") : undefined },
         { label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x · click to see per store` : hasData ? "Click to see per store" : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
+        { label: "COGS paid", value: orderCogs ? fmt(cogsPaid.eur) : "—", color: orderCogs && (cogsPaid.unpaid || cogsPaid.sgPending) ? "var(--orange)" : undefined, sub: orderCogs ? [cogsPaid.hasUsadrop ? `${cogsPaid.paid} paid · ${cogsPaid.unpaid} not paid yet (${cogsPaid.shipped} shipped)` : "", cogsPaid.sgPending ? `${cogsPaid.sgPending} not billed by ShipGoods yet` : "", `COGS counted €${Math.round(totals.cogs)}`].filter(Boolean).join(" · ") : "Loading supplier costs…", onClick: hasData ? toStores : undefined },
         { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue · click to see per store` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
       ]}
       actions={

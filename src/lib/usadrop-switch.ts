@@ -27,6 +27,19 @@ export async function loadUsadropSwitch(fresh = false): Promise<UsadropSwitch> {
 export const clearUsadropSwitchCache = () => { cache = null }
 
 // Is this order fulfilled by USAdrop? (store's local order day + Shopify order number)
+// By order number only (owner, 12 Dec 2026: ShipGoods fulfils up to W&F #1132, C&C #1063, S&A #1036; USAdrop from the
+// next number). A ShipGoods bill counts for an order below the switch order whatever day ShipGoods bills it, and never
+// for an order from the switch order on. No number: not a USAdrop order.
+export function isUsadropOrderNo(sw: UsadropSwitch, store: string, orderName: string | null | undefined): boolean {
+  const s = sw[store]
+  if (!s) return false
+  const n = digits(orderName)
+  if (!(n > 0)) return false
+  const len = String(n).length
+  const from = String(s.order).length > len ? s.order % 10 ** len : s.order
+  return n >= from
+}
+
 export function isUsadropOrder(sw: UsadropSwitch, store: string, day: string, orderName: string | null | undefined): boolean {
   const s = sw[store]
   if (!s || day < s.date) return false

@@ -6,10 +6,12 @@ import { fetchOrderCostItems } from "@/lib/shipgoods"
 import { fetchShipgoodsSheet, isOverQuote, isUnderQuote, type Quote } from "@/lib/quote-sheet"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
+import { loadUsadropSwitch, isUsadropOrderNo, type UsadropSwitch } from "@/lib/usadrop-switch"
 import { selectAll } from "@/lib/opportunity-db"
 
 export interface QuotedLineCost {
   order_id: string
+  order_no?: string // Shopify order number in the shop (ShipGoods order_id_in_shop), e.g. "1132"
   store: string
   bill_date: string
   billed: number // what ShipGoods charged, USD (refunds negative)
@@ -39,7 +41,7 @@ export async function quotedLineCosts(dateFrom: string, dateTo: string): Promise
     const store = SHIPGOODS_SHOP_MAP[l.shop_admin_id]
     if (!store) continue
     const billed = -(Number(l.amount) || 0)
-    const row: QuotedLineCost = { order_id: l.order_id, store, bill_date: l.bill_date, billed: r2(billed), cogs: r2(billed), quoted_items: 0, unquoted_items: 0, over: 0, under: 0, over_usd: 0, under_usd: 0 }
+    const row: QuotedLineCost = { order_id: l.order_id, order_no: l.order_id_in_shop ? String(l.order_id_in_shop) : undefined, store, bill_date: l.bill_date, billed: r2(billed), cogs: r2(billed), quoted_items: 0, unquoted_items: 0, over: 0, under: 0, over_usd: 0, under_usd: 0 }
     if (l.row_type === "order_charge") {
       let adj = 0
       for (const it of l.items || []) {
@@ -69,7 +71,11 @@ export async function quotedLineCosts(dateFrom: string, dateTo: string): Promise
 // as the old fetchCogs (billed only); only the amounts of quoted items change.
 export async function fetchQuotedDailyCogs(dateFrom: string, dateTo: string): Promise<{ date: string; store: string; cogs: number }[]> {
   const by = new Map<string, number>()
+  // A store switched to USAdrop: ShipGoods bills count only for orders below its switch order (by order number,
+  // not by bill date: C&C #1059-#1062 were billed on its switch day 8 Dec and are real ShipGoods costs)
+  const sw = await loadUsadropSwitch().catch(() => ({} as UsadropSwitch))
   for (const l of await quotedLineCosts(dateFrom, dateTo)) {
+    if (isUsadropOrderNo(sw, l.store, l.order_no)) continue
     const key = `${l.bill_date.slice(0, 10)}|${l.store}`
     by.set(key, (by.get(key) || 0) + l.cogs)
   }
