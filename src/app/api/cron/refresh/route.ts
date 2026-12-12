@@ -170,8 +170,10 @@ export async function GET(req: NextRequest) {
     let estCogsRows = 0
     try {
       const cogsDateStores = new Set(cogs.filter((c) => c.cogs > 0).map((c) => `${c.date}|${c.store}`))
+      // Owner, 12 Dec 2026: never estimate USAdrop days (only invoice amounts and USAdrop prices count)
+      const swEst = await loadUsadropSwitch().catch(() => ({} as Awaited<ReturnType<typeof loadUsadropSwitch>>))
       const revenueForEstimate = revenue.filter(
-        (r) => r.orders > 0 && !cogsDateStores.has(`${r.date}|${r.store}`),
+        (r) => r.orders > 0 && !cogsDateStores.has(`${r.date}|${r.store}`) && !(swEst[r.store] && r.date >= swEst[r.store].date),
       )
       if (revenueForEstimate.length > 0) {
         const estimated = await estimateGoogleStoreCogs(revenueForEstimate)

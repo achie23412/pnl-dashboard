@@ -6,7 +6,7 @@
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
 import { COGS_CURRENCY, toEur, type EurRates } from "@/lib/currency"
 
-export type OrderCogsDay = { store: string; date: string; cogs_usd: number; priced: number; pending: number }
+export type OrderCogsDay = { store: string; date: string; cogs_usd: number; priced: number; pending: number; usadrop?: number }
 
 // Store's average COGS per order in EUR at that day's rate (0 when the store has no average)
 export function avgCogsPerOrderEur(store: string, date: string, rates: EurRates): number {
@@ -25,7 +25,8 @@ export function orderCogsDayEur(
     const n = o.priced + o.pending
     if (n <= 0) continue
     const k = `${o.store}|${o.date}`
-    const unpriced = Math.max(n, ordersAt.get(k) || 0) - o.priced
+    // USAdrop days are never topped up with an estimate (owner, 12 Dec 2026): only invoice amounts and USAdrop prices
+    const unpriced = o.usadrop ? 0 : Math.max(n, ordersAt.get(k) || 0) - o.priced
     const avg = o.priced > 0 ? o.cogs_usd / o.priced : AVG_COGS_PER_ORDER[o.store] || 0
     out.set(k, { cogs: toEur(o.cogs_usd + unpriced * avg, COGS_CURRENCY, o.date, rates), estOrders: unpriced })
   }

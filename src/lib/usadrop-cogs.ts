@@ -173,8 +173,12 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
     try {
       const token = await getShopifyToken(cfg.domain, cfg.envKey)
       if (!token) throw new Error("no Shopify credentials")
-      const day = new Intl.DateTimeFormat("en-CA", { timeZone: STORE_TIMEZONE[store] || "UTC", year: "numeric", month: "2-digit", day: "2-digit" })
-      const avg = usadropStoreAverage(quotes, store, own).avg
+      // Same day as the revenue (lib/shopify-direct.ts): the Shopify shop's own time zone. Susan & Allen's shop is US Mountain
+      // (-7), not New York: an order at 23:40 on the 11th belongs to the 11th, also for COGS (owner, 12 Dec 2026).
+      const tz = await gql<{ shop: { ianaTimezone: string } }>(cfg.domain, token, "query { shop { ianaTimezone } }", {}).then((r) => r.shop.ianaTimezone, () => "")
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz || STORE_TIMEZONE[store] || "UTC", year: "numeric", month: "2-digit", day: "2-digit" })
+      // Owner, 12 Dec 2026: never estimate. An item without a USAdrop price counts $0 (listed as missing) until
+      // USAdrop quotes it or an invoice bills the order.
       // A day of margin each side covers the timezone; the local day is checked exactly below
       const q = `created_at:>=${shiftDay(start, -1)} created_at:<=${shiftDay(to, 2)}`
       let after: string | null = null
@@ -196,9 +200,8 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
             const quote = (pid ? own.get(`${store}|${pid}`) : undefined) ?? (handle ? quoteFor(quotes, store, handle, variant) : null)
             const line = { product_id: li.product?.legacyResourceId ? String(li.product.legacyResourceId) : null, handle, title: li.title, variant, qty }
             if (quote != null) { cost += quote * qty; quoted += qty; items.push({ ...line, cost_usd: r2(quote * qty), quoted: true }); continue }
-            cost += avg * qty
             unquoted += qty
-            items.push({ ...line, cost_usd: r2(avg * qty), quoted: false })
+            items.push({ ...line, cost_usd: 0, quoted: false })
             const mk = `${store}|${handle}|${norm(variant)}`
             const m = missing.get(mk) || { store, handle, title: li.title, variant, qty: 0 }
             m.qty += qty

@@ -25,8 +25,8 @@ export function UsadropNote({ kind }: { kind: UsadropNoteKind }) {
       {kind === "shipgoods-only"
         ? "This page only has ShipGoods data, so those stores' orders from then on aren't here (older ones are)."
         : kind === "usadrop-included"
-          ? "Those orders are counted here too, from Shopify. Their cost = USAdrop quote × quantity (store average until the product has a quote, an estimate). Older orders use ShipGoods data."
-          : "COGS for those orders = USAdrop quote × quantity (store average until the product has a quote); older orders keep ShipGoods costs."}{" "}
+          ? "Those orders are counted here too, from Shopify. Their cost = the USAdrop invoice amount, else USAdrop price × quantity. No estimates: an item without a USAdrop price counts $0 until USAdrop quotes or bills it. Older orders use ShipGoods data."
+          : "COGS for those orders = the USAdrop invoice amount, else USAdrop price × quantity. No estimates: an item without a USAdrop price counts $0 until USAdrop quotes or bills it (list: Product Actions → Numbers → USAdrop invoices). Older orders keep ShipGoods costs."}{" "}
       <Link href="/store-settings" className="underline" style={{ color: "var(--accent)" }}>Change</Link>
     </div>
   )
