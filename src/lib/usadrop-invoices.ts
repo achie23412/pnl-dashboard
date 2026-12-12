@@ -105,30 +105,53 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
   return { orders, problems }
 }
 
+// Storage: table usadrop_invoice_orders when it exists; until then (supabase/usadrop-invoices.sql not run yet)
+// the orders are kept as one JSON list in sync_status (key "usadrop-invoice-orders"), so uploads work right away.
+const KV_KEY = "usadrop-invoice-orders"
+const missingTable = (msg: string) => /relation|does not exist|schema cache/i.test(msg)
+export type SavedInvoiceOrder = InvoiceOrder & { uploaded_at: string }
+
+export async function readInvoiceOrders(): Promise<{ orders: SavedInvoiceOrder[]; store: "table" | "kv" }> {
+  const db = getServiceClient()
+  const t = await db.from("usadrop_invoice_orders").select("store,order_key,order_name,order_date,paid_date,billed_usd,billed_eur,currency,vat,products,file,uploaded_at")
+  if (!t.error) return { orders: ((t.data || []) as SavedInvoiceOrder[]).map((o) => ({ ...o, billed_usd: Number(o.billed_usd), billed_eur: o.billed_eur != null ? Number(o.billed_eur) : null })), store: "table" }
+  if (!missingTable(t.error.message)) throw new Error(t.error.message)
+  const kv = await db.from("sync_status").select("result").eq("key", KV_KEY).maybeSingle()
+  if (kv.error) throw new Error(kv.error.message)
+  return { orders: ((kv.data?.result as { orders?: SavedInvoiceOrder[] } | null)?.orders || []), store: "kv" }
+}
+
 export async function saveInvoiceOrders(orders: InvoiceOrder[]): Promise<void> {
   if (!orders.length) return
-  const { error } = await getServiceClient().from("usadrop_invoice_orders").upsert(orders.map((o) => ({ ...o, uploaded_at: new Date().toISOString() })), { onConflict: "store,order_key" })
-  if (error) throw new Error(/relation|does not exist|schema cache/i.test(error.message) ? "Run supabase/usadrop-invoices.sql in Supabase first" : error.message)
+  const now = new Date().toISOString()
+  const rows = orders.map((o) => ({ ...o, uploaded_at: now }))
+  const db = getServiceClient()
+  const { error } = await db.from("usadrop_invoice_orders").upsert(rows, { onConflict: "store,order_key" })
+  if (error && !missingTable(error.message)) throw new Error(error.message)
+  if (error) {
+    // No table yet: merge into the JSON list (same order again = newest amount wins)
+    const { orders: prev } = await readInvoiceOrders()
+    const m = new Map(prev.map((o) => [`${o.store}|${o.order_key}`, o]))
+    for (const r of rows) m.set(`${r.store}|${r.order_key}`, r)
+    const up = await db.from("sync_status").upsert({ key: KV_KEY, ran_at: now, ok: true, result: { orders: Array.from(m.values()) } }, { onConflict: "key" })
+    if (up.error) throw new Error(up.error.message)
+  }
   clearInvoiceCache()
 }
 
-// store|order digits → billed USD (cached 1 minute; an empty map when the table isn't there yet)
+// store|order digits → billed USD (cached 1 minute)
 let cache: { at: number; map: Map<string, number>; sig: string } | null = null
 export const clearInvoiceCache = () => { cache = null }
 export async function loadInvoiceBilled(): Promise<{ map: Map<string, number>; sig: string }> {
   if (cache && Date.now() - cache.at < 60 * 1000) return cache
   const map = new Map<string, number>()
-  let sig = "0"
-  const { data, error } = await getServiceClient().from("usadrop_invoice_orders").select("store,order_key,billed_usd,uploaded_at")
-  if (!error) {
-    let last = ""
-    for (const r of (data || []) as { store: string; order_key: string; billed_usd: number; uploaded_at: string }[]) {
-      map.set(`${r.store}|${r.order_key}`, Number(r.billed_usd))
-      if (r.uploaded_at > last) last = r.uploaded_at
-    }
-    sig = `${map.size}:${last}`
+  let last = ""
+  const { orders } = await readInvoiceOrders().catch(() => ({ orders: [] as SavedInvoiceOrder[] }))
+  for (const r of orders) {
+    map.set(`${r.store}|${r.order_key}`, Number(r.billed_usd))
+    if (r.uploaded_at > last) last = r.uploaded_at
   }
-  cache = { at: Date.now(), map, sig }
+  cache = { at: Date.now(), map, sig: `${map.size}:${last}` }
   return cache
 }
 export const invoiceKey = (store: string, orderName: string) => `${store}|${digits(orderName)}`

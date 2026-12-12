@@ -6,6 +6,7 @@ import { Panel, Notice, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 
 type Order = { store: string; order_name: string; order_date: string | null; paid_date?: string | null; billed_usd: number; billed_eur: number | null; currency: string; products?: string }
 type Problem = { order: string; reason: string }
+type Open = { store: string; order: string; date: string; estimate_usd: number; unquoted: number }
 
 export function UsadropInvoiceUpload() {
   const fileRef = useRef<HTMLInputElement>(null)
@@ -13,10 +14,11 @@ export function UsadropInvoiceUpload() {
   const [busy, setBusy] = useState<"" | "reading" | "saving">("")
   const [preview, setPreview] = useState<{ orders: Order[]; problems: Problem[] } | null>(null)
   const [msg, setMsg] = useState<{ tone: "success" | "error"; text: string } | null>(null)
-  const [saved, setSaved] = useState<{ count: number; total: number; error?: string } | null>(null)
+  const [saved, setSaved] = useState<{ count: number; total: number; open: Open[]; openError?: string | null; error?: string } | null>(null)
+  const [showOpen, setShowOpen] = useState(false)
 
   const loadSaved = () => fetch("/api/usadrop-invoices", { cache: "no-store" }).then((r) => r.json())
-    .then((j) => setSaved({ count: (j.orders || []).length, total: (j.orders || []).reduce((s: number, o: Order) => s + Number(o.billed_usd), 0), error: j.error }))
+    .then((j) => setSaved({ count: j.billed_count || 0, total: j.billed_usd || 0, open: j.open || [], openError: j.open_error, error: j.error }))
     .catch(() => {})
   useEffect(() => { loadSaved() }, [])
 
@@ -54,10 +56,42 @@ export function UsadropInvoiceUpload() {
     <Panel
       title="USAdrop invoices"
       sub="Upload USAdrop's invoice (.xlsx or .csv). Each billed order then uses the exact amount as its COGS, instead of the product price × quantity. Euros are turned into dollars at the ECB rate of the payment day."
-      right={saved && !saved.error ? <Badge tone="blue">{saved.count} billed orders saved · ${saved.total.toFixed(2)}</Badge> : undefined}
+      right={saved && !saved.error ? (
+        <div className="flex flex-wrap gap-2">
+          <Badge tone="green" title="COGS of these orders is exactly what USAdrop billed">Billed: {saved.count} orders · ${saved.total.toFixed(2)}</Badge>
+          <Badge tone="amber" title="USAdrop orders of the last 45 days without an invoice yet: not paid yet, COGS is an estimate">
+            Not billed yet: {saved.open.length} orders · ~${saved.open.reduce((s, o) => s + o.estimate_usd, 0).toFixed(2)}
+          </Badge>
+        </div>
+      ) : undefined}
       className="mb-4"
     >
       {saved?.error && <Notice tone="warning">{saved.error}.</Notice>}
+      {saved && saved.open.length > 0 && (
+        <div className="mb-3 text-[12px]" style={{ color: "var(--text-dim)" }}>
+          {saved.open.length} USAdrop {saved.open.length === 1 ? "order isn't" : "orders aren't"} on an invoice yet, so not paid yet. Their COGS stays an estimate (USAdrop price × quantity) until its invoice is uploaded.{" "}
+          <button className="underline" style={{ color: "#64b5ff" }} onClick={() => setShowOpen((v) => !v)}>{showOpen ? "Hide" : "Show"} them</button>
+          {showOpen && (
+            <div className="overflow-x-auto mt-2">
+              <table className="w-full text-[12.5px]">
+                <thead><tr><th className={TH}>Store</th><th className={TH}>Order</th><th className={TH}>Order day</th><th className={`${TH} text-right`}>Estimated COGS</th><th className={TH}>Note</th></tr></thead>
+                <tbody>
+                  {saved.open.map((o) => (
+                    <tr key={o.store + o.order} style={ROW_BORDER}>
+                      <td className={TD}>{o.store}</td>
+                      <td className={TD}>{o.order}</td>
+                      <td className={TD}>{o.date}</td>
+                      <td className={`${TD} text-right`}>${o.estimate_usd.toFixed(2)}</td>
+                      <td className={TD} style={{ color: "var(--text-dim)" }}>{o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price` : "From USAdrop prices"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+      {saved?.openError && <div className="mb-3 text-[11.5px]" style={{ color: "var(--text-dim)" }}>Couldn&apos;t list the orders not billed yet: {saved.openError}</div>}
       <div className="flex flex-wrap items-center gap-3">
         <input ref={fileRef} type="file" accept=".xlsx,.csv" disabled={!!busy} onChange={(e) => pick(e.target.files?.[0] || null)} className="text-[12.5px]" />
         {busy === "reading" && <span className="text-[12px]" style={{ color: "var(--text-dim)" }}>Reading…</span>}

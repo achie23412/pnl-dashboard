@@ -4,18 +4,34 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
-import { getServiceClient } from "@/lib/supabase"
-import { parseInvoice, saveInvoiceOrders } from "@/lib/usadrop-invoices"
+import { parseInvoice, saveInvoiceOrders, readInvoiceOrders } from "@/lib/usadrop-invoices"
+import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
+// GET: billed orders saved so far (latest first) + USAdrop orders of the last 45 days that aren't billed yet
+// (owner, 12 Dec 2026: "leave the rest open: we haven't paid everything yet"). Those keep the estimate as COGS.
 export async function GET() {
-  const { data, error } = await getServiceClient().from("usadrop_invoice_orders")
-    .select("store,order_name,order_date,paid_date,billed_usd,billed_eur,currency,vat,products,file,uploaded_at")
-    .order("uploaded_at", { ascending: false }).order("order_date", { ascending: false }).limit(300)
-  if (error) return NextResponse.json({ orders: [], error: /relation|does not exist|schema cache/i.test(error.message) ? "Run supabase/usadrop-invoices.sql in Supabase first" : error.message })
-  return NextResponse.json({ orders: data || [] })
+  try {
+    const [{ orders, store }, open] = await Promise.all([
+      readInvoiceOrders(),
+      (async () => {
+        const to = new Date().toISOString().slice(0, 10)
+        const from = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)
+        const { orders: ud } = await usadropOrderCosts(from, to)
+        return ud.filter((o) => !o.invoiced).map((o) => ({ store: o.store, order: o.order, date: o.date, estimate_usd: o.cogs_usd, unquoted: o.unquoted }))
+          .sort((a, b) => (a.date < b.date ? 1 : -1))
+      })().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    ])
+    const sorted = [...orders].sort((a, b) => (a.uploaded_at < b.uploaded_at ? 1 : a.uploaded_at > b.uploaded_at ? -1 : String(b.order_date).localeCompare(String(a.order_date))))
+    return NextResponse.json({
+      orders: sorted.slice(0, 300), billed_count: orders.length, billed_usd: Math.round(orders.reduce((s, o) => s + o.billed_usd, 0) * 100) / 100, storage: store,
+      open: Array.isArray(open) ? open : [], open_error: Array.isArray(open) ? null : open.error,
+    })
+  } catch (e) {
+    return NextResponse.json({ orders: [], open: [], error: e instanceof Error ? e.message : String(e) })
+  }
 }
 
 export async function POST(req: NextRequest) {
