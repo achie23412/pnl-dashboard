@@ -43,6 +43,20 @@ export function UsadropInvoiceUpload() {
     try { const j = await sendQuotes(true); setQPreview({ orders: j.orders || [], problems: j.problems || [] }) } catch (e) { setQMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     setQBusy("")
   }
+  const [paying, setPaying] = useState("")
+  const markPaid = async (keys: string[] | "all") => {
+    const label = keys === "all" ? "all" : keys[0]
+    if (!window.confirm(keys === "all" ? "Mark every quoted order as paid at its quoted amount? An invoice you upload later still replaces it." : `Mark ${label.split("|")[1] ? "#" + label.split("|")[1] : label} as paid at its quoted amount?`)) return
+    setPaying(label)
+    try {
+      const r = await fetch("/api/usadrop-quotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mark_paid: keys }) })
+      const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }))
+      if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
+      setQMsg({ tone: "success", text: `Marked ${j.marked} quoted order${j.marked === 1 ? "" : "s"} as paid (quoted amount). Upload the invoice later and its amount replaces the quote.` })
+      loadSaved()
+    } catch (e) { setQMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
+    setPaying("")
+  }
   const saveQuotes = async () => {
     setQBusy("saving")
     try {
@@ -255,10 +269,15 @@ export function UsadropInvoiceUpload() {
           <div className="mt-4 text-[12px]" style={{ color: "var(--text-dim)" }}>
             <span style={{ color: "var(--text)" }}>{open.length} USAdrop {open.length === 1 ? "order isn't" : "orders aren't"} paid yet</span> (not on an invoice) · {open.filter((o) => o.shipped).length} with tracking (USAdrop ships only after payment) · oldest waiting {oldest} {oldest === 1 ? "day" : "days"}.{" "}
             <button className="underline" style={{ color: "#64b5ff" }} onClick={() => setShowOpen((v) => !v)}>{showOpen ? "Hide" : "Show"} them</button>
+            {open.some((o) => o.quote_order) && (
+              <button className="ml-3 px-2.5 py-1 rounded-lg text-[12px] font-semibold" style={{ background: "var(--green)", color: "#fff", opacity: paying ? 0.6 : 1 }} disabled={!!paying} onClick={() => markPaid("all")}>
+                {paying === "all" ? "Marking…" : `Mark ${open.filter((o) => o.quote_order).length} quoted orders paid`}
+              </button>
+            )}
             {showOpen && (
               <div className="overflow-x-auto mt-2 max-h-[420px]">
                 <table className="w-full text-[12.5px]">
-                  <thead><tr><th className={TH}>Waiting</th><th className={TH}>Store</th><th className={TH}>Order</th><th className={TH}>Order day</th><th className={TH}>Tracking</th><th className={`${TH} text-right`}>Known COGS</th><th className={TH}>Note</th></tr></thead>
+                  <thead><tr><th className={TH}>Waiting</th><th className={TH}>Store</th><th className={TH}>Order</th><th className={TH}>Order day</th><th className={TH}>Tracking</th><th className={`${TH} text-right`}>Known COGS</th><th className={TH}>Note</th><th className={TH}></th></tr></thead>
                   <tbody>
                     {open.map((o) => (
                       <tr key={o.store + o.order} style={ROW_BORDER}>
@@ -269,6 +288,7 @@ export function UsadropInvoiceUpload() {
                         <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? "Added (not shipped until paid)" : "No tracking yet"}</td>
                         <td className={`${TD} text-right`}>${o.estimate_usd.toFixed(2)}</td>
                         <td className={TD} style={{ color: "var(--text-dim)" }}>{o.quote_order ? "USAdrop's quote for this order" : o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price ($0)` : "USAdrop prices"}</td>
+                        <td className={TD}>{o.quote_order && <button className="underline" style={{ color: "#64b5ff" }} disabled={!!paying} onClick={() => markPaid([`${o.store}|${o.order.replace(/\D/g, "")}`])}>{paying === `${o.store}|${o.order.replace(/\D/g, "")}` ? "…" : "Mark paid"}</button>}</td>
                       </tr>
                     ))}
                   </tbody>

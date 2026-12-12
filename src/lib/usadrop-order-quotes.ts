@@ -12,7 +12,8 @@ import { clearUsadropPrices } from "@/lib/usadrop-prices"
 import { unitLines } from "@/lib/usadrop-invoices"
 
 export type QuoteLine = { title: string; variant: string; qty: number; unit_usd: number; product_id: string | null }
-export type OrderQuote = { store: string; order: string; order_key: string; date: string | null; amount_usd: number; lines: QuoteLine[]; quoted_at?: string }
+// paid_at: the owner marked it paid at the quoted amount (no invoice yet). An uploaded invoice still replaces it.
+export type OrderQuote = { store: string; order: string; order_key: string; date: string | null; amount_usd: number; lines: QuoteLine[]; quoted_at?: string; paid_at?: string }
 export type QuoteProblem = { order: string; reason: string }
 
 const KV = "usadrop-order-quotes"
@@ -90,13 +91,33 @@ export async function loadOrderQuotes(): Promise<Map<string, OrderQuote>> {
   return new Map(list.map((o) => [`${o.store}|${o.order_key}`, o]))
 }
 
+// Owner, 12 Dec 2026: "mark those also as done paid". Marks quoted orders paid at their quoted amount (all quoted
+// orders, or the given store|order_key keys). Returns how many were newly marked.
+export async function markQuotesPaid(keys: string[] | "all"): Promise<number> {
+  const db = getServiceClient()
+  const now = new Date().toISOString()
+  const m = await loadOrderQuotes()
+  let n = 0
+  for (const [k, q] of Array.from(m.entries())) {
+    if (q.paid_at || (keys !== "all" && !keys.includes(k))) continue
+    m.set(k, { ...q, paid_at: now }); n++
+  }
+  if (!n) return 0
+  const up = await db.from("sync_status").upsert({ key: KV, ran_at: now, ok: true, result: { orders: Array.from(m.values()) } }, { onConflict: "key" })
+  if (up.error) throw new Error(up.error.message)
+  return n
+}
+
 // Save the order quotes (newest quote per order wins) and the product prices (highest variant per product)
 export async function saveOrderQuotes(orders: OrderQuote[]): Promise<{ orders: number; prices: number; kept: number }> {
   if (!orders.length) return { orders: 0, prices: 0, kept: 0 }
   const db = getServiceClient()
   const now = new Date().toISOString()
   const m = await loadOrderQuotes()
-  for (const o of orders) m.set(`${o.store}|${o.order_key}`, { ...o, quoted_at: now })
+  for (const o of orders) {
+    const prev = m.get(`${o.store}|${o.order_key}`)
+    m.set(`${o.store}|${o.order_key}`, { ...o, quoted_at: now, ...(prev?.paid_at ? { paid_at: prev.paid_at } : {}) })
+  }
   const up = await db.from("sync_status").upsert({ key: KV, ran_at: now, ok: true, result: { orders: Array.from(m.values()) } }, { onConflict: "key" })
   if (up.error) throw new Error(up.error.message)
 

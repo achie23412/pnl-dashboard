@@ -54,7 +54,8 @@ export type UsadropOrderCost = {
   fulfillment?: string | null
   shipped?: boolean
   invoiced?: boolean // cogs_usd is what USAdrop billed (uploaded invoice); the estimate is in estimate_usd
-  quote_order?: boolean // not paid yet, but USAdrop quoted this exact order (pasted order list): cogs_usd = that amount
+  quote_order?: boolean // USAdrop quoted this exact order (pasted order list): cogs_usd = that amount
+  paid_quote?: boolean // marked paid at the quoted amount (counts as paid: invoiced = true) until the invoice is uploaded
   estimate_usd?: number
   items: UsadropLine[]
 }
@@ -160,8 +161,8 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
   // Uploaded USAdrop invoices (owner, 12 Dec 2026): a billed order's real amount replaces the estimate
   const billed = await loadInvoiceBilled().catch(() => ({ map: new Map<string, number>(), sig: "x" }))
   // USAdrop's quotes per order (pasted order list, owner 12 Dec 2026): an unpaid order's exact quoted amount
-  const orderQuotes = await loadOrderQuotes().catch(() => new Map<string, { amount_usd: number; quoted_at?: string }>())
-  const quoteSig = `${orderQuotes.size}:${Array.from(orderQuotes.values()).reduce((m, q) => ((q.quoted_at || "") > m ? q.quoted_at || "" : m), "")}`
+  const orderQuotes = await loadOrderQuotes().catch(() => new Map<string, { amount_usd: number; quoted_at?: string; paid_at?: string }>())
+  const quoteSig = `${orderQuotes.size}:${Array.from(orderQuotes.values()).reduce((m, q) => { const t = q.paid_at && q.paid_at > (q.quoted_at || "") ? q.paid_at : q.quoted_at || ""; return t > m ? t : m }, "")}`
   const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}|${billed.sig}|${quoteSig}`
   const hit = orderCache.get(ck)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
@@ -230,7 +231,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
               // Not paid yet, but USAdrop quoted this exact order: that amount (items spread by their share)
               const f = cost > 0 ? oq.amount_usd / cost : 0
               const lines = items.map((li) => ({ ...li, cost_usd: r2(cost > 0 ? li.cost_usd * f : oq.amount_usd / Math.max(1, items.length)), quoted: true }))
-              orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(oq.amount_usd), quoted: quoted + unquoted, unquoted: 0, quote_order: true, estimate_usd: r2(cost), items: lines, fulfillment: ful, shipped })
+              orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(oq.amount_usd), quoted: quoted + unquoted, unquoted: 0, quote_order: true, ...(oq.paid_at ? { invoiced: true, paid_quote: true } : {}), estimate_usd: r2(cost), items: lines, fulfillment: ful, shipped })
             } else orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items, fulfillment: ful, shipped })
           }
         }

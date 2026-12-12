@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
-import { parseOrderQuotes, saveOrderQuotes } from "@/lib/usadrop-order-quotes"
+import { parseOrderQuotes, saveOrderQuotes, markQuotesPaid } from "@/lib/usadrop-order-quotes"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
 
 export const dynamic = "force-dynamic"
@@ -13,6 +13,16 @@ export const maxDuration = 60
 export async function POST(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
   const body = await req.json().catch(() => ({}))
+  // { mark_paid: "all" | ["Store|1234", ...] }: quoted orders paid at the quoted amount (an invoice still replaces it)
+  if (body.mark_paid) {
+    try {
+      const marked = await markQuotesPaid(body.mark_paid === "all" ? "all" : (Array.isArray(body.mark_paid) ? body.mark_paid.map(String) : []))
+      revalidateTag("product-catalog")
+      return NextResponse.json({ ok: true, marked })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
+  }
   const text = String(body.text || "")
   if (!text.trim()) return NextResponse.json({ error: "Paste USAdrop's order list first" }, { status: 400 })
   try {
