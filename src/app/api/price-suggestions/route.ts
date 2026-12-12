@@ -192,6 +192,9 @@ type DuplicateIdea = {
 // catalog's "estimate" (store COGS % x price) or any ShipGoods/sheet cost never moves a Google price.
 const costForRules = (p: CatalogProduct): number | null =>
   GOOGLE_STORES.includes(p.store) && p.cogs_source !== "usadrop" ? null : p.cogs_usd
+// Google COGS target (owner, 12 Dec 2026): 28-32% of the sale price; raise above 32%, aim for 30%
+const GOOGLE_COGS_HIGH = 0.32
+const GOOGLE_COGS_TARGET = 0.30
 const to95 = (raw: number) => (Math.ceil(raw) - 0.05 >= raw ? Math.ceil(raw) - 0.05 : Math.ceil(raw) + 0.95)
 function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): DuplicateIdea[] {
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
@@ -318,8 +321,32 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       continue
     }
 
+    // Rule G (owner, 12 Dec 2026: "we need to be around 28-32% of cogs as sale price", "based on our facts and what
+    // Kevin said"): a Google product with a real USAdrop price whose COGS is above 32% of the live price climbs to 30%
+    // COGS (.95 ending) by Kevin's Price Ladder: max +10% per step, each next step by itself after 7 days if orders
+    // held. Kevin's other rules stay: 70%+ COGS straight to 32% (above), 30-day ROAS under 1.9 = draft (no raise).
+    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && cogs / price > GOOGLE_COGS_HIGH) {
+      const targetPrice = Math.round(to95(cogs / GOOGLE_COGS_TARGET) * 100) / 100
+      const step = ladderStep(price, targetPrice)
+      if (step) {
+        const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
+        const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, cogs) : []
+        suggestions.push({
+          product_name: p.product_name, store: p.store, current_price: price,
+          suggested_price: step.price, change_pct: step.pct,
+          rule: "COGS above 32%: to 30%", rule_id: "cogs_target",
+          reason: `USAdrop price ${cogs.toFixed(2)} is ${Math.round((cogs / price) * 100)}% of the price (${price.toFixed(2)}); the target is 28-32% COGS. Target price ${targetPrice.toFixed(2)} = 30% COGS.${step.stepsInfo ? ` ${step.stepsInfo}: Kevin's Price Ladder, max +10% per step, the next step goes by itself after 7 days if orders held.` : ""}${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
+          priority: losing ? "high" : "normal", metrics, cooldown_until: null,
+          target_price: step.stepsInfo ? targetPrice : null,
+          steps_info: step.stepsInfo, all_steps: allSteps,
+        })
+      }
+      continue
+    }
+
     // Rule 1: Price under the market multiplier (TSA): product BE-ROAS above the market band → raise toward
     // the target BE-ROAS, max +10% per step (Price Ladder for more). Google: not under 30-day ROAS 1.9.
+    // (Google products with a USAdrop price above 32% COGS are handled by rule G above.)
     if (!googleUnder19 && productBe !== null && productBe > band.high && cogs !== null) {
       const targetPrice = priceForBe(cogs, txnRate, band.target)
       const step = ladderStep(price, targetPrice)
@@ -385,7 +412,7 @@ const cachedSuggestions = unstable_cache(
     const noSale = await noSaleRaises(products, fx).catch(() => [] as PriceSuggestion[])
     return { suggestions: [...generateSuggestions(products, stores, fx), ...noSale], duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v7"],
+  ["price-suggestions-v8"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -408,6 +435,16 @@ export async function GET(req: NextRequest) {
       const raised = new Set(olderRaises.map((c) => `${c.product_name}::${c.store}`))
       for (let i = suggestions.length - 1; i >= 0; i--) {
         if (suggestions[i].rule_id === "before_draft" && raised.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
+      }
+    }
+
+    // A product already climbing an active Price Ladder keeps that ladder: the 30% COGS raise waits until it's done
+    // (never two ladders on one product). After its last step, the rule takes it on toward 30%.
+    const { data: activeLadders } = await sb.from("price_ladders").select("product_name, store").eq("status", "active")
+    if (activeLadders?.length) {
+      const climbing = new Set(activeLadders.map((l) => `${l.product_name}::${l.store}`))
+      for (let i = suggestions.length - 1; i >= 0; i--) {
+        if (["cogs_target", "under_market"].includes(suggestions[i].rule_id) && climbing.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
       }
     }
 
