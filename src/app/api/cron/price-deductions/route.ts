@@ -4,6 +4,7 @@ import { runOverchargeSlack } from "@/lib/overcharge-slack"
 import { runCogsSlack } from "@/lib/cogs-slack"
 import { runAddressSlack } from "@/lib/address-slack"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
+import { runTrackingSlack } from "@/lib/tracking-slack"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 180
@@ -30,7 +31,10 @@ export async function GET(req: NextRequest) {
     // USAdrop quoted/billed above the agreed price or the order quote → #usadrop-supplier-payments, every run
     // (owner, 12 Dec 2026: "every time we overpay"); each finding is posted only once
     const agreed = await runAgreedSlack().catch(err)
-    return NextResponse.json({ ...price, overcharge, address, cogs, agreed })
+    // Paid orders 48 h+ without a tracking number → #open-orders / #usadrop-open-orders (by order number), every run;
+    // one post at 48 h and one reminder at 72 h per order (owner, 12 Dec 2026; src/lib/tracking-slack.ts)
+    const tracking = await runTrackingSlack().catch(err)
+    return NextResponse.json({ ...price, overcharge, address, cogs, agreed, tracking })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
