@@ -8,6 +8,7 @@ import { useFeeSettings } from "@/lib/use-fee-settings"
 import { STORE_CURRENCY, COGS_CURRENCY, fetchEurRates, toEur, FALLBACK_RATES } from "@/lib/currency"
 import type { EurRates } from "@/lib/currency"
 import { orderCogsDayEur, avgCogsPerOrderEur } from "@/lib/cogs-estimate"
+import { UnpaidCogsBanner } from "@/components/UnpaidCogsBanner"
 import type { RevenueRow, SpendRow, CogsRow, RefundRow } from "@/lib/types"
 import { FixBanner } from "@/components/FixBanner"
 import { QuoteMismatchBanner } from "@/components/QuoteMismatchBanner"
@@ -52,11 +53,11 @@ interface StoreRow {
   profit: number
   txnFee: number
   mbFee: number
-  cogsPending: number // orders the supplier hasn't billed yet (counted at the average cost per order)
+  cogsPending: number // orders the supplier hasn't billed yet (counted at EUR 0: never estimated)
   spendByChannel: Record<string, number>
 }
 
-interface OrderCogsRow { store: string; date: string; cogs_usd: number; priced: number; pending: number; priced_usd: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }
+interface OrderCogsRow { store: string; date: string; cogs_usd: number; priced: number; pending: number; priced_usd: number; usadrop?: number; unpaid?: number; unpaid_shipped?: number; unpaid_missing_items?: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }
 
 interface AdPerfRow {
   store: string
@@ -366,6 +367,7 @@ export default function DailyReportPage() {
       ]} />
       <FixBanner />
       <QuoteMismatchBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
+      <UnpaidCogsBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
 
       <FilterBar right={fStore.values.length ? <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span> : undefined}>
         <FilterSelect label="Store" options={storeOptions} value={fStore} onChange={setFStore} />
@@ -456,8 +458,8 @@ export default function DailyReportPage() {
                               </span>
                             )}
                           </td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders === 0 ? "var(--text-dim)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not billed by the supplier yet, counted at the average cost per order` : "All orders have the real billed COGS"}>{fmt(s.cogs)}</td>
-                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.revenue > 0 ? (s.cogs / s.revenue * 100 > 35 ? "var(--red)" : s.cogs / s.revenue * 100 > 25 ? "var(--orange)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not billed by the supplier yet, counted at the average cost per order` : "All orders have the real billed COGS"}>{s.revenue > 0 ? `${(s.cogs / s.revenue * 100).toFixed(1)}%` : "—"}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.orders === 0 ? "var(--text-dim)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not billed by the supplier yet: counted at EUR 0 (no estimates), so this COGS is incomplete` : "COGS from real supplier costs only (see the warning above for USAdrop orders not paid yet)"}>{fmt(s.cogs)}</td>
+                          <td className={`${TD} text-right tabular-nums`} style={{ color: s.revenue > 0 ? (s.cogs / s.revenue * 100 > 35 ? "var(--red)" : s.cogs / s.revenue * 100 > 25 ? "var(--orange)" : s.cogsPending === 0 ? "var(--green)" : "var(--orange)") : "var(--text-dim)" }} title={s.cogsPending ? `${s.cogsPending} order(s) not billed by the supplier yet: counted at EUR 0 (no estimates), so this COGS is incomplete` : "COGS from real supplier costs only (see the warning above for USAdrop orders not paid yet)"}>{s.revenue > 0 ? `${(s.cogs / s.revenue * 100).toFixed(1)}%` : "—"}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: s.refunds > 0 ? "var(--red)" : "var(--text-dim)" }}>{fmt(s.refunds)}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }} title={`Transaction fee ${fmt(s.txnFee)}${s.mbFee > 0 ? ` + media buyer fee ${fmt(s.mbFee)}` : " · no media buyer fee"}`}>
                             {fmt(s.txnFee + s.mbFee)}

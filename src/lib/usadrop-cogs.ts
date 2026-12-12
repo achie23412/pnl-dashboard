@@ -48,6 +48,9 @@ export type UsadropOrderCost = {
   cogs_usd: number
   quoted: number // items with a quote
   unquoted: number // items costed at the store average
+  // Shopify fulfilment status (FULFILLED, PARTIALLY_FULFILLED, UNFULFILLED, ...). Shipped and not on an invoice = a cost still to pay
+  fulfillment?: string | null
+  shipped?: boolean
   invoiced?: boolean // cogs_usd is what USAdrop billed (uploaded invoice); the estimate is in estimate_usd
   estimate_usd?: number
   items: UsadropLine[]
@@ -123,14 +126,14 @@ export function usadropStoreAverage(quotes: Map<string, number>, store: string, 
 const ORDERS_Q = `query($q: String!, $after: String) {
   orders(first: 50, query: $q, after: $after, sortKey: CREATED_AT) {
     nodes {
-      name legacyResourceId createdAt test cancelledAt
+      name legacyResourceId createdAt test cancelledAt displayFulfillmentStatus
       lineItems(first: 50) { nodes { title variantTitle quantity product { handle legacyResourceId } } }
     }
     pageInfo { hasNextPage endCursor }
   }
 }`
 type OrderNode = {
-  name: string; legacyResourceId?: string | null; createdAt: string; test: boolean; cancelledAt: string | null
+  name: string; legacyResourceId?: string | null; createdAt: string; test: boolean; cancelledAt: string | null; displayFulfillmentStatus?: string | null
   lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; product: { handle: string; legacyResourceId?: string | null } | null }[] }
 }
 type Page = { orders: { nodes: OrderNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
@@ -207,13 +210,15 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
             m.qty += qty
             missing.set(mk, m)
           }
+          const ful = o.displayFulfillmentStatus || null
+          const shipped = ful === "FULFILLED" || ful === "PARTIALLY_FULFILLED"
           const bill = billed.map.get(invoiceKey(store, o.name))
           if (bill != null) {
             // Spread the bill over the items by their estimated share, so per-product costs add up to the bill
             const f = cost > 0 ? bill / cost : 0
             const lines = items.map((li) => ({ ...li, cost_usd: r2(cost > 0 ? li.cost_usd * f : bill / Math.max(1, items.length)), quoted: true }))
-            orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(bill), quoted: quoted + unquoted, unquoted: 0, invoiced: true, estimate_usd: r2(cost), items: lines })
-          } else orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items })
+            orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(bill), quoted: quoted + unquoted, unquoted: 0, invoiced: true, estimate_usd: r2(cost), items: lines, fulfillment: ful, shipped })
+          } else orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items, fulfillment: ful, shipped })
         }
         if (!data.orders.pageInfo.hasNextPage) break
         after = data.orders.pageInfo.endCursor

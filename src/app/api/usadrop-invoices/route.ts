@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 // GET: billed orders saved so far (latest first) + USAdrop orders of the last 45 days that aren't billed yet
-// (owner, 12 Dec 2026: "leave the rest open: we haven't paid everything yet"). Those keep the estimate as COGS.
+// (owner, 12 Dec 2026: "leave the rest open: we haven't paid everything yet"). Their COGS = USAdrop prices only (no price = $0).
 export async function GET() {
   try {
     const [{ orders, store }, open] = await Promise.all([
@@ -21,7 +21,7 @@ export async function GET() {
         const to = new Date().toISOString().slice(0, 10)
         const from = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)
         const { orders: ud } = await usadropOrderCosts(from, to)
-        return ud.filter((o) => !o.invoiced).map((o) => ({ store: o.store, order: o.order, date: o.date, estimate_usd: o.cogs_usd, unquoted: o.unquoted }))
+        return ud.filter((o) => !o.invoiced).map((o) => ({ store: o.store, order: o.order, date: o.date, estimate_usd: o.cogs_usd, unquoted: o.unquoted, shipped: !!o.shipped, fulfillment: o.fulfillment || null }))
           .sort((a, b) => (a.date < b.date ? 1 : -1))
       })().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     ])
