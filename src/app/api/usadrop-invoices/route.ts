@@ -7,6 +7,7 @@ import { getRole } from "@/lib/auth-role"
 import { parseInvoice, saveInvoiceOrders, readInvoiceOrders, splitNewOrders } from "@/lib/usadrop-invoices"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
+import { syncInvoicePrices } from "@/lib/usadrop-invoice-prices"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -39,6 +40,14 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+  // ?sync_prices=1: only turn the saved invoices' billed item prices into USAdrop prices (no file)
+  if (req.nextUrl.searchParams.get("sync_prices")) {
+    try {
+      const r = await syncInvoicePrices()
+      revalidateTag("product-catalog"); revalidateTag("price-suggestions")
+      return NextResponse.json({ ok: true, ...r })
+    } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
+  }
   const form = await req.formData().catch(() => null)
   const file = form?.get("file")
   if (!file || typeof file === "string") return NextResponse.json({ error: "Pick the invoice file (.xlsx or .csv)" }, { status: 400 })
@@ -50,11 +59,13 @@ export async function POST(req: NextRequest) {
     if (req.nextUrl.searchParams.get("preview")) return NextResponse.json({ preview: true, orders, problems, duplicates })
     await saveInvoiceOrders(orders)
     // Billed above USAdrop's agreed price → #usadrop-supplier-payments now (each finding once)
+    // Billed item prices → USAdrop prices for products without a USAdrop quote (highest billed per product)
+    const prices = await syncInvoicePrices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     const agreed = await runAgreedSlack().catch((e) => ({ posted: 0, findings: 0, errors: [e instanceof Error ? e.message : String(e)] }))
     // Every page that works from COGS picks the billed amounts up right away
     revalidateTag("product-catalog")
     revalidateTag("price-suggestions")
-    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, duplicates, agreed })
+    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, duplicates, agreed, prices })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
   }

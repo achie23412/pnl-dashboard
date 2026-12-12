@@ -40,6 +40,20 @@ const COUNTRY_MARKET: [RegExp, string][] = [
 ]
 const marketOf = (address: string) => (COUNTRY_MARKET.find(([re]) => re.test(address)) || [])[1] || null
 
+// USAdrop's "Product Price" on a line with quantity 2+ is the LINE TOTAL, not the price per item (invoice-3, order
+// #1153: €21.44 + €48.61 for 2 pairs = €70.05 = the order cost). Decided per order from the real totals: items add up to
+// the order total as price x qty → per unit; as plain prices → line totals (÷ qty); neither → no item prices (unknown).
+export function unitLines(lines: InvoiceLine[], orderTotal: number): InvoiceLine[] {
+  if (!lines.length) return lines
+  if (!lines.some((l) => l.qty > 1)) return lines
+  const asUnit = lines.reduce((s, l) => s + l.unit_usd * l.qty, 0)
+  const asLine = lines.reduce((s, l) => s + l.unit_usd, 0)
+  const near = (a: number) => Math.abs(a - orderTotal) <= Math.max(0.03, orderTotal * 0.002)
+  if (near(asUnit)) return lines
+  if (near(asLine)) return lines.map((l) => ({ ...l, unit_usd: l.unit_usd / l.qty }))
+  return []
+}
+
 function rowsOf(file: Buffer, name: string): string[][] {
   if (/\.csv$/i.test(name)) return file.toString("utf8").split(/\r?\n/).filter((l) => l.trim()).map(parseCsvRow)
   return readXlsx(file)
@@ -105,7 +119,7 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
     if (!(usd > 0)) { problems.push({ order: g.name, reason: "no amount on the invoice" }); continue }
     // Item prices are in the invoice's currency: convert with the same factor as the order total
     const f = currency === "EUR" && eur ? usd / eur : 1
-    const lines = g.raw.map((l) => ({ title: l.title, qty: l.qty, unit_usd: r2(l.unit * f) }))
+    const lines = unitLines(g.raw.map((l) => ({ title: l.title, qty: l.qty, unit_usd: l.unit * f })), usd).map((l) => ({ ...l, unit_usd: r2(l.unit_usd) }))
     orders.push({ store, order_key: key, order_name: g.name, order_date: g.date, paid_date: g.paid, billed_usd: r2(usd), billed_eur: eur, currency, vat: g.vat || null, products: g.products.join(" | ").slice(0, 2000), file: fileName.slice(0, 200), lines })
   }
   return { orders, problems }
@@ -120,11 +134,12 @@ export type SavedInvoiceOrder = InvoiceOrder & { uploaded_at: string }
 export async function readInvoiceOrders(): Promise<{ orders: SavedInvoiceOrder[]; store: "table" | "kv" }> {
   const db = getServiceClient()
   const t = await db.from("usadrop_invoice_orders").select("*")
-  if (!t.error) return { orders: ((t.data || []) as SavedInvoiceOrder[]).map((o) => ({ ...o, billed_usd: Number(o.billed_usd), billed_eur: o.billed_eur != null ? Number(o.billed_eur) : null })), store: "table" }
+  const fix = (o: SavedInvoiceOrder): SavedInvoiceOrder => ({ ...o, lines: o.lines ? unitLines(o.lines, Number(o.billed_usd)).map((l) => ({ ...l, unit_usd: r2(l.unit_usd) })) : o.lines })
+  if (!t.error) return { orders: ((t.data || []) as SavedInvoiceOrder[]).map((o) => fix({ ...o, billed_usd: Number(o.billed_usd), billed_eur: o.billed_eur != null ? Number(o.billed_eur) : null })), store: "table" }
   if (!missingTable(t.error.message)) throw new Error(t.error.message)
   const kv = await db.from("sync_status").select("result").eq("key", KV_KEY).maybeSingle()
   if (kv.error) throw new Error(kv.error.message)
-  return { orders: ((kv.data?.result as { orders?: SavedInvoiceOrder[] } | null)?.orders || []), store: "kv" }
+  return { orders: ((kv.data?.result as { orders?: SavedInvoiceOrder[] } | null)?.orders || []).map(fix), store: "kv" }
 }
 
 // First invoice wins (owner, 12 Dec 2026: "never take duplicate orders, only note the first one"): an order already

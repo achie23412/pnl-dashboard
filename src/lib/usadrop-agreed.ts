@@ -80,7 +80,8 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
       if (a && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:billed:${o.store}:${o.order_key}:${titleKey(l.title).slice(0, 60)}`, store: o.store, title: a.title, agreed: a.price_usd, charged: l.unit_usd, kind: "billed", order: o.order_name, date: o.order_date, qty: l.qty })
     }
   }
-  for (const p of own.rows) {
+  for (const p of own.rows as { store: string; title: string | null; price_usd: number; updated_by?: string | null }[]) {
+    if (p.updated_by === "invoice") continue // billed, not quoted: the invoice lines above already check it
     const a = find(p.store, p.title || "")
     // The quoted price, posted once per price level (a new, different quote is posted again)
     if (a && isOver(p.price_usd, a.price_usd)) out.push({ key: `slack:agreed:quoted:${p.store}:${titleKey(a.title).slice(0, 60)}:${p.price_usd.toFixed(2)}`, store: p.store, title: a.title, agreed: a.price_usd, charged: p.price_usd, kind: "quoted" })
