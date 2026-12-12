@@ -10,6 +10,7 @@ import { revalidateTag } from "next/cache"
 import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
+import { googleProductMetrics } from "@/lib/google-product-metrics"
 import { channelId } from "@/lib/slack-channels"
 import { postText } from "@/lib/coach-report"
 
@@ -39,11 +40,15 @@ async function addUrls(items: ProductQuote[], store: string, urls: string[], job
 
 // Every live product of the USAdrop stores with its USAdrop price (or none = needs a quote) and USAdrop's stock answer
 async function liveRows(role: string | null) {
-  const [feeds, prices, answers] = await Promise.all([
+  const [feeds, prices, answers, facts] = await Promise.all([
     Promise.all(Object.keys(LIVE_STORES).map((s) => fetchLiveProducts(s))),
     loadUsadropPrices(),
     loadLiveAnswers(),
+    googleProductMetrics().catch((e) => ({ rows: [], errors: [`Sales and ad spend: ${e instanceof Error ? e.message : String(e)}`] })),
   ])
+  // Priority (owner, 12 Dec 2026: "more prio first in list"): products that sell matter most for COGS. Real numbers
+  // only, last 30 days: Shopify orders, then Google ad spend (EUR). High = sold, Medium = ad spend but no sale yet.
+  const fact = new Map(facts.rows.map((f) => [`${f.store}|${f.id}`, f.metrics]))
   // COGS % of our price at today's ECB rate (owner only; no rate = no %)
   const rates = role === "supplier" ? null : await usdRates().catch(() => null)
   const CUR: Record<string, "EUR" | "GBP" | "USD" | "AUD"> = { "Walsh & Farley": "EUR", "Carter & Collins": "GBP", "Susan & Allen": "USD", "Helen Downey": "AUD" }
@@ -54,8 +59,13 @@ async function liveRows(role: string | null) {
     const a = ans.get(`${p.store}|${p.id}`)
     const status = a && !a.in_stock ? "no_stock" : up ? "has_price" : "needs_quote"
     const source = !up ? null : up.updated_by === "invoice" ? "billed" : up.updated_by === "agreed" ? "agreed" : "quote"
+    const m = fact.get(`${p.store}|${p.id}`)
+    const sales = m ? m.sales_30d : 0
+    const spend = m ? Math.round(m.spend_30d * 100) / 100 : 0
+    const priority = sales > 0 ? "high" : spend > 0 ? "medium" : "low"
     return {
       store: p.store, id: p.id, title: p.title, url: p.url, image: p.image, variants: p.variants, status,
+      priority, sales_30d: sales, ...(role === "supplier" ? {} : { spend_30d: spend, revenue_30d: m ? Math.round(m.revenue_30d * 100) / 100 : 0 }),
       usadrop_usd: up ? up.price_usd : null, usadrop_source: source, usadrop_at: up?.updated_at || null,
       in_stock: a ? a.in_stock : null, note: a?.note || "", quoted_at: a?.quoted_at || null, quoted_by: a?.quoted_by || null,
       ...(role === "supplier" ? {} : {
@@ -64,7 +74,11 @@ async function liveRows(role: string | null) {
       }),
     }
   })
-  return { rows, errors: feeds.map((f) => f.error).filter(Boolean) as string[], price_error: prices.error }
+  // Rank: most orders first, then most ad spend (both 30 days); #1 = quote this first
+  const ranked = [...rows].sort((a, b) => b.sales_30d - a.sales_30d || (fact.get(`${b.store}|${b.id}`)?.spend_30d || 0) - (fact.get(`${a.store}|${a.id}`)?.spend_30d || 0) || a.title.localeCompare(b.title))
+  const rank = new Map(ranked.map((r, i) => [`${r.store}|${r.id}`, i + 1]))
+  const out = ranked.map((r) => ({ ...r, rank: rank.get(`${r.store}|${r.id}`)! }))
+  return { rows: out, errors: [...feeds.map((f) => f.error).filter(Boolean) as string[], ...facts.errors], price_error: prices.error }
 }
 
 export async function GET(req: NextRequest) {

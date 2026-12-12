@@ -58,7 +58,9 @@ type Live = {
   store: string; id: string; title: string; url: string; image: string | null; variants: string[]
   status: "needs_quote" | "has_price" | "no_stock"; usadrop_usd: number | null; usadrop_source: "quote" | "billed" | "agreed" | null; usadrop_at: string | null
   in_stock: boolean | null; note: string; quoted_at: string | null; quoted_by: string | null; price?: number; compare_at?: number | null; cogs_pct?: number | null
+  priority: "high" | "medium" | "low"; rank: number; sales_30d: number; spend_30d?: number; revenue_30d?: number
 }
+const PRIO = { high: { label: "High", tone: "red" as const, tip: "Sold in the last 30 days" }, medium: { label: "Medium", tone: "amber" as const, tip: "Google ad spend in the last 30 days, no sale yet" }, low: { label: "Low", tone: "grey" as const, tip: "No sales and no ad spend in the last 30 days" } }
 // The market USAdrop ships to for each store (the "Ship to" column of the supplier quote sheet)
 const SHIP_TO: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
 const CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & Collins": "GBP", "Susan & Allen": "USD", "Helen Downey": "AUD" }
@@ -72,13 +74,14 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
   const [store, setStore] = useState("All")
   const [status, setStatus] = useState("All")
   const [q, setQ] = useState("")
+  const [prio, setPrio] = useState("All")
   const [shown, setShown] = useState(100)
   const load = useCallback(() => {
     fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
       if (j.error) { setMsg({ tone: "error", text: j.error }); setRows([]); return }
       const rs: Live[] = j.rows || []
       const order = { needs_quote: 0, no_stock: 1, has_price: 2 }
-      rs.sort((a, b) => order[a.status] - order[b.status] || a.store.localeCompare(b.store) || a.title.localeCompare(b.title))
+      rs.sort((a, b) => order[a.status] - order[b.status] || a.rank - b.rank)
       onNeeds(rs.filter((r) => r.status === "needs_quote").length)
       setRows(rs); setErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
     }).catch((e) => { setMsg({ tone: "error", text: String(e) }); setRows([]) })
@@ -86,7 +89,7 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
   useEffect(() => { load() }, [load])
   const supplier = role === "supplier"
   const inStore = (rows || []).filter((r) => store === "All" || r.store === store)
-  const list = inStore.filter((r) => (status === "All" || r.status === status) && (!q || r.title.toLowerCase().includes(q.toLowerCase())))
+  const list = inStore.filter((r) => (status === "All" || r.status === status) && (prio === "All" || r.priority === prio) && (!q || r.title.toLowerCase().includes(q.toLowerCase())))
   const n = (s: string) => inStore.filter((r) => r.status === s).length
   const total = inStore.length
   const done = n("has_price")
@@ -109,12 +112,14 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
       <FilterBar right={<input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-full text-[13px]" style={input} />}>
         <PillSelect value={store} onChange={(v) => { setStore(v); setShown(100) }} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={(v) => { setStatus(v); setShown(100) }} options={[{ value: "All", label: "All live products" }, { value: "needs_quote", label: "Needs quote" }, { value: "has_price", label: "Has USAdrop price" }, { value: "no_stock", label: "Not in stock" }]} />
+        <PillSelect value={prio} onChange={(v) => { setPrio(v); setShown(100) }} options={[{ value: "All", label: "All priorities" }, { value: "high", label: "High: sold (30d)" }, { value: "medium", label: "Medium: ad spend, no sale" }, { value: "low", label: "Low: no sales, no spend" }]} />
       </FilterBar>
       {!list.length ? <EmptyState title={status === "needs_quote" && !q ? "Every live product has a USAdrop price" : "Nothing with these filters"} /> : (
         <Panel pad={false}>
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead><tr>
+                <th className={TH + " text-left"}>Priority</th>
                 <th className={TH + " text-left"}>Product link</th>
                 <th className={TH + " text-left"}>Ship to</th>
                 <th className={TH + " text-left"}>Product</th>
@@ -126,6 +131,10 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
               <tbody>
                 {list.slice(0, shown).map((r) => (
                   <tr key={`${r.store}|${r.id}`} style={ROW_BORDER}>
+                    <td className={TD + " whitespace-nowrap"}>
+                      <div className="flex items-center gap-2"><span className="text-[12px] font-semibold" style={{ color: "var(--text-muted)" }}>#{r.rank}</span><Badge tone={PRIO[r.priority].tone} title={PRIO[r.priority].tip}>{PRIO[r.priority].label}</Badge></div>
+                      <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{r.sales_30d ? `${r.sales_30d} sale${r.sales_30d === 1 ? "" : "s"}` : "no sales"}{!supplier && r.spend_30d ? ` · €${r.spend_30d.toFixed(0)} ads` : ""} · 30d</div>
+                    </td>
                     <td className={TD + " max-w-[220px]"}><a href={r.url} target="_blank" rel="noreferrer" className="text-[12px] hover:underline break-all" style={{ color: "#64b5ff" }}>{r.url.replace(/^https:\/\//, "")}</a></td>
                     <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{r.store}</div></td>
                     <td className={TD}>
