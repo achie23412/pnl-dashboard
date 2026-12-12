@@ -342,7 +342,7 @@ export default function DailyReportPage() {
   const adRows = adPerf.filter((r) => passes(fStore, r.store))
   // Tiles are totals: a click jumps to the table with the numbers per store
   // COGS paid (owner, 12 Dec 2026): real money only. USAdrop = orders on an uploaded invoice; ShipGoods = what ShipGoods
-  // billed. Not paid = USAdrop orders without an invoice (shipped per Shopify) + ShipGoods orders not billed yet.
+  // billed. Not paid = USAdrop orders without an invoice. "With tracking" = fulfilled in Shopify; USAdrop ships only after payment.
   // From the fast USAdrop order list (owner, 12 Dec 2026: show how many orders aren't paid yet, so we know COGS isn't final)
   const udMine = (udOrders || []).filter((o) => passes(fStore, o.store))
   const cogsPaid = (() => {
@@ -389,7 +389,7 @@ export default function DailyReportPage() {
           sub: udOrders === null ? "Loading USAdrop orders…"
             : cogsPaid.total === 0 ? "No USAdrop orders in this period"
             : cogsPaid.unpaid === 0 ? `All ${cogsPaid.total} USAdrop orders paid (on an invoice): COGS final · ${fmt(cogsPaid.eur)}`
-            : `of ${cogsPaid.total} USAdrop orders · ${cogsPaid.shipped} shipped · COGS not final yet · paid on invoices ${fmt(cogsPaid.eur)} (${cogsPaid.paid})`,
+            : `of ${cogsPaid.total} USAdrop orders · ${cogsPaid.shipped} with tracking (not shipped until paid) · COGS not final yet · paid on invoices ${fmt(cogsPaid.eur)} (${cogsPaid.paid})`,
           onClick: hasData ? toStores : undefined,
         },
         { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue · click to see per store` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },

@@ -60,7 +60,7 @@ export function UsadropInvoiceUpload() {
         <div className="flex flex-wrap gap-2">
           <Badge tone="green" title="COGS of these orders is exactly what USAdrop billed">Billed: {saved.count} orders · ${saved.total.toFixed(2)}</Badge>
           <Badge tone="amber" title="USAdrop orders of the last 45 days without an invoice yet: not paid yet. Amount = USAdrop prices only; items without a price count $0">
-            Not paid yet: {saved.open.length} orders ({saved.open.filter((o) => o.shipped).length} shipped) · ${saved.open.reduce((s, o) => s + o.estimate_usd, 0).toFixed(2)} known
+            Not paid yet: {saved.open.length} orders ({saved.open.filter((o) => o.shipped).length} with tracking, waiting for payment) · ${saved.open.reduce((s, o) => s + o.estimate_usd, 0).toFixed(2)} known
           </Badge>
         </div>
       ) : undefined}
@@ -69,19 +69,19 @@ export function UsadropInvoiceUpload() {
       {saved?.error && <Notice tone="warning">{saved.error}.</Notice>}
       {saved && saved.open.length > 0 && (
         <div className="mb-3 text-[12px]" style={{ color: "var(--text-dim)" }}>
-          {saved.open.length} USAdrop {saved.open.length === 1 ? "order isn't" : "orders aren't"} on an invoice yet, so not paid yet. Their COGS counts USAdrop prices only (an item without a price counts $0) until its invoice is uploaded. Shipped = Shopify shows it fulfilled, so this cost is definitely coming.{" "}
+          {saved.open.length} USAdrop {saved.open.length === 1 ? "order isn't" : "orders aren't"} on an invoice yet, so not paid yet. Their COGS counts USAdrop prices only (an item without a price counts $0) until its invoice is uploaded. "Tracking added" = Shopify shows it fulfilled. USAdrop adds the tracking number before payment, but buys and ships nothing until it's paid (USAdrop, 12 Dec 2026), so these orders wait on our payment.{" "}
           <button className="underline" style={{ color: "#64b5ff" }} onClick={() => setShowOpen((v) => !v)}>{showOpen ? "Hide" : "Show"} them</button>
           {showOpen && (
             <div className="overflow-x-auto mt-2">
               <table className="w-full text-[12.5px]">
-                <thead><tr><th className={TH}>Store</th><th className={TH}>Order</th><th className={TH}>Order day</th><th className={TH}>Shipped</th><th className={`${TH} text-right`}>Known COGS</th><th className={TH}>Note</th></tr></thead>
+                <thead><tr><th className={TH}>Store</th><th className={TH}>Order</th><th className={TH}>Order day</th><th className={TH}>Tracking</th><th className={`${TH} text-right`}>Known COGS</th><th className={TH}>Note</th></tr></thead>
                 <tbody>
                   {saved.open.map((o) => (
                     <tr key={o.store + o.order} style={ROW_BORDER}>
                       <td className={TD}>{o.store}</td>
                       <td className={TD}>{o.order}</td>
                       <td className={TD}>{o.date}</td>
-                      <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? (o.fulfillment === "PARTIALLY_FULFILLED" ? "Partly shipped" : "Shipped") : "Not shipped yet"}</td>
+                      <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? (o.fulfillment === "PARTIALLY_FULFILLED" ? "Partly added (not shipped until paid)" : "Added (not shipped until paid)") : "No tracking yet"}</td>
                       <td className={`${TD} text-right`}>${o.estimate_usd.toFixed(2)}</td>
                       <td className={TD} style={{ color: "var(--text-dim)" }}>{o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price` : "From USAdrop prices"}</td>
                     </tr>

@@ -48,7 +48,8 @@ export type UsadropOrderCost = {
   cogs_usd: number
   quoted: number // items with a quote
   unquoted: number // items costed at the store average
-  // Shopify fulfilment status (FULFILLED, PARTIALLY_FULFILLED, UNFULFILLED, ...). Shipped and not on an invoice = a cost still to pay
+  // Shopify fulfilment status (FULFILLED, PARTIALLY_FULFILLED, UNFULFILLED, ...). "shipped" = a tracking number was added.
+  // USAdrop (12 Dec 2026) adds tracking before payment and buys/ships nothing until paid: tracking is not proof it shipped.
   fulfillment?: string | null
   shipped?: boolean
   invoiced?: boolean // cogs_usd is what USAdrop billed (uploaded invoice); the estimate is in estimate_usd
