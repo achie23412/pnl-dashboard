@@ -2,7 +2,7 @@ import { fetchOrders, type SGOrder } from "@/lib/shipgoods"
 import { quotedLineCosts } from "@/lib/quoted-cogs"
 import { SHIPGOODS_SHOP_MAP, STORE_TIMEZONE } from "@/lib/constants"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
-import { loadUsadropSwitch, isUsadropOrder, orderKey } from "@/lib/usadrop-switch"
+import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
 
 export interface OrderCogsRow {
   store: string
@@ -65,9 +65,6 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
   }
 
   const groups = new Map<string, { store: string; date: string; priced: number[]; pending: number; over: number; over_usd: number; under: number; under_usd: number }>()
-  // Orders after the USAdrop switch that ShipGoods billed anyway (fulfilled by ShipGoods after all):
-  // their real ShipGoods bill counts and the USAdrop estimate is skipped, so nothing is lost or counted twice.
-  const sgAfterSwitch = new Set<string>()
   for (const o of orders) {
     const store = SHIPGOODS_SHOP_MAP[o.shop_admin_id]
     if (!store || String(o.status).toLowerCase().includes("cancel")) continue
@@ -75,10 +72,9 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     const p = billed != null && billed > 0 ? billed : priceOf(o)
     const day = localDay(o.created_at, STORE_TIMEZONE[store] || "UTC")
     if (day < from || day > to) continue
-    if (isUsadropOrder(sw, store, day, o.external_order_no)) {
-      if (!(billed != null && billed > 0)) continue // USAdrop orders are costed below, from Shopify + USAdrop quotes
-      sgAfterSwitch.add(`${store}|${orderKey(o.external_order_no)}`)
-    }
+    // Owner, 12 Dec 2026: "from now only use USAdrop quotes". A USAdrop order is costed below from USAdrop
+    // (invoice, else its quotes), even if ShipGoods billed it.
+    if (isUsadropOrder(sw, store, day, o.external_order_no)) continue
     const key = perDay ? `${store}|${day}` : store
     const cur = groups.get(key) || { store, date: perDay ? day : to, priced: [], pending: 0, over: 0, over_usd: 0, under: 0, under_usd: 0 }
     if (p != null) cur.priced.push(p)
@@ -90,7 +86,6 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
 
   // USAdrop (from each store's switch order): quote × qty per order, store average for unquoted items
   for (const o of usadrop.orders) {
-    if (sgAfterSwitch.has(`${o.store}|${orderKey(o.order)}`)) continue // ShipGoods billed it: counted above
     const key = perDay ? `${o.store}|${o.date}` : o.store
     const cur = groups.get(key) || { store: o.store, date: perDay ? o.date : to, priced: [], pending: 0, over: 0, over_usd: 0, under: 0, under_usd: 0 }
     cur.priced.push(o.cogs_usd)

@@ -10,6 +10,7 @@ import { DatePicker } from "@/components/DatePicker"
 import { FixBanner } from "@/components/FixBanner"
 import { getDateRange } from "@/lib/date-range"
 import { ProductLink } from "@/components/ProductLink"
+import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
 
 interface CatalogProduct {
   product_name: string
@@ -293,6 +294,8 @@ export function NumbersTab() {
         setSortKey("spend")
         setSortDir("desc")
       }} />
+
+      <UsadropInvoiceUpload />
 
       {!loading && (loadError || dataErrors.length > 0) && (
         <Notice tone="warning">

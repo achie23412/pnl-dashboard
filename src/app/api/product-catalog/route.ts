@@ -1,4 +1,5 @@
 import { fetchProducts, type SGProduct } from "@/lib/shipgoods"
+import { loadUsadropSwitch, hasSwitched, type UsadropSwitch } from "@/lib/usadrop-switch"
 import { fetchQuotes, findQuote, type Quote } from "@/lib/quote-sheet"
 import { NextResponse } from "next/server"
 import { unstable_cache } from "next/cache"
@@ -417,6 +418,9 @@ interface StoreContext {
   usadropQuotes: Map<string, number>
   // USAdrop prices entered in the dashboard: store|product_id -> USD (these win over the quote sheet)
   usadropPrices: Map<string, number>
+  // Store switched to USAdrop (Store Settings). Owner, 12 Dec 2026: "only use USAdrop quotes": no ShipGoods,
+  // sheet or launch-quote COGS for its products; a product without a USAdrop price gets the estimate
+  usadropOnly: boolean
 }
 
 function beRoas(cogsUsdPerUnit: number | null, units: number, revenue: number, ctx: StoreContext): number | null {
@@ -583,6 +587,8 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
       }
     }
 
+    if (ctx.usadropOnly && cogsSource !== "usadrop") { cogsUsd = null; cogsSource = "none" }
+
     let adSpend: number | null = null
     if (ctx.productSpend) {
       adSpend = 0
@@ -655,13 +661,14 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
     catalog.push({
       product_name: cp.product_name,
       store,
-      cogs_usd: sgMatch ? sgMatch.avgCogs : cp.cogs_usd,
+      // USAdrop-only store (owner, 12 Dec 2026): no ShipGoods/sheet cost for it
+      cogs_usd: ctx.usadropOnly ? null : sgMatch ? sgMatch.avgCogs : cp.cogs_usd,
       retail_price: cp.retail_price,
       cog_pct: cp.cog_pct,
       category: cp.category,
       units_sold: 0,
       sales_revenue: 0,
-      cogs_source: sgMatch ? "shipgoods" : "sheet",
+      cogs_source: ctx.usadropOnly ? "none" : sgMatch ? "shipgoods" : "sheet",
       ad_spend: null,
       roas: null,
       be_roas: null,
@@ -673,7 +680,7 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
   }
 
   // Third pass: ShipGoods products not in sales or sheet (for stores like LUMEGLASSES with no sheet)
-  if (!STORE_SHEET_TAB[store]) {
+  if (!STORE_SHEET_TAB[store] && !ctx.usadropOnly) {
     const sgEntries = Array.from(sgCogs.entries())
     for (let i = 0; i < sgEntries.length; i++) {
       const [title, cogs] = sgEntries[i]
@@ -798,6 +805,7 @@ async function buildResponse(req: Request) {
     fetchUsadropQuotes().catch((e) => { errors.push(e instanceof Error ? e.message : String(e)); return new Map<string, number>() }),
     loadUsadropPrices().catch(() => ({ map: new Map<string, number>(), rows: [], error: null })),
   ])
+  const usadropSwitch = await loadUsadropSwitch().catch(() => ({}) as UsadropSwitch)
   const catalogAcc = new Map<string, { sum: number; n: number }>()
   for (const p of sgCatalog) {
     const price = Number(p.unit_price)
@@ -857,6 +865,7 @@ async function buildResponse(req: Request) {
       catalogById,
       usadropQuotes,
       usadropPrices: usadropOwn.map,
+      usadropOnly: hasSwitched(usadropSwitch, s),
     }
   }
 

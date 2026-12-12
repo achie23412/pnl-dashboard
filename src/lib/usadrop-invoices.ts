@@ -1,0 +1,134 @@
+// USAdrop invoices (server only). Owner (12 Dec 2026): upload USAdrop's invoice export (.xlsx or .csv) and each billed
+// order's real amount becomes its COGS, replacing the estimate (per-product USAdrop price × qty, or the store average).
+// Table usadrop_invoice_orders (supabase/usadrop-invoices.sql), one row per store + order, amounts in USD.
+//
+// The invoice (columns Order Number | Order Date | Payment Date | Product Name | Quantity | Product Price | Recipient |
+// Shipping Address | Tracking Number | VAT | Order Cost | Order Amount($) | Order Amount(€) | Discount):
+//  - one row per product; the order's total (Order Amount) and VAT are repeated on each row → taken once per order
+//  - amounts in USD or EUR, whichever "Order Amount" column is filled. EUR is converted to USD at the ECB rate of
+//    the payment date (the invoice's euros are USAdrop's dollar prices converted, ~1.083 in Dec 2026).
+//  - the store comes from the order number (each store's USAdrop switch order) and, when two stores fit, the
+//    shipping country (UK → Carter & Collins, Ireland → Walsh & Farley, US → Susan & Allen, Australia → Helen Downey).
+import { getServiceClient } from "@/lib/supabase"
+import { readXlsx, excelDate } from "@/lib/xlsx-lite"
+import { parseCsvRow } from "@/lib/launch-sheet-cogs"
+import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
+import { fetchEurRates, toEur } from "@/lib/currency"
+import { STORE_MARKET } from "@/lib/constants"
+
+export type InvoiceOrder = {
+  store: string; order_key: string; order_name: string; order_date: string | null; paid_date: string | null
+  billed_usd: number; billed_eur: number | null; currency: "USD" | "EUR"; vat: number | null; products: string; file: string
+}
+export type InvoiceProblem = { order: string; reason: string }
+
+const r2 = (n: number) => Math.round(n * 100) / 100
+const num = (v: string | undefined) => {
+  const n = Number(String(v ?? "").replace(/[^\d.,-]/g, "").replace(",", "."))
+  return Number.isFinite(n) ? n : 0
+}
+const digits = (s: string) => String(s || "").replace(/\D/g, "")
+
+// Order matters: Australia before UK ("New South Wales"), UK before Ireland ("Northern Ireland")
+const COUNTRY_MARKET: [RegExp, string][] = [
+  [/australia/i, "AU"],
+  [/united states|\busa\b/i, "US"],
+  [/united kingdom|england|scotland|wales|northern ireland|\buk\b|great britain/i, "UK"],
+  [/ireland|éire/i, "IE"],
+]
+const marketOf = (address: string) => (COUNTRY_MARKET.find(([re]) => re.test(address)) || [])[1] || null
+
+function rowsOf(file: Buffer, name: string): string[][] {
+  if (/\.csv$/i.test(name)) return file.toString("utf8").split(/\r?\n/).filter((l) => l.trim()).map(parseCsvRow)
+  return readXlsx(file)
+}
+
+export async function parseInvoice(file: Buffer, fileName: string): Promise<{ orders: InvoiceOrder[]; problems: InvoiceProblem[] }> {
+  const rows = rowsOf(file, fileName)
+  const head = (rows[0] || []).map((h) => h.trim().toLowerCase())
+  const col = (re: RegExp) => head.findIndex((h) => re.test(h))
+  const c = {
+    order: col(/^order (number|no)/), date: col(/^order date/), paid: col(/^payment date/), product: col(/^product name/),
+    qty: col(/^quantity/), price: col(/^product price/), address: col(/shipping address/), vat: col(/^vat/),
+    usd: col(/order amount.*\$/), eur: col(/order amount.*€/),
+  }
+  if (c.order < 0 || (c.usd < 0 && c.eur < 0)) throw new Error("This doesn't look like a USAdrop invoice (needs the columns Order Number and Order Amount($) or Order Amount(€))")
+
+  // Group the product rows per order
+  type G = { name: string; date: string | null; paid: string | null; address: string; usd: number; eur: number; vat: number; products: string[]; priceSum: number }
+  const groups = new Map<string, G>()
+  for (const r of rows.slice(1)) {
+    const name = (r[c.order] || "").trim()
+    const key = digits(name)
+    if (!key) continue // the "Total amount" row and empty rows
+    const g = groups.get(key) || { name: name.startsWith("#") ? name : `#${key}`, date: excelDate(r[c.date]), paid: excelDate(r[c.paid]), address: r[c.address] || "", usd: 0, eur: 0, vat: 0, products: [], priceSum: 0 }
+    // Order-level values repeat on each product row: keep the first filled one
+    if (!g.usd && c.usd >= 0) g.usd = num(r[c.usd])
+    if (!g.eur && c.eur >= 0) g.eur = num(r[c.eur])
+    if (!g.vat && c.vat >= 0) g.vat = num(r[c.vat])
+    if (c.product >= 0 && r[c.product]) g.products.push(`${r[c.product]}${c.qty >= 0 && num(r[c.qty]) > 1 ? ` ×${num(r[c.qty])}` : ""}`)
+    if (c.price >= 0) g.priceSum += num(r[c.price]) * (c.qty >= 0 ? num(r[c.qty]) || 1 : 1)
+    groups.set(key, g)
+  }
+
+  const sw = await loadUsadropSwitch()
+  const days = Array.from(groups.values()).map((g) => g.paid || g.date).filter(Boolean).sort() as string[]
+  const rates = days.length ? await fetchEurRates(days[0], days[days.length - 1]) : null
+  const orders: InvoiceOrder[] = []
+  const problems: InvoiceProblem[] = []
+  for (const [key, g] of Array.from(groups)) {
+    // Which store: the order number must be a USAdrop order of that store; the shipping country decides a tie
+    const day = g.date || g.paid || new Date().toISOString().slice(0, 10)
+    const fits = Object.keys(sw).filter((s) => isUsadropOrder(sw, s, day, g.name))
+    const market = marketOf(g.address)
+    const byCountry = fits.filter((s) => STORE_MARKET[s] === market)
+    const store = byCountry.length === 1 ? byCountry[0] : fits.length === 1 && !market ? fits[0] : null
+    if (!store) {
+      problems.push({ order: g.name, reason: fits.length ? `can't tell the store (${fits.join(" or ")}; shipping country ${market || "unknown"})` : "not a USAdrop order of any store (before every store's switch order)" })
+      continue
+    }
+    // Amount: USD column first; EUR converted at the ECB rate of the paid day; last resort the product prices
+    let currency: "USD" | "EUR" = "USD", usd = g.usd, eur: number | null = null
+    if (!(usd > 0)) {
+      const e = g.eur > 0 ? g.eur : g.priceSum
+      if (e > 0 && c.eur >= 0 && rates && !rates.fallback) {
+        currency = "EUR"; eur = r2(e)
+        usd = r2(e / toEur(1, "USD", g.paid || day, rates)) // toEur(1 USD) = EUR per USD → USD = EUR ÷ that
+      } else if (c.eur >= 0 && e > 0) {
+        problems.push({ order: g.name, reason: "the ECB rate couldn't be loaded to convert EUR to USD; try again" })
+        continue
+      } else usd = g.priceSum
+    }
+    if (!(usd > 0)) { problems.push({ order: g.name, reason: "no amount on the invoice" }); continue }
+    orders.push({ store, order_key: key, order_name: g.name, order_date: g.date, paid_date: g.paid, billed_usd: r2(usd), billed_eur: eur, currency, vat: g.vat || null, products: g.products.join(" | ").slice(0, 2000), file: fileName.slice(0, 200) })
+  }
+  return { orders, problems }
+}
+
+export async function saveInvoiceOrders(orders: InvoiceOrder[]): Promise<void> {
+  if (!orders.length) return
+  const { error } = await getServiceClient().from("usadrop_invoice_orders").upsert(orders.map((o) => ({ ...o, uploaded_at: new Date().toISOString() })), { onConflict: "store,order_key" })
+  if (error) throw new Error(/relation|does not exist|schema cache/i.test(error.message) ? "Run supabase/usadrop-invoices.sql in Supabase first" : error.message)
+  clearInvoiceCache()
+}
+
+// store|order digits → billed USD (cached 1 minute; an empty map when the table isn't there yet)
+let cache: { at: number; map: Map<string, number>; sig: string } | null = null
+export const clearInvoiceCache = () => { cache = null }
+export async function loadInvoiceBilled(): Promise<{ map: Map<string, number>; sig: string }> {
+  if (cache && Date.now() - cache.at < 60 * 1000) return cache
+  const map = new Map<string, number>()
+  let sig = "0"
+  const { data, error } = await getServiceClient().from("usadrop_invoice_orders").select("store,order_key,billed_usd,uploaded_at")
+  if (!error) {
+    let last = ""
+    for (const r of (data || []) as { store: string; order_key: string; billed_usd: number; uploaded_at: string }[]) {
+      map.set(`${r.store}|${r.order_key}`, Number(r.billed_usd))
+      if (r.uploaded_at > last) last = r.uploaded_at
+    }
+    sig = `${map.size}:${last}`
+  }
+  cache = { at: Date.now(), map, sig }
+  return cache
+}
+export const invoiceKey = (store: string, orderName: string) => `${store}|${digits(orderName)}`

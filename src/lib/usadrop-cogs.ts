@@ -5,6 +5,7 @@
 // average cost per order (AVG_COGS_PER_ORDER) and is listed as "missing quote" so someone adds it.
 // Orders come straight from each store's Shopify (line items), counted on the store's local day.
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
+import { loadInvoiceBilled, invoiceKey } from "@/lib/usadrop-invoices"
 import { SHOPIFY_STORES, STORE_TIMEZONE, AVG_COGS_PER_ORDER, AVG_COGS_IS_ESTIMATE, USADROP_QUOTE_SHEET_ID, USADROP_QUOTE_SHEET_GID } from "@/lib/constants"
 import { loadUsadropSwitch, isUsadropOrder, orderKey } from "@/lib/usadrop-switch"
 import { gql } from "@/lib/shopify-direct"
@@ -47,6 +48,8 @@ export type UsadropOrderCost = {
   cogs_usd: number
   quoted: number // items with a quote
   unquoted: number // items costed at the store average
+  invoiced?: boolean // cogs_usd is what USAdrop billed (uploaded invoice); the estimate is in estimate_usd
+  estimate_usd?: number
   items: UsadropLine[]
 }
 
@@ -96,7 +99,19 @@ export function usadropQuoteForHandle(quotes: Map<string, number>, store: string
 // Cost per item without its own quote. Normally the store's average (AVG_COGS_PER_ORDER). A store whose
 // average is only a placeholder (Helen Downey: the other Google stores' average) uses the average of
 // its own USAdrop quotes once it has any; the placeholder stays the last fallback.
-export function usadropStoreAverage(quotes: Map<string, number>, store: string): { avg: number; source: "store" | "own_quotes" | "placeholder" } {
+// Owner, 12 Dec 2026 ("only use USAdrop quotes"): first the median of the store's USAdrop prices saved in the
+// dashboard (5 or more), so even an item without its own quote is costed from USAdrop, not from ShipGoods history.
+export function usadropStoreAverage(quotes: Map<string, number>, store: string, own?: Map<string, number>): { avg: number; source: "store" | "own_quotes" | "placeholder" | "usadrop_prices" } {
+  if (own) {
+    // Median, so one odd quote (e.g. a $64 coat) doesn't push every unquoted item up
+    const v: number[] = []
+    own.forEach((x, k) => { if (k.startsWith(`${store}|`) && x > 0) v.push(x) })
+    if (v.length >= 5) {
+      v.sort((a, b) => a - b)
+      const m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2
+      return { avg: r2(m), source: "usadrop_prices" }
+    }
+  }
   if (!AVG_COGS_IS_ESTIMATE[store]) return { avg: AVG_COGS_PER_ORDER[store] || 0, source: "store" }
   const pre = `${norm(store)}|`
   let sum = 0, n = 0
@@ -136,7 +151,9 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
   // cached before it (11 Dec 2026: C&C went back to store averages after 29 quotes were saved)
   const ownPrices = await loadUsadropPrices().catch(() => ({ rows: [] as { updated_at: string }[], map: new Map<string, number>() }))
   const priceSig = `${ownPrices.rows.length}:${ownPrices.rows.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), "")}`
-  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}`
+  // Uploaded USAdrop invoices (owner, 12 Dec 2026): a billed order's real amount replaces the estimate
+  const billed = await loadInvoiceBilled().catch(() => ({ map: new Map<string, number>(), sig: "x" }))
+  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}|${billed.sig}`
   const hit = orderCache.get(ck)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
   if (orderCache.size > 50) orderCache = new Map()
@@ -157,7 +174,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
       const token = await getShopifyToken(cfg.domain, cfg.envKey)
       if (!token) throw new Error("no Shopify credentials")
       const day = new Intl.DateTimeFormat("en-CA", { timeZone: STORE_TIMEZONE[store] || "UTC", year: "numeric", month: "2-digit", day: "2-digit" })
-      const avg = usadropStoreAverage(quotes, store).avg
+      const avg = usadropStoreAverage(quotes, store, own).avg
       // A day of margin each side covers the timezone; the local day is checked exactly below
       const q = `created_at:>=${shiftDay(start, -1)} created_at:<=${shiftDay(to, 2)}`
       let after: string | null = null
@@ -187,7 +204,13 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
             m.qty += qty
             missing.set(mk, m)
           }
-          orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items })
+          const bill = billed.map.get(invoiceKey(store, o.name))
+          if (bill != null) {
+            // Spread the bill over the items by their estimated share, so per-product costs add up to the bill
+            const f = cost > 0 ? bill / cost : 0
+            const lines = items.map((li) => ({ ...li, cost_usd: r2(cost > 0 ? li.cost_usd * f : bill / Math.max(1, items.length)), quoted: true }))
+            orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(bill), quoted: quoted + unquoted, unquoted: 0, invoiced: true, estimate_usd: r2(cost), items: lines })
+          } else orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items })
         }
         if (!data.orders.pageInfo.hasNextPage) break
         after = data.orders.pageInfo.endCursor
@@ -204,12 +227,10 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
 
 // Daily COGS (USD) per store per order day, for daily_cogs.
 export async function usadropDailyCogs(from: string, to: string): Promise<{ rows: { date: string; store: string; cogs: number }[]; errors: string[] }> {
+  // Owner, 12 Dec 2026: only USAdrop counts for USAdrop orders (no ShipGoods bill, even if ShipGoods billed one)
   const { orders, errors } = await usadropOrderCosts(from, to)
-  // Skip orders ShipGoods billed anyway (their bill is already in the ShipGoods COGS). If ShipGoods
-  // can't be read, nothing is skipped and the error is shown.
-  const sg = orders.length ? await shipgoodsBilledOrders(from, to).catch((e) => { errors.push(`ShipGoods check: ${e instanceof Error ? e.message : String(e)}`); return new Set<string>() }) : new Set<string>()
   const by = new Map<string, number>()
-  for (const o of orders) if (!sg.has(`${o.store}|${orderKey(o.order)}`)) by.set(`${o.date}|${o.store}`, (by.get(`${o.date}|${o.store}`) || 0) + o.cogs_usd)
+  for (const o of orders) by.set(`${o.date}|${o.store}`, (by.get(`${o.date}|${o.store}`) || 0) + o.cogs_usd)
   return {
     rows: Array.from(by.entries()).map(([k, cogs]) => ({ date: k.split("|")[0], store: k.split("|")[1], cogs: r2(cogs) })),
     errors,
@@ -217,12 +238,10 @@ export async function usadropDailyCogs(from: string, to: string): Promise<{ rows
 }
 
 
-// USAdrop orders ShipGoods didn't bill (those are in the ShipGoods data already: never count both).
+// USAdrop orders (owner, 12 Dec 2026: only USAdrop counts for them, also when ShipGoods billed one)
 export async function usadropOnlyOrders(from: string, to: string): Promise<{ orders: UsadropOrderCost[]; errors: string[] }> {
   const { orders, errors } = await usadropOrderCosts(from, to)
-  const errs = [...errors]
-  const sg = orders.length ? await shipgoodsBilledOrders(from, to).catch((e) => { errs.push(`ShipGoods check: ${e instanceof Error ? e.message : String(e)}`); return new Set<string>() }) : new Set<string>()
-  return { orders: orders.filter((o) => !sg.has(`${o.store}|${orderKey(o.order)}`)), errors: errs }
+  return { orders, errors: [...errors] }
 }
 
 // Units and cost (USD) per product (store + Shopify title) on USAdrop orders. quoted_qty = units with a

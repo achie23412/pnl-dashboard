@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { loadUsadropSwitch } from "@/lib/usadrop-switch"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchShopifyRevenueAndRefunds, fetchMetaSpend, fetchTikTokSpend, fetchGoogleAdsSpend } from "@/lib/windsor"
 import { metaDirectConfigured, fetchMetaSpendDirect } from "@/lib/meta-direct"
@@ -84,9 +85,15 @@ export async function GET(req: NextRequest) {
     const tiktokSpend = tiktokResult.status === "fulfilled" ? tiktokResult.value : (errors.push(`TikTok: ${tiktokResult.reason}`), [])
     const googleSpend = googleResult.status === "fulfilled" ? googleResult.value : (errors.push(`Google Ads: ${googleResult.reason}`), [])
     const cogs = cogsResult.status === "fulfilled" ? cogsResult.value : (errors.push(`COGS: ${cogsResult.reason}`), [])
-    // USAdrop (from each store's switch order, Store Settings): add quote-based costs of the orders placed that day.
-    // ShipGoods rows on those days are bills for older ShipGoods orders, so both are kept and added up.
+    // USAdrop (from each store's switch order, Store Settings): quote-based costs of the orders placed that day.
+    // Owner, 12 Dec 2026: "from now only use USAdrop quotes": from a store's switch day on, its ShipGoods bill rows
+    // (bills for older ShipGoods orders) no longer count; that store's COGS is USAdrop only.
     try {
+      const sw = await loadUsadropSwitch()
+      for (let i = cogs.length - 1; i >= 0; i--) {
+        const c = cogs[i]
+        if (sw[c.store] && c.date >= sw[c.store].date) cogs.splice(i, 1)
+      }
       const ud = await usadropDailyCogs(from, today)
       for (const e of ud.errors) errors.push(`USAdrop COGS ${e}`)
       for (const r of ud.rows) {
