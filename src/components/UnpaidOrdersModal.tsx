@@ -7,7 +7,7 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 
-export type UnpaidOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; shipped?: boolean }
+export type UnpaidOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; quote_order?: boolean; shipped?: boolean }
 
 const DAY = 86400000
 const todayIso = () => new Date().toISOString().slice(0, 10)
@@ -45,7 +45,8 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
 
   if (!open) return null
   const source = scope === "period" ? periodOrders : all || []
-  const rows = source.filter((o) => !o.invoiced && storeFilter(o.store))
+  // Not quoted yet (owner, 12 Dec 2026): no USAdrop quote and no invoice, so its cost isn't known
+  const rows = source.filter((o) => !o.invoiced && !o.quote_order && storeFilter(o.store))
     .map((o) => ({ ...o, days: daysWaiting(o.date) }))
     .sort((a, b) => b.days - a.days || a.store.localeCompare(b.store) || a.order.localeCompare(b.order))
 
@@ -64,9 +65,9 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
       <div className="w-full max-w-[980px] max-h-[85vh] overflow-hidden flex flex-col rounded-2xl" style={{ background: "var(--panel, #141414)", border: "1px solid rgba(255,255,255,0.08)" }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3">
           <div>
-            <div className="text-[17px] font-semibold">Orders not paid to USAdrop yet</div>
+            <div className="text-[17px] font-semibold">Orders not quoted by USAdrop yet</div>
             <div className="text-[12px] mt-1" style={{ color: "var(--text-dim)" }}>
-              Not on an uploaded invoice. Their COGS counts USAdrop prices only (an item without a price counts $0), so COGS isn&apos;t final until the invoice is in.
+              No quote from USAdrop and no invoice yet. Their COGS counts saved USAdrop prices only (an item without a price counts $0), so COGS isn&apos;t final until USAdrop quotes or bills them. Paste USAdrop&apos;s order list (Product Actions → Numbers → USAdrop invoices) to fill them in.
               &quot;With tracking&quot; = USAdrop added a tracking number; it buys and ships nothing until it&apos;s paid.
             </div>
           </div>
@@ -82,7 +83,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
           ))}
           {!loadingAll && (
             <span className="text-[12px] ml-1" style={{ color: "var(--text-dim)" }}>
-              {rows.length} not paid · {rows.filter((o) => o.shipped).length} with tracking · ${knownUsd.toFixed(2)} known{missing ? ` · ${missing} item${missing === 1 ? "" : "s"} without a USAdrop price` : ""}
+              {rows.length} not quoted · {rows.filter((o) => o.shipped).length} with tracking · ${knownUsd.toFixed(2)} known{missing ? ` · ${missing} item${missing === 1 ? "" : "s"} without a USAdrop price` : ""}
             </span>
           )}
         </div>

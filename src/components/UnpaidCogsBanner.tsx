@@ -23,7 +23,7 @@ export function UnpaidCogsBanner({ rows }: { rows: Row[] | null | undefined }) {
   const total = Array.from(by.values()).reduce((s, c) => s + c.unpaid, 0)
   return (
     <div className="mb-4 max-w-4xl rounded-xl px-3 py-2 text-[12px] leading-relaxed" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text-dim)" }}>
-      <span className="font-semibold" style={{ color: "var(--orange)" }}>Not paid to USAdrop yet: </span>
+      <span className="font-semibold" style={{ color: "var(--orange)" }}>Not quoted by USAdrop yet: </span>
       {total} order{total === 1 ? "" : "s"} in this period {total === 1 ? "isn't" : "aren't"} on an uploaded invoice.{" "}
       {Array.from(by.entries()).map(([store, c]) => (
         <span key={store} className="mr-2 inline-block">
@@ -31,8 +31,8 @@ export function UnpaidCogsBanner({ rows }: { rows: Row[] | null | undefined }) {
         </span>
       ))}
       <br />
-      Their COGS counts USAdrop prices only, so profit here is too high until the invoice is uploaded. USAdrop adds the tracking number before payment, but buys and ships nothing until it's paid: nothing goes to the customer until we pay.{" "}
-      <Link href="/product-actions?tab=numbers#usadrop-invoices" className="underline" style={{ color: "var(--accent)" }}>Upload invoice</Link>
+      No quote and no invoice from USAdrop yet: their COGS counts saved USAdrop prices only (no price = $0), so profit here can be too high until USAdrop quotes or bills them.{" "}
+      <Link href="/product-actions?tab=numbers#usadrop-invoices" className="underline" style={{ color: "var(--accent)" }}>Paste quotes or upload invoice</Link>
     </div>
   )
 }
