@@ -484,9 +484,22 @@ export async function GET(req: NextRequest) {
       const livePrice = live.get(s.store)?.get(normTitle(s.product_name))?.price
       if (!livePrice) continue
       const up = s.change_pct > 0
-      if (up ? livePrice >= s.suggested_price - 0.01 : livePrice <= s.suggested_price + 0.01) { suggestions.splice(i, 1); continue }
+      // Ladder rules are done only when the live price reached the ladder's goal, not just this step
+      const ladderGoal = s.rule_id === "cogs_target" || s.rule_id === "under_market" ? (s.target_price ?? s.suggested_price) : s.suggested_price
+      if (up ? livePrice >= ladderGoal - 0.01 : livePrice <= s.suggested_price + 0.01) { suggestions.splice(i, 1); continue }
       if (Math.abs(livePrice - s.current_price) > 0.01) {
         s.current_price = livePrice
+        // A ladder rule's step is +10% of the LIVE price (12 Dec 2026: S&A Waffle Knit Pants live $29.95 got a
+        // $47.10 "step" worked out from its higher average sold price): recompute the step and the ladder from it.
+        const goal = s.target_price ?? (s.rule_id === "cogs_target" || s.rule_id === "under_market" ? s.suggested_price : null)
+        if (goal != null && (s.rule_id === "cogs_target" || s.rule_id === "under_market")) {
+          const step = ladderStep(livePrice, goal)
+          if (!step) { suggestions.splice(i, 1); continue }
+          s.suggested_price = step.price
+          s.steps_info = step.stepsInfo
+          s.target_price = step.stepsInfo ? goal : null
+          s.all_steps = step.stepsInfo ? generateAllSteps(livePrice, goal, s.metrics.cogs_local ?? null) : []
+        }
         s.change_pct = Math.round(((s.suggested_price - livePrice) / livePrice) * 1000) / 10
       }
     }
