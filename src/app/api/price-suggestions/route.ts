@@ -5,6 +5,7 @@ import { SESSION_COOKIE } from "@/lib/session"
 import { TRANSACTION_FEE_RATE } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
+import { loadUsadropPrices } from "@/lib/usadrop-prices"
 
 export const maxDuration = 30
 
@@ -21,6 +22,7 @@ interface CatalogProduct {
   ad_spend: number
   roas: number
   be_roas: number | null
+  product_ids?: string[]
 }
 
 interface StoreSummary {
@@ -185,6 +187,11 @@ type DuplicateIdea = {
   product_name: string; store: string; units_sold: number; current_price: number; cogs_local: number
   cogs_pct_now: number; duplicate_price: number; rank: number
 }
+// Owner, 12 Dec 2026: "we only go based off usadrop prices now". A Google product's cost-based price rules use only a
+// real USAdrop price (cogs_source "usadrop": a saved usadrop_prices row, incl. prices from uploaded invoices). The
+// catalog's "estimate" (store COGS % x price) or any ShipGoods/sheet cost never moves a Google price.
+const costForRules = (p: CatalogProduct): number | null =>
+  GOOGLE_STORES.includes(p.store) && p.cogs_source !== "usadrop" ? null : p.cogs_usd
 const to95 = (raw: number) => (Math.ceil(raw) - 0.05 >= raw ? Math.ceil(raw) - 0.05 : Math.ceil(raw) + 0.95)
 function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): DuplicateIdea[] {
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
@@ -193,11 +200,49 @@ function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP
     const top = products.filter((p) => p.store === store && p.units_sold >= DUP_MIN_UNITS).sort((a, b) => b.units_sold - a.units_sold).slice(0, 10)
     top.forEach((p, i) => {
       const price = resolvePrice(p)
-      const cogs = p.cogs_usd != null ? Math.round(p.cogs_usd * (perEur(STORE_CURRENCY[store] || "EUR") / perEur("USD")) * 100) / 100 : null
+      const cost = costForRules(p)
+      const cogs = cost != null ? Math.round(cost * (perEur(STORE_CURRENCY[store] || "EUR") / perEur("USD")) * 100) / 100 : null
       if (!cogs || !price) return
       const dup = Math.round(to95(cogs / (DUP_COGS_PCT / 100)) * 100) / 100
       if (dup <= price * 1.05) return // already near 30% COGS: a copy at the same price adds nothing
       out.push({ product_name: p.product_name, store, units_sold: p.units_sold, current_price: price, cogs_local: cogs, cogs_pct_now: Math.round((cogs / price) * 1000) / 10, duplicate_price: dup, rank: i + 1 })
+    })
+  }
+  return out
+}
+
+// Owner, 12 Dec 2026: a Google product that hasn't had a sale has no momentum to lose, so it skips the +10% ladder:
+// one raise straight to 30% COGS (.95 ending). Only with a real USAdrop price (no estimate, no ShipGoods), live price
+// from the store, COGS above 32% now, no sale in the catalog period (30 days, about since these stores launched), and
+// ad spend under the Drafting System threshold (EUR 30+ spend and 0 sales = draft it, not a raise).
+const NO_SALE_COGS_PCT = 30
+async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): Promise<PriceSuggestion[]> {
+  const { rows } = await loadUsadropPrices()
+  const quoted = rows.filter((r) => GOOGLE_STORES.includes(r.store) && r.price_usd > 0 && r.title)
+  if (!quoted.length) return []
+  const live = await liveCompareAt(Array.from(new Set(quoted.map((r) => r.store)))).catch(() => new Map())
+  const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
+  const out: PriceSuggestion[] = []
+  for (const r of quoted) {
+    const mine = products.filter((p) => p.store === r.store && (normTitle(p.product_name) === normTitle(r.title || "") || (p.product_ids || []).includes(String(r.product_id))))
+    if (mine.some((p) => p.units_sold > 0)) continue // it sells: the normal rules and the ladder handle it
+    const cur = STORE_CURRENCY[r.store] || "EUR"
+    const spend = mine.reduce((sum, p) => sum + (p.ad_spend || 0), 0)
+    if (spend >= SPEND_THRESHOLD_EUR * perEur(cur)) continue
+    const price = live.get(r.store)?.get(normTitle(r.title || ""))?.price
+    if (!price) continue // not live (draft / not found): nothing to raise
+    const cogs = Math.round(r.price_usd * (perEur(cur) / perEur("USD")) * 100) / 100
+    if (cogs / price <= 0.32) continue
+    const newPrice = Math.round(to95(cogs / (NO_SALE_COGS_PCT / 100)) * 100) / 100
+    if (newPrice <= price) continue
+    out.push({
+      product_name: r.title || "", store: r.store, current_price: price, suggested_price: newPrice,
+      change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
+      rule: "No sales yet: straight to 30%", rule_id: "no_sales",
+      reason: `No sale in the last 30 days, so there's no momentum to lose: one raise straight to ${NO_SALE_COGS_PCT}% COGS instead of the +10% ladder. USAdrop price $${r.price_usd.toFixed(2)} = ${cogs.toFixed(2)} is ${Math.round((cogs / price) * 100)}% of today's price.${spend > 0 ? ` Ad spend so far ${spend.toFixed(2)} (under the ${SPEND_THRESHOLD_EUR} EUR draft threshold).` : ""} Check the competitor price first.`,
+      priority: "normal",
+      metrics: { roas: 0, be_roas: null, units_sold: 0, ad_spend: spend, cogs_usd: r.price_usd, cogs_local: cogs, margin_pct: Math.round((1 - cogs / newPrice - (TRANSACTION_FEE_RATE[r.store] ?? 0.035)) * 1000) / 10 },
+      cooldown_until: null, target_price: null, steps_info: "", all_steps: [],
     })
   }
   return out
@@ -222,7 +267,8 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     const roas = p.roas ?? 0
     const spend = p.ad_spend ?? 0
 
-    const cogs = p.cogs_usd != null ? Math.round(p.cogs_usd * (perEur(STORE_CURRENCY[p.store] || "EUR") / perEur("USD")) * 100) / 100 : null
+    const cost = costForRules(p)
+    const cogs = cost != null ? Math.round(cost * (perEur(STORE_CURRENCY[p.store] || "EUR") / perEur("USD")) * 100) / 100 : null
     let productMargin: number | null = null
     if (cogs !== null && cogs > 0 && price > 0) {
       productMargin = 1 - (cogs / price) - txnRate
@@ -336,9 +382,10 @@ const cachedSuggestions = unstable_cache(
     const products: CatalogProduct[] = catalog.products || []
     const stores: StoreSummary[] = catalog.stores || []
     const fx = await fetchLatestEurRates()
-    return { suggestions: generateSuggestions(products, stores, fx), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
+    const noSale = await noSaleRaises(products, fx).catch(() => [] as PriceSuggestion[])
+    return { suggestions: [...generateSuggestions(products, stores, fx), ...noSale], duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v6"],
+  ["price-suggestions-v7"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 

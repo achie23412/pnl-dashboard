@@ -71,6 +71,7 @@ const PRIORITY_BADGE: Record<string, { tone: Tone; label: string }> = {
 const RULE_TONE: Record<string, Tone> = {
   before_draft: "red",
   cogs_70: "red",
+  no_sales: "amber",
   under_market: "amber",
   over_market: "blue",
 }
