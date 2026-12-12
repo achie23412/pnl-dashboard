@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
-import { parseInvoice, saveInvoiceOrders, readInvoiceOrders } from "@/lib/usadrop-invoices"
+import { parseInvoice, saveInvoiceOrders, readInvoiceOrders, splitNewOrders } from "@/lib/usadrop-invoices"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
 
@@ -26,7 +26,9 @@ export async function GET() {
       })().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     ])
     const sorted = [...orders].sort((a, b) => (a.uploaded_at < b.uploaded_at ? 1 : a.uploaded_at > b.uploaded_at ? -1 : String(b.order_date).localeCompare(String(a.order_date))))
+    const last = sorted[0]
     return NextResponse.json({
+      last_upload: last ? { at: last.uploaded_at, file: last.file } : null,
       orders: sorted.slice(0, 300), billed_count: orders.length, billed_usd: Math.round(orders.reduce((s, o) => s + o.billed_usd, 0) * 100) / 100, storage: store,
       open: Array.isArray(open) ? open : [], open_error: Array.isArray(open) ? null : open.error,
     })
@@ -41,15 +43,18 @@ export async function POST(req: NextRequest) {
   const file = form?.get("file")
   if (!file || typeof file === "string") return NextResponse.json({ error: "Pick the invoice file (.xlsx or .csv)" }, { status: 400 })
   try {
-    const { orders, problems } = await parseInvoice(Buffer.from(await file.arrayBuffer()), file.name || "invoice.xlsx")
-    if (req.nextUrl.searchParams.get("preview")) return NextResponse.json({ preview: true, orders, problems })
+    const parsed = await parseInvoice(Buffer.from(await file.arrayBuffer()), file.name || "invoice.xlsx")
+    // Orders already saved from an earlier invoice are skipped: the first invoice's amount stays
+    const { fresh: orders, duplicates } = await splitNewOrders(parsed.orders)
+    const problems = parsed.problems
+    if (req.nextUrl.searchParams.get("preview")) return NextResponse.json({ preview: true, orders, problems, duplicates })
     await saveInvoiceOrders(orders)
     // Billed above USAdrop's agreed price → #usadrop-supplier-payments now (each finding once)
     const agreed = await runAgreedSlack().catch((e) => ({ posted: 0, findings: 0, errors: [e instanceof Error ? e.message : String(e)] }))
     // Every page that works from COGS picks the billed amounts up right away
     revalidateTag("product-catalog")
     revalidateTag("price-suggestions")
-    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, agreed })
+    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, duplicates, agreed })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
   }

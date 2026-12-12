@@ -32,7 +32,7 @@ export function UnpaidCogsBanner({ rows }: { rows: Row[] | null | undefined }) {
       ))}
       <br />
       Their COGS counts USAdrop prices only, so profit here is too high until the invoice is uploaded. USAdrop adds the tracking number before payment, but buys and ships nothing until it's paid: nothing goes to the customer until we pay.{" "}
-      <Link href="/product-actions?tab=numbers" className="underline" style={{ color: "var(--accent)" }}>Upload invoice</Link>
+      <Link href="/product-actions?tab=numbers#usadrop-invoices" className="underline" style={{ color: "var(--accent)" }}>Upload invoice</Link>
     </div>
   )
 }

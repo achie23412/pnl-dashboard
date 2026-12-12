@@ -9,6 +9,7 @@ import { STORE_CURRENCY, COGS_CURRENCY, fetchEurRates, toEur, FALLBACK_RATES } f
 import type { EurRates } from "@/lib/currency"
 import { orderCogsDayEur, avgCogsPerOrderEur } from "@/lib/cogs-estimate"
 import { UnpaidCogsBanner } from "@/components/UnpaidCogsBanner"
+import { UnpaidOrdersModal, daysWaiting } from "@/components/UnpaidOrdersModal"
 import type { RevenueRow, SpendRow, CogsRow, RefundRow } from "@/lib/types"
 import { FixBanner } from "@/components/FixBanner"
 import { QuoteMismatchBanner } from "@/components/QuoteMismatchBanner"
@@ -131,6 +132,7 @@ export default function DailyReportPage() {
   // USAdrop orders of these days (fast: Shopify + uploaded invoices, no ShipGoods): paid = on an invoice
   type UdOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; shipped?: boolean }
   const [udOrders, setUdOrders] = useState<UdOrder[] | null>(null)
+  const [unpaidOpen, setUnpaidOpen] = useState(false)
   const feeSettings = useFeeSettings()
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [loading, setLoading] = useState(true)
@@ -346,12 +348,12 @@ export default function DailyReportPage() {
   // From the fast USAdrop order list (owner, 12 Dec 2026: show how many orders aren't paid yet, so we know COGS isn't final)
   const udMine = (udOrders || []).filter((o) => passes(fStore, o.store))
   const cogsPaid = (() => {
-    let paidEur = 0, paid = 0, unpaid = 0, shipped = 0, missing = 0
+    let paidEur = 0, paid = 0, unpaid = 0, shipped = 0, missing = 0, oldest = 0
     for (const o of udMine) {
       if (o.invoiced) { paid++; paidEur += toEur(o.cogs_usd, "USD", o.date, rates) }
-      else { unpaid++; if (o.shipped) shipped++; missing += o.unquoted || 0 }
+      else { unpaid++; if (o.shipped) shipped++; missing += o.unquoted || 0; oldest = Math.max(oldest, daysWaiting(o.date)) }
     }
-    return { eur: paidEur, paid, unpaid, shipped, missing, total: udMine.length }
+    return { eur: paidEur, paid, unpaid, shipped, missing, oldest, total: udMine.length }
   })()
   // Same list, per store and day, for the warning banner
   const unpaidRows = (() => {
@@ -389,8 +391,8 @@ export default function DailyReportPage() {
           sub: udOrders === null ? "Loading USAdrop orders…"
             : cogsPaid.total === 0 ? "No USAdrop orders in this period"
             : cogsPaid.unpaid === 0 ? `All ${cogsPaid.total} USAdrop orders paid (on an invoice): COGS final · ${fmt(cogsPaid.eur)}`
-            : `of ${cogsPaid.total} USAdrop orders · ${cogsPaid.shipped} with tracking (not shipped until paid) · COGS not final yet · paid on invoices ${fmt(cogsPaid.eur)} (${cogsPaid.paid})`,
-          onClick: hasData ? toStores : undefined,
+            : `of ${cogsPaid.total} USAdrop orders · waiting up to ${cogsPaid.oldest} ${cogsPaid.oldest === 1 ? "day" : "days"} · COGS not final · click to see them`,
+          onClick: udOrders ? () => setUnpaidOpen(true) : undefined,
         },
         { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue · click to see per store` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
       ]}
@@ -411,6 +413,13 @@ export default function DailyReportPage() {
       <FixBanner />
       <QuoteMismatchBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
       <UnpaidCogsBanner rows={unpaidRows} />
+      <UnpaidOrdersModal
+        open={unpaidOpen}
+        onClose={() => setUnpaidOpen(false)}
+        periodOrders={udOrders || []}
+        periodLabel={oneDay ? `This day (${from})` : `${from} – ${to}`}
+        storeFilter={(s) => passes(fStore, s)}
+      />
 
       <FilterBar right={fStore.values.length ? <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span> : undefined}>
         <FilterSelect label="Store" options={storeOptions} value={fStore} onChange={setFStore} />

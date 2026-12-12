@@ -127,21 +127,38 @@ export async function readInvoiceOrders(): Promise<{ orders: SavedInvoiceOrder[]
   return { orders: ((kv.data?.result as { orders?: SavedInvoiceOrder[] } | null)?.orders || []), store: "kv" }
 }
 
+// First invoice wins (owner, 12 Dec 2026: "never take duplicate orders, only note the first one"): an order already
+// saved from an earlier invoice is skipped, its first amount stays. Returned so the upload can show what was skipped.
+export type DuplicateOrder = { store: string; order_name: string; billed_usd: number; first_usd: number; first_file: string; first_uploaded: string }
+export async function splitNewOrders(orders: InvoiceOrder[]): Promise<{ fresh: InvoiceOrder[]; duplicates: DuplicateOrder[] }> {
+  const { orders: prev } = await readInvoiceOrders()
+  const seen = new Map(prev.map((o) => [`${o.store}|${o.order_key}`, o]))
+  const fresh: InvoiceOrder[] = []
+  const duplicates: DuplicateOrder[] = []
+  for (const o of orders) {
+    const first = seen.get(`${o.store}|${o.order_key}`)
+    if (first) duplicates.push({ store: o.store, order_name: o.order_name, billed_usd: o.billed_usd, first_usd: Number(first.billed_usd), first_file: first.file, first_uploaded: first.uploaded_at })
+    else fresh.push(o)
+  }
+  return { fresh, duplicates }
+}
+
 export async function saveInvoiceOrders(orders: InvoiceOrder[]): Promise<void> {
   if (!orders.length) return
   const now = new Date().toISOString()
   const rows = orders.map((o) => ({ ...o, uploaded_at: now }))
   const db = getServiceClient()
-  let { error } = await db.from("usadrop_invoice_orders").upsert(rows, { onConflict: "store,order_key" })
+  // ignoreDuplicates: an order already in the table keeps its first amount (never overwritten)
+  let { error } = await db.from("usadrop_invoice_orders").upsert(rows, { onConflict: "store,order_key", ignoreDuplicates: true })
   if (error && /lines/.test(error.message) && !missingTable(error.message)) {
-    ({ error } = await db.from("usadrop_invoice_orders").upsert(rows.map(({ lines: _l, ...r }) => r), { onConflict: "store,order_key" }))
+    ({ error } = await db.from("usadrop_invoice_orders").upsert(rows.map(({ lines: _l, ...r }) => r), { onConflict: "store,order_key", ignoreDuplicates: true }))
   }
   if (error && !missingTable(error.message)) throw new Error(error.message)
   if (error) {
-    // No table yet: merge into the JSON list (same order again = newest amount wins)
+    // No table yet: merge into the JSON list (same order again = the first amount stays)
     const { orders: prev } = await readInvoiceOrders()
     const m = new Map(prev.map((o) => [`${o.store}|${o.order_key}`, o]))
-    for (const r of rows) m.set(`${r.store}|${r.order_key}`, r)
+    for (const r of rows) if (!m.has(`${r.store}|${r.order_key}`)) m.set(`${r.store}|${r.order_key}`, r)
     const up = await db.from("sync_status").upsert({ key: KV_KEY, ran_at: now, ok: true, result: { orders: Array.from(m.values()) } }, { onConflict: "key" })
     if (up.error) throw new Error(up.error.message)
   }
