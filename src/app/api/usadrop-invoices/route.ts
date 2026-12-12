@@ -6,6 +6,7 @@ import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
 import { parseInvoice, saveInvoiceOrders, readInvoiceOrders } from "@/lib/usadrop-invoices"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
+import { runAgreedSlack } from "@/lib/usadrop-agreed"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -43,10 +44,12 @@ export async function POST(req: NextRequest) {
     const { orders, problems } = await parseInvoice(Buffer.from(await file.arrayBuffer()), file.name || "invoice.xlsx")
     if (req.nextUrl.searchParams.get("preview")) return NextResponse.json({ preview: true, orders, problems })
     await saveInvoiceOrders(orders)
+    // Billed above USAdrop's agreed price → #usadrop-supplier-payments now (each finding once)
+    const agreed = await runAgreedSlack().catch((e) => ({ posted: 0, findings: 0, errors: [e instanceof Error ? e.message : String(e)] }))
     // Every page that works from COGS picks the billed amounts up right away
     revalidateTag("product-catalog")
     revalidateTag("price-suggestions")
-    return NextResponse.json({ ok: true, saved: orders.length, orders, problems })
+    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, agreed })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
   }

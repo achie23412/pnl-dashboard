@@ -19,7 +19,9 @@ import { STORE_MARKET } from "@/lib/constants"
 export type InvoiceOrder = {
   store: string; order_key: string; order_name: string; order_date: string | null; paid_date: string | null
   billed_usd: number; billed_eur: number | null; currency: "USD" | "EUR"; vat: number | null; products: string; file: string
+  lines?: InvoiceLine[] // per product: unit price in USD (VAT incl., converted like the order total)
 }
+export type InvoiceLine = { title: string; qty: number; unit_usd: number }
 export type InvoiceProblem = { order: string; reason: string }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
@@ -55,19 +57,20 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
   if (c.order < 0 || (c.usd < 0 && c.eur < 0)) throw new Error("This doesn't look like a USAdrop invoice (needs the columns Order Number and Order Amount($) or Order Amount(€))")
 
   // Group the product rows per order
-  type G = { name: string; date: string | null; paid: string | null; address: string; usd: number; eur: number; vat: number; products: string[]; priceSum: number }
+  type G = { name: string; date: string | null; paid: string | null; address: string; usd: number; eur: number; vat: number; products: string[]; priceSum: number; raw: { title: string; qty: number; unit: number }[] }
   const groups = new Map<string, G>()
   for (const r of rows.slice(1)) {
     const name = (r[c.order] || "").trim()
     const key = digits(name)
     if (!key) continue // the "Total amount" row and empty rows
-    const g = groups.get(key) || { name: name.startsWith("#") ? name : `#${key}`, date: excelDate(r[c.date]), paid: excelDate(r[c.paid]), address: r[c.address] || "", usd: 0, eur: 0, vat: 0, products: [], priceSum: 0 }
+    const g = groups.get(key) || { name: name.startsWith("#") ? name : `#${key}`, date: excelDate(r[c.date]), paid: excelDate(r[c.paid]), address: r[c.address] || "", usd: 0, eur: 0, vat: 0, products: [], priceSum: 0, raw: [] }
     // Order-level values repeat on each product row: keep the first filled one
     if (!g.usd && c.usd >= 0) g.usd = num(r[c.usd])
     if (!g.eur && c.eur >= 0) g.eur = num(r[c.eur])
     if (!g.vat && c.vat >= 0) g.vat = num(r[c.vat])
     if (c.product >= 0 && r[c.product]) g.products.push(`${r[c.product]}${c.qty >= 0 && num(r[c.qty]) > 1 ? ` ×${num(r[c.qty])}` : ""}`)
     if (c.price >= 0) g.priceSum += num(r[c.price]) * (c.qty >= 0 ? num(r[c.qty]) || 1 : 1)
+    if (c.product >= 0 && c.price >= 0 && r[c.product] && num(r[c.price]) > 0) g.raw.push({ title: String(r[c.product]).trim(), qty: (c.qty >= 0 ? num(r[c.qty]) : 1) || 1, unit: num(r[c.price]) })
     groups.set(key, g)
   }
 
@@ -100,7 +103,10 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
       } else usd = g.priceSum
     }
     if (!(usd > 0)) { problems.push({ order: g.name, reason: "no amount on the invoice" }); continue }
-    orders.push({ store, order_key: key, order_name: g.name, order_date: g.date, paid_date: g.paid, billed_usd: r2(usd), billed_eur: eur, currency, vat: g.vat || null, products: g.products.join(" | ").slice(0, 2000), file: fileName.slice(0, 200) })
+    // Item prices are in the invoice's currency: convert with the same factor as the order total
+    const f = currency === "EUR" && eur ? usd / eur : 1
+    const lines = g.raw.map((l) => ({ title: l.title, qty: l.qty, unit_usd: r2(l.unit * f) }))
+    orders.push({ store, order_key: key, order_name: g.name, order_date: g.date, paid_date: g.paid, billed_usd: r2(usd), billed_eur: eur, currency, vat: g.vat || null, products: g.products.join(" | ").slice(0, 2000), file: fileName.slice(0, 200), lines })
   }
   return { orders, problems }
 }
@@ -113,7 +119,7 @@ export type SavedInvoiceOrder = InvoiceOrder & { uploaded_at: string }
 
 export async function readInvoiceOrders(): Promise<{ orders: SavedInvoiceOrder[]; store: "table" | "kv" }> {
   const db = getServiceClient()
-  const t = await db.from("usadrop_invoice_orders").select("store,order_key,order_name,order_date,paid_date,billed_usd,billed_eur,currency,vat,products,file,uploaded_at")
+  const t = await db.from("usadrop_invoice_orders").select("*")
   if (!t.error) return { orders: ((t.data || []) as SavedInvoiceOrder[]).map((o) => ({ ...o, billed_usd: Number(o.billed_usd), billed_eur: o.billed_eur != null ? Number(o.billed_eur) : null })), store: "table" }
   if (!missingTable(t.error.message)) throw new Error(t.error.message)
   const kv = await db.from("sync_status").select("result").eq("key", KV_KEY).maybeSingle()
@@ -126,7 +132,10 @@ export async function saveInvoiceOrders(orders: InvoiceOrder[]): Promise<void> {
   const now = new Date().toISOString()
   const rows = orders.map((o) => ({ ...o, uploaded_at: now }))
   const db = getServiceClient()
-  const { error } = await db.from("usadrop_invoice_orders").upsert(rows, { onConflict: "store,order_key" })
+  let { error } = await db.from("usadrop_invoice_orders").upsert(rows, { onConflict: "store,order_key" })
+  if (error && /lines/.test(error.message) && !missingTable(error.message)) {
+    ({ error } = await db.from("usadrop_invoice_orders").upsert(rows.map(({ lines: _l, ...r }) => r), { onConflict: "store,order_key" }))
+  }
   if (error && !missingTable(error.message)) throw new Error(error.message)
   if (error) {
     // No table yet: merge into the JSON list (same order again = newest amount wins)

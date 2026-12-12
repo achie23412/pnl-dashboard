@@ -3,6 +3,7 @@ import { runPriceSlack } from "@/lib/price-slack"
 import { runOverchargeSlack } from "@/lib/overcharge-slack"
 import { runCogsSlack } from "@/lib/cogs-slack"
 import { runAddressSlack } from "@/lib/address-slack"
+import { runAgreedSlack } from "@/lib/usadrop-agreed"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 180
@@ -26,7 +27,9 @@ export async function GET(req: NextRequest) {
     const address = await runAddressSlack(req.nextUrl.origin, auth).catch(err)
     // Once a day: products with COGS above 32% → the supplier's price channel, max 5 a day (src/lib/cogs-slack.ts)
     const cogs = req.nextUrl.searchParams.get("run") === "h10" ? await runCogsSlack(req.nextUrl.origin, auth).catch(err) : null
-    return NextResponse.json({ ...price, overcharge, address, cogs })
+    // Once a day with the overcharge post: USAdrop quoted/billed above its agreed price → #usadrop-supplier-payments
+    const agreed = req.nextUrl.searchParams.get("run") === "h08" ? await runAgreedSlack().catch(err) : null
+    return NextResponse.json({ ...price, overcharge, address, cogs, agreed })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
