@@ -558,11 +558,16 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
   const order: Record<ActionKind, number> = { draft: 0, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, duplicate: 6, watch: 5 }
-  // A product that loses money on every sale is raised before its slow ladder step (owner, 11 Dec 2026)
-  const rank = (x: Alert) => (actionOf(x) === "raise" && x.rule === "Losing money on every sale" ? 1.8 : order[actionOf(x)])
-  const best = new Map<string, Alert>()
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
+  // An exact price raise sets EVERY variant to the same new price, compare-at moving with it (max 70% off: lib/product-apply
+  // setPrice), so it fixes mixed variant prices too. On a product that has both, the raise goes first (owner, 12 Dec 2026:
+  // "fix our product prices, sale price around 28-32% COGS": S&A had 0 raises because 59 variant fixes took every place).
+  const mixed = new Set(open.filter((x) => actionOf(x) === "variants").flatMap((x) => [pk(x), pkTitle(x)]))
+  const exactRaiseOnMixed = (x: Alert) => actionOf(x) === "raise" && !!x.apply && (mixed.has(pk(x)) || mixed.has(pkTitle(x)))
+  // A product that loses money on every sale is raised before its slow ladder step (owner, 11 Dec 2026)
+  const rank = (x: Alert) => (exactRaiseOnMixed(x) ? 1.4 : actionOf(x) === "raise" && x.rule === "Losing money on every sale" ? 1.8 : order[actionOf(x)])
+  const best = new Map<string, Alert>()
   for (const a of open) {
     if (actionOf(a) === "duplicate") continue // a copy is a new product: it never clashes with a change to the original
     for (const k of [pk(a), pkTitle(a)]) {
@@ -576,7 +581,7 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   const keep = open.filter((a) => {
     if (actionOf(a) === "duplicate") return true
     // Same product twice (e.g. a "ROAS is falling" raise and a price suggestion): the higher-ranked one stays
-    const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && (order[actionOf(b)] < order[actionOf(a)] || (order[actionOf(b)] === order[actionOf(a)] && (b.apply ? 0 : 1) <= (a.apply ? 0 : 1))))
+    const winner = [best.get(pk(a)), best.get(pkTitle(a))].find((b) => b && b.id !== a.id && (rank(b) < rank(a) || (rank(b) === rank(a) && (b.apply ? 0 : 1) <= (a.apply ? 0 : 1))))
     if (winner) { covered.set(a.id, `${ACTION_LABEL[actionOf(winner)]} covers this: ${winner.issue}`); return false }
     return true
   })
