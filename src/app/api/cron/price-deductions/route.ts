@@ -27,8 +27,9 @@ export async function GET(req: NextRequest) {
     const address = await runAddressSlack(req.nextUrl.origin, auth).catch(err)
     // Once a day: products with COGS above 32% → the supplier's price channel, max 5 a day (src/lib/cogs-slack.ts)
     const cogs = req.nextUrl.searchParams.get("run") === "h10" ? await runCogsSlack(req.nextUrl.origin, auth).catch(err) : null
-    // Once a day with the overcharge post: USAdrop quoted/billed above its agreed price → #usadrop-supplier-payments
-    const agreed = req.nextUrl.searchParams.get("run") === "h08" ? await runAgreedSlack().catch(err) : null
+    // USAdrop quoted/billed above the agreed price or the order quote → #usadrop-supplier-payments, every run
+    // (owner, 12 Dec 2026: "every time we overpay"); each finding is posted only once
+    const agreed = await runAgreedSlack().catch(err)
     return NextResponse.json({ ...price, overcharge, address, cogs, agreed })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })

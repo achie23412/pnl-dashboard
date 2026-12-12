@@ -14,6 +14,7 @@ import { postText } from "./coach-report"
 import { channelId, channelName } from "./slack-channels"
 import { readInvoiceOrders } from "./usadrop-invoices"
 import { loadUsadropPrices } from "./usadrop-prices"
+import { loadOrderQuotes } from "./usadrop-order-quotes"
 
 export type AgreedPrice = { store: string; handle: string; title: string; price_usd: number; added_at?: string }
 const KV_KEY = "usadrop-agreed-prices"
@@ -54,12 +55,14 @@ export async function saveAgreed(rows: AgreedPrice[]): Promise<number> {
 }
 
 export type AgreedFinding = {
-  key: string; store: string; title: string; agreed: number; charged: number; kind: "billed" | "quoted"
+  // billed: invoice item above the agreed price · quoted: an order's quote (pasted order list) or a saved quote above it
+  // over_quote: an order billed above USAdrop's own quote for that order (owner, 12 Dec 2026: "every time we overpay")
+  key: string; store: string; title: string; agreed: number; charged: number; kind: "billed" | "quoted" | "over_quote"
   order?: string; date?: string | null; qty?: number
 }
 
 export async function findAboveAgreed(): Promise<AgreedFinding[]> {
-  const [agreed, inv, own] = await Promise.all([loadAgreed(), readInvoiceOrders().catch(() => ({ orders: [] })), loadUsadropPrices().catch(() => ({ rows: [] as { store: string; title: string | null; price_usd: number }[] }))])
+  const [agreed, inv, own, oq] = await Promise.all([loadAgreed(), readInvoiceOrders().catch(() => ({ orders: [] })), loadUsadropPrices().catch(() => ({ rows: [] as { store: string; title: string | null; price_usd: number }[] })), loadOrderQuotes().catch(() => new Map())])
   const byTitle = new Map(agreed.map((a) => [`${a.store}|${titleKey(a.title)}`, a]))
   const find = (store: string, title: string) => {
     const k = titleKey(title)
@@ -80,8 +83,23 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
       if (a && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:billed:${o.store}:${o.order_key}:${titleKey(l.title).slice(0, 60)}`, store: o.store, title: a.title, agreed: a.price_usd, charged: l.unit_usd, kind: "billed", order: o.order_name, date: o.order_date, qty: l.qty })
     }
   }
+  // Billed above USAdrop's own quote for that same order (whole order, same rule: over $0.50 and 3%).
+  // The invoice is in EUR, converted at the ECB rate of its day; the 3% margin keeps rate differences out.
+  for (const o of inv.orders) {
+    const q = oq.get(`${o.store}|${o.order_key}`)
+    const billed = Number((o as { billed_usd?: number }).billed_usd)
+    if (q && billed > 0 && isOver(billed, q.amount_usd)) out.push({ key: `slack:quote:billed:${o.store}:${o.order_key}`, store: o.store, title: (q.lines || []).map((l: { title: string }) => l.title).join(" + ").slice(0, 200), agreed: q.amount_usd, charged: r2(billed), kind: "over_quote", order: o.order_name, date: o.order_date })
+  }
+  // Each quoted order (pasted order list), per item: quoted above the agreed price
+  for (const q of Array.from(oq.values()) as { store: string; order: string; order_key: string; date: string | null; lines: { title: string; variant: string; qty: number; unit_usd: number }[] }[]) {
+    for (const l of q.lines || []) {
+      const a = find(q.store, l.title)
+      if (a && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:qorder:${q.store}:${q.order_key}:${titleKey(l.title).slice(0, 60)}`, store: q.store, title: `${a.title}${l.variant ? ` (${l.variant})` : ""}`, agreed: a.price_usd, charged: l.unit_usd, kind: "quoted", order: q.order, date: q.date, qty: l.qty })
+    }
+  }
   for (const p of own.rows as { store: string; title: string | null; price_usd: number; updated_by?: string | null }[]) {
     if (p.updated_by === "invoice" || p.updated_by === "agreed") continue // billed (checked per invoice line above) or the agreed price itself: not a quote
+    if (p.updated_by === "quote-list") continue // from the pasted order list: checked per order above
     const a = find(p.store, p.title || "")
     // The quoted price, posted once per price level (a new, different quote is posted again)
     if (a && isOver(p.price_usd, a.price_usd)) out.push({ key: `slack:agreed:quoted:${p.store}:${titleKey(a.title).slice(0, 60)}:${p.price_usd.toFixed(2)}`, store: p.store, title: a.title, agreed: a.price_usd, charged: p.price_usd, kind: "quoted" })
@@ -92,21 +110,26 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
 function message(list: AgreedFinding[]): string {
   const billed = list.filter((f) => f.kind === "billed")
   const quoted = list.filter((f) => f.kind === "quoted")
-  const owed = billed.reduce((s, f) => s + (f.charged - f.agreed) * (f.qty || 1), 0)
+  const overQuote = list.filter((f) => f.kind === "over_quote")
+  const owed = billed.reduce((s, f) => s + (f.charged - f.agreed) * (f.qty || 1), 0) + overQuote.reduce((s, f) => s + (f.charged - f.agreed), 0)
   const lines: string[] = [
-    `:warning: *Above the agreed price*`,
-    `${list.length === 1 ? "This product is" : "These products are"} quoted or billed higher than the USAdrop price we agreed.`,
+    `:warning: *We are paying too much*`,
+    `${list.length === 1 ? "This is" : "These are"} quoted or billed higher than agreed with USAdrop.`,
   ]
+  if (overQuote.length) {
+    lines.push("", "*Billed above your quote* `Order # | Quoted | Billed | Difference`")
+    for (const f of overQuote) lines.push(`${f.order} | ${usd(f.agreed)} | ${usd(f.charged)} | +${usd(r2(f.charged - f.agreed))}`)
+  }
   if (billed.length) {
     lines.push("", "*Billed* `Order # | Product | Agreed | Billed | Difference`")
     for (const f of billed) lines.push(`${f.order} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)} | +${usd(r2((f.charged - f.agreed) * (f.qty || 1)))}${(f.qty || 1) > 1 ? ` (${f.qty} pcs)` : ""}`)
-    lines.push(`*Refund owed to us: +${usd(r2(owed))}*`)
   }
+  if (billed.length || overQuote.length) lines.push(`*Refund owed to us: +${usd(r2(owed))}*`)
   if (quoted.length) {
-    lines.push("", "*Quoted* `Store | Product | Agreed | Quoted`")
-    for (const f of quoted) lines.push(`${f.store} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)}`)
+    lines.push("", "*Quoted above the agreed price (not paid yet)* `Order # | Product | Agreed | Quoted`")
+    for (const f of quoted) lines.push(`${f.order || f.store} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)}${(f.qty || 1) > 1 ? ` (${f.qty} pcs)` : ""}`)
   }
-  lines.push("", `Please correct the ${quoted.length ? "quotes to the agreed price" : "price"}${billed.length ? " and give us the difference back as a credit" : ""}, and reply in this thread. ✅ on this post = done.`)
+  lines.push("", `Please correct the ${quoted.length ? "quotes to the agreed price" : "price"}${billed.length || overQuote.length ? " and give us the difference back as a credit" : ""}, and reply in this thread. ✅ on this post = done.`)
   return lines.join("\n")
 }
 
