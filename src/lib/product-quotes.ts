@@ -2,12 +2,12 @@
 // want to list in a Google store is quoted by USAdrop BEFORE it's listed. The list lives in sync_status
 // ("product-quotations"); USAdrop fills in the price per item (incl. shipping, USD) and whether it's in stock, on
 // the /quotations page with their supplier login. From that quote the listing gets:
-//   sale price  = 30% COGS (.95 ending) in the store's currency, at today's ECB rate (no rate = no price, never a guess)
+//   sale price  = 30% COGS, ending in 4.95 / 9.95 (COGS kept at 28-32%) in the store's currency, at today's ECB rate (no rate = no price, never a guess)
 //   compare-at  = the source product's own % off on that price (max 70% off); the source has none = no compare-at
 // A Google listing draft is only made once its product is quoted and in stock (listing-workflow "draft").
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { followCompareAt } from "@/lib/sale-cap"
+import { followCompareAt, cogsPrice } from "@/lib/sale-cap"
 
 const KV = "product-quotations"
 export const QUOTE_COGS_TARGET = 0.30 // owner: sale price at 28-32% COGS, aim for 30%
@@ -32,7 +32,6 @@ export type ProductQuote = {
   alerted_at?: string // when the Slack alert listed it
 }
 
-const to95 = (raw: number) => (Math.ceil(raw) - 0.05 >= raw ? Math.ceil(raw) - 0.05 : Math.ceil(raw) + 0.95)
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 export function quoteKey(store: string, url: string): string {
@@ -104,7 +103,7 @@ export function priceFromQuote(q: ProductQuote, rates: Awaited<ReturnType<typeof
   const rate = (rates as unknown as Record<string, number>)[currency]
   if (!rate) return null
   const cogs = r2(q.unit_usd * rate)
-  const sale = r2(to95(cogs / QUOTE_COGS_TARGET))
+  const sale = cogsPrice(cogs, QUOTE_COGS_TARGET) // ends in 4.95 / 9.95, COGS 28-32%
   let compare_at: number | null = null
   let off_pct: number | null = null
   if (q.src_price && q.src_compare_at) {

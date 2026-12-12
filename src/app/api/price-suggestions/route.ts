@@ -1,4 +1,5 @@
 import { unstable_cache } from "next/cache"
+import { end495, cogsPrice } from "@/lib/sale-cap"
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
@@ -195,7 +196,6 @@ const costForRules = (p: CatalogProduct): number | null =>
 // Google COGS target (owner, 12 Dec 2026): 28-32% of the sale price; raise above 32%, aim for 30%
 const GOOGLE_COGS_HIGH = 0.32
 const GOOGLE_COGS_TARGET = 0.30
-const to95 = (raw: number) => (Math.ceil(raw) - 0.05 >= raw ? Math.ceil(raw) - 0.05 : Math.ceil(raw) + 0.95)
 function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): DuplicateIdea[] {
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
   const out: DuplicateIdea[] = []
@@ -206,7 +206,7 @@ function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP
       const cost = costForRules(p)
       const cogs = cost != null ? Math.round(cost * (perEur(STORE_CURRENCY[store] || "EUR") / perEur("USD")) * 100) / 100 : null
       if (!cogs || !price) return
-      const dup = Math.round(to95(cogs / (DUP_COGS_PCT / 100)) * 100) / 100
+      const dup = cogsPrice(cogs, DUP_COGS_PCT / 100)
       if (dup <= price * 1.05) return // already near 30% COGS: a copy at the same price adds nothing
       out.push({ product_name: p.product_name, store, units_sold: p.units_sold, current_price: price, cogs_local: cogs, cogs_pct_now: Math.round((cogs / price) * 1000) / 10, duplicate_price: dup, rank: i + 1 })
     })
@@ -215,7 +215,7 @@ function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP
 }
 
 // Owner, 12 Dec 2026: a Google product that hasn't had a sale has no momentum to lose, so it skips the +10% ladder:
-// one raise straight to 30% COGS (.95 ending). Only with a real USAdrop price (no estimate, no ShipGoods), live price
+// one raise straight to 30% COGS (ending in 4.95 / 9.95). Only with a real USAdrop price (no estimate, no ShipGoods), live price
 // from the store, COGS above 32% now, no sale in the catalog period (30 days, about since these stores launched), and
 // ad spend under the Drafting System threshold (EUR 30+ spend and 0 sales = draft it, not a raise).
 const NO_SALE_COGS_PCT = 30
@@ -236,7 +236,7 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
     if (!price) continue // not live (draft / not found): nothing to raise
     const cogs = Math.round(r.price_usd * (perEur(cur) / perEur("USD")) * 100) / 100
     if (cogs / price <= 0.32) continue
-    const newPrice = Math.round(to95(cogs / (NO_SALE_COGS_PCT / 100)) * 100) / 100
+    const newPrice = cogsPrice(cogs, NO_SALE_COGS_PCT / 100)
     if (newPrice <= price) continue
     out.push({
       product_name: r.title || "", store: r.store, current_price: price, suggested_price: newPrice,
@@ -291,8 +291,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Rule K: Coach Kevin (Slack, 10 Dec 2026): "products with 70% COGS, just put them straight to 32%.
     // You only lose money on those" (even if it costs momentum). Google stores, one change, no ladder.
     if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && price > 0 && cogs / price >= 0.70) {
-      const raw = cogs / 0.32
-      const newPrice = Math.ceil(raw) - 0.05 >= raw ? Math.ceil(raw) - 0.05 : Math.ceil(raw) + 0.95
+      const newPrice = end495(cogs / 0.32) // straight to 32% COGS, ending in 4.95 / 9.95 (owner): COGS at most 32%
       suggestions.push({
         product_name: p.product_name, store: p.store, current_price: price,
         suggested_price: Math.round(newPrice * 100) / 100,
@@ -307,11 +306,11 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 
     // Rule G (owner, 12 Dec 2026: "for the next product action batches take our COGS and make it so we get to 28-32%,
     // fix our sale price and compare prices"): a Google product with a real USAdrop price whose COGS is above 32% of the
-    // price goes STRAIGHT to 30% COGS (.95 ending) in one change; the compare-at moves with it (same % off, max 70%:
+    // price goes STRAIGHT to 30% COGS (ending in 4.95 / 9.95) in one change; the compare-at moves with it (same % off, max 70%:
     // lib/product-apply setPrice). Replaces the +10%/week ladder (owner chose it earlier the same day). Kevin's other
     // rules stay: 70%+ COGS straight to 32% (above), 30-day ROAS under 1.9 = draft (no raise), 7 days between changes.
     if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && cogs / price > GOOGLE_COGS_HIGH) {
-      const targetPrice = Math.round(to95(cogs / GOOGLE_COGS_TARGET) * 100) / 100
+      const targetPrice = cogsPrice(cogs, GOOGLE_COGS_TARGET) // ends in 4.95 / 9.95 (owner), COGS stays 28-32%
       if (targetPrice > price) {
         const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
         suggestions.push({
@@ -346,7 +345,8 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // the target BE-ROAS, max +10% per step (Price Ladder for more). Google: not under 30-day ROAS 1.9.
     // (Google products with a USAdrop price above 32% COGS are handled by rule G above.)
     if (!googleUnder19 && productBe !== null && productBe > band.high && cogs !== null) {
-      const targetPrice = priceForBe(cogs, txnRate, band.target)
+      // The ladder's last step ends in 4.95 / 9.95 (owner, 12 Dec 2026), rounded up so the BE-ROAS target still holds
+      const targetPrice = end495(priceForBe(cogs, txnRate, band.target))
       const step = ladderStep(price, targetPrice)
       if (step) {
         const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
@@ -410,7 +410,7 @@ const cachedSuggestions = unstable_cache(
     const noSale = await noSaleRaises(products, fx).catch(() => [] as PriceSuggestion[])
     return { suggestions: [...generateSuggestions(products, stores, fx), ...noSale], duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v9"],
+  ["price-suggestions-v10"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 

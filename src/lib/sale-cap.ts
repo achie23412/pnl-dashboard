@@ -33,3 +33,16 @@ export const offPct = (price: number, compareAt: number | null | undefined) => {
   const c = Number(compareAt) || 0
   return c > price ? (1 - price / c) * 100 : 0
 }
+
+// Owner, 12 Dec 2026: "when raising price the last ladder should end up the same as 4.95 or 9.95". The final price of
+// a raise ends in …4.95 or …9.95 (29.95, 34.95, 39.95…), never 38.45 or 42.95. end495 rounds UP to the next one.
+export const end495 = (raw: number) => Math.round((Math.ceil(Math.round((raw + 0.05) * 100) / 500 - 1e-9) * 5 - 0.05) * 100) / 100
+
+// A COGS-target raise ending in 4.95/9.95 that keeps COGS inside 28-32% (owner): the next 4.95/9.95 up, unless that
+// pushes COGS under 28%, then the one below it when that is still at most 32% COGS. Never below the raw target's band.
+export function cogsPrice(cogs: number, targetPct: number, lo = 0.28, hi = 0.32): number {
+  const up = end495(cogs / targetPct)
+  if (cogs / up >= lo) return up
+  const down = Math.round((up - 5) * 100) / 100
+  return down > 0 && cogs / down <= hi ? down : up
+}
