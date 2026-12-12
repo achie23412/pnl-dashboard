@@ -11,7 +11,6 @@ import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchShopifyDirect } from "@/lib/shopify-direct"
 import { googleAdsDirectConfigured, fetchGoogleAdsSpendDirect } from "@/lib/google-ads-direct"
-import { estimateGoogleStoreCogs } from "@/lib/launch-sheet-cogs"
 import { merchantConfigured } from "@/lib/merchant-api"
 import { getSettings, syncStore, markSyncError } from "@/lib/gmc-health"
 
@@ -53,19 +52,7 @@ async function syncShopify() {
       }
     }
   }
-  // Google stores without ShipGoods costs yet: same launch-sheet COGS estimate as the full refresh
-  // (never overwrites a real ShipGoods number)
-  try {
-    const { data: have } = await db.from("daily_cogs").select("date,store").gte("date", from).lte("date", to)
-    const known = new Set((have || []).map((c: { date: string; store: string }) => `${c.date}|${c.store}`))
-    const missing = revenue.filter((r) => r.orders > 0 && !known.has(`${r.date}|${r.store}`))
-    if (missing.length) {
-      const est = await estimateGoogleStoreCogs(missing)
-      if (est.length) await db.from("daily_cogs").upsert(est.map((e) => ({ date: e.date, store: e.store, cogs: e.cogs })), { onConflict: "date,store", ignoreDuplicates: true })
-    }
-  } catch (e) {
-    notes.push(`Est COGS: ${e instanceof Error ? e.message : String(e)}`)
-  }
+  // Owner, 12 Dec 2026: never estimate COGS (no launch-sheet estimate for days without a real supplier cost)
   return { ok: d.failed.length === 0, stores: d.okStores, revenue_rows: revenue.length, refunds, notes }
 }
 

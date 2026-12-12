@@ -806,7 +806,7 @@ export default function Dashboard() {
               ? " (could not get ECB rates, using €1 = $1.11 / £0.835 / A$1.70)"
               : ` (latest €1 = $${rates.byDate[rates.dates[rates.dates.length - 1]].USD.toFixed(4)} / £${rates.byDate[rates.dates[rates.dates.length - 1]].GBP.toFixed(4)} / A$${(rates.byDate[rates.dates[rates.dates.length - 1]].AUD || 0).toFixed(4)})`}
             {kpi.estCogs > 0 && (
-              <span style={{ color: "var(--orange)" }}> · Some COGS are estimated, because real costs are missing</span>
+              <span style={{ color: "var(--orange)" }}> · Some COGS are missing (no real supplier cost yet)</span>
             )}
           </div>
         </>

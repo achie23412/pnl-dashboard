@@ -1,8 +1,7 @@
 // COGS estimate shared by Home and the Daily Report, so both count the same cost for the same day.
 // Input: /api/order-cogs?by=day rows (what the supplier billed for the orders placed that day, per
 // store, store's local day; ShipGoods bill or USAdrop quote). Orders the supplier hasn't billed yet
-// (pending, or not in its system yet) count at that day's average billed cost per order, or at the
-// store's average (AVG_COGS_PER_ORDER) while nothing is billed that day. Never at €0.
+// (pending, or not in its system yet) are only counted, at EUR 0: owner, 12 Dec 2026, never estimate COGS.
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
 import { COGS_CURRENCY, toEur, type EurRates } from "@/lib/currency"
 
@@ -27,8 +26,8 @@ export function orderCogsDayEur(
     const k = `${o.store}|${o.date}`
     // USAdrop days are never topped up with an estimate (owner, 12 Dec 2026): only invoice amounts and USAdrop prices
     const unpriced = o.usadrop ? 0 : Math.max(n, ordersAt.get(k) || 0) - o.priced
-    const avg = o.priced > 0 ? o.cogs_usd / o.priced : AVG_COGS_PER_ORDER[o.store] || 0
-    out.set(k, { cogs: toEur(o.cogs_usd + unpriced * avg, COGS_CURRENCY, o.date, rates), estOrders: unpriced })
+    // Owner, 12 Dec 2026: never estimate. Orders without a real cost yet are only counted (estOrders), at EUR 0
+    out.set(k, { cogs: toEur(o.cogs_usd, COGS_CURRENCY, o.date, rates), estOrders: unpriced })
   }
   return out
 }

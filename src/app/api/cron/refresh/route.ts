@@ -6,7 +6,6 @@ import { metaDirectConfigured, fetchMetaSpendDirect } from "@/lib/meta-direct"
 import { fetchShopifyDirect } from "@/lib/shopify-direct"
 import { fetchShopifySessions, hasAnySessionsCredentials } from "@/lib/shopify-sessions"
 import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
-import { estimateGoogleStoreCogs } from "@/lib/launch-sheet-cogs"
 import { usadropDailyCogs } from "@/lib/usadrop-cogs"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
 
@@ -166,29 +165,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Estimate COGS for Google stores using launch sheet averages
-    let estCogsRows = 0
-    try {
-      const cogsDateStores = new Set(cogs.filter((c) => c.cogs > 0).map((c) => `${c.date}|${c.store}`))
-      // Owner, 12 Dec 2026: never estimate USAdrop days (only invoice amounts and USAdrop prices count)
-      const swEst = await loadUsadropSwitch().catch(() => ({} as Awaited<ReturnType<typeof loadUsadropSwitch>>))
-      const revenueForEstimate = revenue.filter(
-        (r) => r.orders > 0 && !cogsDateStores.has(`${r.date}|${r.store}`) && !(swEst[r.store] && r.date >= swEst[r.store].date),
-      )
-      if (revenueForEstimate.length > 0) {
-        const estimated = await estimateGoogleStoreCogs(revenueForEstimate)
-        if (estimated.length > 0) {
-          const { error } = await db.from("daily_cogs").upsert(
-            estimated.map((e) => ({ date: e.date, store: e.store, cogs: e.cogs })),
-            { onConflict: "date,store", ignoreDuplicates: true },
-          )
-          if (error) errors.push(`Est COGS: ${error.message}`)
-          else estCogsRows = estimated.length
-        }
-      }
-    } catch (e: unknown) {
-      errors.push(`Est COGS: ${e instanceof Error ? e.message : String(e)}`)
-    }
+    // Owner, 12 Dec 2026: never estimate COGS. The launch-sheet day estimate is gone; a day without a real supplier
+    // cost has no daily_cogs row (and the cleanup above removes old estimate rows in this window).
 
     let sessionRows = 0
     if (sessionsResult.status === "fulfilled") {

@@ -87,18 +87,10 @@ export const SHIPGOODS_OTHER_SHOPS: Record<number, string> = {
   17480: "Eleanor Brighton (not on P&L)", // mhqm15-gi, "SG_Keano4" in ShipGoods
 }
 
-export const AVG_COGS_PER_ORDER: Record<string, number> = {
-  LUMEGLASSES: 14.59,
-  Blinky: 18.87,
-  "Walsh & Farley": 20.08,
-  "Carter & Collins": 15.48,
-  "Susan & Allen": 24.64,
-  // No order history of its own yet: the average of the other 3 Google stores (W&F, C&C, S&A),
-  // so a day without supplier costs is not counted as $0 COGS. Replace with its real average later.
-  // Last fallback only: USAdrop orders use Helen's own quotes (per product, else the average of
-  // Helen's quotes in the USAdrop quote sheet), see usadropStoreAverage in src/lib/usadrop-cogs.ts.
-  "Helen Downey": 20.07,
-}
+// Owner, 12 Dec 2026: "never guess never use estimates only real facts and real numbers". There is no average COGS per
+// order any more: a day or order without a real supplier cost (ShipGoods bill, USAdrop invoice or USAdrop price) counts
+// as missing (EUR 0), never as a store average. Kept as an empty map so old call sites read 0.
+export const AVG_COGS_PER_ORDER: Record<string, number> = {}
 
 // Stores whose AVG_COGS_PER_ORDER is a placeholder, not their own average: show it as an estimate
 export const AVG_COGS_IS_ESTIMATE: Record<string, boolean> = {

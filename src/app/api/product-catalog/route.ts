@@ -628,7 +628,7 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
     }
     const ratio = knownRev > 0 ? Math.min(0.6, Math.max(0.1, knownCogs / knownRev)) : 0.3
     for (const p of catalog) {
-      if (ctx.usadropOnly) break // owner, 12 Dec 2026: USAdrop stores never get an estimated COGS
+      break // owner, 12 Dec 2026: never estimate a product's COGS (no real cost = no COGS, no BE ROAS)
       if (p.cogs_usd != null || p.units_sold <= 0 || p.sales_revenue <= 0) continue
       const est = Math.round(((p.sales_revenue / p.units_sold) * ratio / ctx.usdToStore) * 100) / 100
       p.cogs_usd = est
