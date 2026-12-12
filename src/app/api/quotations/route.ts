@@ -175,8 +175,9 @@ export async function POST(req: NextRequest) {
     const byStore = Array.from(new Set(waiting.map((q) => q.store))).map((s) => `${s}: ${waiting.filter((q) => q.store === s).length}`).join(" · ")
     const mention = process.env.SLACK_QUOTATION_MENTION ? `${process.env.SLACK_QUOTATION_MENTION} ` : ""
     const link = `${req.nextUrl.origin}/quotations`
-    const head = waiting.length ? `${waiting.length} new product${waiting.length === 1 ? "" : "s"} ready for quotation` : `${liveNeed} live products still need a quote`
-    const text = `${mention}:package: *${head} in the dashboard, check the list:* <${link}|Ready for quotation>\n${waiting.length ? `New listings: ${byStore}${fresh && fresh < waiting.length ? ` (${fresh} new)` : ""}\n` : ""}${waiting.length && liveNeed ? `Plus ${liveNeed} live products without a quote yet (tab Live products).\n` : ""}Per product please fill in: price per item incl. shipping (USD; different prices per variant = the highest) and whether it's in stock.`
+    const total = waiting.length + liveNeed
+    const head = `${total} product${total === 1 ? "" : "s"} ready for quotation`
+    const text = `${mention}:package: *${head} in the dashboard, check the list:* <${link}|Ready for quotation>\n${waiting.length ? `New listings: ${byStore}${fresh && fresh < waiting.length ? ` (${fresh} new)` : ""}\n` : ""}${liveNeed ? `Live products without a price yet: ${liveNeed} (tab Live products: product link, ship-to market, fill in the price).\n` : ""}Per product please fill in: price per item incl. shipping (USD; different prices per variant = the highest) and whether it's in stock.`
     try { await postText(channel, text) } catch (e) {
       return NextResponse.json({ error: `Slack: ${e instanceof Error ? e.message : String(e)}` }, { status: 500 })
     }

@@ -59,24 +59,30 @@ type Live = {
   status: "needs_quote" | "has_price" | "no_stock"; usadrop_usd: number | null; usadrop_source: "quote" | "billed" | "agreed" | null; usadrop_at: string | null
   in_stock: boolean | null; note: string; quoted_at: string | null; quoted_by: string | null; price?: number; compare_at?: number | null; cogs_pct?: number | null
 }
+// The market USAdrop ships to for each store (the "Ship to" column of the supplier quote sheet)
+const SHIP_TO: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
 const CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & Collins": "GBP", "Susan & Allen": "USD", "Helen Downey": "AUD" }
 const LIVE_STATUS = { needs_quote: { label: "Needs quote", tone: "amber" as const }, has_price: { label: "Has USAdrop price", tone: "green" as const }, no_stock: { label: "Not in stock", tone: "red" as const } }
 const SOURCE = { quote: "quote", billed: "billed on an invoice", agreed: "agreed price" }
 
 // Every live (published) product of the USAdrop stores: the ones without a USAdrop price still need a quote
-function LiveTab({ role, setMsg }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void }) {
+function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void; onNeeds: (n: number) => void }) {
   const [rows, setRows] = useState<Live[] | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [store, setStore] = useState("All")
-  const [status, setStatus] = useState("needs_quote")
+  const [status, setStatus] = useState("All")
   const [q, setQ] = useState("")
   const [shown, setShown] = useState(100)
   const load = useCallback(() => {
     fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
       if (j.error) { setMsg({ tone: "error", text: j.error }); setRows([]); return }
-      setRows(j.rows || []); setErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
+      const rs: Live[] = j.rows || []
+      const order = { needs_quote: 0, no_stock: 1, has_price: 2 }
+      rs.sort((a, b) => order[a.status] - order[b.status] || a.store.localeCompare(b.store) || a.title.localeCompare(b.title))
+      onNeeds(rs.filter((r) => r.status === "needs_quote").length)
+      setRows(rs); setErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
     }).catch((e) => { setMsg({ tone: "error", text: String(e) }); setRows([]) })
-  }, [setMsg])
+  }, [setMsg, onNeeds])
   useEffect(() => { load() }, [load])
   const supplier = role === "supplier"
   const inStore = (rows || []).filter((r) => store === "All" || r.store === store)
@@ -109,16 +115,19 @@ function LiveTab({ role, setMsg }: { role: string | null; setMsg: (m: { tone: "s
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead><tr>
+                <th className={TH + " text-left"}>Product link</th>
+                <th className={TH + " text-left"}>Ship to</th>
                 <th className={TH + " text-left"}>Product</th>
-                <th className={TH + " text-left"}>Store</th>
                 <th className={TH + " text-left"}>Status</th>
-                <th className={TH + " text-left"}>{supplier ? "Your quote (per item, incl. shipping)" : "USAdrop quote"}</th>
+                <th className={TH + " text-left"}>{supplier ? "Your price per item incl. shipping (USD)" : "USAdrop price per item (USD)"}</th>
                 {!supplier && <th className={TH + " text-right"}>Our price</th>}
                 {!supplier && <th className={TH + " text-right"}>COGS %</th>}
               </tr></thead>
               <tbody>
                 {list.slice(0, shown).map((r) => (
                   <tr key={`${r.store}|${r.id}`} style={ROW_BORDER}>
+                    <td className={TD + " max-w-[220px]"}><a href={r.url} target="_blank" rel="noreferrer" className="text-[12px] hover:underline break-all" style={{ color: "#64b5ff" }}>{r.url.replace(/^https:\/\//, "")}</a></td>
+                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{r.store}</div></td>
                     <td className={TD}>
                       <div className="flex items-center gap-3 min-w-[260px]">
                         {r.image ? <img src={r.image} alt="" loading="lazy" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
@@ -128,7 +137,6 @@ function LiveTab({ role, setMsg }: { role: string | null; setMsg: (m: { tone: "s
                         </div>
                       </div>
                     </td>
-                    <td className={TD + " whitespace-nowrap"}>{r.store}</td>
                     <td className={TD}>
                       <Badge tone={LIVE_STATUS[r.status].tone}>{LIVE_STATUS[r.status].label}</Badge>
                       {r.usadrop_usd != null && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>${r.usadrop_usd.toFixed(2)} · {SOURCE[r.usadrop_source || "quote"]}{r.usadrop_at ? `, ${day(r.usadrop_at)}` : ""}</div>}
@@ -160,7 +168,8 @@ export default function QuotationsPage() {
   const [addStore, setAddStore] = useState(STORES[0])
   const [urls, setUrls] = useState("")
   const [busy, setBusy] = useState("")
-  const [tab, setTab] = useState<"new" | "live">("new")
+  const [tab, setTab] = useState<"new" | "live">("live")
+  const [liveNeeds, setLiveNeeds] = useState(0)
 
   const load = useCallback(() => {
     fetch("/api/quotations", { cache: "no-store" }).then((r) => r.json()).then((j) => {
@@ -207,21 +216,21 @@ export default function QuotationsPage() {
       actions={owner ? (
         <div className="flex gap-2">
           <Button size="sm" disabled={!!busy} onClick={async () => added(await post({ action: "sync" }, "sync"))}>{busy === "sync" ? "Adding…" : "Add from Listing Workflow"}</Button>
-          <Button size="sm" variant="primary" disabled={!!busy || !waiting} onClick={async () => {
-            if (!window.confirm(`Post in Slack #usadrop-quotations: "${waiting} products ready for quotation in the dashboard, check the list"?`)) return
+          <Button size="sm" variant="primary" disabled={!!busy || !(waiting + liveNeeds)} onClick={async () => {
+            if (!window.confirm(`Post in Slack #usadrop-quotations: "${waiting + liveNeeds} products ready for quotation in the dashboard, check the list"?`)) return
             const j = await post({ action: "alert" }, "alert")
-            if (j) { setMsg({ tone: "success", text: `Posted in Slack: ${j.posted} products ready for quotation.` }); load() }
-          }}>{busy === "alert" ? "Posting…" : `Send ${waiting} to USAdrop (Slack)`}</Button>
+            if (j) { setMsg({ tone: "success", text: `Posted in Slack: ${j.posted + j.live} products ready for quotation.` }); load() }
+          }}>{busy === "alert" ? "Posting…" : `Send ${waiting + liveNeeds} to USAdrop (Slack)`}</Button>
         </div>
       ) : undefined}
     >
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       <div className="flex gap-1 mb-4 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-        {([["new", `New listings${waiting ? ` (${waiting})` : ""}`], ["live", "Live products"]] as const).map(([k, label]) => (
+        {([["live", `Live products${liveNeeds ? ` (${liveNeeds} need a quote)` : ""}`], ["new", `New listings${waiting ? ` (${waiting})` : ""}`]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
         ))}
       </div>
-      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} /> : <>
+      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} onNeeds={setLiveNeeds} /> : <>
       {owner && rateError && <Notice tone="warning">Sale prices can&apos;t be worked out right now: {rateError}. No fallback rate is used.</Notice>}
 
       {owner && (
@@ -249,7 +258,7 @@ export default function QuotationsPage() {
             <table className="w-full">
               <thead><tr>
                 <th className={TH + " text-left"}>Product</th>
-                <th className={TH + " text-left"}>Store</th>
+                <th className={TH + " text-left"}>Ship to</th>
                 <th className={TH + " text-left"}>Status</th>
                 <th className={TH + " text-left"}>{supplier ? "Your quote (per item, incl. shipping)" : "USAdrop quote"}</th>
                 {!supplier && <th className={TH + " text-right"}>Sale price (30% COGS)</th>}
@@ -270,7 +279,7 @@ export default function QuotationsPage() {
                         </div>
                       </div>
                     </td>
-                    <td className={TD + " whitespace-nowrap"}>{it.store}</td>
+                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[it.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{it.store}</div></td>
                     <td className={TD}>
                       <Badge tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Badge>
                       {it.quoted_at && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{it.quoted_by ? `${it.quoted_by}, ` : ""}{day(it.quoted_at)}</div>}
