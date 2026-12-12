@@ -2,7 +2,9 @@
 // POST (owner): { rows: [{ link, price_usd, title? }] } or { text } (pasted sheet: Product link | Ship to | Product |
 // ShipGoods | USAdrop); rows without a USAdrop price are skipped. ?post=1 also runs the Slack post now.
 import { NextRequest, NextResponse } from "next/server"
+import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
+import { syncAgreedPrices } from "@/lib/usadrop-invoice-prices"
 import { loadAgreed, saveAgreed, findAboveAgreed, runAgreedSlack, storeFromLink, handleFromLink, type AgreedPrice } from "@/lib/usadrop-agreed"
 
 export const dynamic = "force-dynamic"
@@ -37,8 +39,11 @@ export async function POST(req: NextRequest) {
   for (const r of (Array.isArray(body.rows) ? body.rows : []) as { link?: string; price_usd?: number | string; title?: string }[]) add(String(r.link || ""), money(r.price_usd), r.title)
   try {
     const saved = await saveAgreed(rows)
+    // Agreed prices count as USAdrop prices for products without a quote or billed price (owner, 12 Dec 2026)
+    const prices = await syncAgreedPrices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+    revalidateTag("product-catalog"); revalidateTag("price-suggestions")
     const slack = req.nextUrl.searchParams.get("post") ? await runAgreedSlack() : null
-    return NextResponse.json({ ok: true, saved, slack })
+    return NextResponse.json({ ok: true, saved, slack, prices })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

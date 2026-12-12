@@ -1,7 +1,9 @@
 // Billed invoice prices become USAdrop prices (owner, 12 Dec 2026: "build both"). Real data only: each product billed on
 // an uploaded USAdrop invoice gets the unit price USAdrop actually charged, so the price rules can use it (C&C had 37
 // products sold and only 1 USAdrop price). Rules:
-//  - a price entered as a USAdrop quote (updated_by anything but "invoice") is never overwritten
+//  - a price entered as a USAdrop quote (updated_by anything but "invoice" / "agreed") is never overwritten
+//  - priority (owner, 12 Dec 2026): quote > billed on an invoice > agreed price. A billed price replaces an agreed one
+//    (it's what we actually pay); an agreed price only fills a product that has no price at all (syncAgreedPrices)
 //  - one price per product: the HIGHEST unit price billed so far. All variants sell at one price (owner rule), and the
 //    invoice doesn't show the size/colour, so the highest billed cost keeps every variant within the COGS target
 //  - the product is found by its title in the store's own products (exact, or one unique 40+ letter prefix match);
@@ -10,6 +12,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
 import { readInvoiceOrders } from "@/lib/usadrop-invoices"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
+import { loadAgreed } from "@/lib/usadrop-agreed"
 
 const key = (t: string) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "")
 const r2 = (n: number) => Math.round(n * 100) / 100
@@ -62,8 +65,8 @@ export async function syncInvoicePrices(): Promise<InvoicePriceSync> {
   const now = new Date().toISOString()
   for (const [k, b] of Array.from(best)) {
     const e = ex.get(k)
-    if (e && e.updated_by !== "invoice") { keptQuote++; continue }
-    if (e && Number(e.price_usd) >= b.usd - 0.005) { unchanged++; continue }
+    if (e && e.updated_by !== "invoice" && e.updated_by !== "agreed") { keptQuote++; continue }
+    if (e && e.updated_by === "invoice" && Number(e.price_usd) >= b.usd - 0.005) { unchanged++; continue }
     up.push({ store: b.store, product_id: b.id, title: b.title, price_usd: b.usd, updated_at: now, updated_by: "invoice" })
   }
   if (up.length) {
@@ -72,4 +75,46 @@ export async function syncInvoicePrices(): Promise<InvoicePriceSync> {
     clearUsadropPrices()
   }
   return { saved: up.length, unchanged, kept_quote: keptQuote, unmatched: Array.from(unmatched).slice(0, 50) }
+}
+
+// Agreed USAdrop prices (owner's list) fill products without any USAdrop price (owner, 12 Dec 2026: "use agreed").
+// Found by handle in the store's own products, else by title (exact or one unique 40+ letter prefix). An existing
+// "agreed" row follows a changed agreed price; a quote or a billed price is never touched.
+export type AgreedPriceSync = { saved: number; unchanged: number; has_price: number; unmatched: string[] }
+export async function syncAgreedPrices(): Promise<AgreedPriceSync> {
+  const db = getServiceClient()
+  const [agreed, own, existing] = await Promise.all([
+    loadAgreed(),
+    selectAll<{ store: string; shopify_product_id: string; title: string; handle: string | null }>(db, "own_products", "store,shopify_product_id,title,handle", undefined, "id"),
+    db.from("usadrop_prices").select("store,product_id,price_usd,updated_by").then((r) => {
+      if (r.error) throw new Error(r.error.message)
+      return (r.data || []) as { store: string; product_id: string; price_usd: number; updated_by: string | null }[]
+    }),
+  ])
+  const ex = new Map(existing.map((e) => [`${e.store}|${e.product_id}`, e]))
+  const up: { store: string; product_id: string; title: string; price_usd: number; updated_at: string; updated_by: string }[] = []
+  const unmatched: string[] = []
+  let unchanged = 0, hasPrice = 0
+  const now = new Date().toISOString()
+  for (const a of agreed) {
+    const mine = own.filter((p) => p.store === a.store)
+    let p = a.handle ? mine.find((o) => String(o.handle || "").toLowerCase() === a.handle.toLowerCase()) : undefined
+    if (!p) {
+      const k = key(a.title)
+      const exact = mine.filter((o) => key(o.title) === k)
+      const pre = k.length >= 40 ? mine.filter((o) => { const ok = key(o.title); return ok.length >= 40 && (ok.startsWith(k) || k.startsWith(ok)) }) : []
+      p = exact.length === 1 ? exact[0] : pre.length === 1 ? pre[0] : undefined
+    }
+    if (!p) { unmatched.push(`${a.store}: ${a.title}`); continue }
+    const e = ex.get(`${a.store}|${p.shopify_product_id}`)
+    if (e && e.updated_by !== "agreed") { hasPrice++; continue }
+    if (e && Math.abs(Number(e.price_usd) - a.price_usd) < 0.005) { unchanged++; continue }
+    up.push({ store: a.store, product_id: String(p.shopify_product_id), title: p.title, price_usd: r2(a.price_usd), updated_at: now, updated_by: "agreed" })
+  }
+  if (up.length) {
+    const { error } = await db.from("usadrop_prices").upsert(up, { onConflict: "store,product_id" })
+    if (error) throw new Error(error.message)
+    clearUsadropPrices()
+  }
+  return { saved: up.length, unchanged, has_price: hasPrice, unmatched }
 }
