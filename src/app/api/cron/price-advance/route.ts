@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { checkLadder, catalogUnits } from "@/lib/price-ladder-check"
 import { applyLadderStep } from "@/lib/product-apply"
+import { GOOGLE_STORES } from "@/lib/todo-rules"
 
 export const maxDuration = 120
 
@@ -43,6 +44,8 @@ export async function GET(req: NextRequest) {
   let saveError: string | null = null
 
   for (const ladder of ladders) {
+    // Owner, 12 Dec 2026: Google prices go straight to 30% COGS (a batch raise), never by automatic ladder steps
+    if (GOOGLE_STORES.includes(String(ladder.store))) continue
     const steps: number[] = ladder.steps || []
     if ((ladder.current_step || 0) >= steps.length - 1) {
       // already at the target price (it got there by a click on the page)

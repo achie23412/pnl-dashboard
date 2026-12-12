@@ -305,6 +305,27 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       continue
     }
 
+    // Rule G (owner, 12 Dec 2026: "for the next product action batches take our COGS and make it so we get to 28-32%,
+    // fix our sale price and compare prices"): a Google product with a real USAdrop price whose COGS is above 32% of the
+    // price goes STRAIGHT to 30% COGS (.95 ending) in one change; the compare-at moves with it (same % off, max 70%:
+    // lib/product-apply setPrice). Replaces the +10%/week ladder (owner chose it earlier the same day). Kevin's other
+    // rules stay: 70%+ COGS straight to 32% (above), 30-day ROAS under 1.9 = draft (no raise), 7 days between changes.
+    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && cogs / price > GOOGLE_COGS_HIGH) {
+      const targetPrice = Math.round(to95(cogs / GOOGLE_COGS_TARGET) * 100) / 100
+      if (targetPrice > price) {
+        const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
+        suggestions.push({
+          product_name: p.product_name, store: p.store, current_price: price,
+          suggested_price: targetPrice, change_pct: Math.round(((targetPrice - price) / price) * 1000) / 10,
+          rule: "COGS above 32%: straight to 30%", rule_id: "cogs_target",
+          reason: `USAdrop price ${cogs.toFixed(2)} is ${Math.round((cogs / price) * 100)}% of the price (${price.toFixed(2)}); the target is 28-32% COGS. One change to ${targetPrice.toFixed(2)} = 30% COGS; the compare-at moves with it (same % off, max 70%).${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
+          priority: "high", metrics, cooldown_until: null,
+          target_price: null, steps_info: "", all_steps: [],
+        })
+      }
+      continue
+    }
+
     // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a
     // 30-day ROAS of 1.9–2.2 is kept live (never drafted), so raise the price 10% once first to get a better
     // margin. Under 1.9 it's drafted (no price step). The raise has a 7-day cooldown; after that it drops off.
@@ -318,29 +339,6 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
         priority: "high", metrics, cooldown_until: null,
         target_price: null, steps_info: "", all_steps: [],
       })
-      continue
-    }
-
-    // Rule G (owner, 12 Dec 2026: "we need to be around 28-32% of cogs as sale price", "based on our facts and what
-    // Kevin said"): a Google product with a real USAdrop price whose COGS is above 32% of the live price climbs to 30%
-    // COGS (.95 ending) by Kevin's Price Ladder: max +10% per step, each next step by itself after 7 days if orders
-    // held. Kevin's other rules stay: 70%+ COGS straight to 32% (above), 30-day ROAS under 1.9 = draft (no raise).
-    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && cogs / price > GOOGLE_COGS_HIGH) {
-      const targetPrice = Math.round(to95(cogs / GOOGLE_COGS_TARGET) * 100) / 100
-      const step = ladderStep(price, targetPrice)
-      if (step) {
-        const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
-        const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, cogs) : []
-        suggestions.push({
-          product_name: p.product_name, store: p.store, current_price: price,
-          suggested_price: step.price, change_pct: step.pct,
-          rule: "COGS above 32%: to 30%", rule_id: "cogs_target",
-          reason: `USAdrop price ${cogs.toFixed(2)} is ${Math.round((cogs / price) * 100)}% of the price (${price.toFixed(2)}); the target is 28-32% COGS. Target price ${targetPrice.toFixed(2)} = 30% COGS.${step.stepsInfo ? ` ${step.stepsInfo}: Kevin's Price Ladder, max +10% per step, the next step goes by itself after 7 days if orders held.` : ""}${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
-          priority: losing ? "high" : "normal", metrics, cooldown_until: null,
-          target_price: step.stepsInfo ? targetPrice : null,
-          steps_info: step.stepsInfo, all_steps: allSteps,
-        })
-      }
       continue
     }
 
@@ -412,7 +410,7 @@ const cachedSuggestions = unstable_cache(
     const noSale = await noSaleRaises(products, fx).catch(() => [] as PriceSuggestion[])
     return { suggestions: [...generateSuggestions(products, stores, fx), ...noSale], duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v8"],
+  ["price-suggestions-v9"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -438,13 +436,13 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // A product already climbing an active Price Ladder keeps that ladder: the 30% COGS raise waits until it's done
-    // (never two ladders on one product). After its last step, the rule takes it on toward 30%.
+    // A product on an active Price Ladder: the straight 30% COGS raise still shows (applying any price cancels the ladder,
+    // and Google ladders no longer step by themselves); the old BE-1.9 under-market raise waits for the ladder.
     const { data: activeLadders } = await sb.from("price_ladders").select("product_name, store").eq("status", "active")
     if (activeLadders?.length) {
       const climbing = new Set(activeLadders.map((l) => `${l.product_name}::${l.store}`))
       for (let i = suggestions.length - 1; i >= 0; i--) {
-        if (["cogs_target", "under_market"].includes(suggestions[i].rule_id) && climbing.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
+        if (suggestions[i].rule_id === "under_market" && climbing.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
       }
     }
 
@@ -485,14 +483,14 @@ export async function GET(req: NextRequest) {
       if (!livePrice) continue
       const up = s.change_pct > 0
       // Ladder rules are done only when the live price reached the ladder's goal, not just this step
-      const ladderGoal = s.rule_id === "cogs_target" || s.rule_id === "under_market" ? (s.target_price ?? s.suggested_price) : s.suggested_price
+      const ladderGoal = s.rule_id === "under_market" ? (s.target_price ?? s.suggested_price) : s.suggested_price
       if (up ? livePrice >= ladderGoal - 0.01 : livePrice <= s.suggested_price + 0.01) { suggestions.splice(i, 1); continue }
       if (Math.abs(livePrice - s.current_price) > 0.01) {
         s.current_price = livePrice
         // A ladder rule's step is +10% of the LIVE price (12 Dec 2026: S&A Waffle Knit Pants live $29.95 got a
         // $47.10 "step" worked out from its higher average sold price): recompute the step and the ladder from it.
-        const goal = s.target_price ?? (s.rule_id === "cogs_target" || s.rule_id === "under_market" ? s.suggested_price : null)
-        if (goal != null && (s.rule_id === "cogs_target" || s.rule_id === "under_market")) {
+        const goal = s.target_price ?? (s.rule_id === "under_market" ? s.suggested_price : null)
+        if (goal != null && s.rule_id === "under_market") {
           const step = ladderStep(livePrice, goal)
           if (!step) { suggestions.splice(i, 1); continue }
           s.suggested_price = step.price
