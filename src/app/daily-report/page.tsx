@@ -128,6 +128,9 @@ export default function DailyReportPage() {
     }
   }
   const [orderCogs, setOrderCogs] = useState<OrderCogsRow[] | null>(null)
+  // USAdrop orders of these days (fast: Shopify + uploaded invoices, no ShipGoods): paid = on an invoice
+  type UdOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; shipped?: boolean }
+  const [udOrders, setUdOrders] = useState<UdOrder[] | null>(null)
   const feeSettings = useFeeSettings()
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [loading, setLoading] = useState(true)
@@ -193,6 +196,11 @@ export default function DailyReportPage() {
     // Actual supplier cost of the orders placed in these days (ShipGoods, per order). Longer than
     // 31 days: the saved daily COGS is used instead (ShipGoods would take too long).
     if (!silent) setOrderCogs(null)
+    if (!silent) setUdOrders(null)
+    const udLoad = fetch(`/api/usadrop-cogs?from=${from}&to=${to}`)
+      .then((r) => (r.ok ? r.json() : { orders: [] }))
+      .then((d) => { if (!stale()) setUdOrders((d.orders || []) as UdOrder[]) })
+      .catch(() => { if (!stale()) setUdOrders([]) })
     let cogsLoad: Promise<void> = Promise.resolve()
     if (nDays <= 31) {
       cogsLoad = fetch(`/api/order-cogs?from=${from}&to=${to}&by=day`) // per day, so each day converts at its own rate
@@ -207,7 +215,7 @@ export default function DailyReportPage() {
       .then((d) => { if (d && !stale()) setAdPerf(d.rows || []) })
       .catch(() => { if (!silent && !stale()) setAdPerf([]) })
     if (!silent) setLoading(false)
-    await Promise.all([cogsLoad, adLoad])
+    await Promise.all([cogsLoad, adLoad, udLoad])
   }
 
   useEffect(() => {
@@ -335,17 +343,28 @@ export default function DailyReportPage() {
   // Tiles are totals: a click jumps to the table with the numbers per store
   // COGS paid (owner, 12 Dec 2026): real money only. USAdrop = orders on an uploaded invoice; ShipGoods = what ShipGoods
   // billed. Not paid = USAdrop orders without an invoice (shipped per Shopify) + ShipGoods orders not billed yet.
+  // From the fast USAdrop order list (owner, 12 Dec 2026: show how many orders aren't paid yet, so we know COGS isn't final)
+  const udMine = (udOrders || []).filter((o) => passes(fStore, o.store))
   const cogsPaid = (() => {
-    let paidEur = 0, sgEur = 0, paid = 0, unpaid = 0, shipped = 0, sgPending = 0
-    for (const r of (orderCogs || []).filter((x) => passes(fStore, x.store))) {
-      paidEur += toEur(r.paid_usd || 0, "USD", r.date, rates)
-      sgEur += toEur(Math.max(0, r.cogs_usd - (r.usadrop_usd || 0)), "USD", r.date, rates)
-      paid += r.paid || 0
-      unpaid += r.unpaid || 0
-      shipped += r.unpaid_shipped || 0
-      sgPending += r.pending || 0
+    let paidEur = 0, paid = 0, unpaid = 0, shipped = 0, missing = 0
+    for (const o of udMine) {
+      if (o.invoiced) { paid++; paidEur += toEur(o.cogs_usd, "USD", o.date, rates) }
+      else { unpaid++; if (o.shipped) shipped++; missing += o.unquoted || 0 }
     }
-    return { eur: paidEur + sgEur, paid, unpaid, shipped, sgPending, hasUsadrop: (orderCogs || []).some((x) => (x.usadrop || 0) > 0) }
+    return { eur: paidEur, paid, unpaid, shipped, missing, total: udMine.length }
+  })()
+  // Same list, per store and day, for the warning banner
+  const unpaidRows = (() => {
+    const m = new Map<string, { store: string; unpaid: number; unpaid_shipped: number; unpaid_missing_items: number }>()
+    for (const o of udMine) {
+      if (o.invoiced) continue
+      const r = m.get(o.store) || { store: o.store, unpaid: 0, unpaid_shipped: 0, unpaid_missing_items: 0 }
+      r.unpaid++
+      if (o.shipped) r.unpaid_shipped++
+      r.unpaid_missing_items += o.unquoted || 0
+      m.set(o.store, r)
+    }
+    return Array.from(m.values())
   })()
   const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
   const toStores = () => jump("store-table")
@@ -363,7 +382,16 @@ export default function DailyReportPage() {
         { label: "AOV", value: hasData && totals.orders > 0 ? fmt(totals.revenue / totals.orders) : "—", sub: hasData ? "Average order value · click to see per store" : undefined, onClick: hasData ? toStores : undefined },
         { label: "Ad spend", value: hasData ? fmt(totals.spend) : "—", sub: hasData ? (adRows.length > 0 ? "Click to see the ad results" : "Click to see per store") : undefined, onClick: hasData ? () => jump(adRows.length > 0 ? "ad-results" : "store-table") : undefined },
         { label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x · click to see per store` : hasData ? "Click to see per store" : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
-        { label: "COGS paid", value: orderCogs ? fmt(cogsPaid.eur) : "—", color: orderCogs && (cogsPaid.unpaid || cogsPaid.sgPending) ? "var(--orange)" : undefined, sub: orderCogs ? [cogsPaid.hasUsadrop ? `${cogsPaid.paid} paid · ${cogsPaid.unpaid} not paid yet (${cogsPaid.shipped} shipped)` : "", cogsPaid.sgPending ? `${cogsPaid.sgPending} not billed by ShipGoods yet` : "", `COGS counted €${Math.round(totals.cogs)}`].filter(Boolean).join(" · ") : "Loading supplier costs…", onClick: hasData ? toStores : undefined },
+        {
+          label: "Orders not paid yet",
+          value: udOrders === null ? "…" : cogsPaid.total === 0 ? "—" : String(cogsPaid.unpaid),
+          color: udOrders && cogsPaid.unpaid > 0 ? "var(--orange)" : udOrders && cogsPaid.total > 0 ? "var(--green)" : undefined,
+          sub: udOrders === null ? "Loading USAdrop orders…"
+            : cogsPaid.total === 0 ? "No USAdrop orders in this period"
+            : cogsPaid.unpaid === 0 ? `All ${cogsPaid.total} USAdrop orders paid (on an invoice): COGS final · ${fmt(cogsPaid.eur)}`
+            : `of ${cogsPaid.total} USAdrop orders · ${cogsPaid.shipped} shipped · COGS not final yet · paid on invoices ${fmt(cogsPaid.eur)} (${cogsPaid.paid})`,
+          onClick: hasData ? toStores : undefined,
+        },
         { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue · click to see per store` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
       ]}
       actions={
@@ -382,7 +410,7 @@ export default function DailyReportPage() {
       ]} />
       <FixBanner />
       <QuoteMismatchBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
-      <UnpaidCogsBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
+      <UnpaidCogsBanner rows={unpaidRows} />
 
       <FilterBar right={fStore.values.length ? <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span> : undefined}>
         <FilterSelect label="Store" options={storeOptions} value={fStore} onChange={setFStore} />
