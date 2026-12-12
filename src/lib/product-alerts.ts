@@ -424,14 +424,17 @@ export const batchNeeded = (a: Alert): boolean => {
   return true
 }
 // Batch order, most critical first (owner, 11 Dec 2026). Within a tier: euros per month at stake.
-// 0 Google rejected it (no traffic at all) · 1 broken live price (GMC price mismatch risk, shoppers see another price)
+// 0 Google rejected it (no traffic at all)
 // · 2 loses money on every sale · 3 urgent drafts (spend, no sales) · 4 Price Ladder step due · 5 other drafts
-// · 6 needed price changes · 9 optional (not in a batch)
+// · 6 needed price changes · 7 variant price fixes · 9 optional (not in a batch)
+// Owner, 12 Dec 2026 ("fix our product prices via product actions, sale price around 28-32% COGS"): variant fixes come
+// AFTER price changes (S&A's 59 variant fixes took the whole 15% and every raise waited). They still have their own
+// extra room up to the 20% maximum (planToday), and a raise on the same product covers its variant fix (onePerProduct).
 export const batchTier = (a: Alert): number => {
   if (!batchNeeded(a)) return 9
   const k = actionOf(a)
   if (k === "fix") return 0
-  if (k === "variants") return 1
+  if (k === "variants") return 7
   if (k === "raise" && a.rule === "Losing money on every sale") return 2
   if (k === "draft") return a.severity === "critical" ? 3 : 5
   if (k === "ladder") return 4
