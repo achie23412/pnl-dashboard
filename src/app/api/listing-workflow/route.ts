@@ -7,6 +7,8 @@ import {
 } from "@/lib/listing-workflow"
 import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange } from "@/lib/gmc-health"
+import { clearUsadropPrices } from "@/lib/usadrop-prices"
+import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote } from "@/lib/product-quotes"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
 export const dynamic = "force-dynamic"
@@ -181,8 +183,26 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(await update({ status: "review" }))
       case "draft": {
         if (j.status !== "approved") throw new Error("Approve the listing first")
-        if (!j.before || !j.after || !j.price) throw new Error("Listing or price missing")
-        const created = await createDraftInShopify({ store: j.store, before: j.before, after: j.after, price: j.price })
+        if (!j.before || !j.after) throw new Error("Listing missing")
+        // Kevin + owner, 12 Dec 2026: Google products are only listed once USAdrop quoted them (Ready for quotation).
+        // The quote sets the price (30% COGS) and compare-at (source's % off, max 70%); not quoted = no draft yet.
+        const quotes = await loadQuotes()
+        const qk = quoteKey(j.store, j.source_url)
+        const quote = quotes.find((x) => x.id === qk)
+        if (!quote) {
+          const src = await fetchQuoteSource(j.source_url)
+          quotes.push({ id: qk, store: j.store, source_url: j.source_url, ...src, listing_job_id: j.id, added_at: now, status: "waiting" })
+          await saveQuotes(quotes)
+          throw new Error("Not quoted by USAdrop yet: added to Ready for quotation. Make the draft once USAdrop has quoted it")
+        }
+        if (quote.status === "waiting") throw new Error("Waiting for USAdrop's quote (Ready for quotation). Make the draft once it's quoted")
+        if (quote.status === "no_stock" || quote.in_stock === false) throw new Error("USAdrop says this product is not in stock: don't list it")
+        const pricing = priceFromQuote(quote, await usdRates())
+        if (!pricing) throw new Error("The quote has no price per item")
+        const created = await createDraftInShopify({ store: j.store, before: j.before, after: j.after, price: pricing.sale, compareAt: pricing.compare_at, onePrice: true })
+        // COGS from the first order on: the quoted price becomes this product's USAdrop price
+        const pidNum = created.id.split("/").pop() || created.id
+        await db.from("usadrop_prices").upsert({ store: j.store, product_id: pidNum, title: j.after.title, price_usd: quote.unit_usd, updated_at: now, updated_by: "listing-quote" }, { onConflict: "store,product_id" }).then(() => clearUsadropPrices(), () => {})
         // Straight after the draft: the competitor's size chart (our sizes, cm) and the right collections. Neither can fail the draft.
         const [chart, cols, photos] = await Promise.all([
           j.source_url ? addSizeChart(j.store, created.id, j.source_url) : Promise.resolve("no size chart: no source link"),
@@ -194,7 +214,8 @@ export async function PATCH(req: NextRequest) {
           shopify_product_id: created.id,
           shopify_admin_url: adminUrl(j.store, created.id),
           error: null,
-          notes: `Draft made · ${photos} · ${chart} · ${cols}`,
+          price: pricing.sale,
+          notes: `Draft made · price ${pricing.sale.toFixed(2)} ${pricing.currency} (30% COGS from USAdrop's quote $${quote.unit_usd})${pricing.compare_at ? `, compare-at ${pricing.compare_at.toFixed(2)}` : ""} · ${photos} · ${chart} · ${cols}`,
         }))
       }
       case "publish": {

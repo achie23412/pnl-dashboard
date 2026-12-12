@@ -1,0 +1,177 @@
+// Ready for quotation (coach Kevin + owner, 12 Dec 2026): "volgende batches beste wel quoten" — every product we
+// want to list in a Google store is quoted by USAdrop BEFORE it's listed. The list lives in sync_status
+// ("product-quotations"); USAdrop fills in the price per item (incl. shipping, USD) and whether it's in stock, on
+// the /quotations page with their supplier login. From that quote the listing gets:
+//   sale price  = 30% COGS (.95 ending) in the store's currency, at today's ECB rate (no rate = no price, never a guess)
+//   compare-at  = the source product's own % off on that price (max 70% off); the source has none = no compare-at
+// A Google listing draft is only made once its product is quoted and in stock (listing-workflow "draft").
+import { getServiceClient } from "@/lib/supabase"
+import { STORE_CURRENCY } from "@/lib/currency"
+import { followCompareAt } from "@/lib/sale-cap"
+
+const KV = "product-quotations"
+export const QUOTE_COGS_TARGET = 0.30 // owner: sale price at 28-32% COGS, aim for 30%
+
+export type ProductQuote = {
+  id: string // store|origin/products/handle
+  store: string
+  source_url: string
+  title: string
+  image: string | null
+  variants: string[]
+  src_price: number | null // lowest variant price at the source
+  src_compare_at: number | null // that variant's compare-at at the source
+  listing_job_id?: number | null
+  added_at: string
+  status: "waiting" | "quoted" | "no_stock"
+  unit_usd?: number | null // USAdrop: price per item incl. shipping, USD
+  in_stock?: boolean | null
+  supplier_note?: string
+  quoted_at?: string
+  quoted_by?: string
+  alerted_at?: string // when the Slack alert listed it
+}
+
+const to95 = (raw: number) => (Math.ceil(raw) - 0.05 >= raw ? Math.ceil(raw) - 0.05 : Math.ceil(raw) + 0.95)
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+export function quoteKey(store: string, url: string): string {
+  try {
+    const u = new URL(url.trim())
+    const parts = u.pathname.split("/")
+    const i = parts.indexOf("products")
+    const handle = i >= 0 ? (parts[i + 1] || "").replace(/\.(json|js)$/, "") : ""
+    return `${store}|${u.origin.toLowerCase()}/products/${handle.toLowerCase()}`
+  } catch {
+    return `${store}|${url.trim().toLowerCase()}`
+  }
+}
+
+export async function loadQuotes(): Promise<ProductQuote[]> {
+  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", KV).maybeSingle()
+  return ((data?.result as { items?: ProductQuote[] } | null)?.items || []) as ProductQuote[]
+}
+
+export async function saveQuotes(items: ProductQuote[]): Promise<void> {
+  const { error } = await getServiceClient().from("sync_status")
+    .upsert({ key: KV, ran_at: new Date().toISOString(), ok: true, result: { items } }, { onConflict: "key" })
+  if (error) throw new Error(error.message)
+}
+
+export async function quoteFor(store: string, url: string): Promise<ProductQuote | null> {
+  const k = quoteKey(store, url)
+  return (await loadQuotes()).find((q) => q.id === k) || null
+}
+
+// The source product (any Shopify store's /products/<handle>): title, photo, variants, price and compare-at
+export async function fetchQuoteSource(url: string): Promise<Pick<ProductQuote, "title" | "image" | "variants" | "src_price" | "src_compare_at">> {
+  const u = new URL(url.trim())
+  const parts = u.pathname.split("/")
+  const i = parts.indexOf("products")
+  const handle = i >= 0 ? (parts[i + 1] || "").replace(/\.(json|js)$/, "") : ""
+  if (!handle) throw new Error("not a Shopify product link (needs /products/<name>)")
+  const res = await fetch(`${u.origin}/products/${handle}.json`, { headers: { "User-Agent": "Mozilla/5.0 (compatible)" } })
+  if (!res.ok) throw new Error(`the store answered ${res.status}`)
+  const p = (await res.json()).product
+  if (!p) throw new Error("no product data at that link")
+  const vs = (p.variants || []) as { title: string; price: string; compare_at_price: string | null }[]
+  const cheapest = vs.filter((v) => Number(v.price) > 0).sort((a, b) => Number(a.price) - Number(b.price))[0]
+  const cmp = cheapest && Number(cheapest.compare_at_price) > Number(cheapest.price) ? Number(cheapest.compare_at_price) : null
+  return {
+    title: p.title || handle,
+    image: p.image?.src || p.images?.[0]?.src || null,
+    variants: vs.map((v) => v.title).filter((t) => t && t !== "Default Title"),
+    src_price: cheapest ? Number(cheapest.price) : null,
+    src_compare_at: cmp,
+  }
+}
+
+// Today's ECB rates (USD → store currency). Throws when they can't be read: no fallback rate (owner: never guess).
+export async function usdRates(): Promise<{ date: string; EUR: number; GBP: number; AUD: number; USD: 1 }> {
+  const res = await fetch("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR,GBP,AUD", { cache: "no-store" })
+  if (!res.ok) throw new Error(`ECB rates not available (${res.status})`)
+  const j = await res.json()
+  if (!j?.rates?.EUR || !j?.rates?.GBP || !j?.rates?.AUD) throw new Error("ECB rates not available")
+  return { date: j.date, EUR: j.rates.EUR, GBP: j.rates.GBP, AUD: j.rates.AUD, USD: 1 }
+}
+
+export type QuotePricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
+
+// Sale price at 30% COGS and the compare-at with the source's % off (max 70%) from a USAdrop quote
+export function priceFromQuote(q: ProductQuote, rates: Awaited<ReturnType<typeof usdRates>>): QuotePricing | null {
+  if (!q.unit_usd || q.unit_usd <= 0) return null
+  const currency = STORE_CURRENCY[q.store] || "USD"
+  const rate = (rates as unknown as Record<string, number>)[currency]
+  if (!rate) return null
+  const cogs = r2(q.unit_usd * rate)
+  const sale = r2(to95(cogs / QUOTE_COGS_TARGET))
+  let compare_at: number | null = null
+  let off_pct: number | null = null
+  if (q.src_price && q.src_compare_at) {
+    compare_at = followCompareAt(q.src_price, q.src_compare_at, sale)
+    off_pct = compare_at ? Math.round((1 - sale / compare_at) * 100) : null
+  }
+  return { currency, cogs, sale, compare_at, off_pct, cogs_pct: Math.round((cogs / sale) * 1000) / 10, rate_date: rates.date }
+}
+
+// ── Live products (owner, 12 Dec 2026: "all my active products i need quotations for… only products that are live…
+// that all our products get quotes eventually"). Live = published on the store's own public feed (as the Listings
+// page). A live product counts as quoted once it has a USAdrop price (usadrop_prices: quote, invoice or agreed).
+// USAdrop's quote here is saved as that product's USAdrop price (updated_by "usadrop-quote", wins over billed /
+// agreed), so COGS and the price rules use it straight away. Stock answers are kept in sync_status "live-quotations".
+export const LIVE_STORES: Record<string, string> = {
+  "Walsh & Farley": "walshandfarley.com",
+  "Carter & Collins": "carterandcollins.com",
+  "Susan & Allen": "susanandallen.com",
+  "Helen Downey": "helendowney.com",
+}
+const LIVE_KV = "live-quotations"
+
+export type LiveProduct = { store: string; id: string; title: string; url: string; image: string | null; variants: string[]; price: number; compare_at: number | null }
+export type LiveAnswer = { store: string; id: string; title: string; unit_usd: number | null; in_stock: boolean; note: string; quoted_at: string; quoted_by: string }
+
+export async function fetchLiveProducts(store: string): Promise<{ products: LiveProduct[]; error?: string }> {
+  const domain = LIVE_STORES[store]
+  const products: LiveProduct[] = []
+  try {
+    for (let page = 1; page <= 40; page++) {
+      const res = await fetch(`https://${domain}/products.json?limit=250&page=${page}`, {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard)" },
+        next: { revalidate: 900 },
+      })
+      if (!res.ok) return { products, error: `${store}: feed returned ${res.status}` }
+      const batch = ((await res.json()).products || []) as { id: number; title: string; handle: string; images: { src: string }[]; variants: { title: string; price: string; compare_at_price: string | null }[] }[]
+      for (const p of batch) {
+        const prices = p.variants.map((v) => Number(v.price)).filter((n) => n > 0)
+        const cmps = p.variants.map((v) => Number(v.compare_at_price) || 0)
+        products.push({
+          store, id: String(p.id), title: p.title, url: `https://${domain}/products/${p.handle}`, image: p.images?.[0]?.src || null,
+          variants: p.variants.map((v) => v.title).filter((t) => t && t !== "Default Title"),
+          price: prices.length ? Math.min(...prices) : 0,
+          compare_at: Math.max(0, ...cmps) || null,
+        })
+      }
+      if (batch.length < 250) break
+    }
+    return { products }
+  } catch (e) {
+    return { products, error: `${store}: ${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
+export async function loadLiveAnswers(): Promise<LiveAnswer[]> {
+  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", LIVE_KV).maybeSingle()
+  return ((data?.result as { items?: LiveAnswer[] } | null)?.items || []) as LiveAnswer[]
+}
+
+export async function saveLiveAnswer(a: LiveAnswer): Promise<void> {
+  const db = getServiceClient()
+  const all = (await loadLiveAnswers()).filter((x) => !(x.store === a.store && x.id === a.id))
+  all.push(a)
+  const { error } = await db.from("sync_status").upsert({ key: LIVE_KV, ran_at: a.quoted_at, ok: true, result: { items: all } }, { onConflict: "key" })
+  if (error) throw new Error(error.message)
+  if (a.in_stock && a.unit_usd && a.unit_usd > 0) {
+    const up = await db.from("usadrop_prices").upsert({ store: a.store, product_id: a.id, title: a.title, price_usd: a.unit_usd, updated_at: a.quoted_at, updated_by: "usadrop-quote" }, { onConflict: "store,product_id" })
+    if (up.error) throw new Error(up.error.message)
+  }
+}

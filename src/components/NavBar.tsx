@@ -65,6 +65,10 @@ function SupplierIssueIcon() {
 function BoxCheckIcon() {
   return <Icon d="M21 16V8l-9-5-9 5v8l9 5 9-5z M3.3 7l8.7 5 8.7-5 M12 22V12" />
 }
+// Hand-drawn: a price tag (products waiting for a supplier quote)
+function QuoteTagIcon() {
+  return <Icon d="M3 12V4h8l10 10-8 8z M7.5 8.5h.01" />
+}
 function HomeIcon() {
   return <Icon d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10" />
 }
@@ -365,6 +369,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/fulfillment-risks", label: "Fulfillment Risks", icon: <FulfillmentRiskIcon /> },
       { href: "/product-confirmations", label: "Product Confirmations", icon: <BoxCheckIcon /> },
       { href: "/supplier-issues", label: "USAdrop Issues", icon: <SupplierIssueIcon /> },
+      { href: "/quotations", label: "Ready for Quotation", icon: <QuoteTagIcon /> },
     ],
   },
   {
@@ -454,6 +459,7 @@ export function NavBar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [supplierBadge, setSupplierBadge] = useState(0)
   const [issueBadge, setIssueBadge] = useState(0)
+  const [quoteBadge, setQuoteBadge] = useState(0)
   const [todoCounts, setTodoCounts] = useState<Record<string, number>>({})
   useEffect(() => {
     const on = (e: Event) => setTodoCounts((e as CustomEvent<TodoPages>).detail.counts)
@@ -650,6 +656,10 @@ export function NavBar() {
           const issuesBadge = () => fetch("/api/supplier-issues?count=1").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setIssueBadge(Number(j.waiting) || 0) }).catch(() => {})
           issuesBadge()
           setInterval(issuesBadge, 120000)
+          // Ready for Quotation: products still waiting for USAdrop's quote
+          const quotesBadge = () => fetch("/api/quotations").then((x) => (x.ok ? x.json() : null)).then((j) => { if (j) setQuoteBadge(Number(j.waiting) || 0) }).catch(() => {})
+          quotesBadge()
+          setInterval(quotesBadge, 300000)
         }
         if (r === "cs" || r === "supplier") return
         const badge = () =>
@@ -725,6 +735,7 @@ export function NavBar() {
   const badgeMap: Record<string, number> = {}
   if (supplierBadge > 0) badgeMap["/supplier-costs"] = supplierBadge
   if (issueBadge > 0) badgeMap["/supplier-issues"] = issueBadge
+  if (quoteBadge > 0) badgeMap["/quotations"] = quoteBadge
   // Customer service only sees its own pages (middleware blocks the rest anyway); nothing until the role is known
   const csPages: readonly string[] = CS_PAGES
   const supplierPages: readonly string[] = SUPPLIER_PAGES

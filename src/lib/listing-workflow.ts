@@ -155,6 +155,8 @@ export async function createDraftInShopify(job: {
   before: SourceProduct
   after: GeneratedListing
   price: number
+  compareAt?: number | null // from the USAdrop quote (Ready for quotation): every variant gets price + this compare-at
+  onePrice?: boolean
 }): Promise<{ id: string; handle: string }> {
   const { before, after, price } = job
   const descriptionHtml =
@@ -168,10 +170,12 @@ export async function createDraftInShopify(job: {
     : [{ name: "Title", values: ["Default Title"] }]
   const variants = (before.variants.length ? before.variants : [{ title: "Default Title", price: String(price), sku: "", options: ["Default Title"] }])
     .map((v) => {
-      const diff = minSrc ? (Number(v.price) || minSrc) - minSrc : 0
+      // Quoted products: one price on every variant (owner rule), compare-at moving with it
+      const diff = !job.onePrice && minSrc ? (Number(v.price) || minSrc) - minSrc : 0
       return {
         optionValues: options.map((o, i) => ({ optionName: o.name, name: v.options[i] || o.values[0] })),
         price: (price + diff).toFixed(2),
+        ...(job.compareAt && job.compareAt > price ? { compareAtPrice: job.compareAt.toFixed(2) } : {}),
       }
     })
 

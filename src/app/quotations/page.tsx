@@ -1,0 +1,321 @@
+"use client"
+// Ready for quotation (Supply Chain). Coach Kevin (Slack, 12 Dec 2026): "volgende batches beste wel quoten… extra tab
+// in dashboard met ready for quotation… extra channel in slack met een automatic alert… Selling price en compare at
+// price aanpassen en heb: 1) goeie cogs 2) weet je of het product op voorraad is". Products for the next listing
+// batches go here first; USAdrop (supplier login) fills in the price per item and stock; the quote sets the sale price
+// (30% COGS) and compare-at, and the Listing Workflow only makes the Google draft once it's quoted and in stock.
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { PageShell } from "@/components/PageShell"
+import { PillSelect, FilterBar } from "@/components/PillSelect"
+import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+
+type Pricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
+type Item = {
+  id: string; store: string; source_url: string; title: string; image: string | null; variants: string[]
+  src_price?: number | null; src_compare_at?: number | null; added_at: string
+  status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; in_stock: boolean | null; supplier_note: string
+  quoted_at: string | null; quoted_by?: string; alerted_at?: string; listing_job_id?: number | null; pricing?: Pricing | null
+}
+const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
+const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
+const money = (n: number, c: string) => `${SYM[c] || ""}${n.toFixed(2)}`
+const input = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
+const STATUS = { waiting: { label: "Waiting for quote", tone: "amber" as const }, quoted: { label: "Quoted · in stock", tone: "green" as const }, no_stock: { label: "Not in stock", tone: "red" as const } }
+
+function QuoteCell({ title, unit0, stock0, note0, open, payload, onSaved }: { title: string; unit0: number | null; stock0: boolean | null; note0: string; open: boolean; payload: Record<string, unknown>; onSaved: (msg: string, err?: boolean) => void }) {
+  const [unit, setUnit] = useState(unit0 != null ? String(unit0) : "")
+  const [stock, setStock] = useState(stock0 !== false)
+  const [note, setNote] = useState(note0 || "")
+  const [busy, setBusy] = useState(false)
+  const changed = unit !== (unit0 != null ? String(unit0) : "") || stock !== (stock0 !== false) || note !== (note0 || "") || open
+  const save = async () => {
+    setBusy(true)
+    try {
+      const r = await fetch("/api/quotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, unit_usd: unit, in_stock: stock, note }) })
+      const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }))
+      if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
+      onSaved(`Saved: ${title}`)
+    } catch (e) { onSaved(e instanceof Error ? e.message : String(e), true) }
+    setBusy(false)
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-1">
+        <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>$</span>
+        <input value={unit} onChange={(e) => setUnit(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="per item" inputMode="decimal" className="w-[78px] px-2 py-1 rounded-lg text-[13px]" style={input} />
+      </div>
+      <label className="flex items-center gap-1 text-[12px] cursor-pointer">
+        <input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} /> In stock
+      </label>
+      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="w-[140px] px-2 py-1 rounded-lg text-[12px]" style={input} />
+      <Button size="sm" variant={changed ? "primary" : "secondary"} disabled={busy || !changed} onClick={save}>{busy ? "Saving…" : open ? "Save quote" : "Update"}</Button>
+    </div>
+  )
+}
+
+type Live = {
+  store: string; id: string; title: string; url: string; image: string | null; variants: string[]
+  status: "needs_quote" | "has_price" | "no_stock"; usadrop_usd: number | null; usadrop_source: "quote" | "billed" | "agreed" | null; usadrop_at: string | null
+  in_stock: boolean | null; note: string; quoted_at: string | null; quoted_by: string | null; price?: number; compare_at?: number | null; cogs_pct?: number | null
+}
+const CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & Collins": "GBP", "Susan & Allen": "USD", "Helen Downey": "AUD" }
+const LIVE_STATUS = { needs_quote: { label: "Needs quote", tone: "amber" as const }, has_price: { label: "Has USAdrop price", tone: "green" as const }, no_stock: { label: "Not in stock", tone: "red" as const } }
+const SOURCE = { quote: "quote", billed: "billed on an invoice", agreed: "agreed price" }
+
+// Every live (published) product of the USAdrop stores: the ones without a USAdrop price still need a quote
+function LiveTab({ role, setMsg }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void }) {
+  const [rows, setRows] = useState<Live[] | null>(null)
+  const [errors, setErrors] = useState<string[]>([])
+  const [store, setStore] = useState("All")
+  const [status, setStatus] = useState("needs_quote")
+  const [q, setQ] = useState("")
+  const [shown, setShown] = useState(100)
+  const load = useCallback(() => {
+    fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (j.error) { setMsg({ tone: "error", text: j.error }); setRows([]); return }
+      setRows(j.rows || []); setErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
+    }).catch((e) => { setMsg({ tone: "error", text: String(e) }); setRows([]) })
+  }, [setMsg])
+  useEffect(() => { load() }, [load])
+  const supplier = role === "supplier"
+  const inStore = (rows || []).filter((r) => store === "All" || r.store === store)
+  const list = inStore.filter((r) => (status === "All" || r.status === status) && (!q || r.title.toLowerCase().includes(q.toLowerCase())))
+  const n = (s: string) => inStore.filter((r) => r.status === s).length
+  const total = inStore.length
+  const done = n("has_price")
+  if (!rows) return <Loading>Reading the live products of every store…</Loading>
+  return (
+    <>
+      {errors.map((e) => <Notice key={e} tone="warning">{e}</Notice>)}
+      <div className="flex flex-wrap gap-2 mb-3">
+        {(["needs_quote", "has_price", "no_stock"] as const).map((s) => (
+          <button key={s} onClick={() => { setStatus(status === s ? "All" : s); setShown(100) }} className="glass rounded-2xl px-4 py-2.5 text-left" style={status === s ? { boxShadow: "0 0 0 2px #64b5ff" } : undefined}>
+            <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>{LIVE_STATUS[s].label}</div>
+            <div className="text-[18px] font-semibold">{n(s)}</div>
+          </button>
+        ))}
+        <div className="glass rounded-2xl px-4 py-2.5">
+          <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>Live products with a USAdrop price</div>
+          <div className="text-[18px] font-semibold">{total ? Math.round((done / total) * 100) : 0}% <span className="text-[12px] font-normal" style={{ color: "var(--text-muted)" }}>{done} of {total}</span></div>
+        </div>
+      </div>
+      <FilterBar right={<input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-full text-[13px]" style={input} />}>
+        <PillSelect value={store} onChange={(v) => { setStore(v); setShown(100) }} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
+        <PillSelect value={status} onChange={(v) => { setStatus(v); setShown(100) }} options={[{ value: "All", label: "All live products" }, { value: "needs_quote", label: "Needs quote" }, { value: "has_price", label: "Has USAdrop price" }, { value: "no_stock", label: "Not in stock" }]} />
+      </FilterBar>
+      {!list.length ? <EmptyState title={status === "needs_quote" && !q ? "Every live product has a USAdrop price" : "Nothing with these filters"} /> : (
+        <Panel pad={false}>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead><tr>
+                <th className={TH + " text-left"}>Product</th>
+                <th className={TH + " text-left"}>Store</th>
+                <th className={TH + " text-left"}>Status</th>
+                <th className={TH + " text-left"}>{supplier ? "Your quote (per item, incl. shipping)" : "USAdrop quote"}</th>
+                {!supplier && <th className={TH + " text-right"}>Our price</th>}
+                {!supplier && <th className={TH + " text-right"}>COGS %</th>}
+              </tr></thead>
+              <tbody>
+                {list.slice(0, shown).map((r) => (
+                  <tr key={`${r.store}|${r.id}`} style={ROW_BORDER}>
+                    <td className={TD}>
+                      <div className="flex items-center gap-3 min-w-[260px]">
+                        {r.image ? <img src={r.image} alt="" loading="lazy" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
+                        <div className="min-w-0">
+                          <a href={r.url} target="_blank" rel="noreferrer" className="font-medium hover:underline line-clamp-2">{r.title}</a>
+                          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>{r.variants.length ? `${r.variants.length} variant${r.variants.length === 1 ? "" : "s"}: ${r.variants.slice(0, 6).join(", ")}${r.variants.length > 6 ? "…" : ""}` : "One variant"}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className={TD + " whitespace-nowrap"}>{r.store}</td>
+                    <td className={TD}>
+                      <Badge tone={LIVE_STATUS[r.status].tone}>{LIVE_STATUS[r.status].label}</Badge>
+                      {r.usadrop_usd != null && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>${r.usadrop_usd.toFixed(2)} · {SOURCE[r.usadrop_source || "quote"]}{r.usadrop_at ? `, ${day(r.usadrop_at)}` : ""}</div>}
+                    </td>
+                    <td className={TD}>
+                      <QuoteCell title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} open={r.status === "needs_quote"} payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                    </td>
+                    {!supplier && <td className={TD + " text-right whitespace-nowrap"}>{r.price ? money(r.price, CUR[r.store]) : "–"}{r.compare_at ? <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>was {money(r.compare_at, CUR[r.store])}</div> : null}</td>}
+                    {!supplier && <td className={TD + " text-right"} style={{ color: r.cogs_pct == null ? "var(--text-muted)" : r.cogs_pct > 32 ? "var(--red)" : r.cogs_pct >= 28 ? "var(--green)" : "var(--text)" }}>{r.cogs_pct != null ? `${r.cogs_pct}%` : "–"}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {list.length > shown && <div className="p-3 text-center"><Button size="sm" onClick={() => setShown(shown + 200)}>Show more ({list.length - shown} left)</Button></div>}
+        </Panel>
+      )}
+    </>
+  )
+}
+
+export default function QuotationsPage() {
+  const [items, setItems] = useState<Item[] | null>(null)
+  const [role, setRole] = useState<string | null>(null)
+  const [rateError, setRateError] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null)
+  const [store, setStore] = useState("All")
+  const [status, setStatus] = useState("All")
+  const [addStore, setAddStore] = useState(STORES[0])
+  const [urls, setUrls] = useState("")
+  const [busy, setBusy] = useState("")
+  const [tab, setTab] = useState<"new" | "live">("new")
+
+  const load = useCallback(() => {
+    fetch("/api/quotations", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (j.error) { setMsg({ tone: "error", text: j.error }); setItems([]); return }
+      setItems(j.items || []); setRole(j.role); setRateError(j.rate_error || null)
+    }).catch((e) => { setMsg({ tone: "error", text: String(e) }); setItems([]) })
+  }, [])
+  useEffect(() => { load() }, [load])
+
+  const post = async (body: Record<string, unknown>, label: string) => {
+    setBusy(label); setMsg(null)
+    try {
+      const r = await fetch("/api/quotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }))
+      if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
+      return j
+    } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }); return null } finally { setBusy("") }
+  }
+  const added = (j: { added?: string[]; problems?: string[] } | null) => {
+    if (!j) return
+    setMsg({ tone: j.problems?.length ? "info" : "success", text: `Added ${j.added?.length || 0} product${j.added?.length === 1 ? "" : "s"}.${j.problems?.length ? ` Not added: ${j.problems.join(" · ")}` : ""}` })
+    load()
+  }
+
+  const owner = role === "owner"
+  const supplier = role === "supplier"
+  const list = useMemo(() => (items || []).filter((i) => (store === "All" || i.store === store) && (status === "All" || i.status === status)), [items, store, status])
+  const waiting = (items || []).filter((i) => i.status === "waiting").length
+  const quoted = (items || []).filter((i) => i.status === "quoted").length
+  const noStock = (items || []).filter((i) => i.status === "no_stock").length
+
+  return (
+    <PageShell
+      title="Ready for Quotation"
+      breadcrumb="Supply Chain → Ready for Quotation"
+      description={supplier
+        ? "New listings: products we want to list. Live products: products already on our stores without a price from you yet. Per product, please fill in the price per item including shipping (USD; different prices per variant = the highest) and tick whether it's in stock, then click Save quote."
+        : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). The Listing Workflow only makes a Google draft once the product is quoted and in stock. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once."}
+      stats={tab === "live" ? undefined : [
+        { label: "Waiting for quote", value: String(waiting), color: waiting ? "var(--amber)" : undefined, onClick: () => setStatus(status === "waiting" ? "All" : "waiting"), active: status === "waiting" },
+        { label: "Quoted · in stock", value: String(quoted), onClick: () => setStatus(status === "quoted" ? "All" : "quoted"), active: status === "quoted" },
+        { label: "Not in stock", value: String(noStock), onClick: () => setStatus(status === "no_stock" ? "All" : "no_stock"), active: status === "no_stock" },
+      ]}
+      actions={owner ? (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={!!busy} onClick={async () => added(await post({ action: "sync" }, "sync"))}>{busy === "sync" ? "Adding…" : "Add from Listing Workflow"}</Button>
+          <Button size="sm" variant="primary" disabled={!!busy || !waiting} onClick={async () => {
+            if (!window.confirm(`Post in Slack #usadrop-quotations: "${waiting} products ready for quotation in the dashboard, check the list"?`)) return
+            const j = await post({ action: "alert" }, "alert")
+            if (j) { setMsg({ tone: "success", text: `Posted in Slack: ${j.posted} products ready for quotation.` }); load() }
+          }}>{busy === "alert" ? "Posting…" : `Send ${waiting} to USAdrop (Slack)`}</Button>
+        </div>
+      ) : undefined}
+    >
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      <div className="flex gap-1 mb-4 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+        {([["new", `New listings${waiting ? ` (${waiting})` : ""}`], ["live", "Live products"]] as const).map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
+        ))}
+      </div>
+      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} /> : <>
+      {owner && rateError && <Notice tone="warning">Sale prices can&apos;t be worked out right now: {rateError}. No fallback rate is used.</Notice>}
+
+      {owner && (
+        <Panel title="Add products for quotation" sub="Paste the product links you want to list (one per line). The photo, variants and the source's price and compare-at are read from the link." className="mb-4">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-[13px]">Store <PillSelect value={addStore} onChange={setAddStore} options={STORES.map((s) => ({ value: s, label: s }))} /></div>
+            <textarea value={urls} onChange={(e) => setUrls(e.target.value)} rows={4} placeholder="https://competitor.com/products/…" className="w-full px-3 py-2 rounded-xl text-[13px]" style={input} />
+            <div><Button size="sm" variant="primary" disabled={!!busy || !urls.trim()} onClick={async () => { const j = await post({ action: "add", store: addStore, urls }, "add"); if (j) setUrls(""); added(j) }}>{busy === "add" ? "Adding…" : "Add to the list"}</Button></div>
+          </div>
+        </Panel>
+      )}
+
+      <FilterBar>
+        <PillSelect value={store} onChange={setStore} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
+        <PillSelect value={status} onChange={setStatus} options={[{ value: "All", label: "All" }, { value: "waiting", label: "Waiting for quote" }, { value: "quoted", label: "Quoted · in stock" }, { value: "no_stock", label: "Not in stock" }]} />
+      </FilterBar>
+
+      {!items ? <Loading /> : !list.length ? (
+        <EmptyState title={items.length ? "Nothing with these filters" : "No products for quotation yet"}>
+          {owner ? "Paste product links above, or add the products from the Listing Workflow." : "New products will show up here."}
+        </EmptyState>
+      ) : (
+        <Panel pad={false}>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead><tr>
+                <th className={TH + " text-left"}>Product</th>
+                <th className={TH + " text-left"}>Store</th>
+                <th className={TH + " text-left"}>Status</th>
+                <th className={TH + " text-left"}>{supplier ? "Your quote (per item, incl. shipping)" : "USAdrop quote"}</th>
+                {!supplier && <th className={TH + " text-right"}>Sale price (30% COGS)</th>}
+                {!supplier && <th className={TH + " text-right"}>Compare-at</th>}
+                {owner && <th className={TH}></th>}
+              </tr></thead>
+              <tbody>
+                {list.map((it) => (
+                  <tr key={it.id} style={ROW_BORDER}>
+                    <td className={TD}>
+                      <div className="flex items-center gap-3 min-w-[260px]">
+                        {it.image ? <img src={it.image} alt="" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
+                        <div className="min-w-0">
+                          <a href={it.source_url} target="_blank" rel="noreferrer" className="font-medium hover:underline line-clamp-2">{it.title}</a>
+                          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                            {it.variants.length ? `${it.variants.length} variant${it.variants.length === 1 ? "" : "s"}: ${it.variants.slice(0, 6).join(", ")}${it.variants.length > 6 ? "…" : ""}` : "One variant"} · added {day(it.added_at)}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className={TD + " whitespace-nowrap"}>{it.store}</td>
+                    <td className={TD}>
+                      <Badge tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Badge>
+                      {it.quoted_at && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{it.quoted_by ? `${it.quoted_by}, ` : ""}{day(it.quoted_at)}</div>}
+                      {owner && it.status === "waiting" && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{it.alerted_at ? `Sent to USAdrop ${day(it.alerted_at)}` : "Not sent to USAdrop yet"}</div>}
+                    </td>
+                    <td className={TD}>
+                      <QuoteCell title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                    </td>
+                    {!supplier && (
+                      <td className={TD + " text-right whitespace-nowrap"}>
+                        {it.pricing && it.status === "quoted" ? (
+                          <>
+                            <div className="font-semibold">{money(it.pricing.sale, it.pricing.currency)}</div>
+                            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>COGS {money(it.pricing.cogs, it.pricing.currency)} = {it.pricing.cogs_pct}%</div>
+                          </>
+                        ) : <span style={{ color: "var(--text-muted)" }}>{it.status === "no_stock" ? "Don't list" : "After the quote"}</span>}
+                      </td>
+                    )}
+                    {!supplier && (
+                      <td className={TD + " text-right whitespace-nowrap"}>
+                        {it.pricing && it.status === "quoted" ? (it.pricing.compare_at ? (
+                          <>
+                            <div>{money(it.pricing.compare_at, it.pricing.currency)}</div>
+                            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>{it.pricing.off_pct}% off, like the source</div>
+                          </>
+                        ) : <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>None (source has no sale)</span>) : "–"}
+                      </td>
+                    )}
+                    {owner && (
+                      <td className={TD}>
+                        <button className="text-[12px] underline" style={{ color: "var(--text-muted)" }} disabled={!!busy} onClick={async () => {
+                          if (!window.confirm(`Take "${it.title}" off the quotation list?`)) return
+                          if (await post({ action: "remove", id: it.id }, "remove")) load()
+                        }}>Remove</button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
+      </>}
+      {owner && tab === "new" && <div className="text-[11.5px] mt-3" style={{ color: "var(--text-muted)" }}>Sale price = USAdrop&apos;s price per item ÷ 0.30 in the store&apos;s currency at today&apos;s ECB rate, .95 ending; one price on every variant. Compare-at keeps the source product&apos;s % off (max 70% off). When the Listing Workflow makes the draft, the quote also becomes the product&apos;s USAdrop price for COGS.</div>}
+    </PageShell>
+  )
+}
