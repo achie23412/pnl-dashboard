@@ -5,9 +5,10 @@ import { runCogsSlack } from "@/lib/cogs-slack"
 import { runAddressSlack } from "@/lib/address-slack"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
 import { runTrackingSlack } from "@/lib/tracking-slack"
+import { runCsLogSlack, runSupplierIssuesSlack } from "@/lib/backend-slack"
 
 export const dynamic = "force-dynamic"
-export const maxDuration = 180
+export const maxDuration = 300 // price + address + COGS + agreed + open orders + CS log + USAdrop issues (Slack, every 2 h)
 
 // Every 2 hours in the day: read the supplier's replies in #price-deductions (one reminder after 48 h),
 // then post products that reached 20 (or 60) units in 30 days. See src/lib/price-slack.ts.
@@ -32,7 +33,11 @@ export async function GET(req: NextRequest) {
     // Open-order issues (no tracking 48 h+, tracking stuck 3+ days) → #open-orders / #usadrop-open-orders (by order number),
     // one thread per order in the pinned format, later steps as replies in it (owner, 13 Dec 2026; src/lib/tracking-slack.ts)
     const tracking = await runTrackingSlack().catch(err)
-    return NextResponse.json({ ...price, overcharge, address, cogs, agreed, tracking })
+    // Refunds / store credits with a supplier problem → #quality-check / #sizing / #order-updates / #open-orders (usadrop- twin
+    // by order number), and the USAdrop Issues page → #usadrop-open-orders / #usadrop-supplier-discussions (src/lib/backend-slack.ts)
+    const cslog = await runCsLogSlack().catch(err)
+    const issues = await runSupplierIssuesSlack(req.nextUrl.origin).catch(err)
+    return NextResponse.json({ ...price, overcharge, address, cogs, agreed, tracking, cslog, issues })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

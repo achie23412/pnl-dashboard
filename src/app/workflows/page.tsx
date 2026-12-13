@@ -18,36 +18,175 @@ type Data = {
 }
 type Tone = "green" | "amber" | "red" | "grey" | "blue"
 
-// The real Slack channels (Lume workspace). Who uses them and what goes in them.
-const SLACK: { group: string; channels: [string, string][] }[] = [
+// Slack channel SOPs (owner, 13 Dec 2026: "for our customer support for all our slackchannels make workflows sop for how
+// each chat works and what they should do"). Every supplier topic has two twin channels: USAdrop (#usadrop-…) for the Google
+// stores from their switch order on (W&F #1133, C&C #1064, S&A #51037, Helen Downey all) and ShipGoods (no prefix) for Lumé
+// and older Google orders. The order number decides the channel (src/lib/slack-channels.ts). Bot posts come from the
+// "PnL Coach Report" app, every 2 hours 08:45–20:45 (Amsterdam) unless said otherwise.
+type SlackSop = {
+  ch: string // channel name(s)
+  what: string // what the chat is for
+  bot: string // what the dashboard posts by itself ("" = nothing)
+  format?: string // the pinned format / what a bot post looks like (only where known)
+  steps: string[] // what the team does
+  done: string // when it's finished
+  check: string // when to look
+}
+const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
   {
     group: "Team",
+    note: "Our own channels. No supplier in them.",
     channels: [
-      ["#keano-backend", "Back-end team with Keano: escalations, refunds above Stage 3, chargebacks (same day), Google / Shopify / app emails, and your summary at the end of every shift"],
-      ["#cs-angel", "Customer service with Angel: questions about emails and replies"],
+      {
+        ch: "#keano-backend",
+        what: "The back-end team with Keano: anything you can't or may not decide yourself.",
+        bot: "",
+        steps: [
+          "Post escalations here: refunds above Stage 3, every new chargeback (same day), lawyer or legal threats, emails from Google, Shopify or apps.",
+          "Wait for a yes before you send or refund anything above Stage 3.",
+          "At the end of every shift: post a short summary (emails answered, refunds given, open problems).",
+        ],
+        done: "Keano answered in the thread and you did what he said.",
+        check: "Before every big refund, and at the end of every shift",
+      },
+      {
+        ch: "#cs-angel",
+        what: "Customer service with Angel: questions about emails, replies and customers.",
+        bot: "",
+        steps: [
+          "Ask here when you're not sure how to answer an email.",
+          "Paste the email (or the order number) and your draft; Angel checks it.",
+        ],
+        done: "Angel answered; you sent the reply to the customer.",
+        check: "Start of shift, then every 2 hours",
+      },
     ],
   },
   {
-    group: "Supplier: USAdrop (Google stores, after the switch) and ShipGoods (Lumé, older Google orders)",
+    group: "Supplier: USAdrop (#usadrop-…, Google stores) and ShipGoods (same name without usadrop-, Lumé and older Google orders)",
+    note: "The supplier reads and answers in these channels. Always answer in the THREAD of the post, never as a new post: one thread per order or product.",
     channels: [
-      ["#usadrop-quality-check", "USAdrop: broken, wrong or damaged items. Post the photo and order number"],
-      ["#usadrop-price-deductions", "USAdrop: price problems and volume discounts"],
-      ["#quality-check", "ShipGoods: broken, wrong or damaged items. Post the photo and order number"],
-      ["#order-updates", "Tracking, lost or late parcels"],
-      ["#open-orders", "Orders that are not shipped yet"],
-      ["#address-errors", "Wrong or missing address on an order"],
-      ["#sizing", "Size problems and size charts"],
-      ["#price-deductions", "ShipGoods: price problems and volume discounts"],
-      ["#supplier-payments", "Invoices and payments"],
-      ["#supplier-discussions", "Everything else for the supplier"],
+      {
+        ch: "#usadrop-open-orders · #open-orders",
+        what: "Orders that are not shipped yet: no tracking, open too long, or a sizing issue on an order.",
+        bot: "Every paid order with no tracking after 48 hours gets ONE post (its own thread). Reminders come as replies in that thread, each once: 3 days, 5 days (past the ship time), 7 days (over the limit). When tracking appears the bot replies \"Tracking added\". Also posted here: a refund logged as \"Out of stock\", and every USAdrop Issues page issue with an order number (both as a reply in the order's thread when it has one).",
+        format: "#Order | Store | Order date | Issue | Tracking. Supplier replies within 24 h with the reason and the expected ship date. Orders ship within 5 days, never unfulfilled longer than 7 days. ✅ on the post = shipped / resolved.",
+        steps: [
+          "Read the supplier's answer in each thread. No answer after 24 hours: reply in the thread and tag the supplier.",
+          "The customer emails about it: give the ship date the supplier gave (never guess one).",
+          "7 days and still not shipped: tell the customer, offer a full refund or to wait (cancellation before dispatch = full refund, no fees). Refunds above Stage 3: ask in #keano-backend first.",
+          "Sizing issue on an order (customer asks to change size before shipping): post it by hand in the same format, Issue = \"Size change to …\".",
+          "Shipped or solved: put ✅ on the post.",
+        ],
+        done: "The order has tracking (the bot replies) and the post has ✅.",
+        check: "Start of shift, then every 2 hours",
+      },
+      {
+        ch: "#usadrop-address-errors · #address-errors",
+        what: "Orders that can't ship because the address is wrong or incomplete.",
+        bot: "Each new ShipGoods address error is posted with the customer's name, email, phone, the address as entered and a ready-to-send email. USAdrop has no address-error feed the dashboard can read: when USAdrop reports a wrong address, they post it here themselves and you do the same steps.",
+        format: "Store #order · name · email · phone, \"Address as entered\", the problem, and the email text",
+        steps: [
+          "Copy the email from the post and send it to the customer the same day (from the store's inbox).",
+          "When the customer answers: put the corrected address in the post's thread for the supplier.",
+          "Put ✅ on the post when the supplier confirms.",
+        ],
+        done: "Corrected address in the thread and ✅ on the post.",
+        check: "Start of shift, then every 2 hours",
+      },
+      {
+        ch: "#usadrop-quality-check · #quality-check",
+        what: "Quality: checks on products that sell, and broken, wrong or damaged items.",
+        bot: "Every product that reaches 5 sales gets one post with the quality checklist. The supplier answers in the thread within 48 hours (photos of fabric, stitching, size chart, on-model, daylight colour, packaging, and if they recommend it). The Quality Checks page reads the answer. And every refund or store credit you log as Not as described, Damaged, Bad quality, Wrong item, Missing item or Extra item is posted here by itself (one post per order: order, product, what happened, tracking).",
+        format: "Quality check: product · store · sales, link and photo, then the 8-point checklist",
+        steps: [
+          "A customer sends a broken, wrong or damaged item: get a photo and log the refund (or store credit) with the right reason and what happened. The bot posts it here; then add the customer's photos in that post's thread.",
+          "Same product with 2 complaints in 7 days: it shows on Risky Products; tell the supplier in that product's thread.",
+          "Check the Quality Checks page: a product still \"Waiting\" after 48 hours, reply in its thread and tag the supplier.",
+        ],
+        done: "The supplier sent everything (the page says Done), or answered the complaint.",
+        check: "Once a day",
+      },
+      {
+        ch: "#usadrop-order-updates · #order-updates",
+        what: "Shipped orders with a problem: lost, late, stuck tracking, returned to sender.",
+        bot: "Every refund or store credit you log as Never received, Delay in delivery, No track and trace, Returned to sender, Returned order, Refused / not collected or Return to China is posted here by itself, with the order's tracking from Shopify (one post per order; a second problem on the same order is a reply).",
+        format: "#Order | Store | Order date | Issue | Tracking, then the product and what happened",
+        steps: [
+          "No tracking update for 7 days, or delivered but the customer has nothing: open Supplier Cases, add the order number and tracking.",
+          "Not refunded yet (you're still checking): post the order number and tracking here yourself, one post per order. Once you log the refund the bot replies in that order's own post, so don't post it twice.",
+          "Tell the customer we are checking with the delivery company.",
+          "The supplier answers in the thread: update the customer. Lost = new item sent or full refund (never the goodwill ladder).",
+        ],
+        done: "The parcel arrived, or a new one was sent / the customer refunded, and ✅ on the post.",
+        check: "Once a day",
+      },
+      {
+        ch: "#usadrop-sizing · #sizing",
+        what: "Size problems on products: wrong size chart, runs small/big, wrong size sent.",
+        bot: "Every refund or store credit you log as Too small, Too big or Wrong size received is posted here by itself (order, product and size, what happened), asking the supplier for the real measurements.",
+        format: "#Order | Store | Order date | Issue | Tracking, then the product (size) and what happened",
+        steps: [
+          "Log the refund with the exact sizing reason and the customer's measurements or size in the note: the bot posts it.",
+          "Wrong size sent (not what was ordered): it's a supplier error, full remedy for the customer; post the order number and photo of the label here.",
+          "Ask the supplier for the real measurements; give them to the owner to fix the size chart.",
+        ],
+        done: "The supplier answered and the size chart is fixed.",
+        check: "Once a day",
+      },
+      {
+        ch: "#usadrop-price-deductions · #price-deductions",
+        what: "Asking the supplier for a better price.",
+        bot: "Products that reach 20 units in 30 days (and again at 60) and products with COGS above 32% (max 5 a day) are posted, one per product. The supplier replies in the thread; no reply in 48 hours = one reminder by the bot.",
+        format: "Supplier's reply: Old price | New price | Supplier | Valid from (the dashboard reads it into Price Deductions)",
+        steps: [
+          "Nothing to do for the team: the owner follows these up on the Price Deductions page.",
+          "The supplier asks a question in a thread: tag Keano.",
+        ],
+        done: "The supplier replied in the format (the page shows Agreed + the new price).",
+        check: "Owner: once a day",
+      },
+      {
+        ch: "#usadrop-supplier-payments · #supplier-payments",
+        what: "Invoices and payments: when the supplier charged us MORE than quoted or agreed.",
+        bot: "Every order charged above the quote or the agreed price (over $0.50 and 3%) is posted once, asking for the difference back as a credit. Charged less: never posted.",
+        format: "Order # | Amount (USD) | Reason. ✅ on the post = credit paid.",
+        steps: [
+          "Nothing to do for the team: the owner checks the credit on the next invoice.",
+          "The supplier disagrees in a thread: tag Keano.",
+        ],
+        done: "The credit is on the invoice and ✅ on the post.",
+        check: "Owner: once a day",
+      },
+      {
+        ch: "#usadrop-quotations",
+        what: "New and live products that need a USAdrop price before we list or raise them.",
+        bot: "When the owner clicks \"Send to USAdrop (Slack)\" on Ready for Quotation: how many products wait for a quote, with the link.",
+        format: "USAdrop fills in on the Ready for Quotation page: price per item incl. shipping (USD) and in stock yes/no",
+        steps: ["Nothing to do for the team."],
+        done: "Every product on Ready for Quotation has a price.",
+        check: "Owner",
+      },
+      {
+        ch: "#usadrop-supplier-discussions · #supplier-discussions",
+        what: "Everything else for the supplier that has no channel above (new products, stock, holidays, processes).",
+        bot: "Every USAdrop Issues page issue WITHOUT an order number is posted here. New messages, Keano's approve / reject and \"resolved\" follow as replies in its thread.",
+        steps: [
+          "Use it only when no channel above fits.",
+          "Order problems never go here: use open orders, address errors, order updates or quality check.",
+        ],
+        done: "The supplier answered in the thread.",
+        check: "Once a day",
+      },
     ],
   },
   {
     group: "Owner only",
+    note: "Not for the team.",
     channels: [
-      ["#ascend-keano", "Coach Kevin (Ascend)"],
-      ["#oak_keano_walsh-and-farley", "OAK Media, Walsh & Farley ads. The daily P&L image is posted here at 09:00"],
-      ["#keano-saabir", "Meta media buying with Saabir"],
+      { ch: "#ascend-keano", what: "Coach Kevin (Ascend).", bot: "", format: "", steps: [], done: "", check: "" },
+      { ch: "#oak_keano_walsh-and-farley", what: "OAK Media, Walsh & Farley ads.", bot: "The daily P&L image at 09:00.", format: "", steps: [], done: "", check: "" },
+      { ch: "#keano-saabir", what: "Meta media buying with Saabir.", bot: "", format: "", steps: [], done: "", check: "" },
     ],
   },
 ]
@@ -227,6 +366,18 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     ],
     slack: "Nothing to post",
     href: "/inbox-queue",
+  },
+  {
+    name: "Check the Slack supplier channels",
+    when: "Start of shift, then every 2 hours",
+    steps: [
+      "Open #usadrop-open-orders and #open-orders: read the supplier's answers in each order's thread. No answer after 24 hours: reply in the thread and tag them.",
+      "Open #usadrop-address-errors and #address-errors: email every new customer the same day (the email text is in the post).",
+      "Always answer in the post's thread, never as a new post. Solved: ✅ on the post.",
+      "What each channel is for and what to do: see \"Slack channels: how each chat works\" below.",
+    ],
+    slack: "Answer in the threads",
+    href: "#slack-sop",
   },
   {
     name: "Write down refunds",
@@ -507,19 +658,43 @@ export default function WorkflowsPage() {
               </table>
             </div>
           </Panel>
-          <Panel title="Slack channels" sub="Our real channels in the Lume Slack. Lumé ships with ShipGoods, which has no Slack channel: email them." pad={false} className="mb-4">
+          <div id="slack-sop" />
+          <Panel title="Slack channels: how each chat works (SOP)" sub="Supplier topics have two twin channels: #usadrop-… for the Google stores (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all) and the same name without usadrop- for ShipGoods (Lumé and older Google orders). The order number decides which one. Always answer in the post's thread." pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
+                <thead>
+                  <tr style={{ color: "var(--text-dim)" }}>
+                    <th className={`${TH} text-left`}>Channel</th>
+                    <th className={`${TH} text-left`}>What comes in</th>
+                    <th className={`${TH} text-left`}>What you do</th>
+                    <th className={`${TH} text-left`}>Done when · check</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  {SLACK.map((g) => (
+                  {SLACK_SOP.map((g) => (
                     <Fragment key={g.group}>
                       <tr style={ROW_BORDER}>
-                        <td colSpan={2} className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>{g.group}</td>
+                        <td colSpan={4} className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>{g.group}<span className="font-normal"> · {g.note}</span></td>
                       </tr>
-                      {g.channels.map(([ch, use]) => (
-                        <tr key={ch} className="row-hover" style={ROW_BORDER}>
-                          <td className={`${TD} font-medium whitespace-nowrap`} style={{ color: "var(--text)" }}>{ch}</td>
-                          <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{use}</td>
+                      {g.channels.map((c) => (
+                        <tr key={c.ch} className="row-hover align-top" style={ROW_BORDER}>
+                          <td className={`${TD} align-top`}>
+                            <div className="font-medium" style={{ color: "var(--text)" }}>{c.ch}</div>
+                            <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>{c.what}</div>
+                          </td>
+                          <td className={`${TD} align-top text-[11.5px]`} style={{ color: "var(--text-muted)" }}>
+                            {c.bot ? <div><b style={{ color: "var(--text)" }}>Bot:</b> {c.bot}</div> : <div><b style={{ color: "var(--text)" }}>By hand</b> (no bot posts)</div>}
+                            {c.format && <div className="mt-1"><b style={{ color: "var(--text)" }}>Format:</b> {c.format}</div>}
+                          </td>
+                          <td className={`${TD} align-top text-[11.5px]`} style={{ color: "var(--text-muted)" }}>
+                            {c.steps.length ? (
+                              <ol className="list-decimal pl-4 space-y-0.5">{c.steps.map((st, i) => <li key={i}>{st}</li>)}</ol>
+                            ) : "Not for the team."}
+                          </td>
+                          <td className={`${TD} align-top text-[11.5px]`} style={{ color: "var(--text-muted)" }}>
+                            {c.done && <div><b style={{ color: "var(--text)" }}>Done:</b> {c.done}</div>}
+                            {c.check && <div className="mt-1"><b style={{ color: "var(--text)" }}>Check:</b> {c.check}</div>}
+                          </td>
                         </tr>
                       ))}
                     </Fragment>

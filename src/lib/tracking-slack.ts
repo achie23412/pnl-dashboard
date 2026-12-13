@@ -111,12 +111,12 @@ export async function ordersWithoutTracking() {
   return { orders: orders.filter((o) => o.issue), errors }
 }
 
-type Thread = { store: string; order: string; channel: string; ts: string; opened_at: string; issue: string }
-async function loadThreads(): Promise<Record<string, Thread>> {
+export type Thread = { store: string; order: string; channel: string; ts: string; opened_at: string; issue: string }
+export async function loadThreads(): Promise<Record<string, Thread>> {
   const { data } = await getServiceClient().from("sync_status").select("result").eq("key", THREADS_KV).maybeSingle()
   return ((data?.result as { threads?: Record<string, Thread> } | null)?.threads || {})
 }
-async function saveThreads(threads: Record<string, Thread>) {
+export async function saveThreads(threads: Record<string, Thread>) {
   const { error } = await getServiceClient().from("sync_status").upsert({ key: THREADS_KV, ran_at: new Date().toISOString(), ok: true, result: { threads } }, { onConflict: "key" })
   if (error) throw new Error(error.message)
 }
