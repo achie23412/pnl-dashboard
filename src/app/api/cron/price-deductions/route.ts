@@ -6,6 +6,7 @@ import { runAddressSlack, runShopifyAddressSlack } from "@/lib/address-slack"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
 import { runTrackingSlack } from "@/lib/tracking-slack"
 import { runCsLogSlack, runSupplierIssuesSlack } from "@/lib/backend-slack"
+import { runDisputeSlack } from "@/lib/dispute-slack"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 300 // price + address + COGS + agreed + open orders + CS log + USAdrop issues (Slack, every 2 h)
@@ -39,7 +40,9 @@ export async function GET(req: NextRequest) {
     // by order number), and the USAdrop Issues page → #usadrop-open-orders / #usadrop-supplier-discussions (src/lib/backend-slack.ts)
     const cslog = await runCsLogSlack().catch(err)
     const issues = await runSupplierIssuesSlack(req.nextUrl.origin).catch(err)
-    return NextResponse.json({ ...price, overcharge, address, addressShopify, cogs, agreed, tracking, cslog, issues })
+    // Chargebacks / inquiries → #cs-angel: one thread per dispute, deadline reminders (3 days, 24 h), outcome (owner, 13 Dec 2026)
+    const disputes = await runDisputeSlack(req.nextUrl.origin, auth).catch(err)
+    return NextResponse.json({ ...price, overcharge, address, addressShopify, cogs, agreed, tracking, cslog, issues, disputes })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

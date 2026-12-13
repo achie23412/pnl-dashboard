@@ -40,11 +40,12 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
     channels: [
       {
         ch: "#cs-angel",
-        what: "Customer service with Angel: questions about emails, replies and customers.",
-        bot: "",
+        what: "Customer service with Angel: questions about emails, replies and customers, and dispute alerts.",
+        bot: "Every new chargeback or inquiry (Shopify Payments) is posted here once: store, order, amount, reason and the evidence deadline. Replies in its thread when 3 days and 24 hours are left and nothing is sent yet, and once with the outcome (won / lost).",
         steps: [
           "Ask here when you're not sure how to answer an email.",
           "Paste the email (or the order number) and your draft; Angel checks it.",
+          "Dispute alert: tell Keano the same day, collect the evidence on the Disputes page and send it before the deadline. Put ✅ on the post when it's sent.",
         ],
         done: "Angel answered; you sent the reply to the customer.",
         check: "Start of shift, then every 2 hours",
