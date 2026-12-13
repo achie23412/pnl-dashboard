@@ -19,7 +19,7 @@ export const maxDuration = 60
 
 // The Slack channel for quotation alerts (#usadrop-quotations, or SLACK_CH_USADROP_QUOTATIONS) and who to tag
 // (SLACK_QUOTATION_MENTION, e.g. "<@U0123ABC>"; empty = no tag)
-const CHANNEL = "usadrop-quotations"
+const CHANNEL = "usadrop-price-deductions" // owner 13 Dec 2026: no new channels
 
 async function addUrls(items: ProductQuote[], store: string, urls: string[], jobIds: Map<string, number> = new Map()) {
   const added: string[] = [], problems: string[] = []

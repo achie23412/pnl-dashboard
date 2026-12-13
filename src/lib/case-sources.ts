@@ -12,7 +12,9 @@ import { openOrderIssues, type OpenOrder } from "./tracking-slack"
 import { shopifyAddressErrors } from "./address-slack"
 import { reasonLabel } from "./cs-log"
 import { IMPORTED_BY } from "./refund-import"
-import { findAboveAgreed } from "./usadrop-agreed"
+import { findAboveAgreed, titleKey } from "./usadrop-agreed"
+import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
+import { hasSwitched } from "./usadrop-switch"
 import { openCase, patchCase, getCase, openCases, SUPPLIER_NAME, CLOSED, type Case, type Field, type Supplier } from "./slack-cases"
 import { stopOrder } from "./slack-lists"
 
@@ -289,6 +291,32 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       }
     }
   } catch (e) { errors.push(`ShipGoods invoices: ${e instanceof Error ? e.message : String(e)}`) }
+  // ShipGoods: billed above a price we agreed in #price-deductions (Coach Kevin, 13 Dec 2026: "track that from now on
+  // 14.70 is charged"). Per item: what ShipGoods billed for the line ÷ quantity vs the agreed price, only orders billed on
+  // or after the day it was agreed, only when we paid MORE (over $0.50 and 3%). A cheaper multi-item price is never posted.
+  try {
+    const db = getServiceClient()
+    const sw = await loadUsadropSwitch()
+    const { data: flags } = await db.from("cs_product_flags").select("store,product_title,data").eq("kind", "price").eq("status", "agreed")
+    const agreed = ((flags || []) as { store: string; product_title: string; data: { agreed_price?: number; agreed_at?: string } | null }[])
+      .filter((f) => Number(f.data?.agreed_price) > 0 && f.data?.agreed_at && !hasSwitched(sw, f.store) && !STOPPED_STORES[f.store])
+    if (agreed.length) {
+      const from = agreed.map((f) => String(f.data!.agreed_at).slice(0, 10)).sort()[0]
+      const byKey = new Map(agreed.map((f) => [`${f.store}|${titleKey(f.product_title)}`, f]))
+      for (const o of await fetchOrderCostItems(from > FROM ? from : FROM, new Date().toISOString().slice(0, 10))) {
+        const store = mapStoreName(o.store_name || "")
+        for (const li of o.items || []) {
+          const f = byKey.get(`${store}|${titleKey(li.title)}`)
+          if (!f || !(li.quantity > 0) || o.bill_date < String(f.data!.agreed_at).slice(0, 10)) continue
+          const p = Number(f.data!.agreed_price)
+          const unit = Math.abs(Number(li.product_cost) || 0) / li.quantity
+          if (!(unit - p > 0.5 && unit - p > 0.03 * p)) continue
+          const ord = o.order_id_in_shop || o.order_number || o.order_id
+          items.shipgoods.push({ key: `sg-agreed:${o.id}:${titleKey(li.title)}`, paid: true, amount: r2((unit - p) * li.quantity), text: `#${String(ord).replace(/^#/, "")} ${li.title} (${brand(store)}, ${o.bill_date}): billed ${usd(unit)}, agreed ${usd(p)} (+${usd((unit - p) * li.quantity)}${li.quantity > 1 ? `, ${li.quantity} pcs` : ""})` })
+        }
+      }
+    }
+  } catch (e) { errors.push(`ShipGoods agreed prices: ${e instanceof Error ? e.message : String(e)}`) }
   // USAdrop: billed above the agreed price / its own order quote; quotes above the agreed price (not paid yet)
   try {
     for (const f of await findAboveAgreed()) {

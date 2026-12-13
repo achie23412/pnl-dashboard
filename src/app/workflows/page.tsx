@@ -59,15 +59,18 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
     note: "Owner, 13 Dec 2026: customer problems only reach Angel, so Angel posts them in the supplier chat herself and replies there. One message per order, every reply in that order's thread. The bot only posts its own automatic checks. Google store order = #usadrop-… chat, Lumé order = the chat without usadrop-. Old Google orders from before the switch (W&F before #1133, C&C before #1064, S&A before #51037) go to the ShipGoods chat. No emojis.",
     channels: [
       {
-        ch: "#usadrop-order-status · #order-status",
-        what: "Orders that are not shipped yet.",
+        ch: "#usadrop-open-orders · #open-orders",
+        what: "Orders that are not shipped yet, and cancel or change before shipping (size, colour).",
         bot: "NOT SHIPPED: a paid order with no tracking after 3 days gets its own message. Reminder in its thread on day 5 and day 7. The message updates by itself when tracking appears.",
         steps: [
           "Read the supplier's answer (ship date) in each thread and tell the customer. Never guess a ship date: only the date the supplier gave.",
           "7 days and still not shipped: offer a full refund or to wait.",
           "Customer asks where a not-shipped order is and the bot has no message yet: post it here: order · store – customer asks for the ship date.",
+          "Customer cancels: check Shopify it isn't shipped, refund in full (no fees), then post right away: 1016 · Carter & Collins – cancelled, please don't ship.",
+          "Customer wants another size or colour before shipping: 1003 · Walsh & Farley – customer wants size M instead of S.",
+          "Cancel or change: wait for the supplier's answer in the thread (done / already shipped / can intercept), then tell the customer. Already shipped: return and reorder (no exchanges).",
         ],
-        done: "The message says Status: done (tracking in Shopify).",
+        done: "Tracking in Shopify (Status: done), or the supplier answered done on a cancel/change.",
         check: "Start of shift, then every 2 hours",
       },
       {
@@ -95,19 +98,6 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
           "Customer wants a different address before it ships (no bot message): change it in Shopify, then post it here yourself: 51021 · Susan & Allen – change address, with the labelled block under it.",
         ],
         done: "The supplier ships to the new address; the message says Status: done.",
-        check: "Start of shift, then every 2 hours",
-      },
-      {
-        ch: "#usadrop-order-changes · #order-changes",
-        what: "Cancel or change an order before it ships (size, colour).",
-        bot: "",
-        format: "Angel posts one new message per order, like on WhatsApp: order number · store – the problem in a few words. Example: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Photos and the address block go in that thread.",
-        steps: [
-          "Customer cancels: check Shopify it isn't shipped, refund in full (no fees), then post right away: 1016 · Carter & Collins – cancelled, please don't ship.",
-          "Customer wants another size or colour: post it: 1003 · Walsh & Farley – customer wants size M instead of S.",
-          "Wait for the supplier's answer in the thread (done / already shipped / can intercept), then tell the customer. Already shipped: return and reorder (no exchanges).",
-        ],
-        done: "The supplier answered done, or the tracking is in.",
         check: "Start of shift, then every 2 hours",
       },
       {
@@ -140,8 +130,8 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       },
       {
         ch: "#usadrop-price-deductions · #price-deductions",
-        what: "Products that cost us too much (COGS above 32%).",
-        bot: "HIGH COST: one message per product, max 15 new a day. Keano decides on the dashboard (accept, drop, raise our price, keep).",
+        what: "Better prices: products that cost us too much (COGS above 32%), products that sell 20+ in 30 days, and (USAdrop) Coach Kevin's quotation alert for products without a price.",
+        bot: "HIGH COST and PRICE REQUEST (20 sold, again at 60): one message per product, max 15 new a day. Keano decides on the dashboard. Agreed prices are checked on every invoice. USAdrop: \"N products ready for quotation\" at most once a day.",
         steps: ["Nothing to do for Angel. A supplier question here: tag Keano."],
         done: "Keano decided.",
         check: "Owner: once a day",
@@ -155,28 +145,12 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
         check: "Owner: once a week",
       },
       {
-        ch: "#usadrop-quotations",
-        what: "Coach Kevin's chat: products waiting for a USAdrop price on Ready for Quotation.",
-        bot: "At most once a day, only when there is something new, tagging USAdrop.",
-        steps: ["Nothing to do for Angel."],
-        done: "Every product has a price.",
-        check: "Owner",
-      },
-      {
         ch: "#usadrop-supplier-discussions · #supplier-discussions",
-        what: "Everything for the supplier that isn't about one order: stock, similar styles, colour differences, processes.",
+        what: "Everything for the supplier that isn't about one order: stock, similar styles, colour differences, processes. Also announcements: holidays, delays, new rules (holidays pause the deadlines).",
         bot: "",
         steps: ["Order problems never go here: use the order chats above.", "A product question from a customer (real photo, measurements, stock): post the product link and the exact question."],
         done: "The supplier answered in the thread.",
         check: "Once a day",
-      },
-      {
-        ch: "#usadrop-announcements · #announcements",
-        what: "Holidays, new rules and changes from us. Read only.",
-        bot: "Keano's announcements from the dashboard.",
-        steps: ["Read it. Holidays pause the supplier's deadlines."],
-        done: "",
-        check: "When posted",
       },
     ],
   },
@@ -224,11 +198,11 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     steps: [
       "Check in Shopify if the order is shipped.",
       "Not shipped: cancel it and refund the full amount. No fees.",
-      "Right away: post it in #usadrop-order-changes (Google stores) or #order-changes (Lumé): 1016 · Carter & Collins – cancelled, please don't ship. If the order already has a message, reply in its thread.",
+      "Right away: post it in #usadrop-open-orders (Google stores) or #open-orders (Lumé): 1016 · Carter & Collins – cancelled, please don't ship. If the order already has a message, reply in its thread.",
       "Already shipped: send the returns email.",
       "Write it down on the Refunds page.",
     ],
-    slack: "#usadrop-order-changes · #order-changes",
+    slack: "#usadrop-open-orders · #open-orders",
     href: "/refunds",
   },
   {
@@ -239,10 +213,10 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
       "Check in Shopify if the order is shipped.",
       "Already shipped: no change possible. Address: tell the customer and watch the tracking. Size: no exchanges, return and reorder.",
       "Not shipped, address: change it in Shopify, then post it in #usadrop-address-errors or #address-errors: order · store – change address, with the labelled address block.",
-      "Not shipped, size or colour: post it in #usadrop-order-changes or #order-changes: 1003 · Walsh & Farley – customer wants size M instead of S.",
+      "Not shipped, size or colour: post it in #usadrop-open-orders or #open-orders: 1003 · Walsh & Farley – customer wants size M instead of S.",
       "Wait for the supplier's OK in the thread, then confirm to the customer.",
     ],
-    slack: "Address: #usadrop-address-errors · #address-errors. Size or colour: #usadrop-order-changes · #order-changes",
+    slack: "Address: #usadrop-address-errors · #address-errors. Size or colour: #usadrop-open-orders · #open-orders",
   },
   {
     type: "I want my money back",
@@ -387,7 +361,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     when: "Start of shift, then every 2 hours",
     steps: [
       "New customer problem: post it yourself in the right chat, one message per order: order number · store – problem.",
-      "Open the order chats (order-status, order-updates, address-errors, order-changes, quality-check, sizing): read the supplier's answers in each order's thread and update the customer.",
+      "Open the order chats (open-orders, order-updates, address-errors, quality-check, sizing): read the supplier's answers in each order's thread and update the customer.",
       "Address errors: email every new customer the same day (the email is in the thread).",
       "Always reply in the order's thread, never a second message for the same order.",
       "What each channel is for and what to do: see \"Slack channels: how each chat works\" below.",
@@ -758,7 +732,7 @@ export default function WorkflowsPage() {
           <div id="supplier-cases" />
           <SupplierCasesPanel />
           <SlackThreadsPanel title="Old Slack threads (before the case system)" />
-          <Panel title="Slack channels: how each chat works (SOP)" sub="One message per order (or product), every reply in its thread. Angel posts customer problems herself: order number · store – problem, like on WhatsApp. The bot posts only its automatic checks (no tracking after 3 days, stuck tracking, address errors, high cost, best sellers) and updates its own message when tracking appears. USAdrop = #usadrop-… (Google stores), ShipGoods = same name without usadrop- (Lumé). No emojis." pad={false} className="mb-4">
+          <Panel title="Slack channels: how each chat works (SOP)" sub="One message per order (or product), every reply in its thread. Angel posts customer problems herself: order number · store – problem, like on WhatsApp. The bot posts only its automatic checks (no tracking after 3 days, stuck tracking, address errors, high cost, best sellers) and updates its own message when tracking appears. USAdrop = #usadrop-… (Google stores), ShipGoods = same name without usadrop- (Lumé). 8 chats each, no others. No emojis." pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>

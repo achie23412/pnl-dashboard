@@ -53,7 +53,10 @@ const DAY = 86400000
 export type Topic = "order-status" | "order-updates" | "address-errors" | "order-changes" | "quality-check" | "sizing" | "price-deductions" | "supplier-payments" | "supplier-discussions" | "announcements"
 // Owner 13 Dec 2026: order updates and sizing stay their own chats ("still each their own chat")
 export const CASE_TOPICS: Topic[] = ["order-status", "order-updates", "address-errors", "order-changes", "quality-check", "sizing", "price-deductions", "supplier-payments", "supplier-discussions", "announcements"]
-export const channelNameFor = (topic: Topic, s: Supplier) => (s === "usadrop" ? `usadrop-${topic}` : topic)
+// Owner 13 Dec 2026: only the 16 existing channels, no new ones. Cancel/change goes in #open-orders (not shipped yet),
+// announcements in #supplier-discussions. Order status = the existing #open-orders.
+export const CHANNEL_OF: Partial<Record<Topic, string>> = { "order-status": "open-orders", "order-changes": "open-orders", announcements: "supplier-discussions" }
+export const channelNameFor = (topic: Topic, s: Supplier) => { const ch = CHANNEL_OF[topic] || topic; return s === "usadrop" ? `usadrop-${ch}` : ch }
 
 type Reminder = { hours: number; text: string } // working hours after base_at (weekends and holidays not counted)
 type KindMeta = { topic: Topic; label: string; reminders: Reminder[]; overdueAfterHours?: number; calendar?: boolean }
@@ -486,7 +489,11 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
     }
     case "price": {
       const num = (x?: string) => (x ? (x.replace(/,/g, ".").match(/\d+(?:\.\d+)?/) || [""])[0] : "")
-      r.new_price = num(r.new_price); r.old_price = num(r.old_price)
+      // Kevin 13 Dec 2026: the supplier may just answer "14.70" or "price 14.70"
+      const raw = String((r as Record<string, unknown>).raw || "")
+      const bare = /^\s*(?:(?:new\s+)?price\s*:?\s*)?\$?\s*\d+(?:[.,]\d+)?\s*$/i.test(raw) ? raw : ""
+      r.new_price = num(r.new_price || (r as Record<string, string>).price || bare); r.old_price = num(r.old_price)
+      if (!r.new_price && /\b(can'?t|cannot|not possible|no lower)\b/i.test(raw)) return { status: "waiting_keano", note: `can't go lower: ${raw.slice(0, 120)}`, by }
       if (!r.new_price) return null
       return { set: { "Old price": r.old_price || "-", "New price": r.new_price, "Valid from": r.valid_from || "-" }, status: "waiting_keano", note: "offer in: Accept or counter on the dashboard", data: { offer: { old: r.old_price, next: r.new_price, valid_from: r.valid_from } }, by }
     }

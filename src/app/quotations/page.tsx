@@ -226,7 +226,7 @@ export default function QuotationsPage() {
         <div className="flex gap-2">
           <Button size="sm" disabled={!!busy} onClick={async () => added(await post({ action: "sync" }, "sync"))}>{busy === "sync" ? "Adding…" : "Add from Listing Workflow"}</Button>
           <Button size="sm" variant="primary" disabled={!!busy || !(waiting + liveNeeds)} onClick={async () => {
-            if (!window.confirm(`Post in Slack #usadrop-quotations: "${waiting + liveNeeds} products ready for quotation in the dashboard, check the list"?`)) return
+            if (!window.confirm(`Post in Slack #usadrop-price-deductions: "${waiting + liveNeeds} products ready for quotation in the dashboard, check the list"?`)) return
             const j = await post({ action: "alert" }, "alert")
             if (j) { setMsg({ tone: "success", text: `Posted in Slack: ${j.posted + j.live} products ready for quotation.` }); load() }
           }}>{busy === "alert" ? "Posting…" : `Send ${waiting + liveNeeds} to USAdrop (Slack)`}</Button>

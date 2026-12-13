@@ -15,6 +15,7 @@ import { slackThreadUrl } from "./qc-constants"
 import { storeName } from "./slack-format"
 import { openCase, patchCase, getCase, openCases, syncToSlack, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
 import { PRICE_TIERS, tierOf, type PriceData } from "./price-deductions"
+import { saveAgreed, handleFromLink } from "./usadrop-agreed"
 
 const MAX_POSTS = 5 // per run, so the supplier isn't flooded at once (the rest go next run)
 const usd = (n: number) => `$${n.toFixed(2)}`
@@ -66,7 +67,7 @@ export async function priceUnits(): Promise<Unit[]> {
 // W8 (slack-workflows.md): one case per product in #price-deductions (slack-cases.ts). The message is edited, never re-posted;
 // the 60-unit ask is a line in the same thread. The supplier's "Old price / New price / Valid from" is read back as an OFFER;
 // Keano clicks Agreed on Price Deductions, which closes the case ("Agreed …" in the thread).
-const HOW = "Answer here like this:\nOld price: 18.40\nNew price: 16.90\nFrom: 15 Dec"
+const HOW = "Answer in this thread with your new price per item, for example: 16.90"
 
 async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
   const db = getServiceClient()
@@ -79,8 +80,8 @@ async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
   const fields = [
     { k: "Sold last 30 days", v: String(u.qty) }, { k: "We pay now", v: `${usd(avg)} per unit (product + shipping)` },
     ...(info.url ? [{ k: "Product", v: info.url }] : []),
-    { k: "Old price", v: "-" }, { k: "New price", v: "-" }, { k: "Valid from", v: "-" },
-    { k: "Action required", v: `${SUPPLIER_NAME[supplier]}, send your best volume price` },
+    { k: "New price", v: "-" },
+    { k: "Action required", v: `${SUPPLIER_NAME[supplier]}, we sold ${u.qty} in 30 days: send your best price per item` },
   ]
   const r = await openCase({ kind: "price", key, supplier, store: u.store, product: u.title, title: `${u.title.slice(0, 150)} (${storeName(u.store)}) — Price request`, fields, firstLines: [HOW], data: { tier } })
   // A higher tier for a product asked before: a line in its own thread, never a second message
@@ -180,17 +181,22 @@ export async function syncPriceSlack(): Promise<{ checked: number; offers: numbe
     if (f.status === "agreed" && !c.closed_at) {
       agreed++
       const p = Number(d.agreed_price)
-      await patchCase(c, { status: "resolved", note: p ? `agreed ${usd(p)}` : "agreed", line: `Agreed: ${p ? usd(p) : "your price"}${d.valid_from ? ` from ${d.valid_from}` : ""}. Thanks!`, set: p ? { "New price": usd(p) } : {} })
+      // Kevin 13 Dec 2026: from now on every invoice is checked against the new price. USAdrop: the agreed price list
+      // (usadrop-agreed.ts, weekly credits). ShipGoods: the agreed price on this flag (case-sources.ts syncCreditCases).
+      const link = c.fields.find((x) => x.k === "Product")?.v || ""
+      if (p && c.supplier === "usadrop" && c.store && /\/products\//.test(link)) await saveAgreed([{ store: c.store, handle: handleFromLink(link), title: c.product || f.product_title, price_usd: p }]).catch(() => null)
+      const ask = c.supplier === "usadrop" ? "Please change it in your quotation sheet and use it on every invoice from now on." : "Please use it on every invoice from now on."
+      await patchCase(c, { status: "resolved", note: p ? `agreed ${usd(p)}` : "agreed", line: `Agreed: ${p ? usd(p) : "your price"}${d.valid_from ? ` from ${d.valid_from}` : " from today"}. ${ask}`, set: p ? { "New price": usd(p) } : {} })
     }
   }
   return { checked, offers, agreed }
 }
 
 // Cron: read replies (and remind), then post the next products
-// Owner, 13 Dec 2026 ("use it exact same" as Arthur & Bryan): prices are asked in the daily PRICES list (case-costs.ts:
-// cost share too high, or 5+ sold in 7 days without a price) and in the best-seller check ("can you do a better price?").
-// The separate 20/60-units volume asks are no longer posted by themselves; "Send to Slack" on Price Deductions still works.
+// Coach Kevin, 13 Dec 2026: the quoted price per item is fixed; at 20 sold an automatic price-deduction ask (again at 60),
+// and once a lower price is agreed it's tracked on every invoice. Max 5 new asks per run.
 export async function runPriceSlack() {
   const sync = await syncPriceSlack().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
-  return { sync, post: { posted: 0, waiting: 0, slack_errors: [] as string[], note: "volume asks only by hand (daily PRICES list instead)" } }
+  const post = await postPriceAsks().catch((e) => ({ posted: 0, waiting: 0, slack_errors: [e instanceof Error ? e.message : String(e)] }))
+  return { sync, post }
 }

@@ -3,8 +3,8 @@ import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { slackApi } from "@/lib/coach-report"
 import { channelId } from "@/lib/slack-channels"
-import { CASE_TOPICS, channelNameFor, type Supplier } from "@/lib/slack-cases"
-import { casePin, quotationsPin } from "@/lib/slack-pins"
+import { type Supplier } from "@/lib/slack-cases"
+import { channelPin, PIN_CHANNELS } from "@/lib/slack-pins"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 120
@@ -35,7 +35,7 @@ async function unpinOld(channel: string, keepTs: string): Promise<number> {
 // GET (owner): the pin texts, nothing posted (show them first)
 export async function GET() {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
-  return NextResponse.json({ pins: CASE_TOPICS.flatMap((t) => (["shipgoods", "usadrop"] as Supplier[]).map((s) => ({ channel: channelNameFor(t, s), text: casePin(t, s) }))).concat([{ channel: "usadrop-quotations", text: quotationsPin() }]) })
+  return NextResponse.json({ pins: PIN_CHANNELS.flatMap((ch) => (["shipgoods", "usadrop"] as Supplier[]).map((s) => ({ channel: s === "usadrop" ? `usadrop-${ch}` : ch, text: channelPin(ch, s) }))) })
 }
 
 export async function POST(req: Request) {
@@ -46,51 +46,31 @@ export async function POST(req: Request) {
   const kv = await db.from("sync_status").select("result").eq("key", KV).maybeSingle()
   const saved: Record<string, { channel: string; ts: string }> = ((kv.data?.result as { posts?: Record<string, { channel: string; ts: string }> } | null)?.posts || {})
 
+  // Owner 13 Dec 2026: only the 16 existing channels, and only EDIT their pinned post, never post a new one.
+  // Pins saved under the old names (#order-status, #order-changes) belong to #open-orders.
   const jobs: { name: string; text: string }[] = []
-  // The case chats (slack-cases.ts). #order-status is the renamed #open-orders: its saved pin is edited, not re-posted.
-  // #cs-angel keeps its pin as it is (chargebacks stay on the Disputes page, owner 13 Dec 2026).
-  for (const topic of CASE_TOPICS) {
+  for (const ch of PIN_CHANNELS) {
     for (const sup of ["shipgoods", "usadrop"] as Supplier[]) {
-      const name = channelNameFor(topic, sup)
-      if (!saved[name] && topic === "order-status") { const old = saved[sup === "usadrop" ? "usadrop-open-orders" : "open-orders"]; if (old) saved[name] = old }
-      jobs.push({ name, text: casePin(topic, sup) })
+      const name = sup === "usadrop" ? `usadrop-${ch}` : ch
+      if (!saved[name] && ch === "open-orders") saved[name] = saved[sup === "usadrop" ? "usadrop-order-status" : "order-status"]
+      jobs.push({ name, text: channelPin(ch, sup) })
     }
   }
-  // Coach Kevin's quotation chat (USAdrop only)
-  jobs.push({ name: "usadrop-quotations", text: quotationsPin() })
 
   const results: { channel: string; action: string; error?: string }[] = []
   for (const j of jobs) {
     try {
       const channel = await channelId(j.name)
       const prev = saved[j.name]
-      let ts = ""
-      let action = "posted"
-      if (prev?.ts) {
-        try {
-          await slackApi("chat.update", { channel: prev.channel, ts: prev.ts, text: j.text }, true)
-          ts = prev.ts
-          action = "updated"
-        } catch (e) {
-          if (!/message_not_found|cant_update_message/.test(String(e))) throw e
-        }
-      }
-      if (!ts) {
-        // Pinned posts go out even while the pause switch is on (owner 13 Dec 2026: "push only the pinned messages first");
-        // the pause keeps holding back the issue messages.
-        ts = String((await slackApi("chat.postMessage", { channel, text: j.text, unfurl_links: false, unfurl_media: false }, true)).ts || "")
-        if (!ts) throw new Error("Slack returned no message id")
-        saved[j.name] = { channel, ts }
-      }
+      if (!prev?.ts) { results.push({ channel: j.name, action: "skipped: no pinned post of the bot to edit (nothing posted)" }); continue }
+      let action = "updated"
       try {
-        await slackApi("pins.add", { channel, timestamp: ts }, true)
-        action += " + pinned"
+        await slackApi("chat.update", { channel: prev.channel, ts: prev.ts, text: j.text }, true)
       } catch (e) {
-        const m = String(e instanceof Error ? e.message : e)
-        if (/already_pinned/.test(m)) action += " (already pinned)"
-        else results.push({ channel: j.name, action: `${action}, NOT pinned`, error: /pins:write/.test(m) ? "the app needs the pins:write scope (api.slack.com → your app → OAuth & Permissions → add pins:write → reinstall)" : m })
-        if (!/already_pinned/.test(m)) continue
+        if (/message_not_found|cant_update_message/.test(String(e))) { results.push({ channel: j.name, action: "skipped: the pinned post was deleted (nothing posted)" }); continue }
+        throw e
       }
+      const ts = prev.ts
       if (doUnpin) {
         try { const n = await unpinOld(channel, ts); action += ` · ${n} old pin${n === 1 ? "" : "s"} removed` } catch (e) { results.push({ channel: j.name, action, error: `unpin old: ${e instanceof Error ? e.message : String(e)}` }); continue }
       }

@@ -97,7 +97,7 @@ export function casePin(topic: Topic, s: Supplier): string {
       ]),
       rules([
         "Never ship to the old address. Never guess an address.",
-        `No answer from the customer in 5 days = we cancel the order in ${chat("order-changes")}.`,
+        `No answer from the customer in 5 days = we cancel the order in ${chat("open-orders")}.`,
 
       ]),
     ]),
@@ -188,22 +188,23 @@ export function casePin(topic: Topic, s: Supplier): string {
     ]),
 
     "price-deductions": sections([
-      head("PRICES", U ? "Google store products that cost us too much." : "Lumé frames that cost us too much."),
+      head("PRICES", U ? "Better prices for Google store products: products that cost us too much, and products that sell a lot." : "Better prices for Lumé frames: frames that cost us too much, and frames that sell a lot."),
       part("When we post", [
         "One message per product, max 15 new a day, the worst first.",
         `HIGH COST = every ${U ? "product" : "Lumé frame"} we sell where your price is more than 32% of our selling price.`,
+        `PRICE REQUEST = a ${U ? "product" : "frame"} sold 20 times in 30 days. We ask for a better price per item. At 60 sold we ask again in the same thread.`,
         ...(U ? ["AGREED – UPDATE YOUR SHEET = we agreed a new price. Change it in your quotation sheet."] : []),
       ]),
       part("What a message looks like", [block(U
         ? ["HIGH COST · Cable Knit Jumper (Carter & Collins)", "Quotation: $38.00", "Price: £89.99", "COGS: 42%", "Can you do: $34.10 or less"]
         : ["HIGH COST · Eclipse Clear Silver (Lumé)", "Quotation: $11.20", "Price: $29.95", "COGS: 37%", "Can you do: $8.98 or less"])]),
       part("What you do", U ? [
-        "1. HIGH COST: answer in the product's thread with your new price, or \"can't\" and why.",
+        "1. HIGH COST or PRICE REQUEST: answer in the product's thread with your new price per item, or \"can't\" and why.",
         "2. AGREED: change the price in your quotation sheet. The message updates by itself.",
         "3. Want to change a price yourself? Change it in your quotation sheet. We see it the next day.",
         "4. New products without a price: see #usadrop-quotations.",
       ] : [
-        "1. Answer in the product's thread with your new price, or \"can't\" and why.",
+        "1. HIGH COST or PRICE REQUEST: answer in the product's thread with your new price per item, or \"can't\" and why.",
       ]),
       part("How to answer (in the product's thread)", [block(U ? ["34.00", "can't, the factory price went up"] : ["8.90", "can't, the factory price went up"])]),
       ...(U ? [] : [part("You correct a price yourself?", ["Post it like this:", block([
@@ -218,7 +219,8 @@ export function casePin(topic: Topic, s: Supplier): string {
         "Answer within 2 working days.",
         "Prices in USD, product + shipping.",
         "Can't go lower? Tell us why. We then decide: keep it, raise our price or stop selling it.",
-        "An agreed price counts on every invoice from that date.",
+        "Your quoted price is fixed per item. A lower price for 2 or more of the same item in one order is welcome.",
+        "An agreed price counts on every invoice from that date. We check every invoice against it.",
       ]),
     ]),
 
@@ -257,6 +259,51 @@ export function casePin(topic: Topic, s: Supplier): string {
 }
 
 // Coach Kevin's quotation chat (USAdrop only, 12 Dec 2026): products waiting for a price, filled in on the dashboard
+// Owner 13 Dec 2026: only the 16 existing channels; every pin is EDITED in place, never posted new.
+// #open-orders = order status + cancel/change, #supplier-discussions = product questions + announcements,
+// #usadrop-price-deductions = prices + Kevin's quotations.
+export const PIN_CHANNELS = ["open-orders", "order-updates", "address-errors", "quality-check", "sizing", "price-deductions", "supplier-payments", "supplier-discussions"] as const
+export type PinChannel = (typeof PIN_CHANNELS)[number]
+const partOf = (txt: string, title: string) => txt.split("\n\n").find((p) => p.startsWith(`*${title}*`)) || ""
+const bodyOf = (p: string) => p.split("\n").slice(1)
+const withRules = (rulesPart: string, extra: string[]) => {
+  const lines = bodyOf(rulesPart)
+  return part("Rules", [...lines.slice(0, -1), ...extra.map((x) => `- ${x}`), ...lines.slice(-1)])
+}
+export function channelPin(ch: PinChannel, s: Supplier): string {
+  const U = s === "usadrop"
+  const S = U ? "USAdrop" : "ShipGoods"
+  const what = U ? "Google store (Walsh & Farley, Carter & Collins, Susan & Allen, Helen Downey)" : "Lumé"
+  if (ch === "open-orders") {
+    const a = casePin("order-status", s), b = casePin("order-changes", s)
+    return [
+      `*OPEN ORDERS · ${S}*\n${what} orders that are not shipped yet: late orders, and orders to cancel or change before you ship.`,
+      partOf(a, "When we post"), partOf(a, "What you do"), partOf(a, "How to answer (in the order's thread)"), partOf(a, "What the message title means"),
+      part("Cancel or change before you ship", [...bodyOf(partOf(b, "What you do")), ...bodyOf(partOf(b, "How to answer (in the order's thread)"))]),
+      partOf(b, "Customer service (Angel)"),
+      withRules(partOf(a, "Rules"), ["Cancel or change: answer within 2 hours. Cancelled = never ship it."]),
+    ].join("\n\n")
+  }
+  if (ch === "supplier-discussions") {
+    const c = casePin("supplier-discussions", s), d = casePin("announcements", s)
+    return [
+      `*SUPPLIER DISCUSSIONS · ${S}*\n${c.split("\n")[1]} And announcements: holidays, delays, stock problems, new rules.`,
+      partOf(c, "When we post"), partOf(c, "How to ask"), partOf(c, "What you do"),
+      part("Announcements", ["Both of us post news here, as its own message:", ...bodyOf(partOf(d, "How to post"))]),
+      withRules(partOf(c, "Rules"), ["Holidays: post 2 weeks before. Holiday days don't count for any deadline."]),
+    ].join("\n\n")
+  }
+  if (ch === "price-deductions" && U) {
+    const e = casePin("price-deductions", s).replace("4. New products without a price: see #usadrop-quotations.", "4. New products without a price: see Quotations below.")
+    const q = quotationsPin()
+    const parts = e.split("\n\n")
+    const r = parts.findIndex((p) => p.startsWith("*Rules*"))
+    const quotes = part("Quotations (new products without a price)", [...bodyOf(partOf(q, "When we post")), ...bodyOf(partOf(q, "What you do"))])
+    return [...parts.slice(0, r), quotes, withRules(parts[r], ["Quotations: within 2 working days, most urgent first. Only the dashboard counts for a quotation."])].join("\n\n")
+  }
+  return casePin(ch as Topic, s)
+}
+
 export function quotationsPin(): string {
   return [
     "*QUOTATIONS · USAdrop*\nNew Google store products that need your price before we sell them, and live products without a price.",

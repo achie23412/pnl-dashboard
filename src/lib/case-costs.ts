@@ -158,7 +158,7 @@ export async function quotationAlert(origin: string, urgent: Urgent[]): Promise<
   const seen = new Set(st.keys || [])
   const newUrgent = urgent.filter((u) => !seen.has(u.key))
   if (!fresh.length && !newUrgent.length) return { posted: false, why: "nothing new" }
-  const channel = await channelId("usadrop-quotations")
+  const channel = await channelId("usadrop-price-deductions") // owner 13 Dec 2026: no new channels; quotations live in the price chat
   const mention = process.env.SLACK_QUOTATION_MENTION ? `${process.env.SLACK_QUOTATION_MENTION} ` : ""
   const total = waiting.length + urgent.length
   const byStore = Array.from(new Set(waiting.map((q) => q.store))).map((s) => `${s} ${waiting.filter((q) => q.store === s).length}`).join(" · ")

@@ -147,6 +147,8 @@ export async function readSupplierAnnouncements(): Promise<{ holidays: number; e
       const j = await slackApi("conversations.history", { channel, limit: 50, oldest: String(Math.floor(Date.now() / 1000 - 14 * 86400)) }, false) as { messages?: { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string }[] }
       for (const m of j.messages || []) {
         if (m.bot_id || m.subtype || !m.user || isInternal(m.user)) continue
+        // announcements share #supplier-discussions now (owner 13 Dec 2026): only a holiday / closed message counts
+        if (!/holiday|closed|new year|festival|day off|days off|not working/i.test(m.text || "")) continue
         const ft = (m.text || "").match(/(?:from\s*[–-]\s*to|when)\s*:\s*(.+)/i)?.[1] || (m.text || "").match(/from\s*:?\s*(.+?)\s+(?:to|till|until|[–-])\s+(.+)/i)?.slice(1).join(" – ")
         if (!ft) continue
         const [a, b] = ft.split(/\s+(?:–|-|to|till|until)\s+/i)
