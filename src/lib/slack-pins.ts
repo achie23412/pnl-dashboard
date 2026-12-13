@@ -17,10 +17,10 @@ const part = (title: string, lines: (string | false)[]) => [`*${title}*`, ...lin
 export function casePin(topic: Topic, s: Supplier): string {
   const U = s === "usadrop"
   // Angel (customer service) posts customer problems herself, one message per order, like on WhatsApp (owner 13 Dec 2026)
-  const angel = (examples: string[]) => part("Customer service (Angel)", [
+  const angel = (examples: string[], address = false) => part("Customer service (Angel)", [
     "Customer problems only reach Angel, so she posts them here herself: one new message per order, like on WhatsApp.",
     block(examples),
-    "Photos (circle the problem) and a new address (the labelled block) go in that thread. The supplier answers in that thread. Never post the same order twice: reply in its thread.",
+    `Photos (circle the problem)${address ? " and a new address (the labelled block)" : ""} go in that thread. The supplier answers in that thread. Never post the same order twice: reply in its thread.`,
   ])
   const S = U ? "USAdrop" : "ShipGoods"
   const last = U ? "You can also see this on your dashboard." : "Everything you need is in this chat."
@@ -78,7 +78,7 @@ export function casePin(topic: Topic, s: Supplier): string {
         "delivered (add the proof photo)",
         "returned, price 19.44 to resend",
       ])]),
-      angel(U ? ["1019 · Walsh & Farley – customer did not receive it, tracking says delivered", "1002 · Carter & Collins – no movement since 30 Nov"] : ["118714 · Lumé – customer did not receive it, tracking says delivered", "119019 · Lumé – no movement since 30 Nov"]),
+      angel(U ? ["1019 · Walsh & Farley – customer did not receive it, tracking says delivered", "1002 · Carter & Collins – no movement since 30 Nov"] : ["118714 · Lumé – customer did not receive it, tracking says delivered", "119019 · Lumé – no movement since 30 Nov"], true),
       rules([
         "Answer within 1 working day.",
         "Lost or stuck = free resend.",
@@ -91,7 +91,7 @@ export function casePin(topic: Topic, s: Supplier): string {
       part("When we post", [`${LIST_TIME}.`]),
       part("What you do", [
         "1. DON'T SHIP YET: keep the order. We are asking the customer.",
-        "2. SHIP NOW: the new address is in the line. Ship it to that address and put the tracking in Shopify.",
+        "2. SHIP NOW: the new address is in the order's thread. Ship it to that address and put the tracking in Shopify.",
         "3. Nothing to answer. The message updates by itself once the tracking is in Shopify.",
         "Angel puts the new address in the order's thread (the labelled block). Then ship it to that address.",
       ]),
@@ -111,7 +111,7 @@ export function casePin(topic: Topic, s: Supplier): string {
         "3. Answer in the thread of that order: done, already shipped (and the tracking), or can intercept.",
       ]),
       part("How to answer (in the order's thread)", [block(["done", "already shipped UL756843338YP", "can intercept"])]),
-      angel(U ? ["1016 · Carter & Collins – cancelled, please don't ship", "1003 · Walsh & Farley – customer wants size M instead of S"] : ["120016 · Lumé – cancelled, please don't ship", "120003 · Lumé – customer wants Clear Silver instead of Black"]),
+      angel(U ? ["1016 · Carter & Collins – cancelled, please don't ship", "1003 · Walsh & Farley – customer wants size M instead of S"] : ["120016 · Lumé – cancelled, please don't ship", "120003 · Lumé – customer wants Clear Silver instead of Black"], true),
       rules([
         "Answer within 2 hours.",
         "Cancelled = never ship this order.",
