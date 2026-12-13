@@ -20,9 +20,9 @@ export async function POST(req: NextRequest) {
     const origin = req.nextUrl.origin
     if (req.nextUrl.searchParams.get("full") === "1") {
       const headers: Record<string, string> = process.env.CRON_SECRET ? { authorization: `Bearer ${process.env.CRON_SECRET}` } : { cookie: req.headers.get("cookie") || "" }
-      return NextResponse.json(await runCasesFull(origin, headers))
+      return NextResponse.json(await runCasesFull(origin, headers, true))
     }
-    return NextResponse.json(await runCasesQuick(origin))
+    return NextResponse.json(await runCasesQuick(origin, true)) // the 15-minute run: the only one that posts new messages
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

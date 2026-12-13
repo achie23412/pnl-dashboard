@@ -18,7 +18,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
 const MAX_READS = 60 // thread reads per quick run (Slack allows ~50 a minute; spaced 1.1 s)
 
-export async function runCasesQuick(origin: string): Promise<Record<string, unknown>> {
+export async function runCasesQuick(origin: string, newPosts = false): Promise<Record<string, unknown>> {
   const errors: string[] = []
   const paused = await slackPaused()
   const issues = await syncIssueCases(origin).catch(err)
@@ -47,13 +47,15 @@ export async function runCasesQuick(origin: string): Promise<Record<string, unkn
   const price = await syncPriceSlack().catch(err)
   const qc = await syncQcSlack().catch(err)
   // 4) Slack in line with the table (nothing while paused: the table is the queue)
-  const slack = await pushAll()
+  const slack = await pushAll({ newPosts })
   return { paused, read, ticked, issues, announcements, price, qc, slack, errors }
 }
 
 // Every case whose Slack message differs from the table, has thread lines waiting, or isn't posted yet
 const NEW_PER_CHAT_PER_RUN = 2 // owner 13 Dec: "don't overdo it" (max 8 new an hour per chat)
-export async function pushAll(): Promise<{ posted: number; edited: number; lines: number; errors: string[] }> {
+// Owner 13 Dec 2026 ("make it calmer"): only the 15-minute case run posts NEW messages (2 per chat). Everything else
+// (dashboard clicks, the other crons, saves) only edits existing messages and adds thread lines; new ones wait for that run.
+export async function pushAll(opts: { newPosts?: boolean } = {}): Promise<{ posted: number; edited: number; lines: number; errors: string[] }> {
   const out = { posted: 0, edited: 0, lines: 0, errors: [] as string[] }
   if (await slackPaused()) return out
   // Owner 13 Dec 2026: no daily lists, every case is its own message with its own thread
@@ -63,13 +65,14 @@ export async function pushAll(): Promise<{ posted: number; edited: number; lines
   // overflow messages first (cases listed in them need their ts)
   const order = [...all.filter((c) => c.kind === "overflow"), ...all.filter((c) => c.kind !== "overflow")]
   // Owner 13 Dec 2026 ("not too many issues at once", Kevin: not too many messages): at most NEW_PER_CHAT_PER_RUN new
-  // messages per chat per run, oldest first. The rest wait for the next run (every 2 hours). Updates and thread replies
+  // messages per chat per run, oldest first. The rest wait for the next run (every 15 minutes). Updates and thread replies
   // to existing messages are not limited.
   const newIn: Record<string, number> = {}
   for (const c of order) {
     const pending = (c.data.outbox || []).length > 0 || (!c.ts && !c.closed_at && !c.data.overflow_of) || (c.ts && render(c) !== c.data.rendered) || (c.data.overflow_of && render(c) !== c.data.rendered)
     if (!pending) continue
     if (!c.ts && !c.data.overflow_of) {
+      if (!opts.newPosts) continue
       const chat = `${c.supplier}|${(KIND as Record<string, { topic?: string }>)[c.kind]?.topic || c.kind}`
       if ((newIn[chat] || 0) >= NEW_PER_CHAT_PER_RUN) continue
       newIn[chat] = (newIn[chat] || 0) + 1
@@ -85,13 +88,13 @@ export async function pushAll(): Promise<{ posted: number; edited: number; lines
   return out
 }
 
-export async function runCasesFull(origin: string, auth: Record<string, string>): Promise<Record<string, unknown>> {
+export async function runCasesFull(origin: string, auth: Record<string, string>, newPosts = false): Promise<Record<string, unknown>> {
   const orders = await syncOrderCases().catch(err)
   const address = await syncAddressCases(origin, auth).catch(err)
   const cslog = await syncCsLogCases().catch(err)
   const credits = await syncCreditCases(origin, auth).catch(err)
   const costs = await syncCostCases(origin, auth).catch(err)
-  const quick = await runCasesQuick(origin)
+  const quick = await runCasesQuick(origin, newPosts)
   return { orders, address, cslog, credits, costs, ...quick }
 }
 
