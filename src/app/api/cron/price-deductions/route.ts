@@ -29,8 +29,8 @@ export async function GET(req: NextRequest) {
     // USAdrop quoted/billed above the agreed price or the order quote → #usadrop-supplier-payments, every run
     // (owner, 12 Dec 2026: "every time we overpay"); each finding is posted only once
     const agreed = await runAgreedSlack().catch(err)
-    // Paid orders 48 h+ without a tracking number → #open-orders / #usadrop-open-orders (by order number), every run;
-    // one post at 48 h and one reminder at 72 h per order (owner, 12 Dec 2026; src/lib/tracking-slack.ts)
+    // Open-order issues (no tracking 48 h+, tracking stuck 3+ days) → #open-orders / #usadrop-open-orders (by order number),
+    // one thread per order in the pinned format, later steps as replies in it (owner, 13 Dec 2026; src/lib/tracking-slack.ts)
     const tracking = await runTrackingSlack().catch(err)
     return NextResponse.json({ ...price, overcharge, address, cogs, agreed, tracking })
   } catch (e) {
