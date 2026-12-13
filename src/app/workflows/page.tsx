@@ -2,6 +2,7 @@
 // Workflows, in two segments: automated workflows the dashboard runs (schedule, last run, what it found)
 // and team workflows the workers run by hand, with the email routing and Slack channel for each.
 import { Fragment, useEffect, useState } from "react"
+import { CS_POLICY, CS_RULES, CS_FLOWS, CS_OPEN, PLAYBOOK_URL } from "@/lib/cs-handbook"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -254,8 +255,8 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     steps: [
       "Ask for a photo of the item.",
       "Do NOT offer Stage 1, 2 or 3. They get a full refund or a new item.",
-      "Write it down as a complaint on the Refunds page.",
-      "Post the photo and order number in Slack.",
+      "Log it on the Refunds page with the exact reason (Damaged, Bad quality, Wrong item…) and what happened.",
+      "The bot posts it in the supplier's Slack channel by itself. Add the customer's photo in that post's thread.",
     ],
     slack: "#usadrop-quality-check (Google stores) or #quality-check (ShipGoods)",
     href: "/risky-products",
@@ -357,6 +358,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     name: "Check the inbox",
     when: "Start of shift, then every 2 hours",
     steps: [
+      "New to this? Read \"Customer support: the full handbook\" below first: store promises, the rules and what to do per question.",
       "Open Inbox Queue. Start with the oldest email.",
       "The AI already wrote a draft (all 4 stores). Read it. Good: send it. Wrong: fix it, then send. Makes no sense: delete it and write your own.",
       "Marked urgent by the AI (chargeback, PayPal claim, lawyer): do these first.",
@@ -384,7 +386,8 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     when: "After every refund",
     steps: [
       "Open the Refunds page.",
-      "Add the order number, amount, reason and stage (1, 2 or 3).",
+      "Add the order number, amount, the exact reason from the list and stage (1, 2 or 3), plus what happened in your own words.",
+      "The reason decides which supplier Slack channel it's posted in (quality, size, delivery, out of stock), so pick the real one.",
       "Do it the same day.",
     ],
     slack: "Nothing to post",
@@ -656,6 +659,57 @@ export default function WorkflowsPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          </Panel>
+          <div id="cs-handbook" />
+          <Panel title="Customer support: the full handbook" sub={<>Google stores (Susan & Allen, Carter & Collins, Walsh & Farley). Order of importance: the law first, then the store's published policy, then optional goodwill. Email templates (IDs like C1-transit, D2-S1): <a href={PLAYBOOK_URL} target="_blank" rel="noreferrer" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>CS playbook → Email templates</a>.</>} pad={false} className="mb-4">
+            <div style={{ padding: "0 var(--space-card) 6px" }} className="text-[12.5px] font-semibold"><span style={{ color: "var(--text)" }}>1. What each store promises</span> <span className="font-normal" style={{ color: "var(--text-dim)" }}>(you may give more, never less)</span></div>
+            <div className="overflow-x-auto mb-3">
+              <table className="w-full">
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Policy</th><th className={`${TH} text-left`}>Susan & Allen (US)</th><th className={`${TH} text-left`}>Carter & Collins (UK)</th><th className={`${TH} text-left`}>Walsh & Farley (IE)</th></tr></thead>
+                <tbody>
+                  {CS_POLICY.map((r) => (
+                    <tr key={r.point} className="row-hover" style={ROW_BORDER}>
+                      <td className={`${TD} font-medium text-[12.5px]`} style={{ color: "var(--text)" }}>{r.point}</td>
+                      {[r.sa, r.cc, r.wf].map((v, i) => <td key={i} className={`${TD} text-[12px]`} style={{ color: "var(--text-muted)" }}>{v}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ padding: "0 var(--space-card) 6px" }} className="text-[12.5px] font-semibold"><span style={{ color: "var(--text)" }}>2. The rules for every conversation</span></div>
+            <div className="grid gap-3 md:grid-cols-2 mb-4" style={{ padding: "0 var(--space-card)" }}>
+              {CS_RULES.map((g) => (
+                <div key={g.title} className="rounded-lg p-3" style={{ border: "1px solid var(--border)" }}>
+                  <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{g.title}</div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>{g.items.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                </div>
+              ))}
+            </div>
+            <div style={{ padding: "0 var(--space-card) 6px" }} className="text-[12.5px] font-semibold"><span style={{ color: "var(--text)" }}>3. What to do per question</span> <span className="font-normal" style={{ color: "var(--text-dim)" }}>(→ = then, after the customer's reply or a check · the codes are the email templates)</span></div>
+            <div className="overflow-x-auto mb-3">
+              <table className="w-full">
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Customer asks</th><th className={`${TH} text-left`}>Check first</th><th className={`${TH} text-left`}>What you do</th><th className={`${TH} text-left`}>Done when</th></tr></thead>
+                <tbody>
+                  {CS_FLOWS.map((g) => (
+                    <Fragment key={g.group}>
+                      <tr style={ROW_BORDER}><td colSpan={4} className={`${TD} text-[11px] font-semibold uppercase tracking-wide`} style={{ color: "var(--text-dim)" }}>{g.group}</td></tr>
+                      {g.rows.map((r) => (
+                        <tr key={r.reason} className="row-hover" style={ROW_BORDER}>
+                          <td className={`${TD} font-medium text-[12.5px] max-w-[220px]`} style={{ color: "var(--text)" }}>{r.reason}</td>
+                          <td className={`${TD} text-[12px] max-w-[220px]`} style={{ color: "var(--text-dim)" }}>{r.check}</td>
+                          <td className={`${TD} text-[12px] max-w-[520px]`} style={{ color: "var(--text-muted)" }}>{r.flow}</td>
+                          <td className={`${TD} text-[11.5px] max-w-[200px]`} style={{ color: "var(--text-dim)" }}>{r.closes}</td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ padding: "0 var(--space-card) 14px" }}>
+              <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>4. Not decided yet: don't promise these, ask in #keano-backend</div>
+              <ul className="list-disc pl-4 space-y-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>{CS_OPEN.map((x, i) => <li key={i}>{x}</li>)}</ul>
             </div>
           </Panel>
           <div id="slack-sop" />
