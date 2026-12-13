@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
-import { postText, slackApi } from "@/lib/coach-report"
+import { slackApi } from "@/lib/coach-report"
 import { channelId } from "@/lib/slack-channels"
 import { CASE_TOPICS, channelNameFor, type Supplier } from "@/lib/slack-cases"
 import { casePin, quotationsPin } from "@/lib/slack-pins"
@@ -76,7 +76,9 @@ export async function POST(req: Request) {
         }
       }
       if (!ts) {
-        ts = await postText(channel, j.text)
+        // Pinned posts go out even while the pause switch is on (owner 13 Dec 2026: "push only the pinned messages first");
+        // the pause keeps holding back the issue messages.
+        ts = String((await slackApi("chat.postMessage", { channel, text: j.text, unfurl_links: false, unfurl_media: false }, true)).ts || "")
         if (!ts) throw new Error("Slack returned no message id")
         saved[j.name] = { channel, ts }
       }
