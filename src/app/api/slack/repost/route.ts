@@ -18,7 +18,7 @@ async function plan() {
   const threads = await loadThreads()
   const { orders } = await openOrderIssues(false)
   const open = new Map(orders.filter((o) => o.issue).map((o) => [`${o.store}|${o.order}`, o.issue as string]))
-  const todo: { key: string; store: string; order: string; issue: string; channel: string; ts: string; botReplies: string[] }[] = []
+  const todo: { key: string; store: string; order: string; issue: string; channel: string; ts: string; botReplies: string[]; gone?: boolean }[] = []
   const kept: string[] = []
   const errors: string[] = []
   for (const [key, t] of Object.entries(threads)) {
@@ -28,7 +28,13 @@ async function plan() {
     let msgs: Msg[]
     try {
       msgs = ((await slackApi("conversations.replies", { channel: t.channel, ts: t.ts, limit: 200 }, false)).messages || []) as Msg[]
-    } catch (e) { errors.push(`#${t.order}: ${e instanceof Error ? e.message : String(e)}`); continue }
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      // Old post already deleted (an earlier run): only the thread and the claim still need clearing
+      if (/thread_not_found|message_not_found/.test(m)) todo.push({ key, store: t.store, order: t.order, issue: t.issue, channel: t.channel, ts: t.ts, botReplies: [], gone: true })
+      else errors.push(`#${t.order}: ${m}`)
+      continue
+    }
     const root = msgs.find((m) => m.ts === t.ts)
     if (!root) continue
     if ((root.text || "").includes(":point_right:")) continue // already the new format
@@ -47,22 +53,25 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
-  if (req.nextUrl.searchParams.get("apply") !== "1") return NextResponse.json({ error: "Add ?apply=1" }, { status: 400 })
+  // ?run=1: post the cleared orders again now, in the new format (reminders already passed stay claimed: no burst)
+  if (req.nextUrl.searchParams.get("run") === "1") return NextResponse.json(await runTrackingSlack())
+  if (req.nextUrl.searchParams.get("apply") !== "1") return NextResponse.json({ error: "Add ?apply=1 (or ?run=1)" }, { status: 400 })
   const { todo, kept, errors } = await plan()
   const db = getServiceClient()
   const threads = await loadThreads()
-  let deleted = 0
+  let deleted = 0, cleared = 0
   for (const t of todo) {
     try {
-      for (const ts of t.botReplies) await slackApi("chat.delete", { channel: t.channel, ts }, true)
-      await slackApi("chat.delete", { channel: t.channel, ts: t.ts }, true)
+      if (!t.gone) {
+        for (const ts of t.botReplies) await slackApi("chat.delete", { channel: t.channel, ts }, true).catch(() => null)
+        await slackApi("chat.delete", { channel: t.channel, ts: t.ts }, true)
+        deleted++
+      }
       delete threads[t.key]
       await db.from("todos").delete().eq("auto_key", `slack:openorder:${t.store}:${t.order}:${t.issue}`)
-      deleted++
+      cleared++
+      await saveThreads(threads) // after every order, so a time-out never leaves a pointer to a deleted post
     } catch (e) { errors.push(`#${t.order}: ${e instanceof Error ? e.message : String(e)}`) }
   }
-  await saveThreads(threads)
-  // Post them again now, in the new format (reminders already passed stay claimed, so no reminder burst follows)
-  const run = deleted ? await runTrackingSlack().catch((e) => ({ threads: 0, replies: 0, errors: [String(e)] })) : null
-  return NextResponse.json({ deleted, reposted: run?.threads ?? 0, kept_because_people_replied: kept, errors: [...errors, ...(run?.errors || [])] })
+  return NextResponse.json({ deleted, cleared, kept_because_people_replied: kept, errors, next: "POST ?run=1 to post them again now" })
 }
