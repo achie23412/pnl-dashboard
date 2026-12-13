@@ -116,6 +116,29 @@ export default function SupplierCostsPage() {
   const issues = useMemo(() => cogsHighTodos(products), [products])
   const [doneKeys, setDoneKeys] = useState<Set<string>>(new Set())
   const [showDoneIssues, setShowDoneIssues] = useState(false)
+  // Product Actions link (owner, 13 Dec 2026: "this links automatic to the product actions right? if not do it"):
+  // each COGS alert shows the price change Product Actions has for that product. Google stores: Product Actions works
+  // from the USAdrop price (owner: only USAdrop prices are Google COGS), so it can differ from this ShipGoods cost.
+  type PaSug = { product_name: string; store: string; current_price: number; suggested_price: number; rule: string; rule_id?: string; cooldown_until: string | null }
+  const [paSugs, setPaSugs] = useState<Map<string, PaSug> | null>(null)
+  const [paError, setPaError] = useState("")
+  const [udPrices, setUdPrices] = useState<Map<string, number>>(new Map())
+  const paKey = (store: string, title: string) => `${store}|${title.toLowerCase().replace(/[^a-z0-9]/g, "")}`
+  useEffect(() => {
+    fetch("/api/price-suggestions", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.error) { setPaError(String(j.error)); return }
+        const m = new Map<string, PaSug>()
+        for (const sg of (j.suggestions || []) as PaSug[]) if (sg.suggested_price > sg.current_price) m.set(paKey(sg.store, sg.product_name), sg)
+        setPaSugs(m)
+      })
+      .catch((e) => setPaError(e instanceof Error ? e.message : String(e)))
+    fetch("/api/usadrop-prices", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => setUdPrices(new Map(((j.prices || []) as { store: string; title: string | null; price_usd: number }[]).filter((r) => r.title).map((r) => [paKey(r.store, r.title!), Number(r.price_usd)]))))
+      .catch(() => {})
+  }, [])
   const loadDone = useCallback(
     () =>
       fetch("/api/todos", { cache: "no-store" })
@@ -359,6 +382,28 @@ export default function SupplierCostsPage() {
                       </div>
                       <div className="text-[11.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-muted)" }}><b>Why:</b> {i.why}</div>
                       <div className="text-[11.5px] leading-relaxed" style={{ color: "var(--text)" }}><b>Fix:</b> {i.fix}</div>
+                      {i.store && (() => {
+                        const pk = paKey(i.store, i.title.replace(/^COGS [\d.]+%:\s*/, ""))
+                        const sg = paSugs?.get(pk)
+                        const ud = udPrices.get(pk)
+                        const google = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"].includes(i.store)
+                        const wait = sg?.cooldown_until && new Date(sg.cooldown_until) > new Date() ? new Date(sg.cooldown_until).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null
+                        return (
+                          <div className="text-[11.5px] leading-relaxed mt-0.5" style={{ color: "var(--text-muted)" }}>
+                            <b style={{ color: "var(--text)" }}>Product Actions:</b>{" "}
+                            {paSugs === null ? (paError ? `couldn't load (${paError})` : "loading…")
+                              : sg ? (
+                                <Link href="/product-actions?tab=prices" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>
+                                  {sg.rule}: {sg.current_price.toFixed(2)} → {sg.suggested_price.toFixed(2)}{wait ? ` (ready ${wait}, 7 days after the last change)` : " (ready to approve)"} →
+                                </Link>
+                              )
+                              : google ? (ud
+                                ? `no raise: Product Actions works from the USAdrop price ($${ud.toFixed(2)}, not this ShipGoods cost) and suggests no raise at today's price.`
+                                : <>no raise yet: no USAdrop price for this product. <Link href="/quotations" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>Get it quoted →</Link></>)
+                              : "no COGS price rule for this store (Product Actions only raises Google-store prices on COGS)."}
+                          </div>
+                        )
+                      })()}
                     </div>
                     {!done && i.store && (
                       <button type="button" onClick={() => showIssue(i.store!)} className="shrink-0 text-[11.5px] font-semibold whitespace-nowrap" style={{ color: "#64b5ff" }}>
