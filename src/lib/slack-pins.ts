@@ -5,7 +5,7 @@
 // Owner 13 Dec 2026 (late): every order is its own message with its own thread ("so we know per order, get replies per
 // order, and can check per order"): the bot's updates, the supplier's answers and customer service's actions all go in
 // that thread. Shipped / delivered needs no answer (Shopify tracking and 17TRACK update the message by themselves).
-// USAdrop prices only count in its quotation sheet. #sizing is merged into #quality-check.
+// USAdrop prices only count in its quotation sheet. #order-updates (shipped orders) and #sizing are their own chats.
 import type { Topic, Supplier } from "./slack-cases"
 
 const LIST_TIME = "One message per order, as soon as the order needs you"
@@ -32,13 +32,11 @@ export function casePin(topic: Topic, s: Supplier): string {
 
   const parts: Partial<Record<Topic, string>> = {
     "order-status": sections([
-      head("ORDER STATUS", `${what} orders that are late, not shipped, stuck, lost or not received.`),
+      head("ORDER STATUS", `${what} orders that are not shipped yet.`),
       part("When we post", [
         `${LIST_TIME}.`,
-        "We post an order when:",
-        "- it has no tracking 3 days after the order, or",
-        "- the tracking has not moved for 3 days, or",
-        "- the customer says it never arrived, or it went back to you (Angel posts these).",
+        "We post an order when it has no tracking 3 days after the order.",
+        `Shipped orders with a problem (stuck, lost, not received, returned) go to ${chat("order-updates")}.`,
         DONE,
       ]),
       part("What you do", [
@@ -49,19 +47,40 @@ export function casePin(topic: Topic, s: Supplier): string {
       part("How to answer (in the order's thread)", [block([
         "ship 16 Dec",
         `out of stock (add photos of 2 similar ${U ? "styles" : "frames"})`,
-        "lost, will resend",
-        "delivered (add the proof photo)",
-        "price 19.44",
       ])]),
-      angel(U ? ["1019 · Walsh & Farley – customer did not receive it, tracking says delivered", "1002 · Carter & Collins – no movement since 30 Nov"] : ["118714 · Lumé – customer did not receive it, tracking says delivered", "119019 · Lumé – no movement since 30 Nov"]),
       part("What the message title means", [
         "NOT SHIPPED = no tracking yet. Ship it, or send the ship date. Day 5 and day 7 we remind you in the thread.",
-        "TRACKING STUCK = tracking has not moved for 3 days, it says delivered but the customer has nothing, or it came back. Where is the parcel?",
         "Status: waiting for us = we are handling it. Nothing to do.",
       ]),
       rules([
         "Answer the same day.",
         "Ship within 5 working days. Day 7 = the customer gets a refund.",
+      ]),
+    ]),
+
+    "order-updates": sections([
+      head("ORDER UPDATES", `${what} orders that are shipped but have a problem: stuck, lost, delivered but not received, or returned to you.`),
+      part("When we post", [
+        `${LIST_TIME}.`,
+        "- The bot: the tracking has not moved for 3 days, or the carrier shows a problem.",
+        "- Angel: the customer says it never arrived, or it went back to you.",
+        DONE,
+      ]),
+      part("What you do", [
+        "1. Check with the delivery company.",
+        "2. Lost or stuck: resend and put the new tracking in Shopify. The message updates by itself.",
+        "3. Delivered: send the proof of delivery photo.",
+        `4. ${THREAD}`,
+      ]),
+      part("How to answer (in the order's thread)", [block([
+        "let me check",
+        "lost, will resend",
+        "delivered (add the proof photo)",
+        "returned, price 19.44 to resend",
+      ])]),
+      angel(U ? ["1019 · Walsh & Farley – customer did not receive it, tracking says delivered", "1002 · Carter & Collins – no movement since 30 Nov"] : ["118714 · Lumé – customer did not receive it, tracking says delivered", "119019 · Lumé – no movement since 30 Nov"]),
+      rules([
+        "Answer within 1 working day.",
         "Lost or stuck = free resend.",
         "Wrong address from the customer = tell us the price first (\"price 19.44\"). Resend only when the thread says \"paid, please resend\".",
       ]),
@@ -102,12 +121,12 @@ export function casePin(topic: Topic, s: Supplier): string {
 
     "quality-check": sections([
       head("QUALITY CHECK", U
-        ? "Google store best sellers we want to check before we sell more, clothes that arrived wrong, and sizing questions."
-        : "Lumé best sellers we want to check before we sell more, glasses that arrived wrong, and frame size questions."),
+        ? "Google store best sellers we want to check before we sell more, and clothes that arrived wrong."
+        : "Lumé best sellers we want to check before we sell more, and glasses that arrived wrong."),
       part("When we post", [
         `- Best seller: when a ${U ? "product" : "frame"} sells 5 times or more in 7 days. One message per ${U ? "product" : "frame"}, max 3 a day.`,
         "- Bad items: Angel posts one message per order.",
-        `- Sizing: Angel posts it when a customer says the ${U ? "size" : "frame"} is wrong.`,
+        `- Size problems go to ${chat("sizing")}.`,
       ]),
       part("Best seller: what we need from you", U ? [
         "Each message shows the product, how often it sold, your quotation, our price and the cost of goods.",
@@ -142,16 +161,29 @@ export function casePin(topic: Topic, s: Supplier): string {
         "A resend: put the tracking in Shopify, the message updates by itself.",
       ]),
       angel(U ? ["1123 · Walsh & Farley – received the wrong colour, it should be navy", "1090 · Carter & Collins – zipper broken (photo in the thread)"] : ["119123 · Lumé – received incorrect color, it should be clear silver", "120193 · Lumé – logo faded, can we process a replacement?"]),
-      part("Sizing", [
-        `Measure the real ${U ? "item, flat" : "frame"} (not the ${U ? "size chart" : "product page"}) and answer in its thread:`,
-        block(U
-          ? ["Size: M", "Chest: 52 cm", "Length: 70 cm", "Waist: -", "Right size packed: yes / no"]
-          : ["Lens width: 52 mm", "Bridge: 18 mm", "Temple length: 145 mm", "Frame width: 140 mm", "Right frame packed: yes / no"]),
-      ]),
       rules([
         "Answer within 2 working days.",
         "Real photos of the real stock. No catalogue photos.",
         `Your mistake (wrong item, wrong ${U ? "size" : "frame"}, broken) = free resend.`,
+      ]),
+    ]),
+
+    sizing: sections([
+      head("SIZING", U ? "Google store clothes where the customer says the size is wrong: runs small, runs big, or the wrong size was sent." : "Lumé frames where the customer says the size is wrong: too small, too wide, or the wrong frame was sent."),
+      part("When we post", ["Angel posts one message per order, with the size ordered and what the customer says."]),
+      part("What you do", [
+        `1. Measure the real ${U ? "item, flat" : "frame"} (not the ${U ? "size chart" : "product page"}).`,
+        `2. Check the right ${U ? "size" : "frame"} was packed.`,
+        `3. ${THREAD}`,
+      ]),
+      part("How to answer (in the order's thread)", [block(U
+        ? ["Size: M", "Chest: 52 cm", "Length: 70 cm", "Waist: -", "Right size packed: yes / no"]
+        : ["Lens width: 52 mm", "Bridge: 18 mm", "Temple length: 145 mm", "Frame width: 140 mm", "Right frame packed: yes / no"])]),
+      angel(U ? ["1131 · Susan & Allen – size M runs small, customer is normally M (chest 96 cm)", "1088 · Carter & Collins – ordered L, received M"] : ["120144 · Lumé – frame too small, customer has a wide face", "120150 · Lumé – ordered Malibu Black, received Original Black"]),
+      rules([
+        "Answer within 2 working days.",
+        `Wrong ${U ? "size" : "frame"} packed = your mistake = free resend.`,
+        "We use your measurements to fix our size chart.",
       ]),
     ]),
 

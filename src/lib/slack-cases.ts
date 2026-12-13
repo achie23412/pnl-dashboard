@@ -50,8 +50,9 @@ export const SUPPLIER_NAME: Record<Supplier, string> = { usadrop: "USAdrop", shi
 const DAY = 86400000
 
 // ---- Which chat, emoji, deadlines per kind ----
-export type Topic = "order-status" | "address-errors" | "order-changes" | "quality-check" | "sizing" | "price-deductions" | "supplier-payments" | "supplier-discussions" | "announcements"
-export const CASE_TOPICS: Topic[] = ["order-status", "address-errors", "order-changes", "quality-check", "price-deductions", "supplier-payments", "supplier-discussions", "announcements"]
+export type Topic = "order-status" | "order-updates" | "address-errors" | "order-changes" | "quality-check" | "sizing" | "price-deductions" | "supplier-payments" | "supplier-discussions" | "announcements"
+// Owner 13 Dec 2026: order updates and sizing stay their own chats ("still each their own chat")
+export const CASE_TOPICS: Topic[] = ["order-status", "order-updates", "address-errors", "order-changes", "quality-check", "sizing", "price-deductions", "supplier-payments", "supplier-discussions", "announcements"]
 export const channelNameFor = (topic: Topic, s: Supplier) => (s === "usadrop" ? `usadrop-${topic}` : topic)
 
 type Reminder = { hours: number; text: string } // working hours after base_at (weekends and holidays not counted)
@@ -62,7 +63,7 @@ export const KIND: Record<CaseKind, KindMeta> = {
   // W1 (SA-SCM-01: ship within 5 days, never unfulfilled > 7 days). base_at = order date. Calendar days: the customer waits.
   not_shipped: { topic: "order-status", label: "Not shipped", reminders: [{ hours: 120, text: "Day 5. Please ship today." }, { hours: 168, text: "Day 7. Ship now or we refund the customer." }], overdueAfterHours: 168, calendar: true },
   // W2
-  stuck: { topic: "order-status", label: "Tracking stuck", reminders: [{ hours: 24, text: "Please check with the delivery company." }], overdueAfterHours: 72 },
+  stuck: { topic: "order-updates", label: "Tracking stuck", reminders: [{ hours: 24, text: "Please check with the delivery company." }], overdueAfterHours: 72 },
   // W3 (day 5 no answer = refund). base_at = when the error was found
   address: { topic: "address-errors", label: "Address problem", reminders: [], overdueAfterHours: 120, calendar: true },
   // W4 (urgent: the order may ship soon)
@@ -70,8 +71,8 @@ export const KIND: Record<CaseKind, KindMeta> = {
   // W5 / W6 / W7 (2 working days)
   qc: { topic: "quality-check", label: "Best seller check", reminders: [{ hours: 48, text: "Still waiting for the photos, the video and the 5 answers." }], overdueAfterHours: 72 },
   bad_item: { topic: "quality-check", label: "Bad item", reminders: [{ hours: 48, text: "Please answer: resend or not?" }], overdueAfterHours: 72 },
-  // Owner 13 Dec 2026: sizing merged into #quality-check (low volume, product-level, same people)
-  sizing: { topic: "quality-check", label: "Sizing", reminders: [{ hours: 48, text: "Still waiting for the real measurements." }], overdueAfterHours: 72 },
+  // Owner 13 Dec 2026: sizing is its own chat again
+  sizing: { topic: "sizing", label: "Sizing", reminders: [{ hours: 48, text: "Still waiting for the real measurements." }], overdueAfterHours: 72 },
   // W8 / W9 (2 working days)
   price: { topic: "price-deductions", label: "Price request", reminders: [{ hours: 48, text: "Still waiting for your price." }], overdueAfterHours: 96 },
   // Daily PRICES list (case-costs.ts, Arthur & Bryan): cost share above the limit, or 5+ sold in 7 days without a quotation

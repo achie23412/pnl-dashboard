@@ -60,16 +60,28 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
     channels: [
       {
         ch: "#usadrop-order-status · #order-status",
-        what: "Orders that are not shipped yet, and shipped orders with a problem: stuck tracking, delivered but not received, lost, returned to sender.",
-        bot: "NOT SHIPPED: a paid order with no tracking after 3 days gets its own message. Reminder in its thread on day 5 and day 7. TRACKING STUCK: 17TRACK shows no movement for 3 days, an exception or a return. The message updates by itself when tracking appears or the parcel is delivered.",
+        what: "Orders that are not shipped yet.",
+        bot: "NOT SHIPPED: a paid order with no tracking after 3 days gets its own message. Reminder in its thread on day 5 and day 7. The message updates by itself when tracking appears.",
+        steps: [
+          "Read the supplier's answer (ship date) in each thread and tell the customer. Never guess a ship date: only the date the supplier gave.",
+          "7 days and still not shipped: offer a full refund or to wait.",
+          "Customer asks where a not-shipped order is and the bot has no message yet: post it here: order · store – customer asks for the ship date.",
+        ],
+        done: "The message says Status: done (tracking in Shopify).",
+        check: "Start of shift, then every 2 hours",
+      },
+      {
+        ch: "#usadrop-order-updates · #order-updates",
+        what: "Shipped orders with a problem: stuck tracking, lost, delivered but not received, returned to sender.",
+        bot: "TRACKING STUCK: 17TRACK shows no movement for 3 days, an exception or a return. The message updates by itself when the parcel moves or is delivered.",
         format: "Angel posts one new message per order, like on WhatsApp: order number · store – the problem in a few words. Example: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Photos and the address block go in that thread.",
         steps: [
           "Customer says it never arrived, the tracking is stuck, or it went back: post it here yourself. Example: 1019 · Walsh & Farley – customer did not receive it, tracking says delivered.",
           "The bot already has a message for that order? Reply in that thread instead. Never post the same order twice.",
-          "Read the supplier's answer in each thread and tell the customer. Never guess a ship date: only the date the supplier gave.",
-          "Lost = new item or full refund (never the goodwill ladder). 7 days and still not shipped: offer a full refund or to wait.",
+          "Tell the customer we are checking with the delivery company, then pass on the supplier's answer.",
+          "Lost = new item or full refund (never the goodwill ladder). Returned because of a wrong address: the supplier says the resend price; ask Keano for a payment link.",
         ],
-        done: "The message says Status: done (tracking in Shopify, or delivered).",
+        done: "Delivered, or resent with new tracking: the message says Status: done.",
         check: "Start of shift, then every 2 hours",
       },
       {
@@ -100,18 +112,31 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       },
       {
         ch: "#usadrop-quality-check · #quality-check",
-        what: "Wrong, broken, damaged or missing items, size problems, and best-seller checks.",
+        what: "Wrong, broken, damaged or missing items, and best-seller checks.",
         bot: "BEST SELLER: a product that sells 5 times in 7 days gets a check (photos, video and 5 answers from the supplier), max 3 a day. Customer problems are not posted by the bot: Angel posts them.",
         format: "Angel posts one new message per order, like on WhatsApp: order number · store – the problem in a few words. Example: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Photos and the address block go in that thread.",
         steps: [
           "Get a photo from the customer first (circle the damage).",
           "Post it: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Put the photo in the thread.",
-          "Size problem: post it with the size ordered and what the customer says (runs small / big).",
           "Supplier asks \"need photo\" or \"could you circle it\": add it in the same thread.",
           "Never the goodwill ladder for defects or wrong items: full refund or a new item. Log the refund on the Refunds page with the real reason (it goes on the supplier's weekly credits list).",
         ],
         done: "Resend with tracking, or the supplier answered and the customer is helped.",
         check: "Start of shift, then every 2 hours",
+      },
+      {
+        ch: "#usadrop-sizing · #sizing",
+        what: "Size problems: runs small, runs big, wrong size sent (Lumé: frame too small or wide, wrong frame).",
+        bot: "",
+        format: "Angel posts one new message per order, like on WhatsApp: order number · store – the problem in a few words. Example: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Photos and the address block go in that thread.",
+        steps: [
+          "Post it: 1131 · Susan & Allen – size M runs small, customer is normally M (chest 96 cm). Give the size ordered and what the customer says.",
+          "Wrong size sent = supplier's mistake: full remedy for the customer, photo of the label in the thread.",
+          "The supplier answers with the real measurements in the thread; pass them to Keano to fix the size chart.",
+          "Already delivered and fits badly: no exchanges (return and reorder), or the goodwill ladder.",
+        ],
+        done: "The supplier sent the measurements, or the resend has tracking.",
+        check: "Once a day",
       },
       {
         ch: "#usadrop-price-deductions · #price-deductions",
@@ -296,7 +321,7 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
       "Price is different: open COGS Invoices and send the ready-made message.",
       "Stock or tracking problem: post it in Slack.",
     ],
-    slack: "#supplier-discussions · tracking: #order-status",
+    slack: "#supplier-discussions · tracking: #order-updates",
     href: "/cogs-invoices",
   },
   {
@@ -362,7 +387,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     when: "Start of shift, then every 2 hours",
     steps: [
       "New customer problem: post it yourself in the right chat, one message per order: order number · store – problem.",
-      "Open the order chats (order-status, address-errors, order-changes, quality-check): read the supplier's answers in each order's thread and update the customer.",
+      "Open the order chats (order-status, order-updates, address-errors, order-changes, quality-check, sizing): read the supplier's answers in each order's thread and update the customer.",
       "Address errors: email every new customer the same day (the email is in the thread).",
       "Always reply in the order's thread, never a second message for the same order.",
       "What each channel is for and what to do: see \"Slack channels: how each chat works\" below.",
@@ -397,10 +422,10 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     name: "Lost or late parcel",
     when: "No tracking update for 7 days",
     steps: [
-      "Post it in #usadrop-order-status or #order-status: order · store – no movement since (date). If the bot already posted it, reply in that thread.",
+      "Post it in #usadrop-order-updates or #order-updates: order · store – no movement since (date). If the bot already posted it, reply in that thread.",
       "Tell the customer we are checking with the delivery company.",
     ],
-    slack: "#usadrop-order-status · #order-status",
+    slack: "#usadrop-order-updates · #order-updates",
     href: "/supplier-cases",
   },
   {
