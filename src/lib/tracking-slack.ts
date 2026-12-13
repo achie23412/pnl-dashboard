@@ -1,7 +1,8 @@
 // Open-order issues → Slack (server only). Owner, 12–13 Dec 2026: "a automation that it sent a message in the right slack
 // channels" when an order has no tracking yet; then "never put duplicates only reminders not duplicates also add the format
 // for all issues". The ORDER NUMBER decides the chat (as for address errors): before the store's USAdrop switch order →
-// #open-orders (ShipGoods), from it on → #usadrop-open-orders.
+// #open-orders (ShipGoods), from it on → #usadrop-open-orders. A shipped order the carrier shows stuck opens its thread in
+// #order-updates / #usadrop-order-updates instead (an order that already has a thread gets the reply there).
 //
 // The channel's pinned post: ONE THREAD PER ORDER, "Order # | Store | Order date | Issue | Tracking", reply within 24 h
 // with the reason and the expected ship date, orders ship within 5 days and are never unfulfilled longer than 7 days,
@@ -9,10 +10,11 @@
 //   - the first issue opens the order's thread (one top-level post per order, ever)
 //   - every later step is a REPLY in that thread, each step once: 72 h still no tracking, 5 days (ship time passed),
 //     7 days (over the limit), tracking stuck 3+ days, and "tracking added" when it's solved
-// Issues (all from Shopify, real data only):
-//   no_tracking  paid, not cancelled, 48 h+ old, no fulfillment with a tracking number
-//   stuck        has tracking, not delivered, and the carrier's last tracking update in Shopify is 3+ days old
-//                (no carrier updates in Shopify at all = not judged: never a guess)
+// Issues (real data only):
+//   no_tracking  (Shopify) paid, not cancelled, 48 h+ old, no fulfillment with a tracking number
+//   stuck        (17TRACK, owner 13 Dec 2026) shipped 3+ days ago, not delivered, and the carrier's real scans say
+//                Exception / DeliveryFailure / Expired, or the last scan is 3+ days old. No 17TRACK key, number not
+//                found at the carrier, or no scan time = not judged (never a guess). See src/lib/seventeen-track.ts.
 // Threads are kept in sync_status "open-order-threads". Each order+step is CLAIMED in todos (auto_key
 // "slack:openorder:<store>:<order>:<step>", unique) BEFORE posting, so two runs never post the same step.
 import { getServiceClient } from "./supabase"
@@ -21,6 +23,7 @@ import { shopifyGql } from "./gmc-health"
 import { SHOPIFY_STORES } from "./constants"
 import { loadUsadropSwitch } from "./usadrop-switch"
 import { channelId, channelName, supplierForOrder, type Supplier } from "./slack-channels"
+import { carrierTracks, has17track, type CarrierTrack } from "./seventeen-track"
 
 // Blinky is stopped (26 Nov 2026)
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey", "LUMEGLASSES"]
@@ -29,10 +32,9 @@ const DAYS_BACK = 30
 const MAX_NEW_THREADS = 25 // per channel per run; the rest in the next run (every 2 h)
 const THREADS_KV = "open-order-threads"
 const H = 3600000
-// "Tracking stuck 3+ days" is OFF (13 Dec 2026): Shopify's fulfillment events for these carriers (YunExpress, "Other"
-// SF/JSEL numbers) are sparse app updates, not the carrier's real scans: it flagged 117 orders (100 Lumé) on the first
-// read, most of them simply in transit. Turn on only with a real carrier-scan source (owner: never guess).
-const STUCK_CHECK = false
+// "Tracking stuck" uses 17TRACK, not Shopify: Shopify's fulfillment events for these carriers (YunExpress, "Other"
+// SF/JSEL numbers) are sparse app updates, not the carrier's real scans (they flagged 117 orders, most simply in transit).
+const BAD = new Set(["Exception", "DeliveryFailure", "Expired"])
 
 type Step = "no_tracking" | "remind_72h" | "remind_5d" | "remind_7d" | "stuck" | "resolved"
 const claimKey = (store: string, order: string, step: Step) => `slack:openorder:${store}:${order}:${step}`
@@ -41,7 +43,7 @@ type Node = {
   name: string; legacyResourceId: string; createdAt: string; test: boolean; cancelledAt: string | null
   displayFinancialStatus: string | null; displayFulfillmentStatus: string | null
   fulfillments: {
-    status: string; displayStatus: string | null; deliveredAt: string | null
+    status: string; displayStatus: string | null; deliveredAt: string | null; createdAt: string
     trackingInfo: { number: string | null; company: string | null }[]
     events: { nodes: { happenedAt: string; status: string }[] }
   }[]
@@ -51,7 +53,7 @@ const Q = `query($q: String!, $after: String) {
     nodes {
       name legacyResourceId createdAt test cancelledAt displayFinancialStatus displayFulfillmentStatus
       fulfillments(first: 10) {
-        status displayStatus deliveredAt
+        status displayStatus deliveredAt createdAt
         trackingInfo(first: 5) { number company }
         events(first: 1, sortKey: HAPPENED_AT, reverse: true) { nodes { happenedAt status } }
       }
@@ -67,8 +69,11 @@ export type OpenOrder = {
   store: string; order: string; id: string; created_at: string; hours: number
   tracking: string | null // "carrier number, …" or null
   delivered: boolean
-  last_update: string | null // carrier's last tracking update in Shopify
+  last_update: string | null // the carrier's last real scan (17TRACK)
   issue: "no_tracking" | "stuck" | null // null = fine now
+  numbers: string[]
+  shipped_at: string | null // first fulfillment with tracking
+  carrier: CarrierTrack | null // 17TRACK's view (worst of the order's numbers)
 }
 
 async function storeOrders(store: string): Promise<OpenOrder[]> {
@@ -82,15 +87,13 @@ async function storeOrders(store: string): Promise<OpenOrder[]> {
       const live = o.fulfillments.filter((f) => f.status !== "CANCELLED")
       const tr = live.flatMap((f) => f.trackingInfo).filter((t) => t.number)
       const delivered = live.length > 0 && live.every((f) => !!f.deliveredAt || /DELIVERED/i.test(f.displayStatus || ""))
-      const last = live.flatMap((f) => f.events.nodes.map((e) => e.happenedAt)).sort().pop() || null
       const hours = (Date.now() - Date.parse(o.createdAt)) / H
-      let issue: OpenOrder["issue"] = null
-      if (!tr.length && hours >= 48) issue = "no_tracking"
-      else if (STUCK_CHECK && tr.length && !delivered && last && Date.now() - Date.parse(last) >= 72 * H) issue = "stuck"
+      const issue: OpenOrder["issue"] = !tr.length && hours >= 48 ? "no_tracking" : null
+      const shipped = live.filter((f) => f.trackingInfo.some((t) => t.number)).map((f) => f.createdAt).sort()[0] || null
       out.push({
         store, order: o.name.replace(/^#/, ""), id: o.legacyResourceId, created_at: o.createdAt, hours,
         tracking: tr.length ? tr.map((t) => `${t.company || "carrier"} ${t.number}`).join(", ") : null,
-        delivered, last_update: last, issue,
+        delivered, last_update: null, issue, numbers: tr.map((t) => String(t.number)), shipped_at: shipped, carrier: null,
       })
     }
     if (!j.orders.pageInfo.hasNextPage) break
@@ -99,11 +102,32 @@ async function storeOrders(store: string): Promise<OpenOrder[]> {
   return out
 }
 
-// Every paid order of the last 30 days with its open issue (also the read-only preview at /api/tracking-check)
-export async function openOrderIssues(): Promise<{ orders: OpenOrder[]; errors: string[] }> {
+// Every paid order of the last 30 days with its open issue (also the read-only preview at /api/tracking-check).
+// register=true (the Slack run) registers new tracking numbers at 17TRACK (uses quota); the preview only reads.
+export async function openOrderIssues(register = false): Promise<{ orders: OpenOrder[]; errors: string[] }> {
   const errors: string[] = []
   const lists = await Promise.all(STORES.map((s) => storeOrders(s).catch((e) => { errors.push(`${s}: ${e instanceof Error ? e.message : String(e)}`); return [] as OpenOrder[] })))
-  return { orders: lists.flat().sort((a, b) => b.hours - a.hours), errors }
+  const orders = lists.flat().sort((a, b) => b.hours - a.hours)
+  if (has17track()) {
+    // Only orders that shipped 3+ days ago and Shopify doesn't show as delivered can be stuck
+    const cand = orders.filter((o) => o.numbers.length && !o.delivered && o.shipped_at && Date.now() - Date.parse(o.shipped_at) >= 72 * H)
+    const { tracks, errors: e17 } = await carrierTracks(cand.flatMap((o) => o.numbers), register).catch((e) => ({ tracks: new Map<string, CarrierTrack>(), errors: [String(e)] }))
+    errors.push(...e17)
+    for (const o of cand) {
+      const ts = o.numbers.map((n) => tracks.get(n)).filter((t): t is CarrierTrack => !!t)
+      if (!ts.length || ts.length < o.numbers.length) continue // a number without carrier data: not judged
+      if (ts.every((t) => t.status === "Delivered")) { o.delivered = true; continue }
+      const open = ts.filter((t) => t.status !== "Delivered")
+      const bad = open.find((t) => BAD.has(t.status))
+      const old = open.find((t) => t.status !== "NotFound" && t.status !== "AvailableForPickup" && t.last_event_at && Date.now() - Date.parse(t.last_event_at) >= 72 * H)
+      const worst = bad || old || null
+      if (!worst) continue
+      o.carrier = worst
+      o.last_update = worst.last_event_at
+      o.issue = "stuck"
+    }
+  }
+  return { orders, errors }
 }
 // Kept for the preview route: only the orders with an issue now
 export async function ordersWithoutTracking() {
@@ -123,9 +147,11 @@ export async function saveThreads(threads: Record<string, Thread>) {
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Amsterdam" })
 const adminUrl = (store: string, id: string) => `https://admin.shopify.com/store/${SHOPIFY_STORES[store].domain.replace(".myshopify.com", "")}/orders/${id}`
+const carrierText = (o: OpenOrder) =>
+  `${o.carrier?.sub_status || o.carrier?.status || "no update"}${o.last_update ? `, last carrier scan ${day(o.last_update)}` : ""}${o.carrier?.last_event ? ` ("${o.carrier.last_event.slice(0, 120)}")` : ""}`
 const issueText = (o: OpenOrder) =>
   o.issue === "stuck"
-    ? `Tracking stuck 3+ days (last update ${day(o.last_update!)})`
+    ? `Tracking problem: ${carrierText(o)}`
     : `No tracking after ${Math.floor(o.hours / 24) >= 2 ? `${Math.floor(o.hours / 24)} days` : "48 h"}`
 
 function rootPost(o: OpenOrder, sup: Supplier): string {
@@ -133,7 +159,9 @@ function rootPost(o: OpenOrder, sup: Supplier): string {
   const mention = process.env.SLACK_OPEN_ORDERS_MENTION ? `${process.env.SLACK_OPEN_ORDERS_MENTION} ` : ""
   return [
     `${mention}:package: \`#${o.order} | ${BRAND[o.store] || o.store} | ${day(o.created_at)} | ${issueText(o)} | ${o.tracking || "none"}\``,
-    `${who}: please reply in this thread within 24 h with the reason and the expected ship date. Orders ship within 5 days and are never unfulfilled longer than 7 days. ✅ on this post = shipped / resolved. <${adminUrl(o.store, o.id)}|Open in Shopify>`,
+    o.issue === "stuck"
+      ? `${who}: the carrier's tracking (17TRACK) shows a problem. Please check with the carrier and reply in this thread within 24 h with the status and what you'll do (resend or not). ✅ on this post = delivered / resolved. <${adminUrl(o.store, o.id)}|Open in Shopify>`
+      : `${who}: please reply in this thread within 24 h with the reason and the expected ship date. Orders ship within 5 days and are never unfulfilled longer than 7 days. ✅ on this post = shipped / resolved. <${adminUrl(o.store, o.id)}|Open in Shopify>`,
   ].join("\n")
 }
 
@@ -154,14 +182,14 @@ function dueReplies(o: OpenOrder, t: Thread): { step: Step; text: string }[] {
     if (o.hours >= 168) out.push({ step: "remind_7d", text: ":rotating_light: 7 days unfulfilled: over the limit (never longer than 7 days). Please ship now or tell us if we should refund the customer." })
   }
   if (o.issue === "stuck" && t.issue !== "stuck") {
-    out.push({ step: "stuck", text: `:rotating_light: Tracking stuck: no carrier update since ${day(o.last_update!)} (${o.tracking}). Please check with the carrier and reply with the status.` })
+    out.push({ step: "stuck", text: `:rotating_light: Tracking problem (17TRACK): ${carrierText(o)} · ${o.tracking}. Please check with the carrier and reply with the status and what you'll do.` })
   }
   return out
 }
 
 export async function runTrackingSlack(): Promise<{ threads: number; replies: number; errors: string[] }> {
   if (!process.env.SLACK_BOT_TOKEN) return { threads: 0, replies: 0, errors: ["SLACK_BOT_TOKEN not set in Vercel"] }
-  const { orders, errors } = await openOrderIssues()
+  const { orders, errors } = await openOrderIssues(true)
   const db = getServiceClient()
   const sw = await loadUsadropSwitch()
   const threads = await loadThreads()
@@ -196,7 +224,8 @@ export async function runTrackingSlack(): Promise<{ threads: number; replies: nu
     // 2) New issue: open the order's one thread
     if (!o.issue) continue
     const sup = supplierForOrder(sw, o.store, o.created_at.slice(0, 10), o.order)
-    const name = channelName("open-orders", sup)
+    // Not shipped → open orders; shipped but the carrier shows a problem → order updates (owner's channel split)
+    const name = channelName(o.issue === "stuck" ? "order-updates" : "open-orders", sup)
     if ((opened.get(name) || 0) >= MAX_NEW_THREADS) continue
     let channel: string
     try { channel = await channelId(name) } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); continue }

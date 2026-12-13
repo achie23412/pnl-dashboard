@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { runPriceSlack } from "@/lib/price-slack"
 import { runOverchargeSlack } from "@/lib/overcharge-slack"
 import { runCogsSlack } from "@/lib/cogs-slack"
-import { runAddressSlack } from "@/lib/address-slack"
+import { runAddressSlack, runShopifyAddressSlack } from "@/lib/address-slack"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
 import { runTrackingSlack } from "@/lib/tracking-slack"
 import { runCsLogSlack, runSupplierIssuesSlack } from "@/lib/backend-slack"
@@ -23,8 +23,10 @@ export async function GET(req: NextRequest) {
     const overcharge = await runOverchargeSlack(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     const auth = { authorization: `Bearer ${process.env.CRON_SECRET}` }
     const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
-    // Every run (every 2 h): new address errors → #cs-angel, so Angel emails the customer the same day
+    // Every run (every 2 h): new address errors → #address-errors / #usadrop-address-errors (by order number), with a
+    // ready email for Angel. ShipGoods' feed, then Shopify's own address check for USAdrop orders (USAdrop has no feed)
     const address = await runAddressSlack(req.nextUrl.origin, auth).catch(err)
+    const addressShopify = await runShopifyAddressSlack().catch(err)
     // Once a day: products with COGS above 32% → the supplier's price channel, max 5 a day (src/lib/cogs-slack.ts)
     const cogs = req.nextUrl.searchParams.get("run") === "h10" ? await runCogsSlack(req.nextUrl.origin, auth).catch(err) : null
     // USAdrop quoted/billed above the agreed price or the order quote → #usadrop-supplier-payments, every run
@@ -37,7 +39,7 @@ export async function GET(req: NextRequest) {
     // by order number), and the USAdrop Issues page → #usadrop-open-orders / #usadrop-supplier-discussions (src/lib/backend-slack.ts)
     const cslog = await runCsLogSlack().catch(err)
     const issues = await runSupplierIssuesSlack(req.nextUrl.origin).catch(err)
-    return NextResponse.json({ ...price, overcharge, address, cogs, agreed, tracking, cslog, issues })
+    return NextResponse.json({ ...price, overcharge, address, addressShopify, cogs, agreed, tracking, cslog, issues })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
