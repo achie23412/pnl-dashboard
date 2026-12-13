@@ -52,7 +52,8 @@ export async function POST(req: Request) {
   for (const ch of PIN_CHANNELS) {
     for (const sup of ["shipgoods", "usadrop"] as Supplier[]) {
       const name = sup === "usadrop" ? `usadrop-${ch}` : ch
-      if (!saved[name] && ch === "open-orders") saved[name] = saved[sup === "usadrop" ? "usadrop-order-status" : "order-status"]
+      // the current #open-orders pin was saved under the #order-status name (13 Dec); an older #open-orders entry is a deleted post
+      if (ch === "open-orders") { const cur = saved[sup === "usadrop" ? "usadrop-order-status" : "order-status"]; if (cur?.ts) saved[name] = cur }
       jobs.push({ name, text: channelPin(ch, sup) })
     }
   }
