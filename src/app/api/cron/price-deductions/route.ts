@@ -17,11 +17,9 @@ export async function GET(req: NextRequest) {
   }
   try {
     const price = await runPriceSlack()
-    // Once a day (first run, 09:45 Amsterdam): orders billed above the quote → #supplier-payments.
-    // Runs here because the project is at Vercel's 100-cron limit.
-    const overcharge = req.nextUrl.searchParams.get("run") === "h08"
-      ? await runOverchargeSlack(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
-      : null
+    // Every run (every 2 h): ShipGoods orders billed above the quote → #supplier-payments, each order once. Replaces the
+    // copy-and-WhatsApp box on COGS Invoices (owner, 13 Dec 2026). Billed below the quote is never posted (we paid less).
+    const overcharge = await runOverchargeSlack(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     const auth = { authorization: `Bearer ${process.env.CRON_SECRET}` }
     const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
     // Every run (every 2 h): new address errors → #cs-angel, so Angel emails the customer the same day

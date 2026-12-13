@@ -925,8 +925,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     steps: [
       "Read the tiles: Invoices (30 days), Total charged (30 days), Charged above quote and ShipGoods balance (USD).",
       "Click Charged above quote to see only those invoices. Click it again to see all.",
-      "In the box \"Message the supplier: …\", each store has one line with how many orders were above or below the quote and by how much.",
-      "Click Show to read the message, or Copy message. Send it on WhatsApp, then tick the box. The line turns green: \"Sent to supplier\".",
+      "Orders charged above the quote are posted in Slack by themselves (#supplier-payments, every 2 hours, each order once), asking ShipGoods for the difference back as a credit. Nothing to copy or send. Orders charged below the quote are never posted.",
       "Filter by Store, or tick Only show \"not as quoted\" to see orders charged above or below the quote.",
       "Click a row to open Products in this order: quantity, unit cost, the quote per item and the sale price.",
       "Check the Status pill: Above quote, Below quote, As quoted, Partly quoted, No quote in sheet or No quote sheet.",
