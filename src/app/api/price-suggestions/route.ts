@@ -281,14 +281,21 @@ async function competitorRaises(products: CatalogProduct[]): Promise<PriceSugges
     if (!(target > price)) continue
     const cur = STORE_CURRENCY[r.store] || "EUR"
     const m = (Array.isArray(r.matches) ? r.matches : []) as { domain: string; currency: string; price: number }[]
+    // Owner, 13 Dec 2026: "the one with sales should increase price same ways as with cog in small steps": a product
+    // that sold goes up in Price Ladder steps (max +10% a step, 7 days on each price, next step only if orders held);
+    // a product with no sales goes straight to the competitor price in one change.
+    const step = units > 0 ? ladderStep(price, target) : null
+    if (units > 0 && !step) continue
+    const stepped = !!step?.stepsInfo
+    const next = step ? step.price : target
     out.push({
-      product_name: r.title, store: r.store, current_price: price, suggested_price: target,
-      change_pct: Math.round(((target - price) / price) * 1000) / 10,
+      product_name: r.title, store: r.store, current_price: price, suggested_price: next,
+      change_pct: Math.round(((next - price) / price) * 1000) / 10,
       rule: "Match competitor price", rule_id: "competitor_price",
-      reason: `Same item (same product photo) at ${m.map((x) => `${x.domain} ${x.currency} ${Number(x.price).toFixed(2)}`).join(", ")}: median of all these stores ${Number(r.competitor_median).toFixed(2)} ${cur} (other currencies converted at the ECB rate). One raise to ${target.toFixed(2)}, ending in 4.95 / 9.95. No USAdrop price yet, so this is a stand-in until USAdrop quotes it (then the 30% COGS rule takes over). Checked ${String(r.checked_at).slice(0, 10)}.`,
+      reason: `Same item (same product photo) at ${m.map((x) => `${x.domain} ${x.currency} ${Number(x.price).toFixed(2)}`).join(", ")}: median of all these stores ${Number(r.competitor_median).toFixed(2)} ${cur} (other currencies converted at the ECB rate). Target ${target.toFixed(2)}, ending in 4.95 / 9.95. ${stepped ? `It has sales (${units} sold), so it goes up in small steps like the COGS ladder: ${step!.stepsInfo}, max +10% a step, 7 days on each price.` : units > 0 ? `It has sales (${units} sold); the gap is within one +10% step.` : "No sales yet, so one raise."} No USAdrop price yet, so this is a stand-in until USAdrop quotes it (then the 30% COGS rule takes over). Checked ${String(r.checked_at).slice(0, 10)}.`,
       priority: "normal",
       metrics: { roas, be_roas: null, units_sold: units, ad_spend: spend, cogs_usd: null, cogs_local: null, margin_pct: null },
-      cooldown_until: null, target_price: null, steps_info: "", all_steps: [],
+      cooldown_until: null, target_price: stepped ? target : null, steps_info: step?.stepsInfo || "", all_steps: stepped ? generateAllSteps(price, target, null) : [],
     })
   }
   return out
@@ -469,7 +476,7 @@ const cachedSuggestions = unstable_cache(
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
     return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v11"],
+  ["price-suggestions-v12"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -542,14 +549,14 @@ export async function GET(req: NextRequest) {
       if (!livePrice) continue
       const up = s.change_pct > 0
       // Ladder rules are done only when the live price reached the ladder's goal, not just this step
-      const ladderGoal = s.rule_id === "under_market" ? (s.target_price ?? s.suggested_price) : s.suggested_price
+      const ladderGoal = s.rule_id === "under_market" || s.rule_id === "competitor_price" ? (s.target_price ?? s.suggested_price) : s.suggested_price
       if (up ? livePrice >= ladderGoal - 0.01 : livePrice <= s.suggested_price + 0.01) { suggestions.splice(i, 1); continue }
       if (Math.abs(livePrice - s.current_price) > 0.01) {
         s.current_price = livePrice
         // A ladder rule's step is +10% of the LIVE price (12 Dec 2026: S&A Waffle Knit Pants live $29.95 got a
         // $47.10 "step" worked out from its higher average sold price): recompute the step and the ladder from it.
         const goal = s.target_price ?? (s.rule_id === "under_market" ? s.suggested_price : null)
-        if (goal != null && s.rule_id === "under_market") {
+        if (goal != null && (s.rule_id === "under_market" || (s.rule_id === "competitor_price" && s.target_price != null))) {
           const step = ladderStep(livePrice, goal)
           if (!step) { suggestions.splice(i, 1); continue }
           s.suggested_price = step.price
