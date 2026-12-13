@@ -39,18 +39,6 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
     note: "Our own channels. No supplier in them.",
     channels: [
       {
-        ch: "#keano-backend",
-        what: "The back-end team with Keano: anything you can't or may not decide yourself.",
-        bot: "",
-        steps: [
-          "Post escalations here: refunds above Stage 3, every new chargeback (same day), lawyer or legal threats, emails from Google, Shopify or apps.",
-          "Wait for a yes before you send or refund anything above Stage 3.",
-          "At the end of every shift: post a short summary (emails answered, refunds given, open problems).",
-        ],
-        done: "Keano answered in the thread and you did what he said.",
-        check: "Before every big refund, and at the end of every shift",
-      },
-      {
         ch: "#cs-angel",
         what: "Customer service with Angel: questions about emails, replies and customers.",
         bot: "",
@@ -75,7 +63,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
         steps: [
           "Read the supplier's answer in each thread. No answer after 24 hours: reply in the thread and tag the supplier.",
           "The customer emails about it: give the ship date the supplier gave (never guess one).",
-          "7 days and still not shipped: tell the customer, offer a full refund or to wait (cancellation before dispatch = full refund, no fees). Refunds above Stage 3: ask in #keano-backend first.",
+          "7 days and still not shipped: tell the customer, offer a full refund or to wait (cancellation before dispatch = full refund, no fees). Refunds above Stage 3: ask Keano first.",
           "Sizing issue on an order (customer asks to change size before shipping): post it by hand in the same format, Issue = \"Size change to …\".",
           "Shipped or solved: put ✅ on the post.",
         ],
@@ -242,10 +230,10 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
       "They say no: offer Stage 2: 20% refund OR 80% store credit.",
       "They say no again: offer Stage 3: 30% refund OR 100% store credit.",
       "They still say no: send the returns email for a full refund after return.",
-      "Want to give more than Stage 3? Ask in Slack first.",
+      "Want to give more than Stage 3? Ask Keano first.",
       "Write it down on the Refunds page.",
     ],
-    slack: "#keano-backend (only for more than Stage 3)",
+    slack: "Ask Keano (only for more than Stage 3)",
     href: "/refunds",
   },
   {
@@ -268,11 +256,11 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     steps: [
       "Do not offer money and do not argue in the email.",
       "Add the \"dispute\" label to the conversation.",
-      "Post the order number in Slack the same day.",
+      "Send Keano the order number the same day.",
       "Open the Disputes page and collect tracking, proof of delivery and the emails.",
       "Send it before the deadline on the Disputes page.",
     ],
-    slack: "#keano-backend (same day)",
+    slack: "Tell Keano the same day",
     href: "/disputes",
   },
   {
@@ -282,9 +270,9 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     steps: [
       "Send only the short reply: \"We are looking into this and will get back to you.\"",
       "Do not promise anything.",
-      "Post it in Slack and wait for an answer.",
+      "Tell Keano and wait for an answer.",
     ],
-    slack: "#keano-backend",
+    slack: "Tell Keano",
     href: "/inbox-queue",
   },
   {
@@ -297,7 +285,7 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
       "Reply to the review within 24 hours.",
       "Never offer anything to change or delete a review.",
     ],
-    slack: "#keano-backend",
+    slack: "Tell Keano",
   },
   {
     type: "Email from the supplier (USAdrop or ShipGoods)",
@@ -318,9 +306,9 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     steps: [
       "Do not click anything and do not change settings.",
       "Take a screenshot.",
-      "Post it in Slack. Account suspended = write URGENT.",
+      "Send it to Keano. Account suspended = write URGENT.",
     ],
-    slack: "#keano-backend",
+    slack: "Tell Keano",
     href: "/gmc-health",
   },
   {
@@ -329,9 +317,9 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     spot: "Payout on hold, Shopify Payments, app bills, store warnings",
     steps: [
       "Do not change anything.",
-      "Post it in Slack for the owner.",
+      "Send it to Keano.",
     ],
-    slack: "#keano-backend",
+    slack: "Tell Keano",
   },
   {
     type: "Newsletters",
@@ -346,9 +334,9 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     spot: "Agencies, SEO offers, strangers asking to \"collab\"",
     steps: [
       "Mark it as spam. Don't reply.",
-      "Real influencer or brand asking to work with us: post it in Slack.",
+      "Real influencer or brand asking to work with us: tell Keano.",
     ],
-    slack: "#keano-backend (only real requests)",
+    slack: "Tell Keano (only real requests)",
   },
 ]
 
@@ -397,11 +385,11 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     name: "Ask before a big refund",
     when: "When you want to give more than Stage 3",
     steps: [
-      "Post in Slack: order number, amount, reason.",
+      "Send Keano: order number, amount, reason.",
       "Wait for a yes. Don't send anything before that.",
       "Give the refund and write it down on the Refunds page.",
     ],
-    slack: "#keano-backend",
+    slack: "Tell Keano",
     href: "/refunds",
   },
   {
@@ -420,8 +408,8 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     when: "When a customer complains",
     steps: [
       "Get a photo from the customer.",
-      "Write it down as a complaint.",
-      "Post the photo and order number in Slack.",
+      "Log the refund with the exact reason (Damaged, Bad quality, Wrong item…) and what happened.",
+      "The bot posts it in the supplier's quality-check channel. Add the photo in that post's thread.",
       "Same product, 2 complaints in 7 days: it shows on Risky Products. Tell the supplier.",
     ],
     slack: "#usadrop-quality-check (Google stores) or #quality-check (ShipGoods)",
@@ -431,11 +419,11 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     name: "Chargeback",
     when: "Check every day",
     steps: [
-      "Post the new chargeback in Slack the same day.",
+      "Send Keano the new chargeback the same day.",
       "Open Disputes. Collect tracking, proof of delivery and the emails.",
       "Send it before the deadline. Less than 3 days left = do it first.",
     ],
-    slack: "#keano-backend (same day)",
+    slack: "Tell Keano the same day",
     href: "/disputes",
   },
   {
@@ -454,10 +442,10 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     when: "When the email comes in",
     steps: [
       "Take a screenshot.",
-      "Post it in Slack.",
+      "Send it to Keano.",
       "Don't click appeal and don't change settings.",
     ],
-    slack: "#keano-backend",
+    slack: "Tell Keano",
     href: "/gmc-health",
   },
   {
@@ -469,7 +457,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
       "Max 50 products offline per store per day.",
       "Write down product, date and rule number.",
     ],
-    slack: "#keano-backend",
+    slack: "Tell Keano",
     href: "/product-actions?tab=drafting",
   },
   {
@@ -486,11 +474,11 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     name: "End of shift",
     when: "Before you stop",
     steps: [
-      "Post in Slack: how many emails you handled.",
+      "Send Keano: how many emails you handled.",
       "How many refunds and the total amount.",
       "What is still open or waiting on the supplier.",
     ],
-    slack: "#keano-backend",
+    slack: "Tell Keano",
   },
 ]
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—")
@@ -602,7 +590,7 @@ export default function WorkflowsPage() {
     <PageShell
       title="Workflows"
       breadcrumb="Workflows"
-      description="Top: the tasks the team does by hand, what to do with each email, and where to post in Slack. Bottom: the jobs the dashboard does by itself."
+      description="Top: the tasks the team does by hand, what to do with each email, and who to tell. Bottom: the jobs the dashboard does by itself."
       stats={[
         { label: "Automatic jobs", value: data ? String(rows.length) : "—", sub: `${TEAM.length} team tasks · Click to go to the list`, onClick: () => jump("automatic-jobs") },
         { label: "Data refreshes today", value: data ? String(runsToday.length) : "—", ...tile("today") },
@@ -617,7 +605,7 @@ export default function WorkflowsPage() {
           <Panel title="Team workflows (workers use): do these in order" pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Task and steps</th><th className={`${TH} text-left`}>When</th><th className={`${TH} text-left`}>Post in Slack</th></tr></thead>
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Task and steps</th><th className={`${TH} text-left`}>When</th><th className={`${TH} text-left`}>Slack / who to tell</th></tr></thead>
                 <tbody>
                   {TEAM.map((w) => (
                     <tr key={w.name} className="row-hover" style={ROW_BORDER}>
@@ -644,7 +632,7 @@ export default function WorkflowsPage() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Email</th><th className={`${TH} text-left`}>AI (Commslayer)</th><th className={`${TH} text-left`}>Steps</th><th className={`${TH} text-left`}>Post in Slack</th></tr></thead>
+                <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Email</th><th className={`${TH} text-left`}>AI (Commslayer)</th><th className={`${TH} text-left`}>Steps</th><th className={`${TH} text-left`}>Slack / who to tell</th></tr></thead>
                 <tbody>
                   {MAIL.map((m) => (
                     <tr key={m.type} className="row-hover" style={ROW_BORDER}>
@@ -708,7 +696,7 @@ export default function WorkflowsPage() {
               </table>
             </div>
             <div style={{ padding: "0 var(--space-card) 14px" }}>
-              <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>4. Not decided yet: don't promise these, ask in #keano-backend</div>
+              <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>4. Not decided yet: don't promise these, ask Keano</div>
               <ul className="list-disc pl-4 space-y-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>{CS_OPEN.map((x, i) => <li key={i}>{x}</li>)}</ul>
             </div>
           </Panel>

@@ -24,6 +24,7 @@ import { reasonLabel } from "./cs-log"
 import { loadUsadropSwitch, isUsadropOrderNo } from "./usadrop-switch"
 import { channelId, channelName, type Supplier, type Topic } from "./slack-channels"
 import { loadThreads, saveThreads } from "./tracking-slack"
+import { IMPORTED_BY } from "./refund-import"
 
 const SINCE = "2026-12-13T00:00:00Z" // go-live: rows logged before this are not posted
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
@@ -46,7 +47,7 @@ const ASK: Partial<Record<Topic, string>> = {
 }
 
 type Item = { title?: string; variant?: string | null; qty?: number }
-type Row = { id: number; kind: "refund" | "credit"; created_at: string; store: string; order_number: string | null; reason: string; reason_note: string | null; items: Item[] }
+type Row = { id: number; kind: "refund" | "credit"; created_at: string; store: string; order_number: string | null; reason: string; reason_note: string | null; logged_by?: string | null; items: Item[] }
 
 const orderNo = (s: string | null) => String(s || "").replace(/\D/g, "")
 const claimKey = (k: string) => k.slice(0, 250)
@@ -81,8 +82,8 @@ export async function runCsLogSlack(): Promise<{ posted: number; replies: number
   const db = getServiceClient()
   const errors: string[] = []
   const [r, c] = await Promise.all([
-    db.from("cs_refunds").select("id,created_at,store,order_number,reason,reason_note,items").gte("created_at", SINCE).order("created_at", { ascending: true }).limit(500),
-    db.from("cs_store_credits").select("id,created_at,store,order_number,reason,reason_note").gte("created_at", SINCE).order("created_at", { ascending: true }).limit(500),
+    db.from("cs_refunds").select("id,created_at,store,order_number,reason,reason_note,logged_by,items").gte("created_at", SINCE).order("created_at", { ascending: true }).limit(500),
+    db.from("cs_store_credits").select("id,created_at,store,order_number,reason,reason_note,logged_by").gte("created_at", SINCE).order("created_at", { ascending: true }).limit(500),
   ])
   if (r.error) errors.push(`refunds: ${r.error.message}`)
   if (c.error) errors.push(`store credits: ${c.error.message}`)
@@ -90,6 +91,9 @@ export async function runCsLogSlack(): Promise<{ posted: number; replies: number
     ...((r.data || []) as Omit<Row, "kind">[]).map((x) => ({ ...x, kind: "refund" as const, items: Array.isArray(x.items) ? x.items : [] })),
     ...((c.data || []) as Omit<Row, "kind" | "items">[]).map((x) => ({ ...x, kind: "credit" as const, items: [] })),
   ].filter((x) => TOPIC_OF[x.reason] && orderNo(x.order_number) && !STOPPED_STORES[x.store])
+    // Never post a guess: refunds auto-imported from Shopify have a reason guessed from the refund note. They wait until CS
+    // checks the row on the Refunds page and rewrites the note (the "reason guessed" text is gone).
+    .filter((x) => !(x.logged_by === IMPORTED_BY && /reason guessed/i.test(x.reason_note || "")))
   if (!rows.length) return { posted: 0, replies: 0, errors }
 
   const sw = await loadUsadropSwitch()
