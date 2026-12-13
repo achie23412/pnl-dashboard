@@ -29,6 +29,9 @@ create table if not exists slack_cases (
 create index if not exists slack_cases_open on slack_cases (closed_at) where closed_at is null;
 create index if not exists slack_cases_thread on slack_cases (channel, ts);
 alter table slack_cases enable row level security;
+-- API access: this project doesn't grant new tables to the API roles automatically (only the server role uses it)
+grant select, insert, update, delete on slack_cases to service_role;
+grant usage, select on sequence slack_cases_id_seq to service_role;
 
 -- Every 15 minutes: read the supplier's replies, deadlines, Slack in line with the table (/api/cases/run). Uses the same
 -- scheduler key as supabase/live-sync-schedule.sql (run that one first if you haven't). Safe to run again.
