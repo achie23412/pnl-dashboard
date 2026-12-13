@@ -50,62 +50,63 @@ export const orderRef = (order: string, store: string, url?: string | null) => `
 // "Wool Coat (Walsh & Farley)" with the product linked
 export const productRef = (title: string, store: string, url?: string | null) => `${link(title.slice(0, 120), url)} (${storeName(store)})`
 
-// ---- Pinned post of every channel: what the chat is for, what you see, what the supplier does, what Angel does, ✅.
-// Same text for the ShipGoods channel and its usadrop- twin, with the supplier's name. ----
-type Pin = { title: string; purpose: string; see: string[]; supplier: string[]; cs?: string[] }
+// ---- Pinned post of every channel. Owner, 13 Dec 2026: "our first messages were good, we need a mix of those and the new":
+// emoji + TITLE, one line on what we post here, who does what (supplier / customer service), short rules, ✅.
+// Same text for the ShipGoods channel and its usadrop- twin; {who} = the supplier's name. ----
+type Pin = { title: string; intro: string; supplier: string[]; cs?: string[]; rules: string[] }
 const PIN: Record<Topic, Pin> = {
   "open-orders": {
     title: "OPEN ORDERS",
-    purpose: "orders that are NOT shipped yet.",
-    see: ["An order with no tracking after 2 days", "An order the customer cancelled or changed", "An item that is out of stock"],
-    supplier: ["Always answer in the thread of the message", "Tell us when it will ship", "CANCELLED = do not ship it"],
-    cs: ["Customer cancels or changes size? Post it here."],
+    intro: "When an order isn't shipped after 2 days, we post it here and ask when it ships.",
+    supplier: ["reply in the order's thread with the ship date."],
+    cs: ["post here when a customer cancels or changes size before shipping."],
+    rules: ["Reply within 24 hours", "CANCELLED = do not ship", "Ship within 5 days, never later than 7", "✅ on the message when it's shipped"],
   },
   "address-errors": {
     title: "ADDRESS ERRORS",
-    purpose: "orders with a wrong address.",
-    see: ["An order where the address is wrong or not complete", "A customer who wants a new address"],
-    supplier: ["Don't ship until the right address is in the thread", "Then ship and say \"shipped\" in the thread"],
-    cs: ["Email the customer (the email is ready in the thread)", "Put the right address in the thread"],
+    intro: "When an order can't ship because of the address, we post it here.",
+    supplier: ["don't ship until the right address is in the thread, then ship it."],
+    cs: ["email the customer and put the right address in the thread."],
+    rules: ["Customer service emails the same day", "✅ on the message when it's shipped to the right address"],
   },
   "order-updates": {
     title: "ORDER UPDATES",
-    purpose: "orders that are shipped but have a problem.",
-    see: ["A parcel that is stuck or not moving", "A customer who never got the parcel", "A parcel that came back"],
-    supplier: ["Check with the delivery company", "Tell us where the parcel is, or if it's lost"],
-    cs: ["Tell the customer we are checking", "Give the customer the answer from the thread"],
+    intro: "When a shipped parcel is stuck, lost or came back, we post it here.",
+    supplier: ["check with the delivery company and reply in the thread: where is it, or is it lost?"],
+    cs: ["give the customer the answer from the thread."],
+    rules: ["Reply within 24 hours", "Lost = a new item or a full refund for the customer", "✅ on the message when it's delivered or solved"],
   },
   "quality-check": {
     title: "QUALITY CHECK",
-    purpose: "checking products, and broken or bad items.",
-    see: ["A product that sold 5 times: time for a check", "An item that arrived broken, wrong or missing"],
-    supplier: ["Product check: send the 8 photos (the list is in the thread)", "Broken item: tell us what went wrong"],
-    cs: ["Put the customer's photos in the thread"],
+    intro: "When a product sells 5 times, or an item arrives broken or wrong, we post it here.",
+    supplier: ["product check = send the 8 photos (the list is in the thread). Broken item = tell us what went wrong."],
+    cs: ["put the customer's photos in the thread."],
+    rules: ["Reply within 48 hours", "Real photos of the stock, no catalogue photos", "✅ on the message when it's done"],
   },
   sizing: {
     title: "SIZING",
-    purpose: "items that are too big or too small.",
-    see: ["A customer whose item doesn't fit"],
-    supplier: ["Send the real measurements of that size", "Check that the right size was packed"],
-    cs: ["Put what the customer said in the thread"],
+    intro: "When an item is too big or too small, we post it here.",
+    supplier: ["reply in the thread with the real measurements of that size."],
+    cs: ["put what the customer said in the thread."],
+    rules: ["Reply within 48 hours", "Check that the right size was packed", "✅ on the message when it's answered"],
   },
   "price-deductions": {
-    title: "PRICES",
-    purpose: "a better price when we sell a lot.",
-    see: ["A product we sold 20 or 60 times in a month"],
-    supplier: ["Reply in the thread like this:\n      Old price | New price | Valid from\n      Example: 18.40 | 16.90 | 15 Dec"],
+    title: "PRICE DEDUCTIONS",
+    intro: "When a product sells well, we post it here and ask for your best price.",
+    supplier: ["reply in the product's thread with:\n`Old price | New price | Valid from`\nExample: `18.40 | 16.90 | 15 Dec`"],
+    rules: ["Reply within 48 hours", "✅ on the message when the price is agreed"],
   },
   "supplier-payments": {
-    title: "PAYMENTS",
-    purpose: "when we paid too much.",
-    see: ["Orders where you charged more than agreed (the list is in the thread)"],
-    supplier: ["Take it off the next invoice", "Say \"credited\" in the thread"],
+    title: "SUPPLIER PAYMENTS",
+    intro: "When we paid more than the agreed price or your quote, we post it here.",
+    supplier: ["take it off the next invoice and say \"credited\" in the thread."],
+    rules: ["We only post when we paid too much", "We check every invoice against your quoted and agreed prices", "✅ on the message when it's credited"],
   },
   "supplier-discussions": {
-    title: "QUESTIONS",
-    purpose: "questions about a product, not about one order.",
-    see: ["A product that changed, or a new option to choose"],
-    supplier: ["Ask or suggest here, Keano answers in the thread"],
+    title: "SUPPLIER DISCUSSIONS",
+    intro: "Questions about a product that are not about one order: changes, stock, other options.",
+    supplier: ["ask or suggest here. Keano answers in the thread."],
+    rules: ["One message per product, answers in the thread", "✅ on the message when it's solved"],
   },
 }
 
@@ -115,32 +116,25 @@ export function pinnedText(topic: Topic, supplierName: string): string {
   const p = PIN[topic]
   const usadrop = supplierName === "USAdrop"
   return [
-    `:pushpin: *${p.title}*`,
-    `This chat is for: *${p.purpose}*`,
+    `${EMOJI[topic]} *${p.title}*`,
+    p.intro,
     "",
-    "*You'll see here:*",
-    ...bullets(p.see),
+    ...p.supplier.map((x) => `*${supplierName}:* ${x}`),
+    ...(p.cs || []).map((x) => `*Customer service:* ${x}`),
     "",
-    `*${supplierName}, do this:*`,
-    ...bullets(p.supplier),
-    ...(p.cs ? ["", "*Customer service, do this:*", ...bullets(p.cs)] : []),
-    "",
-    "*Done?* Put :white_check_mark: on the message.",
-    usadrop ? "_You also see all of this on your dashboard._" : "_Everything you need is here in Slack._",
+    "*Rules:*",
+    ...bullets([...p.rules, usadrop ? "You also see this on your dashboard" : "Everything you need is here in Slack"]),
   ].join("\n")
 }
 
 export function pinnedTextAngel(): string {
   return [
-    ":pushpin: *CUSTOMER SERVICE*",
-    "This chat is for: *customers who opened a bank dispute.*",
+    `${EMOJI.dispute} *CUSTOMER SERVICE*`,
+    "When a customer opens a bank dispute, we post it here with the amount and the deadline.",
     "",
-    "*You'll see here:*",
-    ...bullets(["A new dispute, with the money and the deadline", "A reminder when the deadline is close", "The result: won or lost"]),
+    "*Customer service:* don't refund the customer and don't argue. Tell Keano the same day and send the proof on the Disputes page.",
     "",
-    "*Customer service, do this:*",
-    ...bullets(["Don't refund the customer, don't argue", "Tell Keano the same day", "Send the proof on the Disputes page before the deadline"]),
-    "",
-    "*Done?* Put :white_check_mark: on the message.",
+    "*Rules:*",
+    ...bullets(["Send the proof before the deadline", "You get a reminder 3 days and 1 day before", "✅ on the message when the proof is sent"]),
   ].join("\n")
 }

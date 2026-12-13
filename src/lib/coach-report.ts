@@ -156,7 +156,25 @@ export async function slackApi(method: string, body: Record<string, unknown>, js
 }
 
 // Plain text message (Slack mrkdwn) into a channel
+// Owner, 13 Dec 2026 ("delete all first"): while sync_status "slack-paused" is on, the bot posts NOTHING in the supplier
+// chats and #cs-angel (open orders, address, refunds, QC, prices, payments, issues, disputes). A post that is blocked
+// throws, so every bot un-claims it and posts it later, once the pause is off. Pinned posts are edited, not posted.
+let pausedCache: { at: number; on: boolean } | null = null
+export async function slackPaused(): Promise<boolean> {
+  if (pausedCache && Date.now() - pausedCache.at < 15000) return pausedCache.on
+  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", "slack-paused").maybeSingle()
+  const on = !!(data?.result as { paused?: boolean } | null)?.paused
+  pausedCache = { at: Date.now(), on }
+  return on
+}
+export async function setSlackPaused(on: boolean) {
+  await getServiceClient().from("sync_status").upsert({ key: "slack-paused", ran_at: new Date().toISOString(), ok: true, result: { paused: on } }, { onConflict: "key" })
+  pausedCache = { at: Date.now(), on }
+}
+
 export async function postText(channel: string, text: string, unfurl = false, blocks?: unknown[], threadTs?: string): Promise<string> {
+  const { channelNameOf } = await import("./slack-channels")
+  if (channelNameOf(channel) && (await slackPaused())) throw new Error("Slack posting is paused (supplier chats are being cleaned up)")
   const j = await slackApi("chat.postMessage", { channel, text, unfurl_links: unfurl, unfurl_media: unfurl, ...(blocks ? { blocks } : {}), ...(threadTs ? { thread_ts: threadTs } : {}) }, true)
   return String(j.ts || "")
 }
