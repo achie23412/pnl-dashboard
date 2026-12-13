@@ -29,6 +29,10 @@ const DAYS_BACK = 30
 const MAX_NEW_THREADS = 25 // per channel per run; the rest in the next run (every 2 h)
 const THREADS_KV = "open-order-threads"
 const H = 3600000
+// "Tracking stuck 3+ days" is OFF (13 Dec 2026): Shopify's fulfillment events for these carriers (YunExpress, "Other"
+// SF/JSEL numbers) are sparse app updates, not the carrier's real scans: it flagged 117 orders (100 Lumé) on the first
+// read, most of them simply in transit. Turn on only with a real carrier-scan source (owner: never guess).
+const STUCK_CHECK = false
 
 type Step = "no_tracking" | "remind_72h" | "remind_5d" | "remind_7d" | "stuck" | "resolved"
 const claimKey = (store: string, order: string, step: Step) => `slack:openorder:${store}:${order}:${step}`
@@ -82,7 +86,7 @@ async function storeOrders(store: string): Promise<OpenOrder[]> {
       const hours = (Date.now() - Date.parse(o.createdAt)) / H
       let issue: OpenOrder["issue"] = null
       if (!tr.length && hours >= 48) issue = "no_tracking"
-      else if (tr.length && !delivered && last && Date.now() - Date.parse(last) >= 72 * H) issue = "stuck"
+      else if (STUCK_CHECK && tr.length && !delivered && last && Date.now() - Date.parse(last) >= 72 * H) issue = "stuck"
       out.push({
         store, order: o.name.replace(/^#/, ""), id: o.legacyResourceId, created_at: o.createdAt, hours,
         tracking: tr.length ? tr.map((t) => `${t.company || "carrier"} ${t.number}`).join(", ") : null,
