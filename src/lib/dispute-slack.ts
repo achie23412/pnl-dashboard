@@ -12,7 +12,7 @@ import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
 import { channelId } from "./slack-channels"
 import type { Dispute } from "@/app/api/disputes/route"
-import { slackPost, reminder, solved, update, orderKey, EMOJI } from "./slack-format"
+import { slackPost, reminder, solved, orderRef, storeName, EMOJI } from "./slack-format"
 
 const KV = "dispute-threads"
 const CHANNEL = "cs-angel"
@@ -22,21 +22,21 @@ type Step = "new" | "due_3d" | "due_1d" | "final"
 type Thread = { ts: string; channel: string; opened_at: string }
 
 const key = (d: Dispute, step: Step) => `slack:dispute:${d.store}:${d.id}:${step}`.slice(0, 300)
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Amsterdam" })
-const money = (d: Dispute) => (d.amount != null ? `${d.currency || ""} ${d.amount.toFixed(2)}`.trim() : "amount not in Shopify")
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
+const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" }
+const money = (d: Dispute) => (d.amount != null ? (SIGN[d.currency || ""] ? `${SIGN[d.currency || ""]}${d.amount.toFixed(2)}` : `${d.currency || ""} ${d.amount.toFixed(2)}`.trim()) : "an unknown amount")
 const evidenceSent = (d: Dispute) => !!(d.evidence_sent_on || d.submitted_at)
 const hoursLeft = (d: Dispute) => (d.evidence_due_by ? (Date.parse(d.evidence_due_by) - Date.now()) / H : null)
 
 function rootPost(d: Dispute, origin: string): string {
-  const kind = /CHARGEBACK/i.test(d.type) ? "Chargeback" : /INQUIRY/i.test(d.type) ? "Inquiry" : d.type
+  const kind = /INQUIRY/i.test(d.type) ? "an inquiry" : "a bank dispute"
+  const who = d.order_name ? orderRef(d.order_name, d.store, d.admin_url) : `A customer (${storeName(d.store)})`
   const left = hoursLeft(d)
-  const due = d.evidence_due_by ? `${day(d.evidence_due_by)}${left != null ? ` (${left <= 0 ? "passed" : left < 48 ? `${Math.max(1, Math.round(left))} h left` : `${Math.floor(left / 24)} days left`})` : ""}` : "no deadline in Shopify"
+  const due = d.evidence_due_by ? ` Deadline ${day(d.evidence_due_by)}${left != null && left > 0 ? ` (${left < 48 ? `${Math.max(1, Math.round(left))} h` : `${Math.floor(left / 24)} days`} left)` : ""}.` : ""
+  const angel = process.env.SLACK_ANGEL_MENTION ? `${process.env.SLACK_ANGEL_MENTION} ` : ""
   return slackPost({
-    emoji: EMOJI.dispute, issue: kind, key: d.order_name ? orderKey(d.order_name, d.store, d.initiated_at) : `\`no order | ${d.store} | ${d.initiated_at ? day(d.initiated_at) : "?"}\``,
-    wrong: `the customer disputed ${money(d)} with the bank (${d.reason ? d.reason.replace(/_/g, " ").toLowerCase() : "reason not given"}${d.network_reason_code ? `, code ${d.network_reason_code}` : ""}). *Evidence due ${due}.*`,
-    need: "Angel: don't offer money or argue with the customer. Tell Keano today, collect tracking, proof of delivery and the emails on the Disputes page and send it before the deadline.",
-    mention: process.env.SLACK_ANGEL_MENTION || undefined, done: "evidence sent",
-    links: [{ label: "Order in Shopify", url: d.admin_url }, { label: "Disputes page", url: `${origin}/disputes` }],
+    emoji: EMOJI.dispute, what: `${who}: customer opened ${kind} for ${money(d)}.${due}`,
+    todo: `${angel}Customer service: don't refund. Tell Keano and send proof on the <${origin}/disputes|Disputes page>.`, done: "proof is sent",
   })
 }
 
@@ -86,12 +86,13 @@ export async function runDisputeSlack(origin: string, headers: Record<string, st
     const due: { step: Step; text: string }[] = []
     const left = hoursLeft(d)
     if (OPEN.has(d.status) && !evidenceSent(d) && left != null && left > 0) {
-      if (left <= 72) due.push({ step: "due_3d", text: reminder(1, 2, `evidence due ${day(d.evidence_due_by!)}: ${Math.floor(left / 24) >= 1 ? `${Math.floor(left / 24)} day(s)` : `${Math.round(left)} h`} left and nothing sent yet. Send it from the Disputes page.`) })
-      if (left <= 24) due.push({ step: "due_1d", text: reminder(2, 2, `evidence due in ${Math.max(1, Math.round(left))} h and nothing sent yet. Send it today or we lose ${money(d)} plus the fee.`) })
+      if (left <= 72) due.push({ step: "due_3d", text: reminder(`${Math.floor(left / 24) >= 1 ? `${Math.floor(left / 24)} days` : `${Math.round(left)} h`} left. Proof not sent yet.`) })
+      if (left <= 24) due.push({ step: "due_1d", text: reminder(`Last day! Send the proof today or we lose ${money(d)}.`) })
     }
     if (!OPEN.has(d.status)) {
       const outcome = d.status.replace(/_/g, " ").toLowerCase()
-      due.push({ step: "final", text: (d.status === "WON" ? solved : update)(`dispute closed: ${outcome}${d.finalized_on ? ` (${day(d.finalized_on)})` : ""}.`) })
+      const when = d.finalized_on ? ` (${day(d.finalized_on)})` : ""
+      due.push({ step: "final", text: d.status === "WON" ? solved(`Won${when}. We keep the money.`) : d.status === "LOST" ? `:x: Lost${when}. ${money(d)} is gone.` : `:arrows_counterclockwise: Closed: ${outcome}${when}.` })
     }
     for (const r of due) {
       if (!(await claim(d, r.step))) continue

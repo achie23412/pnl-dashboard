@@ -12,7 +12,7 @@
 import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
 import { channelId, channelName } from "./slack-channels"
-import { slackPost, EMOJI } from "./slack-format"
+import { slackPost, info, EMOJI, storeName } from "./slack-format"
 import { readInvoiceOrders } from "./usadrop-invoices"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { loadOrderQuotes } from "./usadrop-order-quotes"
@@ -108,32 +108,22 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
   return out
 }
 
-function message(list: AgreedFinding[]): string {
+function message(list: AgreedFinding[]): { root: string; list: string } {
   const billed = list.filter((f) => f.kind === "billed")
   const quoted = list.filter((f) => f.kind === "quoted")
   const overQuote = list.filter((f) => f.kind === "over_quote")
   const owed = billed.reduce((s, f) => s + (f.charged - f.agreed) * (f.qty || 1), 0) + overQuote.reduce((s, f) => s + (f.charged - f.agreed), 0)
-  const details: string[] = []
-  if (overQuote.length) {
-    details.push("*Billed above your quote* `Order # | Quoted | Billed | Difference`")
-    for (const f of overQuote) details.push(`${f.order} | ${usd(f.agreed)} | ${usd(f.charged)} | +${usd(r2(f.charged - f.agreed))}`)
-  }
-  if (billed.length) {
-    details.push("*Billed above the agreed price* `Order # | Product | Agreed | Billed | Difference`")
-    for (const f of billed) details.push(`${f.order} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)} | +${usd(r2((f.charged - f.agreed) * (f.qty || 1)))}${(f.qty || 1) > 1 ? ` (${f.qty} pcs)` : ""}`)
-  }
-  if (quoted.length) {
-    details.push("*Quoted above the agreed price (not paid yet)* `Order # | Product | Agreed | Quoted`")
-    for (const f of quoted) details.push(`${f.order || f.store} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)}${(f.qty || 1) > 1 ? ` (${f.qty} pcs)` : ""}`)
-  }
-  const stores = Array.from(new Set(list.map((f) => f.store)))
-  return slackPost({
-    emoji: EMOJI["supplier-payments"], issue: "Above the agreed price", key: `\`${stores.join(", ")} | ${list.length === 1 ? "1 item" : `${list.length} items`}\``,
-    wrong: `quoted or billed higher than agreed with USAdrop.${billed.length || overQuote.length ? ` Owed to us: *+${usd(r2(owed))}*.` : ""}`,
-    details,
-    need: `USAdrop: ${quoted.length ? "correct the quotes to the agreed price" : "correct the price"}${billed.length || overQuote.length ? " and credit the difference" : ""}.`,
-    within: "48 h", done: "corrected / credited",
-  })
+  const lines: string[] = []
+  for (const f of overQuote) lines.push(`#${String(f.order).replace(/^#/, "")}: billed ${usd(f.charged)}, your quote was ${usd(f.agreed)} (+${usd(r2(f.charged - f.agreed))})`)
+  for (const f of billed) lines.push(`#${String(f.order).replace(/^#/, "")} ${f.title}: billed ${usd(f.charged)}, agreed ${usd(f.agreed)} (+${usd(r2((f.charged - f.agreed) * (f.qty || 1)))}${(f.qty || 1) > 1 ? `, ${f.qty} pcs` : ""})`)
+  for (const f of quoted) lines.push(`${f.order ? `#${String(f.order).replace(/^#/, "")} ` : ""}${f.title}: quote ${usd(f.charged)}, agreed ${usd(f.agreed)} (not paid yet)`)
+  const stores = Array.from(new Set(list.map((f) => storeName(f.store)))).join(", ")
+  const paid = billed.length + overQuote.length
+  const what = paid
+    ? `You charged us ${usd(r2(owed))} too much on ${paid === 1 ? "1 order" : `${paid} orders`} (${stores}).${quoted.length ? ` ${quoted.length} quote${quoted.length === 1 ? " is" : "s are"} too high too.` : ""} The list is in the thread.`
+    : `${quoted.length === 1 ? "Your quote is" : `${quoted.length} quotes are`} higher than the price we agreed (${stores}). The list is in the thread.`
+  const todo = paid ? `USAdrop: take it off the next invoice${quoted.length ? " and fix the quotes" : ""}.` : "USAdrop: change the quote to the agreed price."
+  return { root: slackPost({ emoji: EMOJI["supplier-payments"], what, todo, done: paid ? "credited" : "fixed" }), list: info(lines.join("\n")) }
 }
 
 export async function runAgreedSlack(): Promise<{ posted: number; findings: number; errors: string[] }> {
@@ -153,7 +143,10 @@ export async function runAgreedSlack(): Promise<{ posted: number; findings: numb
   }
   if (!mine.length) return { posted: 0, findings: all.length, errors: [] }
   try {
-    await postText(await channelId(channelName("supplier-payments", "usadrop")), message(mine))
+    const ch = await channelId(channelName("supplier-payments", "usadrop"))
+    const m = message(mine)
+    const ts = await postText(ch, m.root)
+    if (ts) await postText(ch, m.list, false, undefined, ts).catch(() => null)
     return { posted: mine.length, findings: all.length, errors: [] }
   } catch (e) {
     await db.from("todos").delete().in("auto_key", mine.map((f) => f.key.slice(0, 300))) // not posted: next run tries again

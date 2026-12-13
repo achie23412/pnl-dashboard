@@ -15,7 +15,7 @@ export type PriceData = {
   offered_old?: number | null; offered_new?: number | null; offered_by?: string | null; valid_from?: string | null; done_by?: "slack" | "page"
 }
 
-// Supplier's reply in the thread: "Old price | New price | Supplier | Valid from" (the pinned format).
+// Supplier's reply in the thread: "Old price | New price | Valid from" (the pinned format; the old 4-part one still works).
 // Reads the first line with a "|" and a new price; "$12.50", "12,50" and "USD 12.5" all work.
 export function parsePriceReply(text: string): { old: number | null; next: number; supplier: string | null; validFrom: string | null } | null {
   const num = (s: string | undefined) => {
@@ -28,6 +28,9 @@ export function parsePriceReply(text: string): { old: number | null; next: numbe
     if (parts.length < 2 || /old\s*price/i.test(parts[0])) continue // skip the header line if they copied it
     const next = num(parts[1])
     if (next == null || !(next > 0)) continue
+    // Pinned format (13 Dec 2026): "Old price | New price | Valid from" (3 parts). The old 4-part format with the supplier's
+    // name in the 3rd place still works.
+    if (parts.length === 3) return { old: num(parts[0]), next, supplier: null, validFrom: parts[2] || null }
     return { old: num(parts[0]), next, supplier: parts[2] || null, validFrom: parts[3] || null }
   }
   return null

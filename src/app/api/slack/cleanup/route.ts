@@ -30,6 +30,13 @@ function keyOf(raw: string): string | null {
   // new 4-line format: "emoji *ISSUE* · `Product title | Store`" (orders use "`#1145 | Store | date`", handled below)
   const k = t.match(/`([^`#|][^`|]*) \| ([^`|]+)`/)
   if (k && STORES.includes(k[2].trim())) return `product|${k[2].trim()}|${k[1].trim().toLowerCase()}`
+  // 3-line format (13 Dec 2026): ":mag: <url|Wool Coat> (Walsh & Farley) sold 5 times…" (no order number in the line)
+  const first = t.split("\n")[0]
+  if (!/#\d{3,6}\b/.test(first)) {
+    const q = first.match(/^:[a-z_]+: (?:We sold )?(?:<[^|>]+\|([^>]+)>|([^(]+?)) \(([^()]+)\)/)
+    const store = q?.[3]?.trim()
+    if (q && store && STORES.concat(["Lumé"]).includes(store)) return `product|${store}|${(q[1] || q[2] || "").trim().toLowerCase()}`
+  }
   const orders = Array.from(new Set(Array.from(t.matchAll(/#(\d{3,6})\b/g)).map((x) => x[1])))
   if (orders.length !== 1) return null // batch posts (several orders) are not one order's thread
   const store = STORES.find((s) => t.includes(s))

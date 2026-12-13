@@ -1335,7 +1335,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "When the supplier answers, type the Agreed unit price (USD) and a note, then click Agreed. Or click Asked supplier or Declined.",
     ],
     watch: [
-      "A supplier reply in the format \"Old price | New price | Supplier | Valid from\" sets the status to Agreed by itself. Other replies show as \"Last reply\".",
+      "A supplier reply in the format \"Old price | New price | Valid from\" (e.g. 18.40 | 16.90 | 15 Dec) sets the status to Agreed by itself. Other replies show as \"Last reply\".",
       "No reply after 48 hours: a reminder goes into the thread.",
       "Prices here are cost prices in USD, not selling prices.",
       "Saving = (average cost − agreed price) × units in the last 30 days. It changes when sales change.",

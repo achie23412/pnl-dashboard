@@ -24,7 +24,7 @@ import { SHOPIFY_STORES } from "./constants"
 import { loadUsadropSwitch } from "./usadrop-switch"
 import { channelId, channelName, supplierForOrder, type Supplier } from "./slack-channels"
 import { carrierTracks, has17track, type CarrierTrack } from "./seventeen-track"
-import { slackPost, reminder, update, solved, orderKey, EMOJI } from "./slack-format"
+import { slackPost, reminder, update, solved, info, orderRef, slackDay, EMOJI } from "./slack-format"
 
 // Blinky is stopped (26 Nov 2026)
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey", "LUMEGLASSES"]
@@ -157,41 +157,38 @@ const issueText = (o: OpenOrder) =>
 
 function rootPost(o: OpenOrder, sup: Supplier): string {
   const who = sup === "usadrop" ? "USAdrop" : "ShipGoods"
-  const mention = process.env.SLACK_OPEN_ORDERS_MENTION || undefined
-  const links = [{ label: "Open in Shopify", url: adminUrl(o.store, o.id) }]
+  const mention = process.env.SLACK_OPEN_ORDERS_MENTION ? `${process.env.SLACK_OPEN_ORDERS_MENTION} ` : ""
+  const ref = orderRef(o.order, o.store, adminUrl(o.store, o.id))
   if (o.issue === "stuck") {
     return slackPost({
-      emoji: EMOJI["order-updates"], issue: "Tracking problem", key: orderKey(o.order, o.store, o.created_at),
-      wrong: `the carrier shows ${carrierText(o)} (17TRACK).`, details: [`Tracking: ${o.tracking || "none"}`],
-      need: `${who}: check with the carrier, tell us the status and if you'll resend.`, mention, within: "24 h", done: "delivered / handled", links,
+      emoji: EMOJI["order-updates"], what: `${ref} is stuck. ${o.last_update ? `No update from the carrier since ${slackDay(o.last_update)}.` : "The carrier shows a problem."}`,
+      todo: `${mention}${who}: where is the parcel?`, done: "delivered",
     })
   }
-  const days = Math.floor(o.hours / 24)
-  return slackPost({
-    emoji: EMOJI["open-orders"], issue: "No tracking", key: orderKey(o.order, o.store, o.created_at),
-    wrong: `paid ${days >= 2 ? `${days} days` : "2 days"} ago, still no tracking number. Orders ship within 5 days, never later than 7.`,
-    need: `${who}: the reason and the ship date.`, mention, within: "24 h", done: "shipped", links,
-  })
+  const days = Math.max(2, Math.floor(o.hours / 24))
+  return slackPost({ emoji: EMOJI["open-orders"], what: `${ref} has no tracking after ${days} days.`, todo: `${mention}${who}: when will it ship?`, done: "shipped" })
 }
+// First reply in a stuck parcel's thread: the tracking number and what the carrier says
+const stuckDetails = (o: OpenOrder) => info(`Tracking: ${o.tracking || "none"} · carrier says: ${carrierText(o)} (17TRACK)`)
 
 // The reply steps due for an order with a thread (oldest first; each step is posted once)
 function dueReplies(o: OpenOrder, t: Thread): { step: Step; text: string }[] {
   const out: { step: Step; text: string }[] = []
   if (o.issue === null && t.issue === "no_tracking" && o.tracking) {
-    out.push({ step: "resolved", text: solved(`tracking added: ${o.tracking}. Thanks!`) })
+    out.push({ step: "resolved", text: solved(`Shipped (tracking ${o.tracking}). Thanks!`) })
     return out
   }
   if (o.issue === null && t.issue === "stuck" && o.delivered) {
-    out.push({ step: "resolved", text: solved("delivered. Thanks!") })
+    out.push({ step: "resolved", text: solved("Delivered. Thanks!") })
     return out
   }
   if (o.issue === "no_tracking") {
-    if (o.hours >= 72) out.push({ step: "remind_72h", text: reminder(1, 3, "3 days and still no tracking. Please reply with the reason and the ship date.") })
-    if (o.hours >= 120) out.push({ step: "remind_5d", text: reminder(2, 3, "5 days: past the 5-day ship time. Please ship today or tell us why.") })
-    if (o.hours >= 168) out.push({ step: "remind_7d", text: reminder(3, 3, "7 days unfulfilled: over the limit. Ship now or tell us to refund the customer.") })
+    if (o.hours >= 72) out.push({ step: "remind_72h", text: reminder("Still no tracking. When will it ship?") })
+    if (o.hours >= 120) out.push({ step: "remind_5d", text: reminder("5 days now. Please ship today.") })
+    if (o.hours >= 168) out.push({ step: "remind_7d", text: reminder("Last reminder: 7 days. Ship now or tell us to refund.") })
   }
   if (o.issue === "stuck" && t.issue !== "stuck") {
-    out.push({ step: "stuck", text: update(`shipped, but the carrier shows ${carrierText(o)} (17TRACK, ${o.tracking}). Please check with the carrier and tell us the status and if you'll resend.`) })
+    out.push({ step: "stuck", text: update(`Shipped, but now stuck: ${carrierText(o)} (tracking ${o.tracking}). Where is the parcel?`) })
   }
   return out
 }
@@ -244,6 +241,7 @@ export async function runTrackingSlack(): Promise<{ threads: number; replies: nu
     try {
       const ts = await postText(channel, rootPost(o, sup))
       if (!ts) throw new Error("Slack returned no message id")
+      if (o.issue === "stuck") await postText(channel, stuckDetails(o), false, undefined, ts).catch(() => null)
       // open-orders threads: "store|order"; order-updates threads: "store|order|order-updates" (same keys as the refund posts)
       threads[o.issue === "stuck" ? `${tKey(o)}|order-updates` : tKey(o)] = { store: o.store, order: o.order, channel, ts, opened_at: new Date().toISOString(), issue: o.issue }
       opened.set(name, (opened.get(name) || 0) + 1)

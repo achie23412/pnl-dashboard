@@ -19,13 +19,13 @@
 import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
 import { shopify } from "./gmc-health"
-import { STOPPED_STORES } from "./constants"
+import { STOPPED_STORES, SHOPIFY_STORES } from "./constants"
 import { reasonLabel } from "./cs-log"
 import { loadUsadropSwitch, isUsadropOrderNo } from "./usadrop-switch"
 import { channelId, channelName, type Supplier, type Topic } from "./slack-channels"
 import { loadThreads, saveThreads } from "./tracking-slack"
 import { IMPORTED_BY } from "./refund-import"
-import { slackPost, update, solved, orderKey, EMOJI } from "./slack-format"
+import { slackPost, update, solved, info, orderRef, productRef, EMOJI } from "./slack-format"
 
 const SINCE = "2026-12-13T00:00:00Z" // go-live: rows logged before this are not posted
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
@@ -40,12 +40,35 @@ const TOPIC_OF: Record<string, Topic> = {
   return_to_china: "order-updates",
   out_of_stock: "open-orders",
 }
-const ASK: Partial<Record<Topic, { need: string; within: string; done: string }>> = {
-  "quality-check": { need: "what went wrong and what you do so it doesn't happen again (CS adds the customer's photos in this thread).", within: "48 h", done: "answered" },
-  sizing: { need: "the real measurements of this size, and check the right size was packed.", within: "48 h", done: "answered" },
-  "order-updates": { need: "the status from the carrier: where the parcel is, or returned / lost.", within: "24 h", done: "handled" },
-  "open-orders": { need: "is it back in stock, and when? (the customer was refunded)", within: "48 h", done: "answered" },
+// The one question per channel and when to put ✅ (owner, 13 Dec 2026: "even a kid needs to understand")
+const ASK: Partial<Record<Topic, { need: string; done: string }>> = {
+  "quality-check": { need: "what went wrong?", done: "answered" },
+  sizing: { need: "send the real measurements of this size.", done: "answered" },
+  "order-updates": { need: "where is the parcel?", done: "solved" },
+  "open-orders": { need: "when is it back in stock?", done: "answered" },
 }
+// What happened, in plain words, per refund reason. {o} = "Order #1145 (Store)", {p} = the product
+const SAID: Record<string, string> = {
+  damaged: "{o}: {p} arrived broken.",
+  quality_defect: "{o}: {p} is bad quality.",
+  not_as_described: "{o}: {p} doesn't look like the photos.",
+  wrong_item: "{o}: customer got the wrong item.",
+  missing_item: "{o}: an item was missing.",
+  extra_item: "{o}: customer got an extra item.",
+  size_too_small: "{o}: {p} is too small.",
+  size_too_big: "{o}: {p} is too big.",
+  size_fit: "{o}: {p} doesn't fit.",
+  wrong_size_received: "{o}: customer got the wrong size of {p}.",
+  not_received: "{o}: customer never got it.",
+  late_delivery: "{o} arrived very late.",
+  no_tracking: "{o} has no tracking info.",
+  returned_to_sender: "{o} came back to you.",
+  shipping_returned: "{o} came back to you.",
+  refused_not_collected: "{o}: customer refused the parcel.",
+  return_to_china: "{o} is going back to China.",
+  out_of_stock: "{o}: {p} is out of stock. Customer got a refund.",
+}
+const said = (reason: string, ref: string, product: string) => (SAID[reason] || `{o}: ${reasonLabel(reason).toLowerCase()}.`).replace("{o}", ref).replace("{p}", product)
 
 type Item = { title?: string; variant?: string | null; qty?: number }
 type Row = { id: number; kind: "refund" | "credit"; created_at: string; store: string; order_number: string | null; reason: string; reason_note: string | null; logged_by?: string | null; items: Item[] }
@@ -64,18 +87,20 @@ function supplierOf(sw: Awaited<ReturnType<typeof loadUsadropSwitch>>, store: st
   return isUsadropOrderNo(sw, store, `#${order}`) ? "usadrop" : "shipgoods"
 }
 
-async function trackingOf(store: string, order: string): Promise<{ text: string; date: string | null }> {
+async function trackingOf(store: string, order: string): Promise<{ text: string; date: string | null; url?: string | null }> {
   try {
-    const j = await shopify<{ orders: { name: string; created_at: string; fulfillments?: { status?: string; tracking_company?: string | null; tracking_numbers?: string[] }[] }[] }>(store, `orders.json?status=any&name=${encodeURIComponent("#" + order)}&fields=name,created_at,fulfillments`)
+    const j = await shopify<{ orders: { id: number; name: string; created_at: string; fulfillments?: { status?: string; tracking_company?: string | null; tracking_numbers?: string[] }[] }[] }>(store, `orders.json?status=any&name=${encodeURIComponent("#" + order)}&fields=id,name,created_at,fulfillments`)
     const o = (j.orders || []).find((x) => orderNo(x.name) === order)
     if (!o) return { text: "order not found in Shopify", date: null }
     const t = (o.fulfillments || []).filter((f) => f.status !== "cancelled").flatMap((f) => (f.tracking_numbers || []).map((n) => `${f.tracking_company || "carrier"} ${n}`))
-    return { text: t.length ? t.join(", ") : "none", date: o.created_at }
+    const cfg = SHOPIFY_STORES[store]
+    return { text: t.length ? t.join(", ") : "none", date: o.created_at, url: cfg ? `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/orders/${o.id}` : null }
   } catch (e) {
     return { text: `couldn't read Shopify (${e instanceof Error ? e.message : String(e)})`, date: null }
   }
 }
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Amsterdam" }) : "date unknown")
+const firstItem = (items: Item[]) => { const i = items.find((x) => x.title); return i ? `${i.title}${i.variant ? ` (${i.variant})` : ""}` : "the item" }
 const itemsText = (items: Item[]) => items.filter((i) => i.title).map((i) => `${i.title}${i.variant ? ` (${i.variant})` : ""}${i.qty && i.qty > 1 ? ` ×${i.qty}` : ""}`).join("; ") || "product not filled in"
 
 // ---- 1) CS log → quality-check / sizing / order-updates / open-orders ----
@@ -118,19 +143,16 @@ export async function runCsLogSlack(): Promise<{ posted: number; replies: number
     try {
       if (thread) {
         // Same order already has its thread in this channel: a reply, never a second post
-        await postText(thread.channel, update(`new problem on this order: *${reasonLabel(x.reason)}*${x.items.length ? ` · ${itemsText(x.items)}` : ""}${x.reason_note ? `. What happened: ${x.reason_note}` : ""}. ${who}: ${ask.need}`), false, undefined, thread.ts)
+        await postText(thread.channel, update(`New problem: ${said(x.reason, `Order #${order}`, firstItem(x.items))} ${who}: ${ask.need}${x.reason_note ? `\nCustomer said: "${x.reason_note}"` : ""}`), false, undefined, thread.ts)
         replies++
         continue
       }
       const tr = await trackingOf(x.store, order)
-      const text = slackPost({
-        emoji: EMOJI[topic], issue: reasonLabel(x.reason), key: orderKey(order, x.store, tr.date),
-        wrong: x.reason_note || `${x.kind === "refund" ? "refunded" : "store credit given"} for this reason.`,
-        details: [`Product: ${itemsText(x.items)}`, `Tracking: ${tr.text}`],
-        need: `${who}: ${ask.need}`, within: ask.within, done: ask.done,
-      })
+      const text = slackPost({ emoji: EMOJI[topic], what: said(x.reason, orderRef(order, x.store, tr.url), firstItem(x.items)), todo: `${who}: ${ask.need}`, done: ask.done })
       const ts = await postText(channel, text)
       if (!ts) throw new Error("Slack returned no message id")
+      // First reply: the details (product, the customer's words, tracking)
+      await postText(channel, info([`Product: ${itemsText(x.items)}`, x.reason_note ? `Customer said: "${x.reason_note}"` : "", `Tracking: ${tr.text}`].filter(Boolean).join("\n")), false, undefined, ts).catch(() => null)
       threads[tKey] = { store: x.store, order, channel, ts, opened_at: new Date().toISOString(), issue: x.reason }
       dirty = true
       posted++
@@ -190,14 +212,14 @@ export async function runSupplierIssuesSlack(origin: string): Promise<{ posted: 
       const order = orderNo(it.order_number)
       const name = order ? "usadrop-open-orders" : "usadrop-supplier-discussions"
       if (!(await claim(key, `USAdrop issue #${id} posted in #${name}`))) continue
+      const product = `${it.product_name.slice(0, 100)}${it.variant ? ` (${it.variant})` : ""}`
+      const story = (it.details || it.problem).replace(/\s+/g, " ").trim().slice(0, 200).replace(/\.$/, "")
       const text = slackPost({
-        emoji: order ? EMOJI["open-orders"] : EMOJI["supplier-discussions"], issue: it.problem.slice(0, 60),
-        key: order ? orderKey(order, it.store, it.created_at) : `\`${it.product_name.slice(0, 100)} | ${it.store}\``,
-        wrong: it.details || it.problem,
-        details: [order ? `Product: ${it.product_name}${it.variant ? ` (${it.variant})` : ""}` : "", it.alt_link ? `Alternative: ${it.alt_link}` : "", `Opened by ${it.created_by || "?"} on the USAdrop Issues page`],
-        need: "USAdrop: your answer or alternative on the page; Keano's decision follows in this thread.", within: "24 h", done: "resolved",
-        links: [{ label: "USAdrop Issues", url: page }],
-      })
+        emoji: order ? EMOJI["open-orders"] : EMOJI["supplier-discussions"],
+        what: order ? `Order #${order} (${it.store}): ${product}. ${it.problem}: ${story}.` : `${productRef(it.product_name, it.store)}: ${it.problem}: ${story}.`,
+        // USAdrop asked → Keano decides; Keano asked → USAdrop answers
+        todo: it.created_by === "USAdrop" ? `Keano: yes or no?${it.alt_link ? ` Option: ${it.alt_link}` : ""}` : "USAdrop: what can you do? Answer in this thread.", done: "solved",
+      }) + ` · <${page}|USAdrop Issues>`
       try {
         const ot = order ? orderThreads[`${it.store}|${order}`] : undefined
         if (ot) {
@@ -227,12 +249,12 @@ export async function runSupplierIssuesSlack(origin: string): Promise<{ posted: 
     }
     // Existing thread: new messages, the decision and resolved, each once
     for (const m of it.messages || []) {
-      await reply(`slack:issue:${id}:msg:${m.at}`, `USAdrop issue #${id} message`, t, update(`*${m.by}:* ${m.text}`))
+      await reply(`slack:issue:${id}:msg:${m.at}`, `USAdrop issue #${id} message`, t, `:speech_balloon: *${m.by}:* ${m.text}`)
     }
     if (it.decision !== "pending") {
-      await reply(`slack:issue:${id}:decision:${it.decision}`, `USAdrop issue #${id} decision`, t, it.decision === "approved" ? update("Keano approved the alternative. USAdrop: please go ahead and ship.") : update("Keano rejected the alternative. USAdrop: suggest another one on the page, or tell us if the order should be refunded."))
+      await reply(`slack:issue:${id}:decision:${it.decision}`, `USAdrop issue #${id} decision`, t, it.decision === "approved" ? ":+1: Yes: go ahead and ship." : ":-1: No: suggest something else, or we refund.")
     }
-    if (it.status === "resolved") await reply(`slack:issue:${id}:resolved`, `USAdrop issue #${id} resolved`, t, solved("closed on the USAdrop Issues page."))
+    if (it.status === "resolved") await reply(`slack:issue:${id}:resolved`, `USAdrop issue #${id} resolved`, t, solved("Solved."))
   }
   if (dirty) await saveIssueThreads(threads)
   return { posted, replies, errors }

@@ -21,7 +21,7 @@ import { gql } from "./shopify-direct"
 import { getShopifyToken } from "./shopify-sessions"
 import { SHOPIFY_STORES } from "./constants"
 import { isUsadropOrderNo, type UsadropSwitch } from "./usadrop-switch"
-import { slackPost, orderKey, EMOJI } from "./slack-format"
+import { slackPost, orderRef, EMOJI } from "./slack-format"
 import { loadThreads, saveThreads } from "./tracking-slack"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
@@ -29,14 +29,14 @@ const keyOf = (store: string, order: string) => `slack:address:${store}:${order}
 
 type SCOrder = { order_number: string; store: string; status: string; problem?: string | null; age_hours: number; created_at?: string }
 type ShopOrder = {
-  name: string; email?: string | null
+  id?: number; name: string; email?: string | null
   customer?: { first_name?: string | null; email?: string | null } | null
   shipping_address?: { name?: string | null; first_name?: string | null; address1?: string | null; address2?: string | null; city?: string | null; zip?: string | null; province?: string | null; country?: string | null; phone?: string | null } | null
 }
 
 async function shopOrder(store: string, number: string): Promise<ShopOrder | null> {
   const digits = number.replace(/\D/g, "")
-  const j = await shopify<{ orders: ShopOrder[] }>(store, `orders.json?status=any&name=${encodeURIComponent("#" + digits)}&fields=name,email,customer,shipping_address`)
+  const j = await shopify<{ orders: ShopOrder[] }>(store, `orders.json?status=any&name=${encodeURIComponent("#" + digits)}&fields=id,name,email,customer,shipping_address`)
   return j.orders?.find((o) => o.name.replace(/\D/g, "") === digits) || j.orders?.[0] || null
 }
 
@@ -47,27 +47,24 @@ function parts(store: string, o: SCOrder, s: ShopOrder | null, sup: Supplier): {
   const email = s?.email || s?.customer?.email || "email not found in Shopify"
   const addr = a ? [a.address1, a.address2, a.zip, a.city, a.province, a.country].filter(Boolean).join(", ") : "address not found in Shopify"
   const who = sup === "usadrop" ? "USAdrop" : "ShipGoods"
+  const cfg = SHOPIFY_STORES[store]
+  const url = s?.id && cfg ? `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/orders/${s.id}` : null
+  const angel = process.env.SLACK_ANGEL_MENTION ? `${process.env.SLACK_ANGEL_MENTION} ` : ""
   const root = slackPost({
-    emoji: EMOJI["address-errors"], issue: "Address error", key: orderKey(o.order_number, store, o.created_at || null),
-    wrong: `${o.problem || "the address couldn't be validated"}. The order can't ship.`,
-    details: [`Customer: ${a?.name || first} · ${email}${a?.phone ? ` · ${a.phone}` : ""}`, `Address as entered: ${addr}`],
-    need: `Angel: email the customer today (text in this thread) and put the corrected address in this thread. ${who}: hold the order until then, then ship to the corrected address.`,
-    mention: process.env.SLACK_ANGEL_MENTION || undefined, within: "24 h", done: "shipped to the corrected address",
+    emoji: EMOJI["address-errors"], what: `${orderRef(o.order_number, store, url)} has a wrong address.`,
+    todo: [`${angel}Customer service: email the customer (the email is in the thread).`, `${who}: don't ship yet.`], done: "shipped to the right address",
   })
+  // First reply: who to send it to, and the email, ready to copy
   const mail = [
-    ":email: *Email for the customer (copy and send from the store's inbox):*",
+    `:email: Send this to ${email}${a?.phone ? ` (phone ${a.phone})` : ""}:`,
     "```",
-    `Subject: Quick check on your ${brand} order #${o.order_number}`,
+    `Subject: Your ${brand} order #${o.order_number}`,
     "",
-    `Hi ${first},`,
-    "",
-    `Thank you for your order! Our courier couldn't confirm your delivery address:`,
+    `Hi ${first}, thank you for your order! Our courier can't find your address:`,
     addr,
+    "Can you send us your full address and phone number? Then we ship right away.",
     "",
-    "Could you reply with your full address (street and house number, apartment if any, postcode, city and country) and a phone number for the courier? We'll ship your order as soon as we have it.",
-    "",
-    `Kind regards,`,
-    `${brand} Customer Service`,
+    brand,
     "```",
   ].join("\n")
   return { root, email: mail }

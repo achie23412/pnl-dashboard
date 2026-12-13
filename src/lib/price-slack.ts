@@ -13,7 +13,7 @@ import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
 import { usadropProductUnits } from "./usadrop-cogs"
 import { productInfo, NOT_A_PRODUCT } from "./qc-trigger"
 import { slackThreadUrl } from "./qc-constants"
-import { slackPost, reminder, update, productKey, EMOJI } from "./slack-format"
+import { slackPost, reminder, solved, info, productRef, EMOJI } from "./slack-format"
 import { PRICE_TIERS, PRICE_REPLY_HOURS, PRICE_CHANNEL_SHIPGOODS, PRICE_CHANNEL_USADROP, tierOf, parsePriceReply, type PriceData } from "./price-deductions"
 
 const MAX_POSTS = 5 // per run, so the supplier isn't flooded at once (the rest go next run)
@@ -67,18 +67,18 @@ async function channelFor(store: string): Promise<string> {
   return hasSwitched(sw, store) ? PRICE_CHANNEL_USADROP : PRICE_CHANNEL_SHIPGOODS
 }
 
-function message(u: Unit, tier: number, avg: number, url: string | null, image: string | null): { text: string; blocks: unknown[] } {
+function message(u: Unit, avg: number, url: string | null, image: string | null, who: string): { text: string; blocks: unknown[] } {
   const body = slackPost({
-    emoji: EMOJI["price-deductions"], issue: "Volume price request", key: productKey(u.title, u.store),
-    wrong: `nothing wrong: we sold *${u.qty} units* in 30 days and pay *${usd(avg)}* per unit now.`,
-    need: "your best price at this volume, as: `Old price | New price | Supplier | Valid from`",
-    within: `${PRICE_REPLY_HOURS} h`, done: "price agreed", links: [{ label: "View product", url }],
+    emoji: EMOJI["price-deductions"], what: `We sold ${productRef(u.title, u.store, url)} ${u.qty} times this month. We pay ${usd(avg)}.`,
+    todo: `${who}: can you give a better price?`, done: "agreed",
   })
   return {
-    text: `Volume price request: ${u.title} (${u.store}), ${u.qty} units in 30 days`,
+    text: `Volume price: ${u.title} (${u.store}), ${u.qty} sold in 30 days`,
     blocks: [{ type: "section", text: { type: "mrkdwn", text: body }, ...(image ? { accessory: { type: "image", image_url: image, alt_text: u.title.slice(0, 200) } } : {}) }],
   }
 }
+// First reply in the thread: how to answer (we read it automatically)
+const HOW = info("Reply like this: `Old price | New price | Valid from`\nExample: `18.40 | 16.90 | 15 Dec`")
 
 // Post one product and save it as "Asked supplier" with the thread
 async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
@@ -90,11 +90,12 @@ async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
   // A product asked before (tier 1) gets the next tier as a REPLY in its own thread, never a second post
   let ts: string
   if (prev?.data?.slack_ts && prev.data.slack_channel) {
-    await postText(prev.data.slack_channel, update(`we now sold *${u.qty} units* in 30 days (${PRICE_TIERS[tier - 1]}+) and pay ${usd(avg)} per unit. What is your best price at this volume? Reply as \`Old price | New price | Supplier | Valid from\`.`), false, undefined, prev.data.slack_ts)
+    await postText(prev.data.slack_channel, `${EMOJI["price-deductions"]} Now ${u.qty} sold this month (we pay ${usd(avg)}). Can you go lower?`, false, undefined, prev.data.slack_ts)
     ts = prev.data.slack_ts
   } else {
-    const msg = message(u, tier, avg, info.url, info.image)
+    const msg = message(u, avg, info.url, info.image, channel === PRICE_CHANNEL_USADROP ? "USAdrop" : "ShipGoods")
     ts = await postText(channel, msg.text, false, msg.blocks)
+    await postText(channel, HOW, false, undefined, ts).catch(() => null)
   }
   const data: PriceData = {
     ...(prev?.data || {}),
@@ -203,11 +204,12 @@ export async function syncPriceSlack(remind = false): Promise<{ checked: number;
         next.done_by = "slack"
         status = "agreed"
         agreed++
+        if (r.status !== "agreed") await postText(d.slack_channel, solved(`New price saved: ${usd(p.next)}${p.validFrom ? ` from ${p.validFrom}` : ""}. Thanks!`), false, undefined, d.slack_ts).catch(() => null)
         break
       }
     } else if (remind && d.requested_at && Date.now() - Date.parse(d.requested_at) > PRICE_REPLY_HOURS * 3600000 && (d.reminders || 0) < MAX_REMINDERS) {
       try {
-        await postText(d.slack_channel, reminder((d.reminders || 0) + 1, MAX_REMINDERS, "please reply in this thread with `Old price | New price | Supplier | Valid from`."), false, undefined, d.slack_ts)
+        await postText(d.slack_channel, reminder("Still waiting for your price. Reply like: `18.40 | 16.90 | 15 Dec`"), false, undefined, d.slack_ts)
         next.reminders = (d.reminders || 0) + 1
         next.last_reminder_at = now()
         reminded++

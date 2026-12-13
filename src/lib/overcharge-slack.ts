@@ -7,7 +7,7 @@
 import { getServiceClient } from "./supabase"
 import { STOPPED_STORES } from "./constants"
 import { postText } from "./coach-report"
-import { slackPost, EMOJI, storeName } from "./slack-format"
+import { slackPost, info, EMOJI, storeName } from "./slack-format"
 
 export const OVERCHARGE_CHANNEL_SHIPGOODS = "C0CRE96BAGY" // SHIPGOODS → #supplier-payments
 export const OVERCHARGE_CHANNEL_USADROP = "C0CQYL8BX17" // USADROP → #usadrop-supplier-payments (after the switch)
@@ -22,7 +22,7 @@ type Inv = {
 const keyOf = (inv: Inv) => `slack:overcharge:${inv.id}`
 const usd = (n: number) => `$${n.toFixed(2)}`
 
-function message(store: string, list: Inv[]): string {
+function message(store: string, list: Inv[]): { root: string; list: string } {
   const total = list.reduce((s, i) => s + (i.charged_quoted_lines ?? i.amount) - (i.quoted_total ?? 0), 0)
   // One line per order in the channel's pinned format: Order # | Amount (USD) | Reason
   const rows = list.map((inv) => {
@@ -31,15 +31,13 @@ function message(store: string, list: Inv[]): string {
     const items = (inv.items || [])
       .filter((li) => li.quoted_unit != null && li.unit_cost - (li.quoted_unit ?? 0) > 0.5)
       .map((li) => `${li.title}${li.variant_title ? ` (${li.variant_title})` : ""} ${usd(li.unit_cost)} vs quote ${usd(li.quoted_unit ?? 0)}`)
-    const reason = `Charged above quote (${usd(charged)} vs ${usd(quoted)}, ${inv.date})${items.length ? `: ${items.join("; ")}` : ""}`
-    return `#${inv.order_id_in_shop} | ${usd(charged - quoted)} | ${reason}`
+    return `#${inv.order_id_in_shop}: ${usd(charged)}, quote ${usd(quoted)} (+${usd(charged - quoted)}, ${inv.date})${items.length ? `\n      ${items.join("; ")}` : ""}`
   })
-  return slackPost({
-    emoji: EMOJI["supplier-payments"], issue: "Charged above quote", key: `\`${storeName(store)} | ${list.length === 1 ? "1 order" : `${list.length} orders`}\``,
-    wrong: `we were billed more than the quoted price. Total too much: *+${usd(total)}*.`,
-    details: ["`Order # | Too much (USD) | Reason`", ...rows],
-    need: "ShipGoods: credit the difference on the next invoice.", within: "48 h", done: "credited",
-  })
+  const n = list.length === 1 ? "1 order" : `${list.length} orders`
+  return {
+    root: slackPost({ emoji: EMOJI["supplier-payments"], what: `You charged us ${usd(total)} too much on ${n} (${storeName(store)}). The list is in the thread.`, todo: "ShipGoods: take it off the next invoice.", done: "credited" }),
+    list: info(rows.join("\n")),
+  }
 }
 
 // origin = this deployment's URL; the invoices come from /api/supplier-data (same numbers as the page)
@@ -83,7 +81,9 @@ export async function runOverchargeSlack(origin: string, headers: Record<string,
     }
     if (!mine.length) continue
     try {
-      await postText(channel, message(store, mine))
+      const m = message(store, mine)
+      const ts = await postText(channel, m.root)
+      if (ts) await postText(channel, m.list, false, undefined, ts).catch(() => null)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       await db.from("todos").delete().in("auto_key", mine.map(keyOf)) // not posted: next run tries again

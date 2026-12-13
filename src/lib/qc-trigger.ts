@@ -6,7 +6,7 @@ import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
 import { postText, slackApi } from "./coach-report"
-import { slackPost, reminder, productKey, EMOJI } from "./slack-format"
+import { slackPost, reminder, solved, info, productRef, EMOJI } from "./slack-format"
 
 import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHANNEL_USADROP, QC_CHECKLIST, qcComplete, qcMissing, QC_REMIND_EVERY_HOURS, QC_MAX_REMINDERS, type QcProduct, type QcData } from "./qc-constants"
@@ -91,19 +91,18 @@ export async function productInfo(store: string, productId: string): Promise<{ u
 const QC_MENTION = process.env.SLACK_QC_MENTION || ""
 
 // The Slack message: same layout as the pinned #quality-check post, plus the product, link and photo
-function qcMessage(r: FlagRow, url: string | null, image: string | null): { text: string; blocks: unknown[] } {
+function qcMessage(r: FlagRow, url: string | null, image: string | null, who: string): { text: string; blocks: unknown[]; checklist: string } {
   const d = r.data || {}
   const body = slackPost({
-    emoji: EMOJI["quality-check"], issue: "Quality check", key: productKey(r.product_title, r.store),
-    wrong: `nothing yet: this product reached ${d.orders} sales, so we check the quality before we sell more.`,
-    details: [...QC_CHECKLIST.map((x, i) => `${i + 1}. ${x}`), "_Photos at 1080×1080, of real stock (no catalogue photos)._"],
-    need: "the 8 points above, as photos and answers in this thread.", mention: QC_MENTION || undefined,
-    within: `${QC_REPLY_HOURS} h`, done: "checklist complete", links: [{ label: "View product", url }],
+    emoji: EMOJI["quality-check"], what: `${productRef(r.product_title, r.store, url)} sold ${d.orders} times. Time for a quality check.`,
+    todo: `${QC_MENTION ? `${QC_MENTION} ` : ""}${who}: send the ${QC_CHECKLIST.length} photos in this thread (list below).`, done: "all photos are sent",
   })
   const blocks: unknown[] = [
     { type: "section", text: { type: "mrkdwn", text: body.slice(0, 2900) }, ...(image ? { accessory: { type: "image", image_url: image, alt_text: r.product_title.slice(0, 200) } } : {}) },
   ]
-  return { text: `Quality check: ${r.product_title} (${r.store})`, blocks }
+  // First reply in the thread: the checklist
+  const checklist = info([`Send these ${QC_CHECKLIST.length}:`, ...QC_CHECKLIST.map((x, i) => `${i + 1}. ${x}`), "_Real stock, photos 1080×1080._"].join("\n"))
+  return { text: `Quality check: ${r.product_title} (${r.store})`, blocks, checklist }
 }
 
 type FlagRow = { store: string; product_title: string; status: string; data: QcData | null }
@@ -157,8 +156,10 @@ async function postRow(r: FlagRow): Promise<string> {
   const d = r.data || {}
   const channel = await qcChannel(r.store)
   const info = await productInfo(r.store, String(d.product_id || "")).catch(() => ({ url: null, image: null }))
-  const msg = qcMessage(r, info.url, info.image)
+  const who = channel === SHIPGOODS_QC ? "ShipGoods" : "USAdrop"
+  const msg = qcMessage(r, info.url, info.image, who)
   const ts = await postText(channel, msg.text, false, msg.blocks)
+  await postText(channel, msg.checklist, false, undefined, ts).catch(() => null)
   const next: QcData = { ...d, slack_channel: channel, slack_ts: ts, requested_at: now(), replies: 0 }
   const up = await db.from("cs_product_flags").update({ status: "requested", data: next, updated_at: now() })
     .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
@@ -234,8 +235,8 @@ export async function syncQcSlack(remind = false): Promise<{ checked: number; re
     if (due) {
       const missing = qcMissing(photos, videos, answered)
       const text = answers.length
-        ? reminder(sent + 1, QC_MAX_REMINDERS, `the quality check is still incomplete. Still missing: ${missing.join(", ")}. Please add it in this thread today.`)
-        : reminder(sent + 1, QC_MAX_REMINDERS, `no quality check yet (asked ${Math.floor(hrs(d.requested_at))} hours ago). Please reply in this thread today with the checklist above.`)
+        ? reminder(`Still missing: ${missing.join(", ")}.`)
+        : reminder("Still waiting for the photos.")
       try {
         await postText(channel, text, false, undefined, d.slack_ts)
         next.reminders = sent + 1
@@ -243,6 +244,7 @@ export async function syncQcSlack(remind = false): Promise<{ checked: number; re
         reminded++
       } catch { /* try again on the next run */ }
     }
+    if (finished && r.status !== "ok" && d.slack_ts) await postText(channel, solved("Check complete. Thanks!"), false, undefined, d.slack_ts).catch(() => null)
     await db.from("cs_product_flags").update(finished ? { status: "ok", data: next, updated_at: now() } : { data: next })
       .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
   }
