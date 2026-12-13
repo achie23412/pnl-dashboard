@@ -75,7 +75,7 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       const room = await feedRoom(it.store, pid, "price", "hard")
       if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
     }
-    const extra = await setPrice(it.store, pid, Number(it.old_price) || target, target)
+    const extra = await setPrice(it.store, pid, Number(it.old_price) || target, target, it.compare_at)
     if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: it.old_price ? Number(it.old_price).toFixed(2) : null, new_value: target.toFixed(2), reason: "One price for every variant, max 70% off" }, BY)
     return { id: it.id, ok: true, status: "applied", msg: `All variants → ${target}${extra}` }
   }

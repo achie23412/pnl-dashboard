@@ -60,6 +60,7 @@ export interface ApplyPayload {
   target_price?: number | null; all_steps?: { price: number }[]
   ladder_id?: number
   urgent?: boolean // loses money on every sale: skips the 7-day wait when it's logged
+  compare_at?: number | null // "variants": one compare-at for every variant (null = no sale shown); absent = each follows its own % off
 }
 
 // Products disapproved in Google Merchant Center (from /api/gmc-disapproved) as critical alerts
@@ -109,7 +110,7 @@ export function disapprovedAlerts(all: DisapprovedInput[]): Alert[] {
 export interface ListingInput {
   id: number; store: string; title: string; adminUrl: string
   issues: { level: string; field: string; message: string; fix: string }[]
-  priceFix?: { prices: number[]; maxOff: number; target: number; targetFrom: string; compareAfter: number | null } | null
+  priceFix?: { prices: number[]; maxOff: number; target: number; targetFrom: string; compareAfter: number | null; compares?: (number | null)[]; compareTarget?: number | null } | null
 }
 
 // Live products whose variants have different prices, or whose sale shows more than 70% off (owner, 11 Dec 2026:
@@ -120,7 +121,9 @@ export function variantPriceAlerts(list: ListingInput[], sign: (store: string) =
     const f = l.priceFix!
     const c = sign(l.store)
     const mixed = f.prices.length > 1
-    const problems = [mixed ? `variants at ${f.prices.map((p) => `${c}${p.toFixed(2)}`).join(" / ")}` : "", f.maxOff > 70 ? `sale shows ${f.maxOff}% off` : ""].filter(Boolean)
+    const mixedCmp = (f.compares?.length || 0) > 1
+    const cmpTxt = (v: number | null) => (v == null ? "no sale" : `${c}${v.toFixed(2)}`)
+    const problems = [mixed ? `variants at ${f.prices.map((p) => `${c}${p.toFixed(2)}`).join(" / ")}` : "", f.maxOff > 70 ? `sale shows ${f.maxOff}% off` : "", mixedCmp ? `compare-at ${f.compares!.map(cmpTxt).join(" / ")}` : ""].filter(Boolean)
     return {
       id: `variants|${l.store}|${l.id}`,
       severity: "warning" as Severity,
@@ -128,16 +131,17 @@ export function variantPriceAlerts(list: ListingInput[], sign: (store: string) =
       product: l.title,
       product_ids: [String(l.id)],
       rule: "One price, max 70% off",
-      issue: `Fix variant prices: ${problems.join(" · ")} → all ${c}${f.target.toFixed(2)}`,
+      issue: `Fix variant prices: ${problems.join(" · ")} → all ${c}${f.target.toFixed(2)}${mixedCmp ? `, compare-at ${cmpTxt(f.compareTarget ?? null)}` : ""}`,
       why: [
         mixed ? `The collection page and Google show the lowest price (${c}${f.prices[0].toFixed(2)}), but other variants cost up to ${c}${f.prices[f.prices.length - 1].toFixed(2)}: a shopper sees a different price after clicking.` : "",
         f.maxOff > 70 ? `A sale above 70% off: the owner's limit is 70%.` : "",
+        mixedCmp ? `The "was" price changes when a shopper picks another size or colour (${f.compares!.map(cmpTxt).join(" / ")}). Every variant gets ${cmpTxt(f.compareTarget ?? null)}: the product's original % off (the one most variants show, a tie takes the smaller sale) at this price, max 70% off.` : "",
         `New price from ${f.targetFrom}.`,
       ].filter(Boolean),
-      fix: `Tick it and click the store's Approve and apply: every variant goes to ${c}${f.target.toFixed(2)}; compare-at moves with the price (same % off), max 70% off${f.compareAfter ? ` (highest ${c}${f.compareAfter.toFixed(2)})` : ""}. Counts toward today's 15%.`,
+      fix: `Tick it and click the store's Approve and apply: every variant goes to ${c}${f.target.toFixed(2)}; ${mixedCmp ? `compare-at ${cmpTxt(f.compareTarget ?? null)} on every variant` : `compare-at moves with the price (same % off), max 70% off${f.compareAfter ? ` (highest ${c}${f.compareAfter.toFixed(2)})` : ""}`}. Counts toward today's 15%.`,
       caveat: "Closes by itself once all variants have one price within 70% off (live store checked every 15 minutes).",
       action: { href: l.adminUrl, label: "Open in Shopify →" },
-      apply: { kind: "variants" as const, old_price: f.prices[0], new_price: f.target, rule: "One price, max 70% off" },
+      apply: { kind: "variants" as const, old_price: f.prices[0], new_price: f.target, rule: "One price, max 70% off", ...(mixedCmp ? { compare_at: f.compareTarget ?? null } : {}) },
     } satisfies Alert
   })
 }

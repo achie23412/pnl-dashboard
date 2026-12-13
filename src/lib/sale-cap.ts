@@ -46,3 +46,19 @@ export function cogsPrice(cogs: number, targetPct: number, lo = 0.28, hi = 0.32)
   const down = Math.round((up - 5) * 100) / 100
   return down > 0 && cogs / down <= hi ? down : up
 }
+
+// One compare-at for every variant (owner, 13 Dec 2026: "the same it had in the beginning but then upscaled so it's
+// still the same %"). Price moves never change a variant's % off, so each variant still carries the % it started
+// with; the product's original % is the one most variants show (a tie takes the smaller sale, "no sale" smallest).
+// That % is scaled to the new price (ends in .95, max 70% off) and every variant gets it.
+export function alignedCompareAt(variants: { price: number; compareAt: number | null | undefined }[], newPrice: number): number | null {
+  const count = new Map<number | null, number>()
+  for (const v of variants) {
+    if (!(v.price > 0)) continue
+    const x = followCompareAt(v.price, v.compareAt, newPrice)
+    count.set(x, (count.get(x) || 0) + 1)
+  }
+  if (!count.size) return null
+  const ranked = Array.from(count.entries()).sort((a, b) => b[1] - a[1] || (a[0] ?? 0) - (b[0] ?? 0))
+  return ranked[0][0]
+}

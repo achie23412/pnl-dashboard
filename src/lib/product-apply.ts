@@ -3,7 +3,7 @@
 // (/api/cron/price-advance).
 import { getServiceClient } from "@/lib/supabase"
 import { shopify, shopifyGql, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
-import { followCompareAt } from "@/lib/sale-cap"
+import { followCompareAt, cappedCompareAt, alignedCompareAt } from "@/lib/sale-cap"
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
@@ -20,7 +20,9 @@ export async function findProductIds(store: string, title: string | null, ids: s
 // time"; variants used to be scaled from their own price, which left e.g. red boots at $89.95 next to black at $49.95).
 // Compare-at moves WITH the price so each variant keeps its "% off" (owner, 11 Dec 2026), at most 70% off; a variant
 // with no sale now keeps none (lib/sale-cap.ts). oldPrice is only used in the callers' log message.
-export async function setPrice(store: string, pid: string, _oldPrice: number, newPrice: number): Promise<string> {
+// Compare-at: every variant gets the same one, the product's original % off scaled to the new price (alignedCompareAt);
+// fixedCompare overrides it (null = no sale), still max 70% off.
+export async function setPrice(store: string, pid: string, _oldPrice: number, newPrice: number, fixedCompare?: number | null): Promise<string> {
   // GraphQL: works for any number of variants (REST stops at 100) and only touches the variants that change
   type V = { id: string; price: string; compareAtPrice: string | null }
   const all: V[] = []
@@ -35,11 +37,13 @@ export async function setPrice(store: string, pid: string, _oldPrice: number, ne
     after = d.product.variants.pageInfo.endCursor
   }
   let moved = 0, capped = 0
+  // Every price change also aligns the compare-at: one "% off" for all variants, the product's original % (owner, 13 Dec 2026)
+  const aligned = fixedCompare !== undefined ? cappedCompareAt(newPrice, fixedCompare) : alignedCompareAt(all.map((v) => ({ price: Number(v.price), compareAt: Number(v.compareAtPrice) || null })), newPrice)
   const out: { id: string; price: string; compareAtPrice?: string | null }[] = []
   for (const v of all) {
     const cur = Number(v.price)
     const cmp = Number(v.compareAtPrice) || 0
-    const want = followCompareAt(cur, cmp || null, newPrice)
+    const want = aligned
     const cmpChange = Math.abs((want ?? 0) - cmp) > 0.005
     if (cmpChange) moved++
     if (want !== null && cmp > cur && Math.abs(want - Math.round(newPrice * (cmp / cur)) + 0.05) > 0.01) capped++

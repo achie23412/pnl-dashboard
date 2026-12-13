@@ -3,7 +3,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { checkLiveProduct, type LiveIssue } from "@/lib/gmc-check"
 import { disapprovedProducts, type DisapprovedProduct } from "@/lib/gmc-health"
 import { getServiceClient } from "@/lib/supabase"
-import { followCompareAt, offPct, MAX_OFF } from "@/lib/sale-cap"
+import { followCompareAt, alignedCompareAt, offPct, MAX_OFF } from "@/lib/sale-cap"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -43,6 +43,8 @@ export type PriceFix = {
   target: number // the one price every variant gets
   targetFrom: string // where that price comes from
   compareAfter: number | null // highest compare-at after the fix
+  compares?: (number | null)[] // set when the variants show different compare-at prices (null = no sale), low to high
+  compareTarget?: number | null // the one compare-at every variant gets then
 }
 
 type RawProduct = {
@@ -138,14 +140,21 @@ export async function GET() {
       let priceFix: PriceFix | null = null
       const uniq = Array.from(new Set(prices.map((x) => Math.round(x * 100) / 100))).sort((a, b) => a - b)
       const maxOff = Math.max(0, ...variants.map((v) => offPct(v.price, v.compareAt)))
-      if (uniq.length > 1 || maxOff > MAX_OFF * 100 + 0.05) {
+      // Owner, 13 Dec 2026 ("align them"): every variant also shows the same compare-at ("was" price)
+      const cmpKey = (v: { price: number; compareAt: number | null }) => (v.compareAt && v.compareAt > v.price + 0.005 ? Math.round(v.compareAt * 100) / 100 : null)
+      const cmpUniq = Array.from(new Set(variants.filter((v) => v.price > 0).map(cmpKey))).sort((a, b) => (a ?? 0) - (b ?? 0))
+      if (uniq.length > 1 || maxOff > MAX_OFF * 100 + 0.05 || cmpUniq.length > 1) {
         const lp = last.get(`${r.store}|${norm(p.title)}`)
         const target = lp ? lp.price : uniq[0]
-        const after = variants.map((v) => followCompareAt(v.price, v.compareAt, target)).filter((x): x is number => x != null)
+        const followed = variants.map((v) => followCompareAt(v.price, v.compareAt, target))
+        const after = followed.filter((x): x is number => x != null)
+        // The product's original % off (what most variants show), scaled to the price: same rule as every price change
+        const compareTarget = cmpUniq.length > 1 ? alignedCompareAt(variants, target) : undefined
         priceFix = {
           prices: uniq, maxOff: Math.round(maxOff), target,
           targetFrom: lp ? `the dashboard's last price change (${lp.at})` : "the lowest variant price (what Google and the collection page show)",
-          compareAfter: after.length ? Math.max(...after) : null,
+          compareAfter: compareTarget !== undefined ? compareTarget : after.length ? Math.max(...after) : null,
+          ...(compareTarget !== undefined ? { compares: cmpUniq, compareTarget } : {}),
         }
       }
       listings.push({
