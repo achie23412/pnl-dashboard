@@ -8,6 +8,7 @@ export const CS_HOME = "/inbox-queue"
 // Pages in the CS menu, in menu order
 export const CS_PAGES = [
   "/inbox-queue",
+  "/supplier-chats",
   "/refunds",
   "/store-credit",
   "/cs-reports",
@@ -31,6 +32,7 @@ const CS_API = [
   "/api/qc-check",
   "/api/product-link",
   "/api/disputes",
+  "/api/cases",
   "/api/db",
 ]
 

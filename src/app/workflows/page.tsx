@@ -4,6 +4,7 @@
 import { Fragment, useEffect, useState } from "react"
 import { CS_POLICY, CS_RULES, CS_FLOWS, CS_OPEN, PLAYBOOK_URL } from "@/lib/cs-handbook"
 import SlackThreadsPanel from "@/components/SlackThreadsPanel"
+import SupplierCasesPanel from "@/components/SupplierCasesPanel"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -46,7 +47,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
         steps: [
           "Ask here when you're not sure how to answer an email.",
           "Paste the email (or the order number) and your draft; Angel checks it.",
-          "Dispute alert: tell Keano the same day, collect the evidence on the Disputes page and send it before the deadline. Put ✅ on the post when it's sent.",
+          "Dispute alert: tell Keano the same day, collect the evidence on the Disputes page and send it before the deadline. Reply \"sent\" in its thread.",
         ],
         done: "Angel answered; you sent the reply to the customer.",
         check: "Start of shift, then every 2 hours",
@@ -54,123 +55,103 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
     ],
   },
   {
-    group: "Supplier: USAdrop (#usadrop-…, Google stores) and ShipGoods (same name without usadrop-, Lumé and older Google orders)",
-    note: "The supplier reads and answers in these channels. Always answer in the THREAD of the post, never as a new post: one thread per order or product.",
+    group: "Supplier chats: USAdrop (#usadrop-…, Google stores: Walsh & Farley, Carter & Collins, Susan & Allen, Helen Downey) and ShipGoods (same name without usadrop-, Lumé only)",
+    note: "Owner, 13 Dec 2026: customer problems only reach Angel, so Angel posts them in the supplier chat herself and replies there. One message per order, every reply in that order's thread. The bot only posts its own automatic checks. Google store order = #usadrop-… chat, Lumé order = the chat without usadrop-. Old Google orders from before the switch (W&F before #1133, C&C before #1064, S&A before #51037) go to the ShipGoods chat. No emojis.",
     channels: [
       {
-        ch: "#usadrop-open-orders · #open-orders",
-        what: "Orders that are not shipped yet: no tracking, open too long, or a sizing issue on an order.",
-        bot: "Every paid order with no tracking after 48 hours gets ONE post (its own thread). Reminders come as replies in that thread, each once: 3 days, 5 days (past the ship time), 7 days (over the limit). When tracking appears the bot replies \"Tracking added\". Also posted here: a refund logged as \"Out of stock\", and every USAdrop Issues page issue with an order number (both as a reply in the order's thread when it has one).",
-        format: "Every bot post is 3 lines: what happened (Order #… (Store) or Product (Store)) / 👉 who does what / ✅ when … . Details are the first reply in the thread; later steps are one-line replies there (⏰ reminder, ✅ solved), never a new post. Orders ship within 5 days, never unfulfilled longer than 7 days.",
+        ch: "#usadrop-order-status · #order-status",
+        what: "Orders that are not shipped yet, and shipped orders with a problem: stuck tracking, delivered but not received, lost, returned to sender.",
+        bot: "NOT SHIPPED: a paid order with no tracking after 3 days gets its own message. Reminder in its thread on day 5 and day 7. TRACKING STUCK: 17TRACK shows no movement for 3 days, an exception or a return. The message updates by itself when tracking appears or the parcel is delivered.",
+        format: "Angel posts one new message per order, like on WhatsApp: order number · store – the problem in a few words. Example: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Photos and the address block go in that thread.",
         steps: [
-          "Read the supplier's answer in each thread. No answer after 24 hours: reply in the thread and tag the supplier.",
-          "The customer emails about it: give the ship date the supplier gave (never guess one).",
-          "7 days and still not shipped: tell the customer, offer a full refund or to wait (cancellation before dispatch = full refund, no fees). Refunds above Stage 3: ask Keano first.",
-          "Angel: order cancelled before it shipped: post it here the same day so the supplier does NOT ship it. In the order's thread if it has one, otherwise a new post in 3 lines: 📦 Order #1145 (Walsh & Farley) is CANCELLED. / 👉 USAdrop: do NOT ship it. Say \"stopped\" here. / ✅ when stopped",
-          "Angel: customer asks to change the size before shipping: post it in 3 lines: 📦 Order #1145 (Walsh & Farley): customer wants size L instead of M. / 👉 USAdrop: can you still change it? / ✅ when changed",
-          "Shipped or solved: put ✅ on the post.",
+          "Customer says it never arrived, the tracking is stuck, or it went back: post it here yourself. Example: 1019 · Walsh & Farley – customer did not receive it, tracking says delivered.",
+          "The bot already has a message for that order? Reply in that thread instead. Never post the same order twice.",
+          "Read the supplier's answer in each thread and tell the customer. Never guess a ship date: only the date the supplier gave.",
+          "Lost = new item or full refund (never the goodwill ladder). 7 days and still not shipped: offer a full refund or to wait.",
         ],
-        done: "The order has tracking (the bot replies) and the post has ✅.",
+        done: "The message says Status: done (tracking in Shopify, or delivered).",
         check: "Start of shift, then every 2 hours",
       },
       {
         ch: "#usadrop-address-errors · #address-errors",
         what: "Orders that can't ship because the address is wrong or incomplete.",
-        bot: "One post per order. Each new address error is posted with the customer's name, email, phone, the address as entered and a ready-to-send email. ShipGoods: from ShipGoods' address-error feed. USAdrop (no feed): every USAdrop order not shipped yet that Shopify's own address check marks as an invalid address. USAdrop can also post a wrong address here themselves: same steps.",
-        format: "Every bot post is 3 lines: what happened (Order #… (Store) or Product (Store)) / 👉 who does what / ✅ when … . Details are the first reply in the thread; later steps are one-line replies there (⏰ reminder, ✅ solved), never a new post. The customer email is the first reply in the thread.",
+        bot: "One message per order from Shopify's address check (USAdrop) or ShipGoods' address-error feed, with the customer's details and a ready-to-send email in the thread.",
+        format: "New address = the labelled block: Full Name / Street Address / Apartment / City / State / ZIP Code / Country.",
         steps: [
-          "Copy the email from the post and send it to the customer the same day (from the store's inbox).",
-          "When the customer answers: put the corrected address in the post's thread for the supplier.",
-          "Angel: customer asks to change the address before shipping: change it in Shopify, then post it in 3 lines: 🏠 Order #1145 (Walsh & Farley) has a new address: … / 👉 USAdrop: ship to this address. / ✅ when shipped",
-          "Put ✅ on the post when the supplier confirms.",
+          "Send the ready-made email to the customer the same day, from the store's inbox.",
+          "Customer answers: put the new address in that order's thread (the labelled block).",
+          "Customer wants a different address before it ships (no bot message): change it in Shopify, then post it here yourself: 51021 · Susan & Allen – change address, with the labelled block under it.",
         ],
-        done: "Corrected address in the thread and ✅ on the post.",
+        done: "The supplier ships to the new address; the message says Status: done.",
+        check: "Start of shift, then every 2 hours",
+      },
+      {
+        ch: "#usadrop-order-changes · #order-changes",
+        what: "Cancel or change an order before it ships (size, colour).",
+        bot: "",
+        format: "Angel posts one new message per order, like on WhatsApp: order number · store – the problem in a few words. Example: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Photos and the address block go in that thread.",
+        steps: [
+          "Customer cancels: check Shopify it isn't shipped, refund in full (no fees), then post right away: 1016 · Carter & Collins – cancelled, please don't ship.",
+          "Customer wants another size or colour: post it: 1003 · Walsh & Farley – customer wants size M instead of S.",
+          "Wait for the supplier's answer in the thread (done / already shipped / can intercept), then tell the customer. Already shipped: return and reorder (no exchanges).",
+        ],
+        done: "The supplier answered done, or the tracking is in.",
         check: "Start of shift, then every 2 hours",
       },
       {
         ch: "#usadrop-quality-check · #quality-check",
-        what: "Quality: checks on products that sell, and broken, wrong or damaged items.",
-        bot: "Every product that reaches 5 sales gets one post with the quality checklist. The supplier answers in the thread within 48 hours (photos of fabric, stitching, size chart, on-model, daylight colour, packaging, and if they recommend it). The Quality Checks page reads the answer. And every refund or store credit you log as Not as described, Damaged, Bad quality, Wrong item, Missing item or Extra item is posted here by itself (one post per order: order, product, what happened, tracking).",
-        format: "Every bot post is 3 lines: what happened (Order #… (Store) or Product (Store)) / 👉 who does what / ✅ when … . Details are the first reply in the thread; later steps are one-line replies there (⏰ reminder, ✅ solved), never a new post. The 8-point list is the first reply in the thread.",
+        what: "Wrong, broken, damaged or missing items, size problems, and best-seller checks.",
+        bot: "BEST SELLER: a product that sells 5 times in 7 days gets a check (photos, video and 5 answers from the supplier), max 3 a day. Customer problems are not posted by the bot: Angel posts them.",
+        format: "Angel posts one new message per order, like on WhatsApp: order number · store – the problem in a few words. Example: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Photos and the address block go in that thread.",
         steps: [
-          "A customer sends a broken, wrong or damaged item: get a photo and log the refund (or store credit) with the right reason and what happened. The bot posts it here; then add the customer's photos in that post's thread.",
-          "Same product with 2 complaints in 7 days: it shows on Risky Products; tell the supplier in that product's thread.",
-          "Check the Quality Checks page: a product still \"Waiting\" after 48 hours, reply in its thread and tag the supplier.",
+          "Get a photo from the customer first (circle the damage).",
+          "Post it: 1123 · Walsh & Farley – received the wrong colour, it should be navy. Put the photo in the thread.",
+          "Size problem: post it with the size ordered and what the customer says (runs small / big).",
+          "Supplier asks \"need photo\" or \"could you circle it\": add it in the same thread.",
+          "Never the goodwill ladder for defects or wrong items: full refund or a new item. Log the refund on the Refunds page with the real reason (it goes on the supplier's weekly credits list).",
         ],
-        done: "The supplier sent everything (the page says Done), or answered the complaint.",
-        check: "Once a day",
-      },
-      {
-        ch: "#usadrop-order-updates · #order-updates",
-        what: "Shipped orders with a problem: lost, late, stuck tracking, returned to sender.",
-        bot: "Tracking problems by themselves: every shipped order (3+ days) that 17TRACK, the carrier's real scans, shows as Exception, Delivery failure, Expired or with no carrier scan for 3+ days gets one post (or a reply in the order's thread if it already has one), and \"Delivered\" when it arrives. And every refund or store credit you log as Never received, Delay in delivery, No track and trace, Returned to sender, Returned order, Refused / not collected or Return to China is posted here by itself, with the order's tracking from Shopify (one post per order; a second problem on the same order is a reply).",
-        format: "Every bot post is 3 lines: what happened (Order #… (Store) or Product (Store)) / 👉 who does what / ✅ when … . Details are the first reply in the thread; later steps are one-line replies there (⏰ reminder, ✅ solved), never a new post.",
-        steps: [
-          "Read the supplier's answer in each tracking-problem thread; no answer after 24 hours: reply and tag the supplier.",
-          "Delivered but the customer has nothing: open Supplier Cases, add the order number and tracking.",
-          "Not refunded yet (you're still checking): post the order number and tracking here yourself, one post per order. Once you log the refund the bot replies in that order's own post, so don't post it twice.",
-          "Tell the customer we are checking with the delivery company.",
-          "The supplier answers in the thread: update the customer. Lost = new item sent or full refund (never the goodwill ladder).",
-        ],
-        done: "The parcel arrived, or a new one was sent / the customer refunded, and ✅ on the post.",
-        check: "Once a day",
-      },
-      {
-        ch: "#usadrop-sizing · #sizing",
-        what: "Size problems on products: wrong size chart, runs small/big, wrong size sent.",
-        bot: "Every refund or store credit you log as Too small, Too big or Wrong size received is posted here by itself (order, product and size, what happened), asking the supplier for the real measurements.",
-        format: "Every bot post is 3 lines: what happened (Order #… (Store) or Product (Store)) / 👉 who does what / ✅ when … . Details are the first reply in the thread; later steps are one-line replies there (⏰ reminder, ✅ solved), never a new post.",
-        steps: [
-          "Log the refund with the exact sizing reason and the customer's measurements or size in the note: the bot posts it.",
-          "Wrong size sent (not what was ordered): it's a supplier error, full remedy for the customer; post the order number and photo of the label here.",
-          "Ask the supplier for the real measurements; give them to the owner to fix the size chart.",
-        ],
-        done: "The supplier answered and the size chart is fixed.",
-        check: "Once a day",
+        done: "Resend with tracking, or the supplier answered and the customer is helped.",
+        check: "Start of shift, then every 2 hours",
       },
       {
         ch: "#usadrop-price-deductions · #price-deductions",
-        what: "Asking the supplier for a better price.",
-        bot: "Volume price requests only: a product that reaches 20 units in 30 days gets one post; at 60 units the bot asks again as a reply in the same thread. The supplier replies in the thread; no reply in 48 hours = one reminder. No more requests because COGS is above 32% (owner, 13 Dec 2026): a high COGS is fixed with our own price.",
-        format: "Every bot post is 3 lines: what happened (Order #… (Store) or Product (Store)) / 👉 who does what / ✅ when … . Details are the first reply in the thread; later steps are one-line replies there (⏰ reminder, ✅ solved), never a new post. Supplier's reply: Old price | New price | Valid from (the dashboard reads it into Price Deductions).",
-        steps: [
-          "Nothing to do for the team: the owner follows these up on the Price Deductions page.",
-          "The supplier asks a question in a thread: tag Keano.",
-        ],
-        done: "The supplier replied in the format (the page shows Agreed + the new price).",
+        what: "Products that cost us too much (COGS above 32%).",
+        bot: "HIGH COST: one message per product, max 15 new a day. Keano decides on the dashboard (accept, drop, raise our price, keep).",
+        steps: ["Nothing to do for Angel. A supplier question here: tag Keano."],
+        done: "Keano decided.",
         check: "Owner: once a day",
       },
       {
         ch: "#usadrop-supplier-payments · #supplier-payments",
-        what: "Invoices and payments: when the supplier charged us MORE than quoted or agreed.",
-        bot: "Every order charged above the quote or the agreed price (over $0.50 and 3%) is posted once, asking for the difference back as a credit. Charged less: never posted.",
-        format: "Every bot post is 3 lines: what happened (Order #… (Store) or Product (Store)) / 👉 who does what / ✅ when … . Details are the first reply in the thread; later steps are one-line replies there (⏰ reminder, ✅ solved), never a new post. The list of orders is the first reply in the thread.",
-        steps: [
-          "Nothing to do for the team: the owner checks the credit on the next invoice.",
-          "The supplier disagrees in a thread: tag Keano.",
-        ],
-        done: "The credit is on the invoice and ✅ on the post.",
-        check: "Owner: once a day",
+        what: "The weekly credits message: what the supplier billed too much, and refunds that were the supplier's fault.",
+        bot: "One message per supplier per week.",
+        steps: ["Nothing to do for Angel. Log refunds with the real reason, so the supplier's mistakes end up on this list."],
+        done: "The credit is on the invoice.",
+        check: "Owner: once a week",
       },
       {
         ch: "#usadrop-quotations",
-        what: "New and live products that need a USAdrop price before we list or raise them.",
-        bot: "When the owner clicks \"Send to USAdrop (Slack)\" on Ready for Quotation: how many products wait for a quote, with the link.",
-        format: "USAdrop fills in on the Ready for Quotation page: price per item incl. shipping (USD) and in stock yes/no",
-        steps: ["Nothing to do for the team."],
-        done: "Every product on Ready for Quotation has a price.",
+        what: "Coach Kevin's chat: products waiting for a USAdrop price on Ready for Quotation.",
+        bot: "At most once a day, only when there is something new, tagging USAdrop.",
+        steps: ["Nothing to do for Angel."],
+        done: "Every product has a price.",
         check: "Owner",
       },
       {
         ch: "#usadrop-supplier-discussions · #supplier-discussions",
-        what: "Everything else for the supplier that has no channel above (new products, stock, holidays, processes).",
-        bot: "Every USAdrop Issues page issue WITHOUT an order number is posted here. New messages, Keano's approve / reject and \"resolved\" follow as replies in its thread.",
-        steps: [
-          "Use it only when no channel above fits.",
-          "Order problems never go here: use open orders, address errors, order updates or quality check.",
-        ],
+        what: "Everything for the supplier that isn't about one order: stock, similar styles, colour differences, processes.",
+        bot: "",
+        steps: ["Order problems never go here: use the order chats above.", "A product question from a customer (real photo, measurements, stock): post the product link and the exact question."],
         done: "The supplier answered in the thread.",
         check: "Once a day",
+      },
+      {
+        ch: "#usadrop-announcements · #announcements",
+        what: "Holidays, new rules and changes from us. Read only.",
+        bot: "Keano's announcements from the dashboard.",
+        steps: ["Read it. Holidays pause the supplier's deadlines."],
+        done: "",
+        check: "When posted",
       },
     ],
   },
@@ -218,11 +199,11 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     steps: [
       "Check in Shopify if the order is shipped.",
       "Not shipped: cancel it and refund the full amount. No fees.",
-      "Right away: post CANCELLED, DO NOT SHIP in #usadrop-open-orders (Google stores) or #open-orders (ShipGoods) in 3 lines (see the Slack channels SOP below), in the order's thread if it has one, so the supplier doesn't ship it.",
+      "Right away: post it in #usadrop-order-changes (Google stores) or #order-changes (Lumé): 1016 · Carter & Collins – cancelled, please don't ship. If the order already has a message, reply in its thread.",
       "Already shipped: send the returns email.",
       "Write it down on the Refunds page.",
     ],
-    slack: "#usadrop-open-orders · #open-orders: CANCELLED, do NOT ship",
+    slack: "#usadrop-order-changes · #order-changes",
     href: "/refunds",
   },
   {
@@ -232,11 +213,11 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
     steps: [
       "Check in Shopify if the order is shipped.",
       "Already shipped: no change possible. Address: tell the customer and watch the tracking. Size: no exchanges, return and reorder.",
-      "Not shipped, address: change the address in Shopify, then post it in #usadrop-address-errors or #address-errors in 3 lines (see the Slack channels SOP below).",
-      "Not shipped, size: post it in #usadrop-open-orders or #open-orders in 3 lines (see the Slack channels SOP below).",
+      "Not shipped, address: change it in Shopify, then post it in #usadrop-address-errors or #address-errors: order · store – change address, with the labelled address block.",
+      "Not shipped, size or colour: post it in #usadrop-order-changes or #order-changes: 1003 · Walsh & Farley – customer wants size M instead of S.",
       "Wait for the supplier's OK in the thread, then confirm to the customer.",
     ],
-    slack: "Address: #usadrop-address-errors · #address-errors. Size: #usadrop-open-orders · #open-orders",
+    slack: "Address: #usadrop-address-errors · #address-errors. Size or colour: #usadrop-order-changes · #order-changes",
   },
   {
     type: "I want my money back",
@@ -263,9 +244,9 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
       "Ask for a photo of the item.",
       "Do NOT offer Stage 1, 2 or 3. They get a full refund or a new item.",
       "Log it on the Refunds page with the exact reason (Damaged, Bad quality, Wrong item…) and what happened.",
-      "The bot posts it in the supplier's Slack channel by itself. Add the customer's photo in that post's thread.",
+      "Post it yourself in #usadrop-quality-check or #quality-check: order · store – what is wrong. Put the customer's photo in that thread.",
     ],
-    slack: "#usadrop-quality-check (Google stores) or #quality-check (ShipGoods)",
+    slack: "#usadrop-quality-check (Google stores) or #quality-check (Lumé)",
     href: "/risky-products",
   },
   {
@@ -315,7 +296,7 @@ const MAIL: { type: string; ai: AiMode; spot: string; steps: string[]; slack: st
       "Price is different: open COGS Invoices and send the ready-made message.",
       "Stock or tracking problem: post it in Slack.",
     ],
-    slack: "#supplier-discussions · #order-updates for tracking",
+    slack: "#supplier-discussions · tracking: #order-status",
     href: "/cogs-invoices",
   },
   {
@@ -380,9 +361,10 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     name: "Check the Slack supplier channels",
     when: "Start of shift, then every 2 hours",
     steps: [
-      "Open #usadrop-open-orders and #open-orders: read the supplier's answers in each order's thread. No answer after 24 hours: reply in the thread and tag them.",
-      "Open #usadrop-address-errors and #address-errors: email every new customer the same day (the email text is in the post).",
-      "Always answer in the post's thread, never as a new post. Solved: ✅ on the post.",
+      "New customer problem: post it yourself in the right chat, one message per order: order number · store – problem.",
+      "Open the order chats (order-status, address-errors, order-changes, quality-check): read the supplier's answers in each order's thread and update the customer.",
+      "Address errors: email every new customer the same day (the email is in the thread).",
+      "Always reply in the order's thread, never a second message for the same order.",
       "What each channel is for and what to do: see \"Slack channels: how each chat works\" below.",
     ],
     slack: "Answer in the threads",
@@ -394,7 +376,7 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     steps: [
       "Open the Refunds page.",
       "Add the order number, amount, the exact reason from the list and stage (1, 2 or 3), plus what happened in your own words.",
-      "The reason decides which supplier Slack channel it's posted in (quality, size, delivery, out of stock), so pick the real one.",
+      "Pick the real reason: the supplier's mistakes go on their weekly credits list. (Logging is not posted to Slack: post the problem in the supplier chat yourself.)",
       "Do it the same day.",
     ],
     slack: "Nothing to post",
@@ -415,11 +397,10 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     name: "Lost or late parcel",
     when: "No tracking update for 7 days",
     steps: [
-      "Open Supplier Cases and add the order number and tracking.",
-      "Post it in Slack.",
+      "Post it in #usadrop-order-status or #order-status: order · store – no movement since (date). If the bot already posted it, reply in that thread.",
       "Tell the customer we are checking with the delivery company.",
     ],
-    slack: "#order-updates",
+    slack: "#usadrop-order-status · #order-status",
     href: "/supplier-cases",
   },
   {
@@ -428,10 +409,10 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
     steps: [
       "Get a photo from the customer.",
       "Log the refund with the exact reason (Damaged, Bad quality, Wrong item…) and what happened.",
-      "The bot posts it in the supplier's quality-check channel. Add the photo in that post's thread.",
+      "Post it in the quality-check chat: order · store – what is wrong, and the photo in the thread.",
       "Same product, 2 complaints in 7 days: it shows on Risky Products. Tell the supplier.",
     ],
-    slack: "#usadrop-quality-check (Google stores) or #quality-check (ShipGoods)",
+    slack: "#usadrop-quality-check (Google stores) or #quality-check (Lumé)",
     href: "/risky-products",
   },
   {
@@ -749,8 +730,10 @@ export default function WorkflowsPage() {
           </Panel>
           <div id="slack-sop" />
           <PinnedButton />
-          <SlackThreadsPanel />
-          <Panel title="Slack channels: how each chat works (SOP)" sub="Every bot post is 3 short lines: what happened / 👉 who does what / ✅ when it's done. Details are the first reply in the thread. One post per order or product, ever: reminders and updates are replies in its thread. Supplier topics have two twin channels: #usadrop-… for the Google stores (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all) and the same name without usadrop- for ShipGoods (Lumé and older Google orders). The order number decides which one. Always answer in the post's thread." pad={false} className="mb-4">
+          <div id="supplier-cases" />
+          <SupplierCasesPanel />
+          <SlackThreadsPanel title="Old Slack threads (before the case system)" />
+          <Panel title="Slack channels: how each chat works (SOP)" sub="One message per order (or product), every reply in its thread. Angel posts customer problems herself: order number · store – problem, like on WhatsApp. The bot posts only its automatic checks (no tracking after 3 days, stuck tracking, address errors, high cost, best sellers) and updates its own message when tracking appears. USAdrop = #usadrop-… (Google stores), ShipGoods = same name without usadrop- (Lumé). No emojis." pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>

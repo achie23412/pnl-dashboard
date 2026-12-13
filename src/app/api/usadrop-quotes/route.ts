@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
 import { parseOrderQuotes, saveOrderQuotes, markQuotesPaid } from "@/lib/usadrop-order-quotes"
-import { runAgreedSlack } from "@/lib/usadrop-agreed"
+import { casesNow } from "@/lib/case-run"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     const saved = await saveOrderQuotes(orders)
     revalidateTag("product-catalog"); revalidateTag("price-suggestions")
     // Every overpay goes to #usadrop-supplier-payments right away (owner, 12 Dec 2026), once per finding
-    const slack = await runAgreedSlack().catch((e) => ({ posted: 0, findings: 0, errors: [e instanceof Error ? e.message : String(e)] }))
+    const slack = await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     return NextResponse.json({ ok: true, ...saved, slack, orders, problems })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })

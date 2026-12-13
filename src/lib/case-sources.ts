@@ -1,0 +1,342 @@
+// Where the supplier cases come from (server only): real data only, never a guess (owner rule). Each function opens new
+// cases, updates open ones and closes them when the data says they're done. Slack follows in runCases (slack-cases.ts).
+//   W1 / W2  Shopify + 17TRACK (tracking-slack.ts openOrderIssues)      → not_shipped / stuck   → #order-status
+//   W3       ShipGoods address feed + Shopify's address check           → address               → #address-errors
+//   W4 / W6 / W7 + shipping problems  the CS log (Refunds, Store Credit) → change / bad_item / sizing / stuck
+//   W10 + W11  invoices above quote/agreed + refunds that were the supplier's fault → credits (one per supplier per week)
+import { getServiceClient } from "./supabase"
+import { shopify } from "./gmc-health"
+import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
+import { loadUsadropSwitch, isUsadropOrderNo, type UsadropSwitch } from "./usadrop-switch"
+import { openOrderIssues, type OpenOrder } from "./tracking-slack"
+import { shopifyAddressErrors } from "./address-slack"
+import { reasonLabel } from "./cs-log"
+import { IMPORTED_BY } from "./refund-import"
+import { findAboveAgreed } from "./usadrop-agreed"
+import { openCase, patchCase, getCase, openCases, SUPPLIER_NAME, CLOSED, type Case, type Field, type Supplier } from "./slack-cases"
+import { stopOrder } from "./slack-lists"
+
+const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
+export const brand = (s: string) => BRAND[s] || s
+const H = 3600000
+const digits = (s: string | null | undefined) => String(s || "").replace(/\D/g, "")
+const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }) : "-")
+const usd = (n: number) => `$${n.toFixed(2)}`
+const r2 = (n: number) => Math.round(n * 100) / 100
+export const adminUrl = (store: string, id: string | number) => {
+  const cfg = SHOPIFY_STORES[store]
+  return cfg ? `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/orders/${id}` : null
+}
+const supplierOf = (sw: UsadropSwitch, store: string, order: string): Supplier => (isUsadropOrderNo(sw, store, `#${order}`) ? "usadrop" : "shipgoods")
+const orderTitle = (order: string, store: string, label: string) => `Order #${order} (${brand(store)}) — ${label}`
+
+// ---- Shopify order by number. ShipGoods writes Lumé's numbers without Shopify's leading "1" (#20877 = Shopify #120877),
+// so both are tried. The Shopify name is the order number used everywhere after this. ----
+export type ShopOrder = {
+  id: number; name: string; email?: string | null; created_at: string; cancelled_at?: string | null; financial_status?: string | null
+  customer?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null
+  shipping_address?: { name?: string | null; first_name?: string | null; address1?: string | null; address2?: string | null; city?: string | null; zip?: string | null; province?: string | null; country?: string | null; phone?: string | null } | null
+  fulfillments?: { status?: string; tracking_company?: string | null; tracking_numbers?: string[] }[]
+  line_items?: { title: string; variant_title?: string | null; quantity: number }[]
+}
+const FIELDS = "id,name,email,created_at,cancelled_at,financial_status,customer,shipping_address,fulfillments,line_items"
+export async function shopOrder(store: string, number: string): Promise<ShopOrder | null> {
+  const d = digits(number)
+  for (const n of [d, `1${d}`]) {
+    const j = await shopify<{ orders: ShopOrder[] }>(store, `orders.json?status=any&name=${encodeURIComponent("#" + n)}&fields=${FIELDS}`)
+    const o = (j.orders || []).find((x) => digits(x.name) === n)
+    if (o) return o
+  }
+  return null
+}
+const trackingOf = (o: ShopOrder) => (o.fulfillments || []).filter((f) => f.status !== "cancelled").flatMap((f) => (f.tracking_numbers || []).map((n) => `${f.tracking_company ? `${f.tracking_company} ` : ""}${n}`)).join(", ")
+const itemsOf = (o: ShopOrder) => (o.line_items || []).filter((l) => !/insurance|protection|shipping|tip\b/i.test(l.title)).map((l) => `${l.title}${l.variant_title ? ` (${l.variant_title})` : ""} ×${l.quantity}`).join("; ") || "-"
+const refundedOrCancelled = (o: ShopOrder) => !!o.cancelled_at || /refunded|voided/i.test(String(o.financial_status || ""))
+
+// ======================= W1 + W2: not shipped / tracking stuck =======================
+const SHIP_AFTER_H = 72 // SA-SCM-01: no tracking 3 days after the order
+
+export async function syncOrderCases(): Promise<{ opened: number; closed: number; errors: string[] }> {
+  const { orders, errors } = await openOrderIssues(true)
+  const sw = await loadUsadropSwitch()
+  const byKey = new Map(orders.map((o) => [`${o.store}|${o.order}`, o]))
+  let opened = 0, closed = 0
+  for (const o of orders) {
+    if (STOPPED_STORES[o.store]) continue
+    const key = `${o.store}|${o.order}`
+    const s = supplierOf(sw, o.store, o.order)
+    try {
+      if (o.issue === "no_tracking" && o.hours >= SHIP_AFTER_H) {
+        const r = await openCase({
+          kind: "not_shipped", key, supplier: s, store: o.store, order_number: o.order, title: orderTitle(o.order, o.store, "Not shipped"),
+          fields: [{ k: "Order date", v: day(o.created_at) }, { k: "Days waiting", v: String(Math.floor(o.hours / 24)) }, ...(o.product ? [{ k: "Product", v: o.product }] : []), ...(o.price ? [{ k: "Price", v: o.price }] : []), { k: "Action required", v: `${SUPPLIER_NAME[s]}, send the ship date or the tracking` }],
+          data: { base_at: o.created_at, links: { shopify: adminUrl(o.store, o.id) || "" } },
+        })
+        if (r.created) opened++
+        // Day 7 (SA-SCM-01: never unfulfilled > 7 days): customer service decides, refund
+        if (o.hours >= 168 && r.case.status === "waiting_supplier") await patchCase(r.case, { status: "waiting_cs", note: "day 7: refund the customer (7-day rule)" })
+      }
+      if (o.issue === "stuck") {
+        const r = await openCase({
+          kind: "stuck", key, supplier: s, store: o.store, order_number: o.order, title: orderTitle(o.order, o.store, "Tracking stuck"),
+          fields: [
+            { k: "Order date", v: day(o.created_at) }, { k: "Tracking", v: o.tracking || "-" },
+            { k: "Last scan", v: o.last_update ? `${day(o.last_update)} (${Math.floor((Date.now() - Date.parse(o.last_update)) / 86400000)} days ago)` : "-" },
+            { k: "Carrier says", v: (o.carrier?.last_event || o.carrier?.sub_status || o.carrier?.status || "-").slice(0, 140) },
+            { k: "Action required", v: `${SUPPLIER_NAME[s]}, check with the delivery company` },
+          ],
+          data: { links: { shopify: adminUrl(o.store, o.id) || "" } },
+        })
+        if (r.created) opened++
+        // "On the way" answered, but still stuck 3 days later: ask again
+        const re = r.case.data.recheck_at as string | undefined
+        if (!r.created && r.case.status === "checking" && re && Date.parse(re) < Date.now()) await patchCase(r.case, { status: "waiting_supplier", note: null, data: { recheck_at: undefined }, line: "still no new scan. Where is the parcel?" })
+      }
+    } catch (e) { errors.push(`#${o.order}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  // Close what the data says is done
+  for (const c of await openCases(["not_shipped", "stuck"])) {
+    const o: OpenOrder | undefined = byKey.get(c.key)
+    try {
+      if (c.kind === "not_shipped") {
+        if (o?.tracking) { await patchCase(c, { status: "resolved", note: `shipped, ${o.tracking}`, set: { Tracking: o.tracking } }); closed++; continue }
+        if (!o) closed += await closeIfGone(c)
+      } else {
+        if (o?.delivered) { await patchCase(c, { status: "resolved", note: "delivered" }); closed++; continue }
+        if (o && o.issue !== "stuck" && o.tracking && c.status !== "waiting_cs") { await patchCase(c, { status: "resolved", note: "moving again: new carrier scan" }); closed++; continue }
+        if (!o) closed += await closeIfGone(c)
+      }
+    } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  return { opened, closed, errors }
+}
+
+// The order left the "paid, last 30 days" list: cancelled / refunded / shipped → close it, with the reason from Shopify
+async function closeIfGone(c: Case): Promise<number> {
+  if (!c.store || !c.order_number) return 0
+  const s = await shopOrder(c.store, c.order_number)
+  if (!s) return 0
+  if (refundedOrCancelled(s)) {
+    const shipped = !!trackingOf(s)
+    await patchCase(c, { status: "refunded", note: s.cancelled_at ? "cancelled in Shopify" : "refunded in Shopify" })
+    if (!shipped) await stopOrder(c, s.cancelled_at ? "customer cancelled" : "refunded, not shipped in time")
+    return 1
+  }
+  const t = trackingOf(s)
+  if (c.kind === "not_shipped" && t) { await patchCase(c, { status: "resolved", note: `shipped, ${t}` }); return 1 }
+  return 0
+}
+
+// ======================= W3: address errors =======================
+type SCOrder = { order_number: string; store: string; status: string; problem?: string | null; created_at?: string }
+
+export async function syncAddressCases(origin: string, headers: Record<string, string>): Promise<{ opened: number; closed: number; errors: string[] }> {
+  const errors: string[] = []
+  const sw = await loadUsadropSwitch()
+  const found: SCOrder[] = []
+  // ShipGoods' feed (status address_error)
+  try {
+    const res = await fetch(`${origin}/api/supply-chain`, { headers, cache: "no-store" })
+    const j = await res.json().catch(() => null)
+    if (!res.ok || !j) throw new Error(j?.error || `supply-chain HTTP ${res.status}`)
+    found.push(...((j.orders || []) as SCOrder[]).filter((o) => o.status === "address_error" && o.order_number))
+  } catch (e) { errors.push(`ShipGoods feed: ${e instanceof Error ? e.message : String(e)}`) }
+  // Shopify's own address check (USAdrop orders; USAdrop has no feed)
+  const sa = await shopifyAddressErrors(sw).catch((e) => ({ orders: [] as SCOrder[], errors: [String(e)] }))
+  found.push(...sa.orders)
+  errors.push(...sa.errors)
+
+  let opened = 0, closed = 0
+  for (const f of found) {
+    if (STOPPED_STORES[f.store] || !SHOPIFY_STORES[f.store]) continue // Blinky is stopped: never posted
+    try {
+      const s = await shopOrder(f.store, f.order_number)
+      if (!s) { errors.push(`${f.store} #${f.order_number}: not found in Shopify`); continue }
+      if (refundedOrCancelled(s) || trackingOf(s)) continue
+      const order = digits(s.name)
+      const key = `${f.store}|${order}`
+      if (await getCase("address", key)) continue
+      const a = s.shipping_address
+      const name = a?.name || [s.customer?.first_name, s.customer?.last_name].filter(Boolean).join(" ") || "-"
+      const addr = a ? [a.address1, a.address2, a.zip, a.city, a.province, a.country].filter(Boolean).join(", ") : "-"
+      const sup = supplierOf(sw, f.store, order)
+      const r = await openCase({
+        kind: "address", key, supplier: sup, store: f.store, order_number: order, title: orderTitle(order, f.store, "Address Error"),
+        fields: [
+          { k: "Customer", v: name }, { k: "Current address", v: addr }, { k: "Problem", v: (f.problem || "address can't be delivered").slice(0, 160) },
+          { k: "Customer contacted", v: "No" }, { k: "Correct address", v: "-" }, { k: "Days waiting", v: "0" },
+          { k: "Action required", v: `Customer service emails the customer. ${SUPPLIER_NAME[sup]}: don't ship yet` },
+        ],
+        status: "waiting_customer",
+        // The customer's email stays on the dashboard (never in the supplier's chat)
+        data: { email: s.email || s.customer?.email || null, phone: a?.phone || null, first_name: a?.first_name || s.customer?.first_name || null, address: addr, links: { shopify: adminUrl(f.store, s.id) || "" } },
+      })
+      if (r.created) opened++
+    } catch (e) { errors.push(`${f.store} #${f.order_number}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  // Day cycle (SA-SCM-01: day 2 email, day 4 reminder, day 5 no answer = refund) + close when shipped / refunded
+  for (const c of await openCases(["address"])) {
+    try {
+      const s = c.store && c.order_number ? await shopOrder(c.store, c.order_number) : null
+      if (s && refundedOrCancelled(s)) { await patchCase(c, { status: "refunded", note: "refunded in Shopify" }); await stopOrder(c, "address problem, no answer from the customer"); closed++; continue }
+      if (s && trackingOf(s)) { await patchCase(c, { status: "resolved", note: `shipped, ${trackingOf(s)}`, set: { Tracking: trackingOf(s) } }); closed++; continue }
+      const days = (Date.now() - Date.parse(c.opened_at)) / (24 * H)
+      const gotAddress = (c.fields.find((f) => f.k === "Correct address")?.v || "-") !== "-"
+      if (!gotAddress && days >= 5 && c.status !== "waiting_cs") await patchCase(c, { status: "waiting_cs", note: "day 5: no answer from the customer, refund and cancel" })
+    } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  return { opened, closed, errors }
+}
+
+// ======================= CS log: W4 (out of stock), W6, W7, shipping problems =======================
+const SINCE = "2026-12-13T00:00:00Z" // rows logged before this are not posted
+type Row = { id: number; kind: "refund" | "credit"; created_at: string; store: string; order_number: string | null; reason: string; reason_note: string | null; logged_by?: string | null; items: { title?: string; variant?: string | null; qty?: number }[] }
+const BAD_ITEM: Record<string, string> = { damaged: "Broken item", quality_defect: "Bad quality", not_as_described: "Not as described", wrong_item: "Wrong item", missing_item: "Missing item", extra_item: "Extra item", wrong_size_received: "Wrong size sent" }
+const SIZING: Record<string, string> = { size_too_small: "Too small", size_too_big: "Too big", size_fit: "Doesn't fit" }
+const SHIPPING: Record<string, string> = { not_received: "Never received", no_tracking: "No tracking", returned_to_sender: "Returned", shipping_returned: "Returned", refused_not_collected: "Refused", return_to_china: "Going back to China", late_delivery: "Very late" }
+// The supplier's fault → the order's cost goes on the weekly credit list (W11)
+const SUPPLIER_FAULT = new Set(["damaged", "quality_defect", "not_as_described", "wrong_item", "missing_item", "wrong_size_received", "not_received", "no_tracking"])
+
+export async function syncCsLogCases(): Promise<{ opened: number; lines: number; errors: string[] }> {
+  const db = getServiceClient()
+  const errors: string[] = []
+  const [r, c] = await Promise.all([
+    db.from("cs_refunds").select("id,created_at,store,order_number,reason,reason_note,logged_by,items").gte("created_at", SINCE).order("created_at", { ascending: true }).limit(500),
+    db.from("cs_store_credits").select("id,created_at,store,order_number,reason,reason_note,logged_by").gte("created_at", SINCE).order("created_at", { ascending: true }).limit(500),
+  ])
+  if (r.error) errors.push(`refunds: ${r.error.message}`)
+  if (c.error) errors.push(`store credits: ${c.error.message}`)
+  const rows: Row[] = [
+    ...((r.data || []) as Omit<Row, "kind">[]).map((x) => ({ ...x, kind: "refund" as const, items: Array.isArray(x.items) ? x.items : [] })),
+    ...((c.data || []) as Omit<Row, "kind" | "items">[]).map((x) => ({ ...x, kind: "credit" as const, items: [] })),
+  ].filter((x) => digits(x.order_number) && !STOPPED_STORES[x.store] && SHOPIFY_STORES[x.store])
+    // never a guess: auto-imported refunds wait until CS checked the reason
+    .filter((x) => !(x.logged_by === IMPORTED_BY && /reason guessed/i.test(x.reason_note || "")))
+  const sw = await loadUsadropSwitch()
+  let opened = 0, lines = 0
+  for (const x of rows) {
+    const order = digits(x.order_number)
+    const s = supplierOf(sw, x.store, order)
+    const S = SUPPLIER_NAME[s]
+    const rowKey = `${x.kind}:${x.id}`
+    const item = x.items.filter((i) => i.title).map((i) => `${i.title}${i.variant ? ` (${i.variant})` : ""}`).join("; ") || "-"
+    const said = x.reason_note ? x.reason_note.slice(0, 300) : "-"
+    const got = x.kind === "refund" ? "refund" : "store credit"
+    let kind: "bad_item" | "sizing" | "stuck" | "change" | null = null
+    let label = "", fields: Field[] = []
+    if (BAD_ITEM[x.reason]) {
+      kind = "bad_item"; label = BAD_ITEM[x.reason]
+      fields = [{ k: "Item", v: item }, { k: "Customer said", v: said }, { k: "Customer got", v: got }, { k: "What went wrong", v: "-" }, { k: "Action required", v: `${S}, tell us what went wrong. The cost goes on the weekly credit list` }]
+    } else if (SIZING[x.reason]) {
+      kind = "sizing"; label = SIZING[x.reason]
+      fields = [{ k: "Item", v: item }, { k: "Customer said", v: said }, { k: "Size", v: "-" }, { k: "Chest", v: "-" }, { k: "Length", v: "-" }, { k: "Waist", v: "-" }, { k: "Right size packed", v: "-" }, { k: "Action required", v: `${S}, measure the real item in this size` }]
+    } else if (SHIPPING[x.reason]) {
+      kind = "stuck"; label = SHIPPING[x.reason]
+      fields = [{ k: "Item", v: item }, { k: "Customer said", v: said }, { k: "Customer got", v: got }, { k: "Action required", v: `${S}, where is the parcel? Proof of delivery if it was delivered` }]
+    } else if (x.reason === "out_of_stock") {
+      kind = "change"; label = "Cancel"
+      fields = [{ k: "Request", v: "Cancel" }, { k: "Current order", v: item }, { k: "Reason", v: "out of stock, customer refunded" }, { k: "Supplier confirmed", v: "-" }, { k: "Action required", v: `${S}, don't ship this order and confirm` }]
+    }
+    if (!kind) continue
+    try {
+      const key = `${x.store}|${order}`
+      const prev = await getCase(kind, key)
+      const done = (prev?.data.rows as string[] | undefined) || []
+      if (done.includes(rowKey)) continue
+      // Owner 13 Dec 2026: customer problems reach only Angel, and Angel posts them in the supplier chat herself and
+      // replies there. So these stay on the dashboard (who refunded what, and the supplier's-fault cost for the weekly
+      // credits list) and are never posted by the bot: no second thread for the same order.
+      if (prev) {
+        await patchCase(prev, { data: { rows: [...done, rowKey], ...(SUPPLIER_FAULT.has(x.reason) ? { credit: true } : {}) }, log: `CS log: ${label.toLowerCase()}${x.reason_note ? ` ("${said}")` : ""}` })
+        lines++
+        continue
+      }
+      const res = await openCase({ kind, key, supplier: s, store: x.store, order_number: order, title: orderTitle(order, x.store, label), fields, data: { rows: [rowKey], reason: x.reason, dashboard_only: true, ...(SUPPLIER_FAULT.has(x.reason) ? { credit: true } : {}) } })
+      if (res.created) { await patchCase(res.case, { status: "resolved", note: "Angel posts this in Slack herself" }); opened++ }
+    } catch (e) { errors.push(`#${order}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  return { opened, lines, errors }
+}
+
+// ======================= W10 + W11: one "Supplier credits" message per supplier per week =======================
+export const isoWeek = (d = new Date()) => {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+  const n = t.getUTCDay() || 7
+  t.setUTCDate(t.getUTCDate() + 4 - n)
+  const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1))
+  return `${t.getUTCFullYear()}-W${String(Math.ceil(((t.getTime() - y.getTime()) / 86400000 + 1) / 7)).padStart(2, "0")}`
+}
+type CreditItem = { key: string; text: string; amount: number | null; paid: boolean }
+const FROM = "2026-12-01" // invoices from this date on (USAdrop started early Dec; older ShipGoods differences were handled by hand)
+
+type Inv = { id: number | string; date: string; store: string; order_id_in_shop: string; amount: number; has_price_discrepancy: boolean; quoted_total?: number | null; charged_quoted_lines?: number }
+
+export async function syncCreditCases(origin: string, headers: Record<string, string>): Promise<{ items: number; errors: string[] }> {
+  const errors: string[] = []
+  const items: Record<Supplier, CreditItem[]> = { usadrop: [], shipgoods: [] }
+  // ShipGoods: billed above its own quote (over $0.50 and 3%, the whole order). Only when we paid MORE.
+  try {
+    const res = await fetch(`${origin}/api/supplier-data`, { headers, cache: "no-store" })
+    const j = await res.json().catch(() => null)
+    if (!res.ok || !j) throw new Error(j?.error || `supplier-data HTTP ${res.status}`)
+    if (!j.stale) {
+      const extra = (i: Inv) => (i.charged_quoted_lines ?? i.amount) - (i.quoted_total ?? 0)
+      for (const i of (j.invoices || []) as Inv[]) {
+        if (!i.has_price_discrepancy || STOPPED_STORES[i.store] || i.date < FROM) continue
+        const e = extra(i)
+        if (!(e > 0.5 && e > 0.03 * (i.quoted_total ?? 0))) continue
+        items.shipgoods.push({ key: `over:${i.id}`, paid: true, amount: r2(e), text: `#${i.order_id_in_shop} (${brand(i.store)}, ${i.date}): billed ${usd(i.charged_quoted_lines ?? i.amount)}, your quote ${usd(i.quoted_total ?? 0)} (+${usd(e)})` })
+      }
+    }
+  } catch (e) { errors.push(`ShipGoods invoices: ${e instanceof Error ? e.message : String(e)}`) }
+  // USAdrop: billed above the agreed price / its own order quote; quotes above the agreed price (not paid yet)
+  try {
+    for (const f of await findAboveAgreed()) {
+      if (f.date && f.date < FROM) continue
+      const ord = f.order ? `#${String(f.order).replace(/^#/, "")} ` : ""
+      if (f.kind === "over_quote") items.usadrop.push({ key: f.key, paid: true, amount: r2(f.charged - f.agreed), text: `${ord}(${brand(f.store)}): billed ${usd(f.charged)}, your quote was ${usd(f.agreed)} (+${usd(f.charged - f.agreed)})` })
+      else if (f.kind === "billed") items.usadrop.push({ key: f.key, paid: true, amount: r2((f.charged - f.agreed) * (f.qty || 1)), text: `${ord}${f.title} (${brand(f.store)}): billed ${usd(f.charged)}, agreed ${usd(f.agreed)} (+${usd((f.charged - f.agreed) * (f.qty || 1))}${(f.qty || 1) > 1 ? `, ${f.qty} pcs` : ""})` })
+      else items.usadrop.push({ key: f.key, paid: false, amount: null, text: `${ord}${f.title} (${brand(f.store)}): quote ${usd(f.charged)}, agreed ${usd(f.agreed)} (not paid yet: please fix the quote)` })
+    }
+  } catch (e) { errors.push(`USAdrop agreed prices: ${e instanceof Error ? e.message : String(e)}`) }
+  // Refunds that were the supplier's fault (W11): the amount is what the supplier billed for that order (we don't guess it)
+  for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"]))]) {
+    if (!c.data.credit || !c.order_number || !c.store) continue
+    items[c.supplier].push({ key: `refund:${c.id}`, paid: true, amount: null, text: `#${c.order_number} (${brand(c.store)}): ${c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order` })
+  }
+  // Add what isn't on any credits message yet to this week's message
+  const db = getServiceClient()
+  const { data: all } = await db.from("slack_cases").select("data").eq("kind", "credits").limit(500)
+  const listed = new Set<string>(((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => i.key)))
+  let added = 0
+  for (const s of ["usadrop", "shipgoods"] as Supplier[]) {
+    const fresh = items[s].filter((i) => !listed.has(i.key))
+    if (!fresh.length) continue
+    const week = isoWeek()
+    const key = `${s}|${week}`
+    const prev = await getCase("credits", key)
+    const list = [...((prev?.data.items as CreditItem[] | undefined) || []), ...fresh]
+    const money = r2(list.filter((i) => i.paid && i.amount != null).reduce((t, i) => t + (i.amount || 0), 0))
+    const refunds = list.filter((i) => i.key.startsWith("refund:")).length
+    const quotes = list.filter((i) => !i.paid).length
+    const fields: Field[] = [
+      { k: "Paid too much", v: money ? usd(money) : "-" },
+      { k: "Refunds to credit", v: refunds ? `${refunds} order${refunds === 1 ? "" : "s"} (what you billed for them)` : "-" },
+      ...(quotes ? [{ k: "Quotes too high", v: String(quotes) }] : []),
+      { k: "Orders", v: `${list.filter((i) => i.paid).length} (list in the thread)` },
+      { k: "Action required", v: `${SUPPLIER_NAME[s]}, take it off the next invoice${quotes ? " and fix the quotes" : ""}` },
+    ]
+    const linesOut = fresh.map((i) => `• ${i.text}`).join("\n")
+    try {
+      if (prev) await patchCase(prev, { fields, data: { items: list }, line: linesOut, ...(CLOSED.includes(prev.status) ? { status: "waiting_supplier", note: null } : {}) })
+      else await openCase({ kind: "credits", key, supplier: s, title: `Supplier credits, week ${week.split("-W")[1]}`, fields, data: { items: list }, firstLines: [linesOut] })
+      added += fresh.length
+    } catch (e) { errors.push(`credits ${s}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  return { items: added, errors }
+}
+
+async function recentClosed(kinds: Case["kind"][]): Promise<Case[]> {
+  const { data } = await getServiceClient().from("slack_cases").select("*").in("kind", kinds).gte("closed_at", new Date(Date.now() - 14 * 86400000).toISOString()).limit(500)
+  return (data || []) as Case[]
+}

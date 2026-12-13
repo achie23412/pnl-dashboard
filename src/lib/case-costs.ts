@@ -1,0 +1,177 @@
+// Daily PRICES list (server only). Owner, 13 Dec 2026: "use it exact same" as Arthur & Bryan (YouTube "How I Turned Claude
+// Into My Dropshipping Assistant"): every morning one list per store of every product we sell whose quotation is too high,
+// so the supplier can say "this I can change, this I can't because …" (3:04–4:13), plus "quotation needed": every item that
+// sold 5+ times in the last 7 days without a quotation (5:32–6:08).
+// Threshold: the owner's own rule (COGS 28–32%, aim 30%: google-price-rules) → flagged above 32%. The video uses 35%.
+// Costs: Google stores = USAdrop's quote only (owner rule, never an estimate); Lumé = ShipGoods' billed cost (supplier-data).
+// Sale price: the live store. Currency: today's ECB rate; no rate = the product is skipped, never guessed.
+// Each product is one "cost" case = one line "P57 · Wool Coat · Walsh & Farley – …" in the daily list (slack-lists.ts).
+import { STOPPED_STORES } from "./constants"
+import { STORE_CURRENCY } from "./currency"
+import { LIVE_STORES, fetchLiveProducts, usdRates } from "./product-quotes"
+import { fetchUsadropQuotes, usadropQuoteForHandle, usadropProductUnits } from "./usadrop-cogs"
+import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
+import { cogsHighProducts, type IssueInput } from "./issue-todos"
+import { openCase, patchCase, openCases, getCase, type Supplier } from "./slack-cases"
+import { loadQuotes, saveQuotes } from "./product-quotes"
+import { slackPaused, postText } from "./coach-report"
+import { channelId } from "./slack-channels"
+import { getServiceClient } from "./supabase"
+
+export const COST_LIMIT_PCT = 32
+const TARGET = 0.30
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+const sym = (c: string) => (c === "GBP" ? "£" : c === "EUR" ? "€" : c === "AUD" ? "A$" : "$")
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ")
+const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
+const brand = (s: string) => BRAND[s] || s
+
+// A closed line comes back (fix 13 Dec 2026: before, a closed case was never opened again):
+// closed by the run itself (price fell under the limit, quotation came in, sheet updated) = back as soon as it's over again;
+// closed by Keano (keep / raise our price / drop) = quiet for 30 days, then checked again.
+const QUIET_DAYS = 30
+const AUTO_NOTE = /^(cost share now|price is in|sheet updated)/
+type Want = { key: string; supplier: Supplier; store: string; title: string; mode: "high" | "quote"; fields: { k: string; v: string }[]; pct?: number }
+
+export async function syncCostCases(origin: string, headers: Record<string, string>): Promise<{ high: number; quote: number; closed: number; alert?: { posted: boolean; why: string } | null; errors: string[] }> {
+  const errors: string[] = []
+  const want = new Map<string, Want>()
+  const sheet = new Map<string, number>() // key → USAdrop quotation-sheet price now
+  const urgent: Urgent[] = [] // sold 5+ in 7 days, no USAdrop price: goes to Kevin's quotation flow, not to this list
+  const sw = await loadUsadropSwitch()
+  const rates = await usdRates().catch((e) => { errors.push(`ECB rates: ${e instanceof Error ? e.message : String(e)}`); return null })
+  const [sold30, sold7] = await Promise.all([
+    usadropProductUnits(day(Date.now() - 30 * 86400000), day(Date.now())).catch((e) => { errors.push(`USAdrop units: ${e instanceof Error ? e.message : String(e)}`); return null }),
+    usadropProductUnits(day(Date.now() - 7 * 86400000), day(Date.now())).catch(() => null),
+  ])
+  const quotes = await fetchUsadropQuotes().catch((e) => { errors.push(`USAdrop quotes: ${e instanceof Error ? e.message : String(e)}`); return null })
+
+  // ---- Google stores (USAdrop) ----
+  for (const store of Object.keys(LIVE_STORES)) {
+    if (STOPPED_STORES[store] || !hasSwitched(sw, store)) continue
+    const sold = new Map((sold30?.products || []).filter((p) => p.store === store).map((p) => [norm(p.title), p]))
+    const week = new Map((sold7?.products || []).filter((p) => p.store === store).map((p) => [norm(p.title), p]))
+    if (!sold.size) continue
+    const { products, error } = await fetchLiveProducts(store)
+    if (error) errors.push(error)
+    const cur = STORE_CURRENCY[store] || "USD"
+    const rate = cur === "USD" ? 1 : rates ? (rates as unknown as Record<string, number>)[cur] : null
+    for (const lp of products) {
+      const s = sold.get(norm(lp.title))
+      if (!s) continue // only products we're selling (last 30 days)
+      const handle = lp.url.split("/products/")[1]
+      const unit = quotes ? usadropQuoteForHandle(quotes, store, handle) : null
+      if (unit != null) sheet.set(`${store}|${lp.title}`, unit)
+      const w = week.get(norm(lp.title))
+      if (unit == null) {
+        // No USAdrop price yet. Coach Kevin (12 Dec 2026): quotes go through Ready for Quotation on the dashboard with an
+        // automatic tagged alert in #usadrop-quotations. The video's "5+ sold in 7 days" only makes it urgent in that alert.
+        if (w && w.qty >= 5) urgent.push({ key: `${store}|${lp.title}`, store, title: lp.title, qty: w.qty })
+        continue
+      }
+      if (!rate || !(lp.price > 0)) continue
+      const pct = Math.round(((unit * rate) / lp.price) * 100)
+      if (pct <= COST_LIMIT_PCT) continue
+      const target = Math.floor(((lp.price * TARGET) / rate) * 100) / 100
+      want.set(`${store}|${lp.title}`, { key: `${store}|${lp.title}`, supplier: "usadrop", store, title: lp.title, mode: "high", pct, fields: [
+        { k: "Mode", v: "high" }, { k: "We pay", v: `$${unit.toFixed(2)}` }, { k: "Sells for", v: `${sym(cur)}${lp.price.toFixed(2)}` }, { k: "Cost share", v: `${pct}%` },
+        { k: "Needs", v: `$${target.toFixed(2)} or less` }, { k: "Sold", v: `${s.qty} in the last 30 days` }, { k: "Link", v: lp.url },
+      ] })
+    }
+  }
+
+  // ---- Lumé and other ShipGoods stores: ShipGoods' billed cost (supplier-data) ----
+  try {
+    const res = await fetch(`${origin}/api/supplier-data`, { headers, cache: "no-store" })
+    const j = (await res.json().catch(() => null)) as (NonNullable<IssueInput["supplier"]> & { stale?: boolean; error?: string }) | null
+    if (!res.ok || !j) throw new Error(j?.error || `supplier-data HTTP ${res.status}`)
+    if (!j.stale) {
+      for (const p of cogsHighProducts(j.products || [])) {
+        if (STOPPED_STORES[p.store] || hasSwitched(sw, p.store) || p.cost == null) continue
+        const top = p.variants[0]
+        const sale = top.sale_price
+        want.set(`${p.store}|${p.title}`, { key: `${p.store}|${p.title}`, supplier: "shipgoods", store: p.store, title: p.title, mode: "high", pct: p.pct, fields: [
+          { k: "Mode", v: "high" }, { k: "We pay", v: `$${p.cost.toFixed(2)}` }, ...(sale != null ? [{ k: "Sells for", v: `${sym(top.sale_currency || "USD")}${sale.toFixed(2)}` }] : []),
+          { k: "Cost share", v: `${p.pct}%` }, ...(p.cost30 != null ? [{ k: "Needs", v: `$${p.cost30.toFixed(2)} or less` }] : []),
+        ] })
+      }
+    }
+  } catch (e) { errors.push(`ShipGoods costs: ${e instanceof Error ? e.message : String(e)}`) }
+
+  // ---- Open / refresh / close ----
+  let high = 0, quote = 0, closed = 0
+  for (const w of Array.from(want.values()).sort((a, b) => (b.pct || 0) - (a.pct || 0))) {
+    try {
+      const prev = await getCase("cost", w.key)
+      if (prev?.closed_at) {
+        const days = (Date.now() - Date.parse(prev.closed_at)) / 86400000
+        if (!AUTO_NOTE.test(String(prev.data.note || "")) && days < QUIET_DAYS) continue
+        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : `COGS ${w.pct}%`})` })
+        if (w.mode === "quote") quote++; else high++
+        continue
+      }
+      await openCase({ kind: "cost", key: w.key, supplier: w.supplier, store: w.store, product: w.title, title: `${w.title.slice(0, 120)} (${brand(w.store)}) — ${w.mode === "quote" ? "Quotation needed" : "Cost too high"}`, fields: w.fields })
+      if (w.mode === "quote") quote++; else high++
+    } catch (e) { errors.push(`${w.title}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  // Only close what we could check this run (a source that failed keeps its cases open)
+  const usadropOk = !!sold30 && !!quotes
+  // Quotation lines from before (13 Dec): they live in Kevin's quotation flow now
+  for (const c of await openCases(["cost"])) {
+    if (c.fields.some((f) => f.k === "Mode" && f.v === "quote") && c.status === "waiting_supplier") { await patchCase(c, { status: "resolved", note: "moved to Ready for Quotation (#usadrop-quotations)" }); closed++ }
+  }
+  const alert = usadropOk ? await quotationAlert(origin, urgent).catch((e) => { errors.push(`Quotation alert: ${e instanceof Error ? e.message : String(e)}`); return null }) : null
+  for (const c of await openCases(["cost"])) {
+    // Accepted: done once USAdrop's quotation sheet shows the agreed price (or lower)
+    const agreed = Number((c.fields.find((f) => f.k === "Agreed")?.v || "").replace(/[^0-9.]/g, ""))
+    if (agreed > 0 && c.status === "waiting_supplier" && usadropOk && sheet.has(c.key) && sheet.get(c.key)! <= agreed + 0.005) {
+      await patchCase(c, { status: "resolved", note: `sheet updated: $${sheet.get(c.key)!.toFixed(2)}` }); closed++; continue
+    }
+    if (agreed > 0) continue
+    if (want.has(c.key)) continue
+    if (c.supplier === "usadrop" && !usadropOk) continue
+    if (c.status !== "waiting_supplier") continue // an offer / answer waits for Keano
+    const mode = c.fields.find((f) => f.k === "Mode")?.v
+    await patchCase(c, { status: "resolved", note: mode === "quote" ? "price is in" : `cost share now ${COST_LIMIT_PCT}% or less` })
+    closed++
+  }
+  return { high, quote: urgent.length, closed, alert, errors }
+}
+
+// ---- Coach Kevin's quotation alert, automatic (12 Dec 2026: "extra channel in slack met een automatic alert en dat ze
+// getagd worden: 20 products ready for quotation in dashboard, check the list") ----
+// Posts in #usadrop-quotations at most once a day, and only when there is something new: new listings waiting for a
+// quote that were never alerted, or a best seller (5+ sold in 7 days) without a price that wasn't in an earlier alert.
+// Respects the pause switch. Plain text, tags SLACK_QUOTATION_MENTION.
+type Urgent = { key: string; store: string; title: string; qty: number }
+const ALERT_KV = "quote-alert"
+export async function quotationAlert(origin: string, urgent: Urgent[]): Promise<{ posted: boolean; why: string }> {
+  if (await slackPaused()) return { posted: false, why: "paused" }
+  if (!process.env.SLACK_BOT_TOKEN) return { posted: false, why: "no SLACK_BOT_TOKEN" }
+  const db = getServiceClient()
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
+  const st = ((await db.from("sync_status").select("result").eq("key", ALERT_KV).maybeSingle()).data?.result || {}) as { date?: string; keys?: string[] }
+  if (st.date === today) return { posted: false, why: "already today" }
+  const items = await loadQuotes()
+  const waiting = items.filter((q) => q.status === "waiting")
+  const fresh = waiting.filter((q) => !q.alerted_at)
+  const seen = new Set(st.keys || [])
+  const newUrgent = urgent.filter((u) => !seen.has(u.key))
+  if (!fresh.length && !newUrgent.length) return { posted: false, why: "nothing new" }
+  const channel = await channelId("usadrop-quotations")
+  const mention = process.env.SLACK_QUOTATION_MENTION ? `${process.env.SLACK_QUOTATION_MENTION} ` : ""
+  const total = waiting.length + urgent.length
+  const byStore = Array.from(new Set(waiting.map((q) => q.store))).map((s) => `${s} ${waiting.filter((q) => q.store === s).length}`).join(" · ")
+  const text = [
+    `${mention}*${total} product${total === 1 ? "" : "s"} ready for quotation in the dashboard, check the list:* <${origin}/quotations|Ready for quotation>`,
+    ...(waiting.length ? [`New listings: ${byStore}`] : []),
+    ...(urgent.length ? ["Most urgent, sold 5+ times in 7 days and no price yet:", ...urgent.sort((a, b) => b.qty - a.qty).slice(0, 10).map((u) => `- ${u.title} · ${u.store} (${u.qty} sold)`)] : []),
+    "Per product: the price per item incl. shipping (USD) and in stock yes / no. Fill it in on the dashboard, not here.",
+  ].join("\n")
+  await postText(channel, text)
+  const now = new Date().toISOString()
+  for (const q of waiting) q.alerted_at = q.alerted_at || now
+  await saveQuotes(items)
+  await db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result: { date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key)])).slice(-500) } }, { onConflict: "key" })
+  return { posted: true, why: `${total} products` }
+}

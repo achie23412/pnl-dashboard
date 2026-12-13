@@ -352,6 +352,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: "CUSTOMER SERVICE",
     items: [
       { href: "/inbox-queue", label: "Inbox Queue", icon: <InboxIcon /> },
+      { href: "/supplier-chats", label: "Supplier Chats", icon: <InboxIcon /> },
       { href: "/refunds", label: "Refunds", icon: <RefundCSIcon /> },
       { href: "/store-credit", label: "Store Credit", icon: <StoreCreditIcon /> },
       { href: "/cs-reports", label: "Reports", icon: <ReportsIcon /> },

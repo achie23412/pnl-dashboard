@@ -43,6 +43,8 @@ const claimKey = (store: string, order: string, step: Step) => `slack:openorder:
 type Node = {
   name: string; legacyResourceId: string; createdAt: string; test: boolean; cancelledAt: string | null
   displayFinancialStatus: string | null; displayFulfillmentStatus: string | null
+  totalPriceSet?: { shopMoney: { amount: string; currencyCode: string } } | null
+  lineItems?: { nodes: { title: string; quantity: number }[] } | null
   fulfillments: {
     status: string; displayStatus: string | null; deliveredAt: string | null; createdAt: string
     trackingInfo: { number: string | null; company: string | null }[]
@@ -53,6 +55,8 @@ const Q = `query($q: String!, $after: String) {
   orders(first: 50, query: $q, after: $after, sortKey: CREATED_AT) {
     nodes {
       name legacyResourceId createdAt test cancelledAt displayFinancialStatus displayFulfillmentStatus
+      totalPriceSet { shopMoney { amount currencyCode } }
+      lineItems(first: 5) { nodes { title quantity } }
       fulfillments(first: 10) {
         status displayStatus deliveredAt createdAt
         trackingInfo(first: 5) { number company }
@@ -64,6 +68,16 @@ const Q = `query($q: String!, $after: String) {
 }`
 type Page = { orders: { nodes: Node[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
 
+const productOf = (o: Node) => {
+  const items = o.lineItems?.nodes || []
+  return items.length ? `${items[0].title}${items.length > 1 ? ` + ${items.length - 1} more` : ""}` : ""
+}
+const priceOf = (o: Node) => {
+  const m = o.totalPriceSet?.shopMoney
+  if (!m) return ""
+  const sym = m.currencyCode === "GBP" ? "£" : m.currencyCode === "EUR" ? "€" : m.currencyCode === "USD" ? "$" : `${m.currencyCode} `
+  return `${sym}${Number(m.amount).toFixed(2)}`
+}
 const PAID = new Set(["PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED"])
 
 export type OpenOrder = {
@@ -75,6 +89,8 @@ export type OpenOrder = {
   numbers: string[]
   shipped_at: string | null // first fulfillment with tracking
   carrier: CarrierTrack | null // 17TRACK's view (worst of the order's numbers)
+  product: string // "Black Boxy Jumper" or "Black Boxy Jumper + 1 more"
+  price: string // "$64.99" (the order total, the shop's currency)
 }
 
 async function storeOrders(store: string): Promise<OpenOrder[]> {
@@ -95,6 +111,7 @@ async function storeOrders(store: string): Promise<OpenOrder[]> {
         store, order: o.name.replace(/^#/, ""), id: o.legacyResourceId, created_at: o.createdAt, hours,
         tracking: tr.length ? tr.map((t) => `${t.company || "carrier"} ${t.number}`).join(", ") : null,
         delivered, last_update: null, issue, numbers: tr.map((t) => String(t.number)), shipped_at: shipped, carrier: null,
+        product: productOf(o), price: priceOf(o),
       })
     }
     if (!j.orders.pageInfo.hasNextPage) break

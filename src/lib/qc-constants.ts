@@ -3,30 +3,44 @@ export const QC_SALES = 5
 export const QC_LOOKBACK_DAYS = 180
 export const QC_REPLY_HOURS = 48 // the supplier answers in the product's Slack thread within this time
 
-// What the supplier must send in the product's thread (same list as the pinned post in #quality-check)
+// What the supplier sends for a best seller (owner, 13 Dec 2026: "use it exact same" as Arthur & Bryan's best-seller check,
+// YouTube "How I Turned Claude Into My Dropshipping Assistant", 4:14-5:25): real photos on a mannequin or model, a short
+// video of how it looks and moves, the exact size chart + true to size, the material, does our image match, better price.
 export const QC_CHECKLIST = [
-  "Close-up photo of the fabric",
-  "Photo of the stitching and finishing (or item 3)",
-  "Short video of how the fabric feels and moves (or item 2; both only if we ask)",
-  "Size chart with real measurements",
-  "On-model photo of the actual stock",
-  "Colour photo in daylight",
-  "Photo of the packaging as the customer gets it",
-  "Would you recommend this product for resale?",
+  "Real photos on a mannequin or model",
+  "A short video: how it looks and how it moves",
+  "The exact size chart / size table",
+  "Is it true to size?",
+  "Material: real fabric or a mix? What is it exactly?",
+  "Does our product image match the item in real life?",
+  "Can you do us a better price?",
+  "Refunds and returns: if we get a lot of returns, is it caused by any of the reasons above?",
+]
+// Lumé (ShipGoods ships Lumé only, owner 13 Dec 2026): the same 8 points for glasses
+export const QC_CHECKLIST_GLASSES = [
+  "Real photos of the frame worn on a face, front and side",
+  "A short video: how it looks and how the hinges open and close",
+  "The exact measurements: lens width, bridge, temple length, frame width",
+  "Does it fit a normal face, or is it small / wide?",
+  "Material: frame (metal, acetate, plastic) and lenses (UV400? polarised?)",
+  "Does our product image match the frame in real life (colour, chrome, logo)?",
+  "Can you do us a better price?",
+  "Refunds and returns: if we get a lot of returns, is it caused by any of the reasons above?",
 ]
 // A reply counts as complete (→ Done) with the 5 required photos (fabric, size chart, on-model, daylight
 // colour, packaging) plus either a stitching photo (item 2) or a fabric video (item 3), and a written
 // answer to item 8. So: 6+ photos, or 5+ photos and a video.
-export const QC_MIN_PHOTOS = 5
+// Complete = at least 2 real photos and 1 video, plus the written answers (true to size, material, matches our image)
+export const QC_MIN_PHOTOS = 2
 export function qcComplete(photos: number, videos: number, answered: boolean): boolean {
-  return answered && (photos >= QC_MIN_PHOTOS + 1 || (photos >= QC_MIN_PHOTOS && videos >= 1))
+  return answered && photos >= QC_MIN_PHOTOS && videos >= 1
 }
 // What's still missing from the supplier's replies (empty when complete)
 export function qcMissing(photos: number, videos: number, answered: boolean): string[] {
   return [
-    photos < QC_MIN_PHOTOS ? `${QC_MIN_PHOTOS - photos} photo${QC_MIN_PHOTOS - photos > 1 ? "s" : ""}` : "",
-    photos <= QC_MIN_PHOTOS && videos < 1 ? "a stitching photo or fabric video" : "",
-    answered ? "" : "the answer to question 8",
+    photos < QC_MIN_PHOTOS ? `${QC_MIN_PHOTOS - photos} real photo${QC_MIN_PHOTOS - photos > 1 ? "s" : ""}` : "",
+    videos < 1 ? "the short video" : "",
+    answered ? "" : "the answers (true to size, material, matches our image)",
   ].filter(Boolean)
 }
 
@@ -52,7 +66,7 @@ export function slackThreadUrl(channel: string, ts: string): string {
   return `https://app.slack.com/client/${SLACK_TEAM}/${channel}/thread/${channel}-${ts}`
 }
 
-export type QcProduct = { store: string; product_id: string; title: string; orders: number; units: number; first_order: string; fifth_order: string | null }
+export type QcProduct = { store: string; product_id: string; title: string; orders: number; orders7?: number; units: number; first_order: string; fifth_order: string | null }
 
 // What the cron and the Slack sync store in cs_product_flags.data for kind "qc"
 export type QcData = {

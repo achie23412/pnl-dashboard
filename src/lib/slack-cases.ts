@@ -1,0 +1,641 @@
+// Supplier cases (server only). Owner, 13 Dec 2026: "make the Slack channels fully sync with our dashboard, so our
+// dashboard communicates with our fulfilment centre via Slack" + "go do all" (slack-workflows.md, improvements 1–9).
+// Format and rules from the TSA back-end course (BACK_END.md §7.3 Teamstructuur, SA-SCM-01):
+//
+//   ONE CASE = ONE ROW (table slack_cases, unique kind+key). Plain text, no emojis (owner, 13 Dec: "emojis are cluttery").
+//   Order problems (not shipped, stuck, address, change, bad item) are LINES in a daily list per chat (slack-lists.ts):
+//     1145 · Walsh & Farley – ordered 10 Dec, day 3
+//   Product-level cases (quality check, sizing, price, quote, credits, question, announcement) are one message each:
+//     *PRICE REQUEST* · Wool Coat (Walsh & Farley)
+//     Sold last 30 days: 24
+//     Status: waiting for USAdrop
+//   - the dashboard posts it once, then only EDITS it (fields + Status line), never a second message
+//   - news about the case = one line in its thread (outbox, so nothing is lost while posting is paused)
+//   - the supplier replies with fill-in lines ("Tracking: YT…"), read back here (Slack events + the 15-min read)
+//   - at most 2 reminders, only on real deadlines; after the last one the case goes on Keano's Overdue list
+//   - supplier holidays (#announcements / Workflows) don't count towards deadlines
+//   - max 15 new messages per chat per day; more = one "More cases today" message with the list in its thread
+// The pause switch (sync_status "slack-paused") stops every Slack write; the next run catches up from the table.
+import { getServiceClient } from "./supabase"
+import { slackApi, slackPaused } from "./coach-report"
+import { channelId } from "./slack-channels"
+
+export type Supplier = "usadrop" | "shipgoods"
+export type Kind = "not_shipped" | "stuck" | "address" | "change" | "qc" | "bad_item" | "sizing" | "price" | "quote" | "credits" | "question" | "announcement" | "overflow" | "list" | "cost"
+export type CaseKind = Exclude<Kind, "overflow" | "list">
+export type Status = "waiting_supplier" | "waiting_customer" | "waiting_cs" | "waiting_keano" | "checking" | "resolved" | "refunded" | "cancelled" | "unverified"
+export type Field = { k: string; v: string }
+export type HistoryItem = { at: string; by: string; text: string }
+export type Case = {
+  id: number; kind: Kind; key: string; supplier: Supplier; store: string | null; order_number: string | null; product: string | null
+  title: string; fields: Field[]; status: Status; channel: string | null; ts: string | null; opened_at: string
+  reminders: number; last_reminder_at: string | null; supplier_replied_at: string | null; overdue: boolean; needs_look: boolean
+  closed_at: string | null; data: CaseData; history: HistoryItem[]; updated_at: string
+}
+export type CaseData = {
+  note?: string | null // shown after the status: "done (shipped, YT…)"
+  base_at?: string // the deadline clock starts here (order date for orders); default opened_at
+  outbox?: string[] // thread lines still to post
+  rendered?: string // the text Slack shows now (edit only when it changes)
+  read_until?: string // last thread reply read
+  overflow_of?: number // case id of the "More cases today" message this case is listed in
+  links?: Record<string, string>
+  [k: string]: unknown
+}
+
+const T = "slack_cases"
+const db = () => getServiceClient()
+const now = () => new Date().toISOString()
+export const SUPPLIER_NAME: Record<Supplier, string> = { usadrop: "USAdrop", shipgoods: "ShipGoods" }
+const DAY = 86400000
+
+// ---- Which chat, emoji, deadlines per kind ----
+export type Topic = "order-status" | "address-errors" | "order-changes" | "quality-check" | "sizing" | "price-deductions" | "supplier-payments" | "supplier-discussions" | "announcements"
+export const CASE_TOPICS: Topic[] = ["order-status", "address-errors", "order-changes", "quality-check", "price-deductions", "supplier-payments", "supplier-discussions", "announcements"]
+export const channelNameFor = (topic: Topic, s: Supplier) => (s === "usadrop" ? `usadrop-${topic}` : topic)
+
+type Reminder = { hours: number; text: string } // working hours after base_at (weekends and holidays not counted)
+type KindMeta = { topic: Topic; label: string; reminders: Reminder[]; overdueAfterHours?: number; calendar?: boolean }
+// Order kinds are lines in the daily list: their reminder is the list's one "Still no answer today" line (slack-lists.ts),
+// so their own reminder texts are never posted; the hours still decide the Overdue list.
+export const KIND: Record<CaseKind, KindMeta> = {
+  // W1 (SA-SCM-01: ship within 5 days, never unfulfilled > 7 days). base_at = order date. Calendar days: the customer waits.
+  not_shipped: { topic: "order-status", label: "Not shipped", reminders: [{ hours: 120, text: "Day 5. Please ship today." }, { hours: 168, text: "Day 7. Ship now or we refund the customer." }], overdueAfterHours: 168, calendar: true },
+  // W2
+  stuck: { topic: "order-status", label: "Tracking stuck", reminders: [{ hours: 24, text: "Please check with the delivery company." }], overdueAfterHours: 72 },
+  // W3 (day 5 no answer = refund). base_at = when the error was found
+  address: { topic: "address-errors", label: "Address problem", reminders: [], overdueAfterHours: 120, calendar: true },
+  // W4 (urgent: the order may ship soon)
+  change: { topic: "order-changes", label: "Change", reminders: [{ hours: 2, text: "Please answer: the order may ship soon." }], overdueAfterHours: 12, calendar: true },
+  // W5 / W6 / W7 (2 working days)
+  qc: { topic: "quality-check", label: "Best seller check", reminders: [{ hours: 48, text: "Still waiting for the photos, the video and the 5 answers." }], overdueAfterHours: 72 },
+  bad_item: { topic: "quality-check", label: "Bad item", reminders: [{ hours: 48, text: "Please answer: resend or not?" }], overdueAfterHours: 72 },
+  // Owner 13 Dec 2026: sizing merged into #quality-check (low volume, product-level, same people)
+  sizing: { topic: "quality-check", label: "Sizing", reminders: [{ hours: 48, text: "Still waiting for the real measurements." }], overdueAfterHours: 72 },
+  // W8 / W9 (2 working days)
+  price: { topic: "price-deductions", label: "Price request", reminders: [{ hours: 48, text: "Still waiting for your price." }], overdueAfterHours: 96 },
+  // Daily PRICES list (case-costs.ts, Arthur & Bryan): cost share above the limit, or 5+ sold in 7 days without a quotation
+  cost: { topic: "price-deductions", label: "Prices", reminders: [], overdueAfterHours: 96 },
+  quote: { topic: "price-deductions", label: "New quotes", reminders: [{ hours: 48, text: "Still waiting for the quotes." }], overdueAfterHours: 96 },
+  // W10 + W11 (one message per week; reminder on Thursday)
+  credits: { topic: "supplier-payments", label: "Credits", reminders: [{ hours: 72, text: "Please confirm the credit." }], overdueAfterHours: 120 },
+  // W12 / W13
+  question: { topic: "supplier-discussions", label: "Question", reminders: [] },
+  announcement: { topic: "announcements", label: "Announcement", reminders: [] },
+}
+// Owner 13 Dec 2026 (late): "always a loose thread so we know per order, get replies per order, and can check per order".
+// No daily lists any more: every case is its own message with its own thread (bot updates, supplier answers, customer
+// service actions). slack-lists.ts stays for reading old list threads only.
+export const LIST_KIND: CaseKind[] = []
+// Orders (the customer is waiting): always posted right away, never held back by the daily cap
+export const ORDER_KINDS: CaseKind[] = ["not_shipped", "stuck", "address", "change", "bad_item"]
+export const isOrderKind = (k: Kind) => (ORDER_KINDS as Kind[]).includes(k)
+export const isListKind = (k: Kind) => (LIST_KIND as Kind[]).includes(k)
+
+export const STATUS_LABEL: Record<Status, string> = {
+  waiting_supplier: "waiting for {S}", waiting_customer: "waiting for the customer", waiting_cs: "waiting for customer service",
+  waiting_keano: "waiting for Keano", checking: "checking", resolved: "done", refunded: "refunded", cancelled: "cancelled",
+  unverified: "no answer, not checked",
+}
+export const CLOSED: Status[] = ["resolved", "refunded", "cancelled", "unverified"]
+export const statusText = (c: Pick<Case, "status" | "supplier" | "data">) =>
+  `${STATUS_LABEL[c.status].replace("{S}", SUPPLIER_NAME[c.supplier])}${c.data?.note ? ` (${c.data.note})` : ""}`
+
+// The message as Slack shows it (product-level cases): "*PRICE REQUEST* · Wool Coat (Walsh & Farley)", the lines, Status
+export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "supplier" | "data"> & Partial<Pick<Case, "closed_at">>): string {
+  if (c.kind === "list") return String(c.data.rendered || "")
+  const fv = (k: string) => c.fields.find((f) => f.k === k)?.v || ""
+  const name = c.kind === "overflow" ? "MORE TODAY"
+    : c.kind === "cost" ? (fv("Agreed") ? "AGREED – UPDATE YOUR QUOTATION SHEET" : "HIGH COST")
+    : KIND[c.kind].label.toUpperCase()
+  const what = c.title.split(" — ")[0]
+  const head = c.kind === "announcement" || c.kind === "overflow" || c.kind === "credits" || c.kind === "quote" ? `*${c.title.toUpperCase()}*` : `*${name}* · ${what}`
+  // the video's words on price lines (Price / Quotation / COGS); internal fields stay off Slack
+  const SHOW: Record<string, string> = c.kind === "cost" ? { "Sells for": "Price", "We pay": "Quotation", "Cost share": "COGS", Needs: "Can you do" } : {}
+  const HIDE = new Set(["Mode"])
+  const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
+  if (c.kind !== "announcement") lines.push(`Status: ${statusText(c)}`)
+  if (c.status === "waiting_supplier" && c.kind !== "announcement" && c.kind !== "overflow" && !c.closed_at) lines.push("_Answer in this thread._")
+  return lines.join("\n")
+}
+
+// ---- Supplier holidays (W13): days in a holiday don't count towards that supplier's deadlines ----
+export type Holiday = { supplier: Supplier | "all"; from: string; to: string; note: string; case_id?: number }
+let holidayCache: { at: number; list: Holiday[] } | null = null
+export async function loadHolidays(): Promise<Holiday[]> {
+  if (holidayCache && Date.now() - holidayCache.at < 60000) return holidayCache.list
+  const { data } = await db().from("sync_status").select("result").eq("key", "supplier-holidays").maybeSingle()
+  const list = ((data?.result as { holidays?: Holiday[] } | null)?.holidays || [])
+  holidayCache = { at: Date.now(), list }
+  return list
+}
+export async function saveHolidays(list: Holiday[]) {
+  await db().from("sync_status").upsert({ key: "supplier-holidays", ran_at: now(), ok: true, result: { holidays: list } }, { onConflict: "key" })
+  holidayCache = { at: Date.now(), list }
+}
+// Hours from `fromIso` to now, minus the supplier's holiday hours and (unless calendar) their weekends: China time,
+// Saturday and Sunday ("our team will process them on Monday")
+const weekendHours = (a: number, b: number) => {
+  let h = 0
+  for (let t = a; t < b; t += 3600000) {
+    const wd = new Date(t + 8 * 3600000).getUTCDay()
+    if (wd === 0 || wd === 6) h += Math.min(3600000, b - t) / 3600000
+  }
+  return h
+}
+export function workHours(fromIso: string, s: Supplier, hol: Holiday[], calendar = false): number {
+  const a = Date.parse(fromIso), b = Date.now()
+  let h = (b - a) / 3600000 - (calendar ? 0 : weekendHours(a, b))
+  for (const x of hol) {
+    if (x.supplier !== "all" && x.supplier !== s) continue
+    const hs = Date.parse(`${x.from}T00:00:00Z`), he = Date.parse(`${x.to}T23:59:59Z`)
+    const o = Math.min(b, he) - Math.max(a, hs)
+    if (o > 0) h -= o / 3600000
+  }
+  return Math.max(0, h)
+}
+
+// ---- Reading the table ----
+export async function getCase(kind: Kind, key: string): Promise<Case | null> {
+  const { data } = await db().from(T).select("*").eq("kind", kind).eq("key", key).maybeSingle()
+  return (data as Case) || null
+}
+export async function getCaseById(id: number): Promise<Case | null> {
+  const { data } = await db().from(T).select("*").eq("id", id).maybeSingle()
+  return (data as Case) || null
+}
+export async function openCases(kinds?: Kind[]): Promise<Case[]> {
+  let q = db().from(T).select("*").is("closed_at", null)
+  if (kinds) q = q.in("kind", kinds)
+  const { data, error } = await q.limit(2000)
+  if (error) throw new Error(`${error.message}${/relation .* does not exist/.test(error.message) ? " (run supabase/slack-cases.sql in Supabase)" : ""}`)
+  return (data || []) as Case[]
+}
+
+// ---- Writing (the table first; Slack follows in sync()) ----
+export type Open = { kind: CaseKind; key: string; supplier: Supplier; store?: string | null; order_number?: string | null; product?: string | null; title: string; fields: Field[]; status?: Status; data?: CaseData; firstLines?: string[]; by?: string }
+
+// Opens a case once. Already there: the fields are refreshed (an open case only), nothing is posted twice.
+export async function openCase(o: Open): Promise<{ case: Case; created: boolean }> {
+  const prev = await getCase(o.kind, o.key)
+  if (prev) {
+    // Refresh from the source without wiping what the supplier filled in: a "-" never overwrites a value, fields are never dropped
+    if (!prev.closed_at) {
+      const merged = prev.fields.map((f) => ({ ...f }))
+      for (const f of o.fields) {
+        const m = merged.find((x) => x.k === f.k)
+        if (!m) { const i = merged.findIndex((x) => x.k === "Action required"); merged.splice(i < 0 ? merged.length : i, 0, { ...f }) }
+        else if (f.v !== "-" && m.v !== f.v) m.v = f.v
+      }
+      if (JSON.stringify(prev.fields) !== JSON.stringify(merged)) return { case: await patchCase(prev, { fields: merged }), created: false }
+    }
+    return { case: prev, created: false }
+  }
+  const row = {
+    kind: o.kind, key: o.key, supplier: o.supplier, store: o.store ?? null, order_number: o.order_number ?? null, product: o.product ?? null,
+    title: o.title, fields: o.fields, status: o.status || "waiting_supplier",
+    data: { ...(o.data || {}), outbox: o.firstLines || [] }, history: [{ at: now(), by: o.by || "bot", text: "opened" }],
+  }
+  const { data, error } = await db().from(T).insert(row).select("*").single()
+  if (error) {
+    // a parallel run opened it a moment ago
+    const again = await getCase(o.kind, o.key)
+    if (again) return { case: again, created: false }
+    throw new Error(`${error.message}${/relation .* does not exist/.test(error.message) ? " (run supabase/slack-cases.sql in Supabase)" : ""}`)
+  }
+  return { case: data as Case, created: true }
+}
+
+export type Patch = { fields?: Field[]; set?: Record<string, string>; status?: Status; note?: string | null; line?: string; by?: string; log?: string; data?: Partial<CaseData>; overdue?: boolean; needs_look?: boolean; supplier_replied_at?: string; title?: string }
+// Change a case: fields (whole list, or set single values), status (+ note), a thread line, data. Closing stamps closed_at.
+export async function patchCase(c: Case, p: Patch): Promise<Case> {
+  const fields = (p.fields || c.fields).map((f) => ({ ...f }))
+  for (const [k, v] of Object.entries(p.set || {})) {
+    const f = fields.find((x) => x.k === k)
+    if (f) f.v = v
+    else fields.push({ k, v })
+  }
+  const status = p.status || c.status
+  const data: CaseData = { ...c.data, ...(p.data || {}) }
+  if (p.note !== undefined) data.note = p.note
+  if (p.line) data.outbox = [...(data.outbox || []), p.line]
+  const hist = [...(c.history || [])]
+  const logText = p.log || (p.status && p.status !== c.status ? `status → ${STATUS_LABEL[p.status].replace("{S}", SUPPLIER_NAME[c.supplier])}${p.note ? ` (${p.note})` : ""}` : p.line || "")
+  if (logText) hist.push({ at: now(), by: p.by || "bot", text: logText.slice(0, 500) })
+  const closing = CLOSED.includes(status) && !c.closed_at
+  const reopening = !CLOSED.includes(status) && !!c.closed_at
+  const upd: Record<string, unknown> = {
+    fields, status, data, history: hist.slice(-80), updated_at: now(),
+    ...(p.title ? { title: p.title } : {}),
+    ...(closing ? { closed_at: now(), overdue: false } : {}),
+    ...(reopening ? { closed_at: null } : {}),
+    ...(p.overdue !== undefined ? { overdue: p.overdue } : {}),
+    ...(p.needs_look !== undefined ? { needs_look: p.needs_look } : {}),
+    ...(p.supplier_replied_at && !c.supplier_replied_at ? { supplier_replied_at: p.supplier_replied_at } : {}),
+  }
+  const { data: row, error } = await db().from(T).update(upd).eq("id", c.id).select("*").single()
+  if (error) throw new Error(error.message)
+  return row as Case
+}
+
+// ---- Slack: post / edit / thread lines (only here) ----
+const CAP_PER_CHAT_PER_DAY = 15
+const dayKey = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
+
+async function postedToday(channel: string): Promise<number> {
+  const since = new Date(Date.now() - DAY).toISOString()
+  const { count } = await db().from(T).select("id", { count: "exact", head: true }).eq("channel", channel).gte("data->>posted_at", since).is("data->>overflow_of", null)
+  return count || 0
+}
+
+// The chat's "More cases today" message (improvement 8): one per chat per day, cases listed in its thread
+async function overflowCase(channel: string, s: Supplier): Promise<Case> {
+  const key = `${channel}|${dayKey()}`
+  const prev = await getCase("overflow", key)
+  if (prev) return prev
+  const { data, error } = await db().from(T).insert({ kind: "overflow", key, supplier: s, title: "More cases today", fields: [{ k: "Cases", v: "0" }, { k: "How to reply", v: "in the thread, start with the order number (Order #1145: …)" }], status: "waiting_supplier", channel, data: { outbox: [] }, history: [] }).select("*").single()
+  if (error) { const again = await getCase("overflow", key); if (again) return again; throw new Error(error.message) }
+  return data as Case
+}
+
+export async function topicChannel(c: Pick<Case, "kind" | "supplier">): Promise<string> {
+  if (c.kind === "overflow" || c.kind === "list") throw new Error("overflow/list has its channel already")
+  return channelId(channelNameFor(KIND[c.kind].topic, c.supplier))
+}
+
+const slackErr = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+// Bring one case's Slack message in line with the table: post it (cap/overflow), edit it, post its thread lines
+export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?: boolean; lines?: number; error?: string }> {
+  if (await slackPaused()) return {}
+  if (c.kind === "list" || isListKind(c.kind)) return {} // the daily lists (slack-lists.ts syncLists)
+  if (c.data.dashboard_only) return {} // customer problems: Angel posts them in Slack herself (case-sources.ts)
+  try {
+    // 1) Not posted yet (open cases only; a case closed before it was ever posted stays dashboard-only)
+    if (!c.ts && !c.data.overflow_of) {
+      if (c.closed_at) return {}
+      const channel = c.channel || (await topicChannel(c))
+      // Owner: every case its own thread, never bundled. Orders always post (the customer waits); product cases
+      // (prices, best sellers, sizing, …) over 15 new a day in one chat wait for the next day, oldest first.
+      if (!isOrderKind(c.kind) && c.kind !== "overflow" && c.kind !== "announcement" && (await postedToday(channel)) >= CAP_PER_CHAT_PER_DAY) return {}
+      const text = render(c)
+      const j = await slackApi("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false }, true) as { ts?: string }
+      if (!j.ts) throw new Error("Slack returned no message id")
+      await db().from(T).update({ channel, ts: j.ts, data: { ...c.data, rendered: text, posted_at: now() } }).eq("id", c.id)
+      c = { ...c, channel, ts: j.ts, data: { ...c.data, rendered: text, posted_at: now() } }
+      const r = await flushOutbox(c)
+      return { posted: true, lines: r }
+    }
+    // 2) Listed in a "More cases today" message: changes go as a line in that thread
+    if (c.data.overflow_of) {
+      const ov = await getCaseById(c.data.overflow_of)
+      const text = render(c)
+      const lines = c.data.outbox || []
+      if (ov?.ts && (text !== c.data.rendered || lines.length)) {
+        const changed = text !== c.data.rendered ? [`${c.title}: ${statusText(c)}`] : []
+        for (const l of [...changed, ...lines]) await slackApi("chat.postMessage", { channel: ov.channel, thread_ts: ov.ts, text: l.startsWith(c.title) ? l : `${c.title}: ${l}`, unfurl_links: false }, true)
+        await db().from(T).update({ data: { ...c.data, rendered: text, outbox: [] } }).eq("id", c.id)
+      }
+      return {}
+    }
+    // 3) Posted: edit when the text changed, then the thread lines
+    const text = render(c)
+    let edited = false
+    if (text !== c.data.rendered) {
+      await slackApi("chat.update", { channel: c.channel, ts: c.ts, text }, true)
+      await db().from(T).update({ data: { ...c.data, rendered: text } }).eq("id", c.id)
+      c = { ...c, data: { ...c.data, rendered: text } }
+      edited = true
+    }
+    const lines = await flushOutbox(c)
+    return { edited, lines }
+  } catch (e) {
+    const m = slackErr(e)
+    if (/message_not_found|cant_update_message/.test(m)) {
+      // The message was deleted in Slack: post it again on the next run (open cases only)
+      await db().from(T).update({ ts: null, data: { ...c.data, rendered: null, posted_at: null } }).eq("id", c.id)
+    }
+    return { error: `${c.title}: ${m}` }
+  }
+}
+
+async function flushOutbox(c: Case): Promise<number> {
+  const lines = c.data.outbox || []
+  if (!lines.length || !c.ts || !c.channel) return 0
+  let sent = 0
+  for (const l of lines) {
+    await slackApi("chat.postMessage", { channel: c.channel, thread_ts: c.ts, text: l, unfurl_links: false, unfurl_media: false }, true)
+    sent++
+  }
+  // Re-read: a line may have been added while posting
+  const fresh = await getCaseById(c.id)
+  const rest = (fresh?.data.outbox || []).slice(sent)
+  await db().from(T).update({ data: { ...(fresh?.data || c.data), outbox: rest } }).eq("id", c.id)
+  return sent
+}
+
+// ---- Deadlines (improvement 4 + 5 + 6): the "Days waiting" line edits itself, max 2 reminders, then Overdue ----
+export async function tickDeadlines(c: Case, hol: Holiday[]): Promise<Case> {
+  if (c.closed_at || c.kind === "overflow" || c.kind === "list") return c
+  const meta = KIND[c.kind]
+  const base = c.data.base_at || c.opened_at
+  const h = workHours(base, c.supplier, hol, !!meta.calendar)
+  let cur = c
+  // Days waiting (orders, address): calendar days, edits the line, no new post
+  if (cur.fields.some((f) => f.k === "Days waiting")) {
+    const d = String(Math.floor(workHours(base, c.supplier, hol, true) / 24))
+    if (cur.fields.find((f) => f.k === "Days waiting")?.v !== d) cur = await patchCase(cur, { set: { "Days waiting": d } })
+  }
+  // Only while we wait for the supplier
+  if (cur.status !== "waiting_supplier") return cur
+  const due = meta.reminders.filter((r) => h >= r.hours)
+  if (!isListKind(cur.kind) && due.length > cur.reminders) {
+    const r = due[due.length - 1] // the latest deadline passed (never two at once)
+    cur = await patchCase(cur, { line: r.text, log: `reminder: ${r.text}` })
+    await db().from(T).update({ reminders: due.length, last_reminder_at: now() }).eq("id", cur.id)
+    cur = { ...cur, reminders: due.length, last_reminder_at: now() }
+  }
+  if (meta.overdueAfterHours && h >= meta.overdueAfterHours && !cur.overdue) cur = await patchCase(cur, { overdue: true, log: "overdue at supplier: on Keano's list" })
+  return cur
+}
+
+// ---- Replies: fill-in lines ----
+// "Tracking: YT123" → { tracking: "YT123" }. Keys are matched without case/spaces; "Old | New | Valid from" also read.
+const ALIASES: Record<string, string> = {
+  tracking: "tracking", trackingnumber: "tracking", track: "tracking",
+  shipdate: "ship_date", shippingdate: "ship_date", willship: "ship_date",
+  problem: "problem", parcelstatus: "parcel_status", status: "parcel_status", nextstep: "next_step", proofofdelivery: "proof",
+  customercontacted: "customer_contacted", correctaddress: "correct_address", newaddress: "correct_address",
+  supplierconfirmed: "supplier_confirmed", confirmed: "supplier_confirmed",
+  realstockphotos: "real_photos", realphotos: "real_photos", sizechartright: "size_chart_ok", goodtosell: "recommend",
+  truetosize: "true_to_size", material: "material", fabric: "material", matchesourimage: "matches", matchesimage: "matches", matches: "matches", betterprice: "better_price", fit: "fit", lenswidth: "lens_width", bridge: "bridge", templelength: "temple_length", framewidth: "frame_width", rightframepacked: "right_size_packed", returns: "returns", refundsandreturns: "returns", returnsreason: "returns", sizechartcorrect: "size_chart_ok", yourecommenditforresale: "recommend", recommend: "recommend", recommendforresale: "recommend",
+  whatwentwrong: "what_went_wrong", fix: "fix",
+  size: "size", chest: "chest", length: "length", waist: "waist", rightsizepacked: "right_size_packed",
+  oldprice: "old_price", newprice: "new_price", validfrom: "valid_from", from: "valid_from", price: "price", product: "product",
+  credited: "credited", oninvoice: "on_invoice", notagreed: "not_agreed",
+  question: "question", questionoridea: "question", idea: "question",
+  evidencesubmitted: "evidence",
+  whatchanges: "what_changes", fromto: "from_to", whichordersproducts: "which", whatwedo: "what_we_do",
+}
+export function parseReply(text: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  const clean = text.replace(/[*_`]/g, "")
+  for (const raw of clean.split(/\n/)) {
+    const line = raw.trim()
+    const m = line.match(/^([A-Za-z][A-Za-z /?'-]{1,40}?)\s*[:=]\s*(.+)$/)
+    if (m) {
+      const k = ALIASES[m[1].toLowerCase().replace(/[^a-z]/g, "")]
+      if (k && !out[k]) out[k] = m[2].trim()
+      continue
+    }
+    // price one-liner "18.40 | 16.90 | 15 Dec"
+    if (line.includes("|") && !out.new_price) {
+      const p = line.split("|").map((x) => x.trim())
+      const num = (s?: string) => (s && /\d/.test(s) ? (s.replace(/,/g, ".").match(/\d+(?:\.\d+)?/) || [""])[0] : "")
+      if (p.length >= 2 && num(p[1]) && !/old\s*price/i.test(p[0])) {
+        out.old_price = num(p[0]); out.new_price = num(p[1])
+        if (p.length >= 3) out.valid_from = p[p.length - 1]
+      }
+    }
+  }
+  return out
+}
+const yes = (v?: string) => /^(y|yes|ja|ok|true|done)/i.test(String(v || "").trim())
+const no = (v?: string) => /^(n|no|nee|false)\b/i.test(String(v || "").trim())
+
+// Internal people (Keano, customer service) vs the supplier, for the scorecard. SLACK_INTERNAL_USERS = "U…,U…"
+const INTERNAL = new Set([...(process.env.SLACK_INTERNAL_USERS || "").split(",").map((x) => x.trim()).filter(Boolean), "U0CQCVDPWTW" /* Angel */])
+export const isInternal = (user?: string) => !!user && INTERNAL.has(user)
+
+type SlackMsg = { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string }[]; files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[] }
+const DONE = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
+
+// What a reply means for each kind. Returns the patch (or null = free text, needs a look)
+function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, files: SlackMsg["files"]): Patch | null {
+  const S = SUPPLIER_NAME[c.supplier]
+  const by = fromSupplier ? S : "team"
+  const set: Record<string, string> = {}
+  switch (c.kind) {
+    case "not_shipped": {
+      if (r.problem && /stock/i.test(r.problem)) return { set: { Problem: r.problem }, status: "waiting_cs", note: "out of stock: offer another size/colour or refund", by }
+      if (r.tracking && r.tracking !== "-") return { set: { Tracking: r.tracking }, status: "checking", note: "tracking sent, checking Shopify", by }
+      if (r.ship_date) return { set: { "Ship date": r.ship_date }, status: "checking", note: `ships ${r.ship_date}`, by }
+      if (r.problem) return { set: { Problem: r.problem }, status: "waiting_keano", by }
+      return null
+    }
+    case "stuck": {
+      const ps = (r.parcel_status || "").toLowerCase()
+      if (r.proof) set["Proof of delivery"] = r.proof
+      if (r.next_step) set["Next step"] = r.next_step
+      if (r.tracking) set["New tracking"] = r.tracking
+      if (/lost/.test(ps)) return { set: { ...set, "Parcel status": "Lost" }, status: "waiting_cs", note: "lost: resend or refund", by }
+      if (/return/.test(ps)) return { set: { ...set, "Parcel status": "Returned" }, status: "waiting_cs", note: "returned: resend or refund", by }
+      if (/deliver/.test(ps)) return { set: { ...set, "Parcel status": "Delivered" }, status: "checking", note: "delivered says the supplier, checking tracking", by }
+      if (/way|transit/.test(ps)) return { set: { ...set, "Parcel status": "On the way" }, status: "checking", note: "on the way, checked again in 3 days", data: { recheck_at: new Date(Date.now() + 3 * DAY).toISOString() }, by }
+      return Object.keys(set).length ? { set, by } : null
+    }
+    case "address": {
+      if (r.customer_contacted && yes(r.customer_contacted)) set["Customer contacted"] = "Yes"
+      if (r.correct_address) return { set: { ...set, "Correct address": r.correct_address }, status: "waiting_supplier", note: null, line: `new address, ship now:\n${r.correct_address}`, by }
+      if (r.tracking) return { set: { ...set, Tracking: r.tracking }, status: "checking", note: "shipped, checking Shopify", by }
+      return Object.keys(set).length ? { set, by } : null
+    }
+    case "change": {
+      if (!r.supplier_confirmed) return null
+      if (yes(r.supplier_confirmed)) return { set: { "Supplier confirmed": "Yes" }, status: "waiting_cs", note: c.title.endsWith("Cancel") ? "confirmed: refund the order in Shopify" : "confirmed: change the order in Shopify", by }
+      return { set: { "Supplier confirmed": `No: ${r.supplier_confirmed.replace(/^no[,:\s-]*/i, "")}` }, status: "waiting_cs", note: "already shipped: follow the return policy", by }
+    }
+    case "qc": {
+      // Best-seller check (Arthur & Bryan): real photos + a short video, true to size, material, matches our image, better price
+      const imgs = (files || []).filter((f) => (f.mimetype || "").startsWith("image/")).length
+      const vids = (files || []).filter((f) => (f.mimetype || "").startsWith("video/")).length
+      const photos = Number(c.data.photos || 0) + imgs, videos = Number(c.data.videos || 0) + vids
+      if (imgs) set.Photos = String(photos)
+      if (vids) set.Video = String(videos)
+      if (r.true_to_size) set["True to size"] = r.true_to_size
+      if (r.fit) set.Fit = r.fit
+      if (r.material) set.Material = r.material
+      if (r.matches) set["Matches our image"] = r.matches
+      if (r.better_price) set["Better price"] = r.better_price
+      if (r.returns) set.Returns = r.returns
+      if (r.problem) set.Problem = r.problem
+      if (!Object.keys(set).length) return null
+      const data = { photos, videos }
+      const val = (k: string) => set[k] || c.fields.find((f) => f.k === k)?.v || ""
+      const size = val("True to size") && val("True to size") !== "-" ? val("True to size") : val("Fit")
+      const answered = [size, val("Material"), val("Matches our image")].every((v) => v && v !== "-")
+      const bad = no(r.true_to_size) || no(r.matches) || (r.problem && !/^none|^no problem|^-$/i.test(r.problem))
+      if (bad) return { set, data, status: "waiting_keano", note: "a problem: Scale / Hold / Drop on the dashboard", by }
+      if (answered && photos >= 2 && videos >= 1) return { set, data, status: "waiting_keano", note: "all in: Scale / Hold / Drop on the dashboard", by }
+      return { set, data, by }
+    }
+    case "bad_item": {
+      if (r.what_went_wrong) set["What went wrong"] = r.what_went_wrong
+      if (r.tracking) return { set: { ...set, Tracking: r.tracking }, status: "checking", note: "resent, checking Shopify", by }
+      if (r.fix && /resend|reship/i.test(r.fix)) return { set: { ...set, Fix: "Resend" }, status: "waiting_supplier", note: "resend: waiting for the tracking", by }
+      if (r.fix && /refund/i.test(r.fix)) return { set: { ...set, Fix: "Refund" }, status: "resolved", note: "refund: on the weekly credit list", data: { credit: true }, by }
+      return Object.keys(set).length ? { set, by } : null
+    }
+    case "sizing": {
+      for (const [k, f] of [["size", "Size"], ["chest", "Chest"], ["length", "Length"], ["waist", "Waist"], ["lens_width", "Lens width"], ["bridge", "Bridge"], ["temple_length", "Temple length"], ["frame_width", "Frame width"], ["right_size_packed", "Right size packed"]] as const) if (r[k]) set[f] = r[k]
+      if (!Object.keys(set).length) return null
+      if (no(r.right_size_packed)) return { set, status: "waiting_keano", note: "wrong size packed: supplier's fault", data: { credit: true }, by }
+      if (r.chest || r.length || r.waist || r.lens_width || r.frame_width) return { set, status: "resolved", note: "measurements in", by }
+      return { set, by }
+    }
+    case "price": {
+      const num = (x?: string) => (x ? (x.replace(/,/g, ".").match(/\d+(?:\.\d+)?/) || [""])[0] : "")
+      r.new_price = num(r.new_price); r.old_price = num(r.old_price)
+      if (!r.new_price) return null
+      return { set: { "Old price": r.old_price || "-", "New price": r.new_price, "Valid from": r.valid_from || "-" }, status: "waiting_keano", note: "offer in: Accept or counter on the dashboard", data: { offer: { old: r.old_price, next: r.new_price, valid_from: r.valid_from } }, by }
+    }
+    case "quote": return Object.keys(r).length ? { status: "checking", note: "quotes coming in", by } : null
+    case "credits": {
+      if (r.not_agreed) return { set: { "Not agreed": r.not_agreed }, status: "waiting_keano", by }
+      if (r.credited) return { set: { Credited: r.credited, ...(r.on_invoice ? { "On invoice": r.on_invoice } : {}) }, status: "checking", note: "checking the next invoice", by }
+      return null
+    }
+    case "question": return { status: fromSupplier ? "waiting_keano" : "waiting_supplier", by }
+    default: return null
+  }
+}
+
+// ---- Replies: the supplier's own words ----
+// "shipped UL756843338YP", "ship 16 Dec", "will resend", "lost", "on the way", "delivered", "out of stock",
+// "can intercept", "already shipped UL…", "done", "price 19.44", "need photo", "not ours". "Key: value" lines still work.
+const TRACK = /\b(?=[A-Z0-9]*\d{6})[A-Z]{0,4}\d[A-Z0-9]{8,30}\b/i
+export function parseWords(text: string): Record<string, string> {
+  const t = text.replace(/[*_`]/g, " ").replace(/\s+/g, " ").trim()
+  const low = t.toLowerCase()
+  const out: Record<string, string> = { raw: t }
+  const tr = t.match(TRACK)?.[0]
+  if (/already\s*(been\s*)?(shipped|sent)/.test(low)) out.supplier_confirmed = `No, shipped${tr ? ` ${tr}` : ""}`
+  else if (/can\s*(still\s*)?(be\s*)?intercept/.test(low)) out.supplier_confirmed = "intercept"
+  else if (/^(done|ok done|cancelled|canceled|changed|stopped)\b|\b(is|has been|have)\s+(cancelled|canceled|changed|stopped)\b/.test(low)) out.supplier_confirmed = "Yes"
+  if (/not\s*ours|not\s*shipped\s*by\s*us|other\s*supplier/.test(low)) out.not_ours = "1"
+  if (/need(s)?\s*(a\s*)?(photo|picture|proof)|send\s*(a\s*)?photo|circle/.test(low)) out.need_photo = "1"
+  if (/out\s*of\s*stock|sold\s*out|no\s*stock/.test(low)) out.problem = "out of stock"
+  const fee = low.match(/\b(price|cost|fee|charge)\b[^0-9]{0,12}(\d+(?:[.,]\d{1,2})?)/)
+  if (fee && !/old|new/.test(low)) out.fee = fee[2].replace(",", ".")
+  if (/\blost\b/.test(low)) out.parcel_status = "Lost"
+  else if (/return(ed)?\s*(to\s*sender)?\b/.test(low) && !/not\s*received/.test(low)) out.parcel_status = "Returned"
+  else if (/\bdelivered\b/.test(low)) out.parcel_status = "Delivered"
+  else if (/on\s*the\s*way|in\s*transit|moving/.test(low)) out.parcel_status = "On the way"
+  if (/re-?send|re-?ship|send\s*(it\s*)?again|replacement/.test(low)) out.fix = "Resend"
+  if (tr && !out.supplier_confirmed) out.tracking = tr
+  const ship = low.match(/\bship(?:s|ping)?\s*(?:on|out)?\s*(\d{1,2}\s*[a-z]{3,9}|[a-z]{3,9}\s*\d{1,2}(?:st|nd|rd|th)?|today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/)
+  if (ship && !tr) out.ship_date = ship[1]
+  if (/^shipped\b|\bhas\s*(been\s*)?shipped|sent\s*out/.test(low) && tr) out.tracking = tr
+  return out
+}
+
+// The supplier's own words first (whatsapp-findings.md): costs, proof, "not ours", resend, intercept; then per kind
+export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: boolean, files: SlackMsg["files"]): Patch | null {
+  const by = fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"
+  if (c.kind === "cost") {
+    // "P57 – can do 15.90" / "P57 – 16.90" / "P57 – can't, factory price" (the supplier's own words, like the video)
+    const raw = String(r.raw || r.new_price || r.price || "")
+    // A USAdrop quotation only counts in its quotation sheet (the only COGS source): a price typed in Slack goes nowhere
+    if (c.supplier === "usadrop" && c.fields.some((x) => x.k === "Mode" && x.v === "quote")) return /\d/.test(raw) ? { set: { Answer: raw.slice(0, 200) }, line: "thanks. Please put it in your dashboard (Ready for quotation), only there it counts. The line goes away when it's in.", by } : null
+    if (/can'?t|cannot|not possible|\bno\b|impossible/i.test(raw)) return { set: { Answer: raw.slice(0, 200) }, status: "waiting_keano", note: "can't go lower: drop, raise our price or keep", by }
+    const n = (raw.replace(/,/g, ".").match(/\d+(?:\.\d{1,2})?/) || [])[0]
+    if (n) return { set: { "New price": `$${Number(n).toFixed(2)}`, Answer: raw.slice(0, 200) }, status: "waiting_keano", note: `offers $${Number(n).toFixed(2)}: accept on the dashboard`, data: { offer: { next: n } }, by }
+    return null
+  }
+  if (r.not_ours) return { status: "waiting_keano", note: "supplier says another supplier shipped this order", by }
+  if (r.need_photo) return { status: "waiting_cs", note: "supplier needs a photo: add it in the thread", by }
+  if (r.fee && isOrderKind(c.kind)) return { set: { "Resend cost": r.fee }, status: "waiting_cs", note: `resend costs ${r.fee}: send the customer the payment link`, data: { fee: r.fee }, by }
+  if (c.kind === "change" && r.supplier_confirmed === "intercept") return { set: { "Supplier confirmed": "can intercept" }, status: "waiting_cs", note: "can intercept: decide on the dashboard", by }
+  if ((c.kind === "stuck" || c.kind === "bad_item" || c.kind === "not_shipped") && r.tracking && c.fields.some((f) => f.k === "Fix" && f.v === "Resend"))
+    return { set: { "New tracking": r.tracking }, status: "resolved", note: `resent, ${r.tracking}`, by }
+  if ((c.kind === "stuck" || c.kind === "bad_item") && r.fix === "Resend" && !r.tracking)
+    return { set: { Fix: "Resend", ...(r.parcel_status ? { "Parcel status": r.parcel_status } : {}) }, status: "waiting_supplier", note: null, by }
+  if (c.kind === "not_shipped" && r.problem && /stock/i.test(r.problem) && !c.fields.some((f) => f.k === "Problem"))
+    return { set: { Problem: "out of stock" }, status: "waiting_cs", note: "out of stock: customer is choosing", by }
+  return applyReply(c, r, fromSupplier, files)
+}
+
+// Read one case's thread: new replies → fields/status; ✅ on the post → resolved. Returns true when something changed.
+export async function readThread(c: Case): Promise<{ changed: boolean; error?: string }> {
+  if (!c.ts || !c.channel || c.kind === "announcement" || c.kind === "list") return { changed: false }
+  let msgs: SlackMsg[]
+  try {
+    msgs = ((await slackApi("conversations.replies", { channel: c.channel, ts: c.ts, limit: 200, ...(c.data.read_until ? { oldest: c.data.read_until } : {}) }, false)).messages || []) as SlackMsg[]
+  } catch (e) { return { changed: false, error: slackErr(e) } }
+  let cur = c
+  let changed = false
+  const root = msgs.find((m) => m.ts === c.ts)
+  const replies = msgs.filter((m) => m.ts !== c.ts && !m.bot_id && !m.subtype && m.user && (!c.data.read_until || Number(m.ts) > Number(c.data.read_until)))
+  for (const m of replies) {
+    const fromSupplier = !isInternal(m.user)
+    const at = new Date(Number(m.ts) * 1000).toISOString()
+    // Overflow thread: the reply names its order ("Order #1145: Tracking: …")
+    if (c.kind === "overflow") {
+      const no = (m.text || "").match(/#\s?(\d{3,7})/)?.[1]
+      const target = no ? (await db().from(T).select("*").eq("channel", c.channel).eq("data->>overflow_of", String(c.id)).eq("order_number", no).maybeSingle()).data as Case | null : null
+      if (target) {
+        const p = applyReplyTo(target, { ...parseWords(m.text || ""), ...parseReply(m.text || "") }, fromSupplier, m.files)
+        await patchCase(target, { ...(p || { needs_look: true, log: `reply: ${(m.text || "").slice(0, 300)}` }), by: p?.by || (fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"), ...(fromSupplier ? { supplier_replied_at: at } : {}) })
+        changed = true
+      }
+      continue
+    }
+    const p = applyReplyTo(cur, { ...parseWords(m.text || ""), ...parseReply(m.text || "") }, fromSupplier, m.files)
+    const who = fromSupplier ? SUPPLIER_NAME[c.supplier] : "team"
+    cur = await patchCase(cur, {
+      ...(p || {}),
+      by: who,
+      log: `${who}: ${(m.text || (m.files?.length ? `${m.files.length} file(s)` : "")).slice(0, 400)}`,
+      ...(p ? { needs_look: false } : { needs_look: true }),
+      ...(fromSupplier ? { supplier_replied_at: at, overdue: false } : {}),
+    })
+    changed = true
+  }
+  const last = msgs.reduce((x, m) => (Number(m.ts) > Number(x) ? m.ts : x), c.data.read_until || c.ts)
+  // ✅ on the message = solved (by a person)
+  const ticked = (root?.reactions || []).some((r) => DONE.includes(r.name))
+  if (ticked && !cur.closed_at) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick" }); changed = true }
+  if (last !== c.data.read_until) await db().from(T).update({ data: { ...cur.data, read_until: last } }).eq("id", cur.id)
+  return { changed }
+}
+
+// Slack events: a reply or ✅ in a thread → read that case now and sync it back
+export async function onThreadEvent(channel: string, threadTs: string): Promise<{ found: boolean; errors: string[] }> {
+  const { data } = await db().from(T).select("*").eq("channel", channel).eq("ts", threadTs).limit(1)
+  const c = (data || [])[0] as Case | undefined
+  if (!c) return { found: false, errors: [] }
+  if (c.kind === "list") {
+    // a daily list: its lines are cases; read it and bring the lists back in line
+    const { readListThread, syncLists } = await import("./slack-lists")
+    const r = await readListThread(c)
+    const s = await syncLists()
+    return { found: true, errors: [r.error, ...s.errors].filter(Boolean) as string[] }
+  }
+  const r = await readThread(c)
+  const fresh = await getCaseById(c.id)
+  const s = fresh ? await syncToSlack(fresh) : {}
+  return { found: true, errors: [r.error, s.error].filter(Boolean) as string[] }
+}
+
+// ---- Scorecard (improvement 7): reply time per supplier and kind, share answered within the first deadline ----
+export async function scorecard(days = 30): Promise<{ supplier: Supplier; kind: string; cases: number; answered: number; on_time: number; median_hours: number | null }[]> {
+  const since = new Date(Date.now() - days * DAY).toISOString()
+  const { data } = await db().from(T).select("kind,supplier,opened_at,supplier_replied_at,data").gte("opened_at", since).neq("kind", "overflow").neq("kind", "list").neq("kind", "announcement").limit(5000)
+  const groups = new Map<string, { supplier: Supplier; kind: string; hours: number[]; cases: number; onTime: number }>()
+  for (const r of (data || []) as { kind: CaseKind; supplier: Supplier; opened_at: string; supplier_replied_at: string | null; data: CaseData }[]) {
+    const g = groups.get(`${r.supplier}|${r.kind}`) || { supplier: r.supplier, kind: r.kind, hours: [], cases: 0, onTime: 0 }
+    g.cases++
+    const posted = String(r.data?.posted_at || r.opened_at)
+    if (r.supplier_replied_at) {
+      const h = (Date.parse(r.supplier_replied_at) - Date.parse(posted)) / 3600000
+      g.hours.push(Math.max(0, h))
+      const first = KIND[r.kind]?.reminders[0]?.hours ?? 48
+      if (h <= first) g.onTime++
+    }
+    groups.set(`${r.supplier}|${r.kind}`, g)
+  }
+  return Array.from(groups.values()).map((g) => {
+    const s = g.hours.sort((a, b) => a - b)
+    return { supplier: g.supplier, kind: g.kind, cases: g.cases, answered: s.length, on_time: g.onTime, median_hours: s.length ? Math.round(s[Math.floor(s.length / 2)] * 10) / 10 : null }
+  })
+}

@@ -27,7 +27,7 @@ export const maxDuration = 300
 // people answered in stay). Apply with all=1 also PAUSES bot posting in these chats until POST ?pause=0.
 const DAYS = 60
 
-type Msg = { ts: string; text?: string; bot_id?: string; subtype?: string; thread_ts?: string; reply_count?: number; reply_users?: string[]; blocks?: { text?: { text?: string } }[] }
+type Msg = { ts: string; pinned_to?: string[]; text?: string; bot_id?: string; subtype?: string; thread_ts?: string; reply_count?: number; reply_users?: string[]; blocks?: { text?: { text?: string } }[] }
 type Ref =
   | { kind: "order"; key: string; store: string; order: string; issue: string }
   | { kind: "issue"; id: string }
@@ -90,9 +90,10 @@ async function scan(all = false) {
       for (let page = 0; page < 5; page++) {
         const j = await slackApi("conversations.history", { channel, limit: 200, oldest, ...(cursor ? { cursor } : {}) }, false) as { messages?: Msg[]; response_metadata?: { next_cursor?: string } }
         for (const m of j.messages || []) {
-          if (m.bot_id !== bot || (m.thread_ts && m.thread_ts !== m.ts) || pinned.has(m.ts)) continue
+          // Pins are never deleted: our saved list, Slack's own pinned mark, or a pin's text (13 Dec: the saved list alone missed some)
+          if (m.bot_id !== bot || (m.thread_ts && m.thread_ts !== m.ts) || pinned.has(m.ts) || (m.pinned_to || []).length) continue
           const text = textOf(m)
-          if ((!all && text.includes(":point_right:")) || /Pinned · how this channel works|HOW THIS CHANNEL WORKS/i.test(text)) continue
+          if ((!all && text.includes(":point_right:")) || /Pinned · how this channel works|HOW THIS CHANNEL WORKS|What this chat is for|\*Rules:\*/i.test(text)) continue
           // someone other than the bot itself answered in the thread
           const replied = (m.reply_count || 0) > 0 && (m.reply_users || []).some((u) => u !== user)
           const ref = map.get(m.ts) || null

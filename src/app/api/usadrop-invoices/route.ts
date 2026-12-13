@@ -6,7 +6,7 @@ import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
 import { parseInvoice, saveInvoiceOrders, readInvoiceOrders, splitNewOrders } from "@/lib/usadrop-invoices"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
-import { runAgreedSlack } from "@/lib/usadrop-agreed"
+import { casesNow } from "@/lib/case-run"
 import { syncInvoicePrices, syncAgreedPrices } from "@/lib/usadrop-invoice-prices"
 
 export const dynamic = "force-dynamic"
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     // Billed item prices → USAdrop prices for products without a USAdrop quote (highest billed per product)
     const prices = await syncInvoicePrices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     await syncAgreedPrices().catch(() => null) // a billed price may have replaced an agreed one: agreed only fills gaps
-    const agreed = await runAgreedSlack().catch((e) => ({ posted: 0, findings: 0, errors: [e instanceof Error ? e.message : String(e)] }))
+    const agreed = await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     // Every page that works from COGS picks the billed amounts up right away
     revalidateTag("product-catalog")
     revalidateTag("price-suggestions")

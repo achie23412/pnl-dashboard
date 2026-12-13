@@ -1,6 +1,9 @@
 import { createHmac, timingSafeEqual } from "crypto"
 import { NextResponse } from "next/server"
 import { syncOneThread } from "@/lib/slack-sync"
+import { onThreadEvent } from "@/lib/slack-cases"
+import { syncPriceSlack } from "@/lib/price-slack"
+import { syncQcSlack } from "@/lib/qc-trigger"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -35,6 +38,12 @@ export async function POST(req: Request) {
   if (e.type === "message" && !e.bot_id && !e.subtype && e.thread_ts && e.thread_ts !== e.ts) { channel = e.channel; threadTs = e.thread_ts }
   if ((e.type === "reaction_added" || e.type === "reaction_removed") && e.item?.type === "message") { channel = e.item.channel; threadTs = e.item.ts }
   if (!channel || !threadTs) return NextResponse.json({ ok: true, ignored: e.type || body.type })
+  // A supplier case (slack_cases): read its thread now and mirror Price Deductions / Quality Checks; else the old threads
+  const c = await onThreadEvent(channel, threadTs).catch((err) => ({ found: true, error: String(err) }))
+  if (c && (c as { found?: boolean }).found) {
+    await Promise.all([syncPriceSlack().catch(() => null), syncQcSlack().catch(() => null)])
+    return NextResponse.json({ ok: true, case: c })
+  }
   const r = await syncOneThread(channel, threadTs).catch((err) => ({ found: true, errors: [String(err)] }))
   return NextResponse.json({ ok: true, ...r })
 }

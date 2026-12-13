@@ -32,6 +32,11 @@ const KNOWN: Record<string, string> = {
   "usadrop-supplier-discussions": "C0CQYL0G8DP",
   "usadrop-supplier-payments": "C0CQYL8BX17",
   "cs-angel": "C0CQ0QC5J9F",
+  // Case chats (slack-cases.ts, 13 Dec 2026): #order-status = #open-orders renamed (same channel id), #order-updates is
+  // retired. #announcements and #order-changes are new: set SLACK_CH_ANNOUNCEMENTS / SLACK_CH_ORDER_CHANGES (and the
+  // USADROP_ twins) in Vercel once they exist, or add their ids here.
+  "order-status": "C0CQ4G6GJ4X",
+  "usadrop-order-status": "C0CQQFA6VFD",
 }
 
 // Channel name for a channel id (the ids above; env overrides are matched too)

@@ -9,7 +9,7 @@ import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { revalidateTag } from "next/cache"
 import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
-import { runAgreedSlack } from "@/lib/usadrop-agreed"
+import { casesNow } from "@/lib/case-run"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
 import { channelId } from "@/lib/slack-channels"
 import { postText } from "@/lib/coach-report"
@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
     clearUsadropPrices()
     revalidateTag("product-catalog"); revalidateTag("price-suggestions")
-    await runAgreedSlack().catch(() => null) // a quote above the agreed price goes to Slack (overpay only)
+    await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch(() => null) // a quote above the agreed price goes on the weekly credits message
     return NextResponse.json({ ok: true })
   }
 
@@ -191,7 +191,7 @@ export async function POST(req: NextRequest) {
     const link = `${req.nextUrl.origin}/quotations`
     const total = waiting.length + liveNeed
     const head = `${total} product${total === 1 ? "" : "s"} ready for quotation`
-    const text = `${mention}:package: *${head} in the dashboard, check the list:* <${link}|Ready for quotation>\n${waiting.length ? `New listings: ${byStore}${fresh && fresh < waiting.length ? ` (${fresh} new)` : ""}\n` : ""}${liveNeed ? `Live products without a price yet: ${liveNeed} (tab Live products: product link, ship-to market, fill in the price).\n` : ""}Per product please fill in: price per item incl. shipping (USD; different prices per variant = the highest) and whether it's in stock.`
+    const text = `${mention}*${head} in the dashboard, check the list:* <${link}|Ready for quotation>\n${waiting.length ? `New listings: ${byStore}${fresh && fresh < waiting.length ? ` (${fresh} new)` : ""}\n` : ""}${liveNeed ? `Live products without a price yet: ${liveNeed} (tab Live products: product link, ship-to market, fill in the price).\n` : ""}Per product please fill in: price per item incl. shipping (USD; different prices per variant = the highest) and whether it's in stock.`
     try { await postText(channel, text) } catch (e) {
       return NextResponse.json({ error: `Slack: ${e instanceof Error ? e.message : String(e)}` }, { status: 500 })
     }

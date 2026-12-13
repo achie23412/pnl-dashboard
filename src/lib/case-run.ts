@@ -1,0 +1,104 @@
+// The case runs (server only). slack-workflows.md §0:
+//   full  (every 2 h, the price-deductions cron): read every source (Shopify, 17TRACK, ShipGoods, CS log, invoices,
+//          USAdrop Issues) → open / update / close cases, then the quick part
+//   quick (every 15 min, Supabase scheduler; also right after a CS log / issue save): read the open threads,
+//          deadlines (Days waiting, max 2 reminders, Overdue), then bring every Slack message in line with the table
+// Slack events (/api/slack/events) read one thread the moment someone replies.
+import { getServiceClient } from "./supabase"
+import { slackPaused } from "./coach-report"
+import { openCases, readThread, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, isListKind, KIND, type Case } from "./slack-cases"
+import { syncOrderCases, syncAddressCases, syncCsLogCases, syncCreditCases } from "./case-sources"
+import { syncIssueCases, readSupplierAnnouncements } from "./case-more"
+import { syncCostCases } from "./case-costs"
+import { syncPriceSlack } from "./price-slack"
+import { syncQcSlack } from "./qc-trigger"
+import { syncLists, readListThread } from "./slack-lists"
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
+const MAX_READS = 60 // thread reads per quick run (Slack allows ~50 a minute; spaced 1.1 s)
+
+export async function runCasesQuick(origin: string): Promise<Record<string, unknown>> {
+  const errors: string[] = []
+  const paused = await slackPaused()
+  const issues = await syncIssueCases(origin).catch(err)
+  const announcements = paused ? { skipped: "paused" } : await readSupplierAnnouncements().catch(err)
+  // 1) Read the threads (least recently read first)
+  let read = 0
+  if (!paused) {
+    const posted = (await openCases()).filter((c) => c.ts && c.kind !== "announcement")
+      .sort((a, b) => (a.kind === "list" ? -1 : 0) - (b.kind === "list" ? -1 : 0) || String(a.data.read_at || "").localeCompare(String(b.data.read_at || "")))
+    for (const c of posted.slice(0, MAX_READS)) {
+      const r = c.kind === "list" ? await readListThread(c) : await readThread(c)
+      if (r.error) { if (/ratelimited/.test(r.error)) break; errors.push(`${c.title}: ${r.error}`) }
+      const fresh = await getCaseById(c.id)
+      if (fresh) await getServiceClient().from("slack_cases").update({ data: { ...fresh.data, read_at: new Date().toISOString() } }).eq("id", c.id)
+      read++
+      await sleep(1100)
+    }
+  }
+  // 2) Deadlines
+  const hol = await loadHolidays()
+  let ticked = 0
+  for (const c of await openCases()) {
+    try { await tickDeadlines(c, hol); ticked++ } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  // 3) Pages that keep their own rows (Price Deductions, Quality Checks)
+  const price = await syncPriceSlack().catch(err)
+  const qc = await syncQcSlack().catch(err)
+  // 4) Slack in line with the table (nothing while paused: the table is the queue)
+  const slack = await pushAll()
+  return { paused, read, ticked, issues, announcements, price, qc, slack, errors }
+}
+
+// Every case whose Slack message differs from the table, has thread lines waiting, or isn't posted yet
+const NEW_PER_CHAT_PER_RUN = 5
+export async function pushAll(): Promise<{ posted: number; edited: number; lines: number; errors: string[] }> {
+  const out = { posted: 0, edited: 0, lines: 0, errors: [] as string[] }
+  if (await slackPaused()) return out
+  // Owner 13 Dec 2026: no daily lists, every case is its own message with its own thread
+  const since = new Date(Date.now() - 3 * 86400000).toISOString()
+  const { data } = await getServiceClient().from("slack_cases").select("*").or(`closed_at.is.null,closed_at.gte.${since}`).order("opened_at", { ascending: true }).limit(2000)
+  const all = ((data || []) as Case[]).filter((c) => c.kind !== "list" && !isListKind(c.kind))
+  // overflow messages first (cases listed in them need their ts)
+  const order = [...all.filter((c) => c.kind === "overflow"), ...all.filter((c) => c.kind !== "overflow")]
+  // Owner 13 Dec 2026 ("not too many issues at once", Kevin: not too many messages): at most NEW_PER_CHAT_PER_RUN new
+  // messages per chat per run, oldest first. The rest wait for the next run (every 2 hours). Updates and thread replies
+  // to existing messages are not limited.
+  const newIn: Record<string, number> = {}
+  for (const c of order) {
+    const pending = (c.data.outbox || []).length > 0 || (!c.ts && !c.closed_at && !c.data.overflow_of) || (c.ts && render(c) !== c.data.rendered) || (c.data.overflow_of && render(c) !== c.data.rendered)
+    if (!pending) continue
+    if (!c.ts && !c.data.overflow_of) {
+      const chat = `${c.supplier}|${(KIND as Record<string, { topic?: string }>)[c.kind]?.topic || c.kind}`
+      if ((newIn[chat] || 0) >= NEW_PER_CHAT_PER_RUN) continue
+      newIn[chat] = (newIn[chat] || 0) + 1
+    }
+    const fresh = (await getCaseById(c.id)) || c
+    const r = await syncToSlack(fresh)
+    if (r.posted) out.posted++
+    if (r.edited) out.edited++
+    out.lines += r.lines || 0
+    if (r.error) { out.errors.push(r.error); if (/ratelimited/.test(r.error)) break }
+    await sleep(r.posted || r.edited || r.lines ? 700 : 0)
+  }
+  return out
+}
+
+export async function runCasesFull(origin: string, auth: Record<string, string>): Promise<Record<string, unknown>> {
+  const orders = await syncOrderCases().catch(err)
+  const address = await syncAddressCases(origin, auth).catch(err)
+  const cslog = await syncCsLogCases().catch(err)
+  const credits = await syncCreditCases(origin, auth).catch(err)
+  const costs = await syncCostCases(origin, auth).catch(err)
+  const quick = await runCasesQuick(origin)
+  return { orders, address, cslog, credits, costs, ...quick }
+}
+
+// Right after a save on the dashboard (CS log, USAdrop Issues, invoices, quotes): that source → cases → Slack now
+export async function casesNow(what: "cslog" | "issues" | "credits", origin: string, headers: Record<string, string>) {
+  if (what === "cslog") await syncCsLogCases()
+  if (what === "issues") await syncIssueCases(origin)
+  if (what === "credits") await syncCreditCases(origin, headers)
+  return pushAll()
+}

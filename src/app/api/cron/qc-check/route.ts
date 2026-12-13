@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { runQcTrigger } from "@/lib/qc-trigger"
-import { syncSlackThreads } from "@/lib/slack-sync"
+import { runCasesQuick } from "@/lib/case-run"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 300
@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   try {
     const qc = await runQcTrigger()
     // Same runs (7 a day, between the Slack posting runs): read every bot thread back into the dashboard (src/lib/slack-sync.ts)
-    const slack = await syncSlackThreads().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+    const slack = await runCasesQuick(req.nextUrl.origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     return NextResponse.json({ ...qc, slack })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })

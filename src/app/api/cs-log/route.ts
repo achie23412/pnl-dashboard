@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { runCsLogSlack } from "@/lib/backend-slack"
+import { casesNow } from "@/lib/case-run"
 import { getServiceClient } from "@/lib/supabase"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { REFUND_REASONS } from "@/lib/cs-log"
@@ -160,7 +160,7 @@ export async function POST(req: Request) {
   if (res.error) return NextResponse.json({ error: setupHint(res.error.message) }, { status: 500 })
   if (kind === "refund") await history(res.data.id, String(row.logged_by || "") || null, "created", { amount: row.amount, approval: row.approval_status, threat: row.threat })
   // Dashboard → Slack right away: a supplier problem (quality, size, delivery, out of stock) is posted now, not at the next run
-  await runCsLogSlack().catch(() => null)
+  await casesNow("cslog", new URL(req.url).origin, {}).catch(() => null)
   return NextResponse.json({ row: res.data })
 }
 
@@ -241,7 +241,7 @@ export async function PATCH(req: Request) {
     if (res.error) return NextResponse.json({ error: setupHint(res.error.message) }, { status: 500 })
     await history(id, by, "edited", diff)
     // A checked reason (e.g. an imported refund whose guessed reason CS fixed) is posted to the supplier right away
-    if ("reason" in upd || "reason_note" in upd) await runCsLogSlack().catch(() => null)
+    if ("reason" in upd || "reason_note" in upd) await casesNow("cslog", new URL(req.url).origin, {}).catch(() => null)
     return NextResponse.json({ row: res.data })
   }
   return NextResponse.json({ error: "Unknown action." }, { status: 400 })

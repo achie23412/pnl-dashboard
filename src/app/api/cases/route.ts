@@ -1,0 +1,212 @@
+import { NextRequest, NextResponse } from "next/server"
+import { getServiceClient } from "@/lib/supabase"
+import { getRole } from "@/lib/auth-role"
+import { slackPaused, setSlackPaused } from "@/lib/coach-report"
+import { getCaseById, patchCase, openCase, loadHolidays, saveHolidays, scorecard, isOrderKind, SUPPLIER_NAME, CLOSED, STATUS_LABEL, type Case, type Supplier } from "@/lib/slack-cases"
+import { stopOrder } from "@/lib/slack-lists"
+import { saveAgreed, handleFromLink } from "@/lib/usadrop-agreed"
+import { shopOrder, adminUrl, brand } from "@/lib/case-sources"
+import { announce, addHoliday } from "@/lib/case-more"
+import { pushAll } from "@/lib/case-run"
+import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
+import { syncPriceSlack } from "@/lib/price-slack"
+import { syncQcSlack } from "@/lib/qc-trigger"
+
+export const dynamic = "force-dynamic"
+export const maxDuration = 120
+
+// Supplier cases (slack-workflows.md). GET: the board for Workflows (open cases, Overdue at supplier, scorecard, holidays,
+// pause). POST { action, … }: the dashboard buttons. Customer service never types a Slack format (improvement 1): every
+// button changes the case and the case engine edits the Slack message / adds the thread line.
+const now = () => new Date().toISOString()
+const CS_ACTIONS = new Set(["emailed", "correct_address", "resend", "refund", "change", "reply"])
+
+export async function GET() {
+  const role = await getRole()
+  if (role !== "owner" && role !== "coach" && role !== "cs") return NextResponse.json({ error: "Not available for this login" }, { status: 403 })
+  const db = getServiceClient()
+  const since = new Date(Date.now() - 7 * 86400000).toISOString()
+  const [open, closed] = await Promise.all([
+    db.from("slack_cases").select("*").is("closed_at", null).neq("kind", "overflow").neq("kind", "list").order("opened_at", { ascending: true }).limit(1000),
+    db.from("slack_cases").select("*").gte("closed_at", since).neq("kind", "overflow").neq("kind", "list").order("closed_at", { ascending: false }).limit(200),
+  ])
+  if (open.error) return NextResponse.json({ error: /does not exist|schema cache/.test(open.error.message) ? "Run supabase/slack-cases.sql in Supabase first" : open.error.message }, { status: 500 })
+  // The customer's email/phone stay on the dashboard for customer service (never in Slack)
+  const slim = (c: Case) => ({ ...c, history: (c.history || []).slice(-12), data: { ...c.data, outbox: undefined, rendered: undefined } })
+  return NextResponse.json({
+    role,
+    paused: await slackPaused(),
+    open: ((open.data || []) as Case[]).map(slim),
+    closed: ((closed.data || []) as Case[]).map(slim),
+    scorecard: role === "cs" ? [] : await scorecard(30).catch(() => []),
+    holidays: await loadHolidays(),
+    labels: STATUS_LABEL,
+  })
+}
+
+type Body = {
+  action: string; id?: number; text?: string; address?: string; price?: number; decision?: "scale" | "hold" | "drop" | "accept" | "raise" | "keep"
+  store?: string; order_number?: string; request?: "Cancel" | "Change"; details?: string; on?: boolean
+  supplier?: Supplier | "all"; what?: string; from?: string; to?: string; which?: string; what_we_do?: string; holiday?: boolean; note?: string
+}
+
+export async function POST(req: NextRequest) {
+  const role = await getRole()
+  const b = (await req.json().catch(() => ({}))) as Body
+  if (role !== "owner" && !(role === "cs" && CS_ACTIONS.has(b.action))) return NextResponse.json({ error: "Not available for this login" }, { status: 403 })
+  const by = role === "cs" ? "customer service" : "Keano"
+  try {
+    const out = await act(b, by)
+    const slack = await pushAll().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+    return NextResponse.json({ ok: true, ...out, slack, paused: await slackPaused() })
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
+  }
+}
+
+async function one(id?: number): Promise<Case> {
+  const c = id ? await getCaseById(Number(id)) : null
+  if (!c) throw new Error("Case not found")
+  return c
+}
+const money = (n: number) => `$${n.toFixed(2)}`
+
+async function act(b: Body, by: string): Promise<Record<string, unknown>> {
+  switch (b.action) {
+    // ---- address errors (W3) ----
+    case "emailed": {
+      const c = await one(b.id)
+      return { case: await patchCase(c, { set: { "Customer contacted": "Yes" }, log: "customer emailed", by }) }
+    }
+    case "correct_address": {
+      const c = await one(b.id)
+      const a = String(b.address || "").trim()
+      if (a.length < 8) throw new Error("Fill in the full address")
+      const block = a.includes("\n") ? a : a.split(/\s*,\s*/).join("\n")
+      if (c.kind === "stuck") return { case: await patchCase(c, { set: { "Correct address": block }, status: "waiting_supplier", note: null, line: `returned. New address:\n${block}\nWhat does the resend cost?`, by }) }
+      return { case: await patchCase(c, { set: { "Customer contacted": "Yes", "Correct address": block }, status: "waiting_supplier", note: null, line: `new address, ship now:\n${block}`, by }) }
+    }
+    // ---- order problems: resend / refund (W1, W2, W6) ----
+    case "resend": {
+      const c = await one(b.id)
+      const free = b.note === "free" || !c.data.fee
+      return { case: await patchCase(c, { set: { Fix: "Resend" }, status: "waiting_supplier", note: null, line: c.data.fee ? (b.note === "free" ? "free resend, please resend" : "paid, please resend") : "please resend and send the tracking", data: { fee_paid: !free }, by }) }
+    }
+    case "refund": {
+      const c = await one(b.id)
+      const shipped = c.fields.some((f) => /tracking/i.test(f.k) && f.v && f.v !== "-")
+      const r = await patchCase(c, { status: "refunded", note: "customer refunded", by })
+      if (!shipped && isOrderKind(c.kind) && c.kind !== "change") await stopOrder(c, "refunded", by)
+      return { case: r }
+    }
+    // ---- W4: change / cancel an order at the supplier ----
+    case "change": {
+      const store = String(b.store || ""), n = String(b.order_number || "").replace(/\D/g, "")
+      if (!store || !n) throw new Error("Pick the store and fill in the order number")
+      const req = b.request === "Change" ? "Change" : "Cancel"
+      const s = await shopOrder(store, n)
+      if (!s) throw new Error(`Order #${n} not found in ${store}`)
+      const order = s.name.replace(/\D/g, "")
+      const sw = await loadUsadropSwitch()
+      const sup: Supplier = isUsadropOrderNo(sw, store, `#${order}`) ? "usadrop" : "shipgoods"
+      const items = (s.line_items || []).filter((l) => !/insurance|protection|shipping|tip\b/i.test(l.title)).map((l) => `${l.title}${l.variant_title ? ` (${l.variant_title})` : ""} ×${l.quantity}`).join("; ")
+      const details = String(b.details || "").trim()
+      if (req === "Change" && !details) throw new Error("Say what changes (e.g. size M instead of L)")
+      const r = await openCase({
+        kind: "change", key: `${store}|${order}|${Date.now()}`, supplier: sup, store, order_number: order, title: `Order #${order} (${brand(store)}) — ${req}`,
+        fields: [
+          { k: "Request", v: req }, { k: "Current order", v: items || "-" }, ...(req === "Change" ? [{ k: "New", v: details }] : details ? [{ k: "Reason", v: details }] : []),
+          { k: "Supplier confirmed", v: "-" }, { k: "Action required", v: `${SUPPLIER_NAME[sup]}, ${req === "Cancel" ? "don't ship this order" : "change it before you ship"} and confirm` },
+        ],
+        data: { links: { shopify: adminUrl(store, s.id) || "" } }, by,
+      })
+      return { case: r.case }
+    }
+    // ---- a free line from the dashboard into the thread ----
+    case "reply": {
+      const c = await one(b.id)
+      const t = String(b.text || "").trim()
+      if (!t) throw new Error("Type a message")
+      return { case: await patchCase(c, { line: `${by}: ${t.slice(0, 1500)}`, ...(CLOSED.includes(c.status) ? {} : { status: "waiting_supplier", note: null }), by }) }
+    }
+    case "resolve": {
+      const c = await one(b.id)
+      return { case: await patchCase(c, { status: "resolved", note: b.note || "closed on the dashboard", by }) }
+    }
+    // ---- W8: price offer ----
+    case "accept_price": {
+      const c = await one(b.id)
+      const offer = c.data.offer as { next?: string; valid_from?: string } | undefined
+      const p = Number(b.price || offer?.next)
+      if (!(p > 0)) throw new Error("No price to accept")
+      const db = getServiceClient()
+      const { data: f } = await db.from("cs_product_flags").select("data").eq("kind", "price").eq("store", c.store || "").eq("product_title", c.key.split("|").slice(1).join("|")).maybeSingle()
+      const { error } = await db.from("cs_product_flags").update({ status: "agreed", data: { ...((f?.data as object) || {}), agreed_price: p, valid_from: offer?.valid_from || null, agreed_at: now(), done_by: "dashboard" }, updated_at: now() })
+        .eq("kind", "price").eq("store", c.store || "").eq("product_title", c.key.split("|").slice(1).join("|"))
+      if (error) throw new Error(error.message)
+      return { price: await syncPriceSlack() }
+    }
+    case "counter_price": {
+      const c = await one(b.id)
+      const p = Number(b.price)
+      if (!(p > 0)) throw new Error("Fill in your price")
+      return { case: await patchCase(c, { status: "waiting_supplier", note: `asked ${money(p)}`, line: `Can you do ${money(p)}? Answer with Old price / New price / From if yes.`, by }) }
+    }
+    // ---- Daily PRICES list (case-costs.ts): Keano decides on a cost line ----
+    case "cost_decision": {
+      const c = await one(b.id)
+      if (c.kind !== "cost") throw new Error("Not a price line")
+      const offer = Number((c.data.offer as { next?: string } | undefined)?.next || b.price)
+      const link = c.fields.find((f) => f.k === "Link")?.v || ""
+      if (b.decision === "accept") {
+        if (!(offer > 0)) throw new Error("No price to accept")
+        // USAdrop: the agreed price list, so every invoice is checked against it (weekly credits)
+        if (c.supplier === "usadrop" && link && c.store) {
+          await saveAgreed([{ store: c.store, handle: handleFromLink(link), title: c.product || "", price_usd: offer }])
+          // our COGS reads USAdrop's quotation sheet: the line stays until the sheet shows the agreed price (case-costs.ts)
+          return { case: await patchCase(c, { status: "waiting_supplier", set: { Agreed: `$${offer.toFixed(2)}` }, note: `agreed $${offer.toFixed(2)}, waiting for the quotation sheet`, line: `agreed $${offer.toFixed(2)} from today. Please change it in your quotation sheet, and use it on every invoice.`, by }) }
+        }
+        return { case: await patchCase(c, { status: "resolved", note: `agreed $${offer.toFixed(2)}`, line: `agreed $${offer.toFixed(2)} from today. Use it on every invoice.`, by }) }
+      }
+      if (b.decision === "drop") return { case: await patchCase(c, { status: "resolved", note: "we stop selling it", line: "we stop selling this product. Nothing to do.", by }) }
+      if (b.decision === "raise") return { case: await patchCase(c, { status: "resolved", note: "we raise our price", by }) }
+      if (b.decision === "keep") return { case: await patchCase(c, { status: "resolved", note: "kept as it is", by }) }
+      throw new Error("Pick accept, drop, raise or keep")
+    }
+    // ---- W10+W11: credits ----
+    case "credited": {
+      const c = await one(b.id)
+      return { case: await patchCase(c, { status: "resolved", note: "credit on the invoice", line: "Seen on the invoice.", by }) }
+    }
+    // ---- W5: quality check decision ----
+    case "qc_decision": {
+      const c = await one(b.id)
+      const d = b.decision
+      if (d === "scale") await patchCase(c, { status: "resolved", note: "checked: scale", line: "Checked, good to sell.", by })
+      else if (d === "hold") await patchCase(c, { status: "waiting_supplier", note: "hold: fix the problem first", line: "On hold: fix the problem and send new photos.", by })
+      else if (d === "drop") await patchCase(c, { status: "cancelled", note: "dropped", line: "We stop selling this product. Thanks for checking.", by })
+      else throw new Error("Pick scale, hold or drop")
+      return { qc: await syncQcSlack() }
+    }
+    // ---- W13 ----
+    case "announcement": {
+      if (!b.what?.trim()) throw new Error("Say what changes")
+      return { cases: await announce({ supplier: b.supplier || "all", what: b.what.trim(), from: b.from, to: b.to, which: b.which, what_we_do: b.what_we_do, holiday: !!b.holiday, by }) }
+    }
+    case "holiday": {
+      if (!b.from || !b.to) throw new Error("Fill in from and to")
+      await addHoliday({ supplier: b.supplier || "all", from: b.from, to: b.to, note: b.note || "" })
+      return { holidays: await loadHolidays() }
+    }
+    case "holiday_remove": {
+      await saveHolidays((await loadHolidays()).filter((h) => !(h.supplier === b.supplier && h.from === b.from && h.to === b.to)))
+      return { holidays: await loadHolidays() }
+    }
+    // ---- the pause switch (Slack posting on/off; the table keeps everything meanwhile) ----
+    case "pause": {
+      await setSlackPaused(!!b.on)
+      return {}
+    }
+    default: throw new Error(`Unknown action: ${b.action}`)
+  }
+}

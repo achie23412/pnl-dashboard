@@ -5,11 +5,14 @@
 import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
-import { postText, slackApi } from "./coach-report"
-import { slackPost, reminder, solved, info, productRef, EMOJI } from "./slack-format"
+import { storeName } from "./slack-format"
+import { openCase, patchCase, getCase, getCaseById, syncToSlack, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
 
 import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
-import { QC_SALES, QC_LOOKBACK_DAYS, QC_REPLY_HOURS, QC_CHANNEL_SHIPGOODS, QC_CHANNEL_USADROP, QC_CHECKLIST, qcComplete, qcMissing, QC_REMIND_EVERY_HOURS, QC_MAX_REMINDERS, type QcProduct, type QcData } from "./qc-constants"
+import { fetchUsadropQuotes, usadropQuoteForHandle } from "./usadrop-cogs"
+import { STORE_CURRENCY } from "./currency"
+import { usdRates } from "./product-quotes"
+import { QC_SALES, QC_LOOKBACK_DAYS, QC_CHECKLIST, QC_CHECKLIST_GLASSES, type QcProduct, type QcData } from "./qc-constants"
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
 // Add-ons that aren't physical products (no quality check)
@@ -41,7 +44,8 @@ async function storeSales(store: string, domain: string, token: string, since: s
   }
   return Array.from(m.entries()).map(([id, x]) => {
     const dates = x.orders.sort()
-    return { store, product_id: id, title: x.title, orders: dates.length, units: x.units, first_order: dates[0].slice(0, 10), fifth_order: dates[QC_SALES - 1]?.slice(0, 10) || null }
+    const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString()
+    return { store, product_id: id, title: x.title, orders: dates.length, orders7: dates.filter((d) => d >= weekAgo).length, units: x.units, first_order: dates[0].slice(0, 10), fifth_order: dates[QC_SALES - 1]?.slice(0, 10) || null }
   })
 }
 
@@ -62,18 +66,7 @@ export async function qcProducts(min = 1): Promise<{ products: QcProduct[]; erro
   return { products: lists.flat().filter((p) => p.orders >= min).sort((a, b) => b.orders - a.orders), errors }
 }
 
-// Which supplier channel gets each store's quality checks. Every store ships via ShipGoods until its
-// USAdrop switch order is set on Store Settings (and that day has come); from then on its checks go to
-// USAdrop (#usadrop-quality-check). SLACK_QC_CHANNEL overrides the ShipGoods channel,
-// SLACK_QC_CHANNEL_GOOGLE the USAdrop channel.
 const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"] // posted first
-const SHIPGOODS_QC = process.env.SLACK_QC_CHANNEL || QC_CHANNEL_SHIPGOODS
-async function qcChannel(store: string): Promise<string> {
-  const sw = await loadUsadropSwitch()
-  if (hasSwitched(sw, store)) return process.env.SLACK_QC_CHANNEL_GOOGLE || QC_CHANNEL_USADROP
-  return SHIPGOODS_QC
-}
-const MAX_POSTS = 8 // per run (every 2 hours, 08:30–20:30), so the supplier isn't flooded all at once
 
 // The product's public link and main photo, for the Slack message
 export async function productInfo(store: string, productId: string): Promise<{ url: string | null; image: string | null }> {
@@ -87,28 +80,22 @@ export async function productInfo(store: string, productId: string): Promise<{ u
   return { url: p?.handle ? `https://${cfg.domain}/products/${p.handle}` : null, image: p?.image?.src || null } // myshopify.com redirects to the store's own domain
 }
 
-// Optional: who to @-mention in every quality check, e.g. "<@U0123ABC>" or "<!subteam^S0123>"
-const QC_MENTION = process.env.SLACK_QC_MENTION || ""
-
-// The Slack message: same layout as the pinned #quality-check post, plus the product, link and photo
-function qcMessage(r: FlagRow, url: string | null, image: string | null, who: string): { text: string; blocks: unknown[]; checklist: string } {
-  const d = r.data || {}
-  const body = slackPost({
-    emoji: EMOJI["quality-check"], what: `${productRef(r.product_title, r.store, url)} sold ${d.orders} times. Time for a quality check.`,
-    todo: `${QC_MENTION ? `${QC_MENTION} ` : ""}${who}: send the ${QC_CHECKLIST.length} photos in this thread (list below).`, done: "all photos are sent",
-  })
-  const blocks: unknown[] = [
-    { type: "section", text: { type: "mrkdwn", text: body.slice(0, 2900) }, ...(image ? { accessory: { type: "image", image_url: image, alt_text: r.product_title.slice(0, 200) } } : {}) },
-  ]
-  // First reply in the thread: the checklist
-  const checklist = info([`Send these ${QC_CHECKLIST.length}:`, ...QC_CHECKLIST.map((x, i) => `${i + 1}. ${x}`), "_Real stock, photos 1080×1080._"].join("\n"))
-  return { text: `Quality check: ${r.product_title} (${r.store})`, blocks, checklist }
-}
+// W5 (slack-workflows.md, improvement 2): a quality check only for products that are taking off: 5 sales within 7 days
+// (TSA SA-OPS-02: check before scaling). At most 3 new checks per supplier per day. One case per product in
+// #quality-check (slack-cases.ts): the message is edited as photos and answers come in, never re-posted.
+const QC_PER_DAY = 3
+// Clothes (USAdrop, Google stores) or glasses (ShipGoods, Lumé)
+const checklistLine = (sup: CaseSupplier) => (sup === "shipgoods"
+  ? ["What we need from you:", ...QC_CHECKLIST_GLASSES.map((x, i) => `${i + 1}. ${x}`),
+    "", "Send the photos, the video and the measurements here, then answer:", "Fit: normal / small / wide", "Material: metal frame, UV400 lenses, not polarised", "Matches our image: yes / no", "Better price: 4.90 / no", "Returns: none / the reason"]
+  : ["What we need from you:", ...QC_CHECKLIST.map((x, i) => `${i + 1}. ${x}`),
+    "", "Send the photos, the video and the size chart here, then answer:", "True to size: yes / no", "Material: 70% wool, 30% polyester", "Matches our image: yes / no", "Better price: 16.90 / no", "Returns: none / the reason"]
+).join("\n")
 
 type FlagRow = { store: string; product_title: string; status: string; data: QcData | null }
 const now = () => new Date().toISOString()
 
-// Products that reached 5 sales get a "Needs QC" row (no Slack post)
+// Products with 5 sales in the last 7 days get a "Needs QC" row (no Slack post yet)
 async function addNewRows(): Promise<{ added: number; total: number; errors: string[] }> {
   const db = getServiceClient()
   const { products, errors } = await qcProducts(QC_SALES)
@@ -116,10 +103,10 @@ async function addNewRows(): Promise<{ added: number; total: number; errors: str
   if (error) throw new Error(error.message)
   const have = new Set((existing || []).map((r) => `${r.store}|${r.product_title}`))
   let added = 0
-  for (const p of products) {
+  for (const p of products.filter((x) => (x.orders7 || 0) >= QC_SALES)) {
     const title = p.title.slice(0, 300)
     if (have.has(`${p.store}|${title}`)) continue
-    const data: QcData = { product_id: p.product_id, orders: p.orders, units: p.units, fifth_order: p.fifth_order, open_at: now() }
+    const data: QcData = { product_id: p.product_id, orders: p.orders, units: p.units, fifth_order: p.fifth_order, open_at: now(), orders7: p.orders7 } as QcData
     const ins = await db.from("cs_product_flags").upsert({ kind: "qc", store: p.store, product_title: title, status: "open", note: null, data, updated_at: now() }, { onConflict: "kind,store,product_title" })
     if (ins.error) throw new Error(`Couldn't save quality check rows: ${ins.error.message}${/check constraint/.test(ins.error.message) ? " (run supabase/qc-kind.sql in Supabase)" : ""}`)
     added++; have.add(`${p.store}|${title}`)
@@ -127,134 +114,135 @@ async function addNewRows(): Promise<{ added: number; total: number; errors: str
   return { added, total: products.length, errors }
 }
 
-// Post the "Needs QC" rows to the supplier's quality-check channel, one message per product, so the
-// supplier answers in that product's thread. Google stores first, then most sales first.
-export async function postOpenToSlack(max = MAX_POSTS): Promise<{ posted: number; waiting: number; slack_errors: string[] }> {
-  if (!process.env.SLACK_BOT_TOKEN) return { posted: 0, waiting: 0, slack_errors: ["SLACK_BOT_TOKEN not set in Vercel"] }
+// Open the "Needs QC" rows as cases: Google stores first, most sales first, max 3 new per supplier per day
+export async function postOpenToSlack(max = QC_PER_DAY): Promise<{ posted: number; waiting: number; slack_errors: string[] }> {
   const db = getServiceClient()
   const { data, error } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").eq("status", "open")
   if (error) throw new Error(error.message)
-  const open = ((data || []) as FlagRow[]).filter((r) => !r.data?.slack_ts && SHOPIFY_STORES[r.store])
+  const open = ((data || []) as FlagRow[]).filter((r) => !(r.data as { case_id?: number } | null)?.case_id && SHOPIFY_STORES[r.store] && !STOPPED_STORES[r.store])
     .sort((a, b) => Number(GOOGLE_STORES.includes(b.store)) - Number(GOOGLE_STORES.includes(a.store)) || Number(b.data?.orders || 0) - Number(a.data?.orders || 0))
+  const sw = await loadUsadropSwitch()
+  const since = new Date(Date.now() - 86400000).toISOString()
+  const { data: today } = await db.from("slack_cases").select("supplier").eq("kind", "qc").gte("opened_at", since)
+  const used: Record<CaseSupplier, number> = { usadrop: 0, shipgoods: 0 }
+  for (const r of (today || []) as { supplier: CaseSupplier }[]) used[r.supplier]++
   let posted = 0
   const slackErrors: string[] = []
-  for (const r of open.slice(0, max)) {
+  for (const r of open) {
+    const sup: CaseSupplier = hasSwitched(sw, r.store) ? "usadrop" : "shipgoods"
+    if (used[sup] >= max) continue
     try {
-      await postRow(r)
+      await postRow(r, sup)
+      used[sup]++
       posted++
     } catch (e) {
       slackErrors.push(e instanceof Error ? e.message : String(e))
-      break // e.g. not_in_channel: stop, try again next run
+      break
     }
   }
   return { posted, waiting: open.length - posted, slack_errors: slackErrors }
 }
 
-// Post one product's quality check to its supplier channel and mark it "requested"
-async function postRow(r: FlagRow): Promise<string> {
-  const db = getServiceClient()
-  const d = r.data || {}
-  const channel = await qcChannel(r.store)
-  const info = await productInfo(r.store, String(d.product_id || "")).catch(() => ({ url: null, image: null }))
-  const who = channel === SHIPGOODS_QC ? "ShipGoods" : "USAdrop"
-  const msg = qcMessage(r, info.url, info.image, who)
-  const ts = await postText(channel, msg.text, false, msg.blocks)
-  await postText(channel, msg.checklist, false, undefined, ts).catch(() => null)
-  const next: QcData = { ...d, slack_channel: channel, slack_ts: ts, requested_at: now(), replies: 0 }
-  const up = await db.from("cs_product_flags").update({ status: "requested", data: next, updated_at: now() })
-    .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
-  if (up.error) throw new Error(`Posted, but couldn't save the status: ${up.error.message}`)
-  return ts
+// "Your price" (USAdrop's quote, the only COGS source for the Google stores) and "Sells for" (Shopify), plus the cost share
+// at today's ECB rate. Missing data = the line is left out, never guessed.
+async function priceLines(store: string, url: string | null, sup: CaseSupplier): Promise<{ k: string; v: string }[]> {
+  const out: { k: string; v: string }[] = []
+  const handle = url?.split("/products/")[1]?.split(/[?#]/)[0]
+  if (!handle) return out
+  let unit: number | null = null
+  if (sup === "usadrop") {
+    const quotes = await fetchUsadropQuotes().catch(() => null)
+    unit = quotes ? usadropQuoteForHandle(quotes, store, handle) : null
+    out.push({ k: "Quotation", v: unit != null ? `$${unit.toFixed(2)}` : "missing" })
+  }
+  const cfg = SHOPIFY_STORES[store]
+  const res = cfg ? await fetch(`https://${cfg.domain}/products/${handle}.js`, { signal: AbortSignal.timeout(8000) }).catch(() => null) : null
+  const p = res?.ok ? ((await res.json().catch(() => null)) as { price?: number } | null) : null
+  if (p?.price) {
+    const cur = STORE_CURRENCY[store] || "USD"
+    const sale = p.price / 100
+    out.push({ k: "Price", v: `${cur === "GBP" ? "£" : cur === "EUR" ? "€" : "$"}${sale.toFixed(2)}` })
+    if (unit != null) {
+      const rates = await usdRates().catch(() => null)
+      const rate = cur === "USD" ? 1 : rates ? (rates as unknown as Record<string, number>)[cur] : null
+      if (rate) out.push({ k: "Cost of goods", v: `${Math.round(((unit * rate) / sale) * 100)}%` })
+    }
+  }
+  return out
 }
 
-// "Send" on one row of the Quality Checks page: save the row if the cron hasn't yet, then post it now
+// One product → its quality-check case (Slack follows from the case engine), row marked "requested"
+async function postRow(r: FlagRow, sup: CaseSupplier): Promise<Case> {
+  const db = getServiceClient()
+  const d = r.data || {}
+  const info = await productInfo(r.store, String(d.product_id || "")).catch(() => ({ url: null, image: null }))
+  const S = SUPPLIER_NAME[sup]
+  const o7 = (d as { orders7?: number }).orders7
+  const res = await openCase({
+    kind: "qc", key: `${r.store}|${r.product_title}`, supplier: sup, store: r.store, product: r.product_title,
+    title: `${r.product_title.slice(0, 150)} (${storeName(r.store)}) — Best seller`,
+    fields: [
+      { k: "Sold", v: o7 ? `${o7} times in the last 7 days` : `${d.orders || 5} times` }, ...(info.url ? [{ k: "Link", v: info.url }] : []),
+      ...(await priceLines(r.store, info.url, sup)),
+      { k: "Photos", v: "0" }, { k: "Video", v: "0" }, { k: sup === "shipgoods" ? "Fit" : "True to size", v: "-" }, { k: "Material", v: "-" }, { k: "Matches our image", v: "-" }, { k: "Better price", v: "-" }, { k: "Returns", v: "-" },
+      { k: "Action required", v: `${S}, send what's in the thread and answer the 5 lines` },
+    ],
+    firstLines: [checklistLine(sup)],
+  })
+  await syncToSlack(res.case).catch(() => null)
+  const c = (await getCase("qc", `${r.store}|${r.product_title}`)) || res.case
+  const next = { ...d, case_id: c.id, slack_channel: c.channel || undefined, slack_ts: c.ts || undefined, requested_at: now(), replies: 0 } as QcData
+  const up = await db.from("cs_product_flags").update({ status: "requested", data: next, updated_at: now() }).eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
+  if (up.error) throw new Error(`Saved the case, but couldn't save the status: ${up.error.message}`)
+  return c
+}
+
+// "Send" on one row of the Quality Checks page: save the row if the cron hasn't yet, then open its case now
 export async function sendOneToSlack(p: { store: string; product_title: string; product_id?: string; orders?: number; units?: number; fifth_order?: string | null }): Promise<{ ts: string }> {
-  if (!process.env.SLACK_BOT_TOKEN) throw new Error("SLACK_BOT_TOKEN not set in Vercel")
   if (!SHOPIFY_STORES[p.store]) throw new Error(`Unknown store: ${p.store}`)
   const db = getServiceClient()
   const title = p.product_title.slice(0, 300)
   const { data: prev, error } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").eq("store", p.store).eq("product_title", title).maybeSingle()
   if (error) throw new Error(error.message)
-  if ((prev?.data as QcData | null)?.slack_ts) throw new Error("Already posted in Slack")
+  if ((prev?.data as { case_id?: number } | null)?.case_id) throw new Error("Already sent")
   const data: QcData = { ...((prev?.data as QcData) || {}), product_id: p.product_id, orders: p.orders, units: p.units, fifth_order: p.fifth_order ?? null, open_at: (prev?.data as QcData | null)?.open_at || now() }
   if (!prev) {
     const ins = await db.from("cs_product_flags").insert({ kind: "qc", store: p.store, product_title: title, status: "open", note: null, data, updated_at: now() })
     if (ins.error) throw new Error(`Couldn't save the quality check: ${ins.error.message}${/check constraint/.test(ins.error.message) ? " (run supabase/qc-kind.sql in Supabase)" : ""}`)
   }
-  return { ts: await postRow({ store: p.store, product_title: title, status: "open", data }) }
+  const sw = await loadUsadropSwitch()
+  const c = await postRow({ store: p.store, product_title: title, status: "open", data }, hasSwitched(sw, p.store) ? "usadrop" : "shipgoods")
+  return { ts: c.ts || "" }
 }
 
-type SlackMsg = { ts: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string }[]; files?: { mimetype?: string; filetype?: string }[] }
-const DONE_REACTIONS = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
-
-// Read every waiting thread back from Slack. The check moves to Done once the supplier's replies cover
-// the checklist (qcComplete: 5 photos + a stitching photo or video + a written answer to item 8), or
-// when someone puts a ✅ on the post. Needs the bot scopes groups:history and files:read. Needs the bot scope groups:history (private channel) on the PnL Coach Report app.
-// remind: post a reminder in threads that are past the deadline (only the scheduled runs do this).
-export async function syncQcSlack(remind = false): Promise<{ checked: number; replied: number; done: number; reminded: number; error?: string }> {
-  let reminded = 0
-  if (!process.env.SLACK_BOT_TOKEN) return { checked: 0, replied: 0, done: 0, reminded, error: "SLACK_BOT_TOKEN not set in Vercel" }
+// Case → Quality Checks page: the case's answers and status onto the row. No answer 72 h after the post = "Unverified,
+// do not scale" (TSA SA-OPS-02). Reading Slack and reminders are done by the case engine.
+export async function syncQcSlack(): Promise<{ checked: number; done: number; problems: number; unverified: number }> {
   const db = getServiceClient()
-  const { data, error } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").eq("status", "requested")
-  if (error) return { checked: 0, replied: 0, done: 0, reminded, error: error.message }
-  let checked = 0, replied = 0, done = 0
+  const { data } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").in("status", ["requested", "problem"])
+  let checked = 0, done = 0, problems = 0, unverified = 0
   for (const r of (data || []) as FlagRow[]) {
-    const d = r.data || {}
-    if (!d.slack_ts) continue
-    const channel = d.slack_channel || QC_CHANNEL_SHIPGOODS
-    let msgs: SlackMsg[]
-    try {
-      msgs = ((await slackApi("conversations.replies", { channel, ts: d.slack_ts, limit: 200 }, false)).messages || []) as SlackMsg[]
-    } catch (e) {
-      return { checked, replied, done, reminded, error: e instanceof Error ? e.message : String(e) }
-    }
+    const id = (r.data as { case_id?: number } | null)?.case_id
+    if (!id) continue
+    let c = await getCaseById(id)
+    if (!c) continue
     checked++
-    const answers = msgs.filter((m) => m.ts !== d.slack_ts && !m.bot_id && !m.subtype)
-    const last = answers[answers.length - 1]
-    const tick = (msgs.find((m) => m.ts === d.slack_ts)?.reactions || []).some((x) => DONE_REACTIONS.includes(x.name))
-    if (answers.length) replied++
-    const files = answers.flatMap((m) => m.files || [])
-    const photos = files.filter((f) => (f.mimetype || "").startsWith("image/")).length
-    const videos = files.filter((f) => (f.mimetype || "").startsWith("video/") || ["mp4", "mov", "webm"].includes(f.filetype || "")).length
-    const answered = answers.some((m) => (m.text || "").trim().length >= 2)
-    const complete = qcComplete(photos, videos, answered)
-    const finished = tick || complete
-    if (finished) done++
-    const next: QcData = {
-      ...d, replies: answers.length, synced_at: now(), photos, videos, answered,
-      last_reply_at: last ? new Date(Number(last.ts) * 1000).toISOString() : null,
-      last_reply: last?.text ? last.text.slice(0, 200) : null,
-      ...(finished ? { done_by: tick ? ("slack" as const) : ("reply" as const) } : {}),
-    }
-    // Reminder in the thread: checklist not complete QC_REPLY_HOURS after posting, then every
-    // QC_REMIND_EVERY_HOURS, at most QC_MAX_REMINDERS times
-    const hrs = (iso?: string) => (iso ? (Date.now() - Date.parse(iso)) / 3600000 : 0)
-    const sent = d.reminders || 0
-    const due = !finished && remind && sent < QC_MAX_REMINDERS && hrs(d.requested_at) >= QC_REPLY_HOURS
-      && (!d.last_reminder_at || hrs(d.last_reminder_at) >= QC_REMIND_EVERY_HOURS)
-    if (due) {
-      const missing = qcMissing(photos, videos, answered)
-      const text = answers.length
-        ? reminder(`Still missing: ${missing.join(", ")}.`)
-        : reminder("Still waiting for the photos.")
-      try {
-        await postText(channel, text, false, undefined, d.slack_ts)
-        next.reminders = sent + 1
-        next.last_reminder_at = now()
-        reminded++
-      } catch { /* try again on the next run */ }
-    }
-    if (finished && r.status !== "ok" && d.slack_ts) await postText(channel, solved("Check complete. Thanks!"), false, undefined, d.slack_ts).catch(() => null)
-    await db.from("cs_product_flags").update(finished ? { status: "ok", data: next, updated_at: now() } : { data: next })
-      .eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
+    if (c.overdue && c.status === "waiting_supplier") { c = await patchCase(c, { status: "unverified", note: "no answer in 72 h" }); unverified++ }
+    const status = c.status === "resolved" ? "ok" : (c.status === "waiting_keano" && !String(c.data.note || "").startsWith("all in")) || c.status === "unverified" ? "problem" : r.status
+    const photos = Number(c.data.photos || 0)
+    const next = { ...(r.data || {}), slack_channel: c.channel || undefined, slack_ts: c.ts || undefined, photos, answered: c.fields.some((f) => f.k === "Recommends for resale" && f.v !== "-"), synced_at: now(), ...(c.status === "unverified" ? { note: "No answer in 72 h: do not scale" } : {}) } as QcData
+    if (status === "ok") done++
+    if (status === "problem") problems++
+    if (status === r.status && JSON.stringify(next.slack_ts) === JSON.stringify(r.data?.slack_ts) && (r.data?.photos || 0) === photos) continue
+    await db.from("cs_product_flags").update({ status, data: next, updated_at: now() }).eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
   }
-  return { checked, replied, done, reminded }
+  return { checked, done, problems, unverified }
 }
 
-// Cron (every 2 hours, 08:30–20:30 Amsterdam): new 5-sales rows, post the next batch to Slack, then read the replies back
+// Cron (7 a day): new 5-in-7-days rows, open the next cases (max 3 per supplier per day), then copy case answers to the page
 export async function runQcTrigger(): Promise<Record<string, unknown>> {
   const added = await addNewRows()
   const slack = await postOpenToSlack()
-  const sync = await syncQcSlack(true)
+  const sync = await syncQcSlack()
   return { added: added.added, total_5_plus: added.total, ...slack, sync, errors: added.errors }
 }

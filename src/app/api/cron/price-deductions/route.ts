@@ -1,47 +1,21 @@
 import { NextRequest, NextResponse } from "next/server"
 import { runPriceSlack } from "@/lib/price-slack"
-import { runOverchargeSlack } from "@/lib/overcharge-slack"
-import { runAddressSlack, runShopifyAddressSlack } from "@/lib/address-slack"
-import { runAgreedSlack } from "@/lib/usadrop-agreed"
-import { runTrackingSlack } from "@/lib/tracking-slack"
-import { runCsLogSlack, runSupplierIssuesSlack } from "@/lib/backend-slack"
-import { runDisputeSlack } from "@/lib/dispute-slack"
+import { runCasesFull } from "@/lib/case-run"
 
 export const dynamic = "force-dynamic"
-export const maxDuration = 300 // price + address + agreed + open orders + CS log + USAdrop issues (Slack, every 2 h)
+export const maxDuration = 300
 
-// Every 2 hours in the day: read the supplier's replies in #price-deductions (one reminder after 48 h),
-// then post products that reached 20 (or 60) units in 30 days. See src/lib/price-slack.ts.
+// Every 2 hours (08:45–18:45): new volume-price asks (W8), then the full supplier-case run (slack-workflows.md): every
+// source (Shopify, 17TRACK, ShipGoods, CS log, invoices, USAdrop Issues) → cases → Slack. Chargebacks are NOT posted in
+// Slack any more (owner, 13 Dec 2026: done on the Disputes page).
 export async function GET(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   try {
     const price = await runPriceSlack()
-    // Every run (every 2 h): ShipGoods orders billed above the quote → #supplier-payments, each order once. Replaces the
-    // copy-and-WhatsApp box on COGS Invoices (owner, 13 Dec 2026). Billed below the quote is never posted (we paid less).
-    const overcharge = await runOverchargeSlack(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
-    const auth = { authorization: `Bearer ${process.env.CRON_SECRET}` }
-    const err = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })
-    // Every run (every 2 h): new address errors → #address-errors / #usadrop-address-errors (by order number), with a
-    // ready email for Angel. ShipGoods' feed, then Shopify's own address check for USAdrop orders (USAdrop has no feed)
-    const address = await runAddressSlack(req.nextUrl.origin, auth).catch(err)
-    const addressShopify = await runShopifyAddressSlack().catch(err)
-    // COGS-above-32% price requests are OFF (owner, 13 Dec 2026: "dont do these price request anymore"): a high COGS is
-    // fixed with our own price rules (28–32% COGS); paying more than quoted/agreed is still posted (overcharge + agreed).
-    // USAdrop quoted/billed above the agreed price or the order quote → #usadrop-supplier-payments, every run
-    // (owner, 12 Dec 2026: "every time we overpay"); each finding is posted only once
-    const agreed = await runAgreedSlack().catch(err)
-    // Open-order issues (no tracking 48 h+, tracking stuck 3+ days) → #open-orders / #usadrop-open-orders (by order number),
-    // one thread per order in the pinned format, later steps as replies in it (owner, 13 Dec 2026; src/lib/tracking-slack.ts)
-    const tracking = await runTrackingSlack().catch(err)
-    // Refunds / store credits with a supplier problem → #quality-check / #sizing / #order-updates / #open-orders (usadrop- twin
-    // by order number), and the USAdrop Issues page → #usadrop-open-orders / #usadrop-supplier-discussions (src/lib/backend-slack.ts)
-    const cslog = await runCsLogSlack().catch(err)
-    const issues = await runSupplierIssuesSlack(req.nextUrl.origin).catch(err)
-    // Chargebacks / inquiries → #cs-angel: one thread per dispute, deadline reminders (3 days, 24 h), outcome (owner, 13 Dec 2026)
-    const disputes = await runDisputeSlack(req.nextUrl.origin, auth).catch(err)
-    return NextResponse.json({ ...price, overcharge, address, addressShopify, agreed, tracking, cslog, issues, disputes })
+    const cases = await runCasesFull(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` })
+    return NextResponse.json({ price, cases })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

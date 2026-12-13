@@ -31,7 +31,7 @@ export async function middleware(req: NextRequest) {
 
   // The Supabase scheduler (supabase/live-sync-schedule.sql) calls the fast sync with its own key;
   // the route compares that key with the one in app_secrets, so only that exact call gets through.
-  if (pathname === "/api/live-sync" && req.method === "POST" && req.headers.get("authorization")?.startsWith("Bearer ")) {
+  if ((pathname === "/api/live-sync" || pathname === "/api/cases/run") && req.method === "POST" && req.headers.get("authorization")?.startsWith("Bearer ")) {
     return NextResponse.next()
   }
 

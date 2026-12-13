@@ -5,7 +5,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
 import { syncAgreedPrices } from "@/lib/usadrop-invoice-prices"
-import { loadAgreed, saveAgreed, findAboveAgreed, runAgreedSlack, storeFromLink, handleFromLink, type AgreedPrice } from "@/lib/usadrop-agreed"
+import { casesNow } from "@/lib/case-run"
+import { loadAgreed, saveAgreed, findAboveAgreed, storeFromLink, handleFromLink, type AgreedPrice } from "@/lib/usadrop-agreed"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
     // Agreed prices count as USAdrop prices for products without a quote or billed price (owner, 12 Dec 2026)
     const prices = await syncAgreedPrices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     revalidateTag("product-catalog"); revalidateTag("price-suggestions")
-    const slack = req.nextUrl.searchParams.get("post") ? await runAgreedSlack() : null
+    const slack = req.nextUrl.searchParams.get("post") ? await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }) : null
     return NextResponse.json({ ok: true, saved, slack, prices })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })

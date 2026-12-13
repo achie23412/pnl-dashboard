@@ -6,23 +6,22 @@
 // Follow-up lives in cs_product_flags with kind "price" (same row the page writes).
 import { getServiceClient } from "./supabase"
 import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
-import { postText, slackApi } from "./coach-report"
 import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 import { readStoredShipgoods } from "./shipgoods-store"
 import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
 import { usadropProductUnits } from "./usadrop-cogs"
 import { productInfo, NOT_A_PRODUCT } from "./qc-trigger"
 import { slackThreadUrl } from "./qc-constants"
-import { slackPost, reminder, solved, info, productRef, EMOJI } from "./slack-format"
-import { PRICE_TIERS, PRICE_REPLY_HOURS, PRICE_CHANNEL_SHIPGOODS, PRICE_CHANNEL_USADROP, tierOf, parsePriceReply, type PriceData } from "./price-deductions"
+import { storeName } from "./slack-format"
+import { openCase, patchCase, getCase, openCases, syncToSlack, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
+import { PRICE_TIERS, tierOf, type PriceData } from "./price-deductions"
 
 const MAX_POSTS = 5 // per run, so the supplier isn't flooded at once (the rest go next run)
-const MAX_REMINDERS = 1
 const usd = (n: number) => `$${n.toFixed(2)}`
 const now = () => new Date().toISOString()
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
-type Unit = { store: string; title: string; product_id: string; qty: number; cogs: number }
+type Unit = { store: string; title: string; product_id: string; qty: number; cogs: number; estimated?: boolean }
 type FlagRow = { store: string; product_title: string; status: string; note: string | null; data: PriceData | null }
 
 // Units and cost per product (store + title, same key as the page), last 30 days. Reads the saved
@@ -56,59 +55,53 @@ export async function priceUnits(): Promise<Unit[]> {
     const u = m.get(k) || { store: p.store, title: p.title, product_id: p.product_id || "", qty: 0, cogs: 0 }
     u.qty += p.qty
     u.cogs += p.cogs_usd
+    // USAdrop units without a USAdrop quote are costed at the store average: an estimate, never asked about in Slack
+    if (p.quoted_qty < p.qty) u.estimated = true
     if (!u.product_id && p.product_id) u.product_id = p.product_id
     m.set(k, u)
   }
   return Array.from(m.values())
 }
 
-async function channelFor(store: string): Promise<string> {
-  const sw = await loadUsadropSwitch()
-  return hasSwitched(sw, store) ? PRICE_CHANNEL_USADROP : PRICE_CHANNEL_SHIPGOODS
-}
+// W8 (slack-workflows.md): one case per product in #price-deductions (slack-cases.ts). The message is edited, never re-posted;
+// the 60-unit ask is a line in the same thread. The supplier's "Old price / New price / Valid from" is read back as an OFFER;
+// Keano clicks Agreed on Price Deductions, which closes the case ("Agreed …" in the thread).
+const HOW = "Answer here like this:\nOld price: 18.40\nNew price: 16.90\nFrom: 15 Dec"
 
-function message(u: Unit, avg: number, url: string | null, image: string | null, who: string): { text: string; blocks: unknown[] } {
-  const body = slackPost({
-    emoji: EMOJI["price-deductions"], what: `We sold ${productRef(u.title, u.store, url)} ${u.qty} times this month. We pay ${usd(avg)}.`,
-    todo: `${who}: can you give a better price?`, done: "agreed",
-  })
-  return {
-    text: `Volume price: ${u.title} (${u.store}), ${u.qty} sold in 30 days`,
-    blocks: [{ type: "section", text: { type: "mrkdwn", text: body }, ...(image ? { accessory: { type: "image", image_url: image, alt_text: u.title.slice(0, 200) } } : {}) }],
-  }
-}
-// First reply in the thread: how to answer (we read it automatically)
-const HOW = info("Reply like this: `Old price | New price | Valid from`\nExample: `18.40 | 16.90 | 15 Dec`")
-
-// Post one product and save it as "Asked supplier" with the thread
 async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
   const db = getServiceClient()
   const tier = tierOf(u.qty)
   const avg = u.qty ? u.cogs / u.qty : 0
-  const channel = await channelFor(u.store)
+  const sw = await loadUsadropSwitch()
+  const supplier: CaseSupplier = hasSwitched(sw, u.store) ? "usadrop" : "shipgoods"
   const info = u.product_id ? await productInfo(u.store, u.product_id).catch(() => ({ url: null, image: null })) : { url: null, image: null }
-  // A product asked before (tier 1) gets the next tier as a REPLY in its own thread, never a second post
-  let ts: string
-  if (prev?.data?.slack_ts && prev.data.slack_channel) {
-    await postText(prev.data.slack_channel, `${EMOJI["price-deductions"]} Now ${u.qty} sold this month (we pay ${usd(avg)}). Can you go lower?`, false, undefined, prev.data.slack_ts)
-    ts = prev.data.slack_ts
-  } else {
-    const msg = message(u, avg, info.url, info.image, channel === PRICE_CHANNEL_USADROP ? "USAdrop" : "ShipGoods")
-    ts = await postText(channel, msg.text, false, msg.blocks)
-    await postText(channel, HOW, false, undefined, ts).catch(() => null)
+  const key = `${u.store}|${u.title.slice(0, 300)}`
+  const fields = [
+    { k: "Sold last 30 days", v: String(u.qty) }, { k: "We pay now", v: `${usd(avg)} per unit (product + shipping)` },
+    ...(info.url ? [{ k: "Product", v: info.url }] : []),
+    { k: "Old price", v: "-" }, { k: "New price", v: "-" }, { k: "Valid from", v: "-" },
+    { k: "Action required", v: `${SUPPLIER_NAME[supplier]}, send your best volume price` },
+  ]
+  const r = await openCase({ kind: "price", key, supplier, store: u.store, product: u.title, title: `${u.title.slice(0, 150)} (${storeName(u.store)}) — Price request`, fields, firstLines: [HOW], data: { tier } })
+  // A higher tier for a product asked before: a line in its own thread, never a second message
+  if (!r.created && (r.case.data.tier as number || 0) < tier) {
+    await patchCase(r.case, { set: { "Sold last 30 days": String(u.qty), "We pay now": `${usd(avg)} per unit (product + shipping)` }, status: "waiting_supplier", note: null, line: `Now ${u.qty} sold in 30 days. Can you go lower?`, data: { tier } })
   }
+  const fresh = await getCase("price", key)
+  if (fresh) await syncToSlack(fresh)
+  const after = await getCase("price", key)
   const data: PriceData = {
     ...(prev?.data || {}),
     qty30: u.qty, avg_cost: Math.round(avg * 100) / 100, tier, product_id: u.product_id || undefined,
-    asked_tier: tier, slack_channel: prev?.data?.slack_ts ? prev.data.slack_channel || channel : channel, slack_ts: ts, requested_at: now(),
+    asked_tier: tier, slack_channel: after?.channel || undefined, slack_ts: after?.ts || undefined, requested_at: now(),
     replies: 0, last_reply: null, last_reply_at: null, reminders: 0, offered_old: null, offered_new: null, offered_by: null, valid_from: null,
   }
   const { error } = await db.from("cs_product_flags").upsert({
     kind: "price", store: u.store, product_title: u.title.slice(0, 300), status: "asked",
-    note: prev?.note ?? null, data: { ...data, asked_at: now() }, updated_at: now(),
+    note: prev?.note ?? null, data: { ...data, asked_at: now(), case_id: after?.id }, updated_at: now(),
   }, { onConflict: "kind,store,product_title" })
-  if (error) throw new Error(`Posted, but couldn't save the status: ${error.message}`)
-  return ts
+  if (error) throw new Error(`Saved the case, but couldn't save the status: ${error.message}`)
+  return after?.ts || ""
 }
 
 async function loadFlags(): Promise<Map<string, FlagRow>> {
@@ -122,7 +115,7 @@ async function loadFlags(): Promise<Map<string, FlagRow>> {
 function toAsk(units: Unit[], flags: Map<string, FlagRow>): Unit[] {
   return units.filter((u) => {
     const tier = tierOf(u.qty)
-    if (!tier) return false
+    if (!tier || u.estimated) return false // never ask with a guessed cost (USAdrop prices only)
     const f = flags.get(`${u.store}|${u.title.slice(0, 300)}`)
     const askedTier = f?.data?.asked_tier ?? (f ? Number(f.data?.tier) || 0 : 0)
     return tier > askedTier
@@ -155,76 +148,49 @@ export async function sendPriceAsk(store: string, title: string): Promise<{ ts: 
   const u = units.find((x) => x.store === store && x.title.slice(0, 300) === title)
   if (!u) throw new Error("No units for this product in the last 30 days (ShipGoods or USAdrop)")
   if (!tierOf(u.qty)) throw new Error(`Only ${u.qty} units in 30 days; ask from ${PRICE_TIERS[0]}`)
+  if (u.estimated) throw new Error("No USAdrop quote for all units yet: the cost would be a guess, so it's not asked")
   const prev = flags.get(`${store}|${title}`) || null
   if (prev?.data?.slack_ts && (prev.data.asked_tier || 0) >= tierOf(u.qty)) throw new Error("Already asked in Slack for this tier")
   const ts = await postOne(u, prev)
-  return { ts, url: slackThreadUrl(await channelFor(store), ts) }
+  const c = await getCase("price", `${store}|${title}`)
+  if (!ts || !c?.channel) throw new Error("Saved as a case; Slack posting is paused, so it's posted when the pause is off")
+  return { ts, url: slackThreadUrl(c.channel, ts) }
 }
 
-type SlackMsg = { ts: string; bot_id?: string; subtype?: string; text?: string }
-
-// Read every open thread back from Slack: a reply in the pinned format → Agreed with the new price.
-// Any other reply is shown on the page. No reply after 48 h → one reminder.
-export async function syncPriceSlack(remind = false): Promise<{ checked: number; replied: number; agreed: number; reminded: number; error?: string }> {
-  if (!process.env.SLACK_BOT_TOKEN) return { checked: 0, replied: 0, agreed: 0, reminded: 0, error: "SLACK_BOT_TOKEN not set in Vercel" }
+// Case ⇄ Price Deductions page: the supplier's offer (read by slack-cases.ts) shows on the page; Agreed on the page closes
+// the case with "Agreed …" in the thread. Replies, reminders and the Slack read are done by the case engine.
+export async function syncPriceSlack(): Promise<{ checked: number; offers: number; agreed: number; error?: string }> {
   const db = getServiceClient()
-  const { data, error } = await db.from("cs_product_flags").select("store,product_title,status,note,data").eq("kind", "price").eq("status", "asked")
-  if (error) throw new Error(error.message)
-  let checked = 0, replied = 0, agreed = 0, reminded = 0
-  for (const r of (data || []) as FlagRow[]) {
-    const d = r.data || {}
-    if (!d.slack_ts || !d.slack_channel) continue
-    let msgs: SlackMsg[]
-    try {
-      msgs = ((await slackApi("conversations.replies", { channel: d.slack_channel, ts: d.slack_ts, limit: 200 }, false)).messages || []) as SlackMsg[]
-    } catch (e) {
-      return { checked, replied, agreed, reminded, error: e instanceof Error ? e.message : String(e) }
-    }
+  const { data, error } = await db.from("cs_product_flags").select("store,product_title,status,note,data").eq("kind", "price")
+  if (error) return { checked: 0, offers: 0, agreed: 0, error: error.message }
+  const flags = new Map(((data || []) as FlagRow[]).map((r) => [`${r.store}|${r.product_title}`, r]))
+  let checked = 0, offers = 0, agreed = 0
+  const cases = [...(await openCases(["price"])), ...((await db.from("slack_cases").select("*").eq("kind", "price").gte("closed_at", new Date(Date.now() - 3 * 86400000).toISOString())).data || []) as Case[]]
+  for (const c of cases) {
+    const f = flags.get(c.key)
+    if (!f) continue
     checked++
-    // Only replies since this ask: a thread can hold an earlier tier's answer (the 60-unit ask is a reply in the same thread)
-    const since = d.requested_at ? Date.parse(d.requested_at) / 1000 - 5 : 0
-    const answers = msgs.filter((m) => m.ts !== d.slack_ts && !m.bot_id && !m.subtype && Number(m.ts) >= since)
-    const next: PriceData = { ...d }
-    let status = r.status
-    if (answers.length) {
-      replied++
-      const last = answers[answers.length - 1]
-      next.replies = answers.length
-      next.last_reply = String(last.text || "").slice(0, 500)
-      next.last_reply_at = new Date(Number(last.ts) * 1000).toISOString()
-      // The newest reply in the format wins (the supplier may correct an earlier one)
-      for (const a of answers.slice().reverse()) {
-        const p = parsePriceReply(String(a.text || ""))
-        if (!p) continue
-        next.offered_old = p.old
-        next.offered_new = p.next
-        next.offered_by = p.supplier
-        next.valid_from = p.validFrom
-        next.agreed_price = p.next
-        next.done_by = "slack"
-        status = "agreed"
-        agreed++
-        if (r.status !== "agreed") await postText(d.slack_channel, solved(`New price saved: ${usd(p.next)}${p.validFrom ? ` from ${p.validFrom}` : ""}. Thanks!`), false, undefined, d.slack_ts).catch(() => null)
-        break
-      }
-    } else if (remind && d.requested_at && Date.now() - Date.parse(d.requested_at) > PRICE_REPLY_HOURS * 3600000 && (d.reminders || 0) < MAX_REMINDERS) {
-      try {
-        await postText(d.slack_channel, reminder("Still waiting for your price. Reply like: `18.40 | 16.90 | 15 Dec`"), false, undefined, d.slack_ts)
-        next.reminders = (d.reminders || 0) + 1
-        next.last_reminder_at = now()
-        reminded++
-      } catch { /* try again next run */ }
+    const offer = c.data.offer as { old?: string; next?: string; valid_from?: string } | undefined
+    const d = f.data || {}
+    if (offer?.next && Number(offer.next) !== d.offered_new) {
+      offers++
+      await db.from("cs_product_flags").update({ data: { ...d, offered_old: offer.old ? Number(offer.old) : null, offered_new: Number(offer.next), valid_from: offer.valid_from || null, done_by: "slack", last_reply_at: now() }, updated_at: now() })
+        .eq("kind", "price").eq("store", f.store).eq("product_title", f.product_title)
     }
-    if (JSON.stringify(next) === JSON.stringify(d) && status === r.status) continue
-    await db.from("cs_product_flags").update({ status, data: { ...next, ...(status === "agreed" ? { agreed_at: now() } : {}) }, updated_at: now() })
-      .eq("kind", "price").eq("store", r.store).eq("product_title", r.product_title)
+    if (f.status === "agreed" && !c.closed_at) {
+      agreed++
+      const p = Number(d.agreed_price)
+      await patchCase(c, { status: "resolved", note: p ? `agreed ${usd(p)}` : "agreed", line: `Agreed: ${p ? usd(p) : "your price"}${d.valid_from ? ` from ${d.valid_from}` : ""}. Thanks!`, set: p ? { "New price": usd(p) } : {} })
+    }
   }
-  return { checked, replied, agreed, reminded }
+  return { checked, offers, agreed }
 }
 
 // Cron: read replies (and remind), then post the next products
+// Owner, 13 Dec 2026 ("use it exact same" as Arthur & Bryan): prices are asked in the daily PRICES list (case-costs.ts:
+// cost share too high, or 5+ sold in 7 days without a price) and in the best-seller check ("can you do a better price?").
+// The separate 20/60-units volume asks are no longer posted by themselves; "Send to Slack" on Price Deductions still works.
 export async function runPriceSlack() {
-  const sync = await syncPriceSlack(true).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
-  const post = await postPriceAsks().catch((e) => ({ posted: 0, waiting: 0, slack_errors: [e instanceof Error ? e.message : String(e)] }))
-  return { sync, post }
+  const sync = await syncPriceSlack().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+  return { sync, post: { posted: 0, waiting: 0, slack_errors: [] as string[], note: "volume asks only by hand (daily PRICES list instead)" } }
 }

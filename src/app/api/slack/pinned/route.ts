@@ -2,8 +2,9 @@ import { NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { postText, slackApi } from "@/lib/coach-report"
-import { TOPICS, TEAM_CHANNELS, channelId, channelName, type Supplier } from "@/lib/slack-channels"
-import { pinnedText, pinnedTextAngel } from "@/lib/slack-format"
+import { channelId } from "@/lib/slack-channels"
+import { CASE_TOPICS, channelNameFor, type Supplier } from "@/lib/slack-cases"
+import { casePin, quotationsPin } from "@/lib/slack-pins"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 120
@@ -31,6 +32,12 @@ async function unpinOld(channel: string, keepTs: string): Promise<number> {
   return removed
 }
 
+// GET (owner): the pin texts, nothing posted (show them first)
+export async function GET() {
+  if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+  return NextResponse.json({ pins: CASE_TOPICS.flatMap((t) => (["shipgoods", "usadrop"] as Supplier[]).map((s) => ({ channel: channelNameFor(t, s), text: casePin(t, s) }))).concat([{ channel: "usadrop-quotations", text: quotationsPin() }]) })
+}
+
 export async function POST(req: Request) {
   const doUnpin = new URL(req.url).searchParams.get("unpin_old") === "1"
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
@@ -40,12 +47,17 @@ export async function POST(req: Request) {
   const saved: Record<string, { channel: string; ts: string }> = ((kv.data?.result as { posts?: Record<string, { channel: string; ts: string }> } | null)?.posts || {})
 
   const jobs: { name: string; text: string }[] = []
-  for (const topic of TOPICS) {
+  // The case chats (slack-cases.ts). #order-status is the renamed #open-orders: its saved pin is edited, not re-posted.
+  // #cs-angel keeps its pin as it is (chargebacks stay on the Disputes page, owner 13 Dec 2026).
+  for (const topic of CASE_TOPICS) {
     for (const sup of ["shipgoods", "usadrop"] as Supplier[]) {
-      jobs.push({ name: channelName(topic, sup), text: pinnedText(topic, sup === "usadrop" ? "USAdrop" : "ShipGoods") })
+      const name = channelNameFor(topic, sup)
+      if (!saved[name] && topic === "order-status") { const old = saved[sup === "usadrop" ? "usadrop-open-orders" : "open-orders"]; if (old) saved[name] = old }
+      jobs.push({ name, text: casePin(topic, sup) })
     }
   }
-  for (const name of TEAM_CHANNELS) if (name === "cs-angel") jobs.push({ name, text: pinnedTextAngel() })
+  // Coach Kevin's quotation chat (USAdrop only)
+  jobs.push({ name: "usadrop-quotations", text: quotationsPin() })
 
   const results: { channel: string; action: string; error?: string }[] = []
   for (const j of jobs) {
