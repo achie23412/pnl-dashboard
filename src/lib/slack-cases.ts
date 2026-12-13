@@ -120,7 +120,8 @@ export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "s
   const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
   if (c.kind !== "announcement") lines.push(`Status: ${statusText(c)}`)
   if (c.status === "waiting_supplier" && c.kind !== "announcement" && c.kind !== "overflow" && !c.closed_at) lines.push("_Answer in this thread._")
-  return lines.join("\n")
+  // Slack shows "#120684" (6 digits = a hex colour) with a colour swatch: order numbers go without "#" in Slack
+  return lines.join("\n").replace(/(^|[\s(·])#(\d{3,8})\b/g, "$1$2")
 }
 
 // ---- Supplier holidays (W13): days in a holiday don't count towards that supplier's deadlines ----
