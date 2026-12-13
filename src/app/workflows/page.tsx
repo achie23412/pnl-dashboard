@@ -3,6 +3,7 @@
 // and team workflows the workers run by hand, with the email routing and Slack channel for each.
 import { Fragment, useEffect, useState } from "react"
 import { CS_POLICY, CS_RULES, CS_FLOWS, CS_OPEN, PLAYBOOK_URL } from "@/lib/cs-handbook"
+import SlackThreadsPanel from "@/components/SlackThreadsPanel"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -508,7 +509,7 @@ function PinnedButton() {
   const run = async () => {
     setBusy(true); setOut(null)
     try {
-      const r = await fetch("/api/slack/pinned", { method: "POST" })
+      const r = await fetch("/api/slack/pinned?unpin_old=1", { method: "POST" })
       const j = await r.json()
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
       const res = (j.results || []) as { channel: string; action: string; error?: string }[]
@@ -523,7 +524,7 @@ function PinnedButton() {
       <button onClick={run} disabled={busy} className="rounded-md px-3 py-1.5 font-semibold" style={{ border: "1px solid var(--border)", color: "var(--text)", opacity: busy ? 0.6 : 1 }}>
         {busy ? "Updating Slack…" : "Update the pinned posts in Slack"}
       </button>
-      <span>Owner only. Posts the &quot;how this channel works&quot; explanation in all 17 channels and pins it; running it again edits the same post. Unpin the old pinned posts yourself.</span>
+      <span>Owner only. Posts the &quot;how this channel works&quot; explanation in all 17 channels and pins it, and unpins the old pinned posts; running it again edits the same post.</span>
       {out && <span style={{ color: "var(--text)" }}>{out}</span>}
     </div>
   )
@@ -748,6 +749,7 @@ export default function WorkflowsPage() {
           </Panel>
           <div id="slack-sop" />
           <PinnedButton />
+          <SlackThreadsPanel />
           <Panel title="Slack channels: how each chat works (SOP)" sub="Every bot post has the same 4 lines (ISSUE · order or product / What's wrong / What we need / Reply in this thread · ✅). One post per order or product, ever: reminders and updates are replies in its thread. Supplier topics have two twin channels: #usadrop-… for the Google stores (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all) and the same name without usadrop- for ShipGoods (Lumé and older Google orders). The order number decides which one. Always answer in the post's thread." pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">

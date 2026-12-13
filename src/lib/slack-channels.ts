@@ -34,6 +34,12 @@ const KNOWN: Record<string, string> = {
   "cs-angel": "C0CQ0QC5J9F",
 }
 
+// Channel name for a channel id (the ids above; env overrides are matched too)
+export function channelNameOf(id: string): string | null {
+  for (const [name, cid] of Object.entries(KNOWN)) if (process.env[`SLACK_CH_${name.toUpperCase().replace(/-/g, "_")}`] === id || cid === id) return name
+  return null
+}
+
 // Who ships this order: USAdrop from the store's switch order number on, ShipGoods before it
 export function supplierForOrder(sw: UsadropSwitch, store: string, orderDay: string, orderName: string | null | undefined): Supplier {
   return isUsadropOrder(sw, store, orderDay, orderName) ? "usadrop" : "shipgoods"

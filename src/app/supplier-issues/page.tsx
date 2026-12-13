@@ -9,6 +9,7 @@
 // Data: supplier_issues table + private "supplier-issues" photo bucket (supabase/supplier-issues.sql).
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react"
 import { PageShell } from "@/components/PageShell"
+import SlackThreadsPanel from "@/components/SlackThreadsPanel"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
@@ -171,6 +172,8 @@ export default function SupplierIssuesPage() {
         </div>
       )}
       <div className="mt-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>Click a row to see the photos, the alternative and the messages. Orange rows wait on you.</div>
+      <div className="mt-4" />
+      <SlackThreadsPanel title="Our Slack posts to USAdrop (in sync with this dashboard)" />
     </PageShell>
   )
 }

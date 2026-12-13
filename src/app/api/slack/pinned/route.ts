@@ -13,7 +13,26 @@ export const maxDuration = 120
 // running it again EDITS that post (chat.update) instead of posting a new one. Old pins by people are left alone.
 const KV = "slack-pinned"
 
-export async function POST() {
+// Old pins: messages in the channel's recent history that are pinned (Slack marks them with pinned_to) and are not the
+// bot's current pinned post. Read with groups:history, removed with pins:write. ?unpin_old=1 only.
+async function unpinOld(channel: string, keepTs: string): Promise<number> {
+  let removed = 0
+  let cursor: string | undefined
+  for (let page = 0; page < 10; page++) {
+    const j = await slackApi("conversations.history", { channel, limit: 200, ...(cursor ? { cursor } : {}) }, false) as { messages?: { ts: string; pinned_to?: string[] }[]; response_metadata?: { next_cursor?: string } }
+    for (const m of j.messages || []) {
+      if (m.ts === keepTs || !(m.pinned_to || []).includes(channel)) continue
+      await slackApi("pins.remove", { channel, timestamp: m.ts }, true)
+      removed++
+    }
+    cursor = j.response_metadata?.next_cursor || undefined
+    if (!cursor) break
+  }
+  return removed
+}
+
+export async function POST(req: Request) {
+  const doUnpin = new URL(req.url).searchParams.get("unpin_old") === "1"
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
   if (!process.env.SLACK_BOT_TOKEN) return NextResponse.json({ error: "SLACK_BOT_TOKEN not set in Vercel" }, { status: 500 })
   const db = getServiceClient()
@@ -57,6 +76,9 @@ export async function POST() {
         if (/already_pinned/.test(m)) action += " (already pinned)"
         else results.push({ channel: j.name, action: `${action}, NOT pinned`, error: /pins:write/.test(m) ? "the app needs the pins:write scope (api.slack.com → your app → OAuth & Permissions → add pins:write → reinstall)" : m })
         if (!/already_pinned/.test(m)) continue
+      }
+      if (doUnpin) {
+        try { const n = await unpinOld(channel, ts); action += ` · ${n} old pin${n === 1 ? "" : "s"} removed` } catch (e) { results.push({ channel: j.name, action, error: `unpin old: ${e instanceof Error ? e.message : String(e)}` }); continue }
       }
       results.push({ channel: j.name, action })
     } catch (e) {

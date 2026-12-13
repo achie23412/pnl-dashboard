@@ -14,6 +14,8 @@ export async function middleware(req: NextRequest) {
   // login/me must work before logging in
   if (
     cronRoute ||
+    // Slack's event calls: the route checks Slack's signature (SLACK_SIGNING_SECRET) itself
+    (pathname === "/api/slack/events" && req.method === "POST") ||
     pathname.startsWith("/api/auth") ||
     pathname === "/login" ||
     pathname.startsWith("/_next") ||

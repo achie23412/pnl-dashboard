@@ -129,7 +129,7 @@ const PIN: Record<Topic, Pin> = {
     purpose: "Asking for a better price when a product sells a lot.",
     posts: ["A product that sold 20 units in 30 days (bot). At 60 units the bot asks again as a reply in the same thread."],
     example: (who) => ({ emoji: EMOJI["price-deductions"], issue: "Volume price request", key: productKey("Oversized Wool Coat", "Walsh & Farley"), wrong: "nothing wrong: we sold *24 units* in 30 days and pay *$18.40* per unit now.", need: "your best price at this volume, as: `Old price | New price | Supplier | Valid from`", within: "48 h", done: "price agreed" }),
-    supplier: ["Reply in the thread within 48 h in this exact format: `Old price | New price | Supplier | Valid from` (the dashboard reads it)."],
+    supplier: ["Reply in the thread within 48 h in this exact format: `Old price | New price | Supplier | Valid from` (we read it automatically)."],
     cs: ["Nothing to do. Keano follows these up."],
     done: "price agreed",
     reminders: "1 reminder after 48 h",
@@ -158,8 +158,21 @@ const PIN: Record<Topic, Pin> = {
 
 const list = (xs: string[]) => xs.map((x) => `   • ${x}`)
 
+// ShipGoods has no dashboard login: their channels are one way (our info → ShipGoods), so nothing in their pinned post
+// points to a dashboard page. USAdrop works in the dashboard too: their chat and their login are one living thing.
+const DASHBOARD = /USAdrop Issues|the page|on the page/i
 export function pinnedText(topic: Topic, supplierName: string): string {
-  const p = PIN[topic]
+  const usadrop = supplierName === "USAdrop"
+  const base = PIN[topic]
+  const p: Pin = usadrop ? base : {
+    ...base,
+    posts: base.posts.filter((x) => !DASHBOARD.test(x)).length ? base.posts.filter((x) => !DASHBOARD.test(x)) : ["Questions from us about products or stock that are not about one order"],
+    supplier: base.supplier.map((x) => (DASHBOARD.test(x) ? "Answer in the thread; we reply in the same thread." : x)),
+    example: (who) => { const e = base.example(who); return { ...e, need: e.need.replace(/ on the page; Keano's decision follows in this thread\./, "; we reply in this thread.") } },
+  }
+  const sync = usadrop
+    ? "*USAdrop + dashboard = one:* everything here is also on your dashboard login (USAdrop Issues, Ready for Quotation), and your replies and ✅ here show on our dashboard."
+    : "*ShipGoods:* you don't need the dashboard. Everything you need comes here in Slack; just answer in the thread."
   return [
     `${EMOJI[topic]} *${p.title}*`,
     `_Pinned · how this channel works · kept up to date by the dashboard_`,
@@ -181,6 +194,7 @@ export function pinnedText(topic: Topic, supplierName: string): string {
     "*Posting yourself (CS or supplier)?* Use the same 4 lines: EMOJI *ISSUE* · `#Order | Store | Order date` / *What's wrong:* … / *What we need:* … / Reply in this thread within … · ✅ = …",
     `*Never twice:* one post per order or product. Anything later is a reply in its thread (⏰ Reminder, 🔄 Update, ✅ Solved). Reminders: ${p.reminders}.`,
     `*✅ on the post* = ${p.done}.`,
+    sync,
   ].join("\n")
 }
 

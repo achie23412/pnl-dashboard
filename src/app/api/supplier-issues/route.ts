@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
+import { runSupplierIssuesSlack } from "@/lib/backend-slack"
 import { ISSUE_STORES, PROBLEMS, SETUP_HINT, type IssueMessage, type SupplierIssue } from "@/lib/supplier-issues"
 
 export const dynamic = "force-dynamic"
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
     messages: details ? [{ by, text: details, at: now }] : [],
   }).select("*").single()
   if (error) return err(error)
+  // Dashboard → Slack right away: the new issue gets its Slack post now
+  await runSupplierIssuesSlack(req.nextUrl.origin).catch(() => null)
   return NextResponse.json({ issue: data })
 }
 
@@ -123,5 +126,7 @@ export async function PATCH(req: NextRequest) {
   if (text && patch.status === undefined && issue.status !== "resolved") patch.status = role === "supplier" ? "waiting_owner" : "waiting_supplier"
   const { data, error } = await db.from("supplier_issues").update(patch).eq("id", id).select("*").single()
   if (error) return err(error)
+  // Dashboard → Slack right away: the message, decision or "resolved" goes into the issue's Slack thread now
+  await runSupplierIssuesSlack(req.nextUrl.origin).catch(() => null)
   return NextResponse.json({ issue: data })
 }
