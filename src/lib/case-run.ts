@@ -52,7 +52,7 @@ export async function runCasesQuick(origin: string): Promise<Record<string, unkn
 }
 
 // Every case whose Slack message differs from the table, has thread lines waiting, or isn't posted yet
-const NEW_PER_CHAT_PER_RUN = 5
+const NEW_PER_CHAT_PER_RUN = 2 // owner 13 Dec: "don't overdo it" (max 8 new an hour per chat)
 export async function pushAll(): Promise<{ posted: number; edited: number; lines: number; errors: string[] }> {
   const out = { posted: 0, edited: 0, lines: 0, errors: [] as string[] }
   if (await slackPaused()) return out

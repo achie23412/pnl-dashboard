@@ -17,7 +17,7 @@ import { openCase, patchCase, getCase, openCases, syncToSlack, SUPPLIER_NAME, ty
 import { PRICE_TIERS, tierOf, type PriceData } from "./price-deductions"
 import { saveAgreed, handleFromLink } from "./usadrop-agreed"
 
-const MAX_POSTS = 5 // per run, so the supplier isn't flooded at once (the rest go next run)
+const MAX_POSTS = 2 // per run, so the supplier isn't flooded at once (the rest go next run)
 const usd = (n: number) => `$${n.toFixed(2)}`
 const now = () => new Date().toISOString()
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
