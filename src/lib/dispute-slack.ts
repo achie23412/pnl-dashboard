@@ -12,6 +12,7 @@ import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
 import { channelId } from "./slack-channels"
 import type { Dispute } from "@/app/api/disputes/route"
+import { slackPost, reminder, solved, update, orderKey, EMOJI } from "./slack-format"
 
 const KV = "dispute-threads"
 const CHANNEL = "cs-angel"
@@ -30,13 +31,13 @@ function rootPost(d: Dispute, origin: string): string {
   const kind = /CHARGEBACK/i.test(d.type) ? "Chargeback" : /INQUIRY/i.test(d.type) ? "Inquiry" : d.type
   const left = hoursLeft(d)
   const due = d.evidence_due_by ? `${day(d.evidence_due_by)}${left != null ? ` (${left <= 0 ? "passed" : left < 48 ? `${Math.max(1, Math.round(left))} h left` : `${Math.floor(left / 24)} days left`})` : ""}` : "no deadline in Shopify"
-  const mention = process.env.SLACK_ANGEL_MENTION ? `${process.env.SLACK_ANGEL_MENTION} ` : "Angel: "
-  return [
-    `:rotating_light: *${kind}: ${d.store} ${d.order_name || "(no order)"}* · ${money(d)} · ${d.reason ? d.reason.replace(/_/g, " ").toLowerCase() : "reason not given"}${d.network_reason_code ? ` (code ${d.network_reason_code})` : ""}`,
-    `Opened ${d.initiated_at ? day(d.initiated_at) : "?"} · status ${d.status.replace(/_/g, " ").toLowerCase()} · *evidence due ${due}*`,
-    `${mention}don't offer money or argue with the customer. Tell Keano today, collect tracking, proof of delivery and the emails on the Disputes page and send it before the deadline. ✅ on this post = evidence sent.`,
-    [d.admin_url ? `<${d.admin_url}|Order in Shopify>` : "", `<${origin}/disputes|Disputes page>`].filter(Boolean).join(" · "),
-  ].join("\n")
+  return slackPost({
+    emoji: EMOJI.dispute, issue: kind, key: d.order_name ? orderKey(d.order_name, d.store, d.initiated_at) : `\`no order | ${d.store} | ${d.initiated_at ? day(d.initiated_at) : "?"}\``,
+    wrong: `the customer disputed ${money(d)} with the bank (${d.reason ? d.reason.replace(/_/g, " ").toLowerCase() : "reason not given"}${d.network_reason_code ? `, code ${d.network_reason_code}` : ""}). *Evidence due ${due}.*`,
+    need: "Angel: don't offer money or argue with the customer. Tell Keano today, collect tracking, proof of delivery and the emails on the Disputes page and send it before the deadline.",
+    mention: process.env.SLACK_ANGEL_MENTION || undefined, done: "evidence sent",
+    links: [{ label: "Order in Shopify", url: d.admin_url }, { label: "Disputes page", url: `${origin}/disputes` }],
+  })
 }
 
 export async function runDisputeSlack(origin: string, headers: Record<string, string>): Promise<{ posted: number; replies: number; errors: string[] }> {
@@ -85,12 +86,12 @@ export async function runDisputeSlack(origin: string, headers: Record<string, st
     const due: { step: Step; text: string }[] = []
     const left = hoursLeft(d)
     if (OPEN.has(d.status) && !evidenceSent(d) && left != null && left > 0) {
-      if (left <= 72) due.push({ step: "due_3d", text: `:alarm_clock: Evidence due ${day(d.evidence_due_by!)}: ${Math.floor(left / 24) >= 1 ? `${Math.floor(left / 24)} day(s)` : `${Math.round(left)} h`} left and nothing sent yet. Send it from the Disputes page.` })
-      if (left <= 24) due.push({ step: "due_1d", text: `:rotating_light: Evidence due in ${Math.max(1, Math.round(left))} h and nothing sent yet. Send it today or we lose ${money(d)} plus the fee.` })
+      if (left <= 72) due.push({ step: "due_3d", text: reminder(1, 2, `evidence due ${day(d.evidence_due_by!)}: ${Math.floor(left / 24) >= 1 ? `${Math.floor(left / 24)} day(s)` : `${Math.round(left)} h`} left and nothing sent yet. Send it from the Disputes page.`) })
+      if (left <= 24) due.push({ step: "due_1d", text: reminder(2, 2, `evidence due in ${Math.max(1, Math.round(left))} h and nothing sent yet. Send it today or we lose ${money(d)} plus the fee.`) })
     }
     if (!OPEN.has(d.status)) {
       const outcome = d.status.replace(/_/g, " ").toLowerCase()
-      due.push({ step: "final", text: `${d.status === "WON" ? ":white_check_mark:" : ":x:"} Dispute closed: ${outcome}${d.finalized_on ? ` (${day(d.finalized_on)})` : ""}.` })
+      due.push({ step: "final", text: (d.status === "WON" ? solved : update)(`dispute closed: ${outcome}${d.finalized_on ? ` (${day(d.finalized_on)})` : ""}.`) })
     }
     for (const r of due) {
       if (!(await claim(d, r.step))) continue

@@ -60,7 +60,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
         ch: "#usadrop-open-orders · #open-orders",
         what: "Orders that are not shipped yet: no tracking, open too long, or a sizing issue on an order.",
         bot: "Every paid order with no tracking after 48 hours gets ONE post (its own thread). Reminders come as replies in that thread, each once: 3 days, 5 days (past the ship time), 7 days (over the limit). When tracking appears the bot replies \"Tracking added\". Also posted here: a refund logged as \"Out of stock\", and every USAdrop Issues page issue with an order number (both as a reply in the order's thread when it has one).",
-        format: "#Order | Store | Order date | Issue | Tracking. Supplier replies within 24 h with the reason and the expected ship date. Orders ship within 5 days, never unfulfilled longer than 7 days. ✅ on the post = shipped / resolved.",
+        format: "Every bot post: EMOJI ISSUE · #Order | Store | Order date (or Product | Store) / What's wrong / What we need / Reply in this thread within … · ✅ = done. Later steps are replies in that thread (⏰ Reminder, 🔄 Update, ✅ Solved), never a new post. Orders ship within 5 days, never unfulfilled longer than 7 days.",
         steps: [
           "Read the supplier's answer in each thread. No answer after 24 hours: reply in the thread and tag the supplier.",
           "The customer emails about it: give the ship date the supplier gave (never guess one).",
@@ -75,8 +75,8 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       {
         ch: "#usadrop-address-errors · #address-errors",
         what: "Orders that can't ship because the address is wrong or incomplete.",
-        bot: "Each new address error is posted with the customer's name, email, phone, the address as entered and a ready-to-send email. ShipGoods: from ShipGoods' address-error feed. USAdrop (no feed): every USAdrop order not shipped yet that Shopify's own address check marks as an invalid address. USAdrop can also post a wrong address here themselves: same steps.",
-        format: "Store #order · name · email · phone, \"Address as entered\", the problem, and the email text",
+        bot: "One post per order. Each new address error is posted with the customer's name, email, phone, the address as entered and a ready-to-send email. ShipGoods: from ShipGoods' address-error feed. USAdrop (no feed): every USAdrop order not shipped yet that Shopify's own address check marks as an invalid address. USAdrop can also post a wrong address here themselves: same steps.",
+        format: "Every bot post: EMOJI ISSUE · #Order | Store | Order date (or Product | Store) / What's wrong / What we need / Reply in this thread within … · ✅ = done. Later steps are replies in that thread (⏰ Reminder, 🔄 Update, ✅ Solved), never a new post. The customer email is the first reply in the thread.",
         steps: [
           "Copy the email from the post and send it to the customer the same day (from the store's inbox).",
           "When the customer answers: put the corrected address in the post's thread for the supplier.",
@@ -90,7 +90,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
         ch: "#usadrop-quality-check · #quality-check",
         what: "Quality: checks on products that sell, and broken, wrong or damaged items.",
         bot: "Every product that reaches 5 sales gets one post with the quality checklist. The supplier answers in the thread within 48 hours (photos of fabric, stitching, size chart, on-model, daylight colour, packaging, and if they recommend it). The Quality Checks page reads the answer. And every refund or store credit you log as Not as described, Damaged, Bad quality, Wrong item, Missing item or Extra item is posted here by itself (one post per order: order, product, what happened, tracking).",
-        format: "Quality check: product · store · sales, link and photo, then the 8-point checklist",
+        format: "Every bot post: EMOJI ISSUE · #Order | Store | Order date (or Product | Store) / What's wrong / What we need / Reply in this thread within … · ✅ = done. Later steps are replies in that thread (⏰ Reminder, 🔄 Update, ✅ Solved), never a new post. The quality check lists the 8 points under What's wrong.",
         steps: [
           "A customer sends a broken, wrong or damaged item: get a photo and log the refund (or store credit) with the right reason and what happened. The bot posts it here; then add the customer's photos in that post's thread.",
           "Same product with 2 complaints in 7 days: it shows on Risky Products; tell the supplier in that product's thread.",
@@ -103,7 +103,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
         ch: "#usadrop-order-updates · #order-updates",
         what: "Shipped orders with a problem: lost, late, stuck tracking, returned to sender.",
         bot: "Tracking problems by themselves: every shipped order (3+ days) that 17TRACK, the carrier's real scans, shows as Exception, Delivery failure, Expired or with no carrier scan for 3+ days gets one post (or a reply in the order's thread if it already has one), and \"Delivered\" when it arrives. And every refund or store credit you log as Never received, Delay in delivery, No track and trace, Returned to sender, Returned order, Refused / not collected or Return to China is posted here by itself, with the order's tracking from Shopify (one post per order; a second problem on the same order is a reply).",
-        format: "#Order | Store | Order date | Issue | Tracking, then the product and what happened",
+        format: "Every bot post: EMOJI ISSUE · #Order | Store | Order date (or Product | Store) / What's wrong / What we need / Reply in this thread within … · ✅ = done. Later steps are replies in that thread (⏰ Reminder, 🔄 Update, ✅ Solved), never a new post.",
         steps: [
           "Read the supplier's answer in each tracking-problem thread; no answer after 24 hours: reply and tag the supplier.",
           "Delivered but the customer has nothing: open Supplier Cases, add the order number and tracking.",
@@ -118,7 +118,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
         ch: "#usadrop-sizing · #sizing",
         what: "Size problems on products: wrong size chart, runs small/big, wrong size sent.",
         bot: "Every refund or store credit you log as Too small, Too big or Wrong size received is posted here by itself (order, product and size, what happened), asking the supplier for the real measurements.",
-        format: "#Order | Store | Order date | Issue | Tracking, then the product (size) and what happened",
+        format: "Every bot post: EMOJI ISSUE · #Order | Store | Order date (or Product | Store) / What's wrong / What we need / Reply in this thread within … · ✅ = done. Later steps are replies in that thread (⏰ Reminder, 🔄 Update, ✅ Solved), never a new post.",
         steps: [
           "Log the refund with the exact sizing reason and the customer's measurements or size in the note: the bot posts it.",
           "Wrong size sent (not what was ordered): it's a supplier error, full remedy for the customer; post the order number and photo of the label here.",
@@ -130,8 +130,8 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
       {
         ch: "#usadrop-price-deductions · #price-deductions",
         what: "Asking the supplier for a better price.",
-        bot: "Products that reach 20 units in 30 days (and again at 60) and products with COGS above 32% (max 5 a day) are posted, one per product. The supplier replies in the thread; no reply in 48 hours = one reminder by the bot.",
-        format: "Supplier's reply: Old price | New price | Supplier | Valid from (the dashboard reads it into Price Deductions)",
+        bot: "Volume price requests only: a product that reaches 20 units in 30 days gets one post; at 60 units the bot asks again as a reply in the same thread. The supplier replies in the thread; no reply in 48 hours = one reminder. No more requests because COGS is above 32% (owner, 13 Dec 2026): a high COGS is fixed with our own price.",
+        format: "Every bot post: EMOJI ISSUE · #Order | Store | Order date (or Product | Store) / What's wrong / What we need / Reply in this thread within … · ✅ = done. Later steps are replies in that thread (⏰ Reminder, 🔄 Update, ✅ Solved), never a new post. Supplier's reply: Old price | New price | Supplier | Valid from (the dashboard reads it into Price Deductions).",
         steps: [
           "Nothing to do for the team: the owner follows these up on the Price Deductions page.",
           "The supplier asks a question in a thread: tag Keano.",
@@ -143,7 +143,7 @@ const SLACK_SOP: { group: string; note: string; channels: SlackSop[] }[] = [
         ch: "#usadrop-supplier-payments · #supplier-payments",
         what: "Invoices and payments: when the supplier charged us MORE than quoted or agreed.",
         bot: "Every order charged above the quote or the agreed price (over $0.50 and 3%) is posted once, asking for the difference back as a credit. Charged less: never posted.",
-        format: "Order # | Amount (USD) | Reason. ✅ on the post = credit paid.",
+        format: "Every bot post: EMOJI ISSUE · #Order | Store | Order date (or Product | Store) / What's wrong / What we need / Reply in this thread within … · ✅ = done. Later steps are replies in that thread (⏰ Reminder, 🔄 Update, ✅ Solved), never a new post. The orders are listed under What's wrong.",
         steps: [
           "Nothing to do for the team: the owner checks the credit on the next invoice.",
           "The supplier disagrees in a thread: tag Keano.",
@@ -501,6 +501,34 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
 ]
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—")
 
+// Owner: post (or update) the pinned "how this channel works" post in every Slack channel
+function PinnedButton() {
+  const [busy, setBusy] = useState(false)
+  const [out, setOut] = useState<string | null>(null)
+  const run = async () => {
+    setBusy(true); setOut(null)
+    try {
+      const r = await fetch("/api/slack/pinned", { method: "POST" })
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
+      const res = (j.results || []) as { channel: string; action: string; error?: string }[]
+      const bad = res.filter((x) => x.error)
+      setOut(`${res.length - bad.length} of ${res.length} channels done.${bad.length ? ` Problems: ${bad.map((x) => `#${x.channel}: ${x.error}`).join(" · ")}` : ""}`)
+    } catch (e) {
+      setOut(e instanceof Error ? e.message : String(e))
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
+      <button onClick={run} disabled={busy} className="rounded-md px-3 py-1.5 font-semibold" style={{ border: "1px solid var(--border)", color: "var(--text)", opacity: busy ? 0.6 : 1 }}>
+        {busy ? "Updating Slack…" : "Update the pinned posts in Slack"}
+      </button>
+      <span>Owner only. Posts the &quot;how this channel works&quot; explanation in all 17 channels and pins it; running it again edits the same post. Unpin the old pinned posts yourself.</span>
+      {out && <span style={{ color: "var(--text)" }}>{out}</span>}
+    </div>
+  )
+}
+
 export default function WorkflowsPage() {
   const [data, setData] = useState<Data | null>(null)
   const [todos, setTodos] = useState<number | null>(null)
@@ -719,7 +747,8 @@ export default function WorkflowsPage() {
             </div>
           </Panel>
           <div id="slack-sop" />
-          <Panel title="Slack channels: how each chat works (SOP)" sub="Supplier topics have two twin channels: #usadrop-… for the Google stores (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all) and the same name without usadrop- for ShipGoods (Lumé and older Google orders). The order number decides which one. Always answer in the post's thread." pad={false} className="mb-4">
+          <PinnedButton />
+          <Panel title="Slack channels: how each chat works (SOP)" sub="Every bot post has the same 4 lines (ISSUE · order or product / What's wrong / What we need / Reply in this thread · ✅). One post per order or product, ever: reminders and updates are replies in its thread. Supplier topics have two twin channels: #usadrop-… for the Google stores (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all) and the same name without usadrop- for ShipGoods (Lumé and older Google orders). The order number decides which one. Always answer in the post's thread." pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>

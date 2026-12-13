@@ -12,6 +12,7 @@
 import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
 import { channelId, channelName } from "./slack-channels"
+import { slackPost, EMOJI } from "./slack-format"
 import { readInvoiceOrders } from "./usadrop-invoices"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { loadOrderQuotes } from "./usadrop-order-quotes"
@@ -112,25 +113,27 @@ function message(list: AgreedFinding[]): string {
   const quoted = list.filter((f) => f.kind === "quoted")
   const overQuote = list.filter((f) => f.kind === "over_quote")
   const owed = billed.reduce((s, f) => s + (f.charged - f.agreed) * (f.qty || 1), 0) + overQuote.reduce((s, f) => s + (f.charged - f.agreed), 0)
-  const lines: string[] = [
-    `:warning: *We are paying too much*`,
-    `${list.length === 1 ? "This is" : "These are"} quoted or billed higher than agreed with USAdrop.`,
-  ]
+  const details: string[] = []
   if (overQuote.length) {
-    lines.push("", "*Billed above your quote* `Order # | Quoted | Billed | Difference`")
-    for (const f of overQuote) lines.push(`${f.order} | ${usd(f.agreed)} | ${usd(f.charged)} | +${usd(r2(f.charged - f.agreed))}`)
+    details.push("*Billed above your quote* `Order # | Quoted | Billed | Difference`")
+    for (const f of overQuote) details.push(`${f.order} | ${usd(f.agreed)} | ${usd(f.charged)} | +${usd(r2(f.charged - f.agreed))}`)
   }
   if (billed.length) {
-    lines.push("", "*Billed* `Order # | Product | Agreed | Billed | Difference`")
-    for (const f of billed) lines.push(`${f.order} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)} | +${usd(r2((f.charged - f.agreed) * (f.qty || 1)))}${(f.qty || 1) > 1 ? ` (${f.qty} pcs)` : ""}`)
+    details.push("*Billed above the agreed price* `Order # | Product | Agreed | Billed | Difference`")
+    for (const f of billed) details.push(`${f.order} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)} | +${usd(r2((f.charged - f.agreed) * (f.qty || 1)))}${(f.qty || 1) > 1 ? ` (${f.qty} pcs)` : ""}`)
   }
-  if (billed.length || overQuote.length) lines.push(`*Refund owed to us: +${usd(r2(owed))}*`)
   if (quoted.length) {
-    lines.push("", "*Quoted above the agreed price (not paid yet)* `Order # | Product | Agreed | Quoted`")
-    for (const f of quoted) lines.push(`${f.order || f.store} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)}${(f.qty || 1) > 1 ? ` (${f.qty} pcs)` : ""}`)
+    details.push("*Quoted above the agreed price (not paid yet)* `Order # | Product | Agreed | Quoted`")
+    for (const f of quoted) details.push(`${f.order || f.store} | ${f.title} | ${usd(f.agreed)} | ${usd(f.charged)}${(f.qty || 1) > 1 ? ` (${f.qty} pcs)` : ""}`)
   }
-  lines.push("", `Please correct the ${quoted.length ? "quotes to the agreed price" : "price"}${billed.length || overQuote.length ? " and give us the difference back as a credit" : ""}, and reply in this thread. ✅ on this post = done.`)
-  return lines.join("\n")
+  const stores = Array.from(new Set(list.map((f) => f.store)))
+  return slackPost({
+    emoji: EMOJI["supplier-payments"], issue: "Above the agreed price", key: `\`${stores.join(", ")} | ${list.length === 1 ? "1 item" : `${list.length} items`}\``,
+    wrong: `quoted or billed higher than agreed with USAdrop.${billed.length || overQuote.length ? ` Owed to us: *+${usd(r2(owed))}*.` : ""}`,
+    details,
+    need: `USAdrop: ${quoted.length ? "correct the quotes to the agreed price" : "correct the price"}${billed.length || overQuote.length ? " and credit the difference" : ""}.`,
+    within: "48 h", done: "corrected / credited",
+  })
 }
 
 export async function runAgreedSlack(): Promise<{ posted: number; findings: number; errors: string[] }> {

@@ -21,6 +21,8 @@ import { gql } from "./shopify-direct"
 import { getShopifyToken } from "./shopify-sessions"
 import { SHOPIFY_STORES } from "./constants"
 import { isUsadropOrderNo, type UsadropSwitch } from "./usadrop-switch"
+import { slackPost, orderKey, EMOJI } from "./slack-format"
+import { loadThreads, saveThreads } from "./tracking-slack"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 const keyOf = (store: string, order: string) => `slack:address:${store}:${order}`
@@ -38,17 +40,22 @@ async function shopOrder(store: string, number: string): Promise<ShopOrder | nul
   return j.orders?.find((o) => o.name.replace(/\D/g, "") === digits) || j.orders?.[0] || null
 }
 
-function block(store: string, o: SCOrder, s: ShopOrder | null): string {
+function parts(store: string, o: SCOrder, s: ShopOrder | null, sup: Supplier): { root: string; email: string } {
   const brand = BRAND[store] || store
   const a = s?.shipping_address
   const first = a?.first_name || s?.customer?.first_name || (a?.name || "").split(" ")[0] || "there"
   const email = s?.email || s?.customer?.email || "email not found in Shopify"
   const addr = a ? [a.address1, a.address2, a.zip, a.city, a.province, a.country].filter(Boolean).join(", ") : "address not found in Shopify"
-  return [
-    `*${brand} #${o.order_number}* · ${a?.name || first} · ${email}${a?.phone ? ` · ${a.phone}` : ""}`,
-    `Address as entered: ${addr}`,
-    `Problem: ${o.problem || "Address validation failed"} (waiting ${Math.round(o.age_hours)} h)`,
-    "Email to send:",
+  const who = sup === "usadrop" ? "USAdrop" : "ShipGoods"
+  const root = slackPost({
+    emoji: EMOJI["address-errors"], issue: "Address error", key: orderKey(o.order_number, store, o.created_at || null),
+    wrong: `${o.problem || "the address couldn't be validated"}. The order can't ship.`,
+    details: [`Customer: ${a?.name || first} · ${email}${a?.phone ? ` · ${a.phone}` : ""}`, `Address as entered: ${addr}`],
+    need: `Angel: email the customer today (text in this thread) and put the corrected address in this thread. ${who}: hold the order until then, then ship to the corrected address.`,
+    mention: process.env.SLACK_ANGEL_MENTION || undefined, within: "24 h", done: "shipped to the corrected address",
+  })
+  const mail = [
+    ":email: *Email for the customer (copy and send from the store's inbox):*",
     "```",
     `Subject: Quick check on your ${brand} order #${o.order_number}`,
     "",
@@ -63,6 +70,7 @@ function block(store: string, o: SCOrder, s: ShopOrder | null): string {
     `${brand} Customer Service`,
     "```",
   ].join("\n")
+  return { root, email: mail }
 }
 
 export async function runAddressSlack(origin: string, headers: Record<string, string>): Promise<{ posted: number; orders: number; errors: string[] }> {
@@ -85,48 +93,43 @@ async function postAddressErrors(errorsList: SCOrder[], sw: UsadropSwitch, only?
   const fresh = errorsList.filter((o) => !done.has(keyOf(o.store, o.order_number)))
   const errors: string[] = []
   let posted = 0, orders = 0
-  // One post per supplier channel (ShipGoods / USAdrop, by order number)
+  // Group by supplier channel (ShipGoods / USAdrop, by order number)
   const groups = new Map<Supplier, SCOrder[]>()
   for (const o of fresh) {
     const sup = supplierForOrder(sw, o.store, String(o.created_at || "").slice(0, 10), o.order_number)
     if (only && sup !== only) continue
     groups.set(sup, [...(groups.get(sup) || []), o])
   }
+  // One post per order (its own thread), the customer email as the first reply. Never twice: claimed first.
+  const threads = await loadThreads()
+  let dirty = false
   for (const [sup, list] of Array.from(groups)) {
     const name = channelName("address-errors", sup)
     let channel: string
     try { channel = await channelId(name) } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); continue }
-    // Claim first: the unique auto_key makes a second run (or a parallel one) skip what this run took
-    const now = new Date().toISOString()
-    const mine: SCOrder[] = []
     for (const o of list.slice(0, 15)) {
-      const { error } = await db.from("todos").insert({ auto_key: keyOf(o.store, o.order_number), label: `Address error posted in #${name}: ${o.store} #${o.order_number}`.slice(0, 300), source: "auto", date: now.slice(0, 10), done: true, done_at: now })
-      if (!error) mine.push(o)
-    }
-    if (!mine.length) continue
-    const parts: string[] = []
-    for (const o of mine) {
-      const s = await shopOrder(o.store, o.order_number).catch((e) => { errors.push(`#${o.order_number}: ${e instanceof Error ? e.message : String(e)}`); return null })
-      parts.push(block(o.store, o, s))
-    }
-    const mention = process.env.SLACK_ANGEL_MENTION ? `${process.env.SLACK_ANGEL_MENTION} ` : "Angel: "
-    const text = [
-      `:house_with_garden: *Address problem: ${mine.length === 1 ? "1 order" : `${mine.length} orders`} can't ship*`,
-      `${mention}please email ${mine.length === 1 ? "this customer" : "these customers"} (text below). Put the corrected address in this thread for ${sup === "usadrop" ? "USAdrop" : "ShipGoods"} and react ✅ when it's fixed.`,
-      "",
-      parts.join("\n\n"),
-    ].join("\n")
-    try {
-      await postText(channel, text)
-      posted++
-      orders += mine.length
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      errors.push(/not_in_channel|channel_not_found/.test(msg) ? `${msg}: add the PnL Coach Report app to #${name}` : `#${name}: ${msg}`)
-      // Not posted: give the orders back so the next run tries again
-      await db.from("todos").delete().in("auto_key", mine.map((o) => keyOf(o.store, o.order_number)))
+      const now = new Date().toISOString()
+      const k = keyOf(o.store, o.order_number)
+      const { error } = await db.from("todos").insert({ auto_key: k, label: `Address error posted in #${name}: ${o.store} #${o.order_number}`.slice(0, 300), source: "auto", date: now.slice(0, 10), done: true, done_at: now })
+      if (error) continue // posted before, or by a parallel run
+      const shop = await shopOrder(o.store, o.order_number).catch((e) => { errors.push(`#${o.order_number}: ${e instanceof Error ? e.message : String(e)}`); return null })
+      const msg = parts(o.store, o, shop, sup)
+      try {
+        const ts = await postText(channel, msg.root)
+        if (!ts) throw new Error("Slack returned no message id")
+        threads[`${o.store}|${o.order_number}|address-errors`] = { store: o.store, order: o.order_number, channel, ts, opened_at: now, issue: "address_error" }
+        dirty = true
+        posted++
+        orders++
+        await postText(channel, msg.email, false, undefined, ts).catch((e) => errors.push(`#${o.order_number} email reply: ${e instanceof Error ? e.message : String(e)}`))
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e)
+        errors.push(/not_in_channel|channel_not_found/.test(m) ? `${m}: add the PnL Coach Report app to #${name}` : `#${name}: ${m}`)
+        await db.from("todos").delete().eq("auto_key", k) // not posted: next run tries again
+      }
     }
   }
+  if (dirty) await saveThreads({ ...(await loadThreads()), ...threads })
   return { posted, orders, errors }
 }
 

@@ -24,6 +24,7 @@ import { SHOPIFY_STORES } from "./constants"
 import { loadUsadropSwitch } from "./usadrop-switch"
 import { channelId, channelName, supplierForOrder, type Supplier } from "./slack-channels"
 import { carrierTracks, has17track, type CarrierTrack } from "./seventeen-track"
+import { slackPost, reminder, update, solved, orderKey, EMOJI } from "./slack-format"
 
 // Blinky is stopped (26 Nov 2026)
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey", "LUMEGLASSES"]
@@ -156,33 +157,41 @@ const issueText = (o: OpenOrder) =>
 
 function rootPost(o: OpenOrder, sup: Supplier): string {
   const who = sup === "usadrop" ? "USAdrop" : "ShipGoods"
-  const mention = process.env.SLACK_OPEN_ORDERS_MENTION ? `${process.env.SLACK_OPEN_ORDERS_MENTION} ` : ""
-  return [
-    `${mention}:package: \`#${o.order} | ${BRAND[o.store] || o.store} | ${day(o.created_at)} | ${issueText(o)} | ${o.tracking || "none"}\``,
-    o.issue === "stuck"
-      ? `${who}: the carrier's tracking (17TRACK) shows a problem. Please check with the carrier and reply in this thread within 24 h with the status and what you'll do (resend or not). ✅ on this post = delivered / resolved. <${adminUrl(o.store, o.id)}|Open in Shopify>`
-      : `${who}: please reply in this thread within 24 h with the reason and the expected ship date. Orders ship within 5 days and are never unfulfilled longer than 7 days. ✅ on this post = shipped / resolved. <${adminUrl(o.store, o.id)}|Open in Shopify>`,
-  ].join("\n")
+  const mention = process.env.SLACK_OPEN_ORDERS_MENTION || undefined
+  const links = [{ label: "Open in Shopify", url: adminUrl(o.store, o.id) }]
+  if (o.issue === "stuck") {
+    return slackPost({
+      emoji: EMOJI["order-updates"], issue: "Tracking problem", key: orderKey(o.order, o.store, o.created_at),
+      wrong: `the carrier shows ${carrierText(o)} (17TRACK).`, details: [`Tracking: ${o.tracking || "none"}`],
+      need: `${who}: check with the carrier, tell us the status and if you'll resend.`, mention, within: "24 h", done: "delivered / handled", links,
+    })
+  }
+  const days = Math.floor(o.hours / 24)
+  return slackPost({
+    emoji: EMOJI["open-orders"], issue: "No tracking", key: orderKey(o.order, o.store, o.created_at),
+    wrong: `paid ${days >= 2 ? `${days} days` : "2 days"} ago, still no tracking number. Orders ship within 5 days, never later than 7.`,
+    need: `${who}: the reason and the ship date.`, mention, within: "24 h", done: "shipped", links,
+  })
 }
 
 // The reply steps due for an order with a thread (oldest first; each step is posted once)
 function dueReplies(o: OpenOrder, t: Thread): { step: Step; text: string }[] {
   const out: { step: Step; text: string }[] = []
   if (o.issue === null && t.issue === "no_tracking" && o.tracking) {
-    out.push({ step: "resolved", text: `:white_check_mark: Tracking added: ${o.tracking}. Thanks!` })
+    out.push({ step: "resolved", text: solved(`tracking added: ${o.tracking}. Thanks!`) })
     return out
   }
   if (o.issue === null && t.issue === "stuck" && o.delivered) {
-    out.push({ step: "resolved", text: ":white_check_mark: Delivered. Thanks!" })
+    out.push({ step: "resolved", text: solved("delivered. Thanks!") })
     return out
   }
   if (o.issue === "no_tracking") {
-    if (o.hours >= 72) out.push({ step: "remind_72h", text: `:rotating_light: Reminder: still no tracking after 3 days (ordered ${day(o.created_at)}). Please reply with the reason and the expected ship date.` })
-    if (o.hours >= 120) out.push({ step: "remind_5d", text: ":rotating_light: Reminder: 5 days and still not shipped: past the 5-day ship time. Please ship today or tell us why." })
-    if (o.hours >= 168) out.push({ step: "remind_7d", text: ":rotating_light: 7 days unfulfilled: over the limit (never longer than 7 days). Please ship now or tell us if we should refund the customer." })
+    if (o.hours >= 72) out.push({ step: "remind_72h", text: reminder(1, 3, "3 days and still no tracking. Please reply with the reason and the ship date.") })
+    if (o.hours >= 120) out.push({ step: "remind_5d", text: reminder(2, 3, "5 days: past the 5-day ship time. Please ship today or tell us why.") })
+    if (o.hours >= 168) out.push({ step: "remind_7d", text: reminder(3, 3, "7 days unfulfilled: over the limit. Ship now or tell us to refund the customer.") })
   }
   if (o.issue === "stuck" && t.issue !== "stuck") {
-    out.push({ step: "stuck", text: `:rotating_light: Tracking problem (17TRACK): ${carrierText(o)} · ${o.tracking}. Please check with the carrier and reply with the status and what you'll do.` })
+    out.push({ step: "stuck", text: update(`shipped, but the carrier shows ${carrierText(o)} (17TRACK, ${o.tracking}). Please check with the carrier and tell us the status and if you'll resend.`) })
   }
   return out
 }
@@ -204,7 +213,9 @@ export async function runTrackingSlack(): Promise<{ threads: number; replies: nu
   const opened = new Map<string, number>()
 
   for (const o of orders) {
-    const t = threads[tKey(o)]
+    // The order's one thread: its open-orders thread, or (for a tracking problem) the order-updates thread a logged
+    // refund already opened. Never a second post about the same order.
+    const t = threads[tKey(o)] || threads[`${tKey(o)}|order-updates`]
     // 1) Order already has its thread: only replies in it
     if (t) {
       for (const r of dueReplies(o, t)) {
@@ -233,7 +244,8 @@ export async function runTrackingSlack(): Promise<{ threads: number; replies: nu
     try {
       const ts = await postText(channel, rootPost(o, sup))
       if (!ts) throw new Error("Slack returned no message id")
-      threads[tKey(o)] = { store: o.store, order: o.order, channel, ts, opened_at: new Date().toISOString(), issue: o.issue }
+      // open-orders threads: "store|order"; order-updates threads: "store|order|order-updates" (same keys as the refund posts)
+      threads[o.issue === "stuck" ? `${tKey(o)}|order-updates` : tKey(o)] = { store: o.store, order: o.order, channel, ts, opened_at: new Date().toISOString(), issue: o.issue }
       opened.set(name, (opened.get(name) || 0) + 1)
       nThreads++
       // Steps already passed when the thread opens are part of the post (the issue text shows the days): claim them

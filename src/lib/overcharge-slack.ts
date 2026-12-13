@@ -7,6 +7,7 @@
 import { getServiceClient } from "./supabase"
 import { STOPPED_STORES } from "./constants"
 import { postText } from "./coach-report"
+import { slackPost, EMOJI, storeName } from "./slack-format"
 
 export const OVERCHARGE_CHANNEL_SHIPGOODS = "C0CRE96BAGY" // SHIPGOODS → #supplier-payments
 export const OVERCHARGE_CHANNEL_USADROP = "C0CQYL8BX17" // USADROP → #usadrop-supplier-payments (after the switch)
@@ -33,15 +34,12 @@ function message(store: string, list: Inv[]): string {
     const reason = `Charged above quote (${usd(charged)} vs ${usd(quoted)}, ${inv.date})${items.length ? `: ${items.join("; ")}` : ""}`
     return `#${inv.order_id_in_shop} | ${usd(charged - quoted)} | ${reason}`
   })
-  return [
-    `:warning: *Charged above quote: ${store}*`,
-    `Refund owed to us: we were charged more than the quoted price on ${list.length === 1 ? "1 order" : `${list.length} orders`}.`,
-    "`Order # | Amount (USD) | Reason`",
-    ...rows,
-    "",
-    `*Total charged too much: +${usd(total)}*`,
-    "Please give us the difference back as a credit and reply in this thread. ✅ on this post = paid.",
-  ].join("\n")
+  return slackPost({
+    emoji: EMOJI["supplier-payments"], issue: "Charged above quote", key: `\`${storeName(store)} | ${list.length === 1 ? "1 order" : `${list.length} orders`}\``,
+    wrong: `we were billed more than the quoted price. Total too much: *+${usd(total)}*.`,
+    details: ["`Order # | Too much (USD) | Reason`", ...rows],
+    need: "ShipGoods: credit the difference on the next invoice.", within: "48 h", done: "credited",
+  })
 }
 
 // origin = this deployment's URL; the invoices come from /api/supplier-data (same numbers as the page)

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { runPriceSlack } from "@/lib/price-slack"
 import { runOverchargeSlack } from "@/lib/overcharge-slack"
-import { runCogsSlack } from "@/lib/cogs-slack"
 import { runAddressSlack, runShopifyAddressSlack } from "@/lib/address-slack"
 import { runAgreedSlack } from "@/lib/usadrop-agreed"
 import { runTrackingSlack } from "@/lib/tracking-slack"
@@ -9,7 +8,7 @@ import { runCsLogSlack, runSupplierIssuesSlack } from "@/lib/backend-slack"
 import { runDisputeSlack } from "@/lib/dispute-slack"
 
 export const dynamic = "force-dynamic"
-export const maxDuration = 300 // price + address + COGS + agreed + open orders + CS log + USAdrop issues (Slack, every 2 h)
+export const maxDuration = 300 // price + address + agreed + open orders + CS log + USAdrop issues (Slack, every 2 h)
 
 // Every 2 hours in the day: read the supplier's replies in #price-deductions (one reminder after 48 h),
 // then post products that reached 20 (or 60) units in 30 days. See src/lib/price-slack.ts.
@@ -28,8 +27,8 @@ export async function GET(req: NextRequest) {
     // ready email for Angel. ShipGoods' feed, then Shopify's own address check for USAdrop orders (USAdrop has no feed)
     const address = await runAddressSlack(req.nextUrl.origin, auth).catch(err)
     const addressShopify = await runShopifyAddressSlack().catch(err)
-    // Once a day: products with COGS above 32% → the supplier's price channel, max 5 a day (src/lib/cogs-slack.ts)
-    const cogs = req.nextUrl.searchParams.get("run") === "h10" ? await runCogsSlack(req.nextUrl.origin, auth).catch(err) : null
+    // COGS-above-32% price requests are OFF (owner, 13 Dec 2026: "dont do these price request anymore"): a high COGS is
+    // fixed with our own price rules (28–32% COGS); paying more than quoted/agreed is still posted (overcharge + agreed).
     // USAdrop quoted/billed above the agreed price or the order quote → #usadrop-supplier-payments, every run
     // (owner, 12 Dec 2026: "every time we overpay"); each finding is posted only once
     const agreed = await runAgreedSlack().catch(err)
@@ -42,7 +41,7 @@ export async function GET(req: NextRequest) {
     const issues = await runSupplierIssuesSlack(req.nextUrl.origin).catch(err)
     // Chargebacks / inquiries → #cs-angel: one thread per dispute, deadline reminders (3 days, 24 h), outcome (owner, 13 Dec 2026)
     const disputes = await runDisputeSlack(req.nextUrl.origin, auth).catch(err)
-    return NextResponse.json({ ...price, overcharge, address, addressShopify, cogs, agreed, tracking, cslog, issues, disputes })
+    return NextResponse.json({ ...price, overcharge, address, addressShopify, agreed, tracking, cslog, issues, disputes })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

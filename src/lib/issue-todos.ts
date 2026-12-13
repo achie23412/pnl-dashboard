@@ -127,13 +127,8 @@ export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
         source: "Supplier Costs: COGS target 28–32%",
         priority: pct > 40 ? "high" : "normal",
         store: top.store,
-        fix:
-          (cost30 && cost32 && top.avg_cost
-            ? `First ask the supplier to lower the cost from $${top.avg_cost.toFixed(2)} to $${cost30.toFixed(2)} (30% COGS at today's price), or at least $${cost32.toFixed(2)} (32%). `
-            : "First ask the supplier for a lower cost. ") +
-          (pct > 40
-            ? "If they can't get close, ask a second supplier for a quote. Only then raise the price a little, or draft the product."
-            : "Only if they can't, raise the price a little. Then tick it off."),
+        // Owner, 13 Dec 2026: no more COGS price requests to the supplier; a high COGS is fixed with our own price
+        fix: "Fix it with our own price: raise it to 30% COGS in one change (compare-at moves with it, the price ends in 4.95 or 9.95), or draft the product. We don't ask the supplier for a lower price because of COGS any more; paying more than the quote or the agreed price is posted in Slack by itself.",
         href: "/supplier-costs",
         hrefLabel: "Supplier Costs",
       } as AutoTodo
@@ -273,8 +268,8 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     }
     // Price deductions: 20+ units in 30 days and nothing asked yet
     const asked = new Set((input.priceFlags || []).map((f) => `${f.store}|${f.product_title.trim().toLowerCase()}`))
-    // COGS above 32%: the bot asks the supplier in Slack (5 a day, src/lib/cogs-slack.ts); asked ones follow up on
-    // Price Deductions, so only products not asked yet stay here
+    // COGS above 32%: fixed with our own price (no supplier ask since 13 Dec 2026); products still in a price
+    // conversation on Price Deductions are left out
     const cogsOpen = cogsHighProducts(input.supplier.products).filter((p) => !asked.has(`${p.store}|${p.title.toLowerCase()}`)).map((p) => p.key)
     out.push(...cogsHighTodos(input.supplier.products).filter((t) => cogsOpen.includes(t.key)))
     const qty = new Map<string, { store: string; title: string; qty: number }>()

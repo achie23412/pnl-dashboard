@@ -13,6 +13,7 @@ import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
 import { usadropProductUnits } from "./usadrop-cogs"
 import { productInfo, NOT_A_PRODUCT } from "./qc-trigger"
 import { slackThreadUrl } from "./qc-constants"
+import { slackPost, reminder, update, productKey, EMOJI } from "./slack-format"
 import { PRICE_TIERS, PRICE_REPLY_HOURS, PRICE_CHANNEL_SHIPGOODS, PRICE_CHANNEL_USADROP, tierOf, parsePriceReply, type PriceData } from "./price-deductions"
 
 const MAX_POSTS = 5 // per run, so the supplier isn't flooded at once (the rest go next run)
@@ -67,14 +68,15 @@ async function channelFor(store: string): Promise<string> {
 }
 
 function message(u: Unit, tier: number, avg: number, url: string | null, image: string | null): { text: string; blocks: unknown[] } {
-  const head = `:moneybag: *PRICE DEDUCTION: ${u.title}*\n${u.store} · *${u.qty} units* in the last 30 days (tier ${tier}: ${PRICE_TIERS[tier - 1]}+ units)${url ? ` · <${url}|View product>` : ""}`
-  const ask = `We pay *${usd(avg)}* per unit now. With this volume, what is your best price?\nReply in this thread with:\n\`Old price | New price | Supplier | Valid from\`\n_Please reply within ${PRICE_REPLY_HOURS} hours._`
+  const body = slackPost({
+    emoji: EMOJI["price-deductions"], issue: "Volume price request", key: productKey(u.title, u.store),
+    wrong: `nothing wrong: we sold *${u.qty} units* in 30 days and pay *${usd(avg)}* per unit now.`,
+    need: "your best price at this volume, as: `Old price | New price | Supplier | Valid from`",
+    within: `${PRICE_REPLY_HOURS} h`, done: "price agreed", links: [{ label: "View product", url }],
+  })
   return {
-    text: `Price deduction: ${u.title} (${u.store}), ${u.qty} units in 30 days`,
-    blocks: [
-      { type: "section", text: { type: "mrkdwn", text: head }, ...(image ? { accessory: { type: "image", image_url: image, alt_text: u.title.slice(0, 200) } } : {}) },
-      { type: "section", text: { type: "mrkdwn", text: ask } },
-    ],
+    text: `Volume price request: ${u.title} (${u.store}), ${u.qty} units in 30 days`,
+    blocks: [{ type: "section", text: { type: "mrkdwn", text: body }, ...(image ? { accessory: { type: "image", image_url: image, alt_text: u.title.slice(0, 200) } } : {}) }],
   }
 }
 
@@ -85,12 +87,19 @@ async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
   const avg = u.qty ? u.cogs / u.qty : 0
   const channel = await channelFor(u.store)
   const info = u.product_id ? await productInfo(u.store, u.product_id).catch(() => ({ url: null, image: null })) : { url: null, image: null }
-  const msg = message(u, tier, avg, info.url, info.image)
-  const ts = await postText(channel, msg.text, false, msg.blocks)
+  // A product asked before (tier 1) gets the next tier as a REPLY in its own thread, never a second post
+  let ts: string
+  if (prev?.data?.slack_ts && prev.data.slack_channel) {
+    await postText(prev.data.slack_channel, update(`we now sold *${u.qty} units* in 30 days (${PRICE_TIERS[tier - 1]}+) and pay ${usd(avg)} per unit. What is your best price at this volume? Reply as \`Old price | New price | Supplier | Valid from\`.`), false, undefined, prev.data.slack_ts)
+    ts = prev.data.slack_ts
+  } else {
+    const msg = message(u, tier, avg, info.url, info.image)
+    ts = await postText(channel, msg.text, false, msg.blocks)
+  }
   const data: PriceData = {
     ...(prev?.data || {}),
     qty30: u.qty, avg_cost: Math.round(avg * 100) / 100, tier, product_id: u.product_id || undefined,
-    asked_tier: tier, slack_channel: channel, slack_ts: ts, requested_at: now(),
+    asked_tier: tier, slack_channel: prev?.data?.slack_ts ? prev.data.slack_channel || channel : channel, slack_ts: ts, requested_at: now(),
     replies: 0, last_reply: null, last_reply_at: null, reminders: 0, offered_old: null, offered_new: null, offered_by: null, valid_from: null,
   }
   const { error } = await db.from("cs_product_flags").upsert({
@@ -171,7 +180,9 @@ export async function syncPriceSlack(remind = false): Promise<{ checked: number;
       return { checked, replied, agreed, reminded, error: e instanceof Error ? e.message : String(e) }
     }
     checked++
-    const answers = msgs.filter((m) => m.ts !== d.slack_ts && !m.bot_id && !m.subtype)
+    // Only replies since this ask: a thread can hold an earlier tier's answer (the 60-unit ask is a reply in the same thread)
+    const since = d.requested_at ? Date.parse(d.requested_at) / 1000 - 5 : 0
+    const answers = msgs.filter((m) => m.ts !== d.slack_ts && !m.bot_id && !m.subtype && Number(m.ts) >= since)
     const next: PriceData = { ...d }
     let status = r.status
     if (answers.length) {
@@ -196,7 +207,7 @@ export async function syncPriceSlack(remind = false): Promise<{ checked: number;
       }
     } else if (remind && d.requested_at && Date.now() - Date.parse(d.requested_at) > PRICE_REPLY_HOURS * 3600000 && (d.reminders || 0) < MAX_REMINDERS) {
       try {
-        await postText(d.slack_channel, `Reminder: please reply in this thread with \`Old price | New price | Supplier | Valid from\` for ${r.product_title}.`, false, undefined, d.slack_ts)
+        await postText(d.slack_channel, reminder((d.reminders || 0) + 1, MAX_REMINDERS, "please reply in this thread with `Old price | New price | Supplier | Valid from`."), false, undefined, d.slack_ts)
         next.reminders = (d.reminders || 0) + 1
         next.last_reminder_at = now()
         reminded++
