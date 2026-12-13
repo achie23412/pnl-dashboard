@@ -4,8 +4,9 @@
 //  - a price entered as a USAdrop quote (updated_by anything but "invoice" / "agreed") is never overwritten
 //  - priority (owner, 12 Dec 2026): quote > billed on an invoice > agreed price. A billed price replaces an agreed one
 //    (it's what we actually pay); an agreed price only fills a product that has no price at all (syncAgreedPrices)
-//  - one price per product: the HIGHEST unit price billed so far. All variants sell at one price (owner rule), and the
-//    invoice doesn't show the size/colour, so the highest billed cost keeps every variant within the COGS target
+//  - one price per product: the highest unit price on the invoices when the product gets its FIRST price. After that it
+//    is locked (owner, 13 Dec 2026: "once a product is priced thats also the quote so if we sell it more it should
+//    still be the same quote/price as first time"): a later invoice never changes it; billing more than it is an overpay
 //  - the product is found by its title in the store's own products (exact, or one unique 40+ letter prefix match);
 //    no unique match = not saved, listed as unmatched
 import { getServiceClient } from "@/lib/supabase"
@@ -66,7 +67,7 @@ export async function syncInvoicePrices(): Promise<InvoicePriceSync> {
   for (const [k, b] of Array.from(best)) {
     const e = ex.get(k)
     if (e && e.updated_by !== "invoice" && e.updated_by !== "agreed") { keptQuote++; continue }
-    if (e && e.updated_by === "invoice" && Number(e.price_usd) >= b.usd - 0.005) { unchanged++; continue }
+    if (e && e.updated_by === "invoice") { unchanged++; continue } // first billed price is the quote: locked
     up.push({ store: b.store, product_id: b.id, title: b.title, price_usd: b.usd, updated_at: now, updated_by: "invoice" })
   }
   if (up.length) {

@@ -170,6 +170,9 @@ export async function saveLiveAnswer(a: LiveAnswer): Promise<void> {
   const { error } = await db.from("sync_status").upsert({ key: LIVE_KV, ran_at: a.quoted_at, ok: true, result: { items: all } }, { onConflict: "key" })
   if (error) throw new Error(error.message)
   if (a.in_stock && a.unit_usd && a.unit_usd > 0) {
+    // First price = the quote, locked (owner, 13 Dec 2026): a product that already has a USAdrop price keeps it
+    const { data: had } = await db.from("usadrop_prices").select("product_id").eq("store", a.store).eq("product_id", a.id).maybeSingle()
+    if (had) return
     const up = await db.from("usadrop_prices").upsert({ store: a.store, product_id: a.id, title: a.title, price_usd: a.unit_usd, updated_at: a.quoted_at, updated_by: "usadrop-quote" }, { onConflict: "store,product_id" })
     if (up.error) throw new Error(up.error.message)
   }

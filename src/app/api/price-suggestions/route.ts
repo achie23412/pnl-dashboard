@@ -251,6 +251,64 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
   return out
 }
 
+// Owner, 13 Dec 2026: "we need to be at the price range of our 500k+ / 1M monthly visitor competitors ... exact
+// products". competitor_price_targets holds our products that are the exact same item (same photo) as a product of a
+// 500k+ competitor in the Competitor Tracker, with the median price of ALL those competitors combined, whatever their
+// market (owner, 13 Dec 2026: "look at all the stores combined"), in our currency (ECB) as the target. Competitors =
+// every 100k+ visit fashion store in the tracker, and at least 2 of them must sell the item ("so no only harperwells"),
+// ending in 4.95 / 9.95. One straight raise to that price (like the 30% COGS raise), only up, never down. Kevin's line
+// still holds: a Google product with a 30-day ROAS under 1.9 is drafted, not raised. Live price check, the 7-day wait
+// and compare-at (same % off, max 70%) are handled in GET like every other suggestion.
+// Owner, 13 Dec 2026: "only for now unquoted products get a estimate raise". The competitor price is a stand-in for
+// products USAdrop hasn't quoted yet: a product with a USAdrop price (saved row or invoice, cogs_source "usadrop")
+// stays on the 30% COGS rule and gets no competitor raise.
+async function competitorRaises(products: CatalogProduct[]): Promise<PriceSuggestion[]> {
+  const { data, error } = await getServiceClient().from("competitor_price_targets").select("store, product_id, title, price_at_check, target_price, competitor_median, basis, matches, checked_at")
+  if (error || !data?.length) return []
+  const { map: quoted, rows: quotedRows } = await loadUsadropPrices()
+  const quotedTitles = new Set(quotedRows.filter((q) => q.price_usd > 0 && q.title).map((q) => `${q.store}|${normTitle(q.title || "")}`))
+  const out: PriceSuggestion[] = []
+  for (const r of data) {
+    const mine = products.filter((p) => p.store === r.store && ((p.product_ids || []).includes(String(r.product_id)) || normTitle(p.product_name) === normTitle(r.title)))
+    // USAdrop quoted it: the 30% COGS rule decides its price, not the competitor
+    if ((quoted.get(`${r.store}|${r.product_id}`) ?? 0) > 0 || quotedTitles.has(`${r.store}|${normTitle(r.title)}`) || mine.some((p) => p.cogs_source === "usadrop" && (p.cogs_usd ?? 0) > 0)) continue
+    const units = mine.reduce((a, p) => a + (p.units_sold || 0), 0)
+    const spend = mine.reduce((a, p) => a + (p.ad_spend || 0), 0)
+    const revenue = mine.reduce((a, p) => a + (p.ad_spend || 0) * (p.roas || 0), 0)
+    const roas = spend > 0 ? revenue / spend : 0
+    if (GOOGLE_STORES.includes(r.store) && spend > 0 && roas > 0 && roas < 1.9) continue // Kevin: draft, no raise
+    const price = Number(r.price_at_check), target = Number(r.target_price)
+    if (!(target > price)) continue
+    const cur = STORE_CURRENCY[r.store] || "EUR"
+    const m = (Array.isArray(r.matches) ? r.matches : []) as { domain: string; currency: string; price: number }[]
+    out.push({
+      product_name: r.title, store: r.store, current_price: price, suggested_price: target,
+      change_pct: Math.round(((target - price) / price) * 1000) / 10,
+      rule: "Match competitor price", rule_id: "competitor_price",
+      reason: `Same item (same product photo) at ${m.map((x) => `${x.domain} ${x.currency} ${Number(x.price).toFixed(2)}`).join(", ")}: median of all these stores ${Number(r.competitor_median).toFixed(2)} ${cur} (other currencies converted at the ECB rate). One raise to ${target.toFixed(2)}, ending in 4.95 / 9.95. No USAdrop price yet, so this is a stand-in until USAdrop quotes it (then the 30% COGS rule takes over). Checked ${String(r.checked_at).slice(0, 10)}.`,
+      priority: "normal",
+      metrics: { roas, be_roas: null, units_sold: units, ad_spend: spend, cogs_usd: null, cogs_local: null, margin_pct: null },
+      cooldown_until: null, target_price: null, steps_info: "", all_steps: [],
+    })
+  }
+  return out
+}
+
+// One price suggestion per product: when two raise rules hit the same product, the higher price wins (both reasons shown)
+function onePerProduct(list: PriceSuggestion[]): PriceSuggestion[] {
+  const best = new Map<string, PriceSuggestion>()
+  for (const s of list) {
+    const k = `${s.store}::${normTitle(s.product_name)}`
+    const prev = best.get(k)
+    if (!prev) { best.set(k, s); continue }
+    if (prev.change_pct > 0 && s.change_pct > 0) {
+      const [hi, lo] = s.suggested_price > prev.suggested_price ? [s, prev] : [prev, s]
+      best.set(k, { ...hi, priority: hi.priority === "high" || lo.priority === "high" ? "high" : hi.priority, reason: `${hi.reason} Also: ${lo.rule} would give ${lo.suggested_price.toFixed(2)}.` })
+    } else if (s.change_pct > 0) best.set(k, s) // a raise beats a cut
+  }
+  return Array.from(best.values())
+}
+
 function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[], fx: { USD: number; GBP: number; AUD: number }): PriceSuggestion[] {
   const suggestions: PriceSuggestion[] = []
   // COGS are USD, prices are in the store currency: convert before comparing
@@ -408,9 +466,10 @@ const cachedSuggestions = unstable_cache(
     const stores: StoreSummary[] = catalog.stores || []
     const fx = await fetchLatestEurRates()
     const noSale = await noSaleRaises(products, fx).catch(() => [] as PriceSuggestion[])
-    return { suggestions: [...generateSuggestions(products, stores, fx), ...noSale], duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
+    const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
+    return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v10"],
+  ["price-suggestions-v11"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 

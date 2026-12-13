@@ -130,8 +130,10 @@ export async function saveOrderQuotes(orders: OrderQuote[]): Promise<{ orders: n
   }
   const { data: ex } = await db.from("usadrop_prices").select("store,product_id,price_usd")
   const have = new Map(((ex || []) as { store: string; product_id: string; price_usd: number }[]).map((e) => [`${e.store}|${e.product_id}`, Number(e.price_usd)]))
+  // Owner, 13 Dec 2026: the first price a product gets is its quote and stays the same on later orders, so a quote list
+  // only fills products that have no USAdrop price yet (changing it is a manual edit on Product Actions -> Numbers)
   const rows = Array.from(best.values())
-    .filter((b) => Math.abs((have.get(`${b.store}|${b.id}`) ?? -1) - b.usd) >= 0.005)
+    .filter((b) => !have.has(`${b.store}|${b.id}`))
     .map((b) => ({ store: b.store, product_id: b.id, title: b.title, price_usd: r2(b.usd), updated_at: now, updated_by: "quote-list" }))
   if (rows.length) {
     const { error } = await db.from("usadrop_prices").upsert(rows, { onConflict: "store,product_id" })
