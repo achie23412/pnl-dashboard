@@ -73,6 +73,7 @@ export const CS_RULES: { title: string; items: string[] }[] = [
       "Shipping is not part of the goodwill %. On a full legal refund (cancel, lost parcel, UK/IE cancellation) refund the shipping too.",
       "Take off anything already refunded or credited for the same item. Never more than 100% of the item in total without the owner's OK.",
       "Money refunds go back to the original payment method, in the store's currency.",
+      "Store credit never expires (owner, 13 Dec 2026). You may tell the customer that. It's in the store's currency.",
       "Example: item paid €32 → Stage 1 is €3.20 refund or €19.20 credit; Stage 2 €6.40 or €25.60; Stage 3 €9.60 or €32.00.",
     ],
   },
@@ -193,7 +194,7 @@ export const CS_FLOWS: { group: string; rows: { reason: string; check: string; f
 
 // Still open in the playbook: don't promise these to a customer until Keano decides.
 export const CS_OPEN: string[] = [
-  "Store credit: gift card or Shopify store credit, expiry, usable on sale items? Don't promise \"no expiry\".",
+  "Store credit: a gift card or Shopify store credit, and can it be used on sale items? (Expiry is decided: never expires.)",
   "Return address and return cost per store (Susan & Allen's address is only sent by email; customs on returns to China). Never quote a return cost.",
   "A paid or free replacement for a size the customer picked (the fee amount is unknown). The published policy is \"return and reorder\".",
   "Forgotten discount code: refund the difference, or only a code for next time.",
