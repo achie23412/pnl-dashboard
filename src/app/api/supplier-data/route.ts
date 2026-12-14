@@ -12,6 +12,9 @@ import { selectAll } from "@/lib/opportunity-db"
 import { STORE_SHEET_TAB } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY, fetchLatestEurRates, type Currency } from "@/lib/currency"
+import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
+import { liveCompareAt, normTitle } from "@/lib/compare-at"
+import { GOOGLE_STORES } from "@/lib/google-product-metrics"
 
 export const maxDuration = 60 // ShipGoods: ~10 pages of ~6 s for 30 days, 5 at a time ≈ 20–30 s
 // Without this, Next.js builds this route once at deploy time and Vercel served that copy until the
@@ -64,7 +67,7 @@ async function build() {
     const sevenAgo = new Date(now.getTime() - 7 * 86400000)
 
     const sheetStores = Object.keys(STORE_SHEET_TAB)
-    const [costItems, products, summary, quoteLists, ownRows, eur] = await Promise.all([
+    const [costItems, products, summary, quoteLists, ownRows, eur, udPrices, live] = await Promise.all([
       fetchOrderCostItems(fmt(thirtyAgo), fmt(now)),
       fetchProducts(),
       fetchSummary(),
@@ -73,6 +76,10 @@ async function build() {
       // (paged: own_products is over 1,000 rows, a plain select stopped at 1,000)
       selectAll<{ store: string; shopify_product_id: string; handle: string | null }>(getServiceClient(), "own_products", "store,shopify_product_id,handle", undefined, "id").catch(() => []),
       fetchLatestEurRates(),
+      // Google stores (owner rule): COGS is ONLY the USAdrop price, never an estimate or the old ShipGoods bill;
+      // COGS% is worked out against today's live price, the same basis Product Actions uses.
+      loadUsadropPrices().catch(() => ({ map: new Map<string, number>() })),
+      liveCompareAt(GOOGLE_STORES).catch(() => new Map()),
     ])
     // ShipGoods' sold_price is the Shopify price in the shop's own currency (C&C £59.95 = £, checked
     // 2026-11-30); costs are USD. Convert the sale price to USD before working out COGS%.
@@ -241,8 +248,14 @@ async function build() {
 
       const saleCurrency: Currency = STORE_CURRENCY[p.store] || "USD"
       const salePrice = p.total_qty > 0 ? p.total_sold / p.total_qty : 0 // shop currency
+      const google = GOOGLE_STORES.includes(p.store)
+      // Google: USAdrop price (null = not quoted: no COGS%, flagged) against the live price; other stores: ShipGoods
+      const cogsUnit = google ? usadropPriceOf(udPrices.map, p.store, [String(p.product_id)]) : avgCost
+      const livePrice: number | null = google ? live.get(p.store)?.get(normTitle(p.title))?.price ?? null : null
+      const priceNow = livePrice ?? salePrice
       const salePriceUsd = toUsd(salePrice, saleCurrency)
-      const cogsPct = salePriceUsd > 0 ? (avgCost / salePriceUsd) * 100 : null
+      const priceNowUsd = toUsd(priceNow, saleCurrency)
+      const cogsPct = cogsUnit != null && cogsUnit > 0 && priceNowUsd > 0 ? (cogsUnit / priceNowUsd) * 100 : null
       const roundedCogsPct = cogsPct !== null ? Math.round(cogsPct * 10) / 10 : null
 
       let cogsAlert: string | null = null
@@ -250,11 +263,7 @@ async function build() {
       if (roundedCogsPct !== null && p.total_qty >= 1) {
         if (roundedCogsPct > 32) {
           cogsAlert = `COGS% ${roundedCogsPct.toFixed(1)}% — above 32% target`
-          if (roundedCogsPct > 40) {
-            cogsAction = "Raise sale price or switch supplier — margin critically low"
-          } else {
-            cogsAction = "Negotiate lower unit cost with supplier, or raise sale price slightly"
-          }
+          cogsAction = "Raise the price to 30% COGS in one change (Product Actions), or draft the product"
         } else if (roundedCogsPct < 28) {
           cogsAlert = `COGS% ${roundedCogsPct.toFixed(1)}% — below 28% floor`
           cogsAction = "Check if supplier price is correct — unusually low"
@@ -275,6 +284,11 @@ async function build() {
         sale_price: Math.round(salePrice * 100) / 100, // in sale_currency (the shop's own)
         sale_currency: saleCurrency,
         sale_price_usd: Math.round(salePriceUsd * 100) / 100,
+        price_now: Math.round(priceNow * 100) / 100, // shop currency: live price (Google stores) or average sold
+        price_now_live: livePrice != null,
+        price_now_usd: Math.round(priceNowUsd * 100) / 100,
+        cogs_unit: cogsUnit != null ? Math.round(cogsUnit * 100) / 100 : null, // what COGS% is worked out from (USD)
+        cogs_source: google ? (cogsUnit != null ? "usadrop" : "none") : "shipgoods",
         quote_price: p.quote_price,
         orders: p.orders,
         last_order_date: p.last_order_date,

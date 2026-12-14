@@ -8,7 +8,7 @@ export type IssueInput = {
   refunds?: { id: number; store: string; order_number: string | null; amount: number; currency: string; amount_eur: number | null; approval_status: string; shopify_status: string; threat: boolean; refund_confirmed_by?: string | null; refund_confirmed_at?: string | null }[]
   unloggedShopifyRefunds?: { store: string; order_id: string; amount: number; date: string }[]
   supplier?: {
-    products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number }[]
+    products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number; cogs_unit?: number | null; cogs_source?: string; price_now?: number; price_now_usd?: number; price_now_live?: boolean }[]
     invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string; amount?: number; charged_quoted_lines?: number; quoted_total?: number | null }[]
   } | null
   overchargePosted?: string[] | null
@@ -64,14 +64,14 @@ export function cogsHighProducts(products: SupplierProduct[]): CogsHighProduct[]
     .map((vs) => {
       vs.sort((a, b) => (b.cogs_pct || 0) - (a.cogs_pct || 0))
       const top = vs[0]
-      const saleUsd = top.sale_price_usd ?? (top.sale_currency && top.sale_currency !== "USD" ? null : top.sale_price) ?? null
+      const saleUsd = top.price_now_usd ?? top.sale_price_usd ?? (top.sale_currency && top.sale_currency !== "USD" ? null : top.sale_price) ?? null
       return {
         key: keyOf("cogs-high", top.store, vs.map((v) => `${v.title}|${v.variant_title}`)),
         store: top.store,
         title: top.title.trim(),
         pct: top.cogs_pct || 0,
         variants: vs,
-        cost: top.avg_cost ?? null,
+        cost: top.cogs_unit ?? top.avg_cost ?? null,
         cost30: saleUsd ? Math.floor(saleUsd * 30) / 100 : null,
         cost32: saleUsd ? Math.floor(saleUsd * 32) / 100 : null,
       }
@@ -118,7 +118,11 @@ export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
       const top = vs[0]
       const pct = top.cogs_pct || 0
       const sym = (c?: string) => (c === "GBP" ? "£" : c === "EUR" ? "€" : c === "AUD" ? "A$" : "$")
-      const variants = vs.map((v) => `${v.variant_title || "default"} ${v.cogs_pct}%${v.sale_price != null && v.avg_cost != null ? ` (cost $${v.avg_cost.toFixed(2)}, sold at ${sym(v.sale_currency)}${v.sale_price.toFixed(2)})` : ""}`)
+      const variants = vs.map((v) => {
+        const cost = v.cogs_unit ?? v.avg_cost
+        const price = v.price_now ?? v.sale_price
+        return `${v.variant_title || "default"} ${v.cogs_pct}%${price != null && cost != null ? ` (${v.cogs_source === "usadrop" ? "USAdrop" : "cost"} $${cost.toFixed(2)}, ${v.price_now_live ? "live price" : "sold at"} ${sym(v.sale_currency)}${price.toFixed(2)})` : ""}`
+      })
       return {
         key,
         title: `COGS ${pct}%: ${top.title.trim()}`,

@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
-import { cogsHighTodos, cogsHighProducts, cogsSupplierMessage } from "@/lib/issue-todos"
+import { cogsHighTodos, cogsHighProducts } from "@/lib/issue-todos"
 import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue, passesAny } from "@/components/FilterSelect"
@@ -41,6 +41,10 @@ interface SupplierProduct {
   orders: number
   last_order_date: string
   cogs_pct: number | null
+  cogs_unit?: number | null // USD: the USAdrop price for Google stores (null = not quoted), else the ShipGoods average
+  cogs_source?: "usadrop" | "none" | "shipgoods"
+  price_now?: number // shop currency: live price (Google stores) or average sold
+  price_now_live?: boolean
   price_alert: string | null
   negotiation_alert: string | null
   cogs_alert: string | null
@@ -167,7 +171,7 @@ export default function SupplierCostsPage() {
     }).catch(() => null)
     if (!res || !res.ok) flip(!done) // roll back if saving failed
   }
-  // Ready-to-send message for the supplier: today's open (not ticked) high-COGS products with a target price
+  // High-COGS products (for the store page links in the issue titles)
   const highProducts = useMemo(() => cogsHighProducts(products), [products])
   // Store page link per high-COGS product (looked up in Shopify), for the message and the issue titles
   const [links, setLinks] = useState<Record<string, string>>({})
@@ -183,34 +187,12 @@ export default function SupplierCostsPage() {
         .catch(() => {})
     })
   }, [highProducts])
-  const supplierMessage = useMemo(() => cogsSupplierMessage(highProducts.filter((p) => !doneKeys.has(p.key)), links), [highProducts, doneKeys, links])
-  const [copied, setCopied] = useState(false)
-  const [showMessage, setShowMessage] = useState(false)
-  // "Message sent" checkbox — keyed by the current open-issue set so it resets when issues change
-  const sentStorageKey = useMemo(() => {
-    const keys = highProducts.filter((p) => !doneKeys.has(p.key)).map((p) => p.key).sort().join(",")
-    return keys ? `supplier-msg-sent:${keys}` : ""
-  }, [highProducts, doneKeys])
-  const [messageSent, setMessageSent] = useState(false)
-  useEffect(() => {
-    if (!sentStorageKey) { setMessageSent(false); return }
-    try { setMessageSent(localStorage.getItem(sentStorageKey) === "1") } catch { setMessageSent(false) }
-  }, [sentStorageKey])
-  const toggleMessageSent = () => {
-    const next = !messageSent
-    setMessageSent(next)
-    if (!sentStorageKey) return
-    try { if (next) localStorage.setItem(sentStorageKey, "1"); else localStorage.removeItem(sentStorageKey) } catch {}
-  }
-  const copyMessage = async () => {
-    try {
-      await navigator.clipboard.writeText(supplierMessage)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setShowMessage(true) // clipboard blocked: show it so it can be copied by hand
-    }
-  }
+  // Google products sold in the last 30 days without a USAdrop price (one per product)
+  const unquoted = useMemo(() => {
+    const seen = new Map<string, SupplierProduct>()
+    for (const p of products) if (p.cogs_source === "none" && !seen.has(`${p.store}|${p.title.trim()}`)) seen.set(`${p.store}|${p.title.trim()}`, p)
+    return Array.from(seen.values())
+  }, [products])
   const openIssues = issues.filter((i) => !doneKeys.has(i.key))
   const doneIssues = issues.filter((i) => doneKeys.has(i.key))
   const showIssue = (store: string) => {
@@ -260,7 +242,7 @@ export default function SupplierCostsPage() {
       supplierNote="shipgoods-only"
       title="Supplier Costs"
       breadcrumb="Finance → Supplier Costs"
-      description="COGS (what we pay the supplier) per product, from ShipGoods. Goal: COGS is 28–32% of the sale price. Check the alerts below and act on them."
+      description="COGS (what we pay the supplier) per product. Google stores: the USAdrop price against today's live price (the same as Product Actions); Lumé: ShipGoods. Goal: COGS is 28–32% of the price. Check the alerts below and act on them."
       stats={[
         { label: "Products", value: summary ? String(summary.products_tracked) : "—", sub: "Click to see all", onClick: () => { showAll(); jump() } },
         { label: "Avg COGS per unit (USD)", value: summary ? usd(summary.avg_cogs_unit) : "—" },
@@ -281,7 +263,7 @@ export default function SupplierCostsPage() {
       ]} />
       <FixBanner />
       {/* Every product above 32% COGS as its own issue (Blinky left out: stopped 26 Nov) */}
-      {!loading && issues.length > 0 && (
+      {!loading && (issues.length > 0 || unquoted.length > 0) && (
         <Panel
           title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
           sub="One line per product. Tick it here and it is also ticked in the to-do list (and the other way round). It comes back if a new variant goes above 32%."
@@ -292,54 +274,11 @@ export default function SupplierCostsPage() {
           }
           className="mb-4"
         >
-          {supplierMessage && (
-            <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(10,132,255,0.08)", border: "1px solid rgba(10,132,255,0.2)" }}>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[12.5px] font-semibold flex-1" style={{ color: "var(--text)" }}>
-                  Message for the supplier: ask for a lower price on {openIssues.length} {openIssues.length === 1 ? "product" : "products"}
-                </span>
-                <button type="button" onClick={() => setShowMessage(!showMessage)} className="text-[11.5px] font-semibold" style={{ color: "#64b5ff" }}>
-                  {showMessage ? "Hide" : "Show"}
-                </button>
-                <button type="button" onClick={copyMessage} className="text-[11.5px] font-semibold px-2 py-0.5 rounded-md" style={{ background: "rgba(10,132,255,0.2)", color: "#cfe6ff" }}>
-                  {copied ? "Copied ✓" : "Copy message"}
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleMessageSent}
-                  className="flex items-center gap-1 text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
-                  style={{
-                    background: messageSent ? "rgba(48,209,88,0.15)" : "rgba(255,255,255,0.06)",
-                    color: messageSent ? "var(--green)" : "var(--text-muted)",
-                    border: `1px solid ${messageSent ? "rgba(48,209,88,0.3)" : "rgba(255,255,255,0.1)"}`,
-                  }}
-                >
-                  <span className="inline-flex items-center justify-center w-3 h-3 rounded-sm" style={{
-                    border: `1.5px solid ${messageSent ? "var(--green)" : "rgba(255,255,255,0.25)"}`,
-                    background: messageSent ? "rgba(48,209,88,0.2)" : "transparent",
-                  }}>
-                    {messageSent && (
-                      <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    )}
-                  </span>
-                  {messageSent ? "Sent" : "Mark as sent"}
-                </button>
-              </div>
-              <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-                This message changes when the list changes. Target price = the unit price that gives 30% COGS at today&apos;s sale price. When the supplier answers, tick the product below. It then leaves the message.
-              </div>
-              {showMessage && (
-                <textarea
-                  readOnly
-                  value={supplierMessage}
-                  rows={Math.min(18, supplierMessage.split("\n").length + 1)}
-                  className="w-full mt-2 rounded-md p-2 text-[12.5px] font-mono"
-                  style={{ background: "rgba(0,0,0,0.2)", color: "var(--text)", border: "1px solid rgba(255,255,255,0.08)" }}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-              )}
+          {unquoted.length > 0 && (
+            <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.25)", color: "var(--text-muted)" }}>
+              <b style={{ color: "var(--text)" }}>{unquoted.length} Google {unquoted.length === 1 ? "product has" : "products have"} no USAdrop price</b>, so no COGS% and no raise (Google COGS is the USAdrop price only):{" "}
+              {unquoted.slice(0, 6).map((p) => `${p.title.trim()} (${p.store})`).join(", ")}{unquoted.length > 6 ? ` and ${unquoted.length - 6} more` : ""}.{" "}
+              <Link href="/quotations" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>Get them quoted →</Link>
             </div>
           )}
           <div className="space-y-1.5">
@@ -398,7 +337,7 @@ export default function SupplierCostsPage() {
                                 </Link>
                               )
                               : google ? (ud
-                                ? `no raise: Product Actions works from the USAdrop price ($${ud.toFixed(2)}, not this ShipGoods cost) and suggests no raise at today's price.`
+                                ? `no raise: at the USAdrop price ($${ud.toFixed(2)}) Product Actions suggests no raise at today's live price.`
                                 : <>no raise yet: no USAdrop price for this product. <Link href="/quotations" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>Get it quoted →</Link></>)
                               : "no COGS price rule for this store (Product Actions only raises Google-store prices on COGS)."}
                           </div>
@@ -500,7 +439,7 @@ export default function SupplierCostsPage() {
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Units (30 days)</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Sale price</th>
-                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Avg cost (USD)</th>
+                <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="Google stores: the USAdrop price. Lumé: the ShipGoods average.">COGS (USD)</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>
                   COGS%
                   <span className="block text-[9.5px] font-normal normal-case tracking-normal" style={{ color: "var(--text-dim)" }}>target 28–32%</span>
@@ -565,9 +504,13 @@ export default function SupplierCostsPage() {
                     <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{p.store}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.total_qty}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
-                      {p.sale_price > 0 ? `${p.sale_currency === "GBP" ? "£" : p.sale_currency === "EUR" ? "€" : p.sale_currency === "AUD" ? "A$" : "$"}${p.sale_price.toFixed(2)}` : "—"}
+                      {(p.price_now ?? p.sale_price) > 0 ? `${p.sale_currency === "GBP" ? "£" : p.sale_currency === "EUR" ? "€" : p.sale_currency === "AUD" ? "A$" : "$"}${(p.price_now ?? p.sale_price).toFixed(2)}` : "—"}
+                      {p.price_now_live && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>live</div>}
                     </td>
-                    <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{usd(p.avg_cost)}</td>
+                    <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
+                      {p.cogs_source === "none" ? <span style={{ color: "var(--orange)" }}>no USAdrop price</span> : usd(p.cogs_unit ?? p.avg_cost)}
+                      {p.cogs_source === "usadrop" && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>USAdrop</div>}
+                    </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: cogsColor(p.cogs_pct) }}>
                       {p.cogs_pct !== null ? `${p.cogs_pct.toFixed(1)}%` : "—"}
                     </td>
