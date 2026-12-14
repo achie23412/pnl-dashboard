@@ -62,7 +62,8 @@ const HARD_RULES = [
   {
     id: 4,
     situation: "Has sold, but ad spend since live is €50 or more and ROAS since live is below 1.",
-    action: "Draft",
+    action: "Price / duplicate",
+    note: "Kevin, 14 Dec 2026: a product that sells is not drafted on a beginning store. Change the price where possible and/or duplicate it",
     when: "Any day",
   },
   {
@@ -114,7 +115,7 @@ const REVIEW_RULES = [
 
 const WEEKLY_STEPS = [
   "Open Adgain and write down the store’s spend threshold.",
-  "Apply hard rules 1–5 to all live products.",
+  "Apply hard rules 1, 2, 3 and 5 to all live products (rule 4, a product that sells: price change or duplicate, Kevin).",
   "Make the review list (30d spend at or above the threshold, 30d ROAS 2.2 or lower). Apply rules 6–11.",
   "Check last week’s price raises and 7-day extensions again. No second extension.",
   "Draft in bulk (max 50 per store per day). Write down product, date and rule number.",
@@ -150,7 +151,7 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
   const [open, setOpen] = useState(false)
   const m = c.metrics
   const actionTone = c.action === "draft" ? "red" as const : c.action === "raise_price" ? "amber" as const : "green" as const
-  const actionLabel = c.action === "draft" ? "Draft" : c.action === "raise_price" ? (c.rule_number === 8 ? "Price / duplicate" : "Price +10%") : "Keep"
+  const actionLabel = c.action === "draft" ? "Draft" : c.action === "raise_price" ? (c.rule_number === 8 || c.rule_number === 4 ? "Price / duplicate" : "Price +10%") : "Keep"
 
   return (
     <>
