@@ -332,13 +332,22 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     if (!c.data.credit || !c.order_number || !c.store) continue
     items[c.supplier].push({ key: `refund:${c.id}`, paid: true, amount: null, text: `#${c.order_number} (${brand(c.store)}): ${c.title.split(" — ")[1] || "supplier's fault"}, customer refunded. Credit what you billed for this order` })
   }
-  // Add what isn't on any credits message yet to this week's message
+  // Add what isn't on any credits message yet to this week's message. Owner (14 Dec 2026: "we only need to send it
+  // once"): one order line is posted once, however it was found (invoice, pasted order quote, saved quote), and a
+  // product's quote without an order is skipped once that product is already listed for an order.
   const db = getServiceClient()
   const { data: all } = await db.from("slack_cases").select("data").eq("kind", "credits").limit(500)
-  const listed = new Set<string>(((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => i.key)))
+  const listed = new Set<string>(((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => creditId(i.key))))
+  const listedProducts = new Set(Array.from(listed).map(productOf).filter(Boolean) as string[])
   let added = 0
   for (const s of ["usadrop", "shipgoods"] as Supplier[]) {
-    const fresh = items[s].filter((i) => !listed.has(i.key))
+    const nowProducts = new Set(items[s].map((i) => creditId(i.key)).filter((id) => id.startsWith("line|")).map(productOf).filter(Boolean) as string[])
+    const fresh = items[s].filter((i) => {
+      const id = creditId(i.key)
+      if (listed.has(id)) return false // two lines of one product in one order (other colours) both stay: only earlier posts block
+      if (id.startsWith("product|")) { const pr = productOf(id)!; if (listedProducts.has(pr) || nowProducts.has(pr)) return false }
+      return true
+    })
     if (!fresh.length) continue
     const week = isoWeek()
     const key = `${s}|${week}`
@@ -362,6 +371,22 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     } catch (e) { errors.push(`credits ${s}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   return { items: added, errors }
+}
+
+// Same order + same product = the same credit line, whatever found it. Old keys (slack:agreed:billed|qorder:store:order:title,
+// slack:agreed:quoted:store:title:price) map to it too, so lines already posted are never posted again.
+const T = 30 // the first letters of the product name: invoice, quote list and agreed list titles all start with it
+function creditId(key: string): string {
+  const p = key.split(":")
+  if (p[0] === "slack" && p[1] === "agreed" && (p[2] === "billed" || p[2] === "qorder") && p.length >= 6) return `line|${p[3]}|${p[4]}|${p.slice(5).join(":").slice(0, T)}`
+  if (p[0] === "slack" && p[1] === "agreed" && p[2] === "quoted" && p.length >= 6) return `product|${p[3]}|${p.slice(4, -1).join(":").slice(0, T)}`
+  return key
+}
+const productOf = (id: string): string | null => {
+  const p = id.split("|")
+  if (p[0] === "line") return `${p[1]}|${p[3]}`
+  if (p[0] === "product") return `${p[1]}|${p[2]}`
+  return null
 }
 
 async function recentClosed(kinds: Case["kind"][]): Promise<Case[]> {

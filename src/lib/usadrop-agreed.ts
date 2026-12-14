@@ -92,7 +92,9 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
     if (q && billed > 0 && isOver(billed, q.amount_usd)) out.push({ key: `slack:quote:billed:${o.store}:${o.order_key}`, store: o.store, title: (q.lines || []).map((l: { title: string }) => l.title).join(" + ").slice(0, 200), agreed: q.amount_usd, charged: r2(billed), kind: "over_quote", order: o.order_name, date: o.order_date })
   }
   // Each quoted order (pasted order list), per item: quoted above the agreed price
+  const billedOrders = new Set(inv.orders.map((o) => `${o.store}|${o.order_key}`))
   for (const q of Array.from(oq.values()) as { store: string; order: string; order_key: string; date: string | null; lines: { title: string; variant: string; qty: number; unit_usd: number }[] }[]) {
+    if (billedOrders.has(`${q.store}|${q.order_key}`)) continue // on an invoice: the billed lines above are what counts, posted once
     for (const l of q.lines || []) {
       const a = find(q.store, l.title)
       if (a && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:qorder:${q.store}:${q.order_key}:${titleKey(l.title).slice(0, 60)}`, store: q.store, title: `${a.title}${l.variant ? ` (${l.variant})` : ""}`, agreed: a.price_usd, charged: l.unit_usd, kind: "quoted", order: q.order, date: q.date, qty: l.qty })
