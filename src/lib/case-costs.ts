@@ -103,6 +103,8 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
         if (total == null || unit <= total + 0.005) continue
         const key = `${store}|${lp.title}`
         sheet.set(key, unit)
+        // Owner, 14 Dec 2026: never name ShipGoods in Slack ("our old supplier"). The field key stays internal; Slack shows
+        // it as "Our old supplier quoted" (slack-cases.ts render, slack-lists.ts).
         const sgFields = [{ k: "ShipGoods quoted", v: oldQuoteText(old, total) }]
         const have = want.get(key)
         if (have) { have.fields.splice(have.fields.length - 1, 0, ...sgFields); continue }
@@ -140,11 +142,11 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
       if (prev?.closed_at) {
         const days = (Date.now() - Date.parse(prev.closed_at)) / 86400000
         if (!AUTO_NOTE.test(String(prev.data.note || "")) && days < QUIET_DAYS) continue
-        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : w.mode === "shipgoods" ? "still above ShipGoods' quote" : `COGS ${w.pct}%`})` })
+        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : w.mode === "shipgoods" ? "still above the old supplier's quote" : `COGS ${w.pct}%`})` })
         if (w.mode === "quote") quote++; else high++
         continue
       }
-      await openCase({ kind: "cost", key: w.key, supplier: w.supplier, store: w.store, product: w.title, title: `${w.title.slice(0, 120)} (${brand(w.store)}) — ${w.mode === "quote" ? "Quotation needed" : w.mode === "shipgoods" ? "ShipGoods quoted less" : "Cost too high"}`, fields: w.fields })
+      await openCase({ kind: "cost", key: w.key, supplier: w.supplier, store: w.store, product: w.title, title: `${w.title.slice(0, 120)} (${brand(w.store)}) — ${w.mode === "quote" ? "Quotation needed" : w.mode === "shipgoods" ? "Old supplier quoted less" : "Cost too high"}`, fields: w.fields })
       if (w.mode === "quote") quote++; else high++
     } catch (e) { errors.push(`${w.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
@@ -166,7 +168,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     const mode = c.fields.find((f) => f.k === "Mode")?.v
     if (c.supplier === "usadrop" && (mode === "shipgoods" ? !upOk : !usadropOk)) continue
     if (c.status !== "waiting_supplier") continue // an offer / answer waits for Keano
-    await patchCase(c, { status: "resolved", note: mode === "quote" ? "price is in" : mode === "shipgoods" ? "price is in line with ShipGoods' quote" : `cost share now ${COST_LIMIT_PCT}% or less` })
+    await patchCase(c, { status: "resolved", note: mode === "quote" ? "price is in" : mode === "shipgoods" ? "price is in line with the old supplier's quote" : `cost share now ${COST_LIMIT_PCT}% or less` })
     closed++
   }
   return { high, quote: urgent.length, closed, alert, errors }
