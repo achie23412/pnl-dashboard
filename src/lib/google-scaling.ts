@@ -100,7 +100,7 @@ export interface StoreScaling {
   winnerReady: boolean
   brandReady: boolean
 }
-export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number; brandSpend: number }; stores: StoreScaling[]; error?: string }
+export interface ScalingData { today: string; usdPerEur: number; thresholds: { excludeSpend: number; cpcMax: number; cpcMinSpend: number; brandSpend: number }; stores: StoreScaling[]; error?: string; stale?: { at: string; error: string } }
 
 const num = (v: unknown) => Number(v) || 0
 const roasOf = (value: number, spend: number) => (spend > 0 ? value / spend : null)

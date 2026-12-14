@@ -37,10 +37,27 @@ export async function fetchWindsor(connector: string, fields: string[], dateFrom
     date_to: askTo,
     fields: fields.join(","),
   })
-  const res = await fetch(
-    `${BASE}?${params}`,
-    revalidateSec ? { next: { revalidate: revalidateSec } } : { cache: "no-store" },
-  )
+  // Windsor sometimes answers 5xx ("Timeout connecting to server") or drops the connection: try up to 3 times
+  // (waits 2 s, then 5 s). A 4xx (bad key, bad field) is not retried.
+  let res: Response | null = null
+  let lastErr = ""
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, attempt === 1 ? 2000 : 5000))
+    try {
+      res = await fetch(
+        `${BASE}?${params}`,
+        revalidateSec ? { next: { revalidate: revalidateSec } } : { cache: "no-store" },
+      )
+    } catch (e) {
+      res = null
+      lastErr = e instanceof Error ? e.message : String(e)
+      continue
+    }
+    if (res.ok || res.status < 500) break
+    lastErr = `${res.status} ${await res.text().catch(() => "")}`
+    res = null
+  }
+  if (!res) throw new Error(`Windsor ${connector}: ${lastErr} (tried 3 times)`)
   if (!res.ok) throw new Error(`Windsor ${connector}: ${res.status} ${await res.text()}`)
   const json = await res.json()
   const rows: WindsorRow[] = Array.isArray(json.data) ? json.data : []

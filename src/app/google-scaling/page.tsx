@@ -377,11 +377,16 @@ export default function GoogleScalingPage() {
       {loading && !data ? (
         <Loading>Loading Google Ads, Shopify and Merchant Center data…</Loading>
       ) : data?.error && !data.stores.length ? (
-        <Notice tone="error">Couldn&apos;t load the data: {data.error}</Notice>
+        <Notice tone="error">Couldn&apos;t load the data: {data.error}{/Windsor/.test(data.error) ? ". Windsor (the Google Ads data) didn't answer after 3 tries; reload in a few minutes." : ""}</Notice>
       ) : !s ? (
         <EmptyState title="No Google stores found" />
       ) : (
         <>
+          {data?.stale && (
+            <Notice tone="warning">
+              Windsor (the Google Ads data) didn&apos;t answer just now, so this is the last good data, from {new Date(data.stale.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}. It updates by itself once Windsor answers again. ({data.stale.error.slice(0, 160)})
+            </Notice>
+          )}
           <StoreView s={s} th={data!.thresholds} today={s.today} />
           <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
             The Google Ads accounts run in EUR. So the SOP&apos;s dollar amounts are converted at today&apos;s ECB rate (1 EUR = {data!.usdPerEur.toFixed(4)} USD). Spend, revenue and ROAS are the same numbers as the Daily Report and Main Hub: Shopify revenue ÷ Google spend, each day on the store's own clock (UK, US, IE or AU time). Conversions are Google's own count. Today never counts as a full day. Google data can be a few hours behind and conversions come in late. So ROAS of the last 1–2 days can still go up.
