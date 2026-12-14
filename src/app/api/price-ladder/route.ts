@@ -199,6 +199,8 @@ export async function GET(req: NextRequest) {
       return {
         ...ladder,
         steps,
+        // The end price shown is the rounded last step (4.95 / 9.95), the price the batch really applies
+        target_price: steps.length ? steps[steps.length - 1] : ladder.target_price,
         current_price: currentPrice,
         next_price: nextPrice,
         is_last: isLast,
