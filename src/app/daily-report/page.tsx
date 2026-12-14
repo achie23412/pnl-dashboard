@@ -130,10 +130,11 @@ export default function DailyReportPage() {
   }
   const [orderCogs, setOrderCogs] = useState<OrderCogsRow[] | null>(null)
   // USAdrop orders of these days (fast: Shopify + uploaded invoices, no ShipGoods): paid = on an invoice
-  type UdOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; quote_order?: boolean; shipped?: boolean }
+  type UdOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; quote_order?: boolean; shipped?: boolean; needs_quote?: boolean }
   // Owner, 12 Dec 2026: "instead of Orders not paid to USAdrop yet make it not quoted yet". An order's COGS is known
   // once USAdrop quoted it (pasted order list) or billed it (invoice); only orders with neither are still waiting.
-  const notQuoted = (o: UdOrder) => !o.invoiced && !o.quote_order
+  // One rule (owner, 14 Dec 2026): no invoice, no order quote, and an item without a USAdrop price (server: needs_quote)
+  const notQuoted = (o: UdOrder) => (o.needs_quote ?? (!o.invoiced && !o.quote_order && (o.unquoted || 0) > 0))
   const [udOrders, setUdOrders] = useState<UdOrder[] | null>(null)
   const [unpaidOpen, setUnpaidOpen] = useState(false)
   const feeSettings = useFeeSettings()

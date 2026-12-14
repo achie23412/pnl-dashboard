@@ -15,6 +15,7 @@ import { parseCsvRow, parseNumber } from "@/lib/launch-sheet-cogs"
 import { fetchOrders } from "@/lib/shipgoods"
 import { quotedLineCosts } from "@/lib/quoted-cogs"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
+import { loadNotOurs, notOursKey } from "@/lib/usadrop-not-ours"
 
 // Orders ShipGoods billed (store|order number), also after a store's switch: those were shipped by
 // ShipGoods after all, so their real bill counts and they get no USAdrop estimate (never both).
@@ -57,6 +58,10 @@ export type UsadropOrderCost = {
   quote_order?: boolean // USAdrop quoted this exact order (pasted order list): cogs_usd = that amount
   paid_quote?: boolean // marked paid at the quoted amount (counts as paid: invoiced = true) until the invoice is uploaded
   estimate_usd?: number
+  // Owner, 14 Dec 2026 ("make the quoting thing fully bulletproof"): the ONE rule for "not quoted by USAdrop yet":
+  // not paid (no invoice), USAdrop didn't quote this order, and at least one item has no USAdrop price (counts $0).
+  // An order whose every item has a USAdrop price (the locked first price) has a final COGS: not on the list.
+  needs_quote?: boolean
   items: UsadropLine[]
 }
 
@@ -130,14 +135,14 @@ export function usadropStoreAverage(quotes: Map<string, number>, store: string, 
 const ORDERS_Q = `query($q: String!, $after: String) {
   orders(first: 50, query: $q, after: $after, sortKey: CREATED_AT) {
     nodes {
-      name legacyResourceId createdAt test cancelledAt displayFulfillmentStatus
+      name legacyResourceId createdAt test cancelledAt displayFulfillmentStatus displayFinancialStatus
       lineItems(first: 50) { nodes { title variantTitle quantity product { handle legacyResourceId } } }
     }
     pageInfo { hasNextPage endCursor }
   }
 }`
 type OrderNode = {
-  name: string; legacyResourceId?: string | null; createdAt: string; test: boolean; cancelledAt: string | null; displayFulfillmentStatus?: string | null
+  name: string; legacyResourceId?: string | null; createdAt: string; test: boolean; cancelledAt: string | null; displayFulfillmentStatus?: string | null; displayFinancialStatus?: string | null
   lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; product: { handle: string; legacyResourceId?: string | null } | null }[] }
 }
 type Page = { orders: { nodes: OrderNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
@@ -163,7 +168,9 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
   // USAdrop's quotes per order (pasted order list, owner 12 Dec 2026): an unpaid order's exact quoted amount
   const orderQuotes = await loadOrderQuotes().catch(() => new Map<string, { amount_usd: number; quoted_at?: string; paid_at?: string }>())
   const quoteSig = `${orderQuotes.size}:${Array.from(orderQuotes.values()).reduce((m, q) => { const t = q.paid_at && q.paid_at > (q.quoted_at || "") ? q.paid_at : q.quoted_at || ""; return t > m ? t : m }, "")}`
-  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}|${billed.sig}|${quoteSig}`
+  // Orders marked "not a USAdrop order" (paid/shipped via ShipGoods): never USAdrop COGS, never "not quoted"
+  const notOurs = await loadNotOurs().catch(() => ({ rows: [], set: new Set<string>() }))
+  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}|${billed.sig}|${quoteSig}|${Array.from(notOurs.set).sort().join(",")}`
   const hit = orderCache.get(ck)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
   if (orderCache.size > 50) orderCache = new Map()
@@ -198,6 +205,10 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
           if (o.test || o.cancelledAt) continue // a cancelled order isn't shipped
           const d = day.format(new Date(o.createdAt))
           if (d < start || d > to || !isUsadropOrder(sw, store, d, o.name)) continue
+          if (notOurs.set.has(notOursKey(store, o.name))) continue
+          // Refunded before it shipped: USAdrop never buys or ships it, so there is no cost and nothing to quote
+          const ful0 = o.displayFulfillmentStatus || ""
+          if ((o.displayFinancialStatus === "REFUNDED" || o.displayFinancialStatus === "VOIDED") && ful0 !== "FULFILLED" && ful0 !== "PARTIALLY_FULFILLED") continue
           let cost = 0, quoted = 0, unquoted = 0
           const items: UsadropLine[] = []
           for (const li of o.lineItems.nodes) {
@@ -232,7 +243,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
               const f = cost > 0 ? oq.amount_usd / cost : 0
               const lines = items.map((li) => ({ ...li, cost_usd: r2(cost > 0 ? li.cost_usd * f : oq.amount_usd / Math.max(1, items.length)), quoted: true }))
               orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(oq.amount_usd), quoted: quoted + unquoted, unquoted: 0, quote_order: true, ...(oq.paid_at ? { invoiced: true, paid_quote: true } : {}), estimate_usd: r2(cost), items: lines, fulfillment: ful, shipped })
-            } else orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items, fulfillment: ful, shipped })
+            } else orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: r2(cost), quoted, unquoted, items, fulfillment: ful, shipped, needs_quote: unquoted > 0 })
           }
         }
         if (!data.orders.pageInfo.hasNextPage) break

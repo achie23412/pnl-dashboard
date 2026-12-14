@@ -17,6 +17,7 @@ import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
 import { hasSwitched } from "./usadrop-switch"
 import { openCase, patchCase, getCase, openCases, SUPPLIER_NAME, CLOSED, type Case, type Field, type Supplier } from "./slack-cases"
 import { stopOrder } from "./slack-lists"
+import { usadropOrderCosts } from "./usadrop-cogs"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -109,6 +110,46 @@ export async function syncOrderCases(): Promise<{ opened: number; closed: number
         if (!o) closed += await closeIfGone(c)
       }
     } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  return { opened, closed, errors }
+}
+
+// ======================= No quote after 3 days (owner, 14 Dec 2026) =======================
+// A USAdrop order with items that have no USAdrop price, no order quote and no invoice, 3+ days after it was placed:
+// one message per order in #usadrop-open-orders (posted once, then only edited). It closes by itself once the order is
+// quoted, billed or fully priced, or is no longer a USAdrop order (cancelled, refunded before shipping, "Not USAdrop").
+const QUOTE_AFTER_DAYS = 3
+export async function syncOrderQuoteCases(): Promise<{ opened: number; closed: number; errors: string[] }> {
+  const to = new Date().toISOString().slice(0, 10)
+  const from = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)
+  const { orders, errors } = await usadropOrderCosts(from, to)
+  // A store whose orders couldn't be read: leave its cases alone (never close on missing data)
+  const failed = new Set(errors.map((e) => e.split(":")[0]))
+  const want = new Map<string, (typeof orders)[number]>()
+  for (const o of orders) if (o.needs_quote && !STOPPED_STORES[o.store]) want.set(`${o.store}|${o.order.replace(/^#/, "")}`, o)
+  let opened = 0, closed = 0
+  const ageDays = (d: string) => Math.round((Date.parse(to) - Date.parse(d)) / 86400000)
+  for (const [key, o] of Array.from(want)) {
+    if (ageDays(o.date) < QUOTE_AFTER_DAYS) continue
+    const num = o.order.replace(/^#/, "")
+    const unpriced = o.items.filter((i) => !i.quoted).map((i) => `${i.qty}x ${i.title}${i.variant ? ` (${i.variant})` : ""}`).join(", ")
+    try {
+      const r = await openCase({
+        kind: "order_quote", key, supplier: "usadrop", store: o.store, order_number: num, title: orderTitle(num, o.store, "No quote"),
+        fields: [
+          { k: "Order date", v: day(`${o.date}T12:00:00Z`) },
+          { k: "Items without a quote", v: unpriced.slice(0, 400) || "-" },
+          { k: "Action required", v: "USAdrop, send the quote for this order (price per item incl. shipping, USD). We pay it, then you ship" },
+        ],
+        data: { base_at: `${o.date}T00:00:00Z`, links: o.shopify_id ? { shopify: adminUrl(o.store, o.shopify_id) || "" } : {} },
+      })
+      if (r.created) opened++
+    } catch (e) { errors.push(`${o.order}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  for (const c of await openCases(["order_quote"])) {
+    if (want.has(c.key) || (c.store && failed.has(c.store))) continue
+    try { await patchCase(c, { status: "resolved", note: "quoted, billed or no longer a USAdrop order" }); closed++ }
+    catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   return { opened, closed, errors }
 }

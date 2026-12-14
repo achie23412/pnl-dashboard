@@ -21,7 +21,7 @@ import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 
 export type Supplier = "usadrop" | "shipgoods"
-export type Kind = "not_shipped" | "stuck" | "address" | "change" | "qc" | "bad_item" | "sizing" | "price" | "quote" | "credits" | "question" | "announcement" | "overflow" | "list" | "cost"
+export type Kind = "not_shipped" | "order_quote" | "stuck" | "address" | "change" | "qc" | "bad_item" | "sizing" | "price" | "quote" | "credits" | "question" | "announcement" | "overflow" | "list" | "cost"
 export type CaseKind = Exclude<Kind, "overflow" | "list">
 export type Status = "waiting_supplier" | "waiting_customer" | "waiting_cs" | "waiting_keano" | "checking" | "resolved" | "refunded" | "cancelled" | "unverified"
 export type Field = { k: string; v: string }
@@ -65,6 +65,9 @@ type KindMeta = { topic: Topic; label: string; reminders: Reminder[]; overdueAft
 export const KIND: Record<CaseKind, KindMeta> = {
   // W1 (SA-SCM-01: ship within 5 days, never unfulfilled > 7 days). base_at = order date. Calendar days: the customer waits.
   not_shipped: { topic: "order-status", label: "Not shipped", reminders: [{ hours: 120, text: "Day 5. Please ship today." }, { hours: 168, text: "Day 7. Ship now or we refund the customer." }], overdueAfterHours: 168, calendar: true },
+  // Owner, 14 Dec 2026: a USAdrop order still without a quote 3 days after it was placed (items without a USAdrop price,
+  // no order quote, no invoice). USAdrop ships nothing until it's quoted and paid. base_at = order date.
+  order_quote: { topic: "order-status", label: "No quote", reminders: [{ hours: 120, text: "Day 5. Please send the quote for this order today." }], overdueAfterHours: 168, calendar: true },
   // W2
   stuck: { topic: "order-updates", label: "Tracking stuck", reminders: [{ hours: 24, text: "Please check with the delivery company." }], overdueAfterHours: 72 },
   // W3 (day 5 no answer = refund). base_at = when the error was found
@@ -92,7 +95,7 @@ export const KIND: Record<CaseKind, KindMeta> = {
 // service actions). slack-lists.ts stays for reading old list threads only.
 export const LIST_KIND: CaseKind[] = []
 // Orders (the customer is waiting): always posted right away, never held back by the daily cap
-export const ORDER_KINDS: CaseKind[] = ["not_shipped", "stuck", "address", "change", "bad_item"]
+export const ORDER_KINDS: CaseKind[] = ["not_shipped", "order_quote", "stuck", "address", "change", "bad_item"]
 export const isOrderKind = (k: Kind) => (ORDER_KINDS as Kind[]).includes(k)
 export const isListKind = (k: Kind) => (LIST_KIND as Kind[]).includes(k)
 
@@ -499,6 +502,16 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
       return { set: { "Old price": r.old_price || "-", "New price": r.new_price, "Valid from": r.valid_from || "-" }, status: "waiting_keano", note: "offer in: Accept or counter on the dashboard", data: { offer: { old: r.old_price, next: r.new_price, valid_from: r.valid_from } }, by }
     }
     case "quote": return Object.keys(r).length ? { status: "checking", note: "quotes coming in", by } : null
+    case "order_quote": {
+      // USAdrop answers with the price ("23.50", "quote 23.50"): kept on the case; it counts once it's in their order
+      // list or on the invoice (the case closes by itself then)
+      const raw = String((r as Record<string, unknown>).raw || "")
+      // only a plain price ("23.50", "quote: $23.50"), so an order number or a tracking code is never read as a quote
+      const m = raw.trim().match(/^(?:(?:order\s+)?quote\s*:?\s*)?\$?\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:usd|\$)?$/i)
+      const n = m ? m[1].replace(",", ".") : ""
+      if (!n) return null
+      return { set: { Quote: `$${n}` }, status: "checking", note: "quote sent: it counts once it's in your order list or on the invoice", by }
+    }
     case "credits": {
       if (r.not_agreed) return { set: { "Not agreed": r.not_agreed }, status: "waiting_keano", by }
       if (r.credited) return { set: { Credited: r.credited, ...(r.on_invoice ? { "On invoice": r.on_invoice } : {}) }, status: "checking", note: "checking the next invoice", by }

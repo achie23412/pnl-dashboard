@@ -3,6 +3,7 @@ import { quotedLineCosts } from "@/lib/quoted-cogs"
 import { SHIPGOODS_SHOP_MAP, STORE_TIMEZONE } from "@/lib/constants"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
+import { loadNotOurs, notOursKey } from "@/lib/usadrop-not-ours"
 
 export interface OrderCogsRow {
   store: string
@@ -55,11 +56,12 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
   const billingEnd = new Date(Date.parse(to + "T00:00:00Z") + 7 * 86400000)
     .toISOString().slice(0, 10)
 
-  const [orders, lineCosts, usadrop, sw] = await Promise.all([
+  const [orders, lineCosts, usadrop, sw, notOurs] = await Promise.all([
     fetchOrders(since),
     quotedLineCosts(billingStart, billingEnd),
     usadropOrderCosts(from, to).catch(() => ({ orders: [], missing: [], errors: [] })),
     loadUsadropSwitch(),
+    loadNotOurs().catch(() => ({ rows: [], set: new Set<string>() })),
   ])
   // Per order: quoted COGS (quote for quoted items, billed for the rest) and quote mismatches
   const billedCosts = new Map<string, number>()
@@ -83,7 +85,7 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     if (day < from || day > to) continue
     // Owner, 12 Dec 2026: "from now only use USAdrop quotes". A USAdrop order is costed below from USAdrop
     // (invoice, else its quotes), even if ShipGoods billed it.
-    if (isUsadropOrder(sw, store, day, o.external_order_no)) continue
+    if (isUsadropOrder(sw, store, day, o.external_order_no) && !notOurs.set.has(notOursKey(store, o.external_order_no || ""))) continue
     const key = perDay ? `${store}|${day}` : store
     const cur = groups.get(key) || { store, date: perDay ? day : to, priced: [], pending: 0, over: 0, over_usd: 0, under: 0, under_usd: 0 }
     if (p != null) cur.priced.push(p)
@@ -101,7 +103,7 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     cur.usadrop = (cur.usadrop || 0) + 1
     cur.usadrop_usd = (cur.usadrop_usd || 0) + o.cogs_usd
     if (o.invoiced) { cur.paid = (cur.paid || 0) + 1; cur.paid_usd = (cur.paid_usd || 0) + o.cogs_usd }
-    if (!o.invoiced) {
+    if (o.needs_quote) {
       cur.unpaid = (cur.unpaid || 0) + 1
       if (o.shipped) cur.unpaid_shipped = (cur.unpaid_shipped || 0) + 1
       cur.unpaid_missing_items = (cur.unpaid_missing_items || 0) + o.unquoted

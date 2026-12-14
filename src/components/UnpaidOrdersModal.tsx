@@ -7,7 +7,9 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 
-export type UnpaidOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; quote_order?: boolean; shipped?: boolean }
+export type UnpaidOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; quote_order?: boolean; shipped?: boolean; needs_quote?: boolean }
+// Owner, 14 Dec 2026: the one rule for "not quoted" (same as the server's needs_quote)
+export const needsQuote = (o: UnpaidOrder) => o.needs_quote ?? (!o.invoiced && !o.quote_order && (o.unquoted || 0) > 0)
 
 const DAY = 86400000
 const todayIso = () => new Date().toISOString().slice(0, 10)
@@ -25,6 +27,17 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
   const [scope, setScope] = useState<"period" | "all">("period")
   const [all, setAll] = useState<UnpaidOrder[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  // Marked "Not USAdrop" here (paid/shipped via ShipGoods): hidden right away, the server drops it everywhere
+  const [hidden, setHidden] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState<string | null>(null)
+  const markNotOurs = async (o: UnpaidOrder) => {
+    if (!confirm(`${o.store} ${o.order} was not fulfilled by USAdrop (paid and shipped via ShipGoods)?\n\nIt leaves the USAdrop COGS and this list, and its ShipGoods bill counts once ShipGoods bills it.`)) return
+    setBusy(o.store + o.order)
+    const r = await fetch("/api/usadrop-not-ours", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: o.store, order: o.order, on: true }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
+    setBusy(null)
+    if (r.error) { alert(`Couldn't save: ${r.error}`); return }
+    setHidden((h) => new Set(h).add(`${o.store}|${o.order}`))
+  }
 
   useEffect(() => {
     if (!open) return
@@ -46,7 +59,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
   if (!open) return null
   const source = scope === "period" ? periodOrders : all || []
   // Not quoted yet (owner, 12 Dec 2026): no USAdrop quote and no invoice, so its cost isn't known
-  const rows = source.filter((o) => !o.invoiced && !o.quote_order && storeFilter(o.store))
+  const rows = source.filter((o) => needsQuote(o) && storeFilter(o.store) && !hidden.has(`${o.store}|${o.order}`))
     .map((o) => ({ ...o, days: daysWaiting(o.date) }))
     .sort((a, b) => b.days - a.days || a.store.localeCompare(b.store) || a.order.localeCompare(b.order))
 
@@ -67,7 +80,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
           <div>
             <div className="text-[17px] font-semibold">Orders not quoted by USAdrop yet</div>
             <div className="text-[12px] mt-1" style={{ color: "var(--text-dim)" }}>
-              No quote from USAdrop and no invoice yet. Their COGS counts saved USAdrop prices only (an item without a price counts $0), so COGS isn&apos;t final until USAdrop quotes or bills them. Paste USAdrop&apos;s order list (Product Actions → Numbers → USAdrop invoices) to fill them in.
+              No quote from USAdrop and no invoice yet. Their COGS counts saved USAdrop prices only (an item without a price counts $0), so COGS isn&apos;t final until USAdrop quotes or bills them. Paste USAdrop&apos;s order list (Product Actions → Numbers → USAdrop invoices) to fill them in. Orders whose items all have a USAdrop price are not here: their COGS is final. After 3 days without a quote, USAdrop gets a message in #usadrop-open-orders. Paid via ShipGoods instead? Click Not USAdrop.
               &quot;With tracking&quot; = USAdrop added a tracking number; it buys and ships nothing until it&apos;s paid.
             </div>
           </div>
@@ -101,12 +114,12 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
         <div className="overflow-auto px-2 pb-2">
           {err && <div className="px-3 py-4 text-[12.5px]" style={{ color: "var(--red)" }}>Couldn&apos;t load the orders: {err}</div>}
           {loadingAll && <div className="px-3 py-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Loading…</div>}
-          {!loadingAll && !err && rows.length === 0 && <div className="px-3 py-6 text-[13px]" style={{ color: "var(--green)" }}>Every USAdrop order here is on an invoice: COGS is final.</div>}
+          {!loadingAll && !err && rows.length === 0 && <div className="px-3 py-6 text-[13px]" style={{ color: "var(--green)" }}>Every USAdrop order here is billed, quoted or fully priced: COGS is final.</div>}
           {rows.length > 0 && (
             <table className="w-full text-[12.5px]">
               <thead><tr>
                 <th className={TH}>Waiting</th><th className={TH}>Store</th><th className={TH}>Order</th><th className={TH}>Order day</th>
-                <th className={TH}>Tracking</th><th className={`${TH} text-right`}>Known COGS</th><th className={TH}>Note</th>
+                <th className={TH}>Tracking</th><th className={`${TH} text-right`}>Known COGS</th><th className={TH}>Note</th><th className={TH}></th>
               </tr></thead>
               <tbody>
                 {rows.map((o) => (
@@ -118,6 +131,9 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
                     <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? "Added (not shipped until paid)" : "No tracking yet"}</td>
                     <td className={`${TD} text-right`}>${o.cogs_usd.toFixed(2)}</td>
                     <td className={TD} style={{ color: "var(--text-dim)" }}>{o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price ($0)` : "USAdrop prices"}</td>
+                    <td className={`${TD} text-right whitespace-nowrap`}>
+                      <button onClick={() => markNotOurs(o)} disabled={busy === o.store + o.order} className="text-[11.5px] underline" style={{ color: "var(--text-dim)" }} title="Paid and shipped via ShipGoods, not USAdrop">{busy === o.store + o.order ? "Saving…" : "Not USAdrop"}</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

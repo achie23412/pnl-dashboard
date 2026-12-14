@@ -7,7 +7,7 @@
 import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
 import { openCases, readThread, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, isListKind, KIND, type Case } from "./slack-cases"
-import { syncOrderCases, syncAddressCases, syncCsLogCases, syncCreditCases } from "./case-sources"
+import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, syncCsLogCases, syncCreditCases } from "./case-sources"
 import { syncIssueCases, readSupplierAnnouncements } from "./case-more"
 import { syncCostCases } from "./case-costs"
 import { syncPriceSlack } from "./price-slack"
@@ -90,12 +90,13 @@ export async function pushAll(opts: { newPosts?: boolean } = {}): Promise<{ post
 
 export async function runCasesFull(origin: string, auth: Record<string, string>, newPosts = false): Promise<Record<string, unknown>> {
   const orders = await syncOrderCases().catch(err)
+  const quotes = await syncOrderQuoteCases().catch(err)
   const address = await syncAddressCases(origin, auth).catch(err)
   const cslog = await syncCsLogCases().catch(err)
   const credits = await syncCreditCases(origin, auth).catch(err)
   const costs = await syncCostCases(origin, auth).catch(err)
   const quick = await runCasesQuick(origin, newPosts)
-  return { orders, address, cslog, credits, costs, ...quick }
+  return { orders, quotes, address, cslog, credits, costs, ...quick }
 }
 
 // Right after a save on the dashboard (CS log, USAdrop Issues, invoices, quotes): that source → cases → Slack now
