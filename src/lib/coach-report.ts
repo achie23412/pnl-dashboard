@@ -7,6 +7,7 @@ import { AVG_COGS_PER_ORDER } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { loadFeeSettings } from "@/lib/fee-settings-server"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, fetchEurRates, toEur } from "@/lib/currency"
+import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 
 // Order of the posts in the channel (as posted by hand)
 export const COACH_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -22,7 +23,8 @@ export type PnlLine = {
   roas: number | null; grossRoas: number | null; profitPct: number | null; cogPct: number | null
 }
 export type StoreReport = { store: string; days: { date: string; line: PnlLine }[]; total: PnlLine; last: PnlLine; prev: PnlLine }
-export type CoachReport = { reportDate: string; lastDay: string; prevDay: string; month: string; stores: StoreReport[] }
+// cogsOpen: per store, the report day's USAdrop orders without a quote yet (their unpriced items count $0, so COGS isn't final)
+export type CoachReport = { reportDate: string; lastDay: string; prevDay: string; month: string; stores: StoreReport[]; cogsOpen?: Record<string, { orders: number; items: number }> }
 
 type Acc = { gross: number; refunds: number; cogs: number; cogsEst: number; ad: number; orders: number; mb: number; txn: number }
 const emptyAcc = (): Acc => ({ gross: 0, refunds: 0, cogs: 0, cogsEst: 0, ad: 0, orders: 0, mb: 0, txn: 0 })
@@ -120,7 +122,15 @@ export async function buildCoachReport(): Promise<CoachReport> {
     // A store with no sales and no ad spend yet (e.g. Helen Downey before launch) isn't sent to the coach
     .filter((s) => s.active)
     .map(({ active: _active, ...s }) => s)
-  return { reportDate, lastDay, prevDay, month, stores }
+  const cogsOpen: Record<string, { orders: number; items: number }> = {}
+  try {
+    for (const o of (await usadropOrderCosts(lastDay, lastDay)).orders) {
+      if (!o.needs_quote || o.date !== lastDay) continue
+      const c = cogsOpen[o.store] || (cogsOpen[o.store] = { orders: 0, items: 0 })
+      c.orders++; c.items += o.unquoted
+    }
+  } catch { /* no warning rather than no report */ }
+  return { reportDate, lastDay, prevDay, month, stores, cogsOpen }
 }
 
 // ---- Text ----

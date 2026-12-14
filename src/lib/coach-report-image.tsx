@@ -256,7 +256,11 @@ export function renderPnlImage(r: CoachReport, label = "Google stores"): ImageRe
   ]
   const profitDiff = day.profit - prev.profit
   const single = stores.length === 1
-  const height = 36 * 2 + 84 + 168 + 16 + 112 + 28 + 40 + 44 * (stores.length + (single ? 1 : 2)) + 48
+  // Owner, 14 Dec 2026: say when COGS isn't final (USAdrop orders without a quote count $0)
+  const open = stores.map((s) => ({ store: s.store, ...(r.cogsOpen?.[s.store] || { orders: 0, items: 0 }) })).filter((x) => x.orders > 0)
+  const openOrders = open.reduce((a, x) => a + x.orders, 0)
+  const openItems = open.reduce((a, x) => a + x.items, 0)
+  const height = 36 * 2 + 84 + 168 + 16 + 112 + 28 + 40 + 44 * (stores.length + (single ? 1 : 2)) + 48 + (openOrders ? 60 : 0)
   return new ImageResponse(
     (
       <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", background: C.bg, padding: 36, fontSize: 15, color: C.text }}>
@@ -268,6 +272,11 @@ export function renderPnlImage(r: CoachReport, label = "Google stores"): ImageRe
           <div style={{ display: "flex", fontSize: 14, color: C.dim, letterSpacing: 1.5, marginTop: 10 }}>{`% = VS ${dayShort(r.prevDay).toUpperCase()}`}</div>
         </div>
 
+        {openOrders > 0 && (
+          <div style={{ display: "flex", alignItems: "center", height: 44, marginBottom: 16, padding: "0 18px", borderRadius: 12, background: "#2a1f0e", border: "1px solid #6b4a12", color: "#fbbf24", fontSize: 15 }}>
+            {`COGS not final: ${openOrders} USAdrop order${openOrders === 1 ? "" : "s"} without a quote yet (${open.map((x) => `${x.store} ${x.orders}`).join(" · ")}). ${openItems} item${openItems === 1 ? "" : "s"} count $0, so profit is too high until USAdrop quotes or bills them.`}
+          </div>
+        )}
         <div style={{ display: "flex", height: 168, background: C.panel, borderRadius: 14, border: `1px solid ${C.line}` }}>
           <div style={{ display: "flex", flexDirection: "column", width: 330, padding: "22px 26px", borderRight: `1px solid ${C.line}` }}>
             <div style={{ display: "flex", fontSize: 13, color: C.dim, letterSpacing: 1 }}>PROFIT</div>

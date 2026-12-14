@@ -99,6 +99,9 @@ export default function ProfitLossPage() {
   const [raw, setRaw] = useState<Raw | null>(null)
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   const [error, setError] = useState<string | null>(null)
+  // USAdrop orders of the chosen days without a quote yet (owner, 14 Dec 2026: "add warning"): their unpriced items
+  // count $0, so COGS is too low and profit too high until USAdrop quotes or bills them
+  const [openCogs, setOpenCogs] = useState<{ store: string; date: string; order: string; unquoted: number }[] | null>(null)
 
   // silent = live reload: a failed reload keeps the numbers on screen and shows no error
   const load = async (silent = false) => {
@@ -202,6 +205,15 @@ export default function ProfitLossPage() {
   // A month compares with the same days of last month (1–8 Dec vs 1–8 Nov)
   const pToCapped = period === "month" ? (addDays(pFrom, nDays - 1) < pTo ? addDays(pFrom, nDays - 1) : pTo) : pTo
   const inRange = (d: string) => d >= from && d <= to
+  useEffect(() => {
+    let stale = false
+    setOpenCogs(null)
+    fetch(`/api/usadrop-cogs?from=${from}&to=${to}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => { if (!stale) setOpenCogs(((j.orders || []) as { store: string; date: string; order: string; unquoted: number; needs_quote?: boolean }[]).filter((o) => o.needs_quote)) })
+      .catch(() => { if (!stale) setOpenCogs(null) })
+    return () => { stale = true }
+  }, [from, to])
   const inPrev = (d: string) => d >= pFrom && d <= pToCapped
   const storeLines = storesInScope.map((s) => ({ store: s, line: lineFor([s], inRange), prev: lineFor([s], inPrev) }))
   const monthTotal = lineFor(storesInScope, inRange)
@@ -220,6 +232,8 @@ export default function ProfitLossPage() {
   }))
   const yearTotal = lineFor(storesInScope, (d) => d >= "2026-09-01" && d < "2027-09-01")
   const firstData = raw?.rev[0]?.date
+  const openInScope = (openCogs || []).filter((o) => storesInScope.includes(o.store) && inRange(o.date))
+  const openOf = (store: string) => openInScope.filter((o) => o.store === store).length
 
   const cols: { key: string; label: string; fmt: (l: Line) => string; color?: (l: Line) => string | undefined }[] = [
     { key: "gross", label: "Gross revenue", fmt: (l) => eur(l.gross) },
@@ -322,7 +336,7 @@ export default function ProfitLossPage() {
             const kpis = [
               { label: "Orders", v: String(t.orders), d: <Delta now={t.orders} prev={prevTotal.orders} upGood same /> },
               { label: "Revenue", v: eur0(t.gross), d: <Delta now={t.gross} prev={prevTotal.gross} upGood /> },
-              { label: "COGS", v: eur0(t.cogs) + (t.cogsEst > 0.005 ? "*" : ""), d: <Delta now={t.cogs} prev={prevTotal.cogs} upGood={false} /> },
+              { label: "COGS", v: eur0(t.cogs) + (t.cogsEst > 0.005 ? "*" : "") + (openInScope.length ? " !" : ""), d: <Delta now={t.cogs} prev={prevTotal.cogs} upGood={false} /> },
               { label: "Ad spend", v: eur0(t.ad), d: <Delta now={t.ad} prev={prevTotal.ad} upGood={false} /> },
               { label: "Refunds", v: eur0(t.refunds), d: <Delta now={t.refunds} prev={prevTotal.refunds} upGood={false} /> },
               { label: "Fees", v: eur0(fees), d: <Delta now={fees} prev={pFees} upGood={false} /> },
@@ -337,7 +351,7 @@ export default function ProfitLossPage() {
                 </td>
                 <td className="px-4 py-3.5 text-right">{l.orders}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.gross)}</td>
-                <td className="px-4 py-3.5 text-right">{money(l.cogs)}{l.cogsEst > 0.005 ? "*" : ""}</td>
+                <td className="px-4 py-3.5 text-right">{money(l.cogs)}{l.cogsEst > 0.005 ? "*" : ""}{typeof label === "string" && openOf(label) > 0 && <span title={`${openOf(label)} order${openOf(label) === 1 ? "" : "s"} without a USAdrop quote yet (counted $0)`} style={{ color: "var(--orange)" }}> !</span>}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.ad)}</td>
                 <td className="px-4 py-3.5 text-right" style={{ color: l.refunds > 0.005 ? "var(--red)" : undefined }}>{money(l.refunds)}</td>
                 <td className="px-4 py-3.5 text-right">{money(l.mb + l.txn)}</td>
@@ -363,6 +377,15 @@ export default function ProfitLossPage() {
                   </div>
                   <div className="text-[12px] rounded-full px-3 py-1" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}>% = vs {prevLabel}</div>
                 </div>
+                {openInScope.length > 0 && (() => {
+                  const per = Array.from(new Set(openInScope.map((o) => o.store))).map((st) => `${st} ${openOf(st)}`).join(" · ")
+                  const items = openInScope.reduce((a, o) => a + (o.unquoted || 0), 0)
+                  return (
+                    <Notice tone="warning">
+                      <b>COGS not final:</b> {openInScope.length} USAdrop order{openInScope.length === 1 ? "" : "s"} without a quote yet ({per}). Their {items} unpriced item{items === 1 ? "" : "s"} count $0, so COGS is too low and profit too high until USAdrop quotes or bills them. Stores marked ! are affected.
+                    </Notice>
+                  )
+                })()}
 
                 <div className="rounded-2xl grid md:grid-cols-[minmax(220px,1fr)_2.4fr] mb-4" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}>
                   <div className="p-5 md:p-7 md:border-r" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
@@ -426,7 +449,7 @@ export default function ProfitLossPage() {
                   </table>
                 </div>
                 <div className="text-[11.5px] mt-4" style={{ color: "var(--text-dim)" }}>
-                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · * includes an estimated COGS
+                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · * includes an estimated COGS · ! COGS not final (USAdrop orders without a quote count $0)
                 </div>
               </div>
             )
