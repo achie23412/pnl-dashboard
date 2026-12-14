@@ -6,7 +6,7 @@ import { useState } from "react"
 import { Button, Panel } from "@/components/ui"
 
 // editKey: typed-in balance, click to change. parts: where this money sits (per store / per Whop account), shown under it.
-export type BalRow = { label: string; eur: number | null; sub?: string; live?: boolean; editKey?: string; parts?: { label: string; eur: number; sub?: string; warn?: boolean }[] }
+export type BalRow = { label: string; eur: number | null; sub?: string; subWarn?: boolean; live?: boolean; editKey?: string; parts?: { label: string; eur: number; sub?: string; warn?: boolean }[] }
 type Manual = Record<string, { balance: number; date: string }>
 
 const eur = (n: number | null | undefined) =>
@@ -160,10 +160,10 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRe
         <Block title="Liquid funds" total={liquidTotal}>
           <TypedRows prefix={TYPED.bank} manual={manual} onSave={onSave} onRemove={rm} placeholder="Bank account, e.g. Revolut" />
           <TypedRows prefix={TYPED.ad} manual={manual} onSave={onSave} onRemove={rm} placeholder="Ad account, e.g. Google Ads prepaid" />
-          {liquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} parts={r.parts} value={eur(r.eur)} />)}
+          {liquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.subWarn || r.eur == null} live={r.live} parts={r.parts} value={eur(r.eur)} />)}
         </Block>
         <Block title="Non-liquid funds" total={nonLiquidTotal}>
-          {nonLiquid.length ? nonLiquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} parts={r.parts} value={r.editKey ? <EditAmount k={r.editKey} value={r.eur} onSave={onSave} /> : eur(r.eur)} />) : <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing held back.</div>}
+          {nonLiquid.length ? nonLiquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.subWarn || r.eur == null} live={r.live} parts={r.parts} value={r.editKey ? <EditAmount k={r.editKey} value={r.eur} onSave={onSave} /> : eur(r.eur)} />) : <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing held back.</div>}
         </Block>
         <Block title="Open invoices: pay this week" total={dueWeek} color="var(--orange)">
           {autoDue.map((r) => <Line key={r.label} label={r.label} sub={r.sub} live={r.live} parts={r.parts} value={eur(r.eur)} />)}

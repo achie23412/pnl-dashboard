@@ -119,6 +119,19 @@ export default function CashflowPage() {
   const [loading, setLoading] = useState(true)
   const [allDays, setAllDays] = useState(false)
   const [manual, setManual] = useState<Manual>({})
+  // Bank balances from e-Boekhouden (as booked there); null = not loaded / not connected
+  const [banks, setBanks] = useState<{ code: string; description: string; amount: number | null }[] | null>(null)
+  const [bankDay, setBankDay] = useState<string | null>(null)
+  const [banksErr, setBanksErr] = useState<string | null>(null)
+  useEffect(() => {
+    fetch("/api/eboekhouden?banks=1").then(async (r) => {
+      const j = await r.json().catch(() => ({}))
+      if (r.status === 403) return
+      if (!r.ok || j.error) setBanksErr(j.error || `HTTP ${r.status}`)
+      else if (j.configured) { setBanks(j.banks || []); setBankDay(j.lastBooked || null) }
+      else setBanksErr("not connected: add EBOEKHOUDEN_API_TOKEN in Vercel")
+    }).catch((e) => setBanksErr(String(e)))
+  }, [])
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   // USAdrop orders not on an invoice yet = money we still owe USAdrop (USAdrop prices only; no price = $0)
   // last: the latest uploaded USAdrop invoice (its orders count as paid and leave the open invoices)
@@ -267,7 +280,20 @@ export default function CashflowPage() {
   const dOut = chg(sum7(0, out), sum7(7, out))
   // Kevin's sheet layout (14 Dec 2026): liquid / non-liquid / open invoices
   const allLive = (data?.stores || []).every((s) => s.source === "live")
+  const bankKnown = (banks || []).filter((b) => b.amount != null)
+  // Last booked bank line: orange when more than 2 days old (the balance then misses newer bank lines)
+  const bankAge = bankDay ? Math.round((Date.parse(todayIso + "T12:00:00Z") - Date.parse(bankDay + "T12:00:00Z")) / 86400000) : null
+  const bankOld = bankAge == null || bankAge > 2
+  const bankRow: BalRow[] = banks
+    ? [{
+        label: "Bank (e-Boekhouden)", eur: bankKnown.length ? bankKnown.reduce((a, b) => a + (b.amount || 0), 0) : null, live: true,
+        subWarn: bankOld,
+        sub: `${bankDay ? `Last bank line booked ${fmtDay(bankDay)}${bankAge ? ` (${bankAge}d ago)` : " (today)"}` : "No bank line booked in the last 14 days"}${bankOld ? ": book the newest bank lines in e-Boekhouden" : ""} · as booked in e-Boekhouden, unbooked bank lines aren't in it${banks.some((b) => b.amount == null) ? " · some balances couldn't be read" : ""}`,
+        parts: banks.filter((b) => b.amount == null || Math.abs(b.amount) > 0.005).map((b) => ({ label: `${b.code} ${b.description}`, eur: b.amount ?? 0, sub: b.amount == null ? "couldn't read" : undefined, warn: b.amount == null })),
+      }]
+    : banksErr ? [{ label: "Bank (e-Boekhouden)", eur: null, sub: banksErr.slice(0, 120) }] : []
   const liquidRows: BalRow[] = data && t ? [
+    ...bankRow,
     {
       label: "Shopify Payments", eur: t.balance_known, live: allLive,
       sub: `Still in Shopify: ${eur(spPending)} not paid out yet · ${eur(spTransit)} on the way to the bank${allLive ? "" : " · some stores are a 30-day estimate"}`,
@@ -314,7 +340,7 @@ export default function CashflowPage() {
     <PageShell
       title="Cashflow & Balance"
       breadcrumb="Finance → Cashflow & Balance"
-      description="Kevin's balance sheet: liquid funds + non-liquid funds − open invoices = total balance. Shopify, Whop, PayPal and USAdrop are live; bank, ad accounts and other bills are typed in. All in EUR. The details (per store, Whop payouts, daily flow) are folded away below."
+      description="Kevin's balance sheet: liquid funds + non-liquid funds − open invoices = total balance. Shopify, Whop, PayPal and USAdrop are live; the bank comes from e-Boekhouden (as booked there); ad accounts and other bills are typed in. All in EUR. The details (per store, Whop payouts, daily flow) are folded away below."
     >
       {error && <Notice tone="error">Could not load the cashflow: {error}.</Notice>}
       {loading && !data && <Loading>Loading payouts and balances…</Loading>}

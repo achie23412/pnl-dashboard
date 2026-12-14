@@ -1,10 +1,11 @@
 // e-Boekhouden for Real Results (Owner only, read-only towards e-Boekhouden).
 // GET ?month=YYYY-MM → { configured, ledgers: [{ id, code, description, category, amount }], map }
+// GET ?banks=1 → { banks: [{ code, description, amount }], lastBooked } booked balance today of every bank/cash ledger
 // GET ?check=1 → first ledger and its raw balance answer (to verify the API format once the token is set)
 // PUT { map } → saves which ledger fills which bill
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
-import { ebConfigured, ebMonth, ebLedgers, ebBalance, ebReadMap, ebSaveMap } from "@/lib/eboekhouden"
+import { ebConfigured, ebMonth, ebLedgers, ebBalance, ebBanks, ebReadMap, ebSaveMap } from "@/lib/eboekhouden"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -16,6 +17,7 @@ export async function GET(req: NextRequest) {
   if (!ebConfigured()) return NextResponse.json({ configured: false, ledgers: [], map: {} })
   const p = new URL(req.url).searchParams
   try {
+    if (p.get("banks")) return NextResponse.json({ configured: true, ...(await ebBanks()) })
     if (p.get("check")) {
       const ledgers = await ebLedgers()
       const first = ledgers[0]

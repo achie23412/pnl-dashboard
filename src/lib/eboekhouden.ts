@@ -80,6 +80,27 @@ export async function ebMonth(month: string): Promise<EbLedgerMonth[]> {
   return out
 }
 
+// Bank and cash accounts (category FIN: ING, Revolut, Kas) with their booked balance up to today, for the
+// Cashflow page's liquid funds (owner, 14 Dec 2026: "use these for our liquid cash"). This is the balance as
+// booked in e-Boekhouden, so bank lines not imported/booked yet are not in it.
+export async function ebBanks(): Promise<{ banks: { code: string; description: string; amount: number | null }[]; lastBooked: string | null }> {
+  const today = new Date().toISOString().slice(0, 10)
+  const fin = (await ebLedgers()).filter((l) => l.category === "FIN")
+  const banks = await Promise.all(fin.map(async (l) => ({ code: l.code, description: l.description, amount: (await ebBalance(l.id, "2000-01-01", today)).amount })))
+  return { banks, lastBooked: await ebLastBankDay(new Set(fin.map((l) => l.id)), today) }
+}
+
+// Newest day (up to 14 days back) with a booking on a bank/cash ledger. The mutation list only filters on one exact
+// date, so each day is asked for once; items are only counted when their own date is that day. null = none found.
+async function ebLastBankDay(finIds: Set<number>, today: string): Promise<string | null> {
+  for (let i = 0; i <= 14; i++) {
+    const day = new Date(Date.parse(today + "T12:00:00Z") - i * 86400000).toISOString().slice(0, 10)
+    const j = await get<{ items?: { date?: unknown; ledger_id?: number; ledgerId?: number }[] }>(`/v1/mutation?date=${day}&limit=500`)
+    if ((j.items || []).some((m) => String(m.date ?? "").slice(0, 10) === day && finIds.has(Number(m.ledger_id ?? m.ledgerId)))) return day
+  }
+  return null
+}
+
 // Which ledger fills which Real Results bill (by bill label), set by the owner: { [ledgerCode]: billLabel }
 export async function ebReadMap(): Promise<Record<string, string>> {
   const { data } = await getServiceClient().from("sync_status").select("result").eq("key", EB_MAP_KEY).maybeSingle()
