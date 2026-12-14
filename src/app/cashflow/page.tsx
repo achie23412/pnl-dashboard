@@ -218,7 +218,7 @@ export default function CashflowPage() {
   const todayIso = new Date().toISOString().slice(0, 10)
   const whopEur = data?.whop_eur ? data.whop_eur.total : data?.whop_balance?.available ? toEur(data.whop_balance.balance_usd + data.whop_balance.pending_usd, "USD", todayIso, rates) : null
   const paypalEur = data?.paypal?.eur ? data.paypal.eur.total : data?.paypal?.tracked ? data.paypal.tracked.estimate : null
-  const manualProcs = (data?.processors || []).map((p) => p.processor).filter((p) => p !== "Shopify Payments" && p !== "Whop" && !(p === "PayPal" && paypalEur != null) && !(p === "Whale Checkout" && whopEur != null))
+  const manualProcs = (data?.processors || []).map((p) => p.processor).filter((p) => p !== "Shopify Payments" && p !== "Whop" && p !== "PayPal" && !(p === "Whale Checkout" && whopEur != null))
   const manualTotal = manualProcs.reduce((a, p) => a + (manual[p]?.balance || 0), 0)
   const bankRows = Object.entries(manual).filter(([k]) => k.startsWith(BANK_PREFIX)).sort(([a], [b]) => a.localeCompare(b))
   const bankTotal = bankRows.reduce((a, [, v]) => a + v.balance, 0)
@@ -228,8 +228,6 @@ export default function CashflowPage() {
   if (!bankRows.length) missingBal.push("bank")
   if (whopEur != null) for (const st of data?.whop_uncovered || []) missingBal.push(`Whop ${st}`)
   for (const s of data?.stores || []) if (s.source !== "live") missingBal.push(`${s.store} Shopify (30-day estimate)`)
-  const totalBalance = (t?.balance_known || 0) + (whopEur || 0) + (paypalEur || 0) + manualTotal
-  const totalCash = totalBalance + bankTotal
   // Whop → bank: every Whop payout of the last 60 days in EUR, with where the money is now
   const FAILED = new Set(["failed", "reversed", "canceled", "denied"])
   const whopPayouts = (data?.whop_balance?.recent_payouts || []).map((p) => {
@@ -246,13 +244,9 @@ export default function CashflowPage() {
   const whopSinceBank = bankAsOf ? whopPayouts.filter((p) => p.where === "bank" && (p.arrives || p.date) > bankAsOf).reduce((a, p) => a + p.eur, 0) : 0
   const spPending = (data?.stores || []).reduce((a, s) => a + s.pending, 0)
   const spTransit = (data?.stores || []).reduce((a, s) => a + s.in_transit, 0)
-  const ppAvail = data?.paypal?.eur ? data.paypal.eur.available : paypalEur
   const ppHeld = data?.paypal?.eur ? data.paypal.eur.withheld : 0
   const wAvail = data?.whop_eur?.available ?? 0
   const wLocked = (data?.whop_eur?.pending ?? 0) + (data?.whop_eur?.reserve ?? 0)
-  const canWithdraw = wAvail + (ppAvail || 0)
-  const onTheWay = spTransit + whopOnTheWay
-  const notFreeYet = spPending + wLocked + ppHeld
   const days = data ? (allDays ? data.days : data.days.slice(0, 7)) : []
   // Change vs the 7 days before (days are newest first)
   const sum7 = (from: number, f: (d: CashflowData["days"][number]) => number) => (data?.days || []).slice(from, from + 7).reduce((a, d) => a + f(d), 0)
@@ -269,10 +263,17 @@ export default function CashflowPage() {
       : { label: "Whop", eur: null, sub: data.whop_error ? `not connected: ${data.whop_error.slice(0, 90)}` : "not connected: add WHOP_API_KEY in Vercel" },
   ] : []
   const nonLiquidRows: BalRow[] = data ? [
-    ...(paypalEur != null ? [{ label: "PayPal", eur: paypalEur, live: !!data.paypal?.eur, sub: data.paypal?.eur ? (ppHeld ? `${eur(ppHeld)} held by PayPal` : "live from PayPal") : "estimate from PayPal orders; type the real balance under Details" }] : [{ label: "PayPal", eur: null, sub: "not connected" }]),
+    // PayPal: live from the API, else the balance you typed (click to change). The order-based estimate is never
+    // counted (owner: real data only); without either it shows as missing.
+    data.paypal?.eur
+      ? { label: "PayPal", eur: data.paypal.eur.total, live: true, sub: ppHeld ? `${eur(ppHeld)} held by PayPal` : "live from PayPal" }
+      : { label: "PayPal", eur: manual.PayPal?.balance ?? null, editKey: "PayPal", sub: manual.PayPal ? `typed in ${fmtDay(manual.PayPal.date)}; click the amount to update` : "missing: type today's PayPal balance" },
     ...(data.whop_eur && wLocked ? [{ label: "Whop pending + reserve", eur: wLocked, live: true, sub: `pending ${eur(data.whop_eur.pending)} · reserve ${eur(data.whop_eur.reserve)}` }] : []),
     ...(manualTotal ? [{ label: manualProcs.filter((p) => manual[p]).join(", ") || "Other processors", eur: manualTotal, sub: "typed in" }] : []),
   ] : []
+  const bankStale = whopSinceBank > 0.5
+    ? `${eur(whopSinceBank)} from Whop reached your bank after you last typed in the bank balance (${fmtDay(bankAsOf!)}). Update the bank balance so the total is right.`
+    : null
   const dueRows: BalRow[] = udOpen ? [{
     label: "USAdrop: orders not paid yet",
     eur: toEur(udOpen.usd, "USD", todayIso, rates),
@@ -295,48 +296,11 @@ export default function CashflowPage() {
 
       {data && t && (
         <>
+        {bankStale && <Notice tone="warning">{bankStale}</Notice>}
         <SimpleBalance liquid={liquidRows} nonLiquid={nonLiquidRows} autoDue={dueRows} manual={manual} onSave={saveManual} onRemove={async (k) => { const r = await fetch(`/api/processor-balances?processor=${encodeURIComponent(k)}`, { method: "DELETE" }); if (r.ok) setManual((m) => { const n = { ...m }; delete n[k]; return n }) }} />
         <details className="mb-4">
           <summary className="cursor-pointer text-[12.5px] py-2" style={{ color: "var(--text-muted)" }}>Details: money in/out per day, per store, per processor, Whop payouts</summary>
         <div className="space-y-4 mt-2">
-          {/* Where the money is: one line per place, then what you can use now */}
-          <Panel title="Where your money is" sub="In EUR at today's rate. Bank is what you typed in below; Shopify, Whop and PayPal are live.">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-std">
-              {[
-                { label: "Bank", value: bankRows.length ? eur(bankTotal) : "not typed in", sub: bankAsOf ? `typed in ${fmtDay(bankAsOf)}` : "add it under Bank accounts", color: "var(--text)" },
-                { label: "Shopify Payments", value: eur(t.balance_known), sub: `${eur(spPending)} pending · ${eur(spTransit)} on the way to bank`, color: "var(--text)" },
-                { label: "Whop", value: whopEur != null ? eur(whopEur) : "—", sub: `${eur(wAvail)} withdrawable · ${eur(wLocked)} pending/reserve`, color: "var(--text)" },
-                { label: "PayPal", value: paypalEur != null ? eur(paypalEur) : "—", sub: data.paypal?.eur ? "live" : data.paypal?.tracked ? "estimate from orders" : "not connected", color: "var(--text)" },
-                { label: "Total", value: eur(totalCash), sub: "bank + all processors", color: "var(--text)" },
-              ].map((x) => (
-                <div key={x.label}>
-                  <div className="text-[10.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{x.label}</div>
-                  <div className="text-[15px] font-semibold tabular-nums" style={{ color: x.color }}>{x.value}</div>
-                  <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{x.sub}</div>
-                </div>
-              ))}
-            </div>
-            <div className="mt-3 pt-3 grid grid-cols-1 sm:grid-cols-4 gap-std" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-              {[
-                { label: "Liquid now (in the bank)", value: bankRows.length ? eur(bankTotal) : "—", sub: "money you can spend today", color: "var(--green)" },
-                { label: "Can withdraw now", value: eur(canWithdraw), sub: "Whop available + PayPal available", color: "var(--green)" },
-                { label: "On the way to the bank", value: eur(onTheWay), sub: `Shopify ${eur(spTransit)} · Whop ${eur(whopOnTheWay)}`, color: "#64b5ff" },
-                { label: "Not free yet", value: eur(notFreeYet), sub: "Shopify pending + Whop pending/reserve + PayPal held", color: "var(--orange)" },
-              ].map((x) => (
-                <div key={x.label}>
-                  <div className="text-[10.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{x.label}</div>
-                  <div className="text-[15px] font-semibold tabular-nums" style={{ color: x.color }}>{x.value}</div>
-                  <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{x.sub}</div>
-                </div>
-              ))}
-            </div>
-            {whopSinceBank > 0.5 && (
-              <div className="mt-2 text-[11.5px]" style={{ color: "var(--orange)" }}>
-                {eur(whopSinceBank)} from Whop reached your bank after you last typed in the bank balance ({fmtDay(bankAsOf!)}). Update the bank balance below so the total is right.
-              </div>
-            )}
-          </Panel>
-
           {/* Shopify Payments per store */}
           <div id="cf-balances" />
           <Panel title="Shopify Payments per store" pad={false}>

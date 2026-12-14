@@ -820,10 +820,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/cashflow": {
     what: "How much cash we have right now, where it sits (bank, Shopify Payments, Whop, PayPal), and what came in and went out per day. All in EUR. Open it before a big spend, so you know what you can really use.",
     steps: [
-      "Read the four tiles: Total cash (bank + processors), Money in (7 days), Money out (7 days) and In minus out (7 days). Click a tile to jump to the part it comes from.",
-      "Read the sub line of Total cash. \"missing: …\" lists balances that are not in the total yet.",
-      "In Where your money is, check each place: Bank, Shopify Payments, Whop, PayPal and Total.",
-      "Read the line below it: Liquid now (in the bank), Can withdraw now, On the way to the bank and Not free yet.",
+      "Read the top line: Total balance (all funds − open invoices), Total funds, Liquid and Open invoices. \"missing: …\" under Total balance lists balances that are not in it yet.",
+      "Liquid funds: bank and ad accounts (typed in), Shopify Payments balance and Whop withdrawable (live).",
+      "Non-liquid funds: PayPal (live, or the balance you typed: click the amount), Whop pending + reserve.",
+      "Open invoices: USAdrop orders not paid yet (live) plus bills you type in, this week or delayed.",
+      "Open Details for the rest:",
       "Check Shopify Payments per store: Pending, On the way to bank, Paid out (30 days), Fees (30 days) and Last payout.",
       "Under Bank accounts, type the name and the amount in EUR and click Add. Click an amount to update it.",
       "For PayPal, Whale Checkout or Other without a live link, click \"No live link: type in the balance\" and type it in.",
@@ -844,8 +845,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "An orange line \"… from Whop reached your bank after you last typed in the bank balance\" means the bank number is too low. Type in the new bank balance.",
       "\"30-day estimate\" next to a store means Shopify Payments could not be read live. Older unpaid sales may be missing.",
       "\"first payout on hold at Shopify\": Shopify has not paid that store yet. The money is already in the balance.",
-      "PayPal \"estimate from orders\" is not the real balance. Type in today's PayPal balance once to make it exact.",
-      "Not free yet is money you can't use yet: Shopify pending, Whop pending and reserve, PayPal held.",
+      "PayPal is never estimated: without a live link it shows \"type in\" until you type today's balance.",
       "Whop money only counts for stores with a Whop account connected here. An orange line names any store that took Whop payments without one.",
     ],
     connects: [
