@@ -1,12 +1,10 @@
 // Competitor monthly visitors (TrendTrack) → Competitor Tracker numbers, Season Board lines and
 // "Peak starting" alerts. Server only.
 //
-// Monthly re-check (cron every morning; it only works on stores not refreshed since the 1st, so in
-// practice it runs on the 1st of each month and finishes any rest on the next mornings):
-//   - free TrendTrack lookup per competitor → visits of the last full month + active ads
+// Monthly re-check on the 1st only (owner, 14 Dec 2026; see snapshotCompetitorVisits):
+//   - free TrendTrack lookup per competitor → id + active ads; paid traffic history → visits of the last full month
 //   - Competitor Tracker: Visits, Last month (= last full month), MoM % (vs the month before)
 //   - competitor_visits: one row per store per month, so the Season Board lines build history
-//   - once per store, TrendTrack's monthly traffic history (metered; skipped while out of credits)
 //
 // Lines: total visitors of the competitors in a Season Board category (Coats & Jackets,
 // Knitwear, Dresses…; general stores = "All fashion"), per market.
@@ -77,15 +75,12 @@ async function loadCompetitors(): Promise<Competitor[]> {
   return all.filter((c) => c.domain && c.status !== "removed" && c.status !== "rejected")
 }
 
-// When to look a store up again (free lookups, 0 credits):
-//   - new month and TrendTrack hasn't switched to it yet for this store: once a day (RETRY_H)
-//   - month already in: once a week (FRESH_DAYS), for the latest visits and active ads
-//   - TrendTrack switches to the new month a few days after the 1st. Until then it still answers
-//     with the old month's number; we don't save that as the new month. After SWITCH_DAY (28th) we
-//     accept the number anyway (a store whose visits really didn't change).
-const RETRY_H = 20
-const FRESH_DAYS = 7
-const SWITCH_DAY = 28 // the free API can lag the website by weeks: wait almost the whole month before accepting an unchanged number
+// Owner, 14 Dec 2026: "resync our competitors only every 1st of the month", with TrendTrack's paid traffic data
+// (the free lookup lags the website by weeks, so on the 1st it still shows the old month for most stores).
+// On the 1st (cron every 15 minutes all day) each store not on the new month yet gets: a free lookup (TrendTrack id,
+// active ads) + one paid traffic lookup (monthly history, which has the new month). Each store is tried once that
+// day; a store whose history doesn't have the month yet keeps the old month (shown grey), never a guess.
+// No daily retries, no weekly re-checks. About 1 credit per store per month.
 
 // ------------------------------------------------------------------ monthly re-check
 
@@ -98,17 +93,17 @@ export interface SnapshotResult {
   notFound: string[]
   errors: string[]
   remaining: number
-  waiting?: number // stores where TrendTrack hasn't switched to the new month yet
+  waiting?: number // stores whose TrendTrack history doesn't have the new month yet
   rateLimited?: boolean // TrendTrack said "too many requests": stopped early, the next run goes on
-  historySkipped?: string
+  historySkipped?: string // out of credits / no access: stopped, nothing guessed
 }
 
-// Refreshes every competitor not refreshed since the 1st of this month (force = all), and copies
-// the traffic history of up to `historyLimit` stores that don't have it yet. Stops starting new
-// stores after `budgetMs`, so it fits one serverless call; the next run picks up the rest.
-export async function snapshotCompetitorVisits(opts: { budgetMs?: number; historyLimit?: number; force?: boolean } = {}): Promise<SnapshotResult> {
+// Refreshes every competitor that isn't on the last full month yet and wasn't tried today (force = all).
+// Stops starting new stores after `budgetMs`, so it fits one serverless call; the next run picks up the rest.
+// free = the owner's "Refresh from TrendTrack" button: free lookups only (no credits); visits change only when
+// TrendTrack's free number differs from the saved one (it switched to the new month), else the store waits.
+export async function snapshotCompetitorVisits(opts: { budgetMs?: number; force?: boolean; free?: boolean } = {}): Promise<SnapshotResult> {
   const budget = opts.budgetMs ?? 45000
-  let historiesLeft = opts.historyLimit ?? 25
   const started = Date.now()
   const month = lastFullMonth()
   const ym = month.slice(0, 7)
@@ -117,14 +112,9 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; histor
 
   const db = getServiceClient()
   const comps = await loadCompetitors()
-  const thisMonthStart = monthStart()
-  const done = (c: Competitor) => c.visits_month === ym && !!c.last_synced && c.last_synced.slice(0, 10) >= thisMonthStart
-  const age = (c: Competitor) => (c.last_synced ? Date.now() - Date.parse(c.last_synced) : Infinity)
-  const due = (c: Competitor) => opts.force || (done(c) ? age(c) > FRESH_DAYS * 86_400_000 : age(c) > RETRY_H * 3_600_000)
-  const todo = comps
-    .filter((c) => due(c) || (!c.tt_history_at && historiesLeft > 0))
-    .sort((a, b) => (a.last_synced || "").localeCompare(b.last_synced || "")) // longest unchecked first
-  const dayOfMonth = new Date().getUTCDate()
+  const today = new Date().toISOString().slice(0, 10)
+  const due = (c: Competitor) => opts.force || (c.visits_month !== ym && !(c.last_synced && c.last_synced.slice(0, 10) === today))
+  const todo = comps.filter(due).sort((a, b) => (a.last_synced || "").localeCompare(b.last_synced || "")) // longest unchecked first
   out.stores = comps.length
 
   // the month before, from saved history (for MoM when the store had no number for it yet)
@@ -134,62 +124,56 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; histor
 
   const work = async (c: Competitor) => {
     const now = new Date().toISOString()
-    const patch: Record<string, unknown> = {}
-    if (due(c)) {
-      const shop = await lookupShop(c.domain)
-      if (!shop) {
-        out.notFound.push(c.domain)
-        await db.from("competitors").update({ last_synced: now }).eq("domain", c.domain)
-        return
-      }
-      Object.assign(patch, { trendtrack_id: shop.id, last_synced: now, last_checked: now.slice(0, 10) })
-      if (shop.activeAds != null) patch.active_ads = shop.activeAds
-      // TrendTrack still on the old month for this store (same number as last month's): keep the
-      // old month, look again tomorrow
-      // (TrendTrack's free API lags its website for ~1/3 of stores: on 10 Dec 2026 409 stores still
-      // answered with October while the website had November. Those were filled from the website.)
-      const notSwitched = c.visits_month !== ym && shop.monthlyVisits != null && shop.monthlyVisits === c.last_full_month_visits && dayOfMonth < SWITCH_DAY
-      if (notSwitched) out.waiting = (out.waiting || 0) + 1
-      // Month already in (weekly check): only ads change. Don't put the API's number over the month's
-      // visits: it can be older than what we saved.
-      const monthIn = c.visits_month === ym
-      if (shop.monthlyVisits != null && !notSwitched && !monthIn) {
+    const shop = await lookupShop(c.domain) // free: id + active ads
+    if (!shop) {
+      out.notFound.push(c.domain)
+      await db.from("competitors").update({ last_synced: now }).eq("domain", c.domain)
+      return
+    }
+    const patch: Record<string, unknown> = { trendtrack_id: shop.id, last_synced: now, last_checked: now.slice(0, 10) }
+    if (shop.activeAds != null) patch.active_ads = shop.activeAds
+    if (opts.free) {
+      const switched = shop.monthlyVisits != null && c.visits_month !== ym && shop.monthlyVisits !== c.last_full_month_visits
+      if (switched) {
         patch.monthly_visits = shop.monthlyVisits
-        // new month: last month's number becomes the "prior" one
-        if (c.visits_month !== ym) {
-          patch.prior_month_visits = c.visits_month === prevMonth.slice(0, 7) ? c.last_full_month_visits : prevByDomain.get(c.domain) ?? null
-        }
         patch.last_full_month_visits = shop.monthlyVisits
+        patch.prior_month_visits = c.visits_month === prevMonth.slice(0, 7) ? c.last_full_month_visits : prevByDomain.get(c.domain) ?? null
         patch.visits_month = ym
         await db.from("competitor_visits").upsert({ domain: c.domain, month, monthly_visits: shop.monthlyVisits, source: "snapshot", captured_at: now }, { onConflict: "domain,month" })
-      }
-      c.trendtrack_id = shop.id
+        out.refreshed++
+      } else if (c.visits_month !== ym) out.waiting = (out.waiting || 0) + 1
+      await db.from("competitors").update(patch).eq("domain", c.domain)
+      return
+    }
+    let t: Awaited<ReturnType<typeof shopTraffic>>
+    try {
+      t = await shopTraffic(shop.id) // paid: monthly history
+    } catch (e) {
+      // out of credits / no access: stop the run (the store stays due), nothing guessed
+      if (e instanceof TrendTrackError && (e.status === 402 || e.status === 403)) { out.historySkipped = e.message; return }
+      throw e
+    }
+    const rows = t.history.filter((h) => h.month <= month).map((h) => ({ domain: c.domain, month: h.month, monthly_visits: h.visits, source: "history", captured_at: now }))
+    if (rows.length) await db.from("competitor_visits").upsert(rows, { onConflict: "domain,month" })
+    out.histories++
+    if (t.growth30d != null) patch.growth_30d = t.growth30d
+    patch.tt_history_at = now
+    const cur = t.history.find((h) => h.month === month)
+    if (cur) {
+      const prior = t.history.find((h) => h.month === prevMonth)
+      patch.monthly_visits = cur.visits
+      patch.last_full_month_visits = cur.visits
+      patch.prior_month_visits = prior ? prior.visits : c.visits_month === prevMonth.slice(0, 7) ? c.last_full_month_visits : prevByDomain.get(c.domain) ?? null
+      patch.visits_month = ym
       out.refreshed++
-    }
-    if (!c.tt_history_at && historiesLeft > 0 && c.trendtrack_id && !out.historySkipped) {
-      historiesLeft--
-      try {
-        const t = await shopTraffic(c.trendtrack_id)
-        const rows = t.history.filter((h) => h.month <= month).map((h) => ({ domain: c.domain, month: h.month, monthly_visits: h.visits, source: "history", captured_at: now }))
-        if (rows.length) await db.from("competitor_visits").upsert(rows, { onConflict: "domain,month" })
-        const prior = t.history.find((h) => h.month === prevMonth)
-        if (prior && patch.prior_month_visits == null && c.prior_month_visits == null) patch.prior_month_visits = prior.visits
-        if (t.growth30d != null) patch.growth_30d = t.growth30d
-        patch.tt_history_at = now
-        out.histories++
-      } catch (e) {
-        // out of credits (or no access to shop details): keep refreshing visits, skip histories
-        if (e instanceof TrendTrackError && (e.status === 402 || e.status === 403 || e.status === 429)) out.historySkipped = e.message
-        else throw e
-      }
-    }
-    if (Object.keys(patch).length) await db.from("competitors").update(patch).eq("domain", c.domain)
+    } else out.waiting = (out.waiting || 0) + 1
+    await db.from("competitors").update(patch).eq("domain", c.domain)
   }
 
   let i = 0
   // 2 at a time: with 4, TrendTrack's rate limit stopped a run after ~120 stores
   const runners = Array.from({ length: 2 }, async () => {
-    while (i < todo.length && Date.now() - started < budget && !out.rateLimited) {
+    while (i < todo.length && Date.now() - started < budget && !out.rateLimited && !out.historySkipped) {
       const c = todo[i++]
       try {
         await work(c)

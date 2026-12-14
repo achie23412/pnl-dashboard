@@ -25,8 +25,8 @@ export async function POST(req: Request) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Only the Owner can do this" }, { status: 403 })
   try {
     const q = new URL(req.url).searchParams
-    // histories=0: visits only (free lookups), no paid traffic-history calls
-    const r = await snapshotCompetitorVisits({ budgetMs: 45000, force: q.get("force") === "1", historyLimit: q.get("histories") === "0" ? 0 : undefined })
+    // histories=0: free lookups only (no credits); without it: TrendTrack's paid traffic data, like the 1st-of-month run
+    const r = await snapshotCompetitorVisits({ budgetMs: 45000, force: q.get("force") === "1", free: q.get("histories") === "0" })
     revalidateTag(TAG)
     return NextResponse.json(r)
   } catch (e: unknown) {
