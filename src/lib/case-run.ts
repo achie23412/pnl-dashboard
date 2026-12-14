@@ -9,6 +9,7 @@ import { slackPaused } from "./coach-report"
 import { openCases, readThread, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, isListKind, KIND, type Case } from "./slack-cases"
 import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, syncCsLogCases, syncCreditCases } from "./case-sources"
 import { syncIssueCases, readSupplierAnnouncements } from "./case-more"
+import { syncIssueSizeCharts } from "./issue-size-chart"
 import { syncCostCases } from "./case-costs"
 import { syncPriceSlack } from "./price-slack"
 import { syncQcSlack } from "./qc-trigger"
@@ -21,6 +22,7 @@ const MAX_READS = 60 // thread reads per quick run (Slack allows ~50 a minute; s
 export async function runCasesQuick(origin: string, newPosts = false): Promise<Record<string, unknown>> {
   const errors: string[] = []
   const paused = await slackPaused()
+  const sizeCharts = await syncIssueSizeCharts().catch(err) // USAdrop size charts → our chart (before the issue sync, so its message goes out)
   const issues = await syncIssueCases(origin).catch(err)
   const announcements = paused ? { skipped: "paused" } : await readSupplierAnnouncements().catch(err)
   // 1) Read the threads (least recently read first)
@@ -48,7 +50,7 @@ export async function runCasesQuick(origin: string, newPosts = false): Promise<R
   const qc = await syncQcSlack().catch(err)
   // 4) Slack in line with the table (nothing while paused: the table is the queue)
   const slack = await pushAll({ newPosts })
-  return { paused, read, ticked, issues, announcements, price, qc, slack, errors }
+  return { paused, read, ticked, sizeCharts, issues, announcements, price, qc, slack, errors }
 }
 
 // Every case whose Slack message differs from the table, has thread lines waiting, or isn't posted yet

@@ -155,3 +155,26 @@ export async function addSizeChart(store: string, productGid: string, sourceUrl:
     return `no size chart: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
   }
 }
+
+// The supplier's chart (issue-size-chart.ts). Where this app may write the size_chart metaobject it goes there, like
+// every other chart; where the type belongs to another app ("reserved for use by another application", e.g. Susan &
+// Allen) it goes in the product metafield custom.supplier_size_chart (same JSON shape as hd_size_chart), which the
+// theme's size chart block shows instead of the metaobject when it is filled. Returns where it went.
+export const SUPPLIER_FIELD = { namespace: "custom", key: "supplier_size_chart" }
+export async function writeSupplierChart(store: string, gid: string, handle: string, title: string, chart: Chart): Promise<"metaobject" | "metafield"> {
+  if (useMetafield(store)) { await writeChart(store, gid, handle, title, chart); return "metafield" }
+  try {
+    await ensureDefinition(store)
+    await writeChart(store, gid, handle, title, chart)
+    return "metaobject"
+  } catch (e) {
+    if (!/reserved|not authorized|access denied/i.test(e instanceof Error ? e.message : String(e))) throw e
+  }
+  const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
+  const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
+    m: [{ ownerId: gid, ...SUPPLIER_FIELD, type: "json", value }],
+  })
+  const errs = m.metafieldsSet.userErrors
+  if (errs?.length) throw new Error(errs.map((x: { message: string }) => x.message).join("; "))
+  return "metafield"
+}
