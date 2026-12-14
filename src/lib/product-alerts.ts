@@ -401,6 +401,12 @@ export type AlertState =
 // or someone marked it done. A done alert never goes back to open.
 export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts): AlertState {
   const ids = a.product_ids || []
+  // "Back live" is about a drafted product: it's done once the product is live again, not because it's a draft
+  if (a.id.startsWith("back-live|")) {
+    const st = ids.map((id) => facts[`${a.store}|${id}`]).filter(Boolean)
+    if (st.length && st.every((f) => f.status === "active")) return { state: "done", how: "marked" }
+    return markedDone(a, doneKeys) ? { state: "done", how: "marked" } : { state: "open" }
+  }
   if (ids.length) {
     const st = ids.map((id) => facts[`${a.store}|${id}`]).filter(Boolean)
     if (st.length === ids.length && st.every((f) => f.status === "draft" || f.status === "archived")) {
@@ -440,6 +446,7 @@ export const batchTier = (a: Alert): number => {
   if (!batchNeeded(a)) return 9
   const k = actionOf(a)
   if (k === "fix") return 0
+  if (k === "republish") return 1 // a product that sells but is offline loses sales every day
   if (k === "variants") return 7
   if (k === "raise" && a.rule === "Losing money on every sale") return 2
   if (k === "draft") return a.severity === "critical" ? 3 : 5
