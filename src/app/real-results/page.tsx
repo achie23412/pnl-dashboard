@@ -2,14 +2,14 @@
 // Finance → Real Results: the Ascend "Real Result Sheet" in the dashboard. One month at a time:
 // income per store, every real bill sorted into its department, the result, the split vs the
 // target model, ROAS and the goals loop (last month's goals → did we fix it → next month's goals).
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { STOPPED_STORES } from "@/lib/constants"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
-import { Panel, Notice, Loading, Button, Badge, StatTile, TH, TD, ROW_BORDER } from "@/components/ui"
+import { Panel, Notice, Loading, Button, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 import {
-  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, parseAmounts, amountsText, lineAmount, scopedDash, notForScope, emptyMonth, november2026, newId,
+  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, lineAmount, parseAmounts, amountsText, scopedDash, notForScope, emptyMonth, november2026, newId,
   type MonthData, type AutoNumbers, type CostLine, type DeptKey, type GoalLast, type GoalNext,
 } from "@/lib/real-results"
 
@@ -95,12 +95,21 @@ export default function RealResultsPage() {
   }
 
   const monthLabel = monthOptions().find((o) => o.value === month)?.label || month
+  const [openDept, setOpenDept] = useState<Set<DeptKey>>(new Set())
+  const toggleDept = (k: DeptKey) => setOpenDept((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const offCount = data ? data.lines.filter((l) => l.off).length : 0
 
   return (
     <PageShell
       title="Real Results"
       breadcrumb="Finance → Real Results"
       description="Coach Kevin's Real Result Sheet: income per store minus every real bill of the month. Bills are sorted into departments automatically; ad spend, cost of goods, refunds, payment fees and the media buyer fee can come straight from the dashboard."
+      stats={c ? [
+        { label: "Total income", value: eur(c.totalIncome), sub: scope ? `Revenue after discounts, ${scope.length === 1 ? STORE_LABEL[scope[0]] || scope[0] : `${scope.length} stores`}` : "Revenue after discounts, all stores" },
+        { label: "Total outcome", value: eur(c.totalOutcome), sub: `${scope ? "Their own costs + their share of shared bills" : "Every bill of the month"}${offCount ? ` · ${offCount} turned off` : ""}` },
+        { label: "Result", value: eur(c.result), color: c.result >= 0 ? "var(--green)" : "var(--red)", sub: "Income − outcome" },
+        { label: "Result %", value: pct(c.resultPct === null ? null : c.resultPct * 100), color: c.result >= 0 ? "var(--green)" : "var(--red)", sub: `Target margin ${c.margin.toFixed(1)}%` },
+      ] : undefined}
       actions={canEdit ? <Button variant="primary" onClick={save} disabled={!dirty || saving || !!api?.tableMissing}>{saving ? "Saving…" : dirty ? "Save month" : "Saved"}</Button> : undefined}
     >
       <FilterBar right={dirty ? <Badge tone="amber">Not saved yet</Badge> : api?.saved ? <Badge tone="green">Saved {new Date(api.saved.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</Badge> : undefined}>
@@ -114,7 +123,7 @@ export default function RealResultsPage() {
       </FilterBar>
       {scope && c && (
         <Notice tone="info">
-          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Bills that are €0 for these stores (for example Meta and TikTok ads when only Google stores are picked) are hidden. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Shared bills (team, software, coaching…) are split by income share: {(c.incomeShare * 100).toFixed(1)}% of income. Clear the store filter to edit bills.
+          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Bills that are €0 for these stores (for example Meta and TikTok ads when only Google stores are picked) are hidden. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Shared bills (team, software, coaching…) are split by income share: {(c.incomeShare * 100).toFixed(1)}% of income. The switch next to a bill turns it off (counts as €0); clear the store filter to change amounts.
         </Notice>
       )}
 
@@ -129,14 +138,6 @@ export default function RealResultsPage() {
         !loadError && <Loading>Loading {monthLabel}…</Loading>
       ) : (
         <>
-          {/* RESULT */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-std mb-4 kpi-grid">
-            <StatTile title="Total income" value={eur(c.totalIncome)} sub={scope ? `Revenue after discounts, ${scope.length === 1 ? STORE_LABEL[scope[0]] || scope[0] : `${scope.length} stores`}` : "Revenue after discounts, all stores"} />
-            <StatTile title="Total outcome" value={eur(c.totalOutcome)} sub={scope ? "Their own costs + their share of shared bills" : "Every bill of the month"} />
-            <StatTile title="Result" value={eur(c.result)} valueColor={c.result >= 0 ? "var(--green)" : "var(--red)"} sub="Income − outcome" />
-            <StatTile title="Result %" value={pct(c.resultPct === null ? null : c.resultPct * 100)} valueColor={c.result >= 0 ? "var(--green)" : "var(--red)"} sub={`Target margin ${c.margin.toFixed(1)}%`} />
-          </div>
-
           <div className="grid lg:grid-cols-2 gap-std mb-4">
             {/* INCOME */}
             <Panel title="Income" sub="Revenue after discounts per store, in EUR. Empty = the dashboard's number (Shopify)." pad={false}>
@@ -219,7 +220,7 @@ export default function RealResultsPage() {
 
           <div className="grid lg:grid-cols-2 gap-std mb-4">
             {/* DEPARTMENT BREAKDOWN */}
-            <Panel title="Department breakdown" sub="Share of total income per department" pad={false}>
+            <Panel title="Department breakdown" sub="Share of total income per department. Click a department to see its bills." pad={false}>
               <table className="w-full">
                 <thead><tr style={{ color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`} style={{ paddingLeft: "var(--space-card)" }}>Department</th>
@@ -227,13 +228,36 @@ export default function RealResultsPage() {
                   <th className={`${TH} text-right`} style={{ paddingRight: "var(--space-card)" }}>Total</th>
                 </tr></thead>
                 <tbody>
-                  {c.depts.map((d) => (
-                    <tr key={d.key} style={ROW_BORDER}>
-                      <td className={TD} style={{ paddingLeft: "var(--space-card)" }}>{d.label}</td>
-                      <td className={`${TD} text-right`} style={{ color: "var(--text-muted)" }}>{d.pct === null ? "–" : pct(d.pct * 100)}</td>
-                      <td className={`${TD} text-right`} style={{ paddingRight: "var(--space-card)" }}>{d.total ? eur(d.total) : "–"}</td>
-                    </tr>
-                  ))}
+                  {c.depts.map((d) => {
+                    const bills = data.lines.filter((l) => l.dept === d.key && !notForScope(l, auto, scope, c.amt(l)))
+                    const open = openDept.has(d.key)
+                    return (
+                      <Fragment key={d.key}>
+                        <tr style={{ ...ROW_BORDER, cursor: bills.length ? "pointer" : "default" }} onClick={() => bills.length && toggleDept(d.key)}>
+                          <td className={TD} style={{ paddingLeft: "var(--space-card)" }}>
+                            <span className="inline-block w-4 text-[11px]" style={{ color: "var(--text-dim)" }}>{bills.length ? (open ? "▾" : "▸") : ""}</span>{d.label}
+                            {bills.length > 0 && <span className="ml-1.5 text-[11.5px]" style={{ color: "var(--text-dim)" }}>({bills.length})</span>}
+                          </td>
+                          <td className={`${TD} text-right`} style={{ color: "var(--text-muted)" }}>{d.pct === null ? "–" : pct(d.pct * 100)}</td>
+                          <td className={`${TD} text-right`} style={{ paddingRight: "var(--space-card)" }}>{d.total ? eur(d.total) : "–"}</td>
+                        </tr>
+                        {open && bills.map((l) => {
+                          const v = c.amt(l)
+                          return (
+                            <tr key={l.id} style={{ background: "rgba(255,255,255,0.02)" }}>
+                              <td className={`${TD} !py-1.5 text-[12.5px]`} style={{ paddingLeft: "calc(var(--space-card) + 16px)", color: l.off ? "var(--text-dim)" : "var(--text-muted)" }}>
+                                {l.label}{l.off && <span className="ml-1.5 text-[11px]">(off)</span>}
+                              </td>
+                              <td className={`${TD} !py-1.5 text-right text-[12.5px]`} style={{ color: "var(--text-dim)" }}>{c.totalIncome && v ? pct((v / c.totalIncome) * 100) : "–"}</td>
+                              <td className={`${TD} !py-1.5 text-right text-[12.5px]`} style={{ paddingRight: "var(--space-card)", color: l.off ? "var(--text-dim)" : "var(--text-muted)", textDecoration: l.off ? "line-through" : undefined }}>
+                                {l.off ? eur(scope ? 0 : lineAmount({ ...l, off: false }, auto)) : eur(v)}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </Fragment>
+                    )
+                  })}
                   <tr style={ROW_BORDER}>
                     <td className={`${TD} font-semibold`} style={{ paddingLeft: "var(--space-card)" }}>Total</td>
                     <td className={`${TD} text-right font-semibold`}>{c.totalIncome ? pct((c.totalOutcome / c.totalIncome) * 100) : "–"}</td>
@@ -289,6 +313,7 @@ export default function RealResultsPage() {
                             shown={scope ? c.amt(l) : null}
                             dash={scopedDash(l, auto, scope)}
                             disabled={locked}
+                            canToggle={canEdit}
                             onChange={(nl) => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? nl : x)) }))}
                             onDelete={() => change((d) => ({ ...d, lines: d.lines.filter((x) => x.id !== l.id) }))}
                           />
@@ -344,12 +369,23 @@ function AmountInput({ value, placeholder, onCommit, disabled }: { value: string
   )
 }
 
-function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; dash: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean }) {
+function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled, canToggle }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; dash: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean; canToggle?: boolean }) {
   const amount = shown ?? lineAmount(line, auto)
+  const off = !!line.off
   return (
-    <tr style={ROW_BORDER}>
+    <tr style={{ ...ROW_BORDER, opacity: off ? 0.5 : 1 }}>
       <td className={`${TD} align-top`} style={{ paddingLeft: "var(--space-card)" }}>
-        <div>{line.label}</div>
+        <div className="flex items-center gap-2">
+          <button type="button" role="switch" aria-checked={!off} disabled={!canToggle}
+            onClick={() => onChange({ ...line, off: !off })}
+            title={off ? "Turned off: counts as €0. Click to count it again" : "Counts in the result. Click to turn it off"}
+            className="relative shrink-0 w-[30px] h-[18px] rounded-full transition-colors disabled:cursor-default"
+            style={{ background: off ? "rgba(118,118,128,0.32)" : "var(--green)" }}>
+            <span className="absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all" style={{ left: off ? 2 : 14 }} />
+          </button>
+          <span style={{ textDecoration: off ? "line-through" : undefined }}>{line.label}</span>
+          {off && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>off</span>}
+        </div>
         {line.note && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{line.note}</div>}
         {line.auto && (
           <label className="flex items-center gap-1.5 mt-1 text-[11.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
@@ -360,7 +396,9 @@ function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled }: { li
         )}
       </td>
       <td className={`${TD} align-top w-[44%]`}>
-        {line.useAuto || shown != null ? (
+        {off ? (
+          <div className="text-right tabular-nums py-1.5" style={{ color: "var(--text-dim)" }}>€0.00</div>
+        ) : line.useAuto || shown != null ? (
           <div className="text-right tabular-nums py-1.5">{`€${amount.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</div>
         ) : (
           <AmountInput disabled={disabled} value={line.amounts.length ? amountsText(line.amounts) : ""} placeholder="0,00" onCommit={(v) => onChange({ ...line, amounts: v || [] })} />

@@ -38,6 +38,7 @@ export type CostLine = {
   auto?: AutoKey // this line can use the dashboard's own number
   useAuto?: boolean // true = use the dashboard number instead of the bills
   note?: string
+  off?: boolean // turned off by the owner: shown greyed out, counts as €0 (owner, 14 Dec 2026)
 }
 export type GoalLast = { area: string; goal: string; actual: string; fixed: "" | "yes" | "no" | "partly"; note: string; next: string }
 export type GoalNext = { area: string; now: string; goal: string; owner: string; change: string; tool: string }
@@ -68,7 +69,7 @@ const RULES: [RegExp, DeptKey][] = [
   [/(ad ?spend|adspend|google ads|meta ads?|facebook|\bfb\b|tiktok|snapchat|pinterest ads)/i, "ad_spend"],
   [/(\bcogs?\b|cost of goods|shipgoods|usadrop|supplier (bill|cost|invoice)|inkoop|fulfil)/i, "cog"],
   [/(refund|dispute|chargeback|terugbetaling)/i, "refunds"],
-  [/(payment|processing|transaction|betaalverk|bank|whop|whale|paypal fee|stripe|mollie|adyen|klarna)/i, "transactional"],
+  [/(payment|processing|transaction|betaalverk|bank|whop|whale|paypal|stripe|mollie|adyen|klarna)/i, "transactional"],
   [/(agency|media ?buyer|email marketing|oak media|bureau)/i, "agency"],
   [/(salary|salaris|dinner|diner|personal|priv[eé])/i, "personal"],
   [/(bookkeep|accountant|boekhoud|business trip|zakenreis|mastermind|research|coaching|1op1|1 op 1|course|cursus|event)/i, "extra"],
@@ -125,6 +126,7 @@ function keyOf(l: CostLine): AutoKey | null {
 // fees) follow the dashboard's per-store numbers: a typed bill is split in the same proportion (Lumé off
 // → its Meta and TikTok spend is gone). Shared bills (team, software, coaching…) are split by income share.
 export function scopedAmount(l: CostLine, auto: AutoNumbers | null, scope: Scope, incomeShare: number): number {
+  if (l.off) return 0
   const full = lineAmount(l, auto)
   if (!scope) return full
   const key = keyOf(l)
@@ -155,7 +157,7 @@ export function scopedDash(l: CostLine, auto: AutoNumbers | null, scope: Scope):
 
 // Store-linked bill that is €0 for the picked stores (Meta/TikTok ads with only Google stores): hidden in the filter
 export function notForScope(l: CostLine, auto: AutoNumbers | null, scope: Scope, amount: number): boolean {
-  return !!scope && !!keyOf(l) && Math.abs(amount) < 0.005 && !!auto
+  return !!scope && !l.off && !!keyOf(l) && Math.abs(amount) < 0.005 && !!auto
 }
 
 // ---- The sheet's formulas ----

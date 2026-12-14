@@ -3,7 +3,7 @@
 // Liquid funds + Non-liquid funds = Total funds; open invoices (pay this week / delayed); TOTAL BALANCE = funds − due.
 // Live numbers come from Shopify, Whop, PayPal and USAdrop; bank, ad accounts and other bills are typed in.
 import { useState } from "react"
-import { Button } from "@/components/ui"
+import { Button, Panel, StatTile } from "@/components/ui"
 
 export type BalRow = { label: string; eur: number | null; sub?: string; live?: boolean; editKey?: string } // editKey: typed-in balance, click to change
 type Manual = Record<string, { balance: number; date: string }>
@@ -68,27 +68,25 @@ function EditAmount({ k, value, onSave }: { k: string; value: number | null; onS
 
 function Line({ label, value, sub, subWarn, live }: { label: string; value: React.ReactNode; sub?: string; subWarn?: boolean; live?: boolean }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-1 text-[12.5px]" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+    <div className="flex items-start justify-between gap-3 py-2 text-[13px]" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
       <div className="min-w-0">
         <div style={{ color: "var(--text)" }}>{label}{live && <span className="ml-1.5 text-[10px]" style={{ color: "var(--green)" }}>live</span>}</div>
-        {sub && <div className="text-[10.5px]" style={{ color: subWarn ? "var(--orange)" : "var(--text-dim)" }}>{sub}</div>}
+        {sub && <div className="text-[11.5px] mt-0.5" style={{ color: subWarn ? "var(--orange)" : "var(--text-dim)" }}>{sub}</div>}
       </div>
       <div className="tabular-nums whitespace-nowrap" style={{ color: "var(--text)" }}>{value}</div>
     </div>
   )
 }
 
+// Same card as every finance page (Panel): title + total on top, lines, total at the bottom
 function Block({ title, total, children, color }: { title: string; total: number; children: React.ReactNode; color?: string }) {
   return (
-    <div className="glass rounded-2xl p-4 flex flex-col">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-muted)" }}>{title}</span>
-      </div>
+    <Panel title={title} right={<span className="text-[15px] font-medium tabular-nums" style={{ color: color || "var(--text)" }}>{eur(total)}</span>} className="flex flex-col">
       <div className="flex-1">{children}</div>
-      <div className="flex items-center justify-between pt-2 mt-1 text-[13px] font-semibold" style={{ borderTop: "1px solid rgba(255,255,255,0.12)" }}>
+      <div className="flex items-center justify-between pt-2.5 mt-1 text-[13px] font-semibold" style={{ borderTop: "1px solid rgba(255,255,255,0.12)" }}>
         <span>Total</span><span className="tabular-nums" style={{ color: color || "var(--text)" }}>{eur(total)}</span>
       </div>
-    </div>
+    </Panel>
   )
 }
 
@@ -117,19 +115,12 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRe
 
   return (
     <div className="space-y-std mb-4">
-      <div className="glass rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-std">
-        {[
-          { l: "Total balance", v: eur(balance), s: missing.length ? `missing: ${missing.join(", ")}` : "all funds − open invoices", c: balance >= 0 ? "var(--green)" : "var(--red)", big: true },
-          { l: "Total funds", v: eur(funds), s: `liquid ${pctOf(liquidTotal)} · non-liquid ${pctOf(nonLiquidTotal)}` },
-          { l: "Liquid", v: eur(liquidTotal), s: "bank, ad accounts, Shopify balance, Whop withdrawable" },
-          { l: "Open invoices", v: eur(dueWeek + dueDelayed), s: `this week ${eur(dueWeek)} · delayed ${eur(dueDelayed)}` },
-        ].map((x) => (
-          <div key={x.l}>
-            <div className="text-[10.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{x.l}</div>
-            <div className={`${x.big ? "text-[20px]" : "text-[16px]"} font-semibold tabular-nums`} style={{ color: x.c || "var(--text)" }}>{x.v}</div>
-            <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{x.s}</div>
-          </div>
-        ))}
+      {/* Same tile row as every finance page (PageShell stats) */}
+      <div className="grid gap-std stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
+        <StatTile title="Total balance" value={eur(balance)} valueColor={balance >= 0 ? "var(--green)" : "var(--red)"} sub={missing.length ? `Missing: ${missing.join(", ")}` : "All funds − open invoices"} />
+        <StatTile title="Total funds" value={eur(funds)} sub={`Liquid ${pctOf(liquidTotal)} · non-liquid ${pctOf(nonLiquidTotal)}`} />
+        <StatTile title="Liquid" value={eur(liquidTotal)} sub="Bank, ad accounts, Shopify balance, Whop withdrawable" />
+        <StatTile title="Open invoices" value={eur(dueWeek + dueDelayed)} valueColor={dueWeek + dueDelayed > 0 ? "var(--orange)" : undefined} sub={`This week ${eur(dueWeek)} · delayed ${eur(dueDelayed)}`} />
       </div>
 
       <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-std">
