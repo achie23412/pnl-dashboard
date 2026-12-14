@@ -4,7 +4,6 @@
 // target model, ROAS and the goals loop (last month's goals → did we fix it → next month's goals).
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
-import { EboekhoudenPanel } from "@/components/EboekhoudenPanel"
 import { STOPPED_STORES } from "@/lib/constants"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -302,13 +301,6 @@ export default function RealResultsPage() {
             </Panel>
           </div>
 
-          {/* e-Boekhouden: fill the bills from the bookkeeping (owner only, not while a store filter is on) */}
-          {canEdit && !scope && (
-            <div className="mb-4">
-              <EboekhoudenPanel month={month} disabled={locked} bills={data.lines.map((l) => l.label)}
-                onFill={(fill) => change((d) => ({ ...d, lines: d.lines.map((l) => (fill[l.label] ? { ...l, amounts: fill[l.label], useAuto: false } : l)) }))} />
-            </div>
-          )}
           {/* OUTCOME: every bill per department */}
           <AddBill disabled={locked} onAdd={(label, amounts) => change((d) => ({ ...d, lines: [...d.lines, { id: newId(), dept: sortBill(label), label, amounts }] }))} />
           <div className="grid lg:grid-cols-2 gap-std mb-4">
