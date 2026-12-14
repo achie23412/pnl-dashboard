@@ -119,3 +119,54 @@ export async function syncAgreedPrices(): Promise<AgreedPriceSync> {
   }
   return { saved: up.length, unchanged, has_price: hasPrice, unmatched }
 }
+
+// COGS Invoices page (Kevin, 14 Dec 2026: "fill in the quote after the invoice; I drop the Excel in and it reads all
+// lines"): every billed USAdrop order with each line next to the product's USAdrop quote (usadrop_prices, locked first
+// price). No quote = shown as missing, never guessed.
+export type BilledLine = { title: string; qty: number; unit_usd: number; quote_usd: number | null; product_id: string | null; status: "over" | "under" | "ok" | "no_quote" | "no_product" }
+export type BilledOrder = { store: string; order_name: string; order_date: string | null; paid_date: string | null; billed_usd: number; quoted_usd: number | null; file: string; uploaded_at: string; lines: BilledLine[]; status: "over" | "under" | "ok" | "partial" | "no_quote" | "no_lines" }
+
+export async function billedWithQuotes(limit = 400): Promise<BilledOrder[]> {
+  const db = getServiceClient()
+  const [{ orders }, own, prices] = await Promise.all([
+    readInvoiceOrders(),
+    selectAll<{ store: string; shopify_product_id: string; title: string }>(db, "own_products", "store,shopify_product_id,title", undefined, "id"),
+    db.from("usadrop_prices").select("store,product_id,price_usd").then((r) => new Map(((r.data || []) as { store: string; product_id: string; price_usd: number }[]).map((p) => [`${p.store}|${p.product_id}`, Number(p.price_usd)]))),
+  ])
+  const byStore = new Map<string, { id: string; k: string }[]>()
+  for (const p of own) {
+    const list = byStore.get(p.store) || []
+    list.push({ id: String(p.shopify_product_id), k: key(p.title) })
+    byStore.set(p.store, list)
+  }
+  const match = (store: string, title: string) => {
+    const list = byStore.get(store) || []
+    const k = key(title)
+    const exact = list.filter((p) => p.k === k)
+    if (exact.length === 1) return exact[0].id
+    if (k.length < 40) return null
+    const pre = list.filter((p) => p.k.length >= 40 && (p.k.startsWith(k) || k.startsWith(p.k)))
+    return pre.length === 1 ? pre[0].id : null
+  }
+  // Same tolerance as ShipGoods: over $0.50 and 3% per unit counts as a difference
+  const diff = (billed: number, quote: number) => Math.abs(billed - quote) > 0.5 && Math.abs(billed - quote) / quote > 0.03
+  const out: BilledOrder[] = orders.map((o) => {
+    const lines: BilledLine[] = (o.lines || []).map((l) => {
+      const pid = match(o.store, l.title)
+      const q = pid ? prices.get(`${o.store}|${pid}`) ?? null : null
+      const status: BilledLine["status"] = !pid ? "no_product" : q == null ? "no_quote" : diff(l.unit_usd, q) ? (l.unit_usd > q ? "over" : "under") : "ok"
+      return { title: l.title, qty: l.qty, unit_usd: r2(l.unit_usd), quote_usd: q, product_id: pid, status }
+    })
+    const quoted = lines.filter((l) => l.quote_usd != null)
+    const status: BilledOrder["status"] = !lines.length ? "no_lines"
+      : lines.some((l) => l.status === "over") ? "over"
+      : lines.some((l) => l.status === "under") ? "under"
+      : quoted.length === lines.length ? "ok" : quoted.length ? "partial" : "no_quote"
+    return {
+      store: o.store, order_name: o.order_name, order_date: o.order_date, paid_date: o.paid_date, billed_usd: r2(o.billed_usd),
+      quoted_usd: quoted.length === lines.length && lines.length ? r2(lines.reduce((s, l) => s + (l.quote_usd || 0) * l.qty, 0)) : null,
+      file: o.file, uploaded_at: (o as { uploaded_at?: string }).uploaded_at || "", lines, status,
+    }
+  })
+  return out.sort((a, b) => String(b.paid_date || b.order_date || "").localeCompare(String(a.paid_date || a.order_date || ""))).slice(0, limit)
+}

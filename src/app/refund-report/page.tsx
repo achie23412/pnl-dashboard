@@ -26,6 +26,10 @@ const digits = (id: string | null | undefined) => (id ? (String(id).match(/(\d+)
 type Rev = { date: string; store: string; revenue: number; orders: number }
 type Ref = { date: string; store: string; amount: number; order_id: string | null; source: string | null }
 
+// What CS wrote about a refund, without the import tags; vague = under 30 characters (same rule as the refund log)
+const noteOf = (r: CsRefund) => String(r.reason_note || "").replace(/\[(shopify-refund|refund-sheet):[^\]]*\]/g, "").trim()
+const isVague = (r: CsRefund) => noteOf(r).length < 30
+
 export default function RefundReportPage() {
   const [days, setDays] = useState("30")
   const [rev, setRev] = useState<Rev[]>([])
@@ -77,6 +81,8 @@ export default function RefundReportPage() {
   useLiveReload(() => load(true))
 
   const eur = (amount: number, store: string, date: string) => (rates ? toEur(amount, cur(store), date, rates) : amount)
+
+  const vague = log.filter(isVague)
 
   const byStore = useMemo(() => {
     const m = new Map<string, { store: string; revenue: number; orders: number; refunded: number; refundsN: number; logged: number }>()
@@ -269,6 +275,52 @@ export default function RefundReportPage() {
               )}
             </Panel>
           </div>
+
+          {/* Kevin (14 Dec 2026): every refund says exactly what it was, not only the category */}
+          <div id="rr-every" />
+          <Panel
+            title="Every refund: what it was"
+            sub="Each logged refund with what CS wrote about it. Vague = shorter than 30 characters or only a category: open it on the Refunds page and write exactly which product, what was wrong and what was agreed."
+            right={<Badge tone={vague.length ? "amber" : "green"}>{vague.length ? `${vague.length} too vague` : "all specific"}</Badge>}
+            pad={false}
+            className="mb-4"
+          >
+            {log.length === 0 ? (
+              <div className="p-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No refunds logged in this period.</div>
+            ) : (
+              <table className="w-full">
+                <thead>
+                  <tr style={{ color: "var(--text-dim)" }}>
+                    <th className={`${TH} text-left`}>Date</th>
+                    <th className={`${TH} text-left`}>Store · order</th>
+                    <th className={`${TH} text-left`}>Products</th>
+                    <th className={`${TH} text-left`}>Reason</th>
+                    <th className={`${TH} text-left`}>What exactly happened</th>
+                    <th className={`${TH} text-right`}>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...log].sort((a, b) => (a.refund_date < b.refund_date ? 1 : -1)).slice(0, 200).map((r) => {
+                    const note = noteOf(r)
+                    const bad = isVague(r)
+                    return (
+                      <tr key={r.id} className="row-hover align-top" style={ROW_BORDER}>
+                        <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.refund_date)}</td>
+                        <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store} · {r.order_number}</td>
+                        <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)", maxWidth: 220 }}>{(r.items || []).map((i) => i.title).join(", ") || "—"}</td>
+                        <td className={`${TD} text-[11.5px] whitespace-nowrap`}>{reasonLabel(r.reason)}{r.refund_type === "partial" ? " · partial" : ""}</td>
+                        <td className={`${TD} text-[12px]`} style={{ color: bad ? "var(--orange)" : "var(--text)", maxWidth: 420 }}>
+                          {note || "nothing written"}
+                          {bad && <> · <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order=${encodeURIComponent(r.order_number)}`} className="underline" style={{ color: "var(--accent)" }}>make it specific</Link></>}
+                        </td>
+                        <td className={`${TD} text-right tabular-nums`}>{money(Number(r.amount), r.currency || cur(r.store))}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </Panel>
 
           <div id="rr-unlogged" />
           <FilterBar>

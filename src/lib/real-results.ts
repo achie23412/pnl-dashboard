@@ -132,9 +132,30 @@ export function scopedAmount(l: CostLine, auto: AutoNumbers | null, scope: Scope
     const all = sum(Object.values(auto.byStore).map((v) => v[key] || 0))
     const sel = sum(scope.map((st) => auto.byStore![st]?.[key] || 0))
     if (l.useAuto && l.auto) return r2(sel)
-    return r2(all ? full * (sel / all) : full * incomeShare)
+    if (all) return r2(full * (sel / all))
+    // No dashboard spend to split by: Google ads belong to the Google stores, Meta/TikTok ads to the others
+    if (key === "google" || key === "meta" || key === "tiktok") {
+      const mine = (st: string) => (key === "google") === GOOGLE_STORES.includes(st)
+      const inc = (st: string) => auto.income[st] || 0
+      const allInc = sum(Object.keys(auto.income).filter(mine).map(inc))
+      const selInc = sum(scope.filter(mine).map(inc))
+      return r2(allInc ? full * (selInc / allInc) : scope.some(mine) ? full : 0)
+    }
+    return r2(full * incomeShare)
   }
   return r2(full * incomeShare)
+}
+
+// The dashboard number of a linked bill for the picked stores only
+export function scopedDash(l: CostLine, auto: AutoNumbers | null, scope: Scope): number | null {
+  if (!l.auto || !auto) return null
+  if (!scope || !auto.byStore) return r2(auto[l.auto] || 0)
+  return r2(sum(scope.map((st) => auto.byStore![st]?.[l.auto!] || 0)))
+}
+
+// Store-linked bill that is €0 for the picked stores (Meta/TikTok ads with only Google stores): hidden in the filter
+export function notForScope(l: CostLine, auto: AutoNumbers | null, scope: Scope, amount: number): boolean {
+  return !!scope && !!keyOf(l) && Math.abs(amount) < 0.005 && !!auto
 }
 
 // ---- The sheet's formulas ----

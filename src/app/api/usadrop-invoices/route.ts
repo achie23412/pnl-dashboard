@@ -7,14 +7,19 @@ import { getRole } from "@/lib/auth-role"
 import { parseInvoice, saveInvoiceOrders, readInvoiceOrders, splitNewOrders } from "@/lib/usadrop-invoices"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 import { casesNow } from "@/lib/case-run"
-import { syncInvoicePrices, syncAgreedPrices } from "@/lib/usadrop-invoice-prices"
+import { syncInvoicePrices, syncAgreedPrices, billedWithQuotes } from "@/lib/usadrop-invoice-prices"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 // GET: billed orders saved so far (latest first) + USAdrop orders of the last 45 days that aren't billed yet
 // (owner, 12 Dec 2026: "leave the rest open: we haven't paid everything yet"). Their COGS = USAdrop prices only (no price = $0).
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // ?billed=1: billed orders with each line next to its USAdrop quote (COGS Invoices page)
+  if (req.nextUrl.searchParams.get("billed")) {
+    try { return NextResponse.json({ orders: await billedWithQuotes() }) }
+    catch (e) { return NextResponse.json({ orders: [], error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
+  }
   try {
     const [{ orders, store }, open] = await Promise.all([
       readInvoiceOrders(),

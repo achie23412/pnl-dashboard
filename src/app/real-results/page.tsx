@@ -9,7 +9,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, Button, Badge, StatTile, TH, TD, ROW_BORDER } from "@/components/ui"
 import {
-  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, parseAmounts, amountsText, lineAmount, emptyMonth, november2026, newId,
+  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, parseAmounts, amountsText, lineAmount, scopedDash, notForScope, emptyMonth, november2026, newId,
   type MonthData, type AutoNumbers, type CostLine, type DeptKey, type GoalLast, type GoalNext,
 } from "@/lib/real-results"
 
@@ -114,7 +114,7 @@ export default function RealResultsPage() {
       </FilterBar>
       {scope && c && (
         <Notice tone="info">
-          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Shared bills (team, software, coaching…) are split by income share: {(c.incomeShare * 100).toFixed(1)}% of income. Clear the store filter to edit bills.
+          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Bills that are €0 for these stores (for example Meta and TikTok ads when only Google stores are picked) are hidden. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Shared bills (team, software, coaching…) are split by income share: {(c.incomeShare * 100).toFixed(1)}% of income. Clear the store filter to edit bills.
         </Notice>
       )}
 
@@ -272,12 +272,12 @@ export default function RealResultsPage() {
           <AddBill disabled={locked} onAdd={(label, amounts) => change((d) => ({ ...d, lines: [...d.lines, { id: newId(), dept: sortBill(label), label, amounts }] }))} />
           <div className="grid lg:grid-cols-2 gap-std mb-4">
             {DEPARTMENTS.map((dep) => {
-              const lines = data.lines.filter((l) => l.dept === dep.key)
+              const lines = data.lines.filter((l) => l.dept === dep.key && !notForScope(l, auto, scope, c.amt(l)))
               const total = c.depts.find((d) => d.key === dep.key)!.total
               return (
                 <Panel key={dep.key} title={dep.label} sub={dep.hint} right={<span className="text-[15px] font-medium tabular-nums">{eur(total)}</span>} pad={false}>
                   {lines.length === 0 ? (
-                    <div className="text-[13px] pb-5" style={{ padding: "0 var(--space-card) var(--space-card)", color: "var(--text-dim)" }}>No bills yet.</div>
+                    <div className="text-[13px] pb-5" style={{ padding: "0 var(--space-card) var(--space-card)", color: "var(--text-dim)" }}>{scope ? "Nothing for these stores." : "No bills yet."}</div>
                   ) : (
                     <table className="w-full">
                       <tbody>
@@ -287,6 +287,7 @@ export default function RealResultsPage() {
                             line={l}
                             auto={auto}
                             shown={scope ? c.amt(l) : null}
+                            dash={scopedDash(l, auto, scope)}
                             disabled={locked}
                             onChange={(nl) => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? nl : x)) }))}
                             onDelete={() => change((d) => ({ ...d, lines: d.lines.filter((x) => x.id !== l.id) }))}
@@ -343,9 +344,8 @@ function AmountInput({ value, placeholder, onCommit, disabled }: { value: string
   )
 }
 
-function BillRow({ line, auto, shown, onChange, onDelete, disabled }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean }) {
+function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; dash: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean }) {
   const amount = shown ?? lineAmount(line, auto)
-  const dash = line.auto && auto ? auto[line.auto] : null
   return (
     <tr style={ROW_BORDER}>
       <td className={`${TD} align-top`} style={{ paddingLeft: "var(--space-card)" }}>

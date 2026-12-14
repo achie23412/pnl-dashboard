@@ -7,6 +7,8 @@ import { ProductLink } from "@/components/ProductLink"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
+import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
+import { UsadropBilledInvoices } from "@/components/UsadropBilledInvoices"
 
 interface LineItem {
   quoted_unit?: number | null
@@ -108,10 +110,9 @@ export default function CogsInvoicesPage() {
 
   return (
     <PageShell
-      supplierNote="shipgoods-only"
-      title="COGS Invoices"
+            title="COGS Invoices"
       breadcrumb="Finance → COGS Invoices"
-      description="Supplier invoices from ShipGoods. We compare what ShipGoods charged with our quote. Quote = the ShipGoods quotation sheet, or else the launch sheet COG $. The quote should always be right. So every charge above or below the quote is marked for the supplier. The P&L uses the quote."
+      description="Supplier invoices: USAdrop (Google stores) and ShipGoods (Lumé and older orders). Upload the USAdrop invoice Excel every day: every line is read in, becomes that order's COGS and is checked against the USAdrop quote. A product's first billed price becomes its quote."
       stats={[
         {
           label: "Invoices (30 days)",
@@ -145,6 +146,13 @@ export default function CogsInvoicesPage() {
       }
     >
       <FixBanner />
+
+      <div className="space-y-4 mb-6">
+        <UsadropInvoiceUpload />
+        <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} />
+      </div>
+
+      <div className="text-[13px] font-semibold mb-2" style={{ color: "var(--text)" }}>ShipGoods invoices (Lumé, and Google store orders from before USAdrop)</div>
 
       {/* Filters */}
       <div id="invoice-table" />
