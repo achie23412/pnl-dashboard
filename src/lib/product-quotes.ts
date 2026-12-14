@@ -31,6 +31,8 @@ export type ProductQuote = {
   size_chart?: string // link to the supplier's size chart (or the sizes as text)
   eu_fee_eur?: number | null // extra fee per item in EUR (ShipGoods' "EU Fee (€)"); shown, not in the COGS
   ship_from?: string // where the supplier ships it from
+  photos?: string[] // supplier's photos of the real product (storage paths, api/quotations/image)
+  chart_images?: string[] // supplier's size chart images
   quoted_at?: string
   quoted_by?: string
   alerted_at?: string // when the Slack alert listed it
@@ -131,7 +133,7 @@ export const LIVE_STORES: Record<string, string> = {
 const LIVE_KV = "live-quotations"
 
 export type LiveProduct = { store: string; id: string; title: string; url: string; image: string | null; variants: string[]; price: number; compare_at: number | null }
-export type LiveAnswer = { store: string; id: string; title: string; unit_usd: number | null; in_stock: boolean; note: string; quoted_at: string; quoted_by: string; size_chart?: string; eu_fee_eur?: number | null; ship_from?: string }
+export type LiveAnswer = { store: string; id: string; title: string; unit_usd: number | null; in_stock: boolean; note: string; quoted_at: string; quoted_by: string; size_chart?: string; eu_fee_eur?: number | null; ship_from?: string; photos?: string[]; chart_images?: string[] }
 
 export async function fetchLiveProducts(store: string): Promise<{ products: LiveProduct[]; error?: string }> {
   const domain = LIVE_STORES[store]

@@ -14,7 +14,7 @@ type Item = {
   id: string; store: string; source_url: string; title: string; image: string | null; variants: string[]
   src_price?: number | null; src_compare_at?: number | null; added_at: string
   status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; in_stock: boolean | null; supplier_note: string
-  size_chart?: string; eu_fee_eur?: number | null; ship_from?: string
+  size_chart?: string; eu_fee_eur?: number | null; ship_from?: string; photos?: string[]; chart_images?: string[]
   quoted_at: string | null; quoted_by?: string; alerted_at?: string; listing_job_id?: number | null; pricing?: Pricing | null
 }
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -25,7 +25,46 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "n
 const STATUS = { waiting: { label: "Waiting for quote", tone: "amber" as const }, quoted: { label: "Quoted · in stock", tone: "green" as const }, no_stock: { label: "Not in stock", tone: "red" as const } }
 
 // Owner, 14 Dec 2026: the ShipGoods quotation sheet's columns too: size chart, EU fee (€), ship-from country
-type Extra = { size_chart?: string; eu_fee_eur?: number | null; ship_from?: string }
+type Extra = { size_chart?: string; eu_fee_eur?: number | null; ship_from?: string; photos?: string[]; chart_images?: string[] }
+const imgUrl = (path: string) => `/api/quotations/image?path=${encodeURIComponent(path)}`
+// Drop zone like the sheet's "Image of product" / "Size chart" cells: drag images in, or click to pick (owner, 14 Dec 2026)
+function ImageDrop({ label, kind, paths, onChange, onError }: { label: string; kind: "product" | "size_chart"; paths: string[]; onChange: (p: string[]) => void; onError: (m: string) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [over, setOver] = useState(false)
+  const upload = async (files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/") || /\.(heic|jpe?g|png|webp|gif)$/i.test(f.name)).slice(0, 6 - paths.length)
+    if (!list.length) return
+    setBusy(true)
+    const added: string[] = []
+    for (const f of list) {
+      const fd = new FormData(); fd.append("file", f); fd.append("kind", kind)
+      const j = await fetch("/api/quotations/image", { method: "POST", body: fd }).then((r) => r.json()).catch((e) => ({ error: String(e) }))
+      if (j.error) { onError(`${f.name}: ${j.error}`); continue }
+      added.push(j.path)
+    }
+    setBusy(false)
+    if (added.length) onChange([...paths, ...added])
+  }
+  return (
+    <div className="flex items-center gap-1.5">
+      {paths.map((p) => (
+        <span key={p} className="relative">
+          <a href={imgUrl(p)} target="_blank" rel="noreferrer"><img src={imgUrl(p)} alt="" className="w-10 h-10 rounded-md object-cover" /></a>
+          <button type="button" onClick={() => onChange(paths.filter((x) => x !== p))} title="Remove" className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full text-[10px] leading-none" style={{ background: "#333", color: "#fff" }}>×</button>
+        </span>
+      ))}
+      {paths.length < 6 && (
+        <label onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files) }}
+          className="h-10 px-2 rounded-md text-[11px] flex items-center cursor-pointer text-center leading-tight"
+          style={{ border: `1px dashed ${over ? "#64b5ff" : "rgba(255,255,255,0.2)"}`, color: "var(--text-muted)", background: over ? "rgba(100,181,255,0.08)" : "transparent" }}
+          title={`Drop ${label.toLowerCase()} images here, or click to pick (JPG, PNG, WEBP, HEIC, max 4 MB)`}>
+          {busy ? "Uploading…" : `+ ${label}`}
+          <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { if (e.target.files) upload(e.target.files); e.target.value = "" }} />
+        </label>
+      )}
+    </div>
+  )
+}
 function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, onSaved }: { title: string; unit0: number | null; stock0: boolean | null; note0: string; extra0?: Extra; open: boolean; payload: Record<string, unknown>; onSaved: (msg: string, err?: boolean) => void }) {
   const [unit, setUnit] = useState(unit0 != null ? String(unit0) : "")
   const [stock, setStock] = useState(stock0 !== false)
@@ -34,12 +73,15 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
   const fee0 = extra0.eu_fee_eur != null ? String(extra0.eu_fee_eur) : ""
   const [fee, setFee] = useState(fee0)
   const [from, setFrom] = useState(extra0.ship_from || "")
+  const [photos, setPhotos] = useState<string[]>(extra0.photos || [])
+  const [charts, setCharts] = useState<string[]>(extra0.chart_images || [])
   const [busy, setBusy] = useState(false)
-  const changed = unit !== (unit0 != null ? String(unit0) : "") || stock !== (stock0 !== false) || note !== (note0 || "") || chart !== (extra0.size_chart || "") || fee !== fee0 || from !== (extra0.ship_from || "") || open
+  const same = (a: string[], b?: string[]) => a.join("|") === (b || []).join("|")
+  const changed = unit !== (unit0 != null ? String(unit0) : "") || stock !== (stock0 !== false) || note !== (note0 || "") || chart !== (extra0.size_chart || "") || fee !== fee0 || from !== (extra0.ship_from || "") || !same(photos, extra0.photos) || !same(charts, extra0.chart_images) || open
   const save = async () => {
     setBusy(true)
     try {
-      const r = await fetch("/api/quotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, unit_usd: unit, in_stock: stock, note, size_chart: chart, eu_fee_eur: fee, ship_from: from }) })
+      const r = await fetch("/api/quotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, unit_usd: unit, in_stock: stock, note, size_chart: chart, eu_fee_eur: fee, ship_from: from, photos, chart_images: charts }) })
       const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }))
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
       onSaved(`Saved: ${title}`)
@@ -64,6 +106,10 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
         </div>
         <input value={from} onChange={(e) => setFrom(e.target.value)} placeholder="Ships from (country)" className="w-[130px] px-2 py-1 rounded-lg text-[12px]" style={input} />
       </div>
+      <div className="flex flex-wrap items-center gap-3 w-full">
+        <ImageDrop label="Product photo" kind="product" paths={photos} onChange={setPhotos} onError={(m) => onSaved(m, true)} />
+        <ImageDrop label="Size chart" kind="size_chart" paths={charts} onChange={setCharts} onError={(m) => onSaved(m, true)} />
+      </div>
       <Button size="sm" variant={changed ? "primary" : "secondary"} disabled={busy || !changed} onClick={save}>{busy ? "Saving…" : open ? "Save quote" : "Update"}</Button>
     </div>
   )
@@ -72,7 +118,7 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
 type Live = {
   store: string; id: string; title: string; url: string; image: string | null; variants: string[]
   status: "needs_quote" | "has_price" | "no_stock"; usadrop_usd: number | null; usadrop_source: "quote" | "billed" | "agreed" | null; usadrop_at: string | null
-  in_stock: boolean | null; note: string; quoted_at: string | null; quoted_by: string | null; size_chart?: string; eu_fee_eur?: number | null; ship_from?: string; price?: number; compare_at?: number | null; cogs_pct?: number | null
+  in_stock: boolean | null; note: string; quoted_at: string | null; quoted_by: string | null; size_chart?: string; eu_fee_eur?: number | null; ship_from?: string; photos?: string[]; chart_images?: string[]; price?: number; compare_at?: number | null; cogs_pct?: number | null
   priority: "high" | "medium" | "low"; rank: number; sales_30d: number; spend_30d?: number; revenue_30d?: number
 }
 const PRIO = { high: { label: "High", tone: "red" as const, tip: "Sold in the last 30 days" }, medium: { label: "Medium", tone: "amber" as const, tip: "Google ad spend in the last 30 days, no sale yet" }, low: { label: "Low", tone: "grey" as const, tip: "No sales and no ad spend in the last 30 days" } }
@@ -177,7 +223,7 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
                       {r.usadrop_usd != null && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>${r.usadrop_usd.toFixed(2)} · {SOURCE[r.usadrop_source || "quote"]}{r.usadrop_at ? `, ${day(r.usadrop_at)}` : ""}</div>}
                     </td>
                     <td className={TD}>
-                      <QuoteCell title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, eu_fee_eur: r.eu_fee_eur, ship_from: r.ship_from }} open={r.status === "needs_quote"} payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                      <QuoteCell title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, eu_fee_eur: r.eu_fee_eur, ship_from: r.ship_from, photos: r.photos, chart_images: r.chart_images }} open={r.status === "needs_quote"} payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
                     </td>
                     {!supplier && <td className={TD + " text-right whitespace-nowrap"}>{r.price ? money(r.price, CUR[r.store]) : "–"}{r.compare_at ? <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>was {money(r.compare_at, CUR[r.store])}</div> : null}</td>}
                     {!supplier && <td className={TD + " text-right"} style={{ color: r.cogs_pct == null ? "var(--text-muted)" : r.cogs_pct > 32 ? "var(--red)" : r.cogs_pct >= 28 ? "var(--green)" : "var(--text)" }}>{r.cogs_pct != null ? `${r.cogs_pct}%` : "–"}</td>}
@@ -327,7 +373,7 @@ export default function QuotationsPage() {
                       {owner && it.status === "waiting" && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{it.alerted_at ? `Sent to USAdrop ${day(it.alerted_at)}` : "Not sent to USAdrop yet"}</div>}
                     </td>
                     <td className={TD}>
-                      <QuoteCell title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, eu_fee_eur: it.eu_fee_eur, ship_from: it.ship_from }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                      <QuoteCell title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, eu_fee_eur: it.eu_fee_eur, ship_from: it.ship_from, photos: it.photos, chart_images: it.chart_images }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
                     </td>
                     {!supplier && (
                       <td className={TD + " text-right whitespace-nowrap"}>
