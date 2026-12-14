@@ -11,7 +11,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { getServiceClient } from "./supabase"
 import { gql } from "./variant-images"
-import { SIZE, SIZE_CHART_MODEL, validate, writeSupplierChart, type Chart } from "./size-chart"
+import { SIZE, SIZE_CHART_MODEL, useMetafield, validate, writeSupplierChart, type Chart } from "./size-chart"
 import type { IssueMessage, SupplierIssue } from "./supplier-issues"
 
 const BUCKET = "supplier-issues"
@@ -102,10 +102,15 @@ export async function syncIssueSizeCharts(): Promise<{ checked: number; updated:
       const pairs = read.rows.map((r, i) => ({ ours: map[i], sup: r[0], values: r.slice(1) })).filter((x) => x.ours)
       const chart: Chart | null = validate({ found: true, columns: read.columns, rows: pairs.map((x) => [x.ours, ...x.values]) }, ours)
       if (!chart) { await addMessage(it, `${MARK} not changed: the supplier's chart has values that aren't plain numbers.`, true); out.flagged.push(label); continue }
-      await writeSupplierChart(it.store, gid, d.product.handle, d.product.title, chart)
+      const where = await writeSupplierChart(it.store, gid, d.product.handle, d.product.title, chart)
       const ship = pairs.sort((a, b) => ours.indexOf(a.ours!) - ours.indexOf(b.ours!)).map((x) => `${x.ours} = ${x.sup}`).join(", ")
-      await addMessage(it, `${MARK} updated to your chart (${chart.columns.join(", ")}, cm). Ship by this size mapping from now on: ${ship}.`)
-      out.updated.push(`${label}: ${ship}`)
+      // Saved in custom.supplier_size_chart on a store whose theme doesn't read it yet: the shop still shows the old
+      // chart, so the message says only the mapping and Keano sees it as not shown yet (never claim what isn't live)
+      const shown = where === "metaobject" || useMetafield(it.store)
+      await addMessage(it, shown
+        ? `${MARK} updated to your chart (${chart.columns.join(", ")}, cm). Ship by this size mapping from now on: ${ship}.`
+        : `${MARK} saved from your chart (${chart.columns.join(", ")}, cm). Ship by this size mapping from now on: ${ship}.`)
+      ;(shown ? out.updated : out.flagged).push(`${label}: ${ship}${shown ? "" : " (saved, not shown on the store yet: theme access missing)"}`)
     } catch (e) {
       out.errors.push(`${label}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300))
     }
