@@ -243,11 +243,19 @@ export default function RealResultsPage() {
                         </tr>
                         {open && bills.map((l) => {
                           const v = c.amt(l)
-                          const isOff = !!l.off || offForScope(l, scope)
+                          const autoOff = offForScope(l, scope)
+                          const isOff = !!l.off || autoOff
+                          const forcedOn = !l.off && !!l.forceOn && !!scope
                           return (
                             <tr key={l.id} style={{ background: "rgba(255,255,255,0.02)" }}>
                               <td className={`${TD} !py-1.5 text-[12.5px]`} style={{ paddingLeft: "calc(var(--space-card) + 16px)", color: isOff ? "var(--text-dim)" : "var(--text-muted)" }}>
-                                {l.label}{isOff && <span className="ml-1.5 text-[11px]">{l.off ? "(off)" : "(off: not for the picked stores)"}</span>}
+                                <span className="inline-flex items-center gap-2">
+                                  <BillSwitch on={!isOff} disabled={!canEdit} title={autoOff ? "Off: this bill is for stores that are filtered out. Click to count it anyway" : isOff ? "Turned off: counts as €0. Click to count it again" : "Counts in the result. Click to turn it off"}
+                                    onToggle={() => change((dd) => ({ ...dd, lines: dd.lines.map((x) => (x.id !== l.id ? x : autoOff ? { ...x, off: false, forceOn: true } : forcedOn ? { ...x, forceOn: false } : { ...x, off: !x.off })) }))} />
+                                  <span style={{ textDecoration: isOff ? "line-through" : undefined }}>{l.label}</span>
+                                  {isOff && <span className="text-[11px]">{l.off ? "off" : "off: not for the picked stores"}</span>}
+                                  {forcedOn && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>switched on by hand</span>}
+                                </span>
                               </td>
                               <td className={`${TD} !py-1.5 text-right text-[12.5px]`} style={{ color: "var(--text-dim)" }}>{c.totalIncome && v ? pct((v / c.totalIncome) * 100) : "–"}</td>
                               <td className={`${TD} !py-1.5 text-right text-[12.5px]`} style={{ paddingRight: "var(--space-card)", color: isOff ? "var(--text-dim)" : "var(--text-muted)", textDecoration: isOff ? "line-through" : undefined }}>
@@ -314,8 +322,6 @@ export default function RealResultsPage() {
                             shown={scope ? c.amt(l) : null}
                             dash={scopedDash(l, auto, scope)}
                             disabled={locked}
-                            canToggle={canEdit}
-                            autoOff={offForScope(l, scope)}
                             onChange={(nl) => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? nl : x)) }))}
                             onDelete={() => change((d) => ({ ...d, lines: d.lines.filter((x) => x.id !== l.id) }))}
                           />
@@ -371,26 +377,14 @@ function AmountInput({ value, placeholder, onCommit, disabled }: { value: string
   )
 }
 
-function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled, canToggle, autoOff }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; dash: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean; canToggle?: boolean; autoOff?: boolean }) {
+// The bill cards are only for filling in amounts (owner, 14 Dec 2026); a bill is switched on/off in the
+// Department breakdown.
+function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; dash: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean }) {
   const amount = shown ?? lineAmount(line, auto)
-  // Off by the owner, or off by itself because its stores are filtered out (switch it on to count it anyway)
-  const off = !!line.off || !!autoOff
-  const forcedOn = !line.off && !!line.forceOn
   return (
-    <tr style={{ ...ROW_BORDER, opacity: off ? 0.5 : 1 }}>
+    <tr style={ROW_BORDER}>
       <td className={`${TD} align-top`} style={{ paddingLeft: "var(--space-card)" }}>
-        <div className="flex items-center gap-2">
-          <button type="button" role="switch" aria-checked={!off} disabled={!canToggle}
-            onClick={() => onChange(autoOff ? { ...line, off: false, forceOn: true } : forcedOn ? { ...line, forceOn: false } : { ...line, off: !off })}
-            title={autoOff ? "Off: this bill is for stores that are filtered out. Click to count it anyway" : off ? "Turned off: counts as €0. Click to count it again" : "Counts in the result. Click to turn it off"}
-            className="relative shrink-0 w-[30px] h-[18px] rounded-full transition-colors disabled:cursor-default"
-            style={{ background: off ? "rgba(118,118,128,0.32)" : "var(--green)" }}>
-            <span className="absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all" style={{ left: off ? 2 : 14 }} />
-          </button>
-          <span style={{ textDecoration: off ? "line-through" : undefined }}>{line.label}</span>
-          {off && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>{autoOff ? "off: not for the picked stores" : "off"}</span>}
-          {forcedOn && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>switched on by hand</span>}
-        </div>
+        <div>{line.label}</div>
         {line.note && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{line.note}</div>}
         {line.auto && (
           <label className="flex items-center gap-1.5 mt-1 text-[11.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
@@ -401,9 +395,7 @@ function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled, canTog
         )}
       </td>
       <td className={`${TD} align-top w-[44%]`}>
-        {off ? (
-          <div className="text-right tabular-nums py-1.5" style={{ color: "var(--text-dim)" }}>€0.00</div>
-        ) : line.useAuto || shown != null ? (
+        {line.useAuto || shown != null ? (
           <div className="text-right tabular-nums py-1.5">{`€${amount.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</div>
         ) : (
           <AmountInput disabled={disabled} value={line.amounts.length ? amountsText(line.amounts) : ""} placeholder="0,00" onCommit={(v) => onChange({ ...line, amounts: v || [] })} />
@@ -424,6 +416,17 @@ function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled, canTog
         )}
       </td>
     </tr>
+  )
+}
+
+function BillSwitch({ on, onToggle, disabled, title }: { on: boolean; onToggle: () => void; disabled?: boolean; title: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={disabled} title={title}
+      onClick={(e) => { e.stopPropagation(); onToggle() }}
+      className="relative shrink-0 w-[30px] h-[18px] rounded-full transition-colors disabled:cursor-default"
+      style={{ background: on ? "var(--green)" : "rgba(118,118,128,0.32)" }}>
+      <span className="absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all" style={{ left: on ? 14 : 2 }} />
+    </button>
   )
 }
 
