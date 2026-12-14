@@ -3,9 +3,10 @@
 // Liquid funds + Non-liquid funds = Total funds; open invoices (pay this week / delayed); TOTAL BALANCE = funds − due.
 // Live numbers come from Shopify, Whop, PayPal and USAdrop; bank, ad accounts and other bills are typed in.
 import { useState } from "react"
-import { Button, Panel, StatTile } from "@/components/ui"
+import { Button, Panel } from "@/components/ui"
 
-export type BalRow = { label: string; eur: number | null; sub?: string; live?: boolean; editKey?: string } // editKey: typed-in balance, click to change
+// editKey: typed-in balance, click to change. parts: where this money sits (per store / per Whop account), shown under it.
+export type BalRow = { label: string; eur: number | null; sub?: string; live?: boolean; editKey?: string; parts?: { label: string; eur: number; sub?: string; warn?: boolean }[] }
 type Manual = Record<string, { balance: number; date: string }>
 
 const eur = (n: number | null | undefined) =>
@@ -66,14 +67,26 @@ function EditAmount({ k, value, onSave }: { k: string; value: number | null; onS
   )
 }
 
-function Line({ label, value, sub, subWarn, live }: { label: string; value: React.ReactNode; sub?: string; subWarn?: boolean; live?: boolean }) {
+function Line({ label, value, sub, subWarn, live, parts }: { label: string; value: React.ReactNode; sub?: string; subWarn?: boolean; live?: boolean; parts?: BalRow["parts"] }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-2 text-[13px]" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-      <div className="min-w-0">
-        <div style={{ color: "var(--text)" }}>{label}{live && <span className="ml-1.5 text-[10px]" style={{ color: "var(--green)" }}>live</span>}</div>
-        {sub && <div className="text-[11.5px] mt-0.5" style={{ color: subWarn ? "var(--orange)" : "var(--text-dim)" }}>{sub}</div>}
+    <div className="py-2 text-[13px]" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div style={{ color: "var(--text)" }}>{label}{live && <span className="ml-1.5 text-[10px]" style={{ color: "var(--green)" }}>live</span>}</div>
+          {sub && <div className="text-[11.5px] mt-0.5" style={{ color: subWarn ? "var(--orange)" : "var(--text-dim)" }}>{sub}</div>}
+        </div>
+        <div className="tabular-nums whitespace-nowrap" style={{ color: "var(--text)" }}>{value}</div>
       </div>
-      <div className="tabular-nums whitespace-nowrap" style={{ color: "var(--text)" }}>{value}</div>
+      {parts && parts.length > 0 && (
+        <div className="mt-1.5 ml-2 pl-2.5 space-y-0.5" style={{ borderLeft: "1px solid rgba(255,255,255,0.1)" }}>
+          {parts.map((x) => (
+            <div key={x.label} className="flex items-baseline justify-between gap-3 text-[12px]">
+              <span className="min-w-0 truncate" style={{ color: "var(--text-muted)" }}>{x.label}{x.sub && <span className="ml-1.5 text-[11px]" style={{ color: x.warn ? "var(--orange)" : "var(--text-dim)" }}>{x.sub}</span>}</span>
+              <span className="tabular-nums whitespace-nowrap" style={{ color: "var(--text-muted)" }}>{eur(x.eur)}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -115,25 +128,45 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRe
 
   return (
     <div className="space-y-std mb-4">
-      {/* Same tile row as every finance page (PageShell stats) */}
-      <div className="grid gap-std stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
-        <StatTile title="Total balance" value={eur(balance)} valueColor={balance >= 0 ? "var(--green)" : "var(--red)"} sub={missing.length ? `Missing: ${missing.join(", ")}` : "All funds − open invoices"} />
-        <StatTile title="Total funds" value={eur(funds)} sub={`Liquid ${pctOf(liquidTotal)} · non-liquid ${pctOf(nonLiquidTotal)}`} />
-        <StatTile title="Liquid" value={eur(liquidTotal)} sub="Bank, ad accounts, Shopify balance, Whop withdrawable" />
-        <StatTile title="Open invoices" value={eur(dueWeek + dueDelayed)} valueColor={dueWeek + dueDelayed > 0 ? "var(--orange)" : undefined} sub={`This week ${eur(dueWeek)} · delayed ${eur(dueDelayed)}`} />
-      </div>
+      {/* Kevin's sheet as ONE sum (owner, 14 Dec: four lookalike tiles above four blocks read as the same thing twice):
+          liquid + non-liquid − open invoices = total balance. The blocks below are the lines behind each number. */}
+      <Panel title="Total balance" sub={missing.length ? `Missing: ${missing.join(", ")} (not in the total)` : "Liquid + non-liquid − open invoices"}>
+        <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+          {[
+            { l: "Liquid funds", v: liquidTotal, s: pctOf(liquidTotal) + " of funds" },
+            { op: "+" },
+            { l: "Non-liquid funds", v: nonLiquidTotal, s: pctOf(nonLiquidTotal) + " of funds" },
+            { op: "−" },
+            { l: "Open invoices", v: dueWeek + dueDelayed, s: `this week ${eur(dueWeek)} · delayed ${eur(dueDelayed)}`, c: dueWeek + dueDelayed > 0 ? "var(--orange)" : undefined },
+            { op: "=" },
+          ].map((x, i) => "op" in x ? (
+            <span key={i} className="text-[22px] pb-5" style={{ color: "var(--text-dim)" }}>{x.op}</span>
+          ) : (
+            <div key={i}>
+              <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>{x.l}</div>
+              <div className="text-[20px] font-medium tabular-nums" style={{ color: x.c || "var(--text)" }}>{eur(x.v ?? 0)}</div>
+              <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{x.s}</div>
+            </div>
+          ))}
+          <div className="rounded-xl px-4 py-2" style={{ background: balance >= 0 ? "rgba(48,209,88,0.10)" : "rgba(255,69,58,0.10)" }}>
+            <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Total balance</div>
+            <div className="text-[30px] font-semibold tabular-nums leading-tight" style={{ color: balance >= 0 ? "var(--green)" : "var(--red)" }}>{eur(balance)}</div>
+            <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>funds {eur(funds)}</div>
+          </div>
+        </div>
+      </Panel>
 
       <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-std">
         <Block title="Liquid funds" total={liquidTotal}>
           <TypedRows prefix={TYPED.bank} manual={manual} onSave={onSave} onRemove={rm} placeholder="Bank account, e.g. Revolut" />
           <TypedRows prefix={TYPED.ad} manual={manual} onSave={onSave} onRemove={rm} placeholder="Ad account, e.g. Google Ads prepaid" />
-          {liquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} value={eur(r.eur)} />)}
+          {liquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} parts={r.parts} value={eur(r.eur)} />)}
         </Block>
         <Block title="Non-liquid funds" total={nonLiquidTotal}>
-          {nonLiquid.length ? nonLiquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} value={r.editKey ? <EditAmount k={r.editKey} value={r.eur} onSave={onSave} /> : eur(r.eur)} />) : <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing held back.</div>}
+          {nonLiquid.length ? nonLiquid.map((r) => <Line key={r.label} label={r.label} sub={r.sub} subWarn={r.eur == null} live={r.live} parts={r.parts} value={r.editKey ? <EditAmount k={r.editKey} value={r.eur} onSave={onSave} /> : eur(r.eur)} />) : <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing held back.</div>}
         </Block>
         <Block title="Open invoices: pay this week" total={dueWeek} color="var(--orange)">
-          {autoDue.map((r) => <Line key={r.label} label={r.label} sub={r.sub} live={r.live} value={eur(r.eur)} />)}
+          {autoDue.map((r) => <Line key={r.label} label={r.label} sub={r.sub} live={r.live} parts={r.parts} value={eur(r.eur)} />)}
           <TypedRows prefix={TYPED.due} manual={manual} onSave={onSave} onRemove={rm} placeholder="Supplier or bill, e.g. Shipgoods" />
         </Block>
         <Block title="Open invoices: delayed" total={dueDelayed} color="var(--orange)">

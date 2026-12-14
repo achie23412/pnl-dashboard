@@ -7,6 +7,7 @@ import type { CashflowData } from "@/lib/cashflow"
 import { useLiveReload } from "@/lib/live"
 import { fetchEurRates, toEur, FALLBACK_RATES, type EurRates } from "@/lib/currency"
 import { SimpleBalance, type BalRow } from "@/components/cashflow/SimpleBalance"
+import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
 
 const eur = (n: number | null | undefined) =>
   n == null ? "—" : `${n < 0 ? "−" : ""}€${Math.abs(n).toLocaleString("en-IE", { maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0 })}`
@@ -120,15 +121,25 @@ export default function CashflowPage() {
   const [manual, setManual] = useState<Manual>({})
   const [rates, setRates] = useState<EurRates>(FALLBACK_RATES)
   // USAdrop orders not on an invoice yet = money we still owe USAdrop (USAdrop prices only; no price = $0)
-  const [udOpen, setUdOpen] = useState<{ usd: number; orders: number; unpriced: number; error: string | null } | null>(null)
+  // last: the latest uploaded USAdrop invoice (its orders count as paid and leave the open invoices)
+  type UdOpen = { usd: number; orders: number; unpriced: number; error: string | null; byStore: Record<string, number>; last: { at: string; file: string; usd: number; orders: number } | null }
+  const [udOpen, setUdOpen] = useState<UdOpen | null>(null)
   const loadUdOpen = () =>
     fetch("/api/usadrop-invoices")
       .then((r) => r.json())
       .then((j) => {
-        const open = (j.open || []) as { estimate_usd: number; unquoted: number }[]
-        setUdOpen({ usd: open.reduce((a, o) => a + (Number(o.estimate_usd) || 0), 0), orders: open.length, unpriced: open.filter((o) => o.unquoted > 0).length, error: j.open_error || j.error || null })
+        const open = (j.open || []) as { store: string; estimate_usd: number; unquoted: number }[]
+        const byStore: Record<string, number> = {}
+        for (const o of open) byStore[o.store] = (byStore[o.store] || 0) + (Number(o.estimate_usd) || 0)
+        const lu = j.last_upload as { at: string; file: string } | null
+        const onLast = lu ? ((j.orders || []) as { file: string; billed_usd: number }[]).filter((o) => o.file === lu.file) : []
+        setUdOpen({
+          usd: open.reduce((a, o) => a + (Number(o.estimate_usd) || 0), 0), orders: open.length, unpriced: open.filter((o) => o.unquoted > 0).length,
+          error: j.open_error || j.error || null, byStore,
+          last: lu ? { at: lu.at, file: lu.file, usd: onLast.reduce((a, o) => a + (Number(o.billed_usd) || 0), 0), orders: onLast.length } : null,
+        })
       })
-      .catch((e) => setUdOpen({ usd: 0, orders: 0, unpriced: 0, error: String(e) }))
+      .catch((e) => setUdOpen({ usd: 0, orders: 0, unpriced: 0, error: String(e), byStore: {}, last: null }))
   useEffect(() => { loadUdOpen() }, [])
 
   useEffect(() => {
@@ -257,9 +268,18 @@ export default function CashflowPage() {
   // Kevin's sheet layout (14 Dec 2026): liquid / non-liquid / open invoices
   const allLive = (data?.stores || []).every((s) => s.source === "live")
   const liquidRows: BalRow[] = data && t ? [
-    { label: "Shopify Payments", eur: t.balance_known, live: allLive, sub: `${eur(spPending)} pending · ${eur(spTransit)} on the way to the bank${allLive ? "" : " · some stores are a 30-day estimate"}` },
+    {
+      label: "Shopify Payments", eur: t.balance_known, live: allLive,
+      sub: `Still in Shopify: ${eur(spPending)} not paid out yet · ${eur(spTransit)} on the way to the bank${allLive ? "" : " · some stores are a 30-day estimate"}`,
+      parts: (data.stores || []).filter((s) => s.pending + s.in_transit > 0.005).sort((a, b) => b.pending + b.in_transit - (a.pending + a.in_transit))
+        .map((s) => ({ label: s.store, eur: s.pending + s.in_transit, sub: s.in_transit > 0.005 ? `${eur(s.in_transit)} on the way` : s.paid_out_30d === 0 && s.pending > 0 ? "first payout on hold" : "not paid out yet", warn: s.paid_out_30d === 0 && s.pending > 0 })),
+    },
     data.whop_eur
-      ? { label: "Whop (withdrawable)", eur: wAvail, live: true, sub: (data.whop_uncovered || []).length ? `${data.whop_uncovered.join(", ")} has no Whop account connected: that money is missing` : `${data.whop_accounts?.length || 1} Whop account${(data.whop_accounts?.length || 1) > 1 ? "s" : ""}` }
+      ? {
+          label: "Whop (withdrawable)", eur: wAvail, live: true,
+          sub: (data.whop_uncovered || []).length ? `${data.whop_uncovered.join(", ")} has no Whop account connected: that money is missing` : "Can be paid out to the bank now",
+          parts: (data.whop_accounts || []).filter((a) => a.eur && a.eur.available > 0.005).map((a) => ({ label: a.label, eur: a.eur!.available })),
+        }
       : { label: "Whop", eur: null, sub: data.whop_error ? `not connected: ${data.whop_error.slice(0, 90)}` : "not connected: add WHOP_API_KEY in Vercel" },
   ] : []
   const nonLiquidRows: BalRow[] = data ? [
@@ -268,7 +288,11 @@ export default function CashflowPage() {
     data.paypal?.eur
       ? { label: "PayPal", eur: data.paypal.eur.total, live: true, sub: ppHeld ? `${eur(ppHeld)} held by PayPal` : "live from PayPal" }
       : { label: "PayPal", eur: manual.PayPal?.balance ?? null, editKey: "PayPal", sub: manual.PayPal ? `typed in ${fmtDay(manual.PayPal.date)}; click the amount to update` : "missing: type today's PayPal balance" },
-    ...(data.whop_eur && wLocked ? [{ label: "Whop pending + reserve", eur: wLocked, live: true, sub: `pending ${eur(data.whop_eur.pending)} · reserve ${eur(data.whop_eur.reserve)}` }] : []),
+    ...(data.whop_eur && wLocked ? [{
+      label: "Whop pending + reserve", eur: wLocked, live: true,
+      sub: `Still at Whop: pending ${eur(data.whop_eur.pending)} (released later) · reserve ${eur(data.whop_eur.reserve)} (Whop holds back)`,
+      parts: (data.whop_accounts || []).filter((a) => a.eur && a.eur.pending + a.eur.reserve > 0.005).map((a) => ({ label: a.label, eur: a.eur!.pending + a.eur!.reserve, sub: `pending ${eur(a.eur!.pending)} · reserve ${eur(a.eur!.reserve)}` })),
+    }] : []),
     ...(manualTotal ? [{ label: manualProcs.filter((p) => manual[p]).join(", ") || "Other processors", eur: manualTotal, sub: "typed in" }] : []),
   ] : []
   const bankStale = whopSinceBank > 0.5
@@ -278,7 +302,8 @@ export default function CashflowPage() {
     label: "USAdrop: orders not paid yet",
     eur: toEur(udOpen.usd, "USD", todayIso, rates),
     live: true,
-    sub: udOpen.error ? `could not read: ${udOpen.error.slice(0, 80)}` : `$${udOpen.usd.toFixed(2)} · ${udOpen.orders} orders not on an invoice${udOpen.unpriced ? ` · ${udOpen.unpriced} with items without a USAdrop price (counted $0)` : ""}`,
+    sub: udOpen.error ? `could not read: ${udOpen.error.slice(0, 80)}` : `$${udOpen.usd.toFixed(2)} · ${udOpen.orders} orders not on an invoice yet${udOpen.unpriced ? ` · ${udOpen.unpriced} with items without a USAdrop price (counted $0)` : ""}${udOpen.last ? ` · last invoice ${fmtDay(udOpen.last.at.slice(0, 10))}: $${udOpen.last.usd.toFixed(2)} for ${udOpen.last.orders} orders, counted as paid` : ""}`,
+    parts: Object.entries(udOpen.byStore).filter(([, v]) => v > 0.005).sort(([, a], [, b]) => b - a).map(([st, v]) => ({ label: st, eur: toEur(v, "USD", todayIso, rates), sub: `$${v.toFixed(2)}` })),
   }] : []
 
   // These tiles are totals, so a click scrolls to the part of the page they come from
@@ -298,6 +323,9 @@ export default function CashflowPage() {
         <>
         {bankStale && <Notice tone="warning">{bankStale}</Notice>}
         <SimpleBalance liquid={liquidRows} nonLiquid={nonLiquidRows} autoDue={dueRows} manual={manual} onSave={saveManual} onRemove={async (k) => { const r = await fetch(`/api/processor-balances?processor=${encodeURIComponent(k)}`, { method: "DELETE" }); if (r.ok) setManual((m) => { const n = { ...m }; delete n[k]; return n }) }} />
+        {/* Paid USAdrop? Drop the invoice here: its orders count as paid, leave "Open invoices" and get their exact COGS
+            (the same upload as COGS Invoices; both pages update by themselves). */}
+        <div className="mb-4"><UsadropInvoiceUpload /></div>
         <details className="mb-4">
           <summary className="cursor-pointer text-[12.5px] py-2" style={{ color: "var(--text-muted)" }}>Details: money in/out per day, per store, per processor, Whop payouts</summary>
         <div className="space-y-4 mt-2">
