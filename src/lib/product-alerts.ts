@@ -455,7 +455,10 @@ const DRAFT_RULES = /\|(r1|r2|r3|r5|r12)$/ // r8 (sells, ROAS under 1.9) = price
 // they stay in the list as optional and never take a place in a batch.
 export const batchNeeded = (a: Alert): boolean => {
   const k = actionOf(a)
-  if (k === "watch" || k === "duplicate") return false
+  if (k === "watch") return false
+  // Owner, 14 Dec 2026 ("fill the room"): bestseller duplicates go in too, but last (tier 8), so they only use the
+  // room the needed fixes leave over
+  if (k === "duplicate") return true
   // Owner, 12 Dec 2026: "increase our prices based on the usadrop prices, make the batches": every exact price RAISE
   // (from a real USAdrop cost: under market / Kevin's 1.9 line, no sales yet, COGS 70%+, review) goes into the batch.
   // A raise without an exact price stays optional; a price cut only when it's high priority.
@@ -466,7 +469,7 @@ export const batchNeeded = (a: Alert): boolean => {
 // Batch order, most critical first (owner, 11 Dec 2026). Within a tier: euros per month at stake.
 // 0 Google rejected it (no traffic at all)
 // · 2 loses money on every sale · 3 urgent drafts (spend, no sales) · 4 Price Ladder step due · 5 other drafts
-// · 6 needed price changes · 7 variant price fixes · 9 optional (not in a batch)
+// · 6 needed price changes · 7 variant price fixes · 8 bestseller duplicates (leftover room) · 9 optional (not in a batch)
 // Owner, 12 Dec 2026 ("fix our product prices via product actions, sale price around 28-32% COGS"): variant fixes come
 // AFTER price changes (S&A's 59 variant fixes took the whole 15% and every raise waited). They still have their own
 // extra room up to the 20% maximum (planToday), and a raise on the same product covers its variant fix (onePerProduct).
@@ -479,6 +482,7 @@ export const batchTier = (a: Alert): number => {
   if (k === "raise" && a.rule === "Losing money on every sale") return 2
   if (k === "draft") return a.severity === "critical" ? 3 : 5
   if (k === "ladder") return 4
+  if (k === "duplicate") return 8
   return 6
 }
 export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate"
