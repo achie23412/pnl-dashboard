@@ -9,11 +9,15 @@ export interface WindowProduct {
   units_sold: number
   sales_revenue: number
   ad_spend: number | null
+  ad_clicks?: number | null // Google clicks (rule 5's CPC)
   roas: number | null
   be_roas: number | null
   cogs_usd: number | null
   product_ids: string[]
 }
+
+// A live product and the day it went live (from /api/listings), for SOP rules 2 and 3
+export interface LiveProduct { store: string; id: number | string; title: string; publishedAt: string }
 
 export interface StoreWindow {
   store: string
@@ -32,7 +36,17 @@ export interface AlertInput {
   d7: WindowProduct[]
   prev7: WindowProduct[] // the 7 days before the last 7
   stores: StoreWindow[] // 30-day store totals
+  // Since the store's first day (LIFE_FROM): the SOP's "since live" numbers for rules 1 and 4. Without it the
+  // 30 days stand in (with a caveat).
+  life?: WindowProduct[]
+  d60?: WindowProduct[] // rule 3
+  d90?: WindowProduct[] // rule 2
+  live?: LiveProduct[] // live products with their live date (rules 2 and 3)
 }
+
+// "Since live": the Google stores' first sales and ads were after this day, so a window from here covers each
+// product's whole life (a relisted product keeps its earlier numbers, which only makes a draft less likely).
+export const LIFE_FROM = "2026-08-01"
 
 export type Severity = "critical" | "warning" | "info"
 
@@ -108,7 +122,7 @@ export function disapprovedAlerts(all: DisapprovedInput[]): Alert[] {
 // Must-fix listing problems on live Google-store products (the old Listings page, /api/listings).
 // Only "critical" ones (Google would reject or mislead); tips are left out. GMC rejections come from disapprovedAlerts.
 export interface ListingInput {
-  id: number; store: string; title: string; adminUrl: string
+  id: number; store: string; title: string; adminUrl: string; publishedAt?: string
   issues: { level: string; field: string; message: string; fix: string }[]
   priceFix?: { prices: number[]; maxOff: number; target: number; targetFrom: string; compareAfter: number | null; compares?: (number | null)[]; compareTarget?: number | null } | null
 }
@@ -193,22 +207,48 @@ function index(list: WindowProduct[]) {
 export const KEVIN_ROAS = 1.9
 
 const SINCE_LIVE_CAVEAT =
-  "The SOP counts since the product went live; the dashboard only has the last 30 days of Google spend per product, so this uses the last 30 days."
+  "The SOP counts since the product went live; the full history didn't load, so this uses the last 30 days."
+const DAY = 86_400_000
 
+// Drafting SOP (Ascend, ~/.claude/skills/drafting-system) + Coach Kevin (9 Dec 2026). Hard rules 1–5 first (always
+// draft), then Kevin's 1.9 line (replaces SOP rules 6–8 and 10 for drafting), then review rules 6, 7, 9 and 10 as
+// checks only (Kevin keeps 30-day ROAS 1.9+ live). Nothing else: only the SOP and Kevin decide (owner, 14 Dec 2026).
 export function buildAlerts(input: AlertInput): Alert[] {
   const alerts: Alert[] = []
   const i14 = index(input.d14)
   const i7 = index(input.d7)
   const iPrev = index(input.prev7)
+  const i30 = index(input.d30)
+  const iLife = input.life ? index(input.life) : null
   const storeInfo = new Map(input.stores.map((s) => [s.store, s]))
+  const zero = (p: WindowProduct): WindowProduct => ({ ...p, units_sold: 0, sales_revenue: 0, ad_spend: 0, ad_clicks: 0, roas: null })
 
-  for (const p of input.d30) {
-    const st = storeInfo.get(p.store)
-    if (!st || !st.product_level_spend || p.ad_spend == null) continue
+  // Rule 5 exception: CPC above €1 across the whole store for 7 days = the store's problem, not the product's
+  const storeCpcHigh = new Set<string>()
+  for (const st of input.stores) {
+    const rows = input.d7.filter((p) => p.store === st.store && p.ad_spend != null)
+    const spend = rows.reduce((n, p) => n + (p.ad_spend || 0), 0)
+    const clicks = rows.reduce((n, p) => n + (p.ad_clicks || 0), 0)
+    if (clicks > 0 && spend / clicks > st.spend_threshold / 30) storeCpcHigh.add(st.store)
+  }
+
+  // Every product with spend or sales since live (or in the 30 days when the history didn't load)
+  const pool = input.life && input.life.length ? input.life : input.d30
+  for (const lp of pool) {
+    const st = storeInfo.get(lp.store)
+    if (!st || !st.product_level_spend || lp.ad_spend == null) continue
+    const p = i30.get(lp) || zero(lp)
+    const life = iLife ? (iLife.get(lp) || lp) : null
     const cur = st.currency
     const th = st.spend_threshold
-    const spend = p.ad_spend
+    const eur = th / 30 // €1 in store currency
+    const spend = p.ad_spend ?? 0
     const roas30 = p.roas ?? (spend > 0 ? p.sales_revenue / spend : null)
+    const lifeUnits = life ? life.units_sold : p.units_sold
+    const lifeSpend = life ? (life.ad_spend ?? 0) : spend
+    const lifeRev = life ? life.sales_revenue : p.sales_revenue
+    const lifeRoas = lifeSpend > 0 ? lifeRev / lifeSpend : null
+    const lifeCaveat = life ? null : SINCE_LIVE_CAVEAT
     const r14 = i14.get(p)
     const r7 = i7.get(p)
     const prev = iPrev.get(p)
@@ -217,46 +257,47 @@ export function buildAlerts(input: AlertInput): Alert[] {
     const base = { store: p.store, product: p.product_name, product_ids: p.product_ids }
     const id = (r: string) => `${key(p)}|${r}`
 
-    // Hard rule 1: no sale, spend over threshold.
-    if (p.units_sold === 0 && spend >= th) {
+    // Rule 1: no sale since live, spend since live >= threshold
+    if (lifeUnits === 0 && lifeSpend >= th) {
       alerts.push({
-        ...base,
-        id: id("r1"),
-        severity: "critical",
-        rule: "Drafting SOP rule 1",
-        issue: "Spending with no sales",
-        why: [`${money(spend, cur)} Google spend in the last 30 days`, "0 sales", `Spend threshold: ${money(th, cur)} (€30)`],
-        fix: "Draft the product now (set it to draft in Shopify or via Adgain). Google stops spending on it as soon as it's a draft.",
-        caveat: SINCE_LIVE_CAVEAT,
+        ...base, id: id("r1"), severity: "critical", rule: "Drafting SOP rule 1", issue: "Spending with no sales",
+        why: [`${money(lifeSpend, cur)} Google spend since live`, "0 sales since live", `Spend threshold: ${money(th, cur)} (€30)`],
+        fix: "Draft the product now. Google stops spending on it as soon as it's a draft.",
+        caveat: lifeCaveat,
       })
       continue
     }
-    // Hard rule 4: has sold, spend >= €50 equivalent, ROAS < 1.
-    const fifty = (th / 30) * 50
-    if (p.units_sold > 0 && spend >= fifty && roas30 != null && roas30 < 1) {
+    // Rule 4: has sold, spend since live >= €50, ROAS since live < 1
+    if (lifeUnits > 0 && lifeSpend >= 50 * eur && lifeRoas != null && lifeRoas < 1) {
       alerts.push({
-        ...base,
-        id: id("r4"),
-        severity: "critical",
-        rule: "Drafting SOP rule 4",
-        issue: "Sells, but loses money on ads",
-        why: [`${money(spend, cur)} spend`, `${money(p.sales_revenue, cur)} revenue`, `ROAS ${x(roas30)} (below 1.00x)`],
+        ...base, id: id("r4"), severity: "critical", rule: "Drafting SOP rule 4", issue: "Sells, but loses money on ads",
+        why: [`${money(lifeSpend, cur)} spend since live`, `${money(lifeRev, cur)} revenue`, `ROAS since live ${x(lifeRoas)} (below 1.00x)`],
         fix: "Draft the product. Every sale costs more in ads than it brings in.",
-        caveat: SINCE_LIVE_CAVEAT,
+        caveat: lifeCaveat,
       })
       continue
     }
+    // Rule 5: has sold before; last 30 days spend >= €10, ROAS < 1, CPC > €1.05, no sale in the last 14 days.
+    // Not when CPC is above €1 across the whole store for 7 days (SOP: domain switch advised instead).
+    const clicks30 = p.ad_clicks ?? 0
+    const cpc30 = clicks30 > 0 ? spend / clicks30 : null
+    if (lifeUnits > 0 && spend >= 10 * eur && (roas30 ?? 0) < 1 && cpc30 != null && cpc30 > 1.05 * eur && (r14?.units_sold ?? 0) === 0 && !storeCpcHigh.has(p.store)) {
+      alerts.push({
+        ...base, id: id("r5"), severity: "critical", rule: "Drafting SOP rule 5", issue: "Expensive clicks, no recent sales",
+        why: [`${money(spend, cur)} spend in 30 days, ROAS ${x(roas30 ?? 0)}`, `CPC ${money(cpc30, cur)} (over €1.05)`, "No sale in the last 14 days (sold before)"],
+        fix: "Draft the product.",
+        caveat: null,
+      })
+      continue
+    }
+    if (!input.d30.length || !i30.get(lp)) continue // nothing in the 30 days: rules below need 30-day numbers
 
     // Coach Kevin (9 Dec 2026, replaces SOP rules 6–8 and 10 for drafting): 30-day ROAS 1.9 or higher is
     // never drafted. Sold, €30+ spend and 30-day ROAS under 1.9 → draft. A price change is optional (he
     // doesn't do it anymore), so it doesn't hold the draft back.
     if (p.units_sold > 0 && spend >= th && roas30 != null && roas30 < KEVIN_ROAS) {
       alerts.push({
-        ...base,
-        id: id("r8"),
-        severity: "warning",
-        rule: "Coach rule",
-        issue: `30-day ROAS under ${KEVIN_ROAS.toFixed(1)}`,
+        ...base, id: id("r8"), severity: "warning", rule: "Coach rule", issue: `30-day ROAS under ${KEVIN_ROAS.toFixed(1)}`,
         why: [`30d ROAS ${x(roas30)} (Kevin: draft under ${x(KEVIN_ROAS)}, keep from ${x(KEVIN_ROAS)})`, `${money(spend, cur)} spend (€30 or more), ${money(p.sales_revenue, cur)} revenue`],
         fix: "Draft the product. Raising the price first is allowed but optional (Kevin doesn't do it anymore).",
         caveat: null,
@@ -272,101 +313,54 @@ export function buildAlerts(input: AlertInput): Alert[] {
       const down = roas14 != null && roas7 != null && roas30! > roas14 && roas14 > roas7
       const trend = `ROAS 30d ${x(roas30)} → 14d ${x(roas14)} → 7d ${x(roas7)}`
       if (up) {
-        alerts.push({
-          ...base,
-          id: id("r6"),
-          severity: "info",
-          rule: "Drafting SOP rule 6",
-          issue: "Low ROAS but improving",
-          why: [trend, `${money(spend, cur)} spend in 30 days`],
-          fix: "Keep it live and re-check next week.",
-          caveat: null,
-        })
+        alerts.push({ ...base, id: id("r6"), severity: "info", rule: "Drafting SOP rule 6", issue: "Low ROAS but improving", why: [trend, `${money(spend, cur)} spend in 30 days`], fix: "Keep it live and re-check next week.", caveat: null })
         continue
       }
       const spend7 = r7?.ad_spend ?? 0
       const spend14 = r14?.ad_spend ?? 0
       // Was a draft rule; with 30d ROAS 1.9+ Kevin keeps it live, so it's a check (review) now
-      if ((roas7 != null && roas7 < 2 && spend7 >= 100 * (th / 30)) || (roas14 != null && roas14 < 2 && spend14 >= 100 * (th / 30))) {
-        const which = roas7 != null && roas7 < 2 && spend7 >= 100 * (th / 30) ? `7d ROAS ${x(roas7)} on ${money(spend7, cur)}` : `14d ROAS ${x(roas14)} on ${money(spend14, cur)}`
-        alerts.push({
-          ...base,
-          id: id("r7"),
-          severity: "warning",
-          rule: "Drafting SOP rule 7",
-          issue: "High spend at low ROAS",
-          why: [which, "Rule: ROAS under 2 with at least €100 spend in that window"],
-          fix: "Keep it live (30-day ROAS is 1.9 or higher, Kevin's rule). Watch it: if the 30-day ROAS drops under 1.9, it becomes a draft.",
-          caveat: null,
-        })
+      if ((roas7 != null && roas7 < 2 && spend7 >= 100 * eur) || (roas14 != null && roas14 < 2 && spend14 >= 100 * eur)) {
+        const which = roas7 != null && roas7 < 2 && spend7 >= 100 * eur ? `7d ROAS ${x(roas7)} on ${money(spend7, cur)}` : `14d ROAS ${x(roas14)} on ${money(spend14, cur)}`
+        alerts.push({ ...base, id: id("r7"), severity: "warning", rule: "Drafting SOP rule 7", issue: "High spend at low ROAS", why: [which, "Rule: ROAS under 2 with at least €100 spend in that window"], fix: "Keep it live (30-day ROAS is 1.9 or higher, Kevin's rule). Watch it: if the 30-day ROAS drops under 1.9, it becomes a draft.", caveat: null })
         continue
       }
       if (down) {
-        alerts.push({
-          ...base,
-          id: id("r9"),
-          severity: "warning",
-          rule: "Drafting SOP rule 9",
-          issue: "ROAS is falling",
-          why: [trend],
-          fix: "Raise the price by at least 10%, once, and re-check after 7 days. Don't draft it: the 30-day ROAS is 1.9 or higher (Kevin's rule). It only becomes a draft if the 30-day ROAS drops under 1.9.",
-          caveat: null,
-        })
+        alerts.push({ ...base, id: id("r9"), severity: "warning", rule: "Drafting SOP rule 9", issue: "ROAS is falling", why: [trend], fix: "Raise the price by at least 10%, once, and re-check after 7 days. Don't draft it: the 30-day ROAS is 1.9 or higher (Kevin's rule). It only becomes a draft if the 30-day ROAS drops under 1.9.", caveat: null })
         continue
       }
       const noSale14 = (r14?.units_sold ?? 0) === 0
       const prevSpend = prev?.ad_spend ?? 0
       if (noSale14 && spend7 <= prevSpend) {
-        alerts.push({
-          ...base,
-          id: id("r10"),
-          severity: "warning",
-          rule: "Drafting SOP rule 10",
-          issue: "Stagnating: no sales in 14 days",
-          why: ["0 sales in the last 14 days", `Spend last 7 days ${money(spend7, cur)} vs ${money(prevSpend, cur)} the 7 days before (not rising)`],
-          fix: "Check it: no sales in 14 days. Kevin keeps 1.9+ ROAS products live, so don't draft unless the 30-day ROAS drops under 1.9.",
-          caveat: null,
-        })
+        alerts.push({ ...base, id: id("r10"), severity: "warning", rule: "Drafting SOP rule 10", issue: "Stagnating: no sales in 14 days", why: ["0 sales in the last 14 days", `Spend last 7 days ${money(spend7, cur)} vs ${money(prevSpend, cur)} the 7 days before (not rising)`], fix: "Check it: no sales in 14 days. Kevin keeps 1.9+ ROAS products live, so don't draft unless the 30-day ROAS drops under 1.9.", caveat: null })
         continue
       }
     }
-
-    // Margin: product ROAS below its own breakeven ROAS (not already caught).
-    if (p.units_sold > 0 && roas30 != null && p.be_roas != null && roas30 < p.be_roas && spend >= th) {
-      alerts.push({
-        ...base,
-        id: id("be"),
-        severity: "warning",
-        rule: "Breakeven ROAS",
-        issue: "Below breakeven ROAS",
-        why: [`ROAS ${x(roas30)} vs breakeven ${x(p.be_roas)}`, `${money(spend, cur)} spend in 30 days`],
-        fix: "Raise the price (lowers the breakeven) and review it next week. Don't draft it: the 30-day ROAS is 1.9 or higher (Kevin's rule). Check the competitor price first so you stay competitive on Google Shopping.",
-        caveat: null,
-      })
-    }
   }
 
-  // Store level: ROAS vs breakeven (all channels, same numbers as the Main Hub).
-  for (const s of input.stores) {
-    if (s.roas == null || s.be_roas == null || s.ad_spend <= 0) continue
-    if (s.roas < s.be_roas) {
-      alerts.push({
-        id: `${s.store}|store-be`,
-        severity: s.roas < s.be_roas * 0.8 ? "critical" : "warning",
-        store: s.store,
-        product: null,
-        product_ids: [],
-        rule: "Store breakeven",
-        issue: "Store is below breakeven",
-        why: [`30-day ROAS ${x(s.roas)} vs breakeven ${x(s.be_roas)}`, `${money(s.ad_spend, s.currency)} ad spend, ${money(s.revenue, s.currency)} revenue`],
-        fix: s.product_level_spend
-          ? "Start with the product alerts below (draft rule 1/4/8 products first). If CPC is above €1 across the store for 7 days, the SOP advises a domain switch instead."
-          : "Meta/TikTok store: apply the kill rules per campaign (Simo): $10 with CPC over $1 and 0 ATC, $20 with 0 ATC, $30 with 0 sales, $60 with fewer than 2 sales.",
-        caveat: null,
-      })
+  // Rules 2 and 3: every live product by its live date (also those with no spend and no sales at all)
+  if (input.live && input.d60 && input.d90) {
+    const i60 = index(input.d60)
+    const i90 = index(input.d90)
+    const now = Date.now()
+    for (const l of input.live) {
+      const st = storeInfo.get(l.store)
+      if (!st || !st.product_level_spend || !l.publishedAt) continue
+      const probe: WindowProduct = { product_name: l.title, store: l.store, units_sold: 0, sales_revenue: 0, ad_spend: 0, roas: null, be_roas: null, cogs_usd: null, product_ids: [String(l.id)] }
+      const k = key(i30.get(probe) || probe)
+      if (alerts.some((a) => a.store === l.store && a.product_ids.includes(String(l.id)) && /\|(r1|r4|r5|r8)$/.test(a.id))) continue
+      const days = Math.floor((now - Date.parse(l.publishedAt)) / DAY)
+      const base = { store: l.store, product: (i30.get(probe) || probe).product_name, product_ids: [String(l.id)] }
+      const u90 = i90.get(probe)?.units_sold ?? 0
+      if (days >= 90 && u90 < 2) {
+        alerts.push({ ...base, id: `${k}|r2`, severity: "warning", rule: "Drafting SOP rule 2", issue: "Live 90+ days, under 2 sales", why: [`Live ${days} days`, `${u90} sale${u90 === 1 ? "" : "s"} in the last 90 days (2 needed)`], fix: "Draft the product.", caveat: null })
+        continue
+      }
+      const r60 = i60.get(probe)
+      if (days >= 60 && (r60?.units_sold ?? 0) === 0 && (r60?.ad_spend ?? 0) === 0) {
+        alerts.push({ ...base, id: `${k}|r3`, severity: "warning", rule: "Drafting SOP rule 3", issue: "Live 60+ days, no spend and no sales", why: [`Live ${days} days`, "No ad spend and no sale in the last 60 days"], fix: "Draft the product.", caveat: null })
+      }
     }
   }
-
   const order: Record<Severity, number> = { critical: 0, warning: 1, info: 2 }
   return alerts.sort((a, b) => order[a.severity] - order[b.severity] || a.store.localeCompare(b.store))
 }
@@ -411,7 +405,7 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
 }
 
 // Alerts whose fix changes the Google feed (drafting): these use up the 15% daily feed room
-const DRAFT_RULES = /\|(r1|r4|r8)$/ // r7 / r10 only flag 1.9+ ROAS products now: Kevin keeps those live
+const DRAFT_RULES = /\|(r1|r2|r3|r4|r5|r8)$/ // r7 / r10 only flag 1.9+ ROAS products now: Kevin keeps those live
 // Only what's really needed goes into a batch (owner, 11 Dec 2026: "most critical first and not really needed then
 // don't put it"). Needed: Google rejections, broken live prices, loses-money raises, drafts, due ladder steps and
 // high-priority exact price changes (COGS 70%+, review raise, losing margin). Not needed: "watch", bestseller
@@ -456,7 +450,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("variants|") ? "variants"
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
-  : DRAFT_RULES.test(a.id) ? "draft" : /\|(r9|be)$/.test(a.id) ? "raise" : "watch"
+  : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
 export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", duplicate: "Duplicate", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
@@ -634,7 +628,7 @@ export type ProductVerdict = "scale" | "live" | "review" | "draft" | "new"
 export type ProductStatus = { verdict: ProductVerdict; rule: string; alert: Alert | null }
 
 // Status per product (key "store|product"), from the same alerts as Product Alerts:
-// rules 1, 4 and 8 (Kevin: sold, €30+ spend, 30-day ROAS under 1.9) = Draft · rules 6, 7, 9, 10 and below breakeven = Review
+// SOP rules 1–5 and Kevin's rule (sold, €30+ spend, 30-day ROAS under 1.9) = Draft · rules 6, 7, 9, 10 = Review
 // (Kevin keeps 30-day ROAS 1.9+ live) · no alert = rule 11 / Live / Scale / New.
 export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string, ProductStatus> {
   const byProduct = new Map<string, Alert>()
@@ -643,7 +637,7 @@ export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string,
     const k = `${a.store}|${a.product}`
     if (!byProduct.has(k)) byProduct.set(k, a)
   }
-  const DRAFT = new Set(["r1", "r4", "r8"])
+  const DRAFT = new Set(["r1", "r2", "r3", "r4", "r5", "r8"])
   const storeInfo = new Map(input.stores.map((s) => [s.store, s]))
   const out = new Map<string, ProductStatus>()
   for (const p of input.d30) {

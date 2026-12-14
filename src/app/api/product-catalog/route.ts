@@ -378,6 +378,7 @@ interface CatalogProduct {
   // Ad spend attributed to this product (Google Shopping, matched on Shopify
   // product id). null = no per-product spend for this store (Meta/TikTok).
   ad_spend: number | null
+  ad_clicks?: number | null // Google clicks on this product (SOP rule 5: CPC = ad_spend / ad_clicks)
   roas: number | null
   // Breakeven ROAS = 1 / (1 - COGS% - transaction fee %), from this product's
   // COGS per unit (converted to store currency) and its average selling price.
@@ -980,6 +981,13 @@ async function buildResponse(req: Request) {
     }
   } catch (e: unknown) {
     errors.push(`Refunds per product: ${e instanceof Error ? e.message : String(e)}`)
+  }
+
+  // Google clicks per product (Drafting SOP rule 5 needs the CPC)
+  const clicksBy = new Map(googleSpend.map((g) => [`${g.store}|${g.productId}`, g.clicks || 0]))
+  for (const p of allProducts) {
+    if (p.ad_spend == null) continue
+    p.ad_clicks = p.product_ids.reduce((n, id) => n + (clicksBy.get(`${p.store}|${id}`) || 0), 0)
   }
 
   // EUR copy of each product's money (see CatalogProduct.eur)

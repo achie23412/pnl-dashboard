@@ -8,7 +8,7 @@ import { Panel, Badge, Notice, Loading, EmptyState, SectionLabel, TH, TD } from 
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, productStatuses, alertState, type AlertInput, type ProductFacts } from "@/lib/product-alerts"
+import { buildAlerts, productStatuses, alertState, LIFE_FROM, type AlertInput, type ProductFacts } from "@/lib/product-alerts"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
@@ -94,8 +94,9 @@ function classifyProducts(
   doneKeys: Set<string>,
   facts: ProductFacts,
   priceTips: Map<string, PriceTip>,
+  extra: Partial<AlertInput> = {}, // since live / 60 / 90 days + live dates: same answer as Product Alerts
 ): RatedProduct[] {
-  const input = { d30, d14, d7, prev7, stores } as unknown as AlertInput
+  const input = { d30, d14, d7, prev7, stores, ...extra } as unknown as AlertInput
   const statuses = productStatuses(input, buildAlerts(input))
   return d30.map((p) => {
     const s = statuses.get(`${p.store}|${p.product_name}`)
@@ -159,9 +160,14 @@ export function RulesTab() {
       fetch("/api/price-suggestions", { cache: "no-store" }).then((r) => r.json())
         .then((j) => new Map<string, PriceTip>(((j.suggestions || []) as (PriceTip & { store: string; product_name: string })[]).filter((t) => t.change_pct > 0).map((t) => [`${t.store}|${t.product_name}`, t])))
         .catch(() => new Map<string, PriceTip>()),
+      loadWindow(LIFE_FROM, day(0)).catch(() => null),
+      loadWindow(day(59), day(0)).catch(() => null),
+      loadWindow(day(89), day(0)).catch(() => null),
+      fetch("/api/listings", { cache: "no-store" }).then((r) => r.json()).then((j) => ((j.listings || []) as { store: string; id: number; title: string; publishedAt?: string }[]).filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! }))).catch(() => undefined),
     ])
-      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips]) => {
-        const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips)
+      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live]) => {
+        const extra = { life: life?.products, d60: d60?.products, d90: d90?.products, live } as unknown as Partial<AlertInput>
+        const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips, extra)
         setProducts(rated)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
       })

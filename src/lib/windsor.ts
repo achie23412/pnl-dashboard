@@ -103,6 +103,7 @@ export interface GoogleProductSpend {
   productId: string // Shopify product id
   title: string // product title without the " / variant" suffix
   spend: number
+  clicks: number // Google clicks (for the SOP's CPC rule 5)
 }
 
 export interface GoogleProductDaily {
@@ -142,7 +143,7 @@ export async function fetchGoogleProductDaily(dateFrom: string, dateTo: string):
 // Google Shopping spend per product. product_item_id looks like
 // "shopify_<country>_<productId>_<variantId>"; variants are summed per product.
 export async function fetchGoogleProductSpend(dateFrom: string, dateTo: string): Promise<GoogleProductSpend[]> {
-  const rows = await fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend"], dateFrom, dateTo, 3600)
+  const rows = await fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks"], dateFrom, dateTo, 3600)
   const byKey = new Map<string, GoogleProductSpend>()
   for (const r of rows) {
     const mapping = WINDSOR_ACCOUNT_MAP[r.account_name]
@@ -155,8 +156,10 @@ export async function fetchGoogleProductSpend(dateFrom: string, dateTo: string):
       productId: m[1],
       title: String(r.product_title || "").replace(/\s+\/\s+[^/]+$/, "").trim(),
       spend: 0,
+      clicks: 0,
     }
     entry.spend += Number(r.spend) || 0
+    entry.clicks += Number(r.clicks) || 0
     byKey.set(key, entry)
   }
   return Array.from(byKey.values())
