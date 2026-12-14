@@ -14,7 +14,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, backLiveAlerts, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -237,8 +237,10 @@ export function AlertsTab() {
     const listings = fetch("/api/listings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { listings?: ListingInput[] }) => j.listings || []).catch(() => [] as ListingInput[])
     // Since live (SOP rules 1 and 4), 60 and 90 days (rules 3 and 2): a failed load leaves them out (30-day fallback)
     const opt = (from: string) => loadWindow(from, day(0)).catch(() => null)
-    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89))])
-      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90]) => {
+    // Changes of the last 30 days: products drafted while still selling come back as "Back live" (Kevin, 14 Dec 2026)
+    const changes = fetch("/api/product-actions/changes?days=30", { cache: "no-store" }).then((r) => r.json()).then((j) => (j.rows || []) as DraftedChange[]).catch(() => [] as DraftedChange[])
+    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes])
+      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, ch]) => {
         const daily: Record<string, number> = {}
         for (const l of ld) if (l.status === "active" && !l.is_last && l.can_advance) daily[l.store] = (daily[l.store] || 0) + 1
         setLadderDaily(daily)
@@ -252,7 +254,7 @@ export function AlertsTab() {
           ...ld.filter((x) => x.status === "active").map((x) => waitKey(x.store, x.product_name)),
         ])
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })) }).filter(notWaiting), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li, signOf), ...duplicateAlerts(pr.duplicates || [], signOf)])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })) }).filter(notWaiting), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li, signOf), ...duplicateAlerts(pr.duplicates || [], signOf), ...backLiveAlerts(ch, d30.products, pr.suggestions || [], signOf)])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)
@@ -284,7 +286,7 @@ export function AlertsTab() {
     prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null }
       : kind === "duplicate" ? { eur: 0, score: 0, reasons: [a.why[0] || "bestseller"], trend: null }
       : kind === "variants" ? { eur: 0, score: 0, reasons: [a.why[0] || "variant prices differ"], trend: null }
-      : scoreChange({ action: kind === "ladder" ? "raise" : kind, m: f, changePct: pct, spend30: a.numbers?.spend30, revenue30: a.numbers?.revenue30, units30: a.numbers?.units30, beRoas: a.numbers?.beRoas ?? undefined }))
+      : scoreChange({ action: kind === "ladder" ? "raise" : kind === "republish" ? "fix" : kind, m: f, changePct: pct, spend30: a.numbers?.spend30, revenue30: a.numbers?.revenue30, units30: a.numbers?.units30, beRoas: a.numbers?.beRoas ?? undefined }))
   }
   // One ranked list for every kind of fix, from the numbers: euros per month at stake (with trend) first,
   // then how urgent (critical before warning), then fix before draft before raise when equal.

@@ -68,7 +68,7 @@ export interface Alert {
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate" | "variants"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish"
   old_price?: number; new_price?: number
   rule_id?: string; rule?: string
   target_price?: number | null; all_steps?: { price: number }[]
@@ -450,16 +450,17 @@ export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "duplicate" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "duplicate" | "republish" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
-  a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
+  a.id.startsWith("back-live|") ? "republish"
+  : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
   : a.id.startsWith("dup|") ? "duplicate"
   : a.id.startsWith("variants|") ? "variants"
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", duplicate: "Duplicate", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", duplicate: "Duplicate", republish: "Back live", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -561,12 +562,58 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
   })
 }
 
+// Drafted but still selling (owner, 14 Dec 2026, after Kevin's rule: a product that SELLS is never drafted on a Google store,
+// its price changes or it gets a duplicate): every product whose last change in the last 30 days was a draft and that
+// sold in the last 30 days goes back live, with the 30% COGS price in the same step when there is one (Prices tab).
+// Nothing happens until it's ticked and approved; it uses room in the day's 15% like any change.
+export interface DraftedChange { at: string; store: string; product: string; product_id: string; kind: string; reason: string; by: string }
+export function backLiveAlerts(changes: DraftedChange[], d30: WindowProduct[], suggestions: PriceSuggestionInput[], sign: (store: string) => string): Alert[] {
+  const GOOGLE = new Set(["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"])
+  const last = new Map<string, DraftedChange>()
+  for (const c of changes) {
+    if (!["draft", "publish"].includes(c.kind)) continue
+    const k = `${c.store}|${c.product_id || c.product.toLowerCase()}`
+    const b = last.get(k)
+    if (!b || c.at > b.at) last.set(k, c)
+  }
+  const nowIso = new Date().toISOString()
+  const out: Alert[] = []
+  for (const c of Array.from(last.values())) {
+    if (c.kind !== "draft" || !GOOGLE.has(c.store)) continue
+    const p = d30.find((x) => x.store === c.store && ((c.product_id && (x.product_ids || []).includes(c.product_id)) || x.product_name.toLowerCase() === c.product.toLowerCase()))
+    if (!p || !(p.units_sold > 0)) continue
+    const s = suggestions.find((x) => x.store === c.store && x.product_name.toLowerCase() === c.product.toLowerCase() && x.suggested_price > x.current_price && /^cogs/.test(x.rule_id) && !(x.cooldown_until && x.cooldown_until > nowIso))
+    const cur = sign(c.store)
+    const roas = p.roas != null ? p.roas.toFixed(2) : "–"
+    const byHand = /outside dashboard/i.test(c.by)
+    out.push({
+      id: `back-live|${c.store}|${c.product_id || c.product}`,
+      severity: (p.roas ?? 0) >= 1.9 ? "critical" : "warning",
+      store: c.store,
+      product: c.product,
+      product_ids: c.product_id ? [c.product_id] : [],
+      rule: "Drafted while selling (Kevin)",
+      issue: s ? `Back live at ${cur}${s.suggested_price} (30% COGS): drafted ${c.at.slice(0, 10)}, still sold ${p.units_sold} in 30 days` : `Back live: drafted ${c.at.slice(0, 10)}, still sold ${p.units_sold} in 30 days`,
+      why: [
+        `${p.units_sold} sold in the last 30 days, ROAS ${roas}. Drafted ${c.at.slice(0, 10)}: ${c.reason}${byHand ? " (done in Shopify by hand, not by the dashboard)" : ""}.`,
+        `Kevin (14 Dec): a product that sells is not drafted on a beginning store; change the price and/or duplicate it.`,
+      ],
+      fix: s
+        ? `Tick it and click Approve and apply: every variant goes to ${cur}${s.suggested_price} (30% COGS, compare-at moves with it) and the product goes live again. You can also duplicate it (Kevin).`
+        : `Tick it and click Approve and apply: the product goes live again at its current price (no USAdrop price yet, so no 30% COGS price). You can also duplicate it (Kevin).`,
+      caveat: byHand ? "This one was drafted by hand in Shopify. Only put it back if that wasn't on purpose." : null,
+      apply: s ? { kind: "republish", old_price: s.current_price, new_price: s.suggested_price, rule_id: s.rule_id, rule: s.rule } : { kind: "republish" },
+    })
+  }
+  return out
+}
+
 // One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
 // fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
-  const order: Record<ActionKind, number> = { draft: 0, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, duplicate: 6, watch: 5 }
+  const order: Record<ActionKind, number> = { draft: 0, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, duplicate: 6, watch: 5 }
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
   // An exact price raise sets EVERY variant to the same new price, compare-at moving with it (max 70% off: lib/product-apply

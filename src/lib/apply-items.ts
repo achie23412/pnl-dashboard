@@ -58,6 +58,32 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     return { id: it.id, ok: true, status: "applied", msg: "Set to draft" }
   }
 
+  // Back live (drafted while still selling): the 30% COGS price first when there is one, then status → active.
+  // Google stores go through requestChanges, so the 15%/20% feed rule counts the publish (and the price change).
+  if (it.kind === "republish") {
+    const pid = ids[0]
+    let note = ""
+    const oldP = Number(it.old_price), newP = Number(it.new_price)
+    if (oldP > 0 && newP > 0) {
+      if (google) {
+        const room = await feedRoom(it.store, pid, "price", "target")
+        if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
+      }
+      note = await setPrice(it.store, pid, oldP, newP)
+      await internal(ctx, "/api/price-suggestions", "POST", { product_name: it.product, store: it.store, old_price: oldP, new_price: newP, change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual" })
+      if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: `Back live: ${it.rule || it.rule_id}` }, BY)
+    }
+    if (google) {
+      const r = await requestChanges([{ store: it.store, product_id: pid, title: it.product, kind: "publish" as const, reason: "Product Actions: back live (drafted while selling)" }], BY)
+      const bad = r.find((x) => x.status === "failed")
+      if (bad) return { id: it.id, ok: false, status: "failed", msg: `${newP > 0 ? `Price ${oldP} → ${newP} done, but ` : ""}publish failed: ${bad.error || "unknown"}` }
+      if (r.some((x) => x.status === "queued")) return { id: it.id, ok: true, status: "queued", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note}; ` : ""}live again on ${r[0].planned_for} (feed room used today)` }
+    } else {
+      await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), status: "active" } } })
+    }
+    return { id: it.id, ok: true, status: "applied", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note} · ` : ""}live again` }
+  }
+
   if (it.kind === "ladder") {
     const { data: ladder } = await getServiceClient().from("price_ladders").select("*").eq("id", it.ladder_id).single()
     if (!ladder) return { id: it.id, ok: false, status: "failed", msg: "Ladder not found" }
