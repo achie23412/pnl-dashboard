@@ -1,3 +1,5 @@
+import { end495 } from "@/lib/sale-cap"
+
 // Price Ladder step generator, shared by the API (creates the ladder) and the page (form preview),
 // so the preview always shows the same steps the ladder gets.
 // Generate .95-ending ladder steps between start and target (start and target included, at most
@@ -25,6 +27,18 @@ export function generateSteps(start: number, target: number): number[] {
     }
   }
 
-  steps.push(target)
+  steps.push(end495(target)) // the end price always ends in 4.95 / 9.95 (owner, 12 Dec 2026)
   return Array.from(new Set(steps)).sort((a, b) => a - b)
+}
+
+// Owner, 12 Dec 2026: the LAST step of a ladder (its end price) always ends in …4.95 or …9.95; steps in between may
+// be other numbers. Ladders made before that rule (12 Dec 12:53) still store e.g. 57.95 or 66.29 as their end, so
+// every place that reads a ladder's steps goes through this: the stored ladder isn't edited, the end price is rounded
+// up to the next 4.95/9.95 when it's shown and when its step is approved in a batch (owner, 14 Dec 2026).
+export function ladderStepsRounded(steps: number[] | null | undefined): number[] {
+  const s = [...(steps || [])]
+  if (s.length < 2) return s
+  const r = end495(s[s.length - 1])
+  if (r > s[s.length - 2]) s[s.length - 1] = r
+  return s
 }

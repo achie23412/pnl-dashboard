@@ -4,6 +4,7 @@
 import { getServiceClient } from "@/lib/supabase"
 import { shopify, shopifyGql, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
 import { followCompareAt, cappedCompareAt, alignedCompareAt } from "@/lib/sale-cap"
+import { ladderStepsRounded } from "@/lib/price-ladder-steps"
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
@@ -85,7 +86,7 @@ type Ladder = { id: number; store: string; product_name: string; steps: number[]
 // Move a ladder one step in the database (log, price_changes for the 7-day wait, status)
 export async function advanceLadderDb(ladder: Ladder, ordersDayBefore: number | null = null) {
   const sb = getServiceClient()
-  const steps = ladder.steps || []
+  const steps = ladderStepsRounded(ladder.steps)
   const cur = ladder.current_step || 0
   const next = cur + 1
   const done = next >= steps.length - 1
@@ -104,7 +105,7 @@ export async function advanceLadderDb(ladder: Ladder, ordersDayBefore: number | 
 
 // One ladder step end to end: feed room, Shopify price, ladder moves, feed log
 export async function applyLadderStep(ladder: Ladder, by: string, cap: "target" | "hard"): Promise<{ ok: boolean; msg: string }> {
-  const steps = ladder.steps || []
+  const steps = ladderStepsRounded(ladder.steps)
   const cur = ladder.current_step || 0
   if (ladder.status !== "active") return { ok: false, msg: "Ladder is not active" }
   if (cur >= steps.length - 1) return { ok: false, msg: "Already at target price" }

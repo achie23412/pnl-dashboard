@@ -513,11 +513,27 @@ export async function GET(req: NextRequest) {
 
     // Fetch recent price changes to add cooldown info
     const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString()
-    const { data: recentChanges } = await sb
+    const { data: loggedChanges } = await sb
       .from("price_changes")
       .select("product_name, store, created_at")
       .gte("created_at", sevenDaysAgo)
       .eq("status", "applied")
+
+    // Owner, 14 Dec 2026: price changes made in Shopify itself (found by the hourly check and logged in the feed
+    // log) start the 7-day wait too, not only changes made through Prices / Product Actions.
+    const { data: feedPrices } = await sb
+      .from("feed_changes")
+      .select("title, store, old_value, new_value, created_at")
+      .eq("kind", "price")
+      .eq("status", "applied")
+      .gte("created_at", sevenDaysAgo)
+    const recentChanges = [...((loggedChanges || []) as { product_name: string; store: string; created_at: string }[])]
+    const first = (v: unknown) => (v == null ? null : String(v).split(",")[0].trim())
+    for (const f of (feedPrices || []) as { title: string | null; store: string; old_value: string | null; new_value: string | null; created_at: string }[]) {
+      // Only a real move: a variant/compare-at alignment that keeps the price isn't a price change
+      if (!f.title || (f.old_value != null && first(f.old_value) === first(f.new_value))) continue
+      recentChanges.push({ product_name: f.title, store: f.store, created_at: f.created_at })
+    }
 
     if (recentChanges) {
       const changeMap = new Map<string, string>()

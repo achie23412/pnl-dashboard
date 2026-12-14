@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { generateSteps } from "@/lib/price-ladder-steps"
+import { generateSteps, ladderStepsRounded } from "@/lib/price-ladder-steps"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
 import { GOOGLE_STORES as GOOGLE_LADDER_STORES } from "@/lib/todo-rules"
@@ -133,7 +133,7 @@ export async function GET(req: NextRequest) {
     const perEur = (cur: string) => (cur === "EUR" || !fx ? 1 : (fx as Record<string, number>)[cur] || 1)
     const toLocal = (usd: number | null, store: string) => (usd == null || !fx ? usd : Math.round(usd * (perEur(STORE_CURRENCY[store] || "EUR") / perEur("USD")) * 100) / 100)
     const enriched = await Promise.all((ladders || []).map(async (ladder: Row) => {
-      const steps: number[] = (ladder.steps as number[]) || []
+      const steps: number[] = ladderStepsRounded(ladder.steps as number[])
       const currentStep = (ladder.current_step as number) || 0
       const currentPrice = steps[currentStep] ?? (ladder.start_price as number)
       const nextPrice = steps[currentStep + 1] ?? null
@@ -320,7 +320,7 @@ export async function PATCH(req: NextRequest) {
 
   if (fetchErr || !ladder) return NextResponse.json({ error: "Ladder not found" }, { status: 404 })
 
-  const steps: number[] = ladder.steps || []
+  const steps: number[] = ladderStepsRounded(ladder.steps)
   const currentStep: number = ladder.current_step || 0
 
   if (action === "advance") {
