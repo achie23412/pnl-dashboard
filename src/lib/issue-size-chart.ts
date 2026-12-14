@@ -76,7 +76,11 @@ export async function syncIssueSizeCharts(): Promise<{ checked: number; updated:
   const { data } = await db.from("supplier_issues").select("*").eq("problem", "Size").neq("status", "resolved").limit(50)
   const client = new Anthropic()
   for (const it of (data || []) as SupplierIssue[]) {
-    const done = (it.messages || []).filter((m) => m.by === BY && m.text.startsWith(MARK)).map((m) => m.at).sort().pop() || ""
+    // Done = the chart is on the store ("updated") or nothing could change ("not changed"). "Saved" (kept in the product
+    // field while the store couldn't show it) is tried again each run until it's on the store, without a new message.
+    const mine = (it.messages || []).filter((m) => m.by === BY && m.text.startsWith(MARK))
+    const done = mine.filter((m) => !m.text.startsWith(`${MARK} saved`)).map((m) => m.at).sort().pop() || ""
+    const savedBefore = mine.some((m) => m.text.startsWith(`${MARK} saved`) && m.at > done)
     const photos = (it.photos || []).filter((p) => p.by === "USAdrop" && p.kind !== "alternative" && p.kind !== "rejected" && p.uploaded_at > done)
     if (!photos.length || !it.product_id) continue
     out.checked++
@@ -107,9 +111,8 @@ export async function syncIssueSizeCharts(): Promise<{ checked: number; updated:
       // Saved in custom.supplier_size_chart on a store whose theme doesn't read it yet: the shop still shows the old
       // chart, so the message says only the mapping and Keano sees it as not shown yet (never claim what isn't live)
       const shown = where === "metaobject" || useMetafield(it.store)
-      await addMessage(it, shown
-        ? `${MARK} updated to your chart (${chart.columns.join(", ")}, cm). Ship by this size mapping from now on: ${ship}.`
-        : `${MARK} saved from your chart (${chart.columns.join(", ")}, cm). Ship by this size mapping from now on: ${ship}.`)
+      if (shown) await addMessage(it, `${MARK} updated to your chart (${chart.columns.join(", ")}, cm). Ship by this size mapping from now on: ${ship}.`)
+      else if (!savedBefore) await addMessage(it, `${MARK} saved from your chart (${chart.columns.join(", ")}, cm). Ship by this size mapping from now on: ${ship}.`)
       ;(shown ? out.updated : out.flagged).push(`${label}: ${ship}${shown ? "" : " (saved, not shown on the store yet: theme access missing)"}`)
     } catch (e) {
       out.errors.push(`${label}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300))
