@@ -9,6 +9,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { useLiveReload } from "@/lib/live"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
 import { UsadropBilledInvoices } from "@/components/UsadropBilledInvoices"
+import { CreditsBackcheck } from "@/components/CreditsBackcheck"
 import type { BilledOrder } from "@/lib/usadrop-invoice-prices"
 
 interface LineItem {
@@ -159,6 +160,7 @@ export default function CogsInvoicesPage() {
       <div className="space-y-4 mb-6">
         <UsadropInvoiceUpload />
         <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} onLoaded={setUdOrders} onlyOffOutside={onlyAbove} />
+        <CreditsBackcheck />
       </div>
 
       {/* ShipGoods: Lumé, and Google store orders from before the USAdrop switch. Folded away: USAdrop is the supplier now. */}

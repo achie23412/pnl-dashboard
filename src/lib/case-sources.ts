@@ -18,6 +18,8 @@ import { hasSwitched } from "./usadrop-switch"
 import { openCase, patchCase, getCase, openCases, SUPPLIER_NAME, CLOSED, type Case, type Field, type Supplier } from "./slack-cases"
 import { stopOrder } from "./slack-lists"
 import { usadropOrderCosts } from "./usadrop-cogs"
+import { billedWithQuotes } from "./usadrop-invoice-prices"
+import { readInvoiceCredits, readInvoiceOrders } from "./usadrop-invoices"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -313,16 +315,19 @@ type CreditItem = { key: string; text: string; amount: number | null; paid: bool
 const FROM = "2026-12-01" // invoices from this date on (USAdrop started early Dec; older ShipGoods differences were handled by hand)
 
 type Inv = { id: number | string; date: string; store: string; order_id_in_shop: string; amount: number; has_price_discrepancy: boolean; quoted_total?: number | null; charged_quoted_lines?: number }
+type SgInv = Inv & { discount?: number; items?: { quantity?: number }[] }
 
 export async function syncCreditCases(origin: string, headers: Record<string, string>): Promise<{ items: number; errors: string[] }> {
   const errors: string[] = []
   const items: Record<Supplier, CreditItem[]> = { usadrop: [], shipgoods: [] }
+  let sgInvoices: SgInv[] | null = null
   // ShipGoods: billed above its own quote (over $0.50 and 3%, the whole order). Only when we paid MORE.
   try {
     const res = await fetch(`${origin}/api/supplier-data`, { headers, cache: "no-store" })
     const j = await res.json().catch(() => null)
     if (!res.ok || !j) throw new Error(j?.error || `supplier-data HTTP ${res.status}`)
     if (!j.stale) {
+      sgInvoices = (j.invoices || []) as SgInv[]
       const extra = (i: Inv) => (i.charged_quoted_lines ?? i.amount) - (i.quoted_total ?? 0)
       for (const i of (j.invoices || []) as Inv[]) {
         if (!i.has_price_discrepancy || STOPPED_STORES[i.store] || i.date < FROM) continue
@@ -368,6 +373,23 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       else items.usadrop.push({ key: f.key, paid: false, amount: null, text: `${ord}${f.title} (${brand(f.store)}): quote ${usd(f.charged)}, agreed ${usd(f.agreed)} (not paid yet: please fix the quote)` })
     }
   } catch (e) { errors.push(`USAdrop agreed prices: ${e instanceof Error ? e.message : String(e)}`) }
+  // USAdrop: an invoiced order billed above the products' USAdrop quote (COGS Invoices → "Above quote"). Owner, 14 Dec 2026:
+  // these go to Slack too. Whole order (quoted items only), only when we paid MORE: over $0.50 and 3%.
+  try {
+    for (const o of await billedWithQuotes(1000)) {
+      if ((o.paid_date || o.order_date || "") < FROM || STOPPED_STORES[o.store]) continue
+      // Exact quotes only (owner, 14 Dec 2026: "we should know exact"): USAdrop's quote list, the agreed list or a price
+      // the owner typed from USAdrop. A quote that is just USAdrop's first billed price is never asked back.
+      const q = o.lines.filter((l) => l.quote_usd != null && l.quote_src !== "invoice")
+      const billed = q.reduce((s, l) => s + l.unit_usd * l.qty, 0)
+      const quote = q.reduce((s, l) => s + (l.quote_usd || 0) * l.qty, 0)
+      const e = billed - quote
+      if (!(e > 0.5 && e > 0.03 * quote)) continue
+      const SRC: Record<string, string> = { "quote-list": "your quote list", agreed: "agreed price", owner: "your quoted price" }
+      const over = q.filter((l) => l.status === "over").map((l) => `${l.title.slice(0, 50)} ${usd(l.unit_usd)} vs ${usd(l.quote_usd || 0)} (${SRC[l.quote_src || ""] || "quote"})${l.qty > 1 ? ` x${l.qty}` : ""}`)
+      items.usadrop.push({ key: `usd-over:${o.store}:${o.order_key}`, paid: true, amount: r2(e), text: `${o.order_name} (${brand(o.store)}, ${day(o.paid_date || o.order_date)}): billed ${usd(billed)}, your quote ${usd(quote)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
+    }
+  } catch (e) { errors.push(`USAdrop invoices vs quote: ${e instanceof Error ? e.message : String(e)}`) }
   // Refunds that were the supplier's fault (W11): the amount is what the supplier billed for that order (we don't guess it)
   for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"]))]) {
     if (!c.data.credit || !c.order_number || !c.store) continue
@@ -380,6 +402,11 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   const { data: all } = await db.from("slack_cases").select("data").eq("kind", "credits").limit(500)
   const listed = new Set<string>(((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => creditId(i.key))))
   const listedProducts = new Set(Array.from(listed).map(productOf).filter(Boolean) as string[])
+  // An order already asked back another way (agreed price, order quote) is not asked twice
+  const rawKeys = ((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => i.key))
+  const listedOrders = new Set(rawKeys.map(orderOfKey).filter(Boolean) as string[])
+  for (const i of items.usadrop) if (!i.key.startsWith("usd-over:")) { const k = orderOfKey(i.key); if (k) listedOrders.add(k) }
+  items.usadrop = items.usadrop.filter((i) => !i.key.startsWith("usd-over:") || !listedOrders.has(orderOfKey(i.key)!) || listed.has(i.key))
   let added = 0
   for (const s of ["usadrop", "shipgoods"] as Supplier[]) {
     const nowProducts = new Set(items[s].map((i) => creditId(i.key)).filter((id) => id.startsWith("line|")).map(productOf).filter(Boolean) as string[])
@@ -411,7 +438,78 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       added += fresh.length
     } catch (e) { errors.push(`credits ${s}: ${e instanceof Error ? e.message : String(e)}`) }
   }
+  await checkCredits(sgInvoices).catch((e) => errors.push(`credit check: ${e instanceof Error ? e.message : String(e)}`))
   return { items: added, errors }
+}
+
+// store|order of a credit line's key (usd-over / slack:quote:billed / slack:agreed:billed|qorder)
+function orderOfKey(key: string): string | null {
+  const p = key.split(":")
+  if (p[0] === "usd-over" && p.length >= 3) return `${p[1]}|${digits(p[2])}`
+  if (p[0] === "slack" && (p[1] === "quote" || p[1] === "agreed") && (p[2] === "billed" || p[2] === "qorder") && p.length >= 5) return `${p[3]}|${digits(p[4])}`
+  return null
+}
+
+// ---- Back-check (owner, 14 Dec 2026: "always check if we got the difference back / deducted") ----
+// Real invoice data only: what USAdrop took off on invoices uploaded after the credits message (Discount column or a
+// negative row), oldest message first. Enough seen → done. Supplier says "credited" but a newer invoice shows less →
+// asked again in the thread (once per invoice).
+// ShipGoods: every order gets exactly $2 off per extra item ($2 × (items − 1); 971 of 984 invoices, the rest less, never
+// more, checked 14 Dec 2026). So only a discount ABOVE that is a credit: exact, from ShipGoods' own invoice numbers.
+export type CreditCheck = { owed: number; seen: number; files: string[]; checked_upload?: string | null; at: string }
+async function checkCredits(sgInvoices: SgInv[] | null): Promise<void> {
+  const db = getServiceClient()
+  const { data } = await db.from("slack_cases").select("*").eq("kind", "credits").order("opened_at", { ascending: true }).limit(200)
+  const cases = (data || []) as Case[]
+  if (!cases.length) return
+  const [credits, inv] = await Promise.all([readInvoiceCredits(), readInvoiceOrders().catch(() => ({ orders: [] as { uploaded_at: string; file: string }[] }))])
+  const lastUpload = (inv.orders as { uploaded_at: string }[]).reduce((m, o) => (o.uploaded_at > m ? o.uploaded_at : m), "")
+  const pools: Record<Supplier, { at: string; file: string; usd: number; left: number }[]> = {
+    usadrop: credits.filter((c) => c.usd > 0).sort((a, b) => a.at.localeCompare(b.at)).map((c) => ({ at: c.at, file: c.file, usd: c.usd, left: c.usd })),
+    shipgoods: (sgInvoices || []).map((i) => {
+      const n = (i.items || []).reduce((t, l) => t + (Number(l.quantity) || 0), 0)
+      const extra = r2((Number(i.discount) || 0) - 2 * Math.max(0, n - 1))
+      return { at: `${i.date}T23:59:59.000Z`, file: `ShipGoods #${i.order_id_in_shop} (${i.date})`, usd: extra, left: extra }
+    }).filter((c) => c.usd > 0.005).sort((a, b) => a.at.localeCompare(b.at)),
+  }
+  // Newest invoice we know of per supplier: a "credited" is checked against invoices after it
+  const newest: Record<Supplier, string> = { usadrop: lastUpload, shipgoods: (sgInvoices || []).reduce((m, i) => (i.date > m ? i.date : m), "") ? `${(sgInvoices || []).reduce((m, i) => (i.date > m ? i.date : m), "")}T23:59:59.000Z` : "" }
+  for (const c of cases) {
+    const owed = r2(((c.data.items as CreditItem[] | undefined) || []).filter((i) => i.paid && i.amount != null).reduce((t, i) => t + (i.amount || 0), 0))
+    if (!(owed > 0)) continue
+    let seen = 0
+    const files = new Set<string>()
+    {
+      // Credits on invoices after this message, oldest first; what one message used is not counted again
+      if (c.supplier === "shipgoods" && !sgInvoices) continue // ShipGoods didn't answer this run: check next run
+      for (const cr of pools[c.supplier]) {
+        if (cr.at < c.opened_at || cr.left <= 0.005 || seen >= owed - 0.005) continue
+        const take = Math.min(cr.left, owed - seen)
+        cr.left -= take; seen += take; files.add(cr.file)
+      }
+    }
+    seen = r2(seen)
+    const prev = c.data.credit_check as CreditCheck | undefined
+    const check: CreditCheck = { owed, seen, files: Array.from(files), checked_upload: prev?.checked_upload ?? null, at: new Date().toISOString() }
+    if (CLOSED.includes(c.status)) continue
+    const said = c.fields.find((f) => f.k === "Credited")?.v
+    if (seen >= owed - 0.5) {
+      await patchCase(c, { status: "resolved", note: `credit seen on the invoice: ${usd(seen)}`, data: { credit_check: check }, line: `We see ${usd(seen)} taken off on your invoice (${check.files.join(", ")}). That covers the ${usd(owed)}. Thank you.` })
+      continue
+    }
+    if (c.status === "checking" && said) {
+      const since = [...(c.history || [])].reverse().find((h) => /checking the next invoice/.test(h.text))?.at || c.supplier_replied_at || c.opened_at
+      // An invoice came in after "credited" and it doesn't show the money: ask again, once per invoice. ShipGoods bills
+      // daily, so it gets one full day after its reply before we ask again.
+      const last = newest[c.supplier]
+      const after = c.supplier === "shipgoods" ? new Date(Date.parse(since) + 86400000).toISOString() : since
+      if (last && last > after && prev?.checked_upload !== last) {
+        await patchCase(c, { status: "waiting_supplier", note: `credited says ${SUPPLIER_NAME[c.supplier]}, invoices show ${usd(seen)} of ${usd(owed)}`, data: { credit_check: { ...check, checked_upload: last } }, line: `You wrote credited, but the invoices after that show ${usd(seen)} taken off, not ${usd(owed)}. Please take the ${usd(r2(owed - seen))} off the next invoice and reply "Credited: amount, On invoice: invoice or order number".` })
+        continue
+      }
+    }
+    if (!prev || prev.seen !== check.seen || prev.owed !== check.owed) await db.from("slack_cases").update({ data: { ...c.data, credit_check: check } }).eq("id", c.id)
+  }
 }
 
 // Same order + same product = the same credit line, whatever found it. Old keys (slack:agreed:billed|qorder:store:order:title,

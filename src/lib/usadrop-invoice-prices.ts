@@ -123,8 +123,8 @@ export async function syncAgreedPrices(): Promise<AgreedPriceSync> {
 // COGS Invoices page (Kevin, 14 Dec 2026: "fill in the quote after the invoice; I drop the Excel in and it reads all
 // lines"): every billed USAdrop order with each line next to the product's USAdrop quote (usadrop_prices, locked first
 // price). No quote = shown as missing, never guessed.
-export type BilledLine = { title: string; qty: number; unit_usd: number; quote_usd: number | null; product_id: string | null; status: "over" | "under" | "ok" | "no_quote" | "no_product" }
-export type BilledOrder = { store: string; order_name: string; order_date: string | null; paid_date: string | null; billed_usd: number; quoted_usd: number | null; file: string; uploaded_at: string; lines: BilledLine[]; status: "over" | "under" | "ok" | "partial" | "no_quote" | "no_lines" }
+export type BilledLine = { title: string; qty: number; unit_usd: number; quote_usd: number | null; quote_src?: string | null; product_id: string | null; status: "over" | "under" | "ok" | "no_quote" | "no_product" }
+export type BilledOrder = { store: string; order_key: string; order_name: string; order_date: string | null; paid_date: string | null; billed_usd: number; quoted_usd: number | null; file: string; uploaded_at: string; lines: BilledLine[]; status: "over" | "under" | "ok" | "partial" | "no_quote" | "no_lines" }
 
 export async function billedWithQuotes(limit = 400): Promise<BilledOrder[]> {
   const db = getServiceClient()
@@ -133,6 +133,8 @@ export async function billedWithQuotes(limit = 400): Promise<BilledOrder[]> {
     selectAll<{ store: string; shopify_product_id: string; title: string }>(db, "own_products", "store,shopify_product_id,title", undefined, "id"),
     db.from("usadrop_prices").select("store,product_id,price_usd").then((r) => new Map(((r.data || []) as { store: string; product_id: string; price_usd: number }[]).map((p) => [`${p.store}|${p.product_id}`, Number(p.price_usd)]))),
   ])
+  // Where each quote came from: USAdrop's quote list, the agreed list, typed in by the owner, or the first billed price
+  const srcOf = await db.from("usadrop_prices").select("store,product_id,updated_by").then((r) => new Map(((r.data || []) as { store: string; product_id: string; updated_by: string | null }[]).map((p) => [`${p.store}|${p.product_id}`, p.updated_by])))
   const byStore = new Map<string, { id: string; k: string }[]>()
   for (const p of own) {
     const list = byStore.get(p.store) || []
@@ -155,7 +157,7 @@ export async function billedWithQuotes(limit = 400): Promise<BilledOrder[]> {
       const pid = match(o.store, l.title)
       const q = pid ? prices.get(`${o.store}|${pid}`) ?? null : null
       const status: BilledLine["status"] = !pid ? "no_product" : q == null ? "no_quote" : diff(l.unit_usd, q) ? (l.unit_usd > q ? "over" : "under") : "ok"
-      return { title: l.title, qty: l.qty, unit_usd: r2(l.unit_usd), quote_usd: q, product_id: pid, status }
+      return { title: l.title, qty: l.qty, unit_usd: r2(l.unit_usd), quote_usd: q, quote_src: pid ? srcOf.get(`${o.store}|${pid}`) ?? null : null, product_id: pid, status }
     })
     const quoted = lines.filter((l) => l.quote_usd != null)
     const status: BilledOrder["status"] = !lines.length ? "no_lines"
@@ -163,7 +165,7 @@ export async function billedWithQuotes(limit = 400): Promise<BilledOrder[]> {
       : lines.some((l) => l.status === "under") ? "under"
       : quoted.length === lines.length ? "ok" : quoted.length ? "partial" : "no_quote"
     return {
-      store: o.store, order_name: o.order_name, order_date: o.order_date, paid_date: o.paid_date, billed_usd: r2(o.billed_usd),
+      store: o.store, order_key: o.order_key, order_name: o.order_name, order_date: o.order_date, paid_date: o.paid_date, billed_usd: r2(o.billed_usd),
       quoted_usd: quoted.length === lines.length && lines.length ? r2(lines.reduce((s, l) => s + (l.quote_usd || 0) * l.qty, 0)) : null,
       file: o.file, uploaded_at: (o as { uploaded_at?: string }).uploaded_at || "", lines, status,
     }

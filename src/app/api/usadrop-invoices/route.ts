@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
-import { parseInvoice, saveInvoiceOrders, readInvoiceOrders, splitNewOrders } from "@/lib/usadrop-invoices"
+import { parseInvoice, saveInvoiceOrders, readInvoiceOrders, splitNewOrders, saveInvoiceCredits } from "@/lib/usadrop-invoices"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 import { casesNow } from "@/lib/case-run"
 import { syncInvoicePrices, syncAgreedPrices, billedWithQuotes } from "@/lib/usadrop-invoice-prices"
@@ -62,8 +62,10 @@ export async function POST(req: NextRequest) {
     // Orders already saved from an earlier invoice are skipped: the first invoice's amount stays
     const { fresh: orders, duplicates } = await splitNewOrders(parsed.orders)
     const problems = parsed.problems
-    if (req.nextUrl.searchParams.get("preview")) return NextResponse.json({ preview: true, orders, problems, duplicates })
+    if (req.nextUrl.searchParams.get("preview")) return NextResponse.json({ preview: true, orders, problems, duplicates, credits: parsed.credits })
     await saveInvoiceOrders(orders)
+    // Discounts / credit rows on this invoice: the credit check (case-sources.ts) compares them with what we asked back
+    await saveInvoiceCredits(file.name || "invoice.xlsx", parsed.credits)
     // Billed above USAdrop's agreed price → #usadrop-supplier-payments now (each finding once)
     // Billed item prices → USAdrop prices for products without a USAdrop quote (highest billed per product)
     const prices = await syncInvoicePrices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
@@ -72,7 +74,7 @@ export async function POST(req: NextRequest) {
     // Every page that works from COGS picks the billed amounts up right away
     revalidateTag("product-catalog")
     revalidateTag("price-suggestions")
-    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, duplicates, agreed, prices })
+    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, duplicates, agreed, prices, credits: parsed.credits })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
   }

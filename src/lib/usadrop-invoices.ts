@@ -22,6 +22,9 @@ export type InvoiceOrder = {
   lines?: InvoiceLine[] // per product: unit price in USD (VAT incl., converted like the order total)
 }
 export type InvoiceLine = { title: string; qty: number; unit_usd: number }
+// Money USAdrop took off on an invoice: the Discount column of an order, or a row with a negative amount.
+// This is how a credit we asked for (#usadrop-supplier-payments) shows up; the credit check reads it back.
+export type InvoiceCredit = { order: string; store: string | null; usd: number; kind: "discount" | "negative" }
 export type InvoiceProblem = { order: string; reason: string }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
@@ -59,29 +62,30 @@ function rowsOf(file: Buffer, name: string): string[][] {
   return readXlsx(file)
 }
 
-export async function parseInvoice(file: Buffer, fileName: string): Promise<{ orders: InvoiceOrder[]; problems: InvoiceProblem[] }> {
+export async function parseInvoice(file: Buffer, fileName: string): Promise<{ orders: InvoiceOrder[]; problems: InvoiceProblem[]; credits: InvoiceCredit[] }> {
   const rows = rowsOf(file, fileName)
   const head = (rows[0] || []).map((h) => h.trim().toLowerCase())
   const col = (re: RegExp) => head.findIndex((h) => re.test(h))
   const c = {
     order: col(/^order (number|no)/), date: col(/^order date/), paid: col(/^payment date/), product: col(/^product name/),
     qty: col(/^quantity/), price: col(/^product price/), address: col(/shipping address/), vat: col(/^vat/),
-    usd: col(/order amount.*\$/), eur: col(/order amount.*€/),
+    usd: col(/order amount.*\$/), eur: col(/order amount.*€/), disc: col(/^discount/),
   }
   if (c.order < 0 || (c.usd < 0 && c.eur < 0)) throw new Error("This doesn't look like a USAdrop invoice (needs the columns Order Number and Order Amount($) or Order Amount(€))")
 
   // Group the product rows per order
-  type G = { name: string; date: string | null; paid: string | null; address: string; usd: number; eur: number; vat: number; products: string[]; priceSum: number; raw: { title: string; qty: number; unit: number }[] }
+  type G = { name: string; date: string | null; paid: string | null; address: string; usd: number; eur: number; vat: number; disc: number; products: string[]; priceSum: number; raw: { title: string; qty: number; unit: number }[] }
   const groups = new Map<string, G>()
   for (const r of rows.slice(1)) {
     const name = (r[c.order] || "").trim()
     const key = digits(name)
     if (!key) continue // the "Total amount" row and empty rows
-    const g = groups.get(key) || { name: name.startsWith("#") ? name : `#${key}`, date: excelDate(r[c.date]), paid: excelDate(r[c.paid]), address: r[c.address] || "", usd: 0, eur: 0, vat: 0, products: [], priceSum: 0, raw: [] }
+    const g = groups.get(key) || { name: name.startsWith("#") ? name : `#${key}`, date: excelDate(r[c.date]), paid: excelDate(r[c.paid]), address: r[c.address] || "", usd: 0, eur: 0, vat: 0, disc: 0, products: [], priceSum: 0, raw: [] }
     // Order-level values repeat on each product row: keep the first filled one
     if (!g.usd && c.usd >= 0) g.usd = num(r[c.usd])
     if (!g.eur && c.eur >= 0) g.eur = num(r[c.eur])
     if (!g.vat && c.vat >= 0) g.vat = num(r[c.vat])
+    if (!g.disc && c.disc >= 0) g.disc = num(r[c.disc])
     if (c.product >= 0 && r[c.product]) g.products.push(`${r[c.product]}${c.qty >= 0 && num(r[c.qty]) > 1 ? ` ×${num(r[c.qty])}` : ""}`)
     if (c.price >= 0) g.priceSum += num(r[c.price]) * (c.qty >= 0 ? num(r[c.qty]) || 1 : 1)
     if (c.product >= 0 && c.price >= 0 && r[c.product] && num(r[c.price]) > 0) g.raw.push({ title: String(r[c.product]).trim(), qty: (c.qty >= 0 ? num(r[c.qty]) : 1) || 1, unit: num(r[c.price]) })
@@ -93,6 +97,7 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
   const rates = days.length ? await fetchEurRates(days[0], days[days.length - 1]) : null
   const orders: InvoiceOrder[] = []
   const problems: InvoiceProblem[] = []
+  const credits: InvoiceCredit[] = []
   for (const [key, g] of Array.from(groups)) {
     // Which store: the order number must be a USAdrop order of that store; the shipping country decides a tie
     const day = g.date || g.paid || new Date().toISOString().slice(0, 10)
@@ -100,6 +105,13 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
     const market = marketOf(g.address)
     const byCountry = fits.filter((s) => STORE_MARKET[s] === market)
     const store = byCountry.length === 1 ? byCountry[0] : fits.length === 1 && !market ? fits[0] : null
+    // A credit row (negative amount): only USD, or EUR at the ECB rate of its day; never guessed
+    if (g.usd < 0 || (!g.usd && g.eur < 0)) {
+      const u = g.usd < 0 ? -g.usd : rates && !rates.fallback ? -g.eur / toEur(1, "USD", g.paid || day, rates) : null
+      if (u != null) credits.push({ order: g.name, store, usd: r2(u), kind: "negative" })
+      else problems.push({ order: g.name, reason: "credit row in EUR, but the ECB rate couldn't be loaded; try again" })
+      continue
+    }
     if (!store) {
       problems.push({ order: g.name, reason: fits.length ? `can't tell the store (${fits.join(" or ")}; shipping country ${market || "unknown"})` : "not a USAdrop order of any store (before every store's switch order)" })
       continue
@@ -120,9 +132,27 @@ export async function parseInvoice(file: Buffer, fileName: string): Promise<{ or
     // Item prices are in the invoice's currency: convert with the same factor as the order total
     const f = currency === "EUR" && eur ? usd / eur : 1
     const lines = unitLines(g.raw.map((l) => ({ title: l.title, qty: l.qty, unit_usd: l.unit * f })), usd).map((l) => ({ ...l, unit_usd: r2(l.unit_usd) }))
+    if (Math.abs(g.disc) > 0.005) credits.push({ order: g.name, store, usd: r2(Math.abs(g.disc) * f), kind: "discount" })
     orders.push({ store, order_key: key, order_name: g.name, order_date: g.date, paid_date: g.paid, billed_usd: r2(usd), billed_eur: eur, currency, vat: g.vat || null, products: g.products.join(" | ").slice(0, 2000), file: fileName.slice(0, 200), lines })
   }
-  return { orders, problems }
+  return { orders, problems, credits }
+}
+
+// Credits seen on uploaded invoices, kept in sync_status (one list, no new table). Same file + order is kept once.
+const CREDITS_KEY = "usadrop-invoice-credits"
+export type SavedCredit = InvoiceCredit & { file: string; at: string }
+export async function readInvoiceCredits(): Promise<SavedCredit[]> {
+  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", CREDITS_KEY).maybeSingle()
+  return ((data?.result as { credits?: SavedCredit[] } | null)?.credits || []) as SavedCredit[]
+}
+export async function saveInvoiceCredits(file: string, credits: InvoiceCredit[]): Promise<void> {
+  const prev = await readInvoiceCredits()
+  const seen = new Set(prev.map((c) => `${c.file}|${c.order}|${c.kind}`))
+  const at = new Date().toISOString()
+  const add = credits.filter((c) => !seen.has(`${file}|${c.order}|${c.kind}`)).map((c) => ({ ...c, file: file.slice(0, 200), at }))
+  if (!add.length) return
+  const { error } = await getServiceClient().from("sync_status").upsert({ key: CREDITS_KEY, ran_at: at, ok: true, result: { credits: [...prev, ...add] } }, { onConflict: "key" })
+  if (error) throw new Error(error.message)
 }
 
 // Storage: table usadrop_invoice_orders when it exists; until then (supabase/usadrop-invoices.sql not run yet)
