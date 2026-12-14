@@ -587,12 +587,13 @@ export function backLiveAlerts(changes: DraftedChange[], d30: WindowProduct[], s
   const out: Alert[] = []
   for (const c of Array.from(last.values())) {
     if (c.kind !== "draft" || !GOOGLE.has(c.store)) continue
+    // Owner, 14 Dec 2026: a product the owner drafted by hand in Shopify stays a draft. Never offered back live.
+    if (/outside dashboard/i.test(c.by)) continue
     const p = d30.find((x) => x.store === c.store && ((c.product_id && (x.product_ids || []).includes(c.product_id)) || x.product_name.toLowerCase() === c.product.toLowerCase()))
     if (!p || !(p.units_sold > 0)) continue
     const s = suggestions.find((x) => x.store === c.store && x.product_name.toLowerCase() === c.product.toLowerCase() && x.suggested_price > x.current_price && /^cogs/.test(x.rule_id) && !(x.cooldown_until && x.cooldown_until > nowIso))
     const cur = sign(c.store)
     const roas = p.roas != null ? p.roas.toFixed(2) : "–"
-    const byHand = /outside dashboard/i.test(c.by)
     out.push({
       id: `back-live|${c.store}|${c.product_id || c.product}`,
       severity: (p.roas ?? 0) >= 1.9 ? "critical" : "warning",
@@ -602,13 +603,13 @@ export function backLiveAlerts(changes: DraftedChange[], d30: WindowProduct[], s
       rule: "Drafted while selling (Kevin)",
       issue: s ? `Back live at ${cur}${s.suggested_price} (30% COGS): drafted ${c.at.slice(0, 10)}, still sold ${p.units_sold} in 30 days` : `Back live: drafted ${c.at.slice(0, 10)}, still sold ${p.units_sold} in 30 days`,
       why: [
-        `${p.units_sold} sold in the last 30 days, ROAS ${roas}. Drafted ${c.at.slice(0, 10)}: ${c.reason}${byHand ? " (done in Shopify by hand, not by the dashboard)" : ""}.`,
+        `${p.units_sold} sold in the last 30 days, ROAS ${roas}. Drafted ${c.at.slice(0, 10)}: ${c.reason}.`,
         `Kevin (14 Dec): a product that sells is not drafted on a beginning store; change the price and/or duplicate it.`,
       ],
       fix: s
         ? `Tick it and click Approve and apply: every variant goes to ${cur}${s.suggested_price} (30% COGS, compare-at moves with it) and the product goes live again. You can also duplicate it (Kevin).`
         : `Tick it and click Approve and apply: the product goes live again at its current price (no USAdrop price yet, so no 30% COGS price). You can also duplicate it (Kevin).`,
-      caveat: byHand ? "This one was drafted by hand in Shopify. Only put it back if that wasn't on purpose." : null,
+      caveat: null,
       apply: s ? { kind: "republish", old_price: s.current_price, new_price: s.suggested_price, rule_id: s.rule_id, rule: s.rule } : { kind: "republish" },
     })
   }
