@@ -66,15 +66,15 @@ function evaluateRules(
   // --- Review rules: only products with 30d spend >= threshold AND 30d ROAS <= 2.2 ---
   if (m.spend_30d < SPEND_THRESHOLD_EUR || m.roas_30d > 2.2) return results
 
-  // Coach Kevin (9 Dec 2026): 30d ROAS under 1.9 with €30+ spend → Draft; 1.9 or higher is never drafted
+  // Coach Kevin (14 Dec 2026): sells with 30d ROAS under 1.9 and €30+ spend → price change or duplicate, not a draft
   // (rules 7 and 10 below can only flag 1.9+ products now, so they say "keep" instead of "draft").
   if (m.roas_30d < 1.9) {
     results.push({
       ...base,
       rule_number: 8,
       rule_type: "review",
-      action: "draft",
-      reason: `30d ROAS ${m.roas_30d.toFixed(2)} < 1.9 on €${round2(m.spend_30d)} spend (coach rule)`,
+      action: "raise_price",
+      reason: `30d ROAS ${m.roas_30d.toFixed(2)} < 1.9 on €${round2(m.spend_30d)} spend: change the price or duplicate, don't draft (Kevin)`,
     })
     return results
   }

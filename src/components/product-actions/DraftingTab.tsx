@@ -84,13 +84,13 @@ const REVIEW_RULES = [
     id: 7,
     situation: "ROAS below 2 over 7d or 14d, with €100 or more spend in that period.",
     action: "Keep",
-    note: "The SOP says draft, but Kevin's rule wins: 30-day ROAS is 1.9+ here (under 1.9 is already rule 8), so it stays live. Watch it",
+    note: "The SOP says draft, but Kevin's rule wins: 30-day ROAS is 1.9+ here (under 1.9 = price change or duplicate, Kevin), so it stays live. Watch it",
   },
   {
     id: 8,
-    situation: "ROAS over the last 30 days is below 1.9 (coach Kevin, 9 Dec 2026; the SOP said 1.7). 1.9 or higher is never drafted.",
-    action: "Draft",
-    note: "",
+    situation: "Sells, but ROAS over the last 30 days is below 1.9 (coach Kevin; the SOP said 1.7).",
+    action: "Price / duplicate",
+    note: "Kevin, 14 Dec 2026: don't draft it on a beginning store. Change the price where possible and/or duplicate it; check the 7/14/30-day and all-time ROAS (ROAS trend tab)",
   },
   {
     id: 9,
@@ -150,7 +150,7 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
   const [open, setOpen] = useState(false)
   const m = c.metrics
   const actionTone = c.action === "draft" ? "red" as const : c.action === "raise_price" ? "amber" as const : "green" as const
-  const actionLabel = c.action === "draft" ? "Draft" : c.action === "raise_price" ? "Price +10%" : "Keep"
+  const actionLabel = c.action === "draft" ? "Draft" : c.action === "raise_price" ? (c.rule_number === 8 ? "Price / duplicate" : "Price +10%") : "Keep"
 
   return (
     <>
@@ -352,7 +352,7 @@ export function DraftingTab() {
                 situation={r.situation}
                 action={r.action}
                 actionTone={
-                  r.action === "Keep" ? "green" : r.action === "Price +10%" ? "amber" : "red"
+                  r.action === "Keep" ? "green" : r.action === "Price +10%" || r.action === "Price / duplicate" ? "amber" : "red"
                 }
                 extra={r.note}
               />

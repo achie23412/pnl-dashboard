@@ -480,7 +480,7 @@ export function RulesTab() {
       <Panel className="mt-4">
         <SectionLabel>How each status is decided (Ascend Drafting SOP)</SectionLabel>
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-          <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: €30+ spend with no sales (SOP 1), ROAS below 1 (SOP 4), or Kevin's rule: €30+ spend and 30-day ROAS under 1.9. ROAS 1.9 or higher is never drafted</div>
+          <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: €30+ spend with no sales (SOP 1), ROAS below 1 (SOP 4), or no sales for 60/90 days (SOP 2, 3), CPC (SOP 5). A product that sells is never drafted for its ROAS: under 1.9 it gets a price change or duplicate (Kevin)</div>
           <div><span style={{ color: VERDICT_META.price.color }} className="font-semibold">Raise price</span>: on review (30-day ROAS 1.9–2.2, kept live) and it sells. Raise the price 10% once first for a better margin (Price Suggestions), then check again after 7 days</div>
           <div><span style={{ color: VERDICT_META.review.color }} className="font-semibold">Review</span>: 30-day ROAS 1.9 or higher, so kept live (Kevin) but worth a look: SOP 6 (ROAS going up), SOP 7 (high spend at ROAS under 2 in the last 7 or 14 days), SOP 9 (ROAS going down), SOP 10 (no sales in 14 days), below its own breakeven ROAS, or SOP 11 (30-day ROAS 2.2 or lower with no other alert: check again next week)</div>
           <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS above 2.2x with 3+ sales and spend above the threshold: add budget</div>

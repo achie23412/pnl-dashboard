@@ -296,7 +296,7 @@ const SEARCH_WORDS: Record<string, string> = {
   "/calendar": "events todo to-do tasks must do season holiday black friday shipping cutoff",
   "/opportunities": "competitor products launch season approve research trends new products",
   "/product-importer": "import kopy listing redo listing gmc pre-launch scanner merchant center check draft shopify",
-  "/product-actions": "product actions alerts rules drafting system draft sop kill exclude remove offline adgain problems fix performance roas breakeven be roas margin cogs winners threshold aov weekly cleanup status scale review price prices pricing markup price suggestions raise lower",
+  "/product-actions": "product actions roas trend 7 14 30 90 days all time dropping stopped rising alerts rules drafting system draft sop kill exclude remove offline adgain problems fix performance roas breakeven be roas margin cogs winners threshold aov weekly cleanup status scale review price prices pricing markup price suggestions raise lower",
   "/competitors": "competitor tracker trendtrack stores visits trustpilot",
   "/keyword-maker": "keywords competitors keyword research find competitors competitor finder keyword maker search volume trends google shopping find new stores research",
   "/price-ladder": "price ladder steps increase slow gradual",

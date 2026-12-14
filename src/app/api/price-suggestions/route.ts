@@ -256,8 +256,8 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
 // 500k+ competitor in the Competitor Tracker, with the median price of ALL those competitors combined, whatever their
 // market (owner, 13 Dec 2026: "look at all the stores combined"), in our currency (ECB) as the target. Competitors =
 // every 100k+ visit fashion store in the tracker, and at least 2 of them must sell the item ("so no only harperwells"),
-// ending in 4.95 / 9.95. One straight raise to that price (like the 30% COGS raise), only up, never down. Kevin's line
-// still holds: a Google product with a 30-day ROAS under 1.9 is drafted, not raised. Live price check, the 7-day wait
+// ending in 4.95 / 9.95. One straight raise to that price (like the 30% COGS raise), only up, never down. Under ROAS 1.9
+// it is raised too (Kevin, 14 Dec 2026: price change instead of a draft). Live price check, the 7-day wait
 // and compare-at (same % off, max 70%) are handled in GET like every other suggestion.
 // Owner, 13 Dec 2026: "only for now unquoted products get a estimate raise". The competitor price is a stand-in for
 // products USAdrop hasn't quoted yet: a product with a USAdrop price (saved row or invoice, cogs_source "usadrop")
@@ -348,10 +348,9 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     const productBe = cogs !== null && cogs > 0 && price > cogs ? 1 / (1 - cogs / price - txnRate) : null
     const metrics = { roas, be_roas: beRoas, units_sold: p.units_sold, ad_spend: spend, cogs_usd: p.cogs_usd, cogs_local: cogs, margin_pct: productMargin != null ? Math.round(productMargin * 1000) / 10 : null }
 
-    // Coach Kevin (9 Dec 2026): a Google product with a 30-day ROAS under 1.9 goes to the Drafting System
-    // (draft it). It never gets a price raise, so every raise rule below starts at ROAS 1.9 for Google.
-    // No ROAS (no ad spend) is not "under 1.9".
-    const googleUnder19 = isGoogle && hasRoas && roas < 1.9
+    // Coach Kevin (Slack, 14 Dec 2026): a Google product that sells under ROAS 1.9 is NOT drafted on a beginning store:
+    // change the price where possible (or duplicate). So the raise rules below apply at any ROAS (was: from 1.9 only).
+    const googleUnder19 = false
 
     // Rule K: Coach Kevin (Slack, 10 Dec 2026): "products with 70% COGS, just put them straight to 32%.
     // You only lose money on those" (even if it costs momentum). Google stores, one change, no ladder.
@@ -373,7 +372,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // fix our sale price and compare prices"): a Google product with a real USAdrop price whose COGS is above 32% of the
     // price goes STRAIGHT to 30% COGS (ending in 4.95 / 9.95) in one change; the compare-at moves with it (same % off, max 70%:
     // lib/product-apply setPrice). Replaces the +10%/week ladder (owner chose it earlier the same day). Kevin's other
-    // rules stay: 70%+ COGS straight to 32% (above), 30-day ROAS under 1.9 = draft (no raise), 7 days between changes.
+    // rules stay: 70%+ COGS straight to 32% (above), 7 days between changes.
     if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && cogs / price > GOOGLE_COGS_HIGH) {
       const targetPrice = cogsPrice(cogs, GOOGLE_COGS_TARGET) // ends in 4.95 / 9.95 (owner), COGS stays 28-32%
       if (targetPrice > price) {
@@ -392,7 +391,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 
     // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a
     // 30-day ROAS of 1.9–2.2 is kept live (never drafted), so raise the price 10% once first to get a better
-    // margin. Under 1.9 it's drafted (no price step). The raise has a 7-day cooldown; after that it drops off.
+    // margin. Under 1.9 the price rules above apply (Kevin, 14 Dec 2026: price change instead of a draft). The raise has a 7-day cooldown; after that it drops off.
     if (isGoogle && hasRoas && roas >= 1.9 && roas <= 2.2 && spend >= spendThreshold && p.units_sold > 0) {
       const newPrice = Math.ceil(price * 1.10 * 100) / 100
       suggestions.push({
@@ -491,7 +490,7 @@ export async function GET(req: NextRequest) {
     const catalog = { period: base.period }
 
     const sb = getServiceClient()
-    // "Raise before draft" is one raise only: raised 7–45 days ago → off the list (under 1.9 it is drafted instead)
+    // "Raise before draft" is one raise only: raised 7–45 days ago → off the list (then it's a duplicate or Kevin's call)
     const { data: olderRaises } = await sb.from("price_changes").select("product_name, store, created_at").neq("rule", "duplicate")
       .eq("status", "applied").gte("created_at", new Date(Date.now() - 45 * 86400000).toISOString())
       .lt("created_at", new Date(Date.now() - 7 * 86400000).toISOString())

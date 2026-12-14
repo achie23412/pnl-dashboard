@@ -12,12 +12,14 @@ import { RulesTab } from "@/components/product-actions/RulesTab"
 import { NumbersTab } from "@/components/product-actions/NumbersTab"
 import { PricesTab } from "@/components/product-actions/PricesTab"
 import { ChangesTab } from "@/components/product-actions/ChangesTab"
+import { TrendTab } from "@/components/product-actions/TrendTab"
 
-type Tab = "todo" | "changes" | "products" | "prices" | "numbers"
+type Tab = "todo" | "changes" | "products" | "trend" | "prices" | "numbers"
 const TABS: { key: Tab; label: string; sub: string }[] = [
   { key: "todo", label: "To do", sub: "Alerts and drafting: what to change today" },
   { key: "changes", label: "Changes made", sub: "Every change that was applied in Shopify, newest first" },
   { key: "products", label: "All products", sub: "Every product with its status" },
+  { key: "trend", label: "ROAS trend", sub: "ROAS over 7, 14, 30, 90 days and all-time, with Kevin's read of the trend" },
   { key: "prices", label: "Prices", sub: "Price suggestions: raise, lower or start a price ladder" },
   { key: "numbers", label: "Numbers", sub: "ROAS, breakeven, profit per product" },
 ]
@@ -27,7 +29,7 @@ export default function ProductActionsPage() {
   const [draftingOpen, setDraftingOpen] = useState(false)
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("tab")
-    if (q === "products" || q === "numbers" || q === "todo" || q === "prices" || q === "changes") setTab(q)
+    if (q === "products" || q === "numbers" || q === "todo" || q === "prices" || q === "changes" || q === "trend") setTab(q)
     if (q === "drafting") { setTab("todo"); setDraftingOpen(true) }
   }, [])
   const pick = (t: Tab) => {
@@ -70,6 +72,7 @@ export default function ProductActionsPage() {
         )}
         {tab === "changes" && <ChangesTab />}
         {tab === "products" && <RulesTab />}
+        {tab === "trend" && <TrendTab />}
         {tab === "prices" && <PricesTab />}
         {tab === "numbers" && <NumbersTab />}
       </EmbeddedShell.Provider>
