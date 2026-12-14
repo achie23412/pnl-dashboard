@@ -42,6 +42,22 @@ export interface AlertInput {
   d60?: WindowProduct[] // rule 3
   d90?: WindowProduct[] // rule 2
   live?: LiveProduct[] // live products with their live date (rules 2 and 3)
+  // Season of the product's clothing type in the store's market (Seasons page, Keyword Planner data). Kevin (Slack,
+  // 14 Dec 2026): a selling product under ROAS 1.9 is better drafted when it's no longer seasonal or searches fall.
+  season?: (store: string, title: string) => SeasonHint | null
+}
+
+export interface SeasonHint { category: string; status: string; growth: number } // growth: next month's searches vs this month
+
+// Season over (phase out / off-season), or past its peak with next month's searches 30%+ lower. Evergreen and
+// in-season types (list now / indexing / push budget) never count.
+export const SEASON_FALL = -0.3
+export function seasonOver(h: SeasonHint | null | undefined): string | null {
+  if (!h) return null
+  const pct = `${Math.round(h.growth * 100)}%`
+  if (h.status === "phase_out" || h.status === "off_season") return `${h.category}: ${h.status === "phase_out" ? "phase out" : "off-season"} in this market (Seasons page), searches next month ${pct} vs this month`
+  if (h.status === "at_peak" && h.growth <= SEASON_FALL) return `${h.category}: past its peak, searches next month ${pct} vs this month (Seasons page)`
+  return null
 }
 
 // "Since live": the Google stores' first sales and ads were after this day, so a window from here covers each
@@ -286,6 +302,21 @@ export function buildAlerts(input: AlertInput): Alert[] {
       })
       continue
     }
+    // Kevin (Slack, 14 Dec 2026): a selling product under ROAS 1.9 is better drafted when its season is over or
+    // its searches fall. Checked where rule 4 and the coach rule below would say "price / duplicate".
+    const seasonWhy = seasonOver(input.season?.(p.store, p.product_name))
+    const seasonDraft = (roasLine: string) => {
+      alerts.push({
+        ...base, id: id("r13"), severity: "warning", rule: "Season over (Kevin)", issue: "Sells under ROAS 1.9, but its season is over or searches are falling",
+        why: [roasLine, `${p.units_sold} sold in 30 days`, seasonWhy as string],
+        fix: "Draft the product (Kevin: a seller that's no longer seasonal or loses searches is better drafted than repriced).",
+        caveat: lifeCaveat,
+      })
+    }
+    if (lifeUnits > 0 && lifeSpend >= 50 * eur && lifeRoas != null && lifeRoas < 1 && seasonWhy) {
+      seasonDraft(`ROAS since live ${x(lifeRoas)} · 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${roas30 != null ? x(roas30) : "—"}`)
+      continue
+    }
     if (lifeUnits > 0 && lifeSpend >= 50 * eur && lifeRoas != null && lifeRoas < 1) {
       alerts.push({
         ...base, id: id("r4"), severity: "warning", rule: "Drafting SOP rule 4", issue: "Sells, but loses money on ads",
@@ -326,6 +357,10 @@ export function buildAlerts(input: AlertInput): Alert[] {
         fix: "Draft the product.",
         caveat: lifeCaveat,
       })
+      continue
+    }
+    if (p.units_sold >= SELLS_MIN_UNITS && spend >= th && roas30 != null && roas30 < KEVIN_ROAS && seasonWhy) {
+      seasonDraft(`ROAS 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${x(roas30)} · all-time ${lifeRoas != null ? x(lifeRoas) : "—"}`)
       continue
     }
     if (p.units_sold >= SELLS_MIN_UNITS && spend >= th && roas30 != null && roas30 < KEVIN_ROAS) {
@@ -447,7 +482,7 @@ export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts)
 }
 
 // Alerts whose fix changes the Google feed (drafting): these use up the 15% daily feed room
-const DRAFT_RULES = /\|(r1|r2|r3|r5|r12)$/ // r8 (sells, ROAS under 1.9) = price change or duplicate, never a draft (Kevin, 14 Dec 2026)
+const DRAFT_RULES = /\|(r1|r2|r3|r5|r12|r13)$/ // r8 (sells, ROAS under 1.9) = price change or duplicate, never a draft (Kevin, 14 Dec 2026)
 // Only what's really needed goes into a batch (owner, 11 Dec 2026: "most critical first and not really needed then
 // don't put it"). Needed: Google rejections, broken live prices, loses-money raises, drafts, due ladder steps and
 // high-priority exact price changes (COGS 70%+, review raise, losing margin). Not needed: "watch", bestseller
@@ -621,6 +656,7 @@ export function backLiveAlerts(changes: DraftedChange[], d30: WindowProduct[], s
     if (c.kind !== "draft" || !GOOGLE.has(c.store)) continue
     // Owner, 14 Dec 2026: a product the owner drafted by hand in Shopify stays a draft. Never offered back live.
     if (/outside dashboard/i.test(c.by)) continue
+    if (/season over/i.test(c.reason || "")) continue // drafted because its season ended (Kevin): not offered back live
     const p = d30.find((x) => x.store === c.store && ((c.product_id && (x.product_ids || []).includes(c.product_id)) || x.product_name.toLowerCase() === c.product.toLowerCase()))
     if (!p || !(p.units_sold >= SELLS_MIN_UNITS)) continue // under 3 sales: the ROAS decides, it stays a draft
     const s = suggestions.find((x) => x.store === c.store && x.product_name.toLowerCase() === c.product.toLowerCase() && x.suggested_price > x.current_price && /^cogs/.test(x.rule_id) && !(x.cooldown_until && x.cooldown_until > nowIso))
