@@ -113,12 +113,12 @@ export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "s
   if (c.kind === "list") return String(c.data.rendered || "")
   const fv = (k: string) => c.fields.find((f) => f.k === k)?.v || ""
   const name = c.kind === "overflow" ? "MORE TODAY"
-    : c.kind === "cost" ? (fv("Agreed") ? "AGREED – UPDATE YOUR QUOTATION SHEET" : "HIGH COST")
+    : c.kind === "cost" ? (fv("Agreed") ? "AGREED – UPDATE YOUR QUOTATION SHEET" : fv("Mode") === "shipgoods" ? "OLD SUPPLIER QUOTED LESS" : "HIGH COST")
     : KIND[c.kind].label.toUpperCase()
   const what = c.title.split(" — ")[0]
   const head = c.kind === "announcement" || c.kind === "overflow" || c.kind === "credits" || c.kind === "quote" ? `*${c.title.toUpperCase()}*` : `*${name}* · ${what}`
   // the video's words on price lines (Price / Quotation / COGS); internal fields stay off Slack
-  const SHOW: Record<string, string> = c.kind === "cost" ? { "Sells for": "Price", "We pay": "Quotation", "Cost share": "COGS", Needs: "Can you do" } : {}
+  const SHOW: Record<string, string> = c.kind === "cost" ? { "Sells for": "Price", "We pay": "Quotation", "Cost share": "COGS", Needs: "Can you do", "ShipGoods quoted": "Our old supplier ShipGoods quoted" } : {}
   const HIDE = new Set(["Mode"])
   const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
   if (c.kind !== "announcement") lines.push(`Status: ${statusText(c)}`)
@@ -558,7 +558,9 @@ export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: b
     // "P57 – can do 15.90" / "P57 – 16.90" / "P57 – can't, factory price" (the supplier's own words, like the video)
     const raw = String(r.raw || r.new_price || r.price || "")
     // A USAdrop quotation only counts in its quotation sheet (the only COGS source): a price typed in Slack goes nowhere
-    if (c.supplier === "usadrop" && c.fields.some((x) => x.k === "Mode" && x.v === "quote")) return /\d/.test(raw) ? { set: { Answer: raw.slice(0, 200) }, line: "thanks. Please put it in your dashboard (Ready for quotation), only there it counts. The line goes away when it's in.", by } : null
+    // ShipGoods quoted less and USAdrop can't match it: Keano decides (keep, raise our price or drop)
+    if (c.supplier === "usadrop" && c.fields.some((x) => x.k === "Mode" && x.v === "shipgoods") && /can'?t|cannot|not possible|\bno\b|impossible/i.test(raw)) return { set: { Answer: raw.slice(0, 200) }, status: "waiting_keano", note: "can't match ShipGoods: keep, raise our price or drop", by }
+    if (c.supplier === "usadrop" && c.fields.some((x) => x.k === "Mode" && (x.v === "quote" || x.v === "shipgoods"))) return /\d/.test(raw) ? { set: { Answer: raw.slice(0, 200) }, line: "thanks. Please put it in your dashboard (Ready for quotation), only there it counts. The line goes away when it's in.", by } : null
     if (/can'?t|cannot|not possible|\bno\b|impossible/i.test(raw)) return { set: { Answer: raw.slice(0, 200) }, status: "waiting_keano", note: "can't go lower: drop, raise our price or keep", by }
     const n = (raw.replace(/,/g, ".").match(/\d+(?:\.\d{1,2})?/) || [])[0]
     if (n) return { set: { "New price": `$${Number(n).toFixed(2)}`, Answer: raw.slice(0, 200) }, status: "waiting_keano", note: `offers $${Number(n).toFixed(2)}: accept on the dashboard`, data: { offer: { next: n } }, by }

@@ -17,6 +17,8 @@ import { loadQuotes, saveQuotes } from "./product-quotes"
 import { slackPaused, postText } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { getServiceClient } from "./supabase"
+import { loadUsadropPrices } from "./usadrop-prices"
+import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
 
 export const COST_LIMIT_PCT = 32
 const TARGET = 0.30
@@ -31,7 +33,7 @@ const brand = (s: string) => BRAND[s] || s
 // closed by Keano (keep / raise our price / drop) = quiet for 30 days, then checked again.
 const QUIET_DAYS = 30
 const AUTO_NOTE = /^(cost share now|price is in|sheet updated)/
-type Want = { key: string; supplier: Supplier; store: string; title: string; mode: "high" | "quote"; fields: { k: string; v: string }[]; pct?: number }
+type Want = { key: string; supplier: Supplier; store: string; title: string; mode: "high" | "quote" | "shipgoods"; fields: { k: string; v: string }[]; pct?: number }
 
 export async function syncCostCases(origin: string, headers: Record<string, string>): Promise<{ high: number; quote: number; closed: number; alert?: { posted: boolean; why: string } | null; errors: string[] }> {
   const errors: string[] = []
@@ -80,6 +82,38 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     }
   }
 
+  // ---- USAdrop quoted more than ShipGoods did (owner, 14 Dec 2026) ----
+  // Every live product with a USAdrop price (quote, billed or agreed, the same price as the Quotations page) that ShipGoods
+  // quoted lower in its old quotation sheet (shipgoods-old-quotes.ts). ShipGoods' price + EU fee at today's ECB rate.
+  // A product that is also "Cost too high" gets the ShipGoods line on that same case (one line per product).
+  const up = await loadUsadropPrices().catch((e) => { errors.push(`USAdrop prices: ${e instanceof Error ? e.message : String(e)}`); return null })
+  const upOk = !!up && !up.error
+  if (up?.error) errors.push(`USAdrop prices: ${up.error}`)
+  if (upOk) {
+    const byId = new Map(up!.rows.map((r) => [`${r.store}|${r.product_id}`, r.price_usd]))
+    for (const store of Object.keys(LIVE_STORES)) {
+      if (STOPPED_STORES[store] || !hasSwitched(sw, store)) continue
+      const { products, error } = await fetchLiveProducts(store)
+      if (error) { errors.push(error); continue }
+      for (const lp of products) {
+        const unit = byId.get(`${store}|${lp.id}`)
+        const old = oldQuoteFor(store, lp.url)
+        if (unit == null || !old) continue
+        const total = oldTotalUsd(old, rates ? rates.EUR : null)
+        if (total == null || unit <= total + 0.005) continue
+        const key = `${store}|${lp.title}`
+        sheet.set(key, unit)
+        const sgFields = [{ k: "ShipGoods quoted", v: oldQuoteText(old, total) }]
+        const have = want.get(key)
+        if (have) { have.fields.splice(have.fields.length - 1, 0, ...sgFields); continue }
+        want.set(key, { key, supplier: "usadrop", store, title: lp.title, mode: "shipgoods", pct: 0, fields: [
+          { k: "Mode", v: "shipgoods" }, { k: "We pay", v: `$${unit.toFixed(2)}` }, ...sgFields,
+          { k: "Needs", v: `$${total.toFixed(2)} or less` }, { k: "Link", v: lp.url },
+        ] })
+      }
+    }
+  }
+
   // ---- Lumé and other ShipGoods stores: ShipGoods' billed cost (supplier-data) ----
   try {
     const res = await fetch(`${origin}/api/supplier-data`, { headers, cache: "no-store" })
@@ -106,11 +140,11 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
       if (prev?.closed_at) {
         const days = (Date.now() - Date.parse(prev.closed_at)) / 86400000
         if (!AUTO_NOTE.test(String(prev.data.note || "")) && days < QUIET_DAYS) continue
-        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : `COGS ${w.pct}%`})` })
+        await patchCase(prev, { status: "waiting_supplier", fields: w.fields, data: { offer: undefined }, note: "back on the list", log: `back on the list (${w.mode === "quote" ? "still no quotation" : w.mode === "shipgoods" ? "still above ShipGoods' quote" : `COGS ${w.pct}%`})` })
         if (w.mode === "quote") quote++; else high++
         continue
       }
-      await openCase({ kind: "cost", key: w.key, supplier: w.supplier, store: w.store, product: w.title, title: `${w.title.slice(0, 120)} (${brand(w.store)}) — ${w.mode === "quote" ? "Quotation needed" : "Cost too high"}`, fields: w.fields })
+      await openCase({ kind: "cost", key: w.key, supplier: w.supplier, store: w.store, product: w.title, title: `${w.title.slice(0, 120)} (${brand(w.store)}) — ${w.mode === "quote" ? "Quotation needed" : w.mode === "shipgoods" ? "ShipGoods quoted less" : "Cost too high"}`, fields: w.fields })
       if (w.mode === "quote") quote++; else high++
     } catch (e) { errors.push(`${w.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
@@ -129,10 +163,10 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     }
     if (agreed > 0) continue
     if (want.has(c.key)) continue
-    if (c.supplier === "usadrop" && !usadropOk) continue
-    if (c.status !== "waiting_supplier") continue // an offer / answer waits for Keano
     const mode = c.fields.find((f) => f.k === "Mode")?.v
-    await patchCase(c, { status: "resolved", note: mode === "quote" ? "price is in" : `cost share now ${COST_LIMIT_PCT}% or less` })
+    if (c.supplier === "usadrop" && (mode === "shipgoods" ? !upOk : !usadropOk)) continue
+    if (c.status !== "waiting_supplier") continue // an offer / answer waits for Keano
+    await patchCase(c, { status: "resolved", note: mode === "quote" ? "price is in" : mode === "shipgoods" ? "price is in line with ShipGoods' quote" : `cost share now ${COST_LIMIT_PCT}% or less` })
     closed++
   }
   return { high, quote: urgent.length, closed, alert, errors }

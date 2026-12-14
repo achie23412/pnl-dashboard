@@ -122,8 +122,9 @@ export function lineFor(c: Case): string {
       if (c.status === "waiting_supplier" && f(c, "Agreed")) return `${head} – agreed ${f(c, "Agreed")}. Please change it to ${f(c, "Agreed")} in your quotation sheet (it still says ${f(c, "We pay")}).`
       if (c.status === "waiting_supplier" && f(c, "Mode") === "quote" && c.supplier === "usadrop") return `${head} – sold ${f(c, "Sold")}, price ${f(c, "Sells for")}, quotation missing. Please fill it in on your dashboard (Ready for quotation).${f(c, "Link") ? ` ${f(c, "Link")}` : ""}`
       if (c.status !== "waiting_supplier") return `${head} – ${f(c, "New price") ? `you offered ${f(c, "New price")}, we are checking` : "we are checking your answer"}`
+      if (f(c, "Mode") === "shipgoods") return `${head} – your quotation ${f(c, "We pay")}, our old supplier ShipGoods quoted ${f(c, "ShipGoods quoted")} for this product. Can you do ${f(c, "Needs")}? Change it on your dashboard (Quotations), only there it counts.${f(c, "Link") ? ` ${f(c, "Link")}` : ""}`
       if (f(c, "Mode") === "quote") return `${head} – sold ${f(c, "Sold")}, price ${f(c, "Sells for")}, quotation missing. Can you send a quotation?${f(c, "Link") ? ` ${f(c, "Link")}` : ""}`
-      return `${head} – price ${f(c, "Sells for") || "-"}, quotation ${f(c, "We pay")}, COGS ${f(c, "Cost share")}. Can you do ${f(c, "Needs") || "a lower price"}?${f(c, "Link") ? ` ${f(c, "Link")}` : ""}`
+      return `${head} – price ${f(c, "Sells for") || "-"}, quotation ${f(c, "We pay")}, COGS ${f(c, "Cost share")}${f(c, "ShipGoods quoted") ? `, our old supplier ShipGoods quoted ${f(c, "ShipGoods quoted")}` : ""}. Can you do ${f(c, "Needs") || "a lower price"}?${f(c, "Link") ? ` ${f(c, "Link")}` : ""}`
     }
     default: return `${head} – ${c.title}`
   }
@@ -140,12 +141,12 @@ function section(c: Case): string {
       return f(c, "Last scan") ? "NO MOVEMENT" : /not received|delivered/i.test(label(c)) ? "NOT RECEIVED (tracking says delivered)" : "PARCEL PROBLEMS"
     case "address": return f(c, "Correct address") && c.status === "waiting_supplier" ? "SHIP NOW (new address)" : "DON'T SHIP YET"
     case "change": return f(c, "Request") === "Change" ? "CHANGE – before you ship" : "STOP – don't ship"
-    case "cost": return c.status === "waiting_supplier" && f(c, "Agreed") ? "AGREED – UPDATE YOUR SHEET" : c.status !== "waiting_supplier" ? "WAITING FOR US" : f(c, "Mode") === "quote" ? "QUOTATION NEEDED (sold 5+ times in 7 days)" : "HIGH COST (COGS over 32%)"
+    case "cost": return c.status === "waiting_supplier" && f(c, "Agreed") ? "AGREED – UPDATE YOUR SHEET" : c.status !== "waiting_supplier" ? "WAITING FOR US" : f(c, "Mode") === "quote" ? "QUOTATION NEEDED (sold 5+ times in 7 days)" : f(c, "Mode") === "shipgoods" ? "OLD SUPPLIER QUOTED LESS" : "HIGH COST (COGS over 32%)"
     case "bad_item": return f(c, "Fix") === "Resend" && c.status === "waiting_supplier" ? "WAITING FOR TRACKING" : c.status === "waiting_supplier" ? "BAD ITEMS" : "WAITING FOR US"
     default: return "OTHER"
   }
 }
-const SECTION_ORDER = ["AGREED – UPDATE YOUR SHEET", "HIGH COST (COGS over 32%)", "QUOTATION NEEDED (sold 5+ times in 7 days)", "LATE", "SHIP NOW (new address)", "STOP – don't ship", "CHANGE – before you ship", "NOT SHIPPED", "NO MOVEMENT", "NOT RECEIVED (tracking says delivered)", "RETURNED TO SENDER", "PARCEL PROBLEMS", "BAD ITEMS", "DON'T SHIP YET", "WAITING FOR TRACKING", "WAITING FOR US", "OTHER"]
+const SECTION_ORDER = ["AGREED – UPDATE YOUR SHEET", "HIGH COST (COGS over 32%)", "OLD SUPPLIER QUOTED LESS", "QUOTATION NEEDED (sold 5+ times in 7 days)", "LATE", "SHIP NOW (new address)", "STOP – don't ship", "CHANGE – before you ship", "NOT SHIPPED", "NO MOVEMENT", "NOT RECEIVED (tracking says delivered)", "RETURNED TO SENDER", "PARCEL PROBLEMS", "BAD ITEMS", "DON'T SHIP YET", "WAITING FOR TRACKING", "WAITING FOR US", "OTHER"]
 
 const FOOTER: Partial<Record<Topic, string>> = {
   "order-status": "Answer in the thread: the order number and your answer, like \"1145 ship 16 Dec\". Only a date or a problem: once the tracking is in Shopify the line goes away by itself.",
