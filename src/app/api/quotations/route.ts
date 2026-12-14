@@ -68,6 +68,7 @@ async function liveRows(role: string | null) {
       priority, sales_30d: sales, ...(role === "supplier" ? {} : { spend_30d: spend, revenue_30d: m ? Math.round(m.revenue_30d * 100) / 100 : 0 }),
       usadrop_usd: up ? up.price_usd : null, usadrop_source: source, usadrop_at: up?.updated_at || null,
       in_stock: a ? a.in_stock : null, note: a?.note || "", quoted_at: a?.quoted_at || null, quoted_by: a?.quoted_by || null,
+      size_chart: a?.size_chart || "", eu_fee_eur: a?.eu_fee_eur ?? null, ship_from: a?.ship_from || "",
       ...(role === "supplier" ? {} : {
         price: p.price, compare_at: p.compare_at,
         cogs_pct: up && rates && p.price > 0 ? Math.round(((up.price_usd * rates[CUR[p.store]]) / p.price) * 1000) / 10 : null,
@@ -81,6 +82,17 @@ async function liveRows(role: string | null) {
   return { rows: out, errors: [...feeds.map((f) => f.error).filter(Boolean) as string[], ...facts.errors], price_error: prices.error }
 }
 
+
+// The sheet's extra columns (owner, 14 Dec 2026): size chart, EU fee (€), ship-from country. All optional.
+function extras(body: Record<string, unknown>) {
+  const fee = body.eu_fee_eur === "" || body.eu_fee_eur == null ? null : Number(String(body.eu_fee_eur).replace(",", "."))
+  return {
+    size_chart: String(body.size_chart || "").trim().slice(0, 500),
+    eu_fee_eur: fee != null && Number.isFinite(fee) && fee >= 0 && fee < 1000 ? Math.round(fee * 100) / 100 : null,
+    ship_from: String(body.ship_from || "").trim().slice(0, 60),
+  }
+}
+
 export async function GET(req: NextRequest) {
   const role = await getRole()
   if (role !== "owner" && role !== "supplier" && role !== "coach") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
@@ -92,7 +104,7 @@ export async function GET(req: NextRequest) {
   const rows = items
     .sort((a, b) => (a.status === "waiting" ? 0 : 1) - (b.status === "waiting" ? 0 : 1) || b.added_at.localeCompare(a.added_at))
     .map((q) => (role === "supplier"
-      ? { id: q.id, store: q.store, source_url: q.source_url, title: q.title, image: q.image, variants: q.variants, added_at: q.added_at, status: q.status, unit_usd: q.unit_usd ?? null, in_stock: q.in_stock ?? null, supplier_note: q.supplier_note || "", quoted_at: q.quoted_at || null }
+      ? { id: q.id, store: q.store, source_url: q.source_url, title: q.title, image: q.image, variants: q.variants, added_at: q.added_at, status: q.status, unit_usd: q.unit_usd ?? null, in_stock: q.in_stock ?? null, supplier_note: q.supplier_note || "", quoted_at: q.quoted_at || null, size_chart: q.size_chart || "", eu_fee_eur: q.eu_fee_eur ?? null, ship_from: q.ship_from || "" }
       : { ...q, pricing: rates ? priceFromQuote(q, rates) : null }))
   return NextResponse.json({ role, items: rows, rate_error: rateError, waiting: items.filter((q) => q.status === "waiting").length })
 }
@@ -115,7 +127,7 @@ export async function POST(req: NextRequest) {
       await saveLiveAnswer({
         store, id: String(body.id), title: String(body.title || "").slice(0, 300),
         unit_usd: unit && unit > 0 ? Math.round(unit * 100) / 100 : null, in_stock: inStock, note: String(body.note || "").slice(0, 500),
-        quoted_at: new Date().toISOString(), quoted_by: role === "supplier" ? "USAdrop" : "owner",
+        quoted_at: new Date().toISOString(), quoted_by: role === "supplier" ? "USAdrop" : "owner", ...extras(body),
       })
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
     clearUsadropPrices()
@@ -135,6 +147,7 @@ export async function POST(req: NextRequest) {
     q.in_stock = inStock
     q.status = inStock ? "quoted" : "no_stock"
     q.supplier_note = String(body.note || "").slice(0, 500)
+    Object.assign(q, extras(body))
     q.quoted_at = new Date().toISOString()
     q.quoted_by = role === "supplier" ? "USAdrop" : "owner"
     await saveQuotes(items)
