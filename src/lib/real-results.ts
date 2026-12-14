@@ -39,6 +39,8 @@ export type CostLine = {
   useAuto?: boolean // true = use the dashboard number instead of the bills
   note?: string
   off?: boolean // turned off by the owner: shown greyed out, counts as €0 (owner, 14 Dec 2026)
+  stores?: string[] // the stores this bill is for; empty/missing = read from the label, none found = shared
+  forceOn?: boolean // owner switched it on although its stores are filtered out
 }
 export type GoalLast = { area: string; goal: string; actual: string; fixed: "" | "yes" | "no" | "partly"; note: string; next: string }
 export type GoalNext = { area: string; now: string; goal: string; owner: string; change: string; tool: string }
@@ -122,30 +124,49 @@ function keyOf(l: CostLine): AutoKey | null {
   return null
 }
 
-// A bill for the picked stores only. Store-linked bills (ad spend per channel, cost of goods, refunds,
-// fees) follow the dashboard's per-store numbers: a typed bill is split in the same proportion (Lumé off
-// → its Meta and TikTok spend is gone). Shared bills (team, software, coaching…) are split by income share.
-export function scopedAmount(l: CostLine, auto: AutoNumbers | null, scope: Scope, incomeShare: number): number {
-  if (l.off) return 0
+// Which stores a bill is for, from its own list or the store names in its label ("Shopify hold plan (Susan & Allen,
+// Carter & Collins)"). None = a shared bill (team, software, coaching…).
+const STORE_WORDS: [string, RegExp][] = [
+  ["Susan & Allen", /susan\s*(&|and)\s*allen|\bS&A\b/i],
+  ["Walsh & Farley", /walsh\s*(&|and)\s*farley|\bW&F\b/i],
+  ["Carter & Collins", /carter\s*(&|and)\s*collins|\bC&C\b/i],
+  ["Helen Downey", /helen\s*downey/i],
+  ["LUMEGLASSES", /\blum[eé]/i],
+  ["Blinky", /blinky/i],
+]
+export function billStores(l: CostLine): string[] {
+  if (l.stores?.length) return l.stores
+  return STORE_WORDS.filter(([, re]) => re.test(l.label)).map(([st]) => st)
+}
+// Store filter on and the bill is only for stores that are filtered out: off by itself (the owner can switch it on)
+export function offForScope(l: CostLine, scope: Scope): boolean {
+  if (!scope || l.forceOn) return false
+  const st = billStores(l)
+  return st.length > 0 && !st.some((s) => scope.includes(s))
+}
+
+// A bill for the picked stores (owner, 14 Dec 2026: "show the full cost, don't divide it over the stores"):
+// - a bill is never split by income share: shared bills count in full, whatever stores are picked;
+// - a bill for named stores only (label or its own store list) is off when none of them is picked;
+// - ad spend per channel, cost of goods, refunds and fees follow each store's real dashboard numbers (Lumé off →
+//   its Meta and TikTok spend is gone); a typed bill of that kind moves in the same proportion as those numbers.
+export function scopedAmount(l: CostLine, auto: AutoNumbers | null, scope: Scope): number {
+  if (l.off || offForScope(l, scope)) return 0
   const full = lineAmount(l, auto)
-  if (!scope) return full
+  if (!scope || l.forceOn) return full
   const key = keyOf(l)
   if (key && auto?.byStore) {
     const all = sum(Object.values(auto.byStore).map((v) => v[key] || 0))
     const sel = sum(scope.map((st) => auto.byStore![st]?.[key] || 0))
     if (l.useAuto && l.auto) return r2(sel)
     if (all) return r2(full * (sel / all))
-    // No dashboard spend to split by: Google ads belong to the Google stores, Meta/TikTok ads to the others
+    // No dashboard numbers to follow: Google ads belong to the Google stores, Meta/TikTok ads to the others
     if (key === "google" || key === "meta" || key === "tiktok") {
       const mine = (st: string) => (key === "google") === GOOGLE_STORES.includes(st)
-      const inc = (st: string) => auto.income[st] || 0
-      const allInc = sum(Object.keys(auto.income).filter(mine).map(inc))
-      const selInc = sum(scope.filter(mine).map(inc))
-      return r2(allInc ? full * (selInc / allInc) : scope.some(mine) ? full : 0)
+      return scope.some(mine) ? full : 0
     }
-    return r2(full * incomeShare)
   }
-  return r2(full * incomeShare)
+  return full
 }
 
 // The dashboard number of a linked bill for the picked stores only
@@ -157,7 +178,7 @@ export function scopedDash(l: CostLine, auto: AutoNumbers | null, scope: Scope):
 
 // Store-linked bill that is €0 for the picked stores (Meta/TikTok ads with only Google stores): hidden in the filter
 export function notForScope(l: CostLine, auto: AutoNumbers | null, scope: Scope, amount: number): boolean {
-  return !!scope && !l.off && !!keyOf(l) && Math.abs(amount) < 0.005 && !!auto
+  return !!scope && !l.off && !offForScope(l, scope) && !!keyOf(l) && Math.abs(amount) < 0.005 && !!auto
 }
 
 // ---- The sheet's formulas ----
@@ -171,7 +192,7 @@ export function compute(data: MonthData, auto: AutoNumbers | null, scope: Scope 
   const allIncome = sum(allRows.map((r) => r.used))
   const totalIncome = r2(sum(incomeRows.map((r) => r.used))) // B18 = SUM(income)
   const incomeShare = scope ? (allIncome ? totalIncome / allIncome : 0) : 1
-  const amt = (l: CostLine) => scopedAmount(l, auto, scope, incomeShare)
+  const amt = (l: CostLine) => scopedAmount(l, auto, scope)
 
   const depts = DEPARTMENTS.map((d) => {
     const lines = data.lines.filter((l) => l.dept === d.key)

@@ -9,7 +9,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, Button, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 import {
-  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, lineAmount, parseAmounts, amountsText, scopedDash, notForScope, emptyMonth, november2026, newId,
+  DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, lineAmount, parseAmounts, amountsText, scopedDash, notForScope, offForScope, emptyMonth, november2026, newId,
   type MonthData, type AutoNumbers, type CostLine, type DeptKey, type GoalLast, type GoalNext,
 } from "@/lib/real-results"
 
@@ -123,7 +123,7 @@ export default function RealResultsPage() {
       </FilterBar>
       {scope && c && (
         <Notice tone="info">
-          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Bills that are €0 for these stores (for example Meta and TikTok ads when only Google stores are picked) are hidden. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Shared bills (team, software, coaching…) are split by income share: {(c.incomeShare * 100).toFixed(1)}% of income. The switch next to a bill turns it off (counts as €0); clear the store filter to change amounts.
+          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Bills that are €0 for these stores (for example Meta and TikTok ads when only Google stores are picked) are hidden. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Every other bill counts at its full price, never split over the stores. A bill named for one store (for example &quot;Shopify hold plan (Susan &amp; Allen, Carter &amp; Collins)&quot;) is switched off when none of its stores is picked; switch it on to count it anyway. Clear the store filter to change amounts.
         </Notice>
       )}
 
@@ -243,14 +243,15 @@ export default function RealResultsPage() {
                         </tr>
                         {open && bills.map((l) => {
                           const v = c.amt(l)
+                          const isOff = !!l.off || offForScope(l, scope)
                           return (
                             <tr key={l.id} style={{ background: "rgba(255,255,255,0.02)" }}>
-                              <td className={`${TD} !py-1.5 text-[12.5px]`} style={{ paddingLeft: "calc(var(--space-card) + 16px)", color: l.off ? "var(--text-dim)" : "var(--text-muted)" }}>
-                                {l.label}{l.off && <span className="ml-1.5 text-[11px]">(off)</span>}
+                              <td className={`${TD} !py-1.5 text-[12.5px]`} style={{ paddingLeft: "calc(var(--space-card) + 16px)", color: isOff ? "var(--text-dim)" : "var(--text-muted)" }}>
+                                {l.label}{isOff && <span className="ml-1.5 text-[11px]">{l.off ? "(off)" : "(off: not for the picked stores)"}</span>}
                               </td>
                               <td className={`${TD} !py-1.5 text-right text-[12.5px]`} style={{ color: "var(--text-dim)" }}>{c.totalIncome && v ? pct((v / c.totalIncome) * 100) : "–"}</td>
-                              <td className={`${TD} !py-1.5 text-right text-[12.5px]`} style={{ paddingRight: "var(--space-card)", color: l.off ? "var(--text-dim)" : "var(--text-muted)", textDecoration: l.off ? "line-through" : undefined }}>
-                                {l.off ? eur(scope ? 0 : lineAmount({ ...l, off: false }, auto)) : eur(v)}
+                              <td className={`${TD} !py-1.5 text-right text-[12.5px]`} style={{ paddingRight: "var(--space-card)", color: isOff ? "var(--text-dim)" : "var(--text-muted)", textDecoration: isOff ? "line-through" : undefined }}>
+                                {isOff ? eur(lineAmount({ ...l, off: false }, auto)) : eur(v)}
                               </td>
                             </tr>
                           )
@@ -314,6 +315,7 @@ export default function RealResultsPage() {
                             dash={scopedDash(l, auto, scope)}
                             disabled={locked}
                             canToggle={canEdit}
+                            autoOff={offForScope(l, scope)}
                             onChange={(nl) => change((d) => ({ ...d, lines: d.lines.map((x) => (x.id === l.id ? nl : x)) }))}
                             onDelete={() => change((d) => ({ ...d, lines: d.lines.filter((x) => x.id !== l.id) }))}
                           />
@@ -369,22 +371,25 @@ function AmountInput({ value, placeholder, onCommit, disabled }: { value: string
   )
 }
 
-function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled, canToggle }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; dash: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean; canToggle?: boolean }) {
+function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled, canToggle, autoOff }: { line: CostLine; auto: AutoNumbers | null; shown?: number | null; dash: number | null; onChange: (l: CostLine) => void; onDelete: () => void; disabled?: boolean; canToggle?: boolean; autoOff?: boolean }) {
   const amount = shown ?? lineAmount(line, auto)
-  const off = !!line.off
+  // Off by the owner, or off by itself because its stores are filtered out (switch it on to count it anyway)
+  const off = !!line.off || !!autoOff
+  const forcedOn = !line.off && !!line.forceOn
   return (
     <tr style={{ ...ROW_BORDER, opacity: off ? 0.5 : 1 }}>
       <td className={`${TD} align-top`} style={{ paddingLeft: "var(--space-card)" }}>
         <div className="flex items-center gap-2">
           <button type="button" role="switch" aria-checked={!off} disabled={!canToggle}
-            onClick={() => onChange({ ...line, off: !off })}
-            title={off ? "Turned off: counts as €0. Click to count it again" : "Counts in the result. Click to turn it off"}
+            onClick={() => onChange(autoOff ? { ...line, off: false, forceOn: true } : forcedOn ? { ...line, forceOn: false } : { ...line, off: !off })}
+            title={autoOff ? "Off: this bill is for stores that are filtered out. Click to count it anyway" : off ? "Turned off: counts as €0. Click to count it again" : "Counts in the result. Click to turn it off"}
             className="relative shrink-0 w-[30px] h-[18px] rounded-full transition-colors disabled:cursor-default"
             style={{ background: off ? "rgba(118,118,128,0.32)" : "var(--green)" }}>
             <span className="absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all" style={{ left: off ? 2 : 14 }} />
           </button>
           <span style={{ textDecoration: off ? "line-through" : undefined }}>{line.label}</span>
-          {off && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>off</span>}
+          {off && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>{autoOff ? "off: not for the picked stores" : "off"}</span>}
+          {forcedOn && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>switched on by hand</span>}
         </div>
         {line.note && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{line.note}</div>}
         {line.auto && (
