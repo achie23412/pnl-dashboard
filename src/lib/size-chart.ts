@@ -108,7 +108,9 @@ export async function ensureDefinition(store: string) {
   return "created"
 }
 
-export async function writeChart(store: string, gid: string, handle: string, title: string, chart: Chart) {
+// advice = the note under the table (rich text). Only fields the store's size_chart definition has are written
+// (Susan & Allen's has no "title"; owner, 14 Dec 2026).
+export async function writeChart(store: string, gid: string, handle: string, title: string, chart: Chart, advice?: string) {
   if (useMetafield(store)) {
     const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
     const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
@@ -118,19 +120,21 @@ export async function writeChart(store: string, gid: string, handle: string, tit
     if (e?.length) throw new Error(e.map((x: { message: string }) => x.message).join("; "))
     return
   }
+  const def = await gql(store, `query($t: String!) { metaobjectDefinitionByType(type: $t) { fieldDefinitions { key } } }`, { t: chartType(store) })
+  const keys = new Set<string>(((def.metaobjectDefinitionByType?.fieldDefinitions || []) as { key: string }[]).map((f) => f.key))
+  const fields = [
+    { key: "title", value: title },
+    { key: "unit", value: chart.unit },
+    { key: "columns", value: JSON.stringify(chart.columns) },
+    { key: "rows", value: chart.rows.map((row) => row.join("|")).join("\n") },
+    { key: "products", value: JSON.stringify([gid]) },
+    ...(advice ? [{ key: "advice", value: JSON.stringify({ type: "root", children: [{ type: "paragraph", children: [{ type: "text", value: advice }] }] }) }] : []),
+  ].filter((f) => !keys.size || keys.has(f.key))
   const r = await gql(store, `mutation($h: MetaobjectHandleInput!, $m: MetaobjectUpsertInput!) {
       metaobjectUpsert(handle: $h, metaobject: $m) { metaobject { id } userErrors { field message } }
     }`, {
     h: { type: chartType(store), handle },
-    m: {
-      fields: [
-        { key: "title", value: title },
-        { key: "unit", value: chart.unit },
-        { key: "columns", value: JSON.stringify(chart.columns) },
-        { key: "rows", value: chart.rows.map((row) => row.join("|")).join("\n") },
-        { key: "products", value: JSON.stringify([gid]) },
-      ],
-    },
+    m: { fields },
   })
   const errs = r.metaobjectUpsert.userErrors
   if (errs?.length) throw new Error(errs.map((e: { message: string }) => e.message).join("; "))
@@ -161,11 +165,13 @@ export async function addSizeChart(store: string, productGid: string, sourceUrl:
 // Allen) it goes in the product metafield custom.supplier_size_chart (same JSON shape as hd_size_chart), which the
 // theme's size chart block shows instead of the metaobject when it is filled. Returns where it went.
 export const SUPPLIER_FIELD = { namespace: "custom", key: "supplier_size_chart" }
+// The note under a supplier chart: these are the garment's own measurements, not body sizes
+export const SUPPLIER_ADVICE = "Garment measurements: the item itself, laid flat and measured, in cm. Use the IN / CM switch above. Compare with a similar piece you own that fits well. Measurements can differ by 1-2 cm."
 export async function writeSupplierChart(store: string, gid: string, handle: string, title: string, chart: Chart): Promise<"metaobject" | "metafield"> {
   if (useMetafield(store)) { await writeChart(store, gid, handle, title, chart); return "metafield" }
   try {
     await ensureDefinition(store)
-    await writeChart(store, gid, handle, title, chart)
+    await writeChart(store, gid, handle, title, chart, SUPPLIER_ADVICE)
     return "metaobject"
   } catch (e) {
     if (!/reserved|not authorized|access denied/i.test(e instanceof Error ? e.message : String(e))) throw e
