@@ -346,7 +346,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     watch: [
       "Visits and revenue are estimates. Compare stores with each other; don't treat the number as exact.",
       "Add every fashion store you find. There is no minimum for visits or reviews. Leave out big marketplaces, affiliate brands (like Miinto), eBay sellers and non-fashion stores.",
-      "Only click Refresh from TrendTrack when you need new numbers now. It updates by itself every morning (free); from the 1st, stores still missing the new month get TrendTrack's paid traffic data until it's in.",
+      "Only click Refresh from TrendTrack when you need new numbers now. It updates by itself every morning: ads and monthly visits from the free lookup. From the 10th, stores still missing the new month get TrendTrack's paid traffic data until it's in.",
       "\"No best-sellers saved yet\" means the store was never scanned. Scan it on Product Ideas first, then Find matches works.",
       "A match is a guess until someone clicks Check.",
       "Removing a store can't be undone. Only remove a store when the owner asks.",

@@ -76,10 +76,12 @@ async function loadCompetitors(): Promise<Competitor[]> {
 }
 
 // Owner, 14 Dec 2026: "always accurate up to date data, we need to start listing products". Every morning (cron every
-// 15 minutes 04:00–09:45 UTC) every store gets a free lookup (0 credits) for its active ads. A store still on the old month then gets TrendTrack's paid traffic data (1 credit),
-// at most every PAID_RETRY_DAYS days, until its new month is in. Out of credits = the paid part stops (the page says so)
+// 15 minutes 04:00–09:45 UTC) every store gets a free lookup (0 credits): active ads, and the new month's visits as soon as
+// TrendTrack's free number switches to it. A store still on the old month from the 10th gets TrendTrack's paid traffic data (1 credit) as a
+// fallback, at most every PAID_RETRY_DAYS days, until its new month is in. Out of credits = the paid part stops (the page says so)
 // and goes on by itself when credits are back; nothing is guessed.
 const PAID_RETRY_DAYS = 3
+const PAID_FROM_DAY = 10 // free first: on 10 Dec 2026 two thirds of the stores had switched on the free lookup
 
 // ------------------------------------------------------------------ monthly re-check
 
@@ -99,7 +101,7 @@ export interface SnapshotResult {
 
 // Refreshes every competitor that isn't on the last full month yet and wasn't tried today (force = all).
 // Stops starting new stores after `budgetMs`, so it fits one serverless call; the next run picks up the rest.
-// free = the owner's "Refresh from TrendTrack" button: free lookups only (no credits): active ads; visits stay as they are.
+// free = the owner's "Refresh from TrendTrack" button: free lookups only (no credits): active ads + visits once switched.
 export async function snapshotCompetitorVisits(opts: { budgetMs?: number; force?: boolean; free?: boolean } = {}): Promise<SnapshotResult> {
   const budget = opts.budgetMs ?? 45000
   const started = Date.now()
@@ -131,11 +133,23 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; force?
     const patch: Record<string, unknown> = { trendtrack_id: shop.id, last_synced: now, last_checked: now.slice(0, 10) }
     if (shop.activeAds != null) patch.active_ads = shop.activeAds
     {
-      // The new month's visits come only from the paid traffic data: the free number can still be last month's (it lags the
-      // website by weeks, and a slightly different old number would look like a new month), so it is never used for that.
-      // Month already in, free-only (Refresh button), out of credits, or paid data asked for recently: free part only
+      // Free first (owner, 14 Dec 2026: "it should update the monthly visitors, that's free"): the free lookup's monthly visits.
+      // It switches to the new month a few days to weeks after the 1st; until then it repeats last month's number. A number
+      // that differs from the saved one = the new month is in. Same number = still waiting (paid data as the fallback below).
+      const switched = shop.monthlyVisits != null && c.visits_month !== ym && shop.monthlyVisits !== c.last_full_month_visits
+      if (switched) {
+        patch.monthly_visits = shop.monthlyVisits
+        patch.last_full_month_visits = shop.monthlyVisits
+        patch.prior_month_visits = c.visits_month === prevMonth.slice(0, 7) ? c.last_full_month_visits : prevByDomain.get(c.domain) ?? null
+        patch.visits_month = ym
+        await db.from("competitor_visits").upsert({ domain: c.domain, month, monthly_visits: shop.monthlyVisits, source: "snapshot", captured_at: now }, { onConflict: "domain,month" })
+        out.refreshed++
+        await db.from("competitors").update(patch).eq("domain", c.domain)
+        return
+      }
+      // Month already in, free-only (Refresh button), out of credits, paid data asked for recently, or before the 10th: free part only
       const paidRecently = !!c.tt_history_at && Date.now() - Date.parse(c.tt_history_at) < PAID_RETRY_DAYS * 86_400_000
-      if (c.visits_month === ym || opts.free || out.historySkipped || paidRecently) {
+      if (c.visits_month === ym || opts.free || out.historySkipped || paidRecently || new Date().getUTCDate() < PAID_FROM_DAY) {
         if (c.visits_month !== ym) out.waiting = (out.waiting || 0) + 1
         await db.from("competitors").update(patch).eq("domain", c.domain)
         return
