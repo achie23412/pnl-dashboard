@@ -136,6 +136,8 @@ const STORE_WORDS: [string, RegExp][] = [
 ]
 export function billStores(l: CostLine): string[] {
   if (l.stores?.length) return l.stores
+  // Owner, 14 Dec 2026: all TikTok ad spend is for Lumé only
+  if (keyOf(l) === "tiktok") return ["LUMEGLASSES"]
   return STORE_WORDS.filter(([, re]) => re.test(l.label)).map(([st]) => st)
 }
 // Store filter on and the bill is only for stores that are filtered out: off by itself (the owner can switch it on)
@@ -154,6 +156,8 @@ export function scopedAmount(l: CostLine, auto: AutoNumbers | null, scope: Scope
   if (l.off || offForScope(l, scope)) return 0
   const full = lineAmount(l, auto)
   if (!scope || l.forceOn) return full
+  // A bill named for stores (or TikTok = Lumé) counts in full when one of its stores is picked: never split
+  if (billStores(l).length) return full
   const key = keyOf(l)
   if (key && auto?.byStore) {
     const all = sum(Object.values(auto.byStore).map((v) => v[key] || 0))
@@ -173,6 +177,7 @@ export function scopedAmount(l: CostLine, auto: AutoNumbers | null, scope: Scope
 export function scopedDash(l: CostLine, auto: AutoNumbers | null, scope: Scope): number | null {
   if (!l.auto || !auto) return null
   if (!scope || !auto.byStore) return r2(auto[l.auto] || 0)
+  if (l.auto === "tiktok") return scope.includes("LUMEGLASSES") ? r2(auto.tiktok || 0) : 0 // TikTok = Lumé only
   return r2(sum(scope.map((st) => auto.byStore![st]?.[l.auto!] || 0)))
 }
 
