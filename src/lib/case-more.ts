@@ -32,6 +32,13 @@ export async function syncIssueCases(origin: string): Promise<{ opened: number; 
     try {
       const order = String(it.order_number || "").replace(/\D/g, "")
       const fromUsadrop = it.created_by === "USAdrop"
+      // Owner, 14 Dec 2026: "no need to post this in Slack again, I can reply directly via the dashboard". A question
+      // USAdrop asks on USAdrop Issues stays on the dashboard; a case already in Slack is closed once (no new lines).
+      if (fromUsadrop) {
+        const prev = await getCase("question", key)
+        if (prev && !prev.closed_at) await patchCase(prev, { status: "resolved", note: "answered on the dashboard (USAdrop Issues)" })
+        continue
+      }
       const r = await openCase({
         kind: "question", key, supplier: "usadrop", store: it.store, order_number: order || null, product: it.product_name,
         title: `${order ? `Order #${order} · ` : ""}${it.product_name.slice(0, 100)}${it.variant ? ` (${it.variant})` : ""} (${brand(it.store)}) — ${it.problem}`.slice(0, 250),
