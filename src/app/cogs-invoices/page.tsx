@@ -9,6 +9,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { useLiveReload } from "@/lib/live"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
 import { UsadropBilledInvoices } from "@/components/UsadropBilledInvoices"
+import type { BilledOrder } from "@/lib/usadrop-invoice-prices"
 
 interface LineItem {
   quoted_unit?: number | null
@@ -43,7 +44,7 @@ const QUOTE_STATUS: Record<string, { label: string; tone: "red" | "green" | "amb
   under: { label: "Below quote", tone: "amber", why: "Charged less than the quote. The quote should always be right. Tell the supplier: the quote or the bill is wrong. The P&L uses the quote." },
   ok: { label: "As quoted", tone: "green", why: "The charge is the same as the quote sheet." },
   partial: { label: "Partly quoted", tone: "amber", why: "Some items in this order have no quote (ShipGoods quotation sheet or launch sheet). We only compare the items that have a quote." },
-  no_quote: { label: "No quote in sheet", tone: "grey", why: "This product has no price in the ShipGoods quotation sheet or the launch sheet. Add it there to compare. Until then, the P&L uses what ShipGoods billed." },
+  no_quote: { label: "No ShipGoods quote", tone: "grey", why: "An older ShipGoods order: this product had no price in the ShipGoods quotation sheet or launch sheet, so there is nothing to compare. The P&L uses what ShipGoods billed. New Google store orders are USAdrop and are checked against the USAdrop quote above." },
   no_sheet: { label: "No quote sheet", tone: "grey", why: "This store has no launch sheet (for example LUMEGLASSES). So there is nothing to compare with." },
 }
 
@@ -65,12 +66,15 @@ export default function CogsInvoicesPage() {
   const [showDiscrepancies, setShowDiscrepancies] = useState(false)
   // tile filter: only invoices charged above the quote (same rule as the tile count)
   const [onlyAbove, setOnlyAbove] = useState(false)
+  // USAdrop invoice orders (Google stores), counted in the tiles next to ShipGoods
+  const [udOrders, setUdOrders] = useState<BilledOrder[] | null>(null)
+  const [sgOpen, setSgOpen] = useState(false)
 
   // deep link: ?show=above (charged above quote) or ?show=mismatch (above or below quote)
   useEffect(() => {
     const show = new URLSearchParams(window.location.search).get("show")
-    if (show === "above") setOnlyAbove(true)
-    if (show === "mismatch") setShowDiscrepancies(true)
+    if (show === "above") { setOnlyAbove(true); setSgOpen(true) }
+    if (show === "mismatch") { setShowDiscrepancies(true); setSgOpen(true) }
   }, [])
 
   const fetchData = useCallback(async (silent = false) => {
@@ -104,9 +108,13 @@ export default function CogsInvoicesPage() {
     return true
   })
 
-  const jump = () => setTimeout(() => document.getElementById("invoice-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
 
   const usd = (n: number) => `$${n.toFixed(2)}`
+  // Tiles: USAdrop + ShipGoods together (30 days by paid date for USAdrop)
+  const since30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+  const ud30 = (udOrders || []).filter((o) => (o.paid_date || o.order_date || "") >= since30)
+  const udCharged30 = ud30.reduce((a, o) => a + (o.billed_usd || 0), 0)
+  const udAbove = (udOrders || []).filter((o) => o.status === "over").length
 
   return (
     <PageShell
@@ -116,20 +124,21 @@ export default function CogsInvoicesPage() {
       stats={[
         {
           label: "Invoices (30 days)",
-          value: summary ? String(summary.total_invoices_30d) : "—",
-          sub: "Click to see all",
-          onClick: () => { setOnlyAbove(false); setShowDiscrepancies(false); jump() },
+          value: summary && udOrders ? String(summary.total_invoices_30d + ud30.length) : "—",
+          sub: summary && udOrders ? `USAdrop ${ud30.length} · ShipGoods ${summary.total_invoices_30d}` : "Click to see all",
+          onClick: () => { setOnlyAbove(false); setShowDiscrepancies(false) },
         },
         {
           label: "Total charged (30 days)",
-          value: summary ? usd(summary.total_invoiced_30d) : "—",
+          value: summary && udOrders ? usd(summary.total_invoiced_30d + udCharged30) : "—",
+          sub: summary && udOrders ? `USAdrop ${usd(udCharged30)} · ShipGoods ${usd(summary.total_invoiced_30d)}` : undefined,
         },
         {
           label: "Charged above quote",
-          value: summary ? String(summary.discrepancies) : "—",
-          sub: onlyAbove ? "Showing only these · click again for all" : "Click to see only these",
+          value: summary && udOrders ? String(summary.discrepancies + udAbove) : "—",
+          sub: summary && udOrders ? `USAdrop ${udAbove} · ShipGoods ${summary.discrepancies}${onlyAbove ? " · click again for all" : ""}` : undefined,
           active: onlyAbove,
-          onClick: () => { if (onlyAbove) setOnlyAbove(false); else { setShowDiscrepancies(false); setOnlyAbove(true); jump() } },
+          onClick: () => { if (onlyAbove) setOnlyAbove(false); else { setShowDiscrepancies(false); setOnlyAbove(true); setSgOpen(true) } },
         },
         {
           label: "ShipGoods balance (USD)",
@@ -149,10 +158,15 @@ export default function CogsInvoicesPage() {
 
       <div className="space-y-4 mb-6">
         <UsadropInvoiceUpload />
-        <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} />
+        <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} onLoaded={setUdOrders} onlyOffOutside={onlyAbove} />
       </div>
 
-      <div className="text-[13px] font-semibold mb-2" style={{ color: "var(--text)" }}>ShipGoods invoices (Lumé, and Google store orders from before USAdrop)</div>
+      {/* ShipGoods: Lumé, and Google store orders from before the USAdrop switch. Folded away: USAdrop is the supplier now. */}
+      <details open={sgOpen} onToggle={(e) => setSgOpen((e.target as HTMLDetailsElement).open)} className="glass rounded-2xl card-pad mb-4">
+        <summary className="cursor-pointer text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
+          ShipGoods invoices <span className="font-normal" style={{ color: "var(--text-dim)" }}>(Lumé, and Google store orders from before USAdrop · {summary ? `${summary.discrepancies} above quote` : "…"})</span>
+        </summary>
+        <div className="mt-4">
 
       {/* Filters */}
       <div id="invoice-table" />
@@ -417,6 +431,8 @@ export default function CogsInvoicesPage() {
           Check that SHIPGOODS_TOKEN is set in the Vercel environment variables.
         </EmptyState>
       )}
+        </div>
+      </details>
     </PageShell>
   )
 }

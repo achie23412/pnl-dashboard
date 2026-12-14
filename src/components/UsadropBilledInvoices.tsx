@@ -17,15 +17,17 @@ const STATUS: Record<BilledOrder["status"], { label: string; tone: "red" | "ambe
 const usd = (n: number | null) => (n == null ? "—" : `$${n.toFixed(2)}`)
 const day = (d: string | null) => (d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—")
 
-export function UsadropBilledInvoices({ storeFilter }: { storeFilter?: (store: string) => boolean }) {
+// onLoaded: the page's tiles count these orders too. onlyOffOutside: the page's "Charged above quote" tile.
+export function UsadropBilledInvoices({ storeFilter, onLoaded, onlyOffOutside }: { storeFilter?: (store: string) => boolean; onLoaded?: (orders: BilledOrder[]) => void; onlyOffOutside?: boolean }) {
   const [orders, setOrders] = useState<BilledOrder[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [onlyOff, setOnlyOff] = useState(false)
+  useEffect(() => { if (onlyOffOutside !== undefined) setOnlyOff(onlyOffOutside) }, [onlyOffOutside])
   const load = () =>
     fetch("/api/usadrop-invoices?billed=1")
       .then((r) => r.json())
-      .then((j) => { setOrders(j.orders || []); setError(j.error || null) })
+      .then((j) => { setOrders(j.orders || []); setError(j.error || null); onLoaded?.(j.orders || []) })
       .catch((e) => setError(String(e)))
   useEffect(() => { load() }, [])
   useLiveReload(load)

@@ -23,7 +23,7 @@ export function UsadropNote({ kind }: { kind: UsadropNoteKind }) {
     <div className="mb-4 max-w-4xl rounded-xl px-3 py-2 text-[12px] leading-relaxed" style={{ background: "rgba(10,132,255,0.08)", border: "1px solid rgba(10,132,255,0.25)", color: "var(--text-dim)" }}>
       <span className="font-semibold" style={{ color: "var(--text)" }}>USAdrop fulfils: </span>{list}.{" "}
       {kind === "shipgoods-only"
-        ? "This page only has ShipGoods data, so those stores' orders from then on aren't here (older ones are)."
+        ? <>This list is ShipGoods data, so those stores&apos; newer orders aren&apos;t in it. Their USAdrop invoices and the check against the USAdrop quote are on <Link href="/cogs-invoices" className="underline" style={{ color: "var(--accent)" }}>COGS Invoices</Link> (upload the daily invoice Excel there).</>
         : kind === "usadrop-included"
           ? "Those orders are counted here too, from Shopify. Their cost = the USAdrop invoice amount, else USAdrop price × quantity. No estimates: an item without a USAdrop price counts $0 until USAdrop quotes or bills it. Older orders use ShipGoods data."
           : "COGS for those orders = the USAdrop invoice amount, else USAdrop price × quantity. No estimates: an item without a USAdrop price counts $0 until USAdrop quotes or bills it (list: Product Actions → Numbers → USAdrop invoices). Older orders keep ShipGoods costs."}{" "}
