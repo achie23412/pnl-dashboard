@@ -91,15 +91,24 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
   const [q, setQ] = useState("")
   const [prio, setPrio] = useState("All")
   const [shown, setShown] = useState(100)
-  const load = useCallback(() => {
-    fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
-      if (j.error) { setMsg({ tone: "error", text: j.error }); setRows([]); return }
+  // Owner, 14 Dec 2026 (USAdrop: "I can't see anything"): retry a failed or timed-out load twice before showing an error
+  const load = useCallback((attempt = 0) => {
+    const retry = (text: string) => {
+      if (attempt < 2) { setTimeout(() => load(attempt + 1), 2000 * (attempt + 1)); return }
+      setMsg({ tone: "error", text: `Couldn't load the live products: ${text}. Reload the page in a minute.` }); setRows([])
+    }
+    fetch("/api/quotations?live=1", { cache: "no-store" }).then(async (r) => {
+      const j = await r.json().catch(() => null)
+      if (!j) throw new Error(`HTTP ${r.status}`)
+      return j
+    }).then((j) => {
+      if (j.error) { retry(j.error); return }
       const rs: Live[] = j.rows || []
       const order = { needs_quote: 0, no_stock: 1, has_price: 2 }
       rs.sort((a, b) => order[a.status] - order[b.status] || a.rank - b.rank)
       onNeeds(rs.filter((r) => r.status === "needs_quote").length)
       setRows(rs); setErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
-    }).catch((e) => { setMsg({ tone: "error", text: String(e) }); setRows([]) })
+    }).catch((e) => retry(e instanceof Error ? e.message : String(e)))
   }, [setMsg, onNeeds])
   useEffect(() => { load() }, [load])
   const supplier = role === "supplier"
@@ -108,7 +117,7 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
   const n = (s: string) => inStore.filter((r) => r.status === s).length
   const total = inStore.length
   const done = n("has_price")
-  if (!rows) return <Loading>Reading the live products of every store…</Loading>
+  if (!rows) return <Loading>Reading the live products of every store (a few seconds)…</Loading>
   return (
     <>
       {errors.map((e) => <Notice key={e} tone="warning">{e}</Notice>)}
@@ -253,7 +262,7 @@ export default function QuotationsPage() {
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       <div className="flex gap-1 mb-4 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
         {([["live", `Live products${liveNeeds ? ` (${liveNeeds} need a quote)` : ""}`], ["new", `New listings${waiting ? ` (${waiting})` : ""}`]] as const).map(([k, label]) => (
-          <button key={k} onClick={() => setTab(k)} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
+          <button key={k} onClick={() => { setTab(k); setStatus("All"); setStore("All") }} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
         ))}
       </div>
       {tab === "live" ? <LiveTab role={role} setMsg={setMsg} onNeeds={setLiveNeeds} /> : <>
@@ -275,8 +284,14 @@ export default function QuotationsPage() {
       </FilterBar>
 
       {!items ? <Loading /> : !list.length ? (
-        <EmptyState title={items.length ? "Nothing with these filters" : "No products for quotation yet"}>
+        <EmptyState title={items.length ? "Nothing with these filters" : "No new listings to quote right now"}>
           {owner ? "Paste product links above, or add the products from the Listing Workflow." : "New products will show up here."}
+          {(liveNeeds > 0 || supplier) && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              {items.length > 0 && (status !== "All" || store !== "All") && <Button size="sm" onClick={() => { setStatus("All"); setStore("All") }}>Show all new listings</Button>}
+              <Button size="sm" variant="primary" onClick={() => { setTab("live"); setStatus("All"); setStore("All") }}>{liveNeeds ? `Open Live products: ${liveNeeds} need a quote` : "Open Live products"}</Button>
+            </div>
+          )}
         </EmptyState>
       ) : (
         <Panel pad={false}>
