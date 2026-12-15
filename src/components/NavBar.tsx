@@ -9,7 +9,9 @@ import { CS_PAGES } from "@/lib/cs-access"
 import { SUPPLIER_PAGES } from "@/lib/supplier-access"
 import { fireLive, isUserEditing, liveListenerCount, isChangeRequest } from "@/lib/live"
 
-const TICK_MS = 60_000 // pages re-read their data every minute
+// Pages re-read their saved data every 3 minutes, the same as the fastest sync (Shopify), so nothing new is missed; a save
+// in any tab still reloads at once. Was every minute (Supabase disk IO + egress over the free plan, 15 Dec 2026).
+const TICK_MS = 3 * 60_000
 const SYNC_MS = 10 * 60_000 // a full data sync every 10 minutes while the dashboard is open
 const SYNC_LOCK = "pnl-live-sync-at" // shared by all open tabs, so only one of them syncs
 // Fast sync per source while the dashboard is open (see /api/live-sync)
@@ -928,7 +930,7 @@ export function NavBar() {
             </div>
           )}
           {live && lastRead && (
-            <div className="flex items-center gap-1.5 text-[10.5px]" title="When this page last loaded its data. Open pages reload every minute.">
+            <div className="flex items-center gap-1.5 text-[10.5px]" title="When this page last loaded its data. Open pages reload every 3 minutes and right after any save.">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
               <span style={{ color: "var(--text-dim)" }}>Page loaded {ago(now - lastRead)}</span>
             </div>

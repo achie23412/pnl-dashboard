@@ -230,7 +230,7 @@ export default function DailyReportPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, refreshTick, lastRefresh === null])
 
-  // Near-live: re-read the numbers every minute without a spinner (the refresh_log check above stays).
+  // Near-live: re-read the numbers every 3 minutes without a spinner (the refresh_log check above stays).
   useLiveReload(() => (lastRefresh === null ? undefined : load(true)))
 
   const storeRows = useMemo((): StoreRow[] => {

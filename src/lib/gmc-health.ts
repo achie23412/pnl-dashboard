@@ -2,7 +2,9 @@
 // and every feed change made from the dashboard (drafts, publishes, prices, titles) with the
 // daily limit: at most feed_change_pct % of the store's feed products per day (and at most
 // max_drafts_per_day drafts). Changes over the limit are queued for the next day.
+import { revalidateTag, unstable_cache } from "next/cache"
 import { selectAll } from "@/lib/opportunity-db"
+import { memo, forget } from "@/lib/memo"
 import { getServiceClient } from "./supabase"
 import { listProducts, listPriceInsights, shopifyIds, productTitle } from "./merchant-api"
 import { SHOPIFY_STORES } from "./constants"
@@ -40,7 +42,15 @@ export interface DisapprovedProduct {
   variants: number; colours: string[]; first_seen: string; fix: string; fix_url: string; image_issue: boolean
   account?: boolean // every issue on it is an account problem (see accountWideCodes): never draft
 }
+// Shared for 5 minutes (Supabase disk IO + egress, 15 Dec 2026): the sidebar, Product Actions and Listings asked for this
+// list on every page view and every minute, and each time it read all 9,000+ open issue rows (several MB, ~11 s). The GMC
+// sync runs every 10 minutes and clears it (GMC_ISSUES_TAG). The live-in-Shopify filter still runs on every call.
+export const GMC_ISSUES_TAG = "gmc-issues"
+const cachedDisapproved = unstable_cache(() => buildDisapproved(), ["gmc-disapproved-v1"], { revalidate: 300, tags: [GMC_ISSUES_TAG] })
 export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
+  return onlyLiveProducts(await memo("gmc-disapproved", 60_000, () => cachedDisapproved()))
+}
+async function buildDisapproved(): Promise<DisapprovedProduct[]> {
   // Every row, in pages of 1,000 (owner, 15 Dec 2026: W&F and C&C rejections never reached Product Actions). Supabase
   // returns at most 1,000 rows per call whatever .limit() says, and Helen Downey's account-wide rejection alone has
   // 9,000+ rows, so the other stores' rows were cut off. Sorted on the table's key so no page skips or repeats a row.
@@ -76,7 +86,7 @@ export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
       ? "0 sales in 30 days → draft it (never delete). Has sales → replace the flagged photo with a clean one (no text, logo, watermark or border)."
       : "0 sales in 30 days → draft it (never delete). Has sales → fix Google's issue.") + " Both on GMC Health.",
   })).sort((a, b) => b.variants - a.variants)
-  return onlyLiveProducts(list)
+  return list
 }
 
 // Only products still live (active) in Shopify. A drafted, archived or deleted product leaves
@@ -243,6 +253,9 @@ export async function syncStore(s: GmcSettings) {
       resolved.push(...(data || []))
     }
   }
+
+  // New or closed issues: the cached disapproved list and GMC Health rows are read again
+  if (rows.length || resolved.length) { try { revalidateTag(GMC_ISSUES_TAG) } catch { /* outside a request */ } forget("gmc-") }
 
   // Google's "lower price" suggestions; not every account/country gets them
   let insights = 0

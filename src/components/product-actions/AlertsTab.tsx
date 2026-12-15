@@ -303,7 +303,9 @@ export function AlertsTab() {
   useEffect(() => {
     loadAlerts()
   }, [])
-  useLiveReload(() => Promise.all([loadAlerts(true), loadDone(), loadFacts()]))
+  // The full alert list (GMC, prices, listings, seasons, 7 sales windows) is rebuilt after a data sync (every 10 minutes),
+  // a change in any tab or coming back to the tab, not on the 1-minute tick (Supabase disk IO + egress, 15 Dec 2026)
+  useLiveReload((reason) => Promise.all([reason === "tick" ? null : loadAlerts(true), loadDone(), loadFacts()]))
 
   const stores = useMemo(() => Array.from(new Set(alerts.map((a) => a.store))).sort(), [alerts])
   const states = new Map(alerts.map((a) => [a.id, alertState(a, doneKeys, facts)]))

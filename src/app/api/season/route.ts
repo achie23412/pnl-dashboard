@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag, unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
+import { memo, forget } from "@/lib/memo"
 import { categoryOf, timing, MONTHS, COUNTRY_STORES, indexTitles, coveredBy, categorySeasons } from "@/lib/season-keywords"
 import { liveTitles } from "@/lib/live-titles"
 import { isFashionKeyword, titleWordSet } from "@/lib/fashion-words"
@@ -43,6 +44,13 @@ async function buildCountry(country: string) {
   }
 }
 const cachedCountry = unstable_cache(buildCountry, ["season-country-v1"], { revalidate: 3600, tags: [SEASON_TAG] })
+// Only the small per-clothing-type result for Product Actions, Product Ideas and the upload planner (Supabase egress,
+// 15 Dec 2026): a whole country's keywords are over the shared cache's 2 MB limit, so cachedCountry was never kept for
+// the big markets and every page tick re-read thousands of keywords. Also kept in memory for one server instance.
+async function buildCategories(country: string, month: number) {
+  return categorySeasons((await buildCountry(country)).keywords || [], month, 1000)
+}
+const cachedCategories = unstable_cache(buildCategories, ["season-categories-v1"], { revalidate: 3600, tags: [SEASON_TAG] })
 
 // "List by" / "push" events per country and month, for the Calendar and the to-do list
 async function buildCalendar() {
@@ -87,9 +95,9 @@ export async function GET(req: NextRequest) {
     const country = p.get("country") || "US"
     // Season per clothing type for this month (Product Ideas and the upload planner)
     if (p.get("view") === "categories") {
-      const data = await cachedCountry(country)
       const month = Number(new Date().toLocaleString("en-US", { timeZone: "Europe/Amsterdam", month: "numeric" })) - 1
-      return NextResponse.json({ country, month, categories: categorySeasons(data.keywords || [], month, 1000) })
+      const categories = await memo(`season-cat:${country}:${month}`, 3_600_000, () => cachedCategories(country, month))
+      return NextResponse.json({ country, month, categories })
     }
     const [data, sug] = await Promise.all([
       cachedCountry(country),
@@ -132,7 +140,7 @@ export async function POST(req: NextRequest) {
         const { error } = await db.from("season_keywords").upsert(chunk, { onConflict: "country,keyword" })
         if (error) throw new Error(error.message)
       }
-      revalidateTag(SEASON_TAG)
+      revalidateTag(SEASON_TAG); forget("season-cat:")
       return NextResponse.json({ ok: true, saved: rows.length, skipped: all.length - rows.length })
     }
     if (body.action === "suggest") {

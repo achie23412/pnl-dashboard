@@ -360,7 +360,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           <div className="ml-auto flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             <span>Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}</span>
             <button onClick={syncNow} disabled={syncing} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
-              title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every minute while this page is open, and every hour in the background.">
+              title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
               {syncing ? "Checking Shopify…" : "Sync with Shopify"}
             </button>
           </div>

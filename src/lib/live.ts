@@ -1,6 +1,6 @@
 "use client"
 // Near-live dashboard. The sidebar (LiveSync in NavBar) fires LIVE_EVENT:
-//   - every minute while the tab is visible and nobody is typing (pages re-read their saved data),
+//   - every 3 minutes while the tab is visible and nobody is typing (pages re-read their saved data),
 //   - when you come back to the tab after a minute or more,
 //   - right after a data sync (every 10 minutes while the dashboard is open, or "Refresh all data now").
 // Pages subscribe with useLiveReload(reload). The reload must be SILENT: no loading spinner, no reset of

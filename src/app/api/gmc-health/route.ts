@@ -1,3 +1,4 @@
+import { memo, forget } from "@/lib/memo"
 import { NextRequest, NextResponse } from "next/server"
 import { unstable_cache } from "next/cache"
 import { getServiceClient } from "@/lib/supabase"
@@ -93,16 +94,21 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ today, stores: usage })
     }
     const [issues, changes, queued] = await Promise.all([
-      selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").not("issue_code", "like", "pending%").order("first_seen")).then((r) => onlyLiveProducts(r.filter(blocksShopping))),
+      // Kept 2 minutes in memory (the page reloads every few minutes; 9,000+ full rows each time was most of the Supabase egress, 15 Dec 2026)
+      memo("gmc-health-issues", 120_000, () => selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").not("issue_code", "like", "pending%").order("first_seen"))).then((r) => onlyLiveProducts(r.filter(blocksShopping))),
       selectAll("feed_changes", (q) => q.gte("planned_for", daysAgo(14)).order("created_at", { ascending: false }), 2000),
       selectAll("feed_changes", (q) => q.eq("status", "queued")),
     ])
     const acct = await accountWideCodes(issues)
-    const firstSync: Record<string, string> = {}
-    for (const s of GMC_STORES) {
-      const { data } = await db.from("gmc_issues").select("first_seen").eq("store", s).order("first_seen").limit(1)
-      if (data?.[0]) firstSync[s] = data[0].first_seen
-    }
+    // First sync day per store never changes once set: read once an hour
+    const firstSync = await memo("gmc-first-sync", 3_600_000, async () => {
+      const out: Record<string, string> = {}
+      for (const s of GMC_STORES) {
+        const { data } = await db.from("gmc_issues").select("first_seen").eq("store", s).order("first_seen").limit(1)
+        if (data?.[0]) out[s] = data[0].first_seen
+      }
+      return out
+    })
     const stores = await Promise.all(settings.map(async (s) => ({
       ...s,
       limit: dailyLimit(s),
@@ -172,6 +178,7 @@ export async function POST(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
   const b = await req.json().catch(() => ({}))
   const db = getServiceClient()
+  forget("gmc-") // any action here can change the issues: the next read is fresh
   try {
     if (b.action === "settings") {
       if (GMC_STORES.indexOf(b.store) < 0) return NextResponse.json({ error: "Unknown store" }, { status: 400 })
