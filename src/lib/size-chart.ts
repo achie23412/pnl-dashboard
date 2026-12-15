@@ -234,3 +234,43 @@ export async function relabelChart(store: string, gid: string, dry = false): Pro
   }
   return out
 }
+
+// Every product in a store whose size chart rows aren't in the store's chart format yet (owner, 15 Dec 2026), read in
+// bulk (a few calls per store, not one per product): the size_chart metaobjects plus the JSON chart metafields.
+export type ChartFix = { productId: string; title: string; handle: string; status: string; from: string[]; to: string[] }
+export async function chartsToRelabel(store: string): Promise<ChartFix[]> {
+  type P = { id: string; title: string; handle: string; status: string; hd: { value: string } | null; sup: { value: string } | null }
+  const products: P[] = []
+  for (let after: string | null = null, i = 0; i < 20; i++) {
+    const d: { products: { nodes: P[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(store, `query($a: String) { products(first: 250, after: $a) { nodes { id title handle status
+        hd: metafield(namespace: "custom", key: "hd_size_chart") { value }
+        sup: metafield(namespace: "${SUPPLIER_FIELD.namespace}", key: "${SUPPLIER_FIELD.key}") { value } }
+        pageInfo { hasNextPage endCursor } } }`, { a: after })
+    products.push(...d.products.nodes)
+    if (!d.products.pageInfo.hasNextPage) break
+    after = d.products.pageInfo.endCursor
+  }
+  const rowsByHandle = new Map<string, string[]>()
+  try {
+    for (let after: string | null = null, i = 0; i < 20; i++) {
+      const d: { metaobjects: { nodes: { handle: string; field: { value: string } | null }[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await gql(store, `query($t: String!, $a: String) { metaobjects(type: $t, first: 250, after: $a) { nodes { handle field(key: "rows") { value } } pageInfo { hasNextPage endCursor } } }`, { t: chartType(store), a: after })
+      for (const n of d.metaobjects.nodes) if (n.field?.value) rowsByHandle.set(n.handle, n.field.value.split("\n").filter((l) => l.trim()).map((l) => l.split("|")[0]))
+      if (!d.metaobjects.pageInfo.hasNextPage) break
+      after = d.metaobjects.pageInfo.endCursor
+    }
+  } catch { /* the type belongs to another app in this store: those charts can't be read or written here */ }
+  const out: ChartFix[] = []
+  for (const p of products) {
+    const from: string[] = []
+    const to: string[] = []
+    const add = (labels: string[]) => { const t = labels.map((s) => chartLabel(store, s)); if (t.some((x, i) => x !== labels[i])) { from.push(...labels); to.push(...t) } }
+    for (const mf of [p.hd, p.sup]) {
+      if (!mf?.value) continue
+      try { add(((JSON.parse(mf.value) as { rows?: { size: string }[] }).rows || []).map((r) => r.size)) } catch { /* not a chart */ }
+    }
+    const mo = rowsByHandle.get(p.handle)
+    if (mo) add(mo)
+    if (from.length) out.push({ productId: p.id.split("/").pop()!, title: p.title, handle: p.handle, status: p.status, from, to })
+  }
+  return out
+}

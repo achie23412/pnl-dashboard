@@ -1,3 +1,4 @@
+import { sizeFixFor, type SizeFix } from "@/lib/size-format"
 import { NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { checkLiveProduct, type LiveIssue } from "@/lib/gmc-check"
@@ -35,6 +36,8 @@ export type LiveListing = {
   alsoOn: string[]
   // Set when the variants have different prices or a sale shows more than 70% off (owner, 11 Dec 2026)
   priceFix: PriceFix | null
+  // Set when the size labels aren't in the store's one format (owner, 15 Dec 2026; lib/size-format.ts)
+  sizeFix: SizeFix | null
 }
 
 export type PriceFix = {
@@ -57,6 +60,7 @@ type RawProduct = {
   created_at?: string
   images: { src: string }[]
   variants: { price: string; compare_at_price: string | null; available: boolean }[]
+  options?: { name: string; values: string[] }[]
 }
 
 async function fetchStore(store: string, domain: string): Promise<{ products: RawProduct[]; error?: string; readAt?: string }> {
@@ -181,6 +185,7 @@ export async function GET() {
         issues,
         alsoOn: Array.from(others),
         priceFix,
+        sizeFix: sizeFixFor(p.options),
       })
     }
   }

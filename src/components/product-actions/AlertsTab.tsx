@@ -15,7 +15,7 @@ const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
-import { buildAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -128,6 +128,8 @@ export function AlertsTab() {
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
     if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield (or by ChatGPT when Higgsfield has no credits). The original is not changed. Takes 1 place in today's 15% batch.`
     if (ap.kind === "variants") return `Every variant to ${c}${ap.new_price} (one price for the whole product); compare-at moves with the price (same % off), max 70% off. Counts as 1 feed change.`
+    if (ap.kind === "chart") return "Size chart: only the size column is renamed to the store's format (S (UK 8/10) / S (US 4-6)); measurements stay the same. Not in the Google feed: no place in the 15%."
+    if (ap.kind === "sizes") return `Size labels to the store's one format${ap.size_map && Object.keys(ap.size_map).length ? ` (${Object.entries(ap.size_map).map(([a, b]) => `${a} → ${b}`).join(", ")})` : ""}, sizes put in order S → 5XL, size chart rows get the UK / US numbers. Same variants and IDs. Counts as 1 feed change.`
     if (ap.kind === "recheck") return "Re-check with Google: every flagged variant's page is opened on the live store first (must load, stay on the product, be in stock). Only if all work, the product is sent to Google again so it re-crawls the page (no price, title or photo change). If a page fails, nothing is sent and you see why."
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
@@ -208,7 +210,7 @@ export function AlertsTab() {
   const summary = (items: Alert[]) => Array.from(new Set(items.map((a) => a.store))).map((st) => {
     const xs = items.filter((a) => a.store === st)
     const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
-    return `${st}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
+    return `${st}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size format`, k("chart") && `${k("chart")} size chart`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
   }).join("\n")
   // One store (its Approve and apply button) or every ticked fix in every store (the button above the stores)
   const approveAndApply = async (list: Alert[], resume = false) => {
@@ -237,6 +239,10 @@ export function AlertsTab() {
     const ladders = fetch("/api/price-ladder", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { ladders?: LadderInput[] }) => (j.ladders || []) as LadderInput[]).catch(() => [] as LadderInput[])
     // Live listings with a must-fix problem (the old Listings page) are listing fixes too
     // readAt = when Shopify really sent each store's data (it is cached up to 15 minutes)
+    // Size charts still without the market number (owner only; others get nothing). Rides along with the listings.
+    const chartScan: Promise<ChartInput[]> = fetch("/api/size-charts/labels?scan=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { stores: [] }))
+      .then((j: { stores?: { store: string; products: Omit<ChartInput, "store">[] }[] }) => (j.stores || []).flatMap((x) => x.products.map((p) => ({ ...p, store: x.store }))))
+      .catch(() => [] as ChartInput[])
     const listings = fetch("/api/listings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {}))
       .then((j: { listings?: ListingInput[]; stores?: { store: string; readAt: string | null }[] }) => Object.assign(j.listings || [], { readAt: new Map((j.stores || []).map((x) => [x.store, x.readAt])) }))
       .catch(() => Object.assign([] as ListingInput[], { readAt: new Map<string, string | null>() }))
@@ -249,8 +255,8 @@ export function AlertsTab() {
     const seasons = Promise.all(Object.entries(COUNTRY_STORES).map(([c, stores]) =>
       fetch(`/api/season?view=categories&country=${c}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { categories?: CategorySeason[] }) => stores.map((st) => [st, j.categories || []] as const)).catch(() => [])))
       .then((x) => new Map<string, CategorySeason[]>(x.flat()))
-    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons])
-      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, ch, sea]) => {
+    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan])
+      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, ch, sea, charts]) => {
         const season = (store: string, title: string): SeasonHint | null => {
           const cat = categoryOf(title)
           const c = cat === "Other" ? null : (sea.get(store) || []).find((x) => x.category === cat)
@@ -275,8 +281,13 @@ export function AlertsTab() {
           const at = li.readAt.get(l.store)
           return !!at && ch.some((c) => c.store === l.store && c.product_id === String(l.id) && c.kind === "price" && c.at > at)
         }
+        // Same for size renames applied after the store data was read (the 15-minute store copy still shows the old sizes)
+        const sizedSince = (l: ListingInput) => {
+          const at = li.readAt.get(l.store)
+          return !!at && ch.some((c) => c.store === l.store && c.product_id === String(l.id) && c.kind === "title" && c.at > at)
+        }
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season }).filter(notWaiting), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...duplicateAlerts(pr.duplicates || [], signOf)])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season }).filter(notWaiting), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf)])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)
@@ -309,7 +320,8 @@ export function AlertsTab() {
       : kind === "duplicate" ? { eur: 0, score: 0, reasons: [a.why[0] || "bestseller"], trend: null }
       // Variant fixes rank by the product's real 30-day sales, then ad spend: the most-bought and most-clicked products
       // show the wrong price to the most shoppers (owner, 15 Dec 2026: "best ranking based on data")
-      : kind === "variants" ? (() => {
+      // Size format fixes the same way: best sellers first (owner, 15 Dec 2026)
+      : kind === "variants" || kind === "sizes" || kind === "chart" ? (() => {
           const rev = f ? f.revenue_30d : a.numbers?.revenue30 ?? 0, spend = f ? f.spend_30d : a.numbers?.spend30 ?? 0
           const at = Math.round(rev || spend)
           return { eur: at, score: at, reasons: [a.why[0] || "variant prices differ", rev ? `€${Math.round(rev)} sales in 30 days on this product` : spend ? `€${Math.round(spend)} ad spend in 30 days, no sales yet` : "no sales or ad spend in 30 days"], trend: null }

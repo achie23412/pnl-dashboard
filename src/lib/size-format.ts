@@ -47,3 +47,24 @@ export function chartLabel(store: string, size: string): string {
   const n = l && CHART[store]?.[l]
   return n ? `${l} (${n})` : l || size
 }
+
+// What a product's size option needs to be in the store's one format, or null when it is already right or can't be
+// done safely (shoes and waist sizes keep their numbers; labels we can't read, or two sizes that would get the same
+// name, are left for the owner). Same rules as the 15 Dec 2026 list.
+export type SizeFix = { option: string; from: string[]; to: string[]; map: Record<string, string>; reorder: boolean }
+export function sizeFixFor(options: { name: string; values: string[] }[] | undefined): SizeFix | null {
+  const o = (options || []).find((x) => SIZE_OPTION.test(x.name || ""))
+  if (!o || !o.values?.length) return null
+  const v = o.values.map((x) => String(x))
+  if (v.some((x) => /^\d+(\.\d+)?$/.test(x.trim()) || (/^(UK|EU|US|AU)\s*\d/i.test(x.trim()) && !x.includes("(")))) return null
+  if (v.some((x) => /^(one size|os)$/i.test(x.trim()))) return null
+  const mapped = v.map(letterSize)
+  if (mapped.some((x) => !x)) return null
+  const to = sortSizes(mapped as string[])
+  if (new Set(to).size !== to.length) return null
+  const reorder = to.some((x, i) => x !== mapped[i])
+  const map: Record<string, string> = {}
+  v.forEach((x, i) => { if (mapped[i] !== x) map[x] = mapped[i] as string })
+  if (!Object.keys(map).length && !reorder) return null
+  return { option: o.name, from: v, to, map, reorder }
+}

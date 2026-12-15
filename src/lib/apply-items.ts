@@ -92,6 +92,13 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
 
   if (it.kind === "recheck") return recheckPage(it, ids[0])
   if (it.kind === "sizes") return renameSizes(it, ids[0], google)
+  if (it.kind === "chart") {
+    const gid = `gid://shopify/Product/${ids[0]}`
+    const done = await relabelChart(it.store, gid)
+    const left = await relabelChart(it.store, gid, true) // read back: nothing left to change
+    if (left.length) return { id: it.id, ok: false, status: "failed", msg: `Read-back: chart still shows ${left.map((x) => x.from.join(", ")).join(" / ")}` }
+    return { id: it.id, ok: true, status: "applied", msg: done.length ? `Size chart: ${done.map((x) => x.to.join(", ")).join(" / ")}` : "Size chart already in format (or none)" }
+  }
 
   if (it.kind === "ladder") {
     const { data: ladder } = await getServiceClient().from("price_ladders").select("*").eq("id", it.ladder_id).single()

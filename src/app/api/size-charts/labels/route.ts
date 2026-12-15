@@ -2,17 +2,26 @@
 // ("S (UK 8/10)" in the UK / IE stores, "S (US 4-6)" in the US store; size-format.ts). Charts are not in the Google
 // feed, so this is no feed change. Measurements are never touched.
 //   GET  ?store=Carter%20%26%20Collins&after=<cursor>  → 40 products: the chart labels that would change (nothing written)
+//   GET  ?scan=1                                      → all stores at once, in bulk
 //   POST { store, confirm: true, ids: ["123", …] }      → rewrites those products' chart labels, then reads them back
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { gql } from "@/lib/variant-images"
-import { relabelChart } from "@/lib/size-chart"
+import { relabelChart, chartsToRelabel } from "@/lib/size-chart"
+import { ISSUE_STORES } from "@/lib/supplier-issues"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 export async function GET(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+  // ?scan=1 → every store's products whose chart labels still need the new format, in bulk (Product Actions list)
+  if (req.nextUrl.searchParams.get("scan")) {
+    const stores = await Promise.all(ISSUE_STORES.map(async (st) => {
+      try { return { store: st, products: await chartsToRelabel(st) } } catch (e) { return { store: st, products: [], error: e instanceof Error ? e.message : String(e) } }
+    }))
+    return NextResponse.json({ stores })
+  }
   const store = req.nextUrl.searchParams.get("store") || ""
   const after = req.nextUrl.searchParams.get("after")
   try {

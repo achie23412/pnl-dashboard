@@ -1,3 +1,4 @@
+import type { SizeFix } from "@/lib/size-format"
 // Product Alerts: turns Product Performance data (30 / 14 / 7 days and the 7
 // days before) into alerts that say what the issue is, why (the numbers) and
 // how to fix it (Ascend Drafting System SOP, rule numbers included).
@@ -84,7 +85,7 @@ export interface Alert {
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart"
   size_map?: Record<string, string> // "sizes": old size label → new label (one size format per store)
   old_price?: number; new_price?: number
   rule_id?: string; rule?: string
@@ -149,6 +150,7 @@ export function disapprovedAlerts(all: DisapprovedInput[]): Alert[] {
 export interface ListingInput {
   id: number; store: string; title: string; adminUrl: string; publishedAt?: string
   issues: { level: string; field: string; message: string; fix: string }[]
+  sizeFix?: SizeFix | null
   priceFix?: { prices: number[]; maxOff: number; target: number; targetFrom: string; compareAfter: number | null; compares?: (number | null)[]; compareTarget?: number | null } | null
 }
 
@@ -183,6 +185,51 @@ export function variantPriceAlerts(list: ListingInput[], sign: (store: string) =
       apply: { kind: "variants" as const, old_price: f.prices[0], new_price: f.target, rule: "One price, max 70% off", ...(mixedCmp ? { compare_at: f.compareTarget ?? null } : {}) },
     } satisfies Alert
   })
+}
+// Live products whose size labels aren't in the store's one format (owner, 15 Dec 2026: plain S, M, L, XL, 2XL… in
+// order; the size chart shows "S (UK 8/10)" / "S (US 4-6)"). Fixed through the normal batches, last of the needed
+// fixes (1 feed change each: Google sees the new size), so they spread over the next days within the 15%.
+export function sizeFormatAlerts(list: ListingInput[]): Alert[] {
+  return list.filter((l) => l.sizeFix).map((l) => {
+    const f = l.sizeFix!
+    const what = Object.keys(f.map).length ? `${f.from.join(", ")} → ${f.to.join(", ")}` : `order ${f.from.join(", ")} → ${f.to.join(", ")}`
+    return {
+      id: `sizes|${l.store}|${l.id}`,
+      severity: "info" as Severity,
+      store: l.store,
+      product: l.title,
+      product_ids: [String(l.id)],
+      rule: "One size format",
+      issue: `Size format: ${what}`,
+      why: [
+        "Every product in a store uses the same size labels (owner, 15 Dec 2026): plain S, M, L, XL, 2XL, 3XL… in that order, like the top competitors.",
+        "The size chart shows the market number next to the letter: S (UK 8/10) in the UK and Ireland, S (US 4-6) in the US.",
+      ],
+      fix: "Tick it and click the store's Approve and apply: the size names change (same variants and IDs, so Google keeps the offers), the sizes are put in order, and the size chart rows get the UK / US numbers. Counts toward today's 15%.",
+      caveat: "Closes by itself once the live store shows the new sizes (checked every 15 minutes).",
+      action: { href: l.adminUrl, label: "Open in Shopify →" },
+      apply: { kind: "sizes" as const, size_map: f.map, rule: "One size format" },
+    } satisfies Alert
+  })
+}
+// Size charts whose rows don't show the market number yet ("S" → "S (UK 8/10)", owner, 15 Dec 2026). The chart is not
+// in the Google feed, so these take no place in the 15%; a product that also needs a size rename gets its chart done
+// by that fix (onePerProduct).
+export interface ChartInput { store: string; productId: string; title: string; status: string; from: string[]; to: string[] }
+export function chartLabelAlerts(list: ChartInput[]): Alert[] {
+  return list.filter((c) => c.status === "ACTIVE").map((c) => ({
+    id: `chart|${c.store}|${c.productId}`,
+    severity: "info" as Severity,
+    store: c.store,
+    product: c.title,
+    product_ids: [c.productId],
+    rule: "One size format",
+    issue: `Size chart labels: ${c.from.join(", ")} → ${c.to.join(", ")}`,
+    why: ["The size chart shows the market number next to the letter (owner, 15 Dec 2026): S (UK 8/10) in the UK and Ireland, S (US 4-6) in the US. Measurements stay the same."],
+    fix: "Tick it and click the store's Approve and apply: only the chart's size column is renamed. Not in the Google feed, so it doesn't count toward the 15%.",
+    caveat: "Closes by itself once the chart shows the new labels.",
+    apply: { kind: "chart" as const, rule: "One size format" },
+  } satisfies Alert))
 }
 export function listingAlerts(list: ListingInput[]): Alert[] {
   return list.flatMap((l) => {
@@ -523,27 +570,31 @@ export const batchTier = (a: Alert): number => {
   if (k === "fix") return 0
   if (k === "republish") return 1 // a product that sells but is offline loses sales every day
   if (k === "variants") return 7
+  if (k === "sizes") return 7.5 // after every price fix, before bestseller duplicates (owner, 15 Dec 2026)
+  if (k === "chart") return 7.6
   if (k === "raise" && a.rule === "Losing money on every sale") return 2
   if (k === "draft") return a.severity === "critical" ? 3 : 5
   if (k === "ladder") return 4
   if (k === "duplicate") return 8
   return 6
 }
-export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate"
+export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate" && actionOf(a) !== "chart"
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "duplicate" | "republish" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
   a.id.startsWith("back-live|") ? "republish"
   : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
   : a.id.startsWith("dup|") ? "duplicate"
   : a.id.startsWith("variants|") ? "variants"
+  : a.id.startsWith("sizes|") ? "sizes"
+  : a.id.startsWith("chart|") ? "chart"
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", duplicate: "Duplicate", republish: "Back live", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -653,7 +704,7 @@ export interface DraftedChange { at: string; store: string; product: string; pro
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
-  const order: Record<ActionKind, number> = { draft: 0, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, duplicate: 6, watch: 5 }
+  const order: Record<ActionKind, number> = { draft: 0, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, sizes: 4, chart: 4.5, duplicate: 6, watch: 5 }
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
   // An exact price raise sets EVERY variant to the same new price, compare-at moving with it (max 70% off: lib/product-apply
@@ -704,6 +755,8 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     if (kind === "watch") continue
     // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
+    // Size chart labels aren't in the Google feed: always today, no place in the 15%
+    if (kind === "chart") { out.set(a.id, "today"); continue }
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
     if (left[a.store] === undefined) { left[a.store] = batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left; drafts[a.store] = r.draftsLeft }
