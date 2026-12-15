@@ -214,6 +214,20 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
       const err = r.productOptionsReorder.userErrors
       if (err.length) return fail(`Shopify reorder: ${err.map((e) => e.message).join("; ")}`)
       reorderSaid = JSON.stringify({ sent: o, got: r.productOptionsReorder.product?.options.map((x) => [x.name, x.optionValues.map((v) => v.name)]) }).slice(0, 600)
+      // Where the size order follows the variants' positions, the options call is ignored: put the variants in
+      // order too (colour order kept, sizes S → 5XL inside each colour). Same variants and IDs, only positions move.
+      const V = `query($id: ID!) { product(id: $id) { variants(first: 250) { nodes { id position selectedOptions { name value } } } } }`
+      const vs = ((await gql(it.store, V, { id: gid })) as { product: { variants: { nodes: { id: string; position: number; selectedOptions: { name: string; value: string }[] }[] } } }).product.variants.nodes
+      const rankOf = (v: (typeof vs)[number]) => cur.map((x) => {
+        const val = v.selectedOptions.find((so) => so.name === x.name)?.value || ""
+        return x.id === opt.id ? order.indexOf(val) : x.optionValues.findIndex((ov) => ov.name === val)
+      })
+      const sorted = [...vs].sort((a, b) => { const ra = rankOf(a), rb = rankOf(b); for (let k = 0; k < ra.length; k++) if (ra[k] !== rb[k]) return ra[k] - rb[k]; return 0 })
+      if (sorted.some((v, k) => v.id !== vs[k].id)) {
+        const BR = `mutation($pid: ID!, $p: [ProductVariantPositionInput!]!) { productVariantsBulkReorder(productId: $pid, positions: $p) { userErrors { field message } } }`
+        const br = (await gql(it.store, BR, { pid: gid, p: sorted.map((v, k) => ({ id: v.id, position: k + 1 })) })) as { productVariantsBulkReorder: { userErrors: { message: string }[] } }
+        if (br.productVariantsBulkReorder.userErrors.length) return fail(`Shopify variant reorder: ${br.productVariantsBulkReorder.userErrors.map((e) => e.message).join("; ")}`)
+      }
     }
   }
   // Read back from the live store before calling it done
