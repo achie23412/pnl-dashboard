@@ -14,7 +14,7 @@ import { useEffect, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { tokenize, detectCategory, type OppStatus } from "@/lib/opportunity-engine"
 import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
-import { salesMix, sellsBoost, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
+import { salesMix, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
 import { SalesMixTable } from "@/components/SalesMixTable"
 
 export type PlannerOpp = {
@@ -58,6 +58,7 @@ type CatPlan = {
   ownRevenue: number
   ownRoas: number | null
   live: number
+  soldShare: number // share of the store's units sold (last 30 days), 0 = under 3 units
   season: CategorySeason | null
   cap: number
   why: string[]
@@ -197,7 +198,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     </div>
                   )}
                   <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. What sells (units, last 30 days): a type with 10% of the store's units → ×1.3, 20% → ×1.6, 30%+ → ×1.9 (needs 3+ units); inside a type, the slots are split between men / women like your own sales of that type. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
+                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Slots per type: half competitor demand (with the rules above), half your own sales (the type's share of the store's units, last 30 days, 3+ units, same season factor); inside a type, the slots are split between men / women like your own sales of that type. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
                   </div>
                 </div>
               )}
@@ -283,7 +284,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   else {
     const top = mix.rows.filter((r) => r.units >= 3).slice(0, 3).map((r) => `${GENDER_LABEL[r.gender].toLowerCase()} ${r.category.toLowerCase()} (${Math.round(r.share * 100)}%)`)
     const g = mix.genders.filter((x) => x.gender !== "unknown").map((x) => `${GENDER_LABEL[x.gender]} ${Math.round(x.share * 100)}%`).join(" · ")
-    notes.push(`What sells in ${store} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. These types get more slots, and inside each type the batch is split between men and women like your sales of that type.`)
+    notes.push(`What sells in ${store} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. Half of the slots follow these sales, and inside each type the batch is split between men and women like your sales of that type.`)
   }
 
   // Category weights
@@ -304,8 +305,8 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       else why.push(`your ROAS ${roas?.toFixed(1)}x, ok`)
     } else why.push("not enough of your own data yet")
     const sold = typeSold.get(category)
-    const sb = sellsBoost(sold ? { gender: "unknown", category, products: 0, units: sold.units, revenue: 0, spend: 0, roas: null, share: sold.share } : undefined)
-    if (sb > 1) { mult *= sb; why.push(`sells: ${sold!.units} units (${Math.round(sold!.share * 100)}% of the store) → ×${sb.toFixed(1)}`) }
+    const soldShare = sold && sold.units >= 3 ? sold.share : 0
+    if (soldShare > 0) why.push(`sells: ${sold!.units} units (${Math.round(soldShare * 100)}% of the store)`)
     const sea = seasonOf.get(category)
     const sw = seasonWeight(sea)
     if (a.seasons.length) { mult *= sw.mult; why.push(sw.why) }
@@ -315,7 +316,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     if (urgent) why.push(`${urgent} with a launch deadline in this period`)
     const comp = list.reduce((s, o) => s + o.competitor_count, 0)
     why.unshift(`${comp} competitor listings`)
-    cats.push({ category, slots: 0, candidates: list.length, urgent, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, season: sea || null, cap: 0, why })
+    cats.push({ category, slots: 0, candidates: list.length, urgent, soldShare, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, season: sea || null, cap: 0, why })
   })
 
   // Allocate slots by weight (largest remainder), max 40% per category; deadline items first inside each type
@@ -332,6 +333,16 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   // a slot up front (that used the whole batch on seasonal types and left the best sellers out,
   // 15 Dec 2026); inside each type they still go first.
   let left = amount
+  // Weight = half competitor demand (with your ROAS, season and coverage rules), half your own sales:
+  // a type's share of the store's units, with the same season factor. A big pool of ideas no longer
+  // outweighs the type that sells most (Kevin, 15 Dec 2026). No sales yet in this store → demand only.
+  const dSum = cats.reduce((n, c) => n + c.demand, 0) || 1
+  const sSum = cats.reduce((n, c) => n + c.soldShare * (a.seasons.length ? seasonWeight(c.season || undefined).mult : 1), 0)
+  for (const c of cats) {
+    const dShare = c.demand / dSum
+    const sShare = sSum > 0 ? (c.soldShare * (a.seasons.length ? seasonWeight(c.season || undefined).mult : 1)) / sSum : 0
+    c.demand = sSum > 0 ? 0.5 * dShare + 0.5 * sShare : dShare
+  }
   const totalW = cats.reduce((s, c) => s + c.demand, 0) || 1
   const base = cats.map((c) => ({ c, exact: (amount * c.demand) / totalW }))
   for (const b of base) {
