@@ -62,3 +62,20 @@ export function alignedCompareAt(variants: { price: number; compareAt: number | 
   const ranked = Array.from(count.entries()).sort((a, b) => b[1] - a[1] || (a[0] ?? 0) - (b[0] ?? 0))
   return ranked[0][0]
 }
+
+// New products (owner, 15 Dec 2026): the compare-at is exactly 40%, 50%, 60% or 70% off, or none, from what the
+// competitor we copy shows: their % off goes to the nearest of none/40/50/60/70 (under 20% off = none, over 70% = 70).
+// Competitor has no compare-at = we have none. Ends in .95, never over 70% off.
+// Risk flag (MARKETING_PSYCHOLOGY.md DP-05, High): a "was" price a new product was never sold at; the owner chose this.
+export const LAUNCH_OFF = [0, 40, 50, 60, 70]
+export function launchOffPct(srcPrice: number | null | undefined, srcCompareAt: number | null | undefined): number {
+  const pct = offPct(Number(srcPrice) || 0, srcCompareAt)
+  if (!(Number(srcPrice) > 0) || pct <= 0) return 0
+  return LAUNCH_OFF.reduce((best, x) => (Math.abs(x - pct) < Math.abs(best - pct) ? x : best), 0)
+}
+export function launchCompareAt(price: number, srcPrice: number | null | undefined, srcCompareAt: number | null | undefined): number | null {
+  const pct = launchOffPct(srcPrice, srcCompareAt)
+  if (!pct || !(price > 0)) return null
+  const c = Math.min(end95(price / (1 - pct / 100)), compareAtCap(price))
+  return c > price + 0.005 ? c : null
+}

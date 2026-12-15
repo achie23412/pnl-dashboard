@@ -3,11 +3,11 @@
 // ("product-quotations"); USAdrop fills in the price per item (incl. shipping, USD) and whether it's in stock, on
 // the /quotations page with their supplier login. From that quote the listing gets:
 //   sale price  = 30% COGS, ending in 4.95 / 9.95 (COGS kept at 28-32%) in the store's currency, at today's ECB rate (no rate = no price, never a guess)
-//   compare-at  = the source product's own % off on that price (max 70% off); the source has none = no compare-at
+//   compare-at  = the source's % off rounded to 40/50/60/70% (owner, 15 Dec 2026); the source has none = no compare-at
 // A Google listing draft is only made once its product is quoted and in stock (listing-workflow "draft").
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { followCompareAt, cogsPrice } from "@/lib/sale-cap"
+import { launchCompareAt, cogsPrice } from "@/lib/sale-cap"
 
 const KV = "product-quotations"
 export const QUOTE_COGS_TARGET = 0.30 // owner: sale price at 28-32% COGS, aim for 30%
@@ -111,7 +111,7 @@ export function priceFromQuote(q: ProductQuote, rates: Awaited<ReturnType<typeof
   let compare_at: number | null = null
   let off_pct: number | null = null
   if (q.src_price && q.src_compare_at) {
-    compare_at = followCompareAt(q.src_price, q.src_compare_at, sale)
+    compare_at = launchCompareAt(sale, q.src_price, q.src_compare_at) // 40/50/60/70% off or none (owner, 15 Dec 2026)
     off_pct = compare_at ? Math.round((1 - sale / compare_at) * 100) : null
   }
   return { currency, cogs, sale, compare_at, off_pct, cogs_pct: Math.round((cogs / sale) * 1000) / 10, rate_date: rates.date }

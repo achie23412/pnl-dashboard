@@ -7,9 +7,32 @@ import {
   importToShopify,
   handleFromUrl,
   productIdFromAdminUrl,
+  applyPriceRule,
   type PriceRule,
   type SourceProduct,
+  type LaunchPrice,
 } from "@/lib/shopify-import"
+import { end495, launchCompareAt } from "@/lib/sale-cap"
+import { loadQuotes, quoteKey, usdRates, priceFromQuote } from "@/lib/product-quotes"
+
+// Launch price (owner, 15 Dec 2026: new products go in right in one go). One price and one compare-at for every
+// variant. USAdrop quoted it: 30% COGS (28-32%, ends in 4.95 / 9.95). Not quoted yet: the competitor's lowest variant
+// price after the chosen price rule, as the stand-in, ending in 4.95 / 9.95 (never a guessed COGS). Compare-at: the
+// competitor's % off rounded to 40/50/60/70%, or none when they show none.
+async function launchPrice(store: string, sourceUrl: string, src: SourceProduct, rule: PriceRule): Promise<{ launch: LaunchPrice | null; note: string; unitUsd: number | null }> {
+  const vs = (src.variants || []).filter((v) => Number(v.price) > 0)
+  const cheapest = [...vs].sort((a, b) => Number(a.price) - Number(b.price))[0]
+  if (!cheapest) return { launch: null, note: "no source price", unitUsd: null }
+  const srcP = Number(cheapest.price), srcC = Number(cheapest.compare_at_price) || null
+  const q = (await loadQuotes().catch(() => [])).find((x) => x.id === quoteKey(store, sourceUrl))
+  if (q?.unit_usd && q.unit_usd > 0) {
+    const pr = priceFromQuote({ ...q, src_price: srcP, src_compare_at: srcC }, await usdRates())
+    if (pr) return { launch: { price: pr.sale, compareAt: pr.compare_at }, note: `price ${pr.sale.toFixed(2)} ${pr.currency} = 30% COGS from USAdrop's quote $${q.unit_usd}${pr.compare_at ? `, compare-at ${pr.compare_at.toFixed(2)} (${pr.off_pct}% off)` : ", no compare-at"}`, unitUsd: q.unit_usd }
+  }
+  const price = end495(applyPriceRule(srcP, rule))
+  const compareAt = launchCompareAt(price, srcP, srcC)
+  return { launch: { price, compareAt }, note: `price ${price.toFixed(2)} = competitor price stand-in (no USAdrop quote yet; the 30% COGS rule takes over once quoted)${compareAt ? `, compare-at ${compareAt.toFixed(2)}` : ", no compare-at"}`, unitUsd: null }
+}
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 
 export const maxDuration = 60
@@ -181,7 +204,10 @@ export async function POST(req: NextRequest) {
 
     try {
       const tags = ["dashboard-import", ...(job.opportunity_id ? [`opportunity-${job.opportunity_id}`] : [])]
-      const res = await importToShopify(job.store, body.product, rule, tags)
+      const lp = await launchPrice(job.store, job.source_url, body.product, rule)
+      const res = await importToShopify(job.store, body.product, rule, tags, lp.launch)
+      // Quoted: the quote becomes this product's USAdrop price, so COGS is right from the first order
+      if (!res.existed && lp.unitUsd) await db.from("usadrop_prices").upsert({ store: job.store, product_id: res.productId, title: body.product.title, price_usd: lp.unitUsd, updated_at: new Date().toISOString(), updated_by: "import-quote" }, { onConflict: "store,product_id" }).then(() => null, () => null)
       // Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the import.
       if (!res.existed) {
         await fetchSourceJson(job.source_url)
@@ -196,7 +222,7 @@ export async function POST(req: NextRequest) {
         .single()
       if (job.opportunity_id) {
         await db.from("opportunities").update({ status: "imported", updated_at: new Date().toISOString() }).eq("id", job.opportunity_id)
-        await addHistory(db, job.opportunity_id, "importing", "imported", res.existed ? `Product already existed in ${job.store} (same handle); linked ${res.productId}, nothing duplicated.` : `Imported as DRAFT into ${job.store}: ${res.productId}.`)
+        await addHistory(db, job.opportunity_id, "importing", "imported", res.existed ? `Product already existed in ${job.store} (same handle); linked ${res.productId}, nothing duplicated.` : `Imported as DRAFT into ${job.store}: ${res.productId} · ${lp.note}.`)
       }
       return NextResponse.json({ job: done, existed: res.existed })
     } catch (e: unknown) {

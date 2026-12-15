@@ -3,6 +3,7 @@ import { SIZE_OPTION, SIZE_ORDER, sortSizes, standardSize } from "@/lib/size-for
 // (/products/<handle>.json) into one of our stores via the Admin API.
 // Always created as DRAFT. Never published here.
 import { cappedCompareAt } from "@/lib/sale-cap"
+export type LaunchPrice = { price: number; compareAt: number | null }
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 
@@ -64,7 +65,8 @@ export function adminUrl(store: string, productId: string | number): string | nu
 }
 
 // Build the Admin API payload. Vendor is our store (never the competitor's brand).
-export function buildShopifyPayload(src: SourceProduct, store: string, rule: PriceRule, extraTags: string[]) {
+// launch: one price and one compare-at for every variant (owner, 15 Dec 2026: new products go in right in one go)
+export function buildShopifyPayload(src: SourceProduct, store: string, rule: PriceRule, extraTags: string[], launch?: LaunchPrice | null) {
   const srcTags = Array.isArray(src.tags) ? src.tags : (src.tags || "").split(",").map((t) => t.trim()).filter(Boolean)
   // One size format per store (owner, 15 Dec 2026): plain letters S, M, L, XL, 2XL… on the size option (XXL → 2XL,
   // "8/10 (S)" → S, "S(4-6)" → S), in the standard order. Skipped when two sizes would get the same name.
@@ -77,8 +79,8 @@ export function buildShopifyPayload(src: SourceProduct, store: string, rule: Pri
   const rank = (v: NonNullable<SourceProduct["variants"]>[number]) => { const x = sizeIdx >= 0 ? sz([v.option1, v.option2, v.option3][sizeIdx], sizeIdx) : undefined; const i = x ? SIZE_ORDER.indexOf(x) : -1; return i < 0 ? 99 : i }
   const srcVariants = okSizes && sizeIdx >= 0 ? [...(src.variants || [])].sort((a, b) => rank(a) - rank(b)) : src.variants || []
   const variants = srcVariants.map((v) => {
-    const price = applyPriceRule(Number(v.price) || 0, rule)
-    const cmp = v.compare_at_price != null && Number(v.compare_at_price) > 0 ? applyPriceRule(Number(v.compare_at_price), rule) : null
+    const price = launch ? launch.price : applyPriceRule(Number(v.price) || 0, rule)
+    const cmp = launch ? launch.compareAt : v.compare_at_price != null && Number(v.compare_at_price) > 0 ? applyPriceRule(Number(v.compare_at_price), rule) : null
     return {
       option1: sz(v.option1, 0),
       option2: sz(v.option2, 1),
@@ -131,7 +133,7 @@ async function shopifyFetch(domain: string, token: string, path: string, init?: 
 
 // Create the draft, unless a product with the same handle already exists in the
 // store (e.g. a retry after a timeout, or imported earlier via Kopy): then link it.
-export async function importToShopify(store: string, src: SourceProduct, rule: PriceRule, extraTags: string[]): Promise<ImportResult> {
+export async function importToShopify(store: string, src: SourceProduct, rule: PriceRule, extraTags: string[], launch?: LaunchPrice | null): Promise<ImportResult> {
   const cfg = SHOPIFY_STORES[store]
   if (!cfg) throw new Error(`Unknown store "${store}"`)
   const token = await getShopifyToken(cfg.domain, cfg.envKey)
@@ -157,7 +159,7 @@ export async function importToShopify(store: string, src: SourceProduct, rule: P
 
   const created = await shopifyFetch(cfg.domain, token, "products.json", {
     method: "POST",
-    body: JSON.stringify(buildShopifyPayload(src, store, rule, extraTags)),
+    body: JSON.stringify(buildShopifyPayload(src, store, rule, extraTags, launch)),
   })
   if (!created.ok) throw new Error(`Shopify ${created.status}: ${created.text.slice(0, 300)}`)
   const id = (created.json as { product?: { id: number } })?.product?.id
