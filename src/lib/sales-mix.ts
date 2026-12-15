@@ -40,8 +40,19 @@ export const GENDER_LABEL: Record<MixGender, string> = { men: "Men", women: "Wom
 export function productGender(title: string): MixGender {
   return (detectGender(title) as MixGender | null) || "unknown"
 }
+// Footwear and other nouns the opportunity categories do not know yet (W&F sells men's clogs and
+// trainers: they landed in "Other"). Only used here, so existing opportunity groups keep their keys.
+const EXTRA_NOUNS: [RegExp, string][] = [
+  [/\b(clogs?|trainers?|slip-ons?|mules?|flats|pumps|moccasins?|sneaker|espadrilles?|brogues?|derby|oxfords?)\b/, "Shoes"],
+  [/\b(sweatpants|cargos?|slacks)\b/, "Trousers"],
+  [/\b(quarter-zip|half-zip|zip-up)\b/, "Knitwear"],
+]
 export function productCategory(title: string): string {
-  return detectCategory(tokenize(title), null) || "Other"
+  const c = detectCategory(tokenize(title), null)
+  if (c) return c
+  const t = title.toLowerCase().replace(/[’']/g, "")
+  for (const [re, cat] of EXTRA_NOUNS) if (re.test(t)) return cat
+  return "Other"
 }
 
 export function salesMix(products: MixProduct[], store: string): SalesMix {
