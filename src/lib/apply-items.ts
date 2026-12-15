@@ -205,7 +205,10 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
       const ids = order.map((n) => opt.optionValues[names.indexOf(n)].id)
       const R = `mutation($pid: ID!, $o: [OptionReorderInput!]!) { productOptionsReorder(productId: $pid, options: $o) { userErrors { field message } } }`
       // Shopify needs every option in the call: the others keep their own order
-      const o = all.map((x) => ({ id: x.id, values: (x.id === opt.id ? ids : x.optionValues.map((v) => v.id)).map((id) => ({ id })) }))
+      // By name (ids alone are accepted but ignored by Shopify); the renamed sizes are read again first
+      const cur = await read()
+      const byId = new Map(cur.flatMap((x) => x.optionValues.map((v) => [v.id, v.name] as [string, string])))
+      const o = cur.map((x) => ({ name: x.name, values: (x.id === opt.id ? ids.map((id) => byId.get(id) || "") : x.optionValues.map((v) => v.name)).map((name) => ({ name })) }))
       const r = (await gql(it.store, R, { pid: gid, o })) as { productOptionsReorder: { userErrors: { message: string }[] } }
       const err = r.productOptionsReorder.userErrors
       if (err.length) return fail(`Shopify reorder: ${err.map((e) => e.message).join("; ")}`)
