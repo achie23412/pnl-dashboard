@@ -547,6 +547,9 @@ export async function GET(req: NextRequest) {
       for (const s of suggestions) {
         const key = `${s.product_name}::${s.store}`
         const lastChange = changeMap.get(key)
+        // No sales in the last 30 days: no orders to protect, so no 7-day wait (owner, 15 Dec 2026: "skip for
+        // no-sales"). Products with sales keep the wait and the small steps.
+        if (lastChange && !((s.metrics?.units_sold || 0) > 0)) continue
         if (lastChange) {
           const cooldownEnd = new Date(new Date(lastChange).getTime() + 7 * 86400000)
           s.cooldown_until = cooldownEnd.toISOString()
@@ -622,7 +625,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json()
-  const { product_name, store, old_price, new_price, change_pct, rule, target_price, all_steps, urgent } = body
+  const { product_name, store, old_price, new_price, change_pct, rule, target_price, all_steps, urgent, no_sales } = body
 
   if (!product_name || !store || !old_price || !new_price) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
@@ -643,7 +646,8 @@ export async function POST(req: NextRequest) {
     .limit(1)
 
   // Urgent (loses money on every sale) skips the 7-day wait: the Shopify price is already written when this logs it
-  if (recent && recent.length > 0 && !urgent) {
+  // No sales in 30 days skips it too (owner, 15 Dec 2026)
+  if (recent && recent.length > 0 && !urgent && !no_sales) {
     const cooldownEnd = new Date(new Date(recent[0].created_at).getTime() + 7 * 86400000)
     return NextResponse.json({
       error: `Price was changed on ${new Date(recent[0].created_at).toLocaleDateString()}. Cooldown until ${cooldownEnd.toLocaleDateString()}.`,

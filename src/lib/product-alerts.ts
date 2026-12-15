@@ -92,6 +92,7 @@ export interface ApplyPayload {
   target_price?: number | null; all_steps?: { price: number }[]
   ladder_id?: number
   urgent?: boolean // loses money on every sale: skips the 7-day wait when it's logged
+  no_sales?: boolean // no sales in 30 days: skips the 7-day wait too (owner, 15 Dec 2026)
   compare_at?: number | null // "variants": one compare-at for every variant (null = no sale shown); absent = each follows its own % off
 }
 
@@ -646,7 +647,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       fix: `Tick it and click the store's Approve and apply: the new price goes to Shopify on every variant${(p.all_steps?.length || 0) > 1 && p.target_price ? ", and a Price Ladder starts (each next step goes by itself after 7 days, if orders held)" : ""}.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Counts toward today's 15%.`,
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
-      apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [] },
+      apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [], ...(!((p.metrics?.units_sold || 0) > 0) ? { no_sales: true } : {}) },
       numbers: { spend30: p.metrics.ad_spend, revenue30: p.metrics.ad_spend * p.metrics.roas, units30: p.metrics.units_sold, beRoas: p.metrics.be_roas },
     } satisfies Alert
   })
