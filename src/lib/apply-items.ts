@@ -5,13 +5,16 @@
 //            (moves with the price, same % off, max 70%: lib/sale-cap.ts); saved like Apply on the Prices tab (7-day wait, ladders)
 //  - ladder: same price change to the ladder's next step, then the ladder moves one step
 //  - variants: every variant to one price, compare-at lowered to max 70% off (owner, 11 Dec 2026)
+//  - recheck: Google couldn't open the product page (landing_page_error): check every flagged variant's page live,
+//             then send the product to Google again (tag added and removed in Shopify, which the feed app syncs)
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
 import { findProductIds, setPrice, applyLadderStep } from "@/lib/product-apply"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { getServiceClient } from "@/lib/supabase"
-import type { ApplyPayload } from "@/lib/product-alerts"
+import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
+import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 
 export interface ApplyItem extends ApplyPayload { id: string; store: string; product: string | null; product_ids: string[] }
 export interface ApplyResult { id: string; ok: boolean; status: "applied" | "queued" | "failed"; msg: string }
@@ -84,6 +87,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     return { id: it.id, ok: true, status: "applied", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note} · ` : ""}live again` }
   }
 
+  if (it.kind === "recheck") return recheckPage(it, ids[0])
+
   if (it.kind === "ladder") {
     const { data: ladder } = await getServiceClient().from("price_ladders").select("*").eq("id", it.ladder_id).single()
     if (!ladder) return { id: it.id, ok: false, status: "failed", msg: "Ladder not found" }
@@ -128,3 +133,37 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   return { id: it.id, ok: true, status: "applied", msg: `Price ${oldP} → ${newP}${extra}` }
 }
 
+
+// "Product page unavailable" in Google (owner, 15 Dec 2026). Nothing is sent unless every flagged variant's page works
+// now: it loads (200), stays on the product (no redirect to another page) and the variant is in stock. Then the
+// product is touched in Shopify (a tag added and removed again, nothing else changes) so the feed app sends it to
+// Google again and Google re-crawls the page. Not a feed change (no price, title, photo or status changes).
+async function recheckPage(it: ApplyItem, pid: string): Promise<ApplyResult> {
+  const fail = (msg: string): ApplyResult => ({ id: it.id, ok: false, status: "failed", msg })
+  const domain = ISSUE_DOMAINS[it.store]
+  if (!domain) return fail("Not a Google store")
+  const { data: rows } = await getServiceClient().from("gmc_issues").select("offer_id,issue_code").eq("store", it.store).eq("product_id", pid)
+    .eq("severity", "DISAPPROVED").is("resolved_on", null)
+  const vids = Array.from(new Set((rows || []).filter((r) => RECHECK_CODES.has(r.issue_code)).map((r) => String(r.offer_id).split("_").pop() || "").filter(Boolean)))
+  if (!vids.length) return fail("Google no longer lists a page error for this product: nothing to send")
+  const { product } = await shopify<{ product: { handle: string; status: string; tags: string; variants: { id: number }[] } }>(it.store, `products/${pid}.json?fields=handle,status,tags,variants`)
+  if (product.status !== "active") return fail(`The product is ${product.status} in Shopify: put it live first, or leave it drafted`)
+  const UA = { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard page check)" }
+  const js = await fetch(`https://${domain}/products/${product.handle}.js`, { headers: UA, cache: "no-store", signal: AbortSignal.timeout(20000) })
+  if (!js.ok) return fail(`The product page doesn't load on ${domain} (HTTP ${js.status})`)
+  const live = (await js.json()) as { variants: { id: number; available: boolean; title: string }[] }
+  const problems: string[] = []
+  for (const v of vids) {
+    const sv = live.variants.find((x) => String(x.id) === v)
+    if (!sv) { problems.push(`variant ${v} is no longer in the product`); continue }
+    if (!sv.available) problems.push(`${sv.title} is out of stock`)
+    const r = await fetch(`https://${domain}/products/${product.handle}?variant=${v}`, { headers: UA, cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(20000) })
+    if (!r.ok) problems.push(`${sv.title}: page answers HTTP ${r.status}`)
+    else if (!new URL(r.url).pathname.endsWith(`/products/${product.handle}`)) problems.push(`${sv.title}: page sends shoppers to ${new URL(r.url).pathname}`)
+  }
+  if (problems.length) return fail(`Not sent to Google, the page still has a problem: ${problems.join("; ")}`)
+  const tags = product.tags || ""
+  await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), tags: [tags, "gmc-recheck"].filter(Boolean).join(", ") } } })
+  await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), tags } } })
+  return { id: it.id, ok: true, status: "applied", msg: `All ${vids.length} flagged page${vids.length === 1 ? "" : "s"} load and are in stock; sent to Google again for a re-crawl (usually 1–3 days)` }
+}

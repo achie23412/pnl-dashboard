@@ -84,7 +84,7 @@ export interface Alert {
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck"
   old_price?: number; new_price?: number
   rule_id?: string; rule?: string
   target_price?: number | null; all_steps?: { price: number }[]
@@ -97,7 +97,12 @@ export interface ApplyPayload {
 export interface DisapprovedInput {
   store: string; product_id: string; title: string; reasons: string[]; variants: number; colours: string[]; first_seen: string; fix: string; fix_url: string
   account?: boolean
+  codes?: string[]
 }
+// Google couldn't open the product page when it crawled it (owner, 15 Dec 2026: "make this fixable via product
+// actions"). When the page works again, the fix is to send the product to Google again so it re-crawls the page.
+export const RECHECK_CODES = new Set(["landing_page_error", "mobile_landing_page_error"])
+export const recheckable = (d: DisapprovedInput) => !d.account && !!d.codes?.length && d.codes.every((c) => RECHECK_CODES.has(c))
 export function disapprovedAlerts(all: DisapprovedInput[]): Alert[] {
   // Account problem (Google rejected the store itself): one alert per store, never a draft per product
   const acct: Record<string, DisapprovedInput[]> = {}
@@ -129,9 +134,12 @@ export function disapprovedAlerts(all: DisapprovedInput[]): Alert[] {
       `Google: ${d.reasons.join(", ") || "see GMC Health"}`,
       `Open since ${d.first_seen}`,
     ],
-    fix: d.fix,
-    caveat: "Clears by itself once Google approves the product (synced hourly).",
+    fix: recheckable(d)
+      ? "Tick it and click the store's Approve and apply: the dashboard first opens every flagged variant's page on the live store (it must load, stay on the product and be in stock). Only then is the product sent to Google again (a Shopify update the feed app syncs), so Google re-crawls the page. If a page doesn't work, nothing is sent and you see why."
+      : d.fix,
+    caveat: recheckable(d) ? "Google usually re-checks within 1–3 days; the alert clears by itself once it approves the product (synced hourly)." : "Clears by itself once Google approves the product (synced hourly).",
     action: { href: d.fix_url, label: "Fix disapproved product →" },
+    ...(recheckable(d) ? { apply: { kind: "recheck" as const, rule: "Re-check product page with Google" } } : {}),
   }))]
 }
 
