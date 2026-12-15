@@ -77,8 +77,8 @@ export function AlertsTab() {
   // it keeps going; several stores run side by side. Progress counts only what Shopify confirmed.
   type SharedRun = { store: string; total: number; ok: number; failed: number; busy: string[]; queued: string[]; results: Record<string, { ok: boolean; msg: string }>; stale?: boolean; finished?: boolean; updated_at?: string }
   type ChangedRow = { product_id: string; title: string | null; kind: string; old_value: string | null; new_value: string | null; reason: string | null; applied_at: string | null }
-  const [shared, setShared] = useState<{ runs: SharedRun[]; changed: Record<string, ChangedRow[]> }>({ runs: [], changed: {} })
-  const loadShared = () => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setShared({ runs: j.runs || [], changed: j.changed || {} }) }).catch(() => {})
+  const [shared, setShared] = useState<{ runs: SharedRun[]; changed: Record<string, ChangedRow[]>; charts?: Record<string, number> }>({ runs: [], changed: {} })
+  const loadShared = () => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setShared({ runs: j.runs || [], changed: j.changed || {}, charts: j.charts || {} }) }).catch(() => {})
   const running = shared.runs.filter((r) => !r.stale && !r.finished)
   const anyRunning = running.length > 0
   useEffect(() => {
@@ -344,7 +344,7 @@ export function AlertsTab() {
   // Today's batch per store: every feed change (draft, fix, raise) in rank order until the store's 15% room is used
   // Today's 30 (override) counts what already changed today, so a finished store doesn't refill
   // Only needed fixes get a place; optional ones never use the store's room
-  const plan = planToday(open.filter(batchNeeded), room, appliedOk)
+  const plan = planToday(open.filter(batchNeeded), room, appliedOk, (store) => shared.charts?.[store] || 0)
   const inBatch = (a: Alert) => batchNeeded(a) && plan.get(a.id) !== "tomorrow"
   const batchStores = Array.from(new Set(open.map((a) => a.store))).sort((x, y) =>
     open.filter((a) => a.store === y && inBatch(a)).reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -

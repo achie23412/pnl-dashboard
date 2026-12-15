@@ -571,7 +571,7 @@ export const batchTier = (a: Alert): number => {
   if (k === "republish") return 1 // a product that sells but is offline loses sales every day
   if (k === "variants") return 7
   if (k === "sizes") return 7.5 // after every price fix, before bestseller duplicates (owner, 15 Dec 2026)
-  if (k === "chart") return 7.6
+  if (k === "chart") return 8.5 // last of all, after bestseller duplicates (owner, 15 Dec 2026)
   if (k === "raise" && a.rule === "Losing money on every sale") return 2
   if (k === "draft") return a.severity === "critical" ? 3 : 5
   if (k === "ladder") return 4
@@ -744,7 +744,10 @@ export const BATCH_OVERRIDE: { day: string; perStore: number } = { day: "2026-12
 export const batchOverrideToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) === BATCH_OVERRIDE.day
 
-export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
+// Size chart labels: no feed room, but spread over a few days anyway (owner, 15 Dec 2026): this many per store per day
+export const CHARTS_PER_DAY = 75
+export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0, chartsAppliedToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
+  const charts: Record<string, number> = {}
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
@@ -755,8 +758,12 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     if (kind === "watch") continue
     // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
-    // Size chart labels aren't in the Google feed: always today, no place in the 15%
-    if (kind === "chart") { out.set(a.id, "today"); continue }
+    // Size chart labels aren't in the Google feed: no place in the 15%, but at most CHARTS_PER_DAY per store a day
+    if (kind === "chart") {
+      if (charts[a.store] === undefined) charts[a.store] = Math.max(0, CHARTS_PER_DAY - chartsAppliedToday(a.store))
+      if (charts[a.store] > 0) { out.set(a.id, "today"); charts[a.store]-- } else out.set(a.id, "tomorrow")
+      continue
+    }
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
     if (left[a.store] === undefined) { left[a.store] = batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left; drafts[a.store] = r.draftsLeft }

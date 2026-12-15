@@ -9,7 +9,7 @@
 //             then send the product to Google again (tag added and removed in Shopify, which the feed app syncs)
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
-import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore } from "@/lib/gmc-health"
+import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amsterdamDay } from "@/lib/gmc-health"
 import { findProductIds, setPrice, applyLadderStep } from "@/lib/product-apply"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { getServiceClient } from "@/lib/supabase"
@@ -97,6 +97,15 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     const done = await relabelChart(it.store, gid)
     const left = await relabelChart(it.store, gid, true) // read back: nothing left to change
     if (left.length) return { id: it.id, ok: false, status: "failed", msg: `Read-back: chart still shows ${left.map((x) => x.from.join(", ")).join(" / ")}` }
+    // Count today's chart fixes per store (owner, 15 Dec 2026: spread over a few days, CHARTS_PER_DAY a day)
+    if (done.length) {
+      const db = getServiceClient()
+      const key = `charts-applied:${it.store}`
+      const { data: row } = await db.from("sync_status").select("result").eq("key", key).maybeSingle()
+      const r = (row?.result || {}) as { day?: string; n?: number }
+      const day = amsterdamDay()
+      await db.from("sync_status").upsert({ key, ran_at: new Date().toISOString(), ok: true, result: { day, n: (r.day === day ? r.n || 0 : 0) + 1 } }, { onConflict: "key" })
+    }
     return { id: it.id, ok: true, status: "applied", msg: done.length ? `Size chart: ${done.map((x) => x.to.join(", ")).join(" / ")}` : "Size chart already in format (or none)" }
   }
 
