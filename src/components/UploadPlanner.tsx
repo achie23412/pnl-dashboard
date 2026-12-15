@@ -197,7 +197,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     </div>
                   )}
                   <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. What sells (units, last 30 days): a type with 10% of the store's units → ×1.3, 20% → ×1.6, 30%+ → ×1.9 (needs 3+ units); inside a type, the gender that sells most goes first. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
+                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. What sells (units, last 30 days): a type with 10% of the store's units → ×1.3, 20% → ×1.6, 30%+ → ×1.9 (needs 3+ units); inside a type, the slots are split between men / women like your own sales of that type. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
                   </div>
                 </div>
               )}
@@ -278,15 +278,12 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     t.share += r.share
     typeSold.set(r.category, t)
   }
-  const genderSells = (o: PlannerOpp) => {
-    const r = mixRow.get(`${(o.gender as MixGender) || "unknown"}|${o.category}`)
-    return r && r.units >= 3 ? r.units : 0
-  }
+  const genderOf = (o: PlannerOpp): MixGender => (o.gender === "men" || o.gender === "women" ? o.gender : "unknown")
   if (!mix.units) notes.push(`No sales in ${store} in the last 30 days, so "what sells" is not used this time.`)
   else {
     const top = mix.rows.filter((r) => r.units >= 3).slice(0, 3).map((r) => `${GENDER_LABEL[r.gender].toLowerCase()} ${r.category.toLowerCase()} (${Math.round(r.share * 100)}%)`)
     const g = mix.genders.filter((x) => x.gender !== "unknown").map((x) => `${GENDER_LABEL[x.gender]} ${Math.round(x.share * 100)}%`).join(" · ")
-    notes.push(`What sells in ${store} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. These get more slots, and that gender goes first inside each type.`)
+    notes.push(`What sells in ${store} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. These types get more slots, and inside each type the batch is split between men and women like your sales of that type.`)
   }
 
   // Category weights
@@ -363,13 +360,34 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       const ux = x.launch_by && x.launch_by <= windowEnd ? 0 : 1
       const uy = y.launch_by && y.launch_by <= windowEnd ? 0 : 1
       return ux - uy
-        || genderSells(y) - genderSells(x)
         || pr[x.priority || "low"] - pr[y.priority || "low"]
         || (y.commercial_score || 0) - (x.commercial_score || 0)
         || (y.evidence_score || 0) - (x.evidence_score || 0)
         || y.competitor_count - x.competitor_count
     })
-    picks.push(...ranked.slice(0, c.slots))
+    // Split the type's slots between men / women / unisex like the store's own sales of that type
+    // (e.g. W&F coats: men 30 units, women 23 → about 57% men). No sales of the type (under 3
+    // units) → best candidates first, as before. A gender without candidates leaves its slots to the others.
+    const genders: MixGender[] = ["men", "women", "unknown"]
+    const sold = Object.fromEntries(genders.map((g) => [g, mixRow.get(`${g}|${c.category}`)?.units || 0])) as Record<MixGender, number>
+    const soldTotal = sold.men + sold.women + sold.unknown
+    if (soldTotal < 3) { picks.push(...ranked.slice(0, c.slots)); continue }
+    const queues = Object.fromEntries(genders.map((g) => [g, ranked.filter((o) => genderOf(o) === g)])) as Record<MixGender, PlannerOpp[]>
+    const taken: Record<MixGender, number> = { men: 0, women: 0, unknown: 0 }
+    for (let k = 0; k < c.slots; k++) {
+      let best: MixGender | null = null
+      let bestGap = -Infinity
+      for (const g of genders) {
+        if (!queues[g].length) continue
+        const gap = (sold[g] / soldTotal) * (k + 1) - taken[g]
+        if (gap > bestGap) { bestGap = gap; best = g }
+      }
+      if (!best) break
+      picks.push(queues[best].shift()!)
+      taken[best]++
+    }
+    const split = genders.filter((g) => taken[g]).map((g) => `${taken[g]} ${GENDER_LABEL[g].toLowerCase()}`).join(" / ")
+    if (split) c.why.push(`split like your sales: ${split}`)
   }
   cats.sort((x, y) => y.slots - x.slots || y.demand - x.demand)
 
