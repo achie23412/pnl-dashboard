@@ -11,6 +11,13 @@ import { PageShell } from "@/components/PageShell"
 import { Panel, Button, Badge, Loading, EmptyState, Notice, TH, TD, ROW_BORDER } from "@/components/ui"
 import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from "@/components/FilterSelect"
 
+// A niche like "fashion dropship: Activewear, Men's Fashion" becomes the tags
+// "fashion dropship", "Activewear", "Men's Fashion", so the Niche filter lists short single tags
+function nicheTags(niche: string | null | undefined): string[] {
+  if (!niche) return []
+  return niche.split(/[:,]/).map((t) => t.trim()).filter(Boolean)
+}
+
 type Status = "watching" | "scaling" | "dead"
 interface Brand {
   id?: number
@@ -121,7 +128,7 @@ export default function MetaBrandsPage() {
     setBrands((prev) => prev.filter((x) => x.id !== b.id))
   }
 
-  const niches = Array.from(new Set(brands.map((b) => b.niche).filter(Boolean))).sort()
+  const niches = Array.from(new Set(brands.flatMap((b) => nicheTags(b.niche)))).sort((a, b) => a.localeCompare(b))
   const markets = Array.from(new Set(brands.flatMap((b) => b.markets))).sort()
   const inspoOptions = Array.from(new Set([...INSPO, ...brands.flatMap((b) => b.inspo)]))
   const storeOptions = Array.from(new Set([...OUR_STORES, ...brands.map((b) => b.for_store).filter(Boolean)]))
@@ -129,7 +136,7 @@ export default function MetaBrandsPage() {
   const q = search.trim().toLowerCase()
   const filtered = brands.filter((b) =>
     (!q || `${b.domain} ${b.store_name} ${b.niche} ${b.notes}`.toLowerCase().includes(q)) &&
-    passes(statusFilter, b.status) && passes(nicheFilter, b.niche) && passes(storeFilter, b.for_store) &&
+    passes(statusFilter, b.status) && passesAny(nicheFilter, nicheTags(b.niche)) && passes(storeFilter, b.for_store) &&
     passesAny(inspoFilter, b.inspo) && passesAny(marketFilter, b.markets))
   const [sortKey, sortDir] = sort.split(":") as [keyof Brand, "asc" | "desc"]
   const sorted = [...filtered].sort((a, b) => {
