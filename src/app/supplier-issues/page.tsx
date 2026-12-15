@@ -452,6 +452,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
   if (!rows.length) return null
   const n = (t: typeof tab) => rows.filter((r) => (t === "todo" ? !r.d : r.d === t)).length
   return (
+    <div className="mb-8">
     <Panel title="Fixes for our products (found in these issues)" sub="Read from the problem, the variant and USAdrop's messages. Approve puts it on the to-do list for Shopify (done by hand); Disapprove means it isn't needed. Only you see this.">
       <div className="flex gap-1.5 mb-3">
         {(["todo", "approved", "rejected"] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)}>{t === "todo" ? "To decide" : t === "approved" ? "Approved: to do in Shopify" : "Disapproved"} ({n(t)})</Button>)}
@@ -479,6 +480,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
         </table>
       )}
     </Panel>
+    </div>
   )
 }
 
