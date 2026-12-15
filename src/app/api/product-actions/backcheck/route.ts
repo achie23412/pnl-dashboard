@@ -16,7 +16,7 @@ import { MAX_OFF } from "@/lib/sale-cap"
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-type Change = { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null; applied_at: string | null }
+type Change = { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null; applied_at: string | null; created_by?: string | null }
 type Live = { id: string; title: string; status: string; options: { name: string; values: string[] }[]; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }
 export type BackcheckRow = { store: string; product_id: string; title: string; kind: string; want: string; ok: boolean; problem: string | null; live: string }
 
@@ -59,12 +59,13 @@ export async function GET(_req: NextRequest) {
   const role = await getRole()
   if (role !== "owner" && role !== "coach") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
   const { data, error } = await getServiceClient().from("feed_changes")
-    .select("store,product_id,title,kind,new_value,reason,applied_at")
+    .select("store,product_id,title,kind,new_value,reason,applied_at,created_by")
     .eq("status", "applied").eq("planned_for", amsterdamDay()).order("applied_at", { ascending: true }).limit(2000)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   // The last change of each kind per product is the one that must be live now
   const last = new Map<string, Change>()
-  for (const c of (data || []) as Change[]) if (c.product_id && /^\d+$/.test(String(c.product_id))) last.set(`${c.store}|${c.product_id}|${c.kind}`, c)
+  // Changes made in Shopify itself (found by the hourly check) aren't dashboard fixes: nothing to check
+  for (const c of (data || []) as Change[]) if (!/outside dashboard/i.test(c.created_by || "") && !/hourly check/i.test(c.reason || "") && c.product_id && /^\d+$/.test(String(c.product_id))) last.set(`${c.store}|${c.product_id}|${c.kind}`, c)
   const byStore: Record<string, Change[]> = {}
   for (const c of Array.from(last.values())) (byStore[c.store] ||= []).push(c)
   const rows: BackcheckRow[] = []
