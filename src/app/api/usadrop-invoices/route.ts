@@ -10,7 +10,8 @@ import { casesNow } from "@/lib/case-run"
 import { syncInvoicePrices, syncAgreedPrices, billedWithQuotes } from "@/lib/usadrop-invoice-prices"
 
 export const dynamic = "force-dynamic"
-export const maxDuration = 60
+// 300: the follow-up (?sync_prices=1: invoice prices + supplier credit check) can take over a minute
+export const maxDuration = 300
 
 // GET: billed orders saved so far (latest first) + USAdrop orders of the last 45 days that aren't billed yet
 // (owner, 12 Dec 2026: "leave the rest open: we haven't paid everything yet"). Their COGS = USAdrop prices only (no price = $0).
@@ -49,9 +50,13 @@ export async function POST(req: NextRequest) {
   if (req.nextUrl.searchParams.get("sync_prices")) {
     try {
       const r = await syncInvoicePrices()
-      const agreed = await syncAgreedPrices()
+      const agreed = await syncAgreedPrices() // a billed price may have replaced an agreed one: agreed only fills gaps
+      // Billed above USAdrop's agreed price → #usadrop-supplier-payments (each finding once)
+      const credits = req.nextUrl.searchParams.get("credits")
+        ? await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
+        : null
       revalidateTag("product-catalog"); revalidateTag("price-suggestions")
-      return NextResponse.json({ ok: true, ...r, agreed })
+      return NextResponse.json({ ok: true, ...r, agreed, credits })
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
   }
   const form = await req.formData().catch(() => null)
@@ -66,15 +71,13 @@ export async function POST(req: NextRequest) {
     await saveInvoiceOrders(orders)
     // Discounts / credit rows on this invoice: the credit check (case-sources.ts) compares them with what we asked back
     await saveInvoiceCredits(file.name || "invoice.xlsx", parsed.credits)
-    // Billed above USAdrop's agreed price → #usadrop-supplier-payments now (each finding once)
-    // Billed item prices → USAdrop prices for products without a USAdrop quote (highest billed per product)
-    const prices = await syncInvoicePrices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
-    await syncAgreedPrices().catch(() => null) // a billed price may have replaced an agreed one: agreed only fills gaps
-    const agreed = await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
     // Every page that works from COGS picks the billed amounts up right away
     revalidateTag("product-catalog")
     revalidateTag("price-suggestions")
-    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, duplicates, agreed, prices, credits: parsed.credits })
+    // 15 Dec 2026 (HTTP 504 on invoice-9): the billed item prices → USAdrop prices and the supplier credit check took
+    // over a minute after the save. The page now runs them as a second call (?sync_prices=1&credits=1), so the save
+    // answers as soon as the orders are in.
+    return NextResponse.json({ ok: true, saved: orders.length, orders, problems, duplicates, credits: parsed.credits, followup: true })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
   }

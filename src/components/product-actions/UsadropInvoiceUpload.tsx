@@ -2,6 +2,7 @@
 // Upload USAdrop's invoice (.xlsx or .csv): each billed order's real amount becomes its COGS (owner, 12 Dec 2026).
 // Daily routine: pay USAdrop → drop the invoice here → check → Save. An order already saved from an earlier invoice is
 // skipped (first invoice wins, never counted twice). Below: the USAdrop orders not on an invoice yet, oldest first.
+import { useLiveReload } from "@/lib/live"
 import { useEffect, useRef, useState } from "react"
 import { Panel, Notice, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 import { daysWaiting } from "@/components/UnpaidOrdersModal"
@@ -71,6 +72,9 @@ export function UsadropInvoiceUpload() {
     .then((j) => setSaved({ count: j.billed_count || 0, total: j.billed_usd || 0, open: j.open || [], last: j.last_upload || null, openError: j.open_error, error: j.error }))
     .catch(() => {})
   useEffect(() => { loadSaved() }, [])
+  // Owner, 15 Dec 2026 ("make this sync automatic"): the Not paid list reloads with the dashboard's live refresh, so a
+  // cancelled or refunded-before-shipping order drops off and a newly billed one moves to Paid without a page reload.
+  useLiveReload(() => loadSaved())
 
   const send = async (f: File, previewOnly: boolean) => {
     const fd = new FormData()
@@ -96,9 +100,15 @@ export function UsadropInvoiceUpload() {
     try {
       const j = await send(file, false)
       const d = j.duplicates.length
-      setMsg({ tone: "success", text: `Saved ${j.saved} ${j.saved === 1 ? "order" : "orders"} as paid. Their COGS is now exactly what USAdrop billed.${d ? ` ${d} already saved from an earlier invoice: skipped, the first amount stays.` : ""}` })
+      const done = `Saved ${j.saved} ${j.saved === 1 ? "order" : "orders"} as paid. Their COGS is now exactly what USAdrop billed.${d ? ` ${d} already saved from an earlier invoice: skipped, the first amount stays.` : ""}`
+      setMsg({ tone: "success", text: `${done} Updating product prices from the invoice…` })
       reset()
       loadSaved()
+      // Follow-up in its own call (it can take over a minute): billed prices → USAdrop prices, supplier credit check
+      fetch("/api/usadrop-invoices?sync_prices=1&credits=1", { method: "POST" })
+        .then(async (r) => { const x = await r.json().catch(() => ({ error: `HTTP ${r.status}` })); if (!r.ok || x.error) throw new Error(x.error || `HTTP ${r.status}`) })
+        .then(() => { setMsg({ tone: "success", text: `${done} Product prices updated from the invoice.` }); loadSaved() })
+        .catch((e) => setMsg({ tone: "error", text: `${done} Updating product prices from the invoice failed: ${e instanceof Error ? e.message : String(e)}` }))
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     setBusy("")
   }
