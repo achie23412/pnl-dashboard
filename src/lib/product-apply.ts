@@ -14,7 +14,16 @@ export async function findProductIds(store: string, title: string | null, ids: s
   const j = await shopify<{ products: { id: number; title: string; status: string }[] }>(store, `products.json?title=${encodeURIComponent(title)}&fields=id,title,status&limit=10`)
   const hits = (j.products || []).filter((p) => norm(p.title) === norm(title))
   const live = hits.filter((p) => p.status === "active")
-  return (live.length ? live : hits).slice(0, 1).map((p) => String(p.id))
+  if (hits.length) return (live.length ? live : hits).slice(0, 1).map((p) => String(p.id))
+  // Renamed with the GMC SEO title (owner, 15 Dec 2026: W&F raises "not found in Shopify"): "Men's Leather Cowboy Ankle
+  // Boots" is now "Men's Leather Cowboy Ankle Boots – Pointed Toe, Western Stitching". Match the part before " – " in
+  // the store's feed snapshot; only when exactly one product (active first) matches, never a guess between two.
+  const { data } = await getServiceClient().from("feed_snapshot").select("product_id,title,status").eq("store", store).ilike("title", `${title.replace(/[%_]/g, "")}%`).limit(20)
+  const base = (t: string) => norm(t.split(/\s[–—-]\s/)[0])
+  const same = (data || []).filter((p) => p.title && base(p.title) === norm(title))
+  const act = same.filter((p) => p.status === "active")
+  const pick = act.length ? act : same
+  return pick.length === 1 ? [String(pick[0].product_id)] : []
 }
 
 // EVERY variant to the same new price (owner, 11 Dec 2026: "when price change always change all variants the same
