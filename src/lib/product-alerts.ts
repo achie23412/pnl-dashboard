@@ -212,8 +212,8 @@ export function sizeFormatAlerts(list: ListingInput[]): Alert[] {
     } satisfies Alert
   })
 }
-// Size charts whose rows don't show the market number yet ("S" → "S (UK 8/10)", owner, 15 Dec 2026). The chart is not
-// in the Google feed, so these take no place in the 15%; a product that also needs a size rename gets its chart done
+// Size charts whose rows don't show the market number yet ("S" → "S (UK 8/10)", owner, 15 Dec 2026). Not in the Google
+// feed, but they still go in the batches within each store's 15% (owner: "max 15/20%"), ranked last; a product that also needs a size rename gets its chart done
 // by that fix (onePerProduct).
 export interface ChartInput { store: string; productId: string; title: string; status: string; from: string[]; to: string[] }
 export function chartLabelAlerts(list: ChartInput[]): Alert[] {
@@ -226,7 +226,7 @@ export function chartLabelAlerts(list: ChartInput[]): Alert[] {
     rule: "One size format",
     issue: `Size chart labels: ${c.from.join(", ")} → ${c.to.join(", ")}`,
     why: ["The size chart shows the market number next to the letter (owner, 15 Dec 2026): S (UK 8/10) in the UK and Ireland, S (US 4-6) in the US. Measurements stay the same."],
-    fix: "Tick it and click the store's Approve and apply: only the chart's size column is renamed. Not in the Google feed, so it doesn't count toward the 15%.",
+    fix: "Tick it and click the store's Approve and apply: only the chart's size column is renamed. Takes a place in today's 15% batch like every other fix.",
     caveat: "Closes by itself once the chart shows the new labels.",
     apply: { kind: "chart" as const, rule: "One size format" },
   } satisfies Alert))
@@ -578,7 +578,7 @@ export const batchTier = (a: Alert): number => {
   if (k === "duplicate") return 8
   return 6
 }
-export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate" && actionOf(a) !== "chart"
+export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf(a) !== "duplicate"
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
@@ -744,10 +744,7 @@ export const BATCH_OVERRIDE: { day: string; perStore: number } = { day: "2026-12
 export const batchOverrideToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) === BATCH_OVERRIDE.day
 
-// Size chart labels: no feed room, but spread over a few days anyway (owner, 15 Dec 2026): this many per store per day
-export const CHARTS_PER_DAY = 75
 export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0, chartsAppliedToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
-  const charts: Record<string, number> = {}
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
@@ -758,19 +755,15 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     if (kind === "watch") continue
     // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
-    // Size chart labels aren't in the Google feed: no place in the 15%, but at most CHARTS_PER_DAY per store a day
-    if (kind === "chart") {
-      if (charts[a.store] === undefined) charts[a.store] = Math.max(0, CHARTS_PER_DAY - chartsAppliedToday(a.store))
-      if (charts[a.store] > 0) { out.set(a.id, "today"); charts[a.store]-- } else out.set(a.id, "tomorrow")
-      continue
-    }
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
-    if (left[a.store] === undefined) { left[a.store] = batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left; drafts[a.store] = r.draftsLeft }
+    // Size chart label fixes aren't logged as feed changes, so the ones applied today are taken off the room here: every
+    // batch stays within the 15% (owner, 15 Dec 2026: "still do it in batches so that we do max 15/20%")
+    if (left[a.store] === undefined) { left[a.store] = Math.max(0, (batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left) - chartsAppliedToday(a.store)); drafts[a.store] = r.draftsLeft }
     // Today only (owner, 11 Dec 2026: "add more", 112 products still had mixed variant prices): after the 30, "Fix
     // variant prices" may use the rest of the 20% maximum. Other kinds stay within the normal room.
     // Every day until they're all fixed (owner, 11 Dec 2026): variant fixes may also use the room up to the 20% maximum
-    if (extra[a.store] === undefined) extra[a.store] = Math.max(0, (r.hardLeft ?? r.left) - left[a.store])
+    if (extra[a.store] === undefined) extra[a.store] = Math.max(0, (r.hardLeft ?? r.left) - chartsAppliedToday(a.store) - left[a.store])
     const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
     else if (kind === "variants" && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
