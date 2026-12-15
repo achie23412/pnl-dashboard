@@ -15,6 +15,7 @@ export async function GET(req: NextRequest) {
   try {
     const result = await runAutoScan(getServiceClient())
     revalidateTag("opportunity-patterns") // refresh the cached patterns panel
+    revalidateTag("competitor-finder") // Find Competitors builds (cached 24 h): rebuilt from today's scan
     return NextResponse.json({ ok: true, ...result })
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
