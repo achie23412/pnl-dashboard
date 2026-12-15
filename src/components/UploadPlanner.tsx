@@ -8,10 +8,14 @@
 //  - coverage: how many live products you already have per category
 //  - deadlines: season/event launch-by dates inside the upload window go first
 //  - season: the clothing type's season this month (Seasons page, same rule): in season → more, off-season → fewer
+//  - what sells: units sold per gender + product type in this store (src/lib/sales-mix.ts) → more of what
+//    sells hard, and inside a type the gender that sells goes first (Kevin, 15 Dec 2026)
 import { useEffect, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { tokenize, detectCategory, type OppStatus } from "@/lib/opportunity-engine"
 import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
+import { salesMix, sellsBoost, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
+import { SalesMixTable } from "@/components/SalesMixTable"
 
 export type PlannerOpp = {
   id: number
@@ -69,6 +73,7 @@ type Plan = {
   cats: CatPlan[]
   picks: PlannerOpp[]
   notes: string[]
+  mix: SalesMix
 }
 
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10)
@@ -155,6 +160,8 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                 </ul>
               )}
 
+              <div className="mb-3"><SalesMixTable mix={plan.mix} /></div>
+
               {plan.cats.length > 0 && (
                 <div className="rounded-lg p-3 mb-3 overflow-x-auto" style={box}>
                   <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-dim)" }}>The mix, and why</div>
@@ -190,7 +197,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     </div>
                   )}
                   <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
+                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. What sells (units, last 30 days): a type with 10% of the store's units → ×1.3, 20% → ×1.6, 30%+ → ×1.9 (needs 3+ units); inside a type, the gender that sells most goes first. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
                   </div>
                 </div>
               )}
@@ -215,7 +222,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
   )
 }
 
-type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number }
+type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number; units_sold: number; eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null }
 type LiveRow = { store: string; title: string; productType: string }
 
 function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[] }): Plan {
@@ -261,6 +268,27 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   for (const l of liveStore) liveCount.set(catOf(l.title, l.productType), (liveCount.get(catOf(l.title, l.productType)) || 0) + 1)
   const liveTotal = liveStore.length || 1
 
+  // What sells: units per gender + type, and per type over all genders
+  const mix = salesMix(a.catalog, store)
+  const mixRow = new Map(mix.rows.map((r) => [`${r.gender}|${r.category}`, r]))
+  const typeSold = new Map<string, { units: number; share: number }>()
+  for (const r of mix.rows) {
+    const t = typeSold.get(r.category) || { units: 0, share: 0 }
+    t.units += r.units
+    t.share += r.share
+    typeSold.set(r.category, t)
+  }
+  const genderSells = (o: PlannerOpp) => {
+    const r = mixRow.get(`${(o.gender as MixGender) || "unknown"}|${o.category}`)
+    return r && r.units >= 3 ? r.units : 0
+  }
+  if (!mix.units) notes.push(`No sales in ${store} in the last 30 days, so "what sells" is not used this time.`)
+  else {
+    const top = mix.rows.filter((r) => r.units >= 3).slice(0, 3).map((r) => `${GENDER_LABEL[r.gender].toLowerCase()} ${r.category.toLowerCase()} (${Math.round(r.share * 100)}%)`)
+    const g = mix.genders.filter((x) => x.gender !== "unknown").map((x) => `${GENDER_LABEL[x.gender]} ${Math.round(x.share * 100)}%`).join(" · ")
+    notes.push(`What sells in ${store} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. These get more slots, and that gender goes first inside each type.`)
+  }
+
   // Category weights
   const byCat = new Map<string, PlannerOpp[]>()
   for (const o of cands) byCat.set(o.category!, [...(byCat.get(o.category!) || []), o])
@@ -278,6 +306,9 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       else if (roas !== null && roas < 1.8) { mult *= 0.8; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
       else why.push(`your ROAS ${roas?.toFixed(1)}x, ok`)
     } else why.push("not enough of your own data yet")
+    const sold = typeSold.get(category)
+    const sb = sellsBoost(sold ? { gender: "unknown", category, products: 0, units: sold.units, revenue: 0, spend: 0, roas: null, share: sold.share } : undefined)
+    if (sb > 1) { mult *= sb; why.push(`sells: ${sold!.units} units (${Math.round(sold!.share * 100)}% of the store) → ×${sb.toFixed(1)}`) }
     const sea = seasonOf.get(category)
     const sw = seasonWeight(sea)
     if (a.seasons.length) { mult *= sw.mult; why.push(sw.why) }
@@ -332,6 +363,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       const ux = x.launch_by && x.launch_by <= windowEnd ? 0 : 1
       const uy = y.launch_by && y.launch_by <= windowEnd ? 0 : 1
       return ux - uy
+        || genderSells(y) - genderSells(x)
         || pr[x.priority || "low"] - pr[y.priority || "low"]
         || (y.commercial_score || 0) - (x.commercial_score || 0)
         || (y.evidence_score || 0) - (x.evidence_score || 0)
@@ -345,5 +377,5 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const men = picks.filter((p) => p.gender === "men").length
   if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by <= windowEnd).length} have a season deadline in this period and go first.`)
 
-  return { store, days, capacity, pipeline, available, amount, cats, picks, notes }
+  return { store, days, capacity, pipeline, available, amount, cats, picks, notes, mix }
 }

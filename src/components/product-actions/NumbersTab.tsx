@@ -11,6 +11,9 @@ import { FixBanner } from "@/components/FixBanner"
 import { getDateRange } from "@/lib/date-range"
 import { ProductLink } from "@/components/ProductLink"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
+import { PillSelect } from "@/components/PillSelect"
+import { SalesMixTable } from "@/components/SalesMixTable"
+import { salesMix } from "@/lib/sales-mix"
 
 interface CatalogProduct {
   product_name: string
@@ -102,6 +105,7 @@ export function NumbersTab() {
 
   // USAdrop price per product (USD), kept in the dashboard: the COGS from now on (owner, 10 Dec 2026)
   const [usaBusy, setUsaBusy] = useState<string | null>(null)
+  const [mixStore, setMixStore] = useState("Walsh & Farley")
   const setUsadropPrice = async (p: CatalogProduct) => {
     const pid = p.product_ids?.[0]
     if (!pid) { window.alert("This product has no Shopify id in the data, so its USAdrop price can't be saved."); return }
@@ -348,6 +352,20 @@ export function NumbersTab() {
           </div>
         </Panel>
       )}
+
+      {/* What sells per gender + product type (for listing batches; Kevin, 15 Dec 2026) */}
+      {!loading && products.length > 0 && (() => {
+        const sellers = Array.from(new Set(products.filter((p) => p.units_sold > 0).map((p) => p.store)))
+        const st = sellers.includes(mixStore) ? mixStore : sellers[0]
+        if (!st) return null
+        const days = Math.round((Date.parse(dateTo) - Date.parse(dateFrom)) / 86400000) + 1
+        return (
+          <Panel className="mb-4" title="What sells: gender + product type" sub="List more of what sells hard. The upload planner on Product Opportunities uses the same numbers (last 30 days).">
+            <div className="mb-2"><PillSelect label="Store" value={st} onChange={setMixStore} options={sellers} /></div>
+            <SalesMixTable mix={salesMix(products, st)} days={days} limit={20} />
+          </Panel>
+        )
+      })()}
 
       {/* Store filter */}
       <div id="products-table" />
