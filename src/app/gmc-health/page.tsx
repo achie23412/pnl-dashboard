@@ -108,6 +108,9 @@ export default function GmcHealthPage() {
       const r = await fetch("/api/gmc-health", { cache: "no-store" })
       const j = await r.json()
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
+      // Shared texts per store + issue come once (issue_notes); a row's own value wins
+      const notes = (j.issue_notes || {}) as Record<string, Partial<Issue>>
+      if (Array.isArray(j.issues)) j.issues = (j.issues as Issue[]).map((i) => ({ ...notes[`${i.store}|${i.issue_code}`], ...i }))
       setData(j)
       if (silent) setErr(null)
       const seeded = Object.fromEntries((j.stores as StoreRow[]).map((s) => [s.store, s.merchant_id || ""]))

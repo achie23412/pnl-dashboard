@@ -24,16 +24,32 @@ const cachedScopes = unstable_cache(async () => {
 }, ["gmc-health-scopes"], { revalidate: 3600 })
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function selectAll(table: string, build: (q: any) => any, max = 10000) {
+async function selectAll(table: string, build: (q: any) => any, max = 10000, columns = "*") {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const out: any[] = []
   for (let i = 0; i < max; i += 1000) {
-    const { data, error } = await build(getServiceClient().from(table).select("*")).range(i, i + 999)
+    const { data, error } = await build(getServiceClient().from(table).select(columns)).range(i, i + 999)
     if (error) throw new Error(error.message)
     out.push(...(data || []))
     if (!data || data.length < 1000) break
   }
   return out
+}
+
+// Only the columns GMC Health uses (contexts for the Shopping filter only, not sent to the page)
+const ISSUE_COLUMNS = "store,offer_id,issue_code,product_id,variant_id,title,description,detail,resolution,attribute,countries,documentation,first_seen,contexts"
+const NOTE_FIELDS = ["fix", "resolution", "documentation", "detail"] as const
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function slimIssues(rows: any[]) {
+  const issue_notes: Record<string, Record<string, unknown>> = {}
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const issues = rows.map(({ contexts, ...r }) => {
+    const k = `${r.store}|${r.issue_code}`
+    const note = (issue_notes[k] ||= Object.fromEntries(NOTE_FIELDS.map((f) => [f, r[f] ?? null])))
+    for (const f of NOTE_FIELDS) if ((r[f] ?? null) === note[f]) delete r[f] // a different text stays on the row itself
+    return r
+  })
+  return { issues, issue_notes }
 }
 
 interface PriceRow {
@@ -46,7 +62,8 @@ interface PriceRow {
 // Google's lower-price suggestions with the COG% each new price would reach.
 // COGS (USD) comes from the 90-day product catalog and is converted to the price's currency.
 async function buildPriceRows(settings: GmcSettings[], origin: string, cookie: string): Promise<{ rows: PriceRow[]; error: string | null }> {
-  const insights = await selectAll("gmc_price_insights", (q) => q.order("store"))
+  // Google refreshes these once a day (synced once a day per store): kept 10 minutes in memory
+  const insights = await memo("gmc-price-insights", 600_000, () => selectAll("gmc_price_insights", (q) => q.order("store")))
   if (!insights.length) return { rows: [], error: null }
   let error: string | null = null
   const cogs: Record<string, { usd: number; source: string }> = {}
@@ -95,7 +112,7 @@ export async function GET(req: NextRequest) {
     }
     const [issues, changes, queued] = await Promise.all([
       // Kept 2 minutes in memory (the page reloads every few minutes; 9,000+ full rows each time was most of the Supabase egress, 15 Dec 2026)
-      memo("gmc-health-issues", 120_000, () => selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").not("issue_code", "like", "pending%").order("first_seen"))).then((r) => onlyLiveProducts(r.filter(blocksShopping))),
+      memo("gmc-health-issues", 120_000, () => selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").not("issue_code", "like", "pending%").order("first_seen"), 10000, ISSUE_COLUMNS)).then((r) => onlyLiveProducts(r.filter(blocksShopping))),
       selectAll("feed_changes", (q) => q.gte("planned_for", daysAgo(14)).order("created_at", { ascending: false }), 2000),
       selectAll("feed_changes", (q) => q.eq("status", "queued")),
     ])
@@ -160,7 +177,9 @@ export async function GET(req: NextRequest) {
       service_account: serviceAccountEmail(),
       today, monday: mondayOf(today),
       stores: stores.map((s) => ({ ...s, write_products: scopes[s.store] ?? null, first_sync: firstSync[s.store] || null })),
-      issues: issues.map((i) => ({ ...i, account: acct.has(`${i.store}|${i.issue_code}`), fix: acct.has(`${i.store}|${i.issue_code}`) ? ACCOUNT_FIX : howToFix(i.issue_code, i.description), counterfeit: isCounterfeit(i), stats: i.product_id ? stats[`${i.store}|${i.product_id}`] || null : null })),
+      // Google's texts and our fix are the same for every row of one store + issue: sent once in issue_notes (the page puts
+      // them back on each row). Helen Downey's account rejection alone is 9,000+ rows: ~11 MB per load before, 15 Dec 2026.
+      ...slimIssues(issues.map((i) => ({ ...i, account: acct.has(`${i.store}|${i.issue_code}`), fix: acct.has(`${i.store}|${i.issue_code}`) ? ACCOUNT_FIX : howToFix(i.issue_code, i.description), counterfeit: isCounterfeit(i), stats: i.product_id ? stats[`${i.store}|${i.product_id}`] || null : null }))),
       stats_error: statsError,
       counterfeit, status_error: statusError,
       price_rows: price.rows, price_error: price.error,

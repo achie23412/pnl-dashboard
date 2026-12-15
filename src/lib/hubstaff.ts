@@ -3,7 +3,8 @@ import { getServiceClient } from "@/lib/supabase"
 const BASE = "https://api.hubstaff.com/v2"
 const TOKEN_URL = "https://account.hubstaff.com/access_tokens"
 
-const supabase = getServiceClient() // fresh reads (no server cache), same as everywhere else
+// Made when first used, not when the file loads (a build without the Supabase keys can then still load this file)
+const db = () => getServiceClient() // fresh reads (no server cache), same as everywhere else
 
 let cachedAccessToken: string | null = null
 let cachedExpiresAt: number = 0
@@ -13,7 +14,7 @@ async function getAccessToken(): Promise<string> {
     return cachedAccessToken
   }
 
-  const { data: row } = await supabase
+  const { data: row } = await db()
     .from("hubstaff_auth")
     .select("access_token, refresh_token, expires_at")
     .eq("id", 1)
@@ -54,7 +55,7 @@ async function getAccessToken(): Promise<string> {
   const expiresIn: number = json.expires_in || 86400
   const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString()
 
-  await supabase.from("hubstaff_auth").upsert({
+  await db().from("hubstaff_auth").upsert({
     id: 1,
     access_token: accessToken,
     refresh_token: newRefreshToken,
