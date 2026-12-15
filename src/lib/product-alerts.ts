@@ -766,7 +766,9 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     if (extra[a.store] === undefined) extra[a.store] = Math.max(0, (r.hardLeft ?? r.left) - chartsAppliedToday(a.store) - left[a.store])
     const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
-    else if (kind === "variants" && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
+    // Owner, 15 Dec 2026 ("add them to today's batch, we have room left over"): competitor price raises may also use
+    // the room up to the 20% maximum
+    else if ((kind === "variants" || (kind === "raise" && a.apply?.rule_id === "competitor_price")) && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
     else out.set(a.id, "tomorrow")
   }
   return out
