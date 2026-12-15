@@ -300,6 +300,7 @@ const SEARCH_WORDS: Record<string, string> = {
   "/product-importer": "import kopy listing redo listing gmc pre-launch scanner merchant center check draft shopify",
   "/product-actions": "product actions roas trend 7 14 30 90 days all time dropping stopped rising alerts rules drafting system draft sop kill exclude remove offline adgain problems fix performance roas breakeven be roas margin cogs winners threshold aov weekly cleanup status scale review price prices pricing markup price suggestions raise lower",
   "/competitors": "competitor tracker trendtrack stores visits trustpilot",
+  "/meta-brands": "meta brands branded dropship stores facebook ads inspiration inspo competitors creatives",
   "/keyword-maker": "keywords competitors keyword research find competitors competitor finder keyword maker search volume trends google shopping find new stores research",
   "/price-ladder": "price ladder steps increase slow gradual",
   "/season-board": "season seasonal calendar trends",
@@ -325,6 +326,7 @@ const NAV_SECTIONS: NavSection[] = [
       // In the order you work: find → list → check → measure → act.
       // 1. Find products
       { href: "/competitors", label: "Competitors", icon: <CompetitorIcon /> },
+      { href: "/meta-brands", label: "Meta Brands", icon: <CompetitorIcon /> },
       { href: "/keyword-maker", label: "Find Competitors", icon: <ScannerIcon /> },
       { href: "/season-board", label: "Seasons", icon: <SeasonIcon /> },
       { href: "/opportunities", label: "Product Ideas", icon: <ProductsIcon /> },

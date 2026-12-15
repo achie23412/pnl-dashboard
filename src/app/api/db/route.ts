@@ -18,6 +18,7 @@ const ALLOWED: Record<string, Op[]> = {
   refresh_log: ["select"],
   research: ["select", "insert"],
   competitors: ["select", "insert", "update", "delete"],
+  meta_brands: ["select", "insert", "update", "delete"],
   product_tests: ["select", "insert", "update", "delete"],
   product_confirmations: ["select", "insert", "update", "delete"],
 }
@@ -113,4 +114,5 @@ const UNIQUE_KEY: Record<string, string[]> = {
   daily_sessions: ["date", "store"],
   store_settings: ["store"],
   competitors: ["domain"],
+  meta_brands: ["domain"],
 }
