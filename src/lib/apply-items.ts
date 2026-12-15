@@ -215,10 +215,13 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
       if (err.length) return fail(`Shopify reorder: ${err.map((e) => e.message).join("; ")}`)
       reorderSaid = JSON.stringify({ sent: o, got: r.productOptionsReorder.product?.options.map((x) => [x.name, x.optionValues.map((v) => v.name)]) }).slice(0, 600)
       // Where the size order follows the variants' positions, the options call is ignored: put the variants in
-      // order too (colour order kept, sizes S → 5XL inside each colour). Same variants and IDs, only positions move.
+      // order too (sizes S → 5XL, colour order kept within each size). Same variants and IDs, only positions move.
       const V = `query($id: ID!) { product(id: $id) { variants(first: 250) { nodes { id position selectedOptions { name value } } } } }`
       const vs = ((await gql(it.store, V, { id: gid })) as { product: { variants: { nodes: { id: string; position: number; selectedOptions: { name: string; value: string }[] }[] } } }).product.variants.nodes
-      const rankOf = (v: (typeof vs)[number]) => cur.map((x) => {
+      // Size first: Shopify lists each value where it first appears, so a size missing in the first colour (no Blue / L)
+      // would otherwise end up last. The colour order stays as it is.
+      const ranked = [...cur.filter((x) => x.id === opt.id), ...cur.filter((x) => x.id !== opt.id)]
+      const rankOf = (v: (typeof vs)[number]) => ranked.map((x) => {
         const val = v.selectedOptions.find((so) => so.name === x.name)?.value || ""
         return x.id === opt.id ? order.indexOf(val) : x.optionValues.findIndex((ov) => ov.name === val)
       })
