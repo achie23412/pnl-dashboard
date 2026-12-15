@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FixBanner } from "@/components/FixBanner"
+import { BackcheckPanel } from "@/components/product-actions/BackcheckPanel"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
@@ -586,6 +587,8 @@ export function AlertsTab() {
           </div>
         </div>
       )}
+
+      <BackcheckPanel />
 
       {!loading && visible.length > 0 && <SectionLabel>All fixes, ranked (Google rejections, urgent drafts, ladder steps, drafts, prices; most euros first in each)</SectionLabel>}
       {loading ? (
