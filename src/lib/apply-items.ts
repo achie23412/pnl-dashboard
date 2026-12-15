@@ -189,6 +189,7 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
   if (new Set(names).size !== names.length) return fail("Two sizes would get the same name: change by hand")
   const upd = opt.optionValues.filter((v) => map[v.name] && map[v.name] !== v.name).map((v) => ({ id: v.id, name: map[v.name] }))
   const order = sortSizes(names)
+  let reorderSaid = ""
   const reorder = order.some((n, i) => n !== names[i])
   if (upd.length || reorder) {
     if (google) {
@@ -203,20 +204,21 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
     }
     if (reorder) {
       const ids = order.map((n) => opt.optionValues[names.indexOf(n)].id)
-      const R = `mutation($pid: ID!, $o: [OptionReorderInput!]!) { productOptionsReorder(productId: $pid, options: $o) { userErrors { field message } } }`
+      const R = `mutation($pid: ID!, $o: [OptionReorderInput!]!) { productOptionsReorder(productId: $pid, options: $o) { userErrors { field message } product { options { name optionValues { name } } } } }`
       // Shopify needs every option in the call: the others keep their own order
       // By name (ids alone are accepted but ignored by Shopify); the renamed sizes are read again first
       const cur = await read()
       const byId = new Map(cur.flatMap((x) => x.optionValues.map((v) => [v.id, v.name] as [string, string])))
       const o = cur.map((x) => ({ name: x.name, values: (x.id === opt.id ? ids.map((id) => byId.get(id) || "") : x.optionValues.map((v) => v.name)).map((name) => ({ name })) }))
-      const r = (await gql(it.store, R, { pid: gid, o })) as { productOptionsReorder: { userErrors: { message: string }[] } }
+      const r = (await gql(it.store, R, { pid: gid, o })) as { productOptionsReorder: { userErrors: { message: string }[]; product: { options: { name: string; optionValues: { name: string }[] }[] } | null } }
       const err = r.productOptionsReorder.userErrors
       if (err.length) return fail(`Shopify reorder: ${err.map((e) => e.message).join("; ")}`)
+      reorderSaid = JSON.stringify({ sent: o, got: r.productOptionsReorder.product?.options.map((x) => [x.name, x.optionValues.map((v) => v.name)]) }).slice(0, 600)
     }
   }
   // Read back from the live store before calling it done
   const now = (await read()).find((o) => o.id === opt.id)?.optionValues.map((v) => v.name) || []
-  if (now.join("|") !== order.join("|")) return fail(`Read-back: sizes are ${now.join(", ")}, expected ${order.join(", ")}`)
+  if (now.join("|") !== order.join("|")) return fail(`Read-back: sizes are ${now.join(", ")}, expected ${order.join(", ")}${reorderSaid ? ` · reorder: ${reorderSaid}` : ""}`)
   let chart = ""
   try {
     const c = await relabelChart(it.store, gid)
