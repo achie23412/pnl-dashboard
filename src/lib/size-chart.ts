@@ -4,6 +4,7 @@
 // mapped onto our own size labels; nothing is estimated. Used by /api/size-charts and the Product Importer.
 import Anthropic from "@anthropic-ai/sdk"
 import { fetchSourceJson, gql } from "@/lib/variant-images"
+import { chartLabel } from "@/lib/size-format"
 
 export const SIZE_CHART_MODEL = "claude-sonnet-5-5"
 export const chartType = (_store: string) => "size_chart"
@@ -111,6 +112,8 @@ export async function ensureDefinition(store: string) {
 // advice = the note under the table (rich text). Only fields the store's size_chart definition has are written
 // (Susan & Allen's has no "title"; owner, 14 Dec 2026).
 export async function writeChart(store: string, gid: string, handle: string, title: string, chart: Chart, advice?: string) {
+  // Row labels in the store's chart format, e.g. "S (UK 8/10)" (size-format.ts); the variant keeps the plain "S"
+  chart = { ...chart, rows: chart.rows.map((r) => [chartLabel(store, r[0]), ...r.slice(1)]) }
   if (useMetafield(store)) {
     const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
     const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
@@ -176,11 +179,58 @@ export async function writeSupplierChart(store: string, gid: string, handle: str
   } catch (e) {
     if (!/reserved|not authorized|access denied/i.test(e instanceof Error ? e.message : String(e))) throw e
   }
-  const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
+  const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: chartLabel(store, r[0]), values: r.slice(1) })) })
   const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
     m: [{ ownerId: gid, ...SUPPLIER_FIELD, type: "json", value }],
   })
   const errs = m.metafieldsSet.userErrors
   if (errs?.length) throw new Error(errs.map((x: { message: string }) => x.message).join("; "))
   return "metafield"
+}
+
+// One size format (owner, 15 Dec 2026): rewrites the row labels of a product's existing chart(s) to the store's chart
+// format ("8/10 (S)" or "S" → "S (UK 8/10)"), measurements untouched. dry = only report. Returns what changed.
+export async function relabelChart(store: string, gid: string, dry = false): Promise<{ where: string; from: string[]; to: string[] }[]> {
+  const d = await gql(store, `query($id: ID!) { product(id: $id) { handle
+      hd: metafield(namespace: "custom", key: "hd_size_chart") { value }
+      sup: metafield(namespace: "${SUPPLIER_FIELD.namespace}", key: "${SUPPLIER_FIELD.key}") { value } } }`, { id: gid })
+  const p = d.product
+  if (!p) throw new Error("product not found")
+  const out: { where: string; from: string[]; to: string[] }[] = []
+  // JSON metafields (Helen Downey's chart, supplier charts)
+  for (const [key, mf] of [["hd_size_chart", p.hd], [SUPPLIER_FIELD.key, p.sup]] as [string, { value: string } | null][]) {
+    if (!mf?.value) continue
+    const j = JSON.parse(mf.value) as { rows?: { size: string }[] }
+    const from = (j.rows || []).map((r) => r.size)
+    const to = from.map((s) => chartLabel(store, s))
+    if (to.every((s, i) => s === from[i])) continue
+    out.push({ where: key, from, to })
+    if (dry) continue
+    j.rows = (j.rows || []).map((r, i) => ({ ...r, size: to[i] }))
+    const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`, {
+      m: [{ ownerId: gid, namespace: "custom", key, type: "json", value: JSON.stringify(j) }],
+    })
+    if (m.metafieldsSet.userErrors?.length) throw new Error(m.metafieldsSet.userErrors.map((e: { message: string }) => e.message).join("; "))
+  }
+  // The size_chart metaobject (handle = product handle); may belong to another app (then it can't be read or written)
+  const mo = await gql(store, `query($h: MetaobjectHandleInput!) { metaobjectByHandle(handle: $h) { id field(key: "rows") { value } } }`, {
+    h: { type: chartType(store), handle: p.handle },
+  }).catch(() => ({ metaobjectByHandle: null }))
+  const rows = mo.metaobjectByHandle?.field?.value as string | undefined
+  if (rows) {
+    const lines = rows.split("\n").filter((l) => l.trim())
+    const from = lines.map((l) => l.split("|")[0])
+    const to = from.map((s) => chartLabel(store, s))
+    if (!to.every((s, i) => s === from[i])) {
+      out.push({ where: "size_chart", from, to })
+      if (!dry) {
+        const value = lines.map((l, i) => [to[i], ...l.split("|").slice(1)].join("|")).join("\n")
+        const r = await gql(store, `mutation($id: ID!, $m: MetaobjectUpdateInput!) { metaobjectUpdate(id: $id, metaobject: $m) { userErrors { message } } }`, {
+          id: mo.metaobjectByHandle.id, m: { fields: [{ key: "rows", value }] },
+        })
+        if (r.metaobjectUpdate.userErrors?.length) throw new Error(r.metaobjectUpdate.userErrors.map((e: { message: string }) => e.message).join("; "))
+      }
+    }
+  }
+  return out
 }

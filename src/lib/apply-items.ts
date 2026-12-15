@@ -15,6 +15,9 @@ import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { getServiceClient } from "@/lib/supabase"
 import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
+import { gql } from "@/lib/variant-images"
+import { SIZE_OPTION, sortSizes } from "@/lib/size-format"
+import { relabelChart } from "@/lib/size-chart"
 
 export interface ApplyItem extends ApplyPayload { id: string; store: string; product: string | null; product_ids: string[] }
 export interface ApplyResult { id: string; ok: boolean; status: "applied" | "queued" | "failed"; msg: string }
@@ -88,6 +91,7 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   }
 
   if (it.kind === "recheck") return recheckPage(it, ids[0])
+  if (it.kind === "sizes") return renameSizes(it, ids[0], google)
 
   if (it.kind === "ladder") {
     const { data: ladder } = await getServiceClient().from("price_ladders").select("*").eq("id", it.ladder_id).single()
@@ -166,4 +170,55 @@ async function recheckPage(it: ApplyItem, pid: string): Promise<ApplyResult> {
   await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), tags: [tags, "gmc-recheck"].filter(Boolean).join(", ") } } })
   await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), tags } } })
   return { id: it.id, ok: true, status: "applied", msg: `All ${vids.length} flagged page${vids.length === 1 ? "" : "s"} load and are in stock; sent to Google again for a re-crawl (usually 1–3 days)` }
+}
+
+// One size format per store (owner, 15 Dec 2026): renames the size option's values (e.g. XXL → 2XL, "8/10 (S)" → S),
+// puts them in the standard order (S, M, L, XL, 2XL…) and relabels the size chart rows ("S (UK 8/10)"). Variant IDs
+// stay the same, so Google keeps each offer and its history; the size Google sees changes: 1 feed change.
+async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise<ApplyResult> {
+  const fail = (msg: string): ApplyResult => ({ id: it.id, ok: false, status: "failed", msg })
+  const map = it.size_map || {}
+  const gid = `gid://shopify/Product/${pid}`
+  const Q = `query($id: ID!) { product(id: $id) { options { id name optionValues { id name } } } }`
+  type Opt = { id: string; name: string; optionValues: { id: string; name: string }[] }
+  const read = async () => ((await gql(it.store, Q, { id: gid })) as { product: { options: Opt[] } | null }).product?.options || []
+  const opt = (await read()).find((o) => SIZE_OPTION.test(o.name))
+  if (!opt) return fail("The product has no size option")
+  const names = opt.optionValues.map((v) => map[v.name] || v.name)
+  if (new Set(names).size !== names.length) return fail("Two sizes would get the same name: change by hand")
+  const upd = opt.optionValues.filter((v) => map[v.name] && map[v.name] !== v.name).map((v) => ({ id: v.id, name: map[v.name] }))
+  const order = sortSizes(names)
+  const reorder = order.some((n, i) => n !== names[i])
+  if (upd.length || reorder) {
+    if (google) {
+      const room = await feedRoom(it.store, pid, "title", "target")
+      if (!room.ok) return fail(room.error)
+    }
+    if (upd.length) {
+      const M = `mutation($pid: ID!, $o: OptionUpdateInput!, $v: [OptionValueUpdateInput!]) { productOptionUpdate(productId: $pid, option: $o, optionValuesToUpdate: $v) { userErrors { field message } } }`
+      const r = (await gql(it.store, M, { pid: gid, o: { id: opt.id }, v: upd })) as { productOptionUpdate: { userErrors: { message: string }[] } }
+      const err = r.productOptionUpdate.userErrors
+      if (err.length) return fail(`Shopify: ${err.map((e) => e.message).join("; ")}`)
+    }
+    if (reorder) {
+      const ids = order.map((n) => opt.optionValues[names.indexOf(n)].id)
+      const R = `mutation($pid: ID!, $o: [OptionReorderInput!]!) { productOptionsReorder(productId: $pid, options: $o) { userErrors { field message } } }`
+      const r = (await gql(it.store, R, { pid: gid, o: [{ id: opt.id, values: ids.map((id) => ({ id })) }] })) as { productOptionsReorder: { userErrors: { message: string }[] } }
+      const err = r.productOptionsReorder.userErrors
+      if (err.length) return fail(`Shopify reorder: ${err.map((e) => e.message).join("; ")}`)
+    }
+  }
+  // Read back from the live store before calling it done
+  const now = (await read()).find((o) => o.id === opt.id)?.optionValues.map((v) => v.name) || []
+  if (now.join("|") !== order.join("|")) return fail(`Read-back: sizes are ${now.join(", ")}, expected ${order.join(", ")}`)
+  let chart = ""
+  try {
+    const c = await relabelChart(it.store, gid)
+    chart = c.length ? `; size chart: ${c.map((x) => x.to.join(", ")).join(" / ")}` : "; size chart already in format (or none)"
+  } catch (e) {
+    chart = `; size chart NOT relabelled: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
+  }
+  const from = opt.optionValues.map((v) => v.name)
+  if (google && (upd.length || reorder)) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "title", old_value: from.join(", "), new_value: now.join(", "), reason: "Size labels to the store's one size format" }, BY)
+  return { id: it.id, ok: true, status: "applied", msg: (upd.length || reorder ? `Sizes ${from.join(", ")} → ${now.join(", ")}` : "Sizes already in the store's format") + chart }
 }

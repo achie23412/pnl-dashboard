@@ -1,3 +1,4 @@
+import { SIZE_OPTION, SIZE_ORDER, sortSizes, standardSize } from "@/lib/size-format"
 // Kopy-style product import: copy a product from a public Shopify product feed
 // (/products/<handle>.json) into one of our stores via the Admin API.
 // Always created as DRAFT. Never published here.
@@ -65,14 +66,23 @@ export function adminUrl(store: string, productId: string | number): string | nu
 // Build the Admin API payload. Vendor is our store (never the competitor's brand).
 export function buildShopifyPayload(src: SourceProduct, store: string, rule: PriceRule, extraTags: string[]) {
   const srcTags = Array.isArray(src.tags) ? src.tags : (src.tags || "").split(",").map((t) => t.trim()).filter(Boolean)
-  const options = (src.options || []).filter((o) => o.name && o.name !== "Title").map((o) => ({ name: o.name, values: o.values }))
-  const variants = (src.variants || []).map((v) => {
+  // One size format per store (owner, 15 Dec 2026): plain letters S, M, L, XL, 2XL… on the size option (XXL → 2XL,
+  // "8/10 (S)" → S, "S(4-6)" → S), in the standard order. Skipped when two sizes would get the same name.
+  const sizeIdx = (src.options || []).findIndex((o) => SIZE_OPTION.test(o.name || ""))
+  const srcSizes = sizeIdx >= 0 ? src.options![sizeIdx].values || [] : []
+  const okSizes = new Set(srcSizes.map(standardSize)).size === srcSizes.length
+  const fix = (v: string) => (okSizes ? standardSize(v) : v)
+  const sz = (v: string | null | undefined, i: number) => (v != null && i === sizeIdx ? fix(v) : v ?? undefined)
+  const options = (src.options || []).filter((o) => o.name && o.name !== "Title").map((o) => ({ name: o.name, values: SIZE_OPTION.test(o.name) ? (okSizes ? sortSizes(o.values.map(fix)) : o.values) : o.values }))
+  const rank = (v: NonNullable<SourceProduct["variants"]>[number]) => { const x = sizeIdx >= 0 ? sz([v.option1, v.option2, v.option3][sizeIdx], sizeIdx) : undefined; const i = x ? SIZE_ORDER.indexOf(x) : -1; return i < 0 ? 99 : i }
+  const srcVariants = okSizes && sizeIdx >= 0 ? [...(src.variants || [])].sort((a, b) => rank(a) - rank(b)) : src.variants || []
+  const variants = srcVariants.map((v) => {
     const price = applyPriceRule(Number(v.price) || 0, rule)
     const cmp = v.compare_at_price != null && Number(v.compare_at_price) > 0 ? applyPriceRule(Number(v.compare_at_price), rule) : null
     return {
-      option1: v.option1 ?? undefined,
-      option2: v.option2 ?? undefined,
-      option3: v.option3 ?? undefined,
+      option1: sz(v.option1, 0),
+      option2: sz(v.option2, 1),
+      option3: sz(v.option3, 2),
       price: price.toFixed(2),
       compare_at_price: (() => { const c = cappedCompareAt(price, cmp); return c != null ? c.toFixed(2) : null })(), // max 70% off (owner)
       sku: v.sku || undefined,
