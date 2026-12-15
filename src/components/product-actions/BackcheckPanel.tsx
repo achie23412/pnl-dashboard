@@ -6,7 +6,7 @@ import { STORE_COLORS } from "@/lib/constants"
 
 type Row = { store: string; product_id: string; title: string; kind: string; want: string; ok: boolean; problem: string | null; live: string }
 type Res = { day: string; checked_at: string; stores: Record<string, { checked: number; ok: number; problems: number }>; rows: Row[]; errors: string[] }
-const KIND: Record<string, string> = { price: "Price", title: "Size format", draft: "Draft", publish: "Publish" }
+const KIND: Record<string, string> = { price: "Price", title: "Size format", chart: "Size chart labels", draft: "Draft", publish: "Publish" }
 
 export function BackcheckPanel() {
   const [res, setRes] = useState<Res | null>(null)
@@ -30,7 +30,7 @@ export function BackcheckPanel() {
         <div>
           <div className="text-[13px] font-semibold">Back-check: did today&apos;s fixes really go through?</div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-            Every product changed today, read live from Shopify: price on every variant, one compare-at (max 70% off), size names and order, draft / live status. Read only. Size chart labels aren&apos;t in this check.
+            Every product changed today, read live from Shopify: price on every variant, one compare-at (max 70% off), size names and order, size chart labels (S (UK 8/10) / S (US 4-6)), draft / live status. Read only.
           </div>
         </div>
         <Button size="sm" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check again"}</Button>

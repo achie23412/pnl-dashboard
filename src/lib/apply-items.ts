@@ -102,9 +102,11 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       const db = getServiceClient()
       const key = `charts-applied:${it.store}`
       const { data: row } = await db.from("sync_status").select("result").eq("key", key).maybeSingle()
-      const r = (row?.result || {}) as { day?: string; n?: number }
+      const r = (row?.result || {}) as { day?: string; n?: number; items?: { id: string; title: string; to: string }[] }
       const day = amsterdamDay()
-      await db.from("sync_status").upsert({ key, ran_at: new Date().toISOString(), ok: true, result: { day, n: (r.day === day ? r.n || 0 : 0) + 1 } }, { onConflict: "key" })
+      // Which products, so the Back-check can read their charts live again (owner, 15 Dec 2026)
+      const items = [...(r.day === day ? r.items || [] : []).filter((x) => x.id !== ids[0]), { id: ids[0], title: it.product || ids[0], to: done.map((x) => x.to.join(", ")).join(" / ") }]
+      await db.from("sync_status").upsert({ key, ran_at: new Date().toISOString(), ok: true, result: { day, n: (r.day === day ? r.n || 0 : 0) + 1, items } }, { onConflict: "key" })
     }
     return { id: it.id, ok: true, status: "applied", msg: done.length ? `Size chart: ${done.map((x) => x.to.join(", ")).join(" / ")}` : "Size chart already in format (or none)" }
   }

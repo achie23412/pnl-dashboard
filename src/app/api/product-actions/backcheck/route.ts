@@ -5,13 +5,16 @@
 //   title   (size format) the size option shows exactly the new sizes, in that order
 //   draft   the product is a draft
 //   publish the product is live (a bestseller duplicate only has to exist: it's made as a draft)
-// Read only: nothing in Shopify is changed. Size chart labels aren't in this log, so they aren't in the check.
+//   chart   (size chart labels, from sync_status "charts-applied:<store>") the chart rows show S (UK 8/10) / S (US 4-6):
+//           read again live, nothing left to relabel
+// Read only: nothing in Shopify is changed.
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { amsterdamDay, shopifyGql } from "@/lib/gmc-health"
 import { SIZE_OPTION } from "@/lib/size-format"
 import { MAX_OFF } from "@/lib/sale-cap"
+import { relabelChart } from "@/lib/size-chart"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -88,6 +91,21 @@ export async function GET(_req: NextRequest) {
       const p = live.get(String(c.product_id)) || null
       const r = check(c, p)
       rows.push({ store, product_id: String(c.product_id), title: p?.title || c.title || String(c.product_id), kind: c.kind, want: c.kind === "price" ? money(num(c.new_value)) : c.new_value || c.kind, ...r })
+    }
+  }))
+  // Size chart labels applied today: read each chart again (dry run = only reads), nothing may be left to relabel
+  const { data: chartRows } = await getServiceClient().from("sync_status").select("key,result").like("key", "charts-applied:%")
+  await Promise.all((chartRows || []).map(async (row) => {
+    const store = row.key.replace("charts-applied:", "")
+    const v = row.result as { day?: string; items?: { id: string; title: string; to: string }[] } | null
+    if (v?.day !== amsterdamDay()) return
+    for (const it of v.items || []) {
+      try {
+        const left = await relabelChart(store, `gid://shopify/Product/${it.id}`, true)
+        rows.push({ store, product_id: it.id, title: it.title, kind: "chart", want: it.to, ok: !left.length, problem: left.length ? `chart still shows ${left.map((x) => x.from.join(", ")).join(" / ")}` : null, live: left.length ? left.map((x) => x.from.join(", ")).join(" / ") : it.to })
+      } catch (e) {
+        rows.push({ store, product_id: it.id, title: it.title, kind: "chart", want: it.to, ok: false, problem: e instanceof Error ? e.message : String(e), live: "-" })
+      }
     }
   }))
   rows.sort((a, b) => Number(a.ok) - Number(b.ok) || a.store.localeCompare(b.store))
