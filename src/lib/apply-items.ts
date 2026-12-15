@@ -182,7 +182,8 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
   const Q = `query($id: ID!) { product(id: $id) { options { id name optionValues { id name } } } }`
   type Opt = { id: string; name: string; optionValues: { id: string; name: string }[] }
   const read = async () => ((await gql(it.store, Q, { id: gid })) as { product: { options: Opt[] } | null }).product?.options || []
-  const opt = (await read()).find((o) => SIZE_OPTION.test(o.name))
+  const all = await read()
+  const opt = all.find((o) => SIZE_OPTION.test(o.name))
   if (!opt) return fail("The product has no size option")
   const names = opt.optionValues.map((v) => map[v.name] || v.name)
   if (new Set(names).size !== names.length) return fail("Two sizes would get the same name: change by hand")
@@ -203,7 +204,9 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
     if (reorder) {
       const ids = order.map((n) => opt.optionValues[names.indexOf(n)].id)
       const R = `mutation($pid: ID!, $o: [OptionReorderInput!]!) { productOptionsReorder(productId: $pid, options: $o) { userErrors { field message } } }`
-      const r = (await gql(it.store, R, { pid: gid, o: [{ id: opt.id, values: ids.map((id) => ({ id })) }] })) as { productOptionsReorder: { userErrors: { message: string }[] } }
+      // Shopify needs every option in the call: the others keep their own order
+      const o = all.map((x) => ({ id: x.id, values: (x.id === opt.id ? ids : x.optionValues.map((v) => v.id)).map((id) => ({ id })) }))
+      const r = (await gql(it.store, R, { pid: gid, o })) as { productOptionsReorder: { userErrors: { message: string }[] } }
       const err = r.productOptionsReorder.userErrors
       if (err.length) return fail(`Shopify reorder: ${err.map((e) => e.message).join("; ")}`)
     }
