@@ -2,6 +2,7 @@
 // and every feed change made from the dashboard (drafts, publishes, prices, titles) with the
 // daily limit: at most feed_change_pct % of the store's feed products per day (and at most
 // max_drafts_per_day drafts). Changes over the limit are queued for the next day.
+import { selectAll } from "@/lib/opportunity-db"
 import { getServiceClient } from "./supabase"
 import { listProducts, listPriceInsights, shopifyIds, productTitle } from "./merchant-api"
 import { SHOPIFY_STORES } from "./constants"
@@ -40,10 +41,12 @@ export interface DisapprovedProduct {
   account?: boolean // every issue on it is an account problem (see accountWideCodes): never draft
 }
 export async function disapprovedProducts(): Promise<DisapprovedProduct[]> {
-  const { data, error } = await getServiceClient().from("gmc_issues")
-    .select("store,product_id,offer_id,title,description,issue_code,attribute,contexts,first_seen")
-    .eq("severity", "DISAPPROVED").is("resolved_on", null).not("issue_code", "like", "pending%").limit(10000)
-  if (error) throw new Error(error.message)
+  // Every row, in pages of 1,000 (owner, 15 Dec 2026: W&F and C&C rejections never reached Product Actions). Supabase
+  // returns at most 1,000 rows per call whatever .limit() says, and Helen Downey's account-wide rejection alone has
+  // 9,000+ rows, so the other stores' rows were cut off. Sorted on the table's key so no page skips or repeats a row.
+  const data = await selectAll<{ store: string; product_id: string | null; offer_id: string; title: string | null; description: string | null; issue_code: string; attribute: string | null; contexts: string[] | null; first_seen: string }>(
+    getServiceClient(), "gmc_issues", "store,product_id,offer_id,title,description,issue_code,attribute,contexts,first_seen",
+    (q) => q.eq("severity", "DISAPPROVED").is("resolved_on", null).not("issue_code", "like", "pending%").order("store").order("offer_id").order("issue_code"))
   const by: Record<string, DisapprovedProduct & { offers: Set<string> }> = {}
   const acct = await accountWideCodes(((data || []) as { store: string; product_id: string | null; issue_code: string; contexts: string[] | null }[]).filter(blocksShopping))
   for (const r of (data || []) as { store: string; product_id: string | null; offer_id: string; title: string | null; description: string | null; issue_code: string; attribute: string | null; contexts: string[] | null; first_seen: string }[]) {

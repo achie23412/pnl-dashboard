@@ -59,22 +59,28 @@ type RawProduct = {
   variants: { price: string; compare_at_price: string | null; available: boolean }[]
 }
 
-async function fetchStore(store: string, domain: string): Promise<{ products: RawProduct[]; error?: string }> {
+async function fetchStore(store: string, domain: string): Promise<{ products: RawProduct[]; error?: string; readAt?: string }> {
   const products: RawProduct[] = []
+  let readAt: string | undefined
   try {
     for (let page = 1; page <= 40; page++) {
       const res = await fetch(`https://${domain}/products.json?limit=250&page=${page}`, {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard)" },
-        next: { revalidate: 900 }, // 15 min cache, keeps us under Shopify's rate limit
+        // 15 min cache, keeps us under Shopify's rate limit. Tagged so an applied Product Action refreshes it at once.
+        next: { revalidate: 900, tags: ["listings"] },
       })
       if (!res.ok) return { products, error: `${store}: feed returned ${res.status}` }
+      // When Shopify really sent this page (a cached copy keeps Shopify's own Date header): a fix applied after this
+      // time is not in these numbers yet, so Product Actions doesn't offer it again (owner, 15 Dec 2026)
+      const d = Date.parse(res.headers.get("date") || "")
+      if (isFinite(d) && (!readAt || new Date(d).toISOString() < readAt)) readAt = new Date(d).toISOString()
       const batch: RawProduct[] = (await res.json()).products || []
       products.push(...batch)
       if (batch.length < 250) break
     }
-    return { products }
+    return { products, readAt }
   } catch (e) {
-    return { products, error: `${store}: ${e instanceof Error ? e.message : String(e)}` }
+    return { products, readAt, error: `${store}: ${e instanceof Error ? e.message : String(e)}` }
   }
 }
 
@@ -181,7 +187,7 @@ export async function GET() {
 
   return NextResponse.json({
     fetchedAt: new Date().toISOString(),
-    stores: results.map((r) => ({ store: r.store, domain: r.domain, count: r.products.length, error: r.error || null })),
+    stores: results.map((r) => ({ store: r.store, domain: r.domain, count: r.products.length, error: r.error || null, readAt: r.readAt || null })),
     listings,
   })
 }

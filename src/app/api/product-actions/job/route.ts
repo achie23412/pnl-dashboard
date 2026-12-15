@@ -6,6 +6,7 @@
 //   POST { store, items }   owner: start a job        POST { store, stop: true }  owner: stop after the current item
 //   PUT  ?store=            worker (CRON_SECRET bearer only)
 import { NextRequest, NextResponse } from "next/server"
+import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { applyOne, type ApplyItem } from "@/lib/apply-items"
@@ -89,6 +90,8 @@ export async function PUT(req: NextRequest) {
     if (hiccup && tries[next.id] < 2 && !job.stop) { job.queued.push(next.id); job.busy = []; await save(job); continue }
     job.results[next.id] = r
     if (r.ok) job.ok++; else job.failed++
+    // Fresh store data on the next load, so an applied fix doesn't show up again as "To apply"
+    if (r.ok) revalidateTag("listings")
     job.busy = []
     if (job.stop) job.queued = []
     if (!job.queued.length) job.finished = true

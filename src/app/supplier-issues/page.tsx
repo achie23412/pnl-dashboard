@@ -13,9 +13,9 @@ import SlackThreadsPanel from "@/components/SlackThreadsPanel"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
-import { ISSUE_STORES, PROBLEMS, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
+import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
 
-type Product = { id: string; title: string; image: string | null; variants: string[] }
+type Product = { id: string; title: string; handle?: string; image: string | null; variants: string[] }
 type Tone = "red" | "amber" | "green" | "grey" | "blue"
 
 const STATUS: Record<IssueStatus, { label: string; tone: Tone }> = {
@@ -44,6 +44,18 @@ const imagesFrom = (list: FileList | DataTransferItemList | null | undefined): F
   return out
 }
 
+// Owner, 15 Dec 2026: "make the product link clickable so i can see it on store". The handle comes from the store's
+// public feed (by product id, else by title); not found = the store's search for the title.
+type Links = Record<string, { byId: Map<string, string>; byTitle: Map<string, string> }>
+const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+const storeUrl = (it: SupplierIssue, links: Links) => {
+  const d = ISSUE_DOMAINS[it.store]
+  if (!d) return null
+  const l = links[it.store]
+  const h = l && ((it.product_id && l.byId.get(it.product_id)) || l.byTitle.get(norm(it.product_name)))
+  return h ? `https://${d}/products/${h}` : `https://${d}/search?q=${encodeURIComponent(it.product_name)}`
+}
+
 async function uploadPhotos(id: number, files: File[], kind: PhotoKind, onIssue: (it: SupplierIssue) => void, onStep?: (s: string) => void) {
   const errors: string[] = []
   for (let i = 0; i < files.length; i++) {
@@ -66,6 +78,7 @@ export default function SupplierIssuesPage() {
   const [q, setQ] = useState("")
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<number | null>(null)
+  const [links, setLinks] = useState<Links>({})
   const isOwner = role === "owner"
   const canEdit = role === "owner" || role === "supplier"
   const me = role === "supplier" ? "USAdrop" : "Keano"
@@ -80,6 +93,18 @@ export default function SupplierIssuesPage() {
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [load])
   // Deep link ?id=12 opens that issue
   useEffect(() => { const id = Number(new URLSearchParams(window.location.search).get("id")); if (id) { setOpenId(id); setShow("all") } }, [])
+
+  // Store handles for the product links, once per store that has issues
+  const storesWithIssues = useMemo(() => Array.from(new Set(issues.map((i) => i.store))).filter((st) => ISSUE_DOMAINS[st]).sort().join("|"), [issues])
+  useEffect(() => {
+    for (const st of storesWithIssues.split("|").filter(Boolean)) {
+      if (links[st]) continue
+      fetch(`/api/supplier-issues/products?store=${encodeURIComponent(st)}`).then((r) => r.json()).then((j: { products?: Product[] }) => {
+        const ps = j.products || []
+        setLinks((x) => ({ ...x, [st]: { byId: new Map(ps.filter((p) => p.handle).map((p) => [p.id, p.handle!])), byTitle: new Map(ps.filter((p) => p.handle).map((p) => [norm(p.title), p.handle!])) } }))
+      }).catch(() => null)
+    }
+  }, [storesWithIssues]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const replace = (it: SupplierIssue) => setIssues((xs) => xs.map((x) => (x.id === it.id ? it : x)))
   const patch = async (id: number, body: Record<string, unknown>) => {
@@ -121,6 +146,8 @@ export default function SupplierIssuesPage() {
         <PillSelect label="Store" value={fStore || "all"} onChange={(v) => setFStore(v === "all" ? "" : v)} options={[{ value: "all", label: "All stores" }, ...ISSUE_STORES.map((s) => ({ value: s, count: issues.filter((i) => i.store === s && i.status !== "resolved").length }))]} />
       </FilterBar>
 
+      {isOwner && !loading && <FixesPanel issues={issues.filter((i) => i.status !== "resolved" && (!fStore || i.store === fStore))} links={links} patch={patch} open={(id) => setOpenId(id)} />}
+
       {loading ? <Loading /> : !visible.length ? (
         <EmptyState title={q ? "Nothing matches the search" : show === "resolved" ? "No resolved issues yet" : "No open issues"}>{show === "open" && !q ? "New problems from USAdrop show up here." : null}</EmptyState>
       ) : (
@@ -143,7 +170,7 @@ export default function SupplierIssuesPage() {
                       <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text-dim)" }}>{day(it.created_at)}</td>
                       <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{it.store}</td>
                       <td className={TD} style={{ minWidth: 260 }}>
-                        <div style={{ color: "var(--text)" }}>{it.product_name}</div>
+                        <div>{(() => { const u = storeUrl(it, links); return u ? <a href={u} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="hover:underline" style={{ color: "var(--text)" }} title="Open on the store">{it.product_name} <span style={{ color: "#64b5ff" }}>↗</span></a> : <span style={{ color: "var(--text)" }}>{it.product_name}</span> })()}</div>
                         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{last ? ` · ${last.by}: ${last.text.slice(0, 60)}${last.text.length > 60 ? "…" : ""}` : ""}</div>
                       </td>
                       <td className={`${TD} whitespace-nowrap`}><Badge tone="amber">{it.problem}</Badge></td>
@@ -161,7 +188,7 @@ export default function SupplierIssuesPage() {
                     </tr>
                     {open && (
                       <tr style={{ background: "rgba(255,255,255,0.02)" }}>
-                        <td colSpan={10} className="px-3 md:px-5 pb-5 pt-2"><IssueDetail it={it} me={me} isOwner={isOwner} canEdit={canEdit} patch={patch} replace={replace} /></td>
+                        <td colSpan={10} className="px-3 md:px-5 pb-5 pt-2"><IssueDetail it={it} me={me} isOwner={isOwner} canEdit={canEdit} patch={patch} replace={replace} />{isOwner && productFixes(it).length > 0 && <div className="mt-4"><FixRows it={it} fixes={productFixes(it)} patch={patch} /></div>}</td>
                       </tr>
                     )}
                   </Fragment>
@@ -413,5 +440,68 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
       </div>
     </div>
     </>
+  )
+}
+
+// Product fixes found in the open issues (owner only): what to change on our own product page. Approve = it goes on
+// the to-do list (done by hand in Shopify; nothing is changed from here), Disapprove = not needed. Undo puts it back.
+function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; links: Links; patch: (id: number, b: Record<string, unknown>) => Promise<boolean>; open: (id: number) => void }) {
+  const [tab, setTab] = useState<"todo" | "approved" | "rejected">("todo")
+  const rows = issues.flatMap((it) => productFixes(it).map((f) => ({ it, f, d: it.product_fixes?.[f.key]?.status })))
+  const pick = rows.filter((r) => (tab === "todo" ? !r.d : r.d === tab))
+  if (!rows.length) return null
+  const n = (t: typeof tab) => rows.filter((r) => (t === "todo" ? !r.d : r.d === t)).length
+  return (
+    <Panel title="Fixes for our products (found in these issues)" sub="Read from the problem, the variant and USAdrop's messages. Approve puts it on the to-do list for Shopify (done by hand); Disapprove means it isn't needed. Only you see this.">
+      <div className="flex gap-1.5 mb-3">
+        {(["todo", "approved", "rejected"] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)}>{t === "todo" ? "To decide" : t === "approved" ? "Approved: to do in Shopify" : "Disapproved"} ({n(t)})</Button>)}
+      </div>
+      {!pick.length ? <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing here.</div> : (
+        <table className="w-full text-left">
+          <thead><tr>{["Store", "Product", "Fix", "Why", ""].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
+          <tbody>
+            {pick.map(({ it, f, d }) => {
+              const u = storeUrl(it, links)
+              return (
+                <tr key={`${it.id}-${f.key}`} style={ROW_BORDER}>
+                  <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{it.store}</td>
+                  <td className={TD} style={{ minWidth: 220 }}>
+                    {u ? <a href={u} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: "var(--text)" }}>{it.product_name} <span style={{ color: "#64b5ff" }}>↗</span></a> : it.product_name}
+                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{it.order_number ? ` · ${it.order_number}` : ""} · <button className="underline" onClick={() => open(it.id)}>open issue</button></div>
+                  </td>
+                  <td className={TD} style={{ color: "var(--text)" }}>{f.title}</td>
+                  <td className={`${TD} text-[12px]`} style={{ color: "var(--text-dim)", maxWidth: 420 }}>{f.why}</td>
+                  <td className={`${TD} whitespace-nowrap`}><FixButtons it={it} f={f} d={d} patch={patch} /></td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  )
+}
+
+function FixButtons({ it, f, d, patch }: { it: SupplierIssue; f: ProductFix; d?: "approved" | "rejected"; patch: (id: number, b: Record<string, unknown>) => Promise<boolean> }) {
+  const [busy, setBusy] = useState(false)
+  const go = async (v: "approved" | "rejected" | null) => { setBusy(true); await patch(it.id, { fix_key: f.key, fix_decision: v }); setBusy(false) }
+  return d ? (
+    <span className="flex items-center gap-2"><Badge tone={d === "approved" ? "green" : "grey"}>{d === "approved" ? "Approved" : "Disapproved"}</Badge><Button size="sm" disabled={busy} onClick={() => go(null)}>Undo</Button></span>
+  ) : (
+    <span className="flex gap-1.5"><Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved")}>Approve</Button><Button size="sm" variant="danger" disabled={busy} onClick={() => go("rejected")}>Disapprove</Button></span>
+  )
+}
+
+function FixRows({ it, fixes, patch }: { it: SupplierIssue; fixes: ProductFix[]; patch: (id: number, b: Record<string, unknown>) => Promise<boolean> }) {
+  return (
+    <div className="rounded-lg px-3 py-2" style={{ border: "1px solid rgba(255,255,255,0.1)" }}>
+      <div className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--text)" }}>Fixes for our product (only you see this)</div>
+      {fixes.map((f) => (
+        <div key={f.key} className="flex items-start justify-between gap-3 py-1.5" style={ROW_BORDER}>
+          <div className="text-[12.5px]"><div style={{ color: "var(--text)" }}>{f.title}</div><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{f.why}</div></div>
+          <FixButtons it={it} f={f} d={it.product_fixes?.[f.key]?.status} patch={patch} />
+        </div>
+      ))}
+    </div>
   )
 }

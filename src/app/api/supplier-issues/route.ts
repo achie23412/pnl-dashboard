@@ -100,6 +100,16 @@ export async function PATCH(req: NextRequest) {
     if (b.supplier_done) patch.status = issue.decision === "approved" ? "resolved" : "waiting_owner"
     else if (issue.status === "resolved") patch.status = "waiting_supplier"
   }
+  // Keano's yes / no on a product fix (owner only; not a message, so nothing goes to USAdrop or Slack)
+  if (typeof b.fix_key === "string") {
+    if (role !== "owner") return NextResponse.json({ error: "Only Keano decides product fixes" }, { status: 403 })
+    const key = clean(b.fix_key, 80), fixes = { ...(issue.product_fixes || {}) }
+    if (b.fix_decision === "approved" || b.fix_decision === "rejected") fixes[key] = { status: b.fix_decision, at: now }
+    else delete fixes[key]
+    const { data, error } = await db.from("supplier_issues").update({ product_fixes: fixes }).eq("id", id).select("*").single()
+    if (error) return err(/product_fixes/.test(error.message) ? { message: "Run supabase/supplier-issues.sql again in Supabase (adds product_fixes)" } : error)
+    return NextResponse.json({ issue: data })
+  }
   if (b.decision !== undefined || b.status !== undefined) {
     if (role !== "owner") return NextResponse.json({ error: "Only Keano decides and closes issues" }, { status: 403 })
     if (b.decision !== undefined) {

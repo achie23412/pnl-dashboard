@@ -15,7 +15,7 @@ const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$
 const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
-import { buildAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, backLiveAlerts, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateAlerts, variantPriceAlerts, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -235,10 +235,14 @@ export function AlertsTab() {
     const prices = fetch("/api/price-suggestions", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { suggestions?: PriceSuggestionInput[]; duplicates?: DuplicateInput[] }) => j).catch(() => ({} as { suggestions?: PriceSuggestionInput[]; duplicates?: DuplicateInput[] }))
     const ladders = fetch("/api/price-ladder", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { ladders?: LadderInput[] }) => (j.ladders || []) as LadderInput[]).catch(() => [] as LadderInput[])
     // Live listings with a must-fix problem (the old Listings page) are listing fixes too
-    const listings = fetch("/api/listings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { listings?: ListingInput[] }) => j.listings || []).catch(() => [] as ListingInput[])
+    // readAt = when Shopify really sent each store's data (it is cached up to 15 minutes)
+    const listings = fetch("/api/listings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {}))
+      .then((j: { listings?: ListingInput[]; stores?: { store: string; readAt: string | null }[] }) => Object.assign(j.listings || [], { readAt: new Map((j.stores || []).map((x) => [x.store, x.readAt])) }))
+      .catch(() => Object.assign([] as ListingInput[], { readAt: new Map<string, string | null>() }))
     // Since live (SOP rules 1 and 4), 60 and 90 days (rules 3 and 2): a failed load leaves them out (30-day fallback)
     const opt = (from: string) => loadWindow(from, day(0)).catch(() => null)
-    // Changes of the last 30 days: products drafted while still selling come back as "Back live" (Kevin, 14 Dec 2026)
+    // Price changes of the last 30 days: a product changed after its store data was read isn't offered a variant fix again.
+    // ("Back live" for products drafted while selling was a one-time clean-up, removed 15 Dec 2026 by the owner.)
     const changes = fetch("/api/product-actions/changes?days=30", { cache: "no-store" }).then((r) => r.json()).then((j) => (j.rows || []) as DraftedChange[]).catch(() => [] as DraftedChange[])
     // Season per clothing type in each store's market (Seasons page): Kevin's "season over / searches falling" draft
     const seasons = Promise.all(Object.entries(COUNTRY_STORES).map(([c, stores]) =>
@@ -263,8 +267,15 @@ export function AlertsTab() {
           ...(pr.suggestions || []).filter((x) => x.cooldown_until && x.cooldown_until > nowIso).map((x) => waitKey(x.store, x.product_name)),
           ...ld.filter((x) => x.status === "active").map((x) => waitKey(x.store, x.product_name)),
         ])
+        // A product whose price was changed in Shopify after its store data was read already has one price for every
+        // variant (setPrice reads every variant back): don't offer "Fix variant prices" again from the older copy
+        // (owner, 15 Dec 2026: S&A showed 10 products to fix that were applied an hour before)
+        const fixedSince = (l: ListingInput) => {
+          const at = li.readAt.get(l.store)
+          return !!at && ch.some((c) => c.store === l.store && c.product_id === String(l.id) && c.kind === "price" && c.at > at)
+        }
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season }).filter(notWaiting), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li, signOf), ...duplicateAlerts(pr.duplicates || [], signOf), ...backLiveAlerts(ch, d30.products, pr.suggestions || [], signOf)])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season }).filter(notWaiting), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...duplicateAlerts(pr.duplicates || [], signOf)])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)
@@ -295,7 +306,13 @@ export function AlertsTab() {
     const pct = Number(a.issue.match(/\(([+-]?\d+(?:\.\d+)?)%\)/)?.[1] ?? 10)
     prio.set(a.id, kind === "watch" ? { eur: 0, score: 0, reasons: ["no change needed now: keep an eye on it"], trend: null }
       : kind === "duplicate" ? { eur: 0, score: 0, reasons: [a.why[0] || "bestseller"], trend: null }
-      : kind === "variants" ? { eur: 0, score: 0, reasons: [a.why[0] || "variant prices differ"], trend: null }
+      // Variant fixes rank by the product's real 30-day sales, then ad spend: the most-bought and most-clicked products
+      // show the wrong price to the most shoppers (owner, 15 Dec 2026: "best ranking based on data")
+      : kind === "variants" ? (() => {
+          const rev = f ? f.revenue_30d : a.numbers?.revenue30 ?? 0, spend = f ? f.spend_30d : a.numbers?.spend30 ?? 0
+          const at = Math.round(rev || spend)
+          return { eur: at, score: at, reasons: [a.why[0] || "variant prices differ", rev ? `€${Math.round(rev)} sales in 30 days on this product` : spend ? `€${Math.round(spend)} ad spend in 30 days, no sales yet` : "no sales or ad spend in 30 days"], trend: null }
+        })()
       : scoreChange({ action: kind === "ladder" ? "raise" : kind === "republish" ? "fix" : kind, m: f, changePct: pct, spend30: a.numbers?.spend30, revenue30: a.numbers?.revenue30, units30: a.numbers?.units30, beRoas: a.numbers?.beRoas ?? undefined }))
   }
   // One ranked list for every kind of fix, from the numbers: euros per month at stake (with trend) first,

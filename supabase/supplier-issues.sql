@@ -40,3 +40,6 @@ select * from (values
   ('Carter & Collins', 'Men''s Velvet Look Blazer – Notch Lapel Single Breasted Evening', 'Navy Blue / XL', '#1066', 'Colour difference', 'https://detail.1688.com/offer/1076533077759.html', 'USAdrop (sheet)')
 ) as v(store, product_name, variant, order_number, problem, alt_link, created_by)
 where not exists (select 1 from supplier_issues s where s.created_by = 'USAdrop (sheet)' and s.order_number = v.order_number and s.variant = v.variant);
+
+-- 15 Dec 2026: Keano's approve / disapprove on the product fixes found in an issue (src/lib/supplier-issues.ts productFixes)
+alter table supplier_issues add column if not exists product_fixes jsonb not null default '{}'::jsonb;

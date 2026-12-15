@@ -636,54 +636,9 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
   })
 }
 
-// Drafted but still selling (owner, 14 Dec 2026, after Kevin's rule: a product that SELLS is never drafted on a Google store,
-// its price changes or it gets a duplicate): every product whose last change in the last 30 days was a draft and that
-// sold in the last 30 days goes back live, with the 30% COGS price in the same step when there is one (Prices tab).
-// Nothing happens until it's ticked and approved; it uses room in the day's 15% like any change.
+// A logged Product Actions change (drafts, publishes, prices). "Back live" alerts built from these were a one-time
+// clean-up (Kevin, 14 Dec 2026) and were removed by the owner on 15 Dec 2026.
 export interface DraftedChange { at: string; store: string; product: string; product_id: string; kind: string; reason: string; by: string }
-export function backLiveAlerts(changes: DraftedChange[], d30: WindowProduct[], suggestions: PriceSuggestionInput[], sign: (store: string) => string): Alert[] {
-  const GOOGLE = new Set(["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"])
-  const last = new Map<string, DraftedChange>()
-  for (const c of changes) {
-    if (!["draft", "publish"].includes(c.kind)) continue
-    const k = `${c.store}|${c.product_id || c.product.toLowerCase()}`
-    const b = last.get(k)
-    if (!b || c.at > b.at) last.set(k, c)
-  }
-  const nowIso = new Date().toISOString()
-  const out: Alert[] = []
-  for (const c of Array.from(last.values())) {
-    if (c.kind !== "draft" || !GOOGLE.has(c.store)) continue
-    // Owner, 14 Dec 2026: a product the owner drafted by hand in Shopify stays a draft. Never offered back live.
-    if (/outside dashboard/i.test(c.by)) continue
-    if (/season over/i.test(c.reason || "")) continue // drafted because its season ended (Kevin): not offered back live
-    const p = d30.find((x) => x.store === c.store && ((c.product_id && (x.product_ids || []).includes(c.product_id)) || x.product_name.toLowerCase() === c.product.toLowerCase()))
-    if (!p || !(p.units_sold >= SELLS_MIN_UNITS)) continue // under 3 sales: the ROAS decides, it stays a draft
-    const s = suggestions.find((x) => x.store === c.store && x.product_name.toLowerCase() === c.product.toLowerCase() && x.suggested_price > x.current_price && /^cogs/.test(x.rule_id) && !(x.cooldown_until && x.cooldown_until > nowIso))
-    const cur = sign(c.store)
-    const roas = p.roas != null ? p.roas.toFixed(2) : "–"
-    out.push({
-      id: `back-live|${c.store}|${c.product_id || c.product}`,
-      severity: (p.roas ?? 0) >= 1.9 ? "critical" : "warning",
-      store: c.store,
-      product: c.product,
-      product_ids: c.product_id ? [c.product_id] : [],
-      rule: "Drafted while selling (Kevin)",
-      issue: s ? `Back live at ${cur}${s.suggested_price} (30% COGS): drafted ${c.at.slice(0, 10)}, still sold ${p.units_sold} in 30 days` : `Back live: drafted ${c.at.slice(0, 10)}, still sold ${p.units_sold} in 30 days`,
-      why: [
-        `${p.units_sold} sold in the last 30 days, ROAS ${roas}. Drafted ${c.at.slice(0, 10)}: ${c.reason}.`,
-        `Kevin (14 Dec): a product that sells is not drafted on a beginning store; change the price and/or duplicate it.`,
-      ],
-      fix: s
-        ? `Tick it and click Approve and apply: every variant goes to ${cur}${s.suggested_price} (30% COGS, compare-at moves with it) and the product goes live again. You can also duplicate it (Kevin).`
-        : `Tick it and click Approve and apply: the product goes live again at its current price (no USAdrop price yet, so no 30% COGS price). You can also duplicate it (Kevin).`,
-      caveat: null,
-      apply: s ? { kind: "republish", old_price: s.current_price, new_price: s.suggested_price, rule_id: s.rule_id, rule: s.rule } : { kind: "republish" },
-    })
-  }
-  return out
-}
-
 // One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
 // fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
