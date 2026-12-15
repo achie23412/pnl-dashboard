@@ -318,7 +318,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     cats.push({ category, slots: 0, candidates: list.length, urgent, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, season: sea || null, cap: 0, why })
   })
 
-  // Allocate slots: deadline items first, then by weight (largest remainder), max 40% per category
+  // Allocate slots by weight (largest remainder), max 40% per category; deadline items first inside each type
   // Max 40% of the batch per type. A type that is late or out of season (at peak, phase out,
   // off-season) gets at most 15%: listing it now means it shows up when searches are going down.
   const cap = Math.max(2, Math.ceil(amount * 0.4))
@@ -328,12 +328,10 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     c.cap = late ? lateCap : cap
     if (late) c.why.push(`max ${lateCap} (late in the season)`)
   }
+  // Slots per type follow demand × your results × what sells × season. Deadline items no longer get
+  // a slot up front (that used the whole batch on seasonal types and left the best sellers out,
+  // 15 Dec 2026); inside each type they still go first.
   let left = amount
-  for (const c of cats) {
-    const want = Math.min(c.urgent, c.candidates, c.cap, left)
-    c.slots = want
-    left -= want
-  }
   const totalW = cats.reduce((s, c) => s + c.demand, 0) || 1
   const base = cats.map((c) => ({ c, exact: (amount * c.demand) / totalW }))
   for (const b of base) {
@@ -393,7 +391,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
 
   const women = picks.filter((p) => p.gender === "women").length
   const men = picks.filter((p) => p.gender === "men").length
-  if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by <= windowEnd).length} have a season deadline in this period and go first.`)
+  if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by <= windowEnd).length} have a season deadline in this period (they go first inside their type).`)
 
   return { store, days, capacity, pipeline, available, amount, cats, picks, notes, mix }
 }
