@@ -167,13 +167,12 @@ export function findQuote(quotes: Quote[], title: string): Quote | null {
   return best
 }
 
-// Charged above quote counts only when it's more than $0.50 AND more than 3%.
+// Charged above quote counts when it's more than $0.50 (owner, 15 Dec 2026: the 3% part dropped).
 export const OVER_QUOTE_ABS = 0.5
-export const OVER_QUOTE_PCT = 0.03
 export function isOverQuote(charged: number, quoted: number): boolean {
-  return charged - quoted > OVER_QUOTE_ABS && charged > quoted * (1 + OVER_QUOTE_PCT)
+  return charged - quoted > OVER_QUOTE_ABS
 }
 // Same tolerance the other way: billed clearly below the quote (quote or bill is wrong).
 export function isUnderQuote(charged: number, quoted: number): boolean {
-  return quoted - charged > OVER_QUOTE_ABS && charged < quoted * (1 - OVER_QUOTE_PCT)
+  return quoted - charged > OVER_QUOTE_ABS
 }

@@ -237,12 +237,12 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   // ---- Supplier costs and invoices ----
   if (input.supplier) {
     // Same rule as the daily Slack post (src/lib/overcharge-slack.ts): only orders that cost more than quoted AS A
-    // WHOLE (over $0.50 and 3%). Orders the bot already posted in #supplier-payments are handled there, so they're
+    // WHOLE (over $0.50). Orders the bot already posted in #supplier-payments are handled there, so they're
     // not a to-do (owner, 11 Dec 2026: "these can be sent automatic in the right slack channels right?").
     const posted = new Set((input.overchargePosted || []).map(String))
     const extra = (i: (typeof input.supplier.invoices)[number]) => (i.charged_quoted_lines ?? i.amount ?? 0) - (i.quoted_total ?? 0)
     const overQuote = ours(input.supplier.invoices).filter((i) =>
-      i.has_price_discrepancy && extra(i) > 0.5 && extra(i) > 0.03 * (i.quoted_total ?? 0) && !posted.has(String(i.id)))
+      i.has_price_discrepancy && extra(i) > 0.5 && !posted.has(String(i.id)))
     for (const [store, xs] of Array.from(byStore(overQuote))) {
       out.push({
         key: keyOf("over-quote", store, xs.map((i) => i.id)),

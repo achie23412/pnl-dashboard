@@ -150,8 +150,8 @@ export async function billedWithQuotes(limit = 400): Promise<BilledOrder[]> {
     const pre = list.filter((p) => p.k.length >= 40 && (p.k.startsWith(k) || k.startsWith(p.k)))
     return pre.length === 1 ? pre[0].id : null
   }
-  // Same tolerance as ShipGoods: over $0.50 and 3% per unit counts as a difference
-  const diff = (billed: number, quote: number) => Math.abs(billed - quote) > 0.5 && Math.abs(billed - quote) / quote > 0.03
+  // Same tolerance as ShipGoods: over $0.50 per unit counts as a difference (owner, 15 Dec 2026: no 3% part)
+  const diff = (billed: number, quote: number) => Math.abs(billed - quote) > 0.5
   const out: BilledOrder[] = orders.map((o) => {
     const lines: BilledLine[] = (o.lines || []).map((l) => {
       const pid = match(o.store, l.title)

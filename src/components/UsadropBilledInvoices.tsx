@@ -7,7 +7,7 @@ import { useLiveReload } from "@/lib/live"
 import type { BilledOrder } from "@/lib/usadrop-invoice-prices"
 
 const STATUS: Record<BilledOrder["status"], { label: string; tone: "red" | "amber" | "green" | "grey"; why: string }> = {
-  over: { label: "Above quote", tone: "red", why: "USAdrop billed more than the quote for at least one item (over $0.50 and 3% per unit)." },
+  over: { label: "Above quote", tone: "red", why: "USAdrop billed more than the quote for at least one item (over $0.50 per unit)." },
   under: { label: "Below quote", tone: "amber", why: "USAdrop billed less than the quote. The quote or the bill is wrong." },
   ok: { label: "As quoted", tone: "green", why: "Every item billed at its USAdrop quote." },
   partial: { label: "Partly quoted", tone: "amber", why: "Some items have no USAdrop quote yet. Only quoted items are compared." },

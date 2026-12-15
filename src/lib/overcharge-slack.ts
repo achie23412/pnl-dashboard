@@ -1,5 +1,5 @@
 // COGS Invoices → Slack (server only). Every order the supplier billed ABOVE the quote (same rule as the
-// "Charged above quote" tile: over $0.50 and 3% per unit) is posted once in the supplier's
+// "Charged above quote" tile: over $0.50 per unit) is posted once in the supplier's
 // #supplier-payments channel, grouped per store, asking for the difference back as a credit.
 // Orders billed below the quote, or equal/lower in total (we saved money), are never posted.
 // Each posted order is remembered in the todos table (auto_key "slack:overcharge:<invoice id>"), so it
@@ -47,11 +47,11 @@ export async function runOverchargeSlack(origin: string, headers: Record<string,
   const j = await res.json().catch(() => null)
   if (!res.ok || !j) throw new Error(j?.error || `supplier-data HTTP ${res.status}`)
   if (j.stale) throw new Error(`ShipGoods didn't answer (${j.stale_error}); try again next run`)
-  // Only orders that cost MORE than quoted as a whole (over $0.50 and 3%). An order where one item was
+  // Only orders that cost MORE than quoted as a whole (over $0.50). An order where one item was
   // above its quote but the order total is equal or lower (we saved money) is not sent.
   const extra = (i: Inv) => (i.charged_quoted_lines ?? i.amount) - (i.quoted_total ?? 0)
   const over = ((j.invoices || []) as Inv[]).filter((i) =>
-    i.has_price_discrepancy && !STOPPED_STORES[i.store] && extra(i) > 0.5 && extra(i) > 0.03 * (i.quoted_total ?? 0))
+    i.has_price_discrepancy && !STOPPED_STORES[i.store] && extra(i) > 0.5)
 
   const db = getServiceClient()
   const keys = over.map(keyOf)

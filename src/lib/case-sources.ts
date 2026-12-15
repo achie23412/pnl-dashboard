@@ -321,7 +321,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   const errors: string[] = []
   const items: Record<Supplier, CreditItem[]> = { usadrop: [], shipgoods: [] }
   let sgInvoices: SgInv[] | null = null
-  // ShipGoods: billed above its own quote (over $0.50 and 3%, the whole order). Only when we paid MORE.
+  // ShipGoods: billed above its own quote (over $0.50, the whole order; owner 15 Dec 2026: no 3% part). Only when we paid MORE.
   try {
     const res = await fetch(`${origin}/api/supplier-data`, { headers, cache: "no-store" })
     const j = await res.json().catch(() => null)
@@ -332,14 +332,14 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       for (const i of (j.invoices || []) as Inv[]) {
         if (!i.has_price_discrepancy || STOPPED_STORES[i.store] || i.date < FROM) continue
         const e = extra(i)
-        if (!(e > 0.5 && e > 0.03 * (i.quoted_total ?? 0))) continue
+        if (!(e > 0.5)) continue
         items.shipgoods.push({ key: `over:${i.id}`, paid: true, amount: r2(e), text: `#${i.order_id_in_shop} (${brand(i.store)}, ${i.date}): billed ${usd(i.charged_quoted_lines ?? i.amount)}, your quote ${usd(i.quoted_total ?? 0)} (+${usd(e)})` })
       }
     }
   } catch (e) { errors.push(`ShipGoods invoices: ${e instanceof Error ? e.message : String(e)}`) }
   // ShipGoods: billed above a price we agreed in #price-deductions (Coach Kevin, 13 Dec 2026: "track that from now on
   // 14.70 is charged"). Per item: what ShipGoods billed for the line ÷ quantity vs the agreed price, only orders billed on
-  // or after the day it was agreed, only when we paid MORE (over $0.50 and 3%). A cheaper multi-item price is never posted.
+  // or after the day it was agreed, only when we paid MORE (over $0.50). A cheaper multi-item price is never posted.
   try {
     const db = getServiceClient()
     const sw = await loadUsadropSwitch()
@@ -356,7 +356,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
           if (!f || !(li.quantity > 0) || o.bill_date < String(f.data!.agreed_at).slice(0, 10)) continue
           const p = Number(f.data!.agreed_price)
           const unit = Math.abs(Number(li.product_cost) || 0) / li.quantity
-          if (!(unit - p > 0.5 && unit - p > 0.03 * p)) continue
+          if (!(unit - p > 0.5)) continue
           const ord = o.order_id_in_shop || o.order_number || o.order_id
           items.shipgoods.push({ key: `sg-agreed:${o.id}:${titleKey(li.title)}`, paid: true, amount: r2((unit - p) * li.quantity), text: `#${String(ord).replace(/^#/, "")} ${li.title} (${brand(store)}, ${o.bill_date}): billed ${usd(unit)}, agreed ${usd(p)} (+${usd((unit - p) * li.quantity)}${li.quantity > 1 ? `, ${li.quantity} pcs` : ""})` })
         }
@@ -374,7 +374,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     }
   } catch (e) { errors.push(`USAdrop agreed prices: ${e instanceof Error ? e.message : String(e)}`) }
   // USAdrop: an invoiced order billed above the products' USAdrop quote (COGS Invoices → "Above quote"). Owner, 14 Dec 2026:
-  // these go to Slack too. Whole order (quoted items only), only when we paid MORE: over $0.50 and 3%.
+  // these go to Slack too. Whole order (quoted items only), only when we paid MORE: over $0.50.
   try {
     for (const o of await billedWithQuotes(1000)) {
       if ((o.paid_date || o.order_date || "") < FROM || STOPPED_STORES[o.store]) continue
@@ -384,7 +384,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       const billed = q.reduce((s, l) => s + l.unit_usd * l.qty, 0)
       const quote = q.reduce((s, l) => s + (l.quote_usd || 0) * l.qty, 0)
       const e = billed - quote
-      if (!(e > 0.5 && e > 0.03 * quote)) continue
+      if (!(e > 0.5)) continue
       const SRC: Record<string, string> = { "quote-list": "your quote list", agreed: "agreed price", owner: "your quoted price" }
       const over = q.filter((l) => l.status === "over").map((l) => `${l.title.slice(0, 50)} ${usd(l.unit_usd)} vs ${usd(l.quote_usd || 0)} (${SRC[l.quote_src || ""] || "quote"})${l.qty > 1 ? ` x${l.qty}` : ""}`)
       items.usadrop.push({ key: `usd-over:${o.store}:${o.order_key}`, paid: true, amount: r2(e), text: `${o.order_name} (${brand(o.store)}, ${day(o.paid_date || o.order_date)}): billed ${usd(billed)}, your quote ${usd(quote)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })

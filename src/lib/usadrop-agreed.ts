@@ -7,7 +7,7 @@
 // What USAdrop charges, per product:
 //  - billed: item prices on uploaded USAdrop invoices (per order; the difference × qty is money owed back)
 //  - quoted: the USAdrop price saved in the dashboard (usadrop_prices; what its orders are quoted at)
-// Rule (same as the ShipGoods overcharge post): more than $0.50 and 3% above the agreed price.
+// Rule (same as the ShipGoods overcharge post): more than $0.50 above the agreed price (owner, 15 Dec 2026: the 3% part dropped).
 // Never twice: each finding is CLAIMED in todos first (auto_key "slack:agreed:..."), removed again if the post fails.
 import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
@@ -23,7 +23,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100
 const usd = (n: number) => `$${n.toFixed(2)}`
 // Titles differ only in dashes/commas between Shopify, USAdrop and the list: compare letters and digits only
 export const titleKey = (t: string) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-const isOver = (charged: number, agreed: number) => charged - agreed > 0.5 && charged - agreed > 0.03 * agreed
+const isOver = (charged: number, agreed: number) => charged - agreed > 0.5
 
 const STORE_BY_HOST: Record<string, string> = {
   "carterandcollins.com": "Carter & Collins", "walshandfarley.com": "Walsh & Farley", "susanandallen.com": "Susan & Allen",
@@ -84,8 +84,8 @@ export async function findAboveAgreed(): Promise<AgreedFinding[]> {
       if (a && isOver(l.unit_usd, a.price_usd)) out.push({ key: `slack:agreed:billed:${o.store}:${o.order_key}:${titleKey(l.title).slice(0, 60)}`, store: o.store, title: a.title, agreed: a.price_usd, charged: l.unit_usd, kind: "billed", order: o.order_name, date: o.order_date, qty: l.qty })
     }
   }
-  // Billed above USAdrop's own quote for that same order (whole order, same rule: over $0.50 and 3%).
-  // The invoice is in EUR, converted at the ECB rate of its day; the 3% margin keeps rate differences out.
+  // Billed above USAdrop's own quote for that same order (whole order, same rule: over $0.50).
+  // The invoice is in EUR, converted at the ECB rate of its day; the $0.50 margin keeps rate rounding out.
   for (const o of inv.orders) {
     const q = oq.get(`${o.store}|${o.order_key}`)
     const billed = Number((o as { billed_usd?: number }).billed_usd)
