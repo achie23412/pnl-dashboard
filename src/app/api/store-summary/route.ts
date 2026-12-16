@@ -6,6 +6,7 @@ import { gql } from "@/lib/shopify-direct"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 import { disapprovedProducts } from "@/lib/gmc-health"
+import { memo } from "@/lib/memo"
 
 export const maxDuration = 30
 export const revalidate = 0
@@ -16,9 +17,15 @@ const EXCLUDED = new Set(["LUMEGLASSES"])
 
 type Counts ={ all: { count: number }; live: { count: number } }
 
+// The sidebar card is on every page: one copy per server for 2 minutes (it took 4-8 s per page, dashboard check
+// 16 Dec 2026), and the Shopify counts and the Google rejections are read at the same time
 export async function GET() {
+  return NextResponse.json(await memo("store-summary", 120_000, build))
+}
+
+async function build() {
   const stores = Object.entries(SHOPIFY_STORES).filter(([s]) => !STOPPED_STORES[s] && !EXCLUDED.has(s))
-  const [perStore, gmc] = await Promise.all([
+  const [perStore, gmc, rejected] = await Promise.all([
     Promise.all(
       stores.map(async ([store, cfg]) => {
         try {
@@ -32,13 +39,14 @@ export async function GET() {
       }),
     ),
     getServiceClient().from("gmc_settings").select("store,feed_products"),
+    disapprovedProducts().catch(() => []),
   ])
   // A product (Shopify parent) with any variant disapproved for Shopping ads or free listings doesn't
   // count as live. Disapprovals that only hit other ad types (Demand Gen, Discovery) are left out,
   // the same as GMC's own "Niet goedgekeurd" count.
   // Only products still live in Shopify (drafted ones are already out of the live count).
   const disapproved = new Map<string, Set<string>>()
-  for (const i of await disapprovedProducts().catch(() => [])) {
+  for (const i of rejected) {
     if (!disapproved.has(i.store)) disapproved.set(i.store, new Set())
     disapproved.get(i.store)!.add(i.product_id)
   }
@@ -48,12 +56,12 @@ export async function GET() {
     return { ...r, live: r.live == null ? null : Math.max(0, r.live - rejected), disapproved: rejected, gmc: gmcBy.get(r.store) ?? null }
   })
   const sum = (k: "products" | "live" | "gmc" | "disapproved") => rows.reduce((n, r) => n + (r[k] || 0), 0)
-  return NextResponse.json({
+  return {
     stores: rows.length,
     products: sum("products"),
     live: sum("live"),
     disapproved: sum("disapproved"),
     gmc: sum("gmc"),
     perStore: rows,
-  })
+  }
 }

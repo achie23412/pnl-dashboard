@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic"
 const TTL = 2 * 60_000
 let cached: { at: number; res: Promise<{ status: number; body: unknown }> } | null = null
 // Last good answer: a ShipGoods error (e.g. 429 rate limit) shows this instead of an error page
-let lastGood: { body: Record<string, unknown> } | null = null
+let lastGood: { body: Record<string, unknown>; at: number } | null = null
 let refreshing = false
 
 export async function GET(req: Request) {
@@ -40,21 +40,21 @@ export async function GET(req: Request) {
       return { status: r.status, body }
     })
     const entry = { at: Date.now(), res: p }
-    p.then((r) => { if (r.status === 200) { lastGood = { body: r.body as Record<string, unknown> }; cached = entry } }, () => {})
+    p.then((r) => { if (r.status === 200) { lastGood = { body: r.body as Record<string, unknown>, at: Date.now() }; cached = entry } }, () => {})
     return entry
   }
   // A new server has no copy in memory: take the last good answer saved in the database, so a ShipGoods error or a
   // slow read still shows numbers (marked as from the last good read) instead of an error
-  if (!lastGood) {
+  // A copy from the last 70 minutes (this server's, or the one saved in the database) is shown at once: the hourly
+  // refresh reads ShipGoods (20–30 s) and saves it, so a page never waits for that read (16 Dec 2026: "everything is
+  // super slow"; Price Deductions still waited 21 s on a server that had a copy). The Refresh button (?fresh) reads now.
+  if (!fresh && !(lastGood && Date.now() - lastGood.at < 70 * 60_000)) {
     const saved = await loadLastGood()
-    if (saved) {
-      lastGood = { body: saved }
-      // A copy saved in the last 70 minutes is shown at once: the hourly refresh reads ShipGoods (20–30 s) and saves
-      // it, so a page never waits for that read (16 Dec 2026: "everything is super slow"). The Refresh button (?fresh)
-      // still reads ShipGoods now.
-      const age = Date.now() - Date.parse(String(saved.saved_at || ""))
-      if (!fresh && age >= 0 && age < 70 * 60_000) return NextResponse.json({ ...saved, from_saved_copy: true }, { headers: { "Cache-Control": "no-store" } })
-    }
+    const at = saved ? Date.parse(String(saved.saved_at || "")) : NaN
+    if (saved && isFinite(at) && (!lastGood || at > lastGood.at)) lastGood = { body: saved, at }
+  }
+  if (!fresh && lastGood && Date.now() - lastGood.at < 70 * 60_000) {
+    return NextResponse.json({ ...lastGood.body, from_saved_copy: true }, { headers: { "Cache-Control": "no-store" } })
   }
   // Show the last good copy at once (up to 30 minutes old) and refresh it in the background: a cold ShipGoods read
   // takes 20–30 s and the Supplier pages sat on "Loading" (owner, 11 Dec 2026: "make all pages work bulletproof")
@@ -68,7 +68,7 @@ export async function GET(req: Request) {
     entry.res.then((r) => { if (r.status !== 200 && cached === entry) cached = null }, () => { if (cached === entry) cached = null })
   }
   const r = await cached.res
-  if (r.status === 200) lastGood = { body: r.body as Record<string, unknown> }
+  if (r.status === 200) lastGood = { body: r.body as Record<string, unknown>, at: Date.now() }
   else if (lastGood) {
     const err = (r.body as { error?: string } | null)?.error || `HTTP ${r.status}`
     return NextResponse.json({ ...lastGood.body, stale: true, stale_error: err }, { headers: { "Cache-Control": "no-store" } })

@@ -1,4 +1,5 @@
 import { SHIPGOODS_SHOP_MAP, SHIPGOODS_OTHER_SHOPS, SHOPIFY_ACCOUNT_MAP } from "./constants"
+import { getServiceClient } from "./supabase"
 
 const BASE = "https://dashboard.shipgoods.eu/api/v1/shop"
 
@@ -184,7 +185,7 @@ export async function fetchOrderCostItems(dateFrom: string, dateTo: string): Pro
   const today = Date.now()
   const got = await Promise.all(weeks.map(([a, b]) => {
     const done = Date.parse(b + "T00:00:00Z") + 2 * DAY < today // late bills can still land a day or two after
-    return shared(`cost-week|${a}`, done ? 25 * 60_000 : 5 * 60_000, () => loadOrderCostItems(a, b))
+    return shared(`cost-week|${a}`, done ? 25 * 60_000 : 5 * 60_000, () => (done ? savedWeek(a, b) : loadOrderCostItems(a, b)))
   }))
   const seen = new Set<string>()
   const lo = dateFrom.slice(0, 10), hi = dateTo.slice(0, 10)
@@ -200,6 +201,21 @@ export async function fetchOrderCostItems(dateFrom: string, dateTo: string): Pro
     out.push(it)
   }
   return out
+}
+
+// A finished week's bills, saved in the database once they can't change anymore (read 3+ days after the week ended).
+// Each new server read 6-8 weeks from ShipGoods (~6 s a page, rate-limited): the Daily Report waited 36 s for it
+// (dashboard check, 16 Dec 2026). A week is only saved after every page came back (one failed page throws).
+async function savedWeek(a: string, b: string): Promise<OrderCostItem[]> {
+  const key = `sg-cost-week:${a}`
+  const settledAt = Date.parse(b + "T00:00:00Z") + 3 * DAY
+  const db = getServiceClient()
+  const { data } = await db.from("sync_status").select("result,ran_at").eq("key", key).maybeSingle()
+  const saved = (data?.result as { items?: OrderCostItem[] } | null)?.items
+  if (Array.isArray(saved) && data?.ran_at && Date.parse(data.ran_at) >= settledAt) return saved
+  const items = await loadOrderCostItems(a, b)
+  if (Date.now() >= settledAt) await db.from("sync_status").upsert({ key, ran_at: new Date().toISOString(), ok: true, result: { items } }, { onConflict: "key" }).then(() => {}, () => {})
+  return items
 }
 
 async function loadOrderCostItems(dateFrom: string, dateTo: string): Promise<OrderCostItem[]> {
