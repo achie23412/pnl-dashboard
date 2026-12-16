@@ -106,6 +106,10 @@ export default function CompetitorsPage() {
   useEffect(() => { loadSyncInfo() }, [])
   const [sortBy, setSortBy] = useState<string>("last_full_month_visits")
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc")
+  // 100 rows at a time: all ~5,900 at once built ~210,000 page elements, took ~9 s and slowed the whole computer
+  // (dashboard check, 16 Dec 2026). Filters, search and sorting still cover every store.
+  const [limit, setLimit] = useState(100)
+  useEffect(() => { setLimit(100) }, [statusFilter, countryFilter, nicheFilter, cssFilter, search, fastOnly, bracketFilter, sortBy, sortDir])
   const [coverageSums, setCoverageSums] = useState<Record<string, CoverageSum>>({})
   const [expanded, setExpanded] = useState<string | null>(null)
   const [covProducts, setCovProducts] = useState<CpProduct[]>([])
@@ -488,7 +492,7 @@ export default function CompetitorsPage() {
               </tr>
             </thead>
             <tbody>
-              {sorted.map((c) => {
+              {sorted.slice(0, limit).map((c) => {
                 const mom = momPct(c.last_full_month_visits, c.prior_month_visits)
                 const cov = coverageSums[c.domain]
                 const isExpanded = expanded === c.domain
@@ -518,6 +522,12 @@ export default function CompetitorsPage() {
             </tbody>
           </table>
           </div>
+          {sorted.length > limit && (
+            <div className="flex items-center justify-center gap-3 py-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              Showing {limit.toLocaleString()} of {sorted.length.toLocaleString()}
+              <Button size="sm" variant="ghost" onClick={() => setLimit((l) => l + 100)}>Show 100 more</Button>
+            </div>
+          )}
         </Panel>
       )}
       <CompetitorVisitorTypes />

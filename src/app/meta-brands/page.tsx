@@ -75,6 +75,10 @@ export default function MetaBrandsPage() {
   const [inspoFilter, setInspoFilter] = useState<FilterValue>(EMPTY_FILTER)
   const [marketFilter, setMarketFilter] = useState<FilterValue>(EMPTY_FILTER)
   const [sort, setSort] = useState("active_ads:desc")
+  // 100 rows at a time: all ~2,300 at once built ~80,000 page elements (dashboard check, 16 Dec 2026).
+  // Filters, search and sorting still cover every brand.
+  const [limit, setLimit] = useState(100)
+  useEffect(() => { setLimit(100) }, [search, statusFilter, nicheFilter, storeFilter, inspoFilter, marketFilter, sort])
   const [editing, setEditing] = useState<number | null>(null)
   const [noteDraft, setNoteDraft] = useState("")
 
@@ -250,7 +254,7 @@ export default function MetaBrandsPage() {
                 </tr>
               </thead>
               <tbody>
-                {sorted.map((b) => (
+                {sorted.slice(0, limit).map((b) => (
                   <tr key={b.id} className="group" style={ROW_BORDER}>
                     <td className={TD}>
                       <a href={safeHref(`https://${b.domain}`)} target="_blank" rel="noreferrer" className="font-medium hover:underline">{b.store_name || b.domain}</a>
@@ -310,6 +314,12 @@ export default function MetaBrandsPage() {
               </tbody>
             </table>
           </div>
+          {sorted.length > limit && (
+            <div className="flex items-center justify-center gap-3 py-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              Showing {limit.toLocaleString()} of {sorted.length.toLocaleString()}
+              <Button size="sm" variant="ghost" onClick={() => setLimit((l) => l + 100)}>Show 100 more</Button>
+            </div>
+          )}
         </Panel>
       )}
     </PageShell>
