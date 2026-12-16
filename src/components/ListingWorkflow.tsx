@@ -43,6 +43,13 @@ const input = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(25
 
 export type WorkflowStats = { review: number; approved: number; inShopify: number; publishedToday: number }
 
+// One card per job (owner, 16 Dec 2026: a product showed twice and "Select all" left the copy unticked). A job that is
+// in the list twice (same id) gets the same React key twice, and React then leaves a stale copy on screen.
+function uniqJobs(list: Job[]): Job[] {
+  const seen = new Set<string>()
+  return (list || []).filter((j) => { const k = String(j.id); if (seen.has(k)) return false; seen.add(k); return true })
+}
+
 // Listing written, price set and no red GMC items: can be approved
 function gmcReady(j: Job): boolean {
   if (!j.before || !j.after || !j.price) return false
@@ -90,7 +97,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       if (data.sync) setSyncMsg(`Checked with Shopify ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: ${data.sync.changed ? `${data.sync.changed} updated (live, archived or deleted in Shopify)` : "everything matches"}${data.sync.errors?.length ? ` · could not check ${data.sync.errors.join("; ")}` : ""}`)
-      setJobs(data.jobs)
+      setJobs(uniqJobs(data.jobs))
       setPublishedToday(data.publishedToday)
       setLimit(data.limit)
       setLoadError(null)
@@ -129,7 +136,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           body: JSON.stringify({ url: list[i], store, notes: notes || undefined }),
         })
         const job = await res.json()
-        if (res.ok && job?.id) setJobs((xs) => [job, ...xs.filter((x) => x.id !== job.id)])
+        if (res.ok && job?.id) setJobs((xs) => uniqJobs([job, ...xs.filter((x) => String(x.id) !== String(job.id))]))
       } catch { /* the job row shows the error */ }
       setRunning({ done: i + 1, total: list.length })
     }
@@ -187,7 +194,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     return c
   }, [jobs])
   const current = STAGES.find((s) => s.key === stage) || STAGES[0]
-  const visible = jobs.filter((j) => current.statuses.includes(j.status))
+  const visible = uniqJobs(jobs).filter((j) => current.statuses.includes(j.status))
 
   // ---- Selection (select all / some, then delete or run the tab's action on them) ----
   const [selected, setSelected] = useState<Set<number>>(new Set())
@@ -478,7 +485,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
             {job.after?.title || job.before?.title || job.source_url}
           </div>
           <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
-            {job.store} · {job.price ? `price ${job.price}` : "no price"} · {new URL(job.source_url).hostname}
+            {job.store} · {job.price ? `competitor price ${job.price}` : "no competitor price"} · {new URL(job.source_url).hostname}
           </div>
         </div>
         {job.after && (
@@ -603,7 +610,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
                     <span className={field} style={{ color: "var(--text-dim)", marginBottom: 0 }}>Your price</span>
                     <input value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} inputMode="decimal" className="w-24 rounded-md px-2 py-1" style={input} />
                     <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
-                      Starts at the source price. Coach rule: use the middle price (median) of similar stores. UK prices end in .95. Other variants keep the same price gaps as the source.
+                      The competitor's price, for reference only. The Shopify draft gets its price from USAdrop's quote (28-32% COGS, ending in 4.95 or 9.95, one price for all variants) when the draft is made.
                     </span>
                   </div>
                 </>
