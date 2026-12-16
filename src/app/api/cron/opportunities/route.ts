@@ -23,6 +23,8 @@ export async function GET(req: NextRequest) {
   }
   const round = Math.max(1, Math.min(MAX_ROUNDS, Number(req.nextUrl.searchParams.get("round")) || 1))
   const db = getServiceClient()
+  // Progress for the "Scan all competitors now" button
+  await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, started: new Date().toISOString() } }, { onConflict: "key" })
   try {
     // Scan only (no rebuild) first; rebuild in the round that finishes the queue or the last allowed round
     const result = await runAutoScan(db, { budgetMs: SCAN_MS, recompute: false })
@@ -38,7 +40,7 @@ export async function GET(req: NextRequest) {
       next.searchParams.set("round", String(round + 1))
       await fetch(next.toString(), { headers: { authorization: auth }, cache: "no-store", signal: AbortSignal.timeout(4000) }).catch(() => null)
     }
-    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, scanned: result.scanned, failed: result.failed.length, remaining: result.remaining, finished: last } }, { onConflict: "key" })
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: !last, scanned: result.scanned, failed: result.failed.length, remaining: result.remaining, finished: last } }, { onConflict: "key" })
     return NextResponse.json({ ok: true, round, ...result, recompute, next_round: last ? null : round + 1 })
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)

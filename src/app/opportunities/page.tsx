@@ -280,6 +280,30 @@ export default function OpportunitiesPage() {
     setTimeout(() => setToast(null), 4000)
   }
 
+  // "Scan all competitors now" (owner, 16 Dec 2026): starts the full server scan (same as 06:30) and shows its
+  // progress. The page can be closed; it keeps running.
+  const [full, setFull] = useState<{ running: boolean; round?: number; remaining?: number; finished?: boolean; error?: string; ran_at?: string | null } | null>(null)
+  const pollFull = useCallback(async () => {
+    const j = await fetch("/api/opportunities/scan-all", { cache: "no-store" }).then((r) => r.json()).catch(() => null)
+    if (j) setFull(j)
+    return j as { running: boolean } | null
+  }, [])
+  useEffect(() => {
+    pollFull()
+    const t = setInterval(async () => { const j = await pollFull(); if (j && !j.running && full?.running) load() }, 20000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [full?.running])
+  const startFullScan = async () => {
+    const r = await fetch("/api/opportunities/scan-all", { method: "POST" })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) { flash(j.error || `Could not start (HTTP ${r.status})`); return }
+    flash("Full scan started on the server: every competitor, in ~4-minute rounds. You can close this page.")
+    setTimeout(pollFull, 3000)
+  }
+
+  // Old page-driven scan (8 short rounds from this page): replaced on the button by the full server scan above
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const startScan = async () => {
     setScanning(true)
     setError(null)
@@ -427,8 +451,8 @@ export default function OpportunitiesPage() {
       breadcrumb="Front End → Product Ideas"
       description="Exactly what to list: products our competitors sell that we don't, with the season of each clothing type (from Seasons). Steps: 1. Plan the next upload (it puts in-season types first). 2. Review. 3. Import as draft. 4. Fix the listing in the Product Importer. 5. Final check. Nothing goes live from this page."
       actions={
-        <Button variant="primary" onClick={startScan} disabled={scanning || setupNeeded}>
-          {scanning ? "Scanning…" : "Scan competitors"}
+        <Button variant="primary" onClick={startFullScan} disabled={!!full?.running || setupNeeded}>
+          {full?.running ? `Scanning all competitors… round ${full.round || 1}` : "Scan all competitors now"}
         </Button>
       }
     >
@@ -436,6 +460,8 @@ export default function OpportunitiesPage() {
         {scanInfo?.last_scan
           ? `Last scan ${scanInfo.last_scan} · ${scanInfo.products_in_window.toLocaleString()} products from ${scanInfo.competitors_in_window} competitors (last 45 days)`
           : "No scan yet."}
+        {full?.running && ` · Full scan running on the server: round ${full.round || 1}${full.remaining != null ? `, ${full.remaining.toLocaleString()} stores still to read` : ""} (the list updates when it's done)`}
+        {full && !full.running && full.error && ` · Last full scan stopped: ${full.error}`}
         {" · Every competitor is scanned by itself each day from 06:30 (in rounds of ~4 minutes until all are read). Season dates move to next year by themselves."}
       </div>
 
