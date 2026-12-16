@@ -103,7 +103,10 @@ export async function setStatus(db: Db, id: number, to: OppStatus, note: string,
 
 // Rebuild opportunities from the latest scan. Existing rows keep their status,
 // notes and store choice; only evidence, scores and timing are refreshed.
-export async function recomputeOpportunities(db: Db): Promise<{ created: number; updated: number; resurfaced: number; removed: number; total: number }> {
+export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) => Promise<void> | void): Promise<{ created: number; updated: number; resurfaced: number; removed: number; total: number }> {
+  // Phase marks (saved by the caller) show where a slow rebuild spends its time (16 Dec 2026: it ran past 300 s)
+  const t0 = Date.now()
+  const mark = async (phase: string) => { try { await onPhase?.(`${phase} (${Math.round((Date.now() - t0) / 1000)} s)`) } catch { /* marks are optional */ } }
   const since = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
   const [products, own, events, existing] = await Promise.all([
     selectAllFast<CompetitorProduct>(db, "competitor_products", "*", (q) => q.gte("last_seen", since)),
@@ -113,8 +116,10 @@ export async function recomputeOpportunities(db: Db): Promise<{ created: number;
   ])
   // The Product Ideas page shows a summary of all ~74k competitor products: saved here once per rebuild, so the page
   // reads one row instead of every product (that took over 60 s after each deploy; owner, 11 Dec 2026: "bulletproof")
+  await mark(`read ${products.length} competitor products`)
   await savePatternSummary(db, products).catch(() => {})
   const drafts = buildOpportunities({ products, own, events })
+  await mark(`built ${drafts.length} ideas`)
   let resurfaced = 0
   const claimed = new Set<number>()
   const usedKeys = new Set(existing.map((e) => e.cluster_key))
@@ -171,13 +176,16 @@ export async function recomputeOpportunities(db: Db): Promise<{ created: number;
     }
   }
 
-  // Updates: parallel in small chunks.
-  for (let i = 0; i < updates.length; i += 20) {
-    const chunk = updates.slice(i, i + 20)
+  await mark(`matched: ${updates.length} to update, ${inserts.length} new`)
+  // Updates: parallel in chunks of 50 (was 20)
+  for (let i = 0; i < updates.length; i += 50) {
+    if (i && i % 500 === 0) await mark(`updated ${i} of ${updates.length}`)
+    const chunk = updates.slice(i, i + 50)
     const results = await Promise.all(chunk.map((u) => db.from("opportunities").update(u.patch).eq("id", u.id)))
     const failed = results.find((r) => r.error)
     if (failed?.error) throw new Error(failed.error.message)
   }
+  await mark(`updated ${updates.length}`)
   // Inserts: batched, then one history row each.
   for (let i = 0; i < inserts.length; i += 200) {
     const { data, error } = await db.from("opportunities").insert(inserts.slice(i, i + 200)).select("id")

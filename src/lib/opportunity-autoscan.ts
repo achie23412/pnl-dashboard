@@ -84,7 +84,7 @@ export interface AutoScanResult {
   error?: string
 }
 
-export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?: boolean } = {}): Promise<AutoScanResult> {
+export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?: boolean; onPhase?: (phase: string) => Promise<void> | void } = {}): Promise<AutoScanResult> {
   const started = Date.now()
   const budget = opts.budgetMs ?? 38000
   const [comps, states] = await Promise.all([
@@ -176,7 +176,7 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
     if (scans.length) await ingestScan(db, { own: scans })
   }
 
-  const recompute = opts.recompute === false ? null : await recomputeOpportunities(db)
+  const recompute = opts.recompute === false ? null : await recomputeOpportunities(db, opts.onPhase)
 
   const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
   const scannedNow = new Set([...results.map((r) => r.domain), ...failed.map((f) => f.domain)])
