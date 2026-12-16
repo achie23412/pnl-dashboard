@@ -33,16 +33,28 @@ export async function GET(req: Request) {
   // ?fresh (the Refresh buttons): skip the 2-minute shared copy and read ShipGoods now
   const fresh = new URL(req.url).searchParams.has("fresh")
   const rebuild = () => {
-    const p = build().then(async (r) => ({ status: r.status, body: await r.json() }))
+    // The saved copy is written before the answer goes out, so the hourly refresh (its own run) always stores it
+    const p = build().then(async (r) => {
+      const body = await r.json()
+      if (r.status === 200) await saveLastGood(body)
+      return { status: r.status, body }
+    })
     const entry = { at: Date.now(), res: p }
-    p.then((r) => { if (r.status === 200) { lastGood = { body: r.body as Record<string, unknown> }; cached = entry; saveLastGood(r.body) } }, () => {})
+    p.then((r) => { if (r.status === 200) { lastGood = { body: r.body as Record<string, unknown> }; cached = entry } }, () => {})
     return entry
   }
   // A new server has no copy in memory: take the last good answer saved in the database, so a ShipGoods error or a
   // slow read still shows numbers (marked as from the last good read) instead of an error
   if (!lastGood) {
     const saved = await loadLastGood()
-    if (saved) lastGood = { body: saved }
+    if (saved) {
+      lastGood = { body: saved }
+      // A copy saved in the last 70 minutes is shown at once: the hourly refresh reads ShipGoods (20–30 s) and saves
+      // it, so a page never waits for that read (16 Dec 2026: "everything is super slow"). The Refresh button (?fresh)
+      // still reads ShipGoods now.
+      const age = Date.now() - Date.parse(String(saved.saved_at || ""))
+      if (!fresh && age >= 0 && age < 70 * 60_000) return NextResponse.json({ ...saved, from_saved_copy: true }, { headers: { "Cache-Control": "no-store" } })
+    }
   }
   // Show the last good copy at once (up to 30 minutes old) and refresh it in the background: a cold ShipGoods read
   // takes 20–30 s and the Supplier pages sat on "Loading" (owner, 11 Dec 2026: "make all pages work bulletproof")
@@ -75,8 +87,8 @@ async function loadLastGood(): Promise<Record<string, unknown> | null> {
     return null
   }
 }
-function saveLastGood(body: unknown) {
-  getServiceClient().from("sync_status").upsert({ key: LAST_GOOD_KEY, ran_at: new Date().toISOString(), ok: true, result: body }, { onConflict: "key" }).then(() => {}, () => {})
+async function saveLastGood(body: unknown) {
+  await getServiceClient().from("sync_status").upsert({ key: LAST_GOOD_KEY, ran_at: new Date().toISOString(), ok: true, result: body }, { onConflict: "key" }).then(() => {}, () => {})
 }
 
 function fmt(d: Date) {

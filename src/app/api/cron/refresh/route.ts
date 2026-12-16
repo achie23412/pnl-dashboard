@@ -17,6 +17,8 @@ export async function GET(req: NextRequest) {
   }
 
   const db = getServiceClient()
+  // Hourly: read ShipGoods for Supplier Costs in its own run and save it, so that page opens from the saved copy at once
+  await fetch(`${req.nextUrl.origin}/api/supplier-data?fresh=1`, { headers: { authorization: req.headers.get("authorization") || "" }, cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => null)
   // Hourly: carry on a full competitor scan whose round was cut off (it doesn't wait for this refresh)
   await resumeStalledScan(db, req.nextUrl.origin).catch(() => null)
   const { data: logRow } = await db.from("refresh_log").insert({ status: "running" }).select("id").single()
