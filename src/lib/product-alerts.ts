@@ -523,7 +523,7 @@ export type AlertState =
 export function alertState(a: Alert, doneKeys: Set<string>, facts: ProductFacts): AlertState {
   const ids = a.product_ids || []
   // "Back live" is about a drafted product: it's done once the product is live again, not because it's a draft
-  if (a.id.startsWith("back-live|")) {
+  if (a.id.startsWith("back-live|") || a.id.startsWith("dup-live|")) {
     const st = ids.map((id) => facts[`${a.store}|${id}`]).filter(Boolean)
     if (st.length && st.every((f) => f.status === "active")) return { state: "done", how: "marked" }
     return markedDone(a, doneKeys) ? { state: "done", how: "marked" } : { state: "open" }
