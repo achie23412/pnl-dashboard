@@ -126,11 +126,8 @@ export async function POST(req: NextRequest) {
     .select()
     .single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  const done = await runGeneration(job as Job, true)
-  // Owner, 16 Dec 2026: "already make the price ready". The USAdrop quote is asked as soon as the listing is written,
-  // so the price (from the quote, never a guess) is ready by the time the listing is approved
-  await askQuotes([job as Job]).catch(() => {})
-  return NextResponse.json(done)
+  // runGeneration sets the price (competitor's, in our currency, 4.95/9.95 + compare-at) and asks USAdrop's quote
+  return NextResponse.json(await runGeneration(job as Job, true))
 }
 
 // The competitor's price of this exact product (cheapest variant) in the store's currency, …4.95/9.95. null when the
@@ -165,13 +162,16 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
   try {
     const before = fetchBefore || !job.before ? await fetchSourceProduct(job.source_url) : job.before
     // Our price straight away (owner, 16 Dec 2026): the competitor's price of this product in our currency, …4.95/9.95
-    const launch = job.price == null ? await launchFor(job.store, job.source_url, before).catch(() => null) : null
+    // Owner, 16 Dec 2026: "directly when making the listing, when rewriting also": every write and rewrite sets it again
+    const launch = await launchFor(job.store, job.source_url, before).catch(() => null)
     if (launch) { before.currency = launch.src_currency; before.compareAt = launch.src_compare_at; before.srcPrice = launch.src_price }
     if (before !== job.before || launch) {
       // Save "before" right away so it shows even if writing the listing fails
-      await db.from("listing_jobs").update({ before, price: job.price ?? launch?.sale ?? null }).eq("id", job.id)
+      await db.from("listing_jobs").update({ before, price: launch?.sale ?? job.price ?? null }).eq("id", job.id)
     }
-    const price = job.price ?? launch?.sale ?? null
+    const price = launch?.sale ?? job.price ?? null
+    // …and the USAdrop quote is asked right away (never blocks the listing)
+    await askQuotes([job]).catch(() => {})
     // Write the listing, then the second check: every problem the GMC check finds goes back to Claude to fix
     const after = await writeAndCheckListing(before, job.store, notes ?? job.notes ?? undefined, (l) => gmcFor(before, l, price))
     const gmc = gmcFor(before, after, price)
