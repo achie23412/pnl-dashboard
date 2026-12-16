@@ -77,6 +77,37 @@ type Plan = {
   mix: SalesMix
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
+// The publishing days: from start, the first n days whose weekday is ticked
+function publishDates(start: string, n: number, weekdays: number[]): string[] {
+  const out: string[] = []
+  for (let i = 0; out.length < n && i < 400; i++) {
+    const d = addDays(start, i)
+    if (weekdays.includes(new Date(`${d}T12:00:00Z`).getUTCDay())) out.push(d)
+  }
+  return out
+}
+// Spread the picks over the days, max PUBLISH_PER_DAY each. Products already approved but not live fill the first
+// days; season deadlines go first (earliest first); the rest take turns by type so each day is a mix.
+function spreadOver(picks: PlannerOpp[], dates: string[], pipeline: number) {
+  const days = dates.map((date) => ({ date, pipeline: 0, items: [] as PlannerOpp[] }))
+  let p = pipeline
+  for (const d of days) { const t = Math.min(PUBLISH_PER_DAY, p); d.pipeline = t; p -= t }
+  const dl = picks.filter((o) => o.launch_by).sort((x, y) => String(x.launch_by).localeCompare(String(y.launch_by)))
+  const rest = picks.filter((o) => !o.launch_by)
+  const byCat = new Map<string, PlannerOpp[]>()
+  for (const o of rest) { const k = o.category || "Other"; byCat.set(k, [...(byCat.get(k) || []), o]) }
+  const turns: PlannerOpp[] = []
+  while (Array.from(byCat.values()).some((l) => l.length)) for (const l of Array.from(byCat.values())) if (l.length) turns.push(l.shift()!)
+  let i = 0
+  for (const o of [...dl, ...turns]) {
+    while (i < days.length && days[i].pipeline + days[i].items.length >= PUBLISH_PER_DAY) i++
+    if (i >= days.length) break
+    days[i].items.push(o)
+  }
+  return { days: days.filter((d) => d.items.length || d.pipeline) }
+}
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10)
 const eur = (n: number) => `€${Math.round(n).toLocaleString("en-IE")}`
 
@@ -86,6 +117,11 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
   // Deep link from Seasons: ?plan=<store> opens the planner for that store
   useEffect(() => { if (initialStore && STORES[initialStore]) { setStore(initialStore); setOpen(true) } }, [initialStore])
   const [days, setDays] = useState(7)
+  // Owner, 16 Dec 2026: "make me choose the days myself and you then spread it over when what goes live".
+  // days = how many publishing days; only the ticked weekdays count; start = the first day
+  const [weekdays, setWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6])
+  const [start, setStart] = useState(() => new Date().toISOString().slice(0, 10))
+  const [saved, setSaved] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -101,7 +137,9 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
         fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
         fetch(`/api/season?country=${STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
       ])
-      setPlan(makePlan({ opps, store, days, today: to, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }))
+      const dates = publishDates(start, days, weekdays)
+      setPlan(makePlan({ opps, store, days, today: to, windowEnd: dates[dates.length - 1] || to, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }))
+      setSaved(null)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     }
@@ -126,12 +164,23 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
         <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <PillSelect label="Store" value={store} onChange={(v) => { setStore(v); setPlan(null) }} options={Object.keys(STORES)} />
-            <PillSelect
-              label="Plan for"
-              value={String(days)}
-              onChange={(v) => { setDays(Number(v)); setPlan(null) }}
-              options={[1, 3, 7, 14].map((d) => ({ value: String(d), label: `next ${d} day${d === 1 ? "" : "s"}` }))}
-            />
+            <label className="flex items-center gap-1.5 rounded-lg px-2.5 py-1" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+              <span style={{ color: "var(--text-dim)" }}>Publish on</span>
+              <input type="number" min={1} max={60} value={days} onChange={(e) => { setDays(Math.max(1, Math.min(60, Math.round(Number(e.target.value) || 1)))); setPlan(null) }} className="w-12 bg-transparent text-center font-semibold" style={{ color: "var(--text)" }} aria-label="Number of publishing days" />
+              <span style={{ color: "var(--text-dim)" }}>day{days === 1 ? "" : "s"} from</span>
+              <input type="date" value={start} onChange={(e) => { if (e.target.value) { setStart(e.target.value); setPlan(null) } }} className="bg-transparent" style={{ color: "var(--text)", colorScheme: "dark" }} aria-label="First publishing day" />
+            </label>
+            <div className="flex items-center gap-1" title="Only these weekdays count as publishing days">
+              {WEEKDAYS.map((w, i) => {
+                const on = weekdays.includes(i)
+                return (
+                  <button key={w} onClick={() => { setWeekdays(on ? weekdays.filter((x) => x !== i) : [...weekdays, i]); setPlan(null) }} disabled={on && weekdays.length === 1}
+                    className="px-1.5 py-0.5 rounded-md text-[11.5px]" style={{ background: on ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.04)", color: on ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${on ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.08)"}` }}>
+                    {w}
+                  </button>
+                )
+              })}
+            </div>
             <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
               {busy ? "Reading your data… (~20s)" : "Build batch"}
             </button>
@@ -143,7 +192,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
               <div className="grid gap-2 md:grid-cols-4 mb-3">
                 {[
                   { l: "Upload now", v: String(plan.amount), s: `products for ${plan.store}` },
-                  { l: "Capacity", v: String(plan.capacity), s: `${PUBLISH_PER_DAY}/day × ${plan.days} day${plan.days === 1 ? "" : "s"} (Drafting SOP)` },
+                  { l: "Capacity", v: String(plan.capacity), s: `${PUBLISH_PER_DAY}/day × ${plan.days} publishing day${plan.days === 1 ? "" : "s"} (Drafting SOP)` },
                   { l: "Already in progress", v: String(plan.pipeline), s: "approved, not live yet" },
                   { l: "Good candidates", v: String(plan.available), s: "high + medium priority, not in store yet" },
                 ].map((k) => (
@@ -203,11 +252,46 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                 </div>
               )}
 
+              {plan.picks.length > 0 && (() => {
+                const sched = spreadOver(plan.picks, publishDates(start, days, weekdays), plan.pipeline)
+                return (
+                  <div className="rounded-lg p-3 mb-3 overflow-x-auto" style={box}>
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-dim)" }}>When what goes live ({PUBLISH_PER_DAY} per day max)</div>
+                    <table className="w-full">
+                      <tbody>
+                        {sched.days.map((d) => (
+                          <tr key={d.date} style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+                            <td className="py-1.5 pr-3 align-top whitespace-nowrap font-medium">{dayLabel(d.date)}</td>
+                            <td className="py-1.5 pr-3 align-top text-right whitespace-nowrap" style={{ color: "var(--text-dim)" }}>{d.items.length + d.pipeline}</td>
+                            <td className="py-1.5 align-top" style={{ color: "var(--text-muted)" }}>
+                              {d.pipeline > 0 && <span style={{ color: "#facc15" }}>{d.pipeline} already approved, not live yet{d.items.length ? " · " : ""}</span>}
+                              {d.items.map((o, i) => (
+                                <span key={o.id}>{i ? " · " : ""}{o.title.slice(0, 45)}{o.launch_by && o.launch_by < d.date ? <span style={{ color: "#ff453a" }}> (after its season deadline {o.launch_by})</span> : o.launch_by && o.launch_by <= sched.days[sched.days.length - 1].date ? <span style={{ color: "#f97316" }}> (deadline {o.launch_by})</span> : null}</span>
+                              ))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+                      Season deadlines go first, then the types take turns so every day is a mix. Products already approved but not live fill the first days. Nothing goes live by itself: the Product Importer shows each product&apos;s day, and you click Publish.
+                    </div>
+                  </div>
+                )
+              })()}
+
               {plan.picks.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <button onClick={() => onApply(plan.picks.map((p) => p.id), plan.store)} className="px-4 py-2 rounded-lg font-semibold" style={{ background: "#10b981", color: "#fff" }}>
-                    Select these {plan.picks.length} for {plan.store}
+                  <button onClick={async () => {
+                    onApply(plan.picks.map((p) => p.id), plan.store)
+                    const sched = spreadOver(plan.picks, publishDates(start, days, weekdays), plan.pipeline)
+                    const items = sched.days.flatMap((d) => d.items.map((o) => ({ opp_id: o.id, title: o.title, date: d.date })))
+                    const r = await fetch("/api/upload-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: plan.store, items }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
+                    setSaved(r.error ? `Schedule not saved: ${r.error}` : `Schedule saved: ${r.saved} products, ${dayLabel(sched.days[0].date)} to ${dayLabel(sched.days[sched.days.length - 1].date)}.`)
+                  }} className="px-4 py-2 rounded-lg font-semibold" style={{ background: "#10b981", color: "#fff" }}>
+                    Select these {plan.picks.length} for {plan.store} + save the days
                   </button>
+                  {saved && <span style={{ color: saved.startsWith("Schedule not") ? "#ff453a" : "#30d158" }}>{saved}</span>}
                   <span style={{ color: "var(--text-dim)" }}>
                     1. Click to show only this batch below, with the store filled in. 2. Untick any you don't want. 3. Click Approve all and open Product Importer.
                   </span>
@@ -226,13 +310,14 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
 type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number; units_sold: number; eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null }
 type LiveRow = { store: string; title: string; productType: string }
 
-function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[] }): Plan {
+function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[] }): Plan {
   const seasonOf = new Map(a.seasons.map((x) => [x.category, x]))
   const notes0: string[] = []
   if (!a.seasons.length) notes0.push("No season data for this market (upload a Keyword Planner file on Seasons). Season timing is not used this time.")
   const { opps, store, days, today } = a
   const markets = STORES[store]
-  const windowEnd = addDays(today, days)
+  const windowEnd = a.windowEnd // the last publishing day you picked
+  void today
   const notes: string[] = [...notes0]
   const catOf = (title: string, pt = "") => detectCategory(tokenize(title), pt || null) || "Other"
 

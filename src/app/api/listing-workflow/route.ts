@@ -11,6 +11,7 @@ import { clearUsadropPrices } from "@/lib/usadrop-prices"
 import { launchCompareAt } from "@/lib/sale-cap"
 import { setPrice } from "@/lib/product-apply"
 import { shopifyGql } from "@/lib/gmc-health"
+import { loadSchedule } from "@/lib/upload-schedule"
 import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch } from "@/lib/product-quotes"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
@@ -114,6 +115,18 @@ export async function GET(req: NextRequest) {
       }
     } catch (e) { quoteErr = e instanceof Error ? e.message : String(e) }
   }
+  // The day each listing should go live (planner schedule, matched on store + product link)
+  try {
+    const sched = await loadSchedule()
+    if (sched.length) {
+      const nu = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
+      const { data: ops } = await db.from("opportunities").select("id,source_url").in("id", sched.map((x) => x.opp_id).slice(0, 1000))
+      const urlOf = new Map(((ops || []) as { id: number; source_url: string | null }[]).map((o) => [o.id, o.source_url]))
+      const when = new Map<string, string>()
+      for (const x of sched) { const u = urlOf.get(x.opp_id); if (u) when.set(`${x.store}|${nu(u)}`, x.date) }
+      for (const j of data) { const d = when.get(`${j.store}|${nu(j.source_url)}`); if (d) (j as Job & { planned_live?: string }).planned_live = d }
+    }
+  } catch { /* no schedule shown */ }
   return NextResponse.json({ jobs: data, publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr })
 }
 

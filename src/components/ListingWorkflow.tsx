@@ -20,6 +20,7 @@ export type Job = {
   published_at: string | null
   notes: string | null
   // The price from its USAdrop quote (server, same rule as the draft step): 28-32% COGS, 4.95/9.95, max 70% off
+  planned_live?: string // the day the planner set for it to go live (Product Ideas → Plan the next upload)
   launch_compare_at?: number | null // compare-at for the competitor-based price (server)
   quote?: { status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; sale: number | null; compare_at: number | null; currency: string | null; cogs_pct: number | null }
 }
@@ -211,7 +212,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     return c
   }, [jobs])
   const current = STAGES.find((s) => s.key === stage) || STAGES[0]
+  // In Shopify (draft): the planned live day first (today's on top), then the rest
   const visible = uniqJobs(jobs).filter((j) => current.statuses.includes(j.status))
+    .sort((a, b) => (stage === "in_shopify" ? (a.planned_live || "9999").localeCompare(b.planned_live || "9999") : 0))
 
   // ---- Selection (select all / some, then delete or run the tab's action on them) ----
   const [selected, setSelected] = useState<Set<number>>(new Set())
@@ -529,6 +532,13 @@ function QuoteResync({ onDone }: { onDone: () => void }) {
   )
 }
 
+function PlannedDay({ date }: { date: string }) {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
+  const label = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
+  const [txt, color] = date < today ? [`go live: ${label} (overdue)`, "#ff453a"] : date === today ? ["go live: today", "#30d158"] : [`go live: ${label}`, "#64b5ff"]
+  return <span className="font-semibold" style={{ color }}>{txt} · </span>
+}
+
 const offOf = (price: number, compareAt: number) => Math.round((1 - price / compareAt) * 100)
 
 // The compare-at the draft will get, with its % off, next to the price (owner, 16 Dec 2026: "show compare price here
@@ -601,7 +611,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
             {job.after?.title || job.before?.title || job.source_url}
           </div>
           <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
-            {job.store} · <QuotePrice job={job} /> · {job.before?.price ? `competitor ${job.before.price}${job.before.currency ? ` ${job.before.currency}` : ""}` : "no competitor price"} · {new URL(job.source_url).hostname}
+            {job.planned_live && job.status !== "published" && <PlannedDay date={job.planned_live} />}{job.store} · <QuotePrice job={job} /> · {job.before?.price ? `competitor ${job.before.price}${job.before.currency ? ` ${job.before.currency}` : ""}` : "no competitor price"} · {new URL(job.source_url).hostname}
           </div>
         </div>
         {job.after && (
