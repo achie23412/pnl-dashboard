@@ -21,7 +21,7 @@ export async function resumeStalledScan(db: SupabaseClient, origin: string): Pro
   if (!data?.ran_at || r.finished || !r.run_started) return null
   if (Date.now() - Date.parse(data.ran_at) < STALE_MS) return null // still running
   if (Date.now() - Date.parse(r.run_started) > 20 * 3600_000) return null // an old run: the next daily scan starts fresh
-  const { data: wd } = await db.from("sync_status").select("result").eq("key", "competitor-scan-watchdog").maybeSingle()
+  const { data: wd } = await db.from("sync_status").select("result,ran_at").eq("key", "competitor-scan-watchdog").maybeSingle()
   const w = (wd?.result || {}) as { run_started?: string; stalled_at?: string; resumes?: number; last_at?: string }
   // Count retries per stall: once the scan writes new progress (ran_at changes) the count starts again. And wait
   // 8 minutes between retries: the page checks every 5 s, which used up all retries in 30 s (16 Dec 2026).
@@ -29,7 +29,17 @@ export async function resumeStalledScan(db: SupabaseClient, origin: string): Pro
   const resumes = sameStall ? w.resumes || 0 : 0
   if (resumes >= MAX_RESUMES) return null
   if (sameStall && w.last_at && Date.now() - Date.parse(w.last_at) < STALE_MS) return null
-  await db.from("sync_status").upsert({ key: "competitor-scan-watchdog", ran_at: new Date().toISOString(), ok: true, result: { run_started: r.run_started, stalled_at: data.ran_at, resumes: resumes + 1, last_at: new Date().toISOString() } }, { onConflict: "key" })
+  // Claim this restart: only the check that moves the watchdog row on from the value it read starts a run. Two open
+  // Product Ideas pages checking in the same second each started a rebuild (16 Dec 2026).
+  const now = new Date().toISOString()
+  const result = { run_started: r.run_started, stalled_at: data.ran_at, resumes: resumes + 1, last_at: now }
+  if (wd?.ran_at) {
+    const { data: won } = await db.from("sync_status").update({ ran_at: now, ok: true, result }).eq("key", "competitor-scan-watchdog").eq("ran_at", wd.ran_at).select("key")
+    if (!won?.length) return null
+  } else {
+    const { error } = await db.from("sync_status").insert({ key: "competitor-scan-watchdog", ran_at: now, ok: true, result })
+    if (error) return null
+  }
   const round = r.round || 1
   const rebuild = r.rebuilding || r.remaining === 0 || round >= MAX_ROUNDS
   const url = `${origin}/api/cron/opportunities?${rebuild ? "rebuild=1" : `round=${round + 1}`}`
