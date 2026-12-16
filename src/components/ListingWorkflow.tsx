@@ -458,17 +458,42 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
 
 const SYMBOL: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
 const STORE_CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & Collins": "GBP", "Susan & Allen": "USD", "Helen Downey": "AUD" }
+const offOf = (price: number, compareAt: number) => Math.round((1 - price / compareAt) * 100)
+
+// The compare-at the draft will get, with its % off, next to the price (owner, 16 Dec 2026: "show compare price here
+// and also the %"). Quoted by USAdrop: the quote's price and compare-at; before that: the competitor-based ones.
+function CompareAt({ job }: { job: Job }) {
+  const q = job.quote?.status === "quoted" && job.quote.sale != null ? job.quote : null
+  const c = SYMBOL[(q?.currency || STORE_CUR[job.store]) ?? ""] || ""
+  const price = q ? q.sale : job.price
+  const cmp = q ? q.compare_at : job.launch_compare_at ?? null
+  const b = job.before
+  const theirs = b?.compareAt && (b.srcPrice ?? b.price) ? offOf(Number(b.srcPrice ?? b.price), b.compareAt) : null
+  return (
+    <div className="flex items-center gap-2 mt-2 text-[12px]">
+      <span className="text-[10.5px] uppercase tracking-wide" style={{ color: "var(--text-dim)" }}>Compare-at</span>
+      <span className="rounded-md px-2 py-1 font-medium" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: cmp ? "var(--text)" : "var(--text-dim)" }}>
+        {cmp && price ? `${c}${cmp.toFixed(2)}` : "none"}
+      </span>
+      <span className="font-semibold" style={{ color: cmp ? "#30d158" : "var(--text-dim)" }}>{cmp && price ? `${offOf(price, cmp)}% off` : "no sale"}</span>
+      <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
+        competitor: {theirs != null ? `${theirs}% off` : "no sale"} · picked at random from none / 40 / 50 / 60 / 70%, leaning to the competitor&apos;s{q ? " · from USAdrop's quote price" : ""}.
+      </span>
+    </div>
+  )
+}
+
 function QuotePrice({ job }: { job: Job }) {
   const q = job.quote
   const c0 = SYMBOL[STORE_CUR[job.store] || ""] || ""
   // Before USAdrop quotes: the competitor's price in our currency, …4.95/9.95 (job.price)
-  const launch = job.price ? <span style={{ color: "#30d158" }}>price {c0}{job.price.toFixed(2)}{job.launch_compare_at ? ` (was ${c0}${job.launch_compare_at.toFixed(2)})` : " (no compare-at)"}</span> : <span style={{ color: "#facc15" }}>no price (competitor currency unknown)</span>
+  const launch = job.price ? <span style={{ color: "#30d158" }}>price {c0}{job.price.toFixed(2)}{job.launch_compare_at ? ` (was ${c0}${job.launch_compare_at.toFixed(2)}, ${offOf(job.price, job.launch_compare_at)}% off)` : " (no compare-at)"}</span> : <span style={{ color: "#facc15" }}>no price (competitor currency unknown)</span>
   if (q?.status === "no_stock") return <span style={{ color: "#ff453a" }}>USAdrop: not in stock</span>
   if (!q || q.status === "waiting" || q.sale == null) return <>{launch}{q?.status === "waiting" ? <span> · USAdrop quote pending</span> : null}</>
   const c = SYMBOL[q.currency || ""] || ""
   return (
     <span style={{ color: "#30d158" }}>
-      price {c}{q.sale.toFixed(2)}{q.compare_at ? ` (was ${c}${q.compare_at.toFixed(2)})` : ""} · {q.cogs_pct}% COGS
+      price {c}{q.sale.toFixed(2)}{q.compare_at ? ` (was ${c}${q.compare_at.toFixed(2)}, ${offOf(q.sale, q.compare_at)}% off)` : " (no compare-at)"} · {q.cogs_pct}% COGS
     </span>
   )
 }
@@ -633,6 +658,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
                       The competitor's price of this product in our currency (today's ECB rate), rounded up to 4.95 / 9.95. Once USAdrop quotes it, the draft uses the quote price (28-32% COGS) instead.
                     </span>
                   </div>
+                  <CompareAt job={job} />
                 </>
               ) : (
                 <div style={{ color: "var(--text-dim)" }}>{job.status === "working" ? "Writing the new listing…" : "No listing yet."}</div>
