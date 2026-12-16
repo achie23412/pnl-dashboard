@@ -93,6 +93,7 @@ export interface ApplyPayload {
   ladder_id?: number
   urgent?: boolean // loses money on every sale: skips the 7-day wait when it's logged
   no_sales?: boolean // no sales in 30 days: skips the 7-day wait too (owner, 15 Dec 2026)
+  dup_live?: boolean // "republish" of a bestseller duplicate made as a draft: status active + every sales channel
   compare_at?: number | null // "variants": one compare-at for every variant (null = no sale shown); absent = each follows its own % off
 }
 
@@ -585,7 +586,7 @@ export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
 export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
-  a.id.startsWith("back-live|") ? "republish"
+  a.id.startsWith("back-live|") || a.id.startsWith("dup-live|") ? "republish"
   : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
   : a.id.startsWith("dup|") ? "duplicate"
@@ -695,6 +696,29 @@ export function duplicateAlerts(list: DuplicateInput[], sign: (store: string) =>
       apply: { kind: "duplicate" as const, old_price: d.current_price, new_price: d.duplicate_price, rule: "Bestseller duplicate" },
     } satisfies Alert
   })
+}
+
+// Bestseller duplicates made as drafts before 16 Dec 2026 (owner: "they should've been put live ... put it in product
+// actions"): one "Put live" item each until it is live. Since 16 Dec an approved duplicate goes live by itself.
+// A copy without a real title (the "**" one) is left out: it would be disapproved in the feed.
+export function duplicateLiveAlerts(changes: DraftedChange[], liveIds: Set<string>, loadedStores: Set<string>): Alert[] {
+  const made = changes.filter((c) => /^Bestseller duplicate made \(draft/.test(c.reason))
+  const done = new Set(changes.filter((c) => c.kind === "publish" && /duplicate put live/i.test(c.reason)).map((c) => `${c.store}|${c.product_id}`))
+  return made
+    .filter((c) => loadedStores.has(c.store) && !liveIds.has(`${c.store}|${c.product_id}`) && !done.has(`${c.store}|${c.product_id}`) && /[a-z]{3}/i.test(c.product || ""))
+    .map((c) => ({
+      id: `dup-live|${c.store}|${c.product_id}`,
+      severity: "warning" as Severity,
+      store: c.store,
+      product: c.product,
+      product_ids: [c.product_id],
+      rule: "Bestseller duplicate (Kevin)",
+      issue: "Duplicate is still a draft: put it live",
+      why: [`Made as a draft on ${c.at.slice(0, 10)} in Product Actions. Since 16 Dec 2026 an approved duplicate goes live by itself (owner).`],
+      fix: "Tick it and click the store's Approve and apply: status active and every sales channel (Online Store, Google & YouTube…), read back from Shopify. Takes a place in today's 15% batch.",
+      caveat: "Only drafts: a copy that is already live or was deleted is skipped. Check any AI photo in it first.",
+      apply: { kind: "republish" as const, dup_live: true, rule: "Bestseller duplicate: put live" },
+    } satisfies Alert))
 }
 
 // A logged Product Actions change (drafts, publishes, prices). "Back live" alerts built from these were a one-time

@@ -80,6 +80,23 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
 
   // Back live (drafted while still selling): the 30% COGS price first when there is one, then status → active.
   // Google stores go through requestChanges, so the 15%/20% feed rule counts the publish (and the price change).
+  // A bestseller duplicate that was made as a draft → live on every channel (owner, 16 Dec 2026), read back
+  if (it.kind === "republish" && it.dup_live) {
+    const pid = ids[0]
+    const gid = `gid://shopify/Product/${pid}`
+    const before = await liveState(it.store, gid)
+    if (before.status === "ACTIVE" && before.channels.length) return { id: it.id, ok: true, status: "applied", msg: `Already live on ${before.channels.join(", ")}` }
+    if (before.status !== "DRAFT") return { id: it.id, ok: false, status: "failed", msg: `Not a draft (status ${before.status.toLowerCase()}): left alone` }
+    if (google) {
+      const room = await feedRoom(it.store, pid, "publish", "target")
+      if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
+    }
+    await publishInShopify(it.store, gid)
+    const st = await liveState(it.store, gid)
+    if (st.status !== "ACTIVE" || !st.channels.length) return { id: it.id, ok: false, status: "failed", msg: `Read back: ${st.status.toLowerCase()}, on ${st.channels.length} channels` }
+    await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "publish", old_value: "draft", new_value: "active", reason: "Product Actions: duplicate put live" }, BY).catch(() => {})
+    return { id: it.id, ok: true, status: "applied", msg: `Live on ${st.channels.join(", ")}` }
+  }
   if (it.kind === "republish") {
     const pid = ids[0]
     let note = ""
