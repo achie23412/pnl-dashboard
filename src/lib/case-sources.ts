@@ -378,14 +378,14 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   try {
     for (const o of await billedWithQuotes(1000)) {
       if ((o.paid_date || o.order_date || "") < FROM || STOPPED_STORES[o.store]) continue
-      // Exact quotes only (owner, 14 Dec 2026: "we should know exact"): USAdrop's quote list, the agreed list or a price
-      // the owner typed from USAdrop. A quote that is just USAdrop's first billed price is never asked back.
-      const q = o.lines.filter((l) => l.quote_usd != null && l.quote_src !== "invoice")
+      // Quotes: USAdrop's quote list, the agreed list, a price the owner typed from USAdrop, and (owner, 16 Dec 2026:
+      // "count them") the price USAdrop billed the first time, which is locked after that, so billing more later is asked back
+      const q = o.lines.filter((l) => l.quote_usd != null)
       const billed = q.reduce((s, l) => s + l.unit_usd * l.qty, 0)
       const quote = q.reduce((s, l) => s + (l.quote_usd || 0) * l.qty, 0)
       const e = billed - quote
       if (!(e > 0.5)) continue
-      const SRC: Record<string, string> = { "quote-list": "your quote list", agreed: "agreed price", owner: "your quoted price" }
+      const SRC: Record<string, string> = { "quote-list": "your quote list", agreed: "agreed price", owner: "your quoted price", invoice: "your earlier invoice" }
       const over = q.filter((l) => l.status === "over").map((l) => `${l.title.slice(0, 50)} ${usd(l.unit_usd)} vs ${usd(l.quote_usd || 0)} (${SRC[l.quote_src || ""] || "quote"})${l.qty > 1 ? ` x${l.qty}` : ""}`)
       items.usadrop.push({ key: `usd-over:${o.store}:${o.order_key}`, paid: true, amount: r2(e), text: `${o.order_name} (${brand(o.store)}, ${day(o.paid_date || o.order_date)}): billed ${usd(billed)}, your quote ${usd(quote)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
     }
