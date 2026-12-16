@@ -436,7 +436,7 @@ export default function OpportunitiesPage() {
         {scanInfo?.last_scan
           ? `Last scan ${scanInfo.last_scan} · ${scanInfo.products_in_window.toLocaleString()} products from ${scanInfo.competitors_in_window} competitors (last 45 days)`
           : "No scan yet."}
-        {" · Updates by itself every morning at 06:30. Season dates move to next year by themselves."}
+        {" · Every competitor is scanned by itself each day from 06:30 (in rounds of ~4 minutes until all are read). Season dates move to next year by themselves."}
       </div>
 
       <ResearchFlow />
