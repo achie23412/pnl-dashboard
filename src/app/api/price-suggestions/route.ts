@@ -45,6 +45,9 @@ export interface LadderStepDetail {
 export interface PriceSuggestion {
   product_name: string
   store: string
+  // The exact Shopify product(s): the title alone can match two products after a GMC SEO rename (owner, 16 Dec 2026:
+  // two S&A raises kept failing "not found in Shopify")
+  product_ids?: string[]
   current_price: number
   suggested_price: number
   change_pct: number
@@ -239,7 +242,7 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
     const newPrice = cogsPrice(cogs, NO_SALE_COGS_PCT / 100)
     if (newPrice <= price) continue
     out.push({
-      product_name: r.title || "", store: r.store, current_price: price, suggested_price: newPrice,
+      product_name: r.title || "", store: r.store, product_ids: r.product_id ? [String(r.product_id)] : [], current_price: price, suggested_price: newPrice,
       change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
       rule: "No sales yet: straight to 30%", rule_id: "no_sales",
       reason: `No sale in the last 30 days, so there's no momentum to lose: one raise straight to ${NO_SALE_COGS_PCT}% COGS instead of the +10% ladder. USAdrop price $${r.price_usd.toFixed(2)} = ${cogs.toFixed(2)} is ${Math.round((cogs / price) * 100)}% of today's price.${spend > 0 ? ` Ad spend so far ${spend.toFixed(2)} (under the ${SPEND_THRESHOLD_EUR} EUR draft threshold).` : ""} Check the competitor price first.`,
@@ -291,7 +294,7 @@ async function competitorRaises(products: CatalogProduct[]): Promise<PriceSugges
     const stepped = !!step?.stepsInfo
     const next = step ? step.price : target
     out.push({
-      product_name: r.title, store: r.store, current_price: price, suggested_price: next,
+      product_name: r.title, store: r.store, product_ids: r.product_id ? [String(r.product_id)] : [], current_price: price, suggested_price: next,
       change_pct: Math.round(((next - price) / price) * 1000) / 10,
       rule: "Match competitor price", rule_id: "competitor_price",
       reason: `Same item (same product photo) at ${m.map((x) => `${x.domain} ${x.currency} ${Number(x.price).toFixed(2)}`).join(", ")}: median of all these stores ${Number(r.competitor_median).toFixed(2)} ${cur} (other currencies converted at the ECB rate). Target ${target.toFixed(2)}, ending in 4.95 / 9.95. ${stepped ? `It has sales (${units} sold), so it goes up in small steps like the COGS ladder: ${step!.stepsInfo}, max +10% a step, 7 days on each price.` : units > 0 ? `It has sales (${units} sold); the gap is within one +10% step.` : "No sales yet, so one raise."} No USAdrop price yet, so this is a stand-in until USAdrop quotes it (then the 30% COGS rule takes over). Checked ${String(r.checked_at).slice(0, 10)}.`,
@@ -359,7 +362,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && price > 0 && cogs / price >= 0.70) {
       const newPrice = end495(cogs / 0.32) // straight to 32% COGS, ending in 4.95 / 9.95 (owner): COGS at most 32%
       suggestions.push({
-        product_name: p.product_name, store: p.store, current_price: price,
+        product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
         suggested_price: Math.round(newPrice * 100) / 100,
         change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
         rule: "COGS 70%+: straight to 32%", rule_id: "cogs_70",
@@ -380,7 +383,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       if (targetPrice > price) {
         const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
         suggestions.push({
-          product_name: p.product_name, store: p.store, current_price: price,
+          product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
           suggested_price: targetPrice, change_pct: Math.round(((targetPrice - price) / price) * 1000) / 10,
           rule: "COGS above 32%: straight to 30%", rule_id: "cogs_target",
           reason: `USAdrop price ${cogs.toFixed(2)} is ${Math.round((cogs / price) * 100)}% of the price (${price.toFixed(2)}); the target is 28-32% COGS. One change to ${targetPrice.toFixed(2)} = 30% COGS; the compare-at moves with it (same % off, max 70%).${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
@@ -397,7 +400,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     if (isGoogle && hasRoas && roas >= 1.9 && roas <= 2.2 && spend >= spendThreshold && p.units_sold > 0) {
       const newPrice = Math.ceil(price * 1.10 * 100) / 100
       suggestions.push({
-        product_name: p.product_name, store: p.store, current_price: price,
+        product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
         suggested_price: newPrice, change_pct: 10,
         rule: "Review: raise price first", rule_id: "before_draft",
         reason: `${p.units_sold} sale${p.units_sold === 1 ? "" : "s"} at ROAS ${roas.toFixed(2)}x (1.9–2.2 = review, kept live). Raise the price 10% once for a better margin; re-check after 7 days.`,
@@ -418,7 +421,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
         const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
         const allSteps = step.stepsInfo ? generateAllSteps(price, targetPrice, cogs) : []
         suggestions.push({
-          product_name: p.product_name, store: p.store, current_price: price,
+          product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
           suggested_price: step.price, change_pct: step.pct,
           rule: "Under market price", rule_id: "under_market",
           reason: `Break-even ROAS is ${productBe.toFixed(2)}x at this price (COGS ${cogs.toFixed(2)} + ${(txnRate * 100).toFixed(1)}% fees); ${isGoogle ? "a Google product kept live at ROAS 1.9 loses money above 1.9 (Kevin's line)" : `${band.market} target is ${band.low}–${band.high}x`}. Target price ${Math.ceil(targetPrice * 100) / 100} = BE-ROAS ${band.target}x.${step.stepsInfo ? ` ${step.stepsInfo}.` : ""}${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
@@ -443,7 +446,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       const pct = Math.round(((newPrice - price) / price) * 1000) / 10
       if (pct <= -3) {
         suggestions.push({
-          product_name: p.product_name, store: p.store, current_price: price,
+          product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
           suggested_price: newPrice, change_pct: pct,
           rule: "Over market price", rule_id: "over_market",
           reason: `Break-even ROAS is only ${productBe.toFixed(2)}x at this price: above the ${band.market} multiplier (target ${band.low}–${band.high}x). ${p.units_sold} sold at ROAS ${roas.toFixed(2)}x on ${spend.toFixed(0)} spend (not a winner). Lower toward break-even ${band.low}x to sell more, but not so far that ROAS would drop under ${isGoogle ? "1.9 (Kevin)" : band.high + "x"} at the same sales; re-check after 7 days.`,

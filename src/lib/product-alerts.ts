@@ -599,7 +599,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
-  product_name: string; store: string; current_price: number; suggested_price: number; change_pct: number
+  product_name: string; store: string; product_ids?: string[]; current_price: number; suggested_price: number; change_pct: number
   rule: string; rule_id: string; reason: string; priority: "high" | "normal" | "low"; cooldown_until: string | null; compare_at_note?: string
   target_price?: number | null; all_steps?: { price: number }[]
   metrics: { roas: number; be_roas: number | null; units_sold: number; ad_spend: number; margin_pct: number | null; cogs_usd?: number | null; cogs_local?: number | null }
@@ -621,7 +621,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       severity: "critical" as Severity,
       store: p.store,
       product: p.product_name,
-      product_ids: [],
+      product_ids: p.product_ids || [],
       rule: "Losing money on every sale",
       issue: `Raise price ${c}${p.current_price} → ${c}${p.suggested_price} (+${p.change_pct}%): it loses money on every sale`,
       why: [
@@ -640,7 +640,7 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       severity: p.priority === "high" ? "warning" : "info",
       store: p.store,
       product: p.product_name,
-      product_ids: [],
+      product_ids: p.product_ids || [],
       rule: `Price Suggestions: ${p.rule}`,
       issue: `${up ? "Raise" : "Lower"} price ${c}${p.current_price} → ${c}${p.suggested_price} (${up ? "+" : ""}${p.change_pct}%)`,
       why: [p.reason, `ROAS ${p.metrics.roas.toFixed(2)}x${p.metrics.be_roas ? ` · breakeven ${p.metrics.be_roas.toFixed(2)}x` : ""}${p.metrics.margin_pct != null ? ` · margin ${p.metrics.margin_pct.toFixed(0)}%` : ""} · ${p.metrics.units_sold} sold`],
