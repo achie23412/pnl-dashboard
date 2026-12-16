@@ -6,6 +6,7 @@ import { LISTING_SOP_PROMPT } from "@/lib/listing-sop"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
+import { getServiceClient } from "@/lib/supabase"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
@@ -38,6 +39,11 @@ export async function fetchSourceProduct(url: string): Promise<SourceProduct> {
   const handle = i >= 0 ? parts[i + 1]?.replace(/\.(json|js)$/, "") : ""
   if (!handle) throw new Error("Not a Shopify product URL (it needs /products/<name> in it).")
   const res = await fetch(`${u.origin}/products/${handle}.json`, { headers: { "User-Agent": "Mozilla/5.0 (compatible)" } })
+  // Plain words for the usual failures (16 Dec 2026: "The store returned 402" on timothyhenry-california.com, a store
+  // Shopify had closed). A closed or emptied store gets the same product from live stores under the error.
+  if (res.status === 402) throw new Error(`${STORE_CLOSED}: Shopify shows "This store is currently unavailable" (402), so this product can't be read from it.`)
+  if (res.status === 404) throw new Error(`${PRODUCT_GONE}: the store no longer has this product (404).`)
+  if (res.status === 429 || res.status === 430) throw new Error(`The store is limiting requests right now (${res.status}). Click Retry in a minute.`)
   if (!res.ok) throw new Error(`The store returned ${res.status} for the product data.`)
   const p = (await res.json()).product
   if (!p) throw new Error("No product data found at that URL.")
@@ -61,6 +67,45 @@ export async function fetchSourceProduct(url: string): Promise<SourceProduct> {
     variants,
     price: price !== null && Number.isFinite(price) ? price : null,
   }
+}
+
+export const STORE_CLOSED = "This store is closed"
+export const PRODUCT_GONE = "This product is gone"
+
+// The same product on competitor stores that are online: same photo file, or the same title once the shop's own name
+// ("Winifred | …") and words like "Women's" are left out. From the daily competitor scan (stores read in the last
+// 2 days whose last read worked). Used when the link's store is closed or the product is gone; the owner picks one.
+export type SameProduct = { url: string; domain: string; title: string; price: number | null; currency: string | null; last_seen: string }
+const coreTitle = (t: string) => (t.split("|").pop() || "").toLowerCase().replace(/[’`]/g, "'")
+  .replace(/\b(women's|womens|women|ladies|men's|mens|men)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim()
+export async function sameProductElsewhere(url: string): Promise<SameProduct[]> {
+  const u = new URL(url)
+  const domain = u.hostname.replace(/^www\./, "").toLowerCase()
+  const handle = (u.pathname.split("/products/")[1] || "").split(/[/?#]/)[0].replace(/\.(json|js)$/, "")
+  if (!handle) return []
+  const db = getServiceClient()
+  const { data: saved } = await db.from("competitor_products").select("title,image").eq("competitor_domain", domain).eq("handle", handle).limit(1)
+  const core = coreTitle(saved?.[0]?.title || handle.replace(/-/g, " "))
+  const file = String(saved?.[0]?.image || "").split("?")[0].split("/").pop()?.replace(/\.[a-z0-9]+$/i, "") || ""
+  if (core.split(" ").length < 3 && file.length < 12) return []
+  const since = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10)
+  const cols = "competitor_domain,title,url,image,price,currency,last_seen"
+  const [byTitle, byImage] = await Promise.all([
+    core.split(" ").length >= 3 ? db.from("competitor_products").select(cols).ilike("title", `%${core.split(" ").join("%")}%`).gte("last_seen", since).neq("competitor_domain", domain).limit(50) : Promise.resolve({ data: [] }),
+    file.length >= 12 ? db.from("competitor_products").select(cols).ilike("image", `%/${file}%`).gte("last_seen", since).neq("competitor_domain", domain).limit(50) : Promise.resolve({ data: [] }),
+  ])
+  type Row = { competitor_domain: string; title: string; url: string; image: string | null; price: number | null; currency: string | null; last_seen: string }
+  const rows = [...((byImage.data || []) as Row[]), ...((byTitle.data || []) as Row[]).filter((r) => coreTitle(r.title) === core)]
+  if (!rows.length) return []
+  const domains = Array.from(new Set(rows.map((r) => r.competitor_domain)))
+  const { data: state } = await db.from("competitor_scan_state").select("domain,last_ok").in("domain", domains)
+  const ok = new Set(((state || []) as { domain: string; last_ok: boolean | null }[]).filter((x) => x.last_ok).map((x) => x.domain))
+  const seen = new Set<string>()
+  return rows
+    .filter((r) => ok.has(r.competitor_domain) && r.url && !seen.has(r.competitor_domain) && (seen.add(r.competitor_domain), true))
+    .sort((a, b) => String(b.last_seen).localeCompare(String(a.last_seen)))
+    .slice(0, 5)
+    .map((r) => ({ url: r.url, domain: r.competitor_domain, title: r.title, price: r.price != null ? Number(r.price) : null, currency: r.currency, last_seen: r.last_seen }))
 }
 
 // ── 2. After: Ascend listing SOP via Claude (first 4 images are sent so attributes come from what's visible)

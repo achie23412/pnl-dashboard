@@ -638,6 +638,18 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(job.status === "error" ? job.error : null)
   const [regenNotes, setRegenNotes] = useState("")
+  // The link's store is closed or the product is gone: the same product on competitor stores that are online
+  // (16 Dec 2026: timothyhenry-california.com closed; the blazer was live on aria-boutique.com and valoranewyork.com)
+  const closedSource = job.status === "error" && /^(This store is closed|This product is gone)|returned (402|404) for the product/.test(job.error || "")
+  const [alts, setAlts] = useState<{ url: string; domain: string; title: string; price: number | null; currency: string | null }[] | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+  useEffect(() => {
+    if (!closedSource) { setAlts(null); return }
+    let off = false
+    fetch(`/api/listing-workflow?alternatives=${job.id}`, { cache: "no-store" })
+      .then((r) => r.json()).then((d) => { if (!off) setAlts(d.alternatives || []) }, () => { if (!off) setAlts([]) })
+    return () => { off = true }
+  }, [closedSource, job.id, job.source_url])
 
   useEffect(() => {
     setTitle(job.after?.title || "")
@@ -695,6 +707,33 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   return (
     <div className="px-3 pb-3 text-[12.5px]" style={{ color: "var(--text)" }}>
       {err && <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
+      {closedSource && (
+        <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(10,132,255,0.07)", border: "1px solid rgba(10,132,255,0.25)" }}>
+          {alts === null ? (
+            <span style={{ color: "var(--text-dim)" }}>Looking for the same product on stores that are online…</span>
+          ) : alts.length === 0 ? (
+            <span style={{ color: "var(--text-dim)" }}>Not found on another store in the last 2 days of competitor scans. Paste another store&apos;s link for this product above.</span>
+          ) : (
+            <>
+              <div className="mb-1.5" style={{ color: "var(--text-muted)" }}>Same product on stores that are online (competitor scan). Pick one: the listing is written again from it and its price sets ours.</div>
+              {alts.map((a) => (
+                <div key={a.url} className="flex flex-wrap items-center gap-2 py-1">
+                  <button
+                    onClick={() => { setPicked(a.url); act("use_link", { url: a.url }) }}
+                    disabled={!!busy}
+                    className="px-2.5 py-1 rounded-lg font-medium"
+                    style={btn("rgba(10,132,255,0.2)", "#cfe6ff")}
+                  >
+                    {busy === "use_link" && picked === a.url ? "Writing…" : "Use this link"}
+                  </button>
+                  <a href={safeHref(a.url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{a.domain}</a>
+                  <span style={{ color: "var(--text-dim)" }}>{a.title} · {a.price != null ? `${a.price.toFixed(2)} ${a.currency || ""}` : "no price"}</span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
 
       {b && (
         <>

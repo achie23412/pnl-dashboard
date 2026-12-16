@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { addSizeChart } from "@/lib/size-chart"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  WORKFLOW_STORES, fetchSourceProduct, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, addToCollections, checkPhotos,
+  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, addToCollections, checkPhotos,
   type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { checkListing, isReady } from "@/lib/gmc-check"
@@ -83,6 +83,18 @@ async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Jo
 
 export async function GET(req: NextRequest) {
   const db = getServiceClient()
+  // ?alternatives=<job id>: the same product on competitor stores that are online (the link's store is closed or
+  // the product is gone), for the "Use this link" buttons on the card
+  const altId = Number(req.nextUrl.searchParams.get("alternatives"))
+  if (altId) {
+    const { data: job } = await db.from("listing_jobs").select("source_url").eq("id", altId).maybeSingle()
+    if (!job?.source_url) return NextResponse.json({ error: "Job not found" }, { status: 404 })
+    try {
+      return NextResponse.json({ alternatives: await sameProductElsewhere(job.source_url) })
+    } catch (e) {
+      return NextResponse.json({ alternatives: [], error: e instanceof Error ? e.message : String(e) })
+    }
+  }
   // All jobs (was capped at 300), newest first
   const data: Job[] = []
   for (let from = 0; ; from += 1000) {
@@ -312,6 +324,15 @@ export async function PATCH(req: NextRequest) {
       case "retry":
         await update({ status: "working" })
         return NextResponse.json(await runGeneration(j, true))
+      case "use_link": {
+        // Another store's link for the same product (its first store closed): the listing is written again from it,
+        // and the launch price comes from this store's price
+        let next: URL
+        try { next = new URL(String(body.url || "")) } catch { throw new Error("Not a valid link") }
+        if (!/^https?:$/.test(next.protocol) || !next.pathname.includes("/products/")) throw new Error("Not a Shopify product link (it needs /products/<name> in it).")
+        const fresh = await update({ source_url: next.toString(), before: null, after: null, gmc: null, price: null, error: null, status: "working" })
+        return NextResponse.json(await runGeneration(fresh as Job, true))
+      }
       case "approve": {
         if (!j.before || !j.after) throw new Error("Nothing to approve yet")
         const gmc = gmcFor(j.before, j.after, j.price)
