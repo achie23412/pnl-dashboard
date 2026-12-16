@@ -7,6 +7,12 @@
 //   publish the product is live (a bestseller duplicate only has to exist: it's made as a draft)
 //   chart   (size chart labels, from sync_status "charts-applied:<store>") the chart rows show S (UK 8/10) / S (US 4-6):
 //           read again live, nothing left to relabel
+//   listing every checked product: the title and description must be clean (no "**", "Title:", "File Names", empty
+//           description): a duplicate went out titled "**" on 16 Dec 2026 and the check still said OK
+//   apply   (owner, 16 Dec 2026: "make it bulletproof") approved fixes of today's Approve-and-apply jobs that FAILED or
+//           never finished are problems too: before, only changes that went through were checked, so two failed S&A
+//           raises still showed "all OK"
+// Anything that can't be checked (Shopify not readable, no product id) is a problem, never silently skipped.
 // Read only: nothing in Shopify is changed.
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
@@ -20,7 +26,7 @@ export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 type Change = { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null; applied_at: string | null; created_by?: string | null }
-type Live = { id: string; title: string; status: string; options: { name: string; values: string[] }[]; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }
+type Live = { id: string; title: string; status: string; onlineStoreUrl: string | null; descriptionHtml: string | null; options: { name: string; values: string[] }[]; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }
 export type BackcheckRow = { store: string; product_id: string; title: string; kind: string; want: string; ok: boolean; problem: string | null; live: string }
 
 const num = (v: unknown) => Number(v) || 0
@@ -39,6 +45,7 @@ function check(c: Change, p: Live | null): { ok: boolean; problem: string | null
     if (prices[0] !== want) return { ok: false, problem: `live price ${prices[0]}, expected ${want}`, live }
     if (cmps.length > 1) return { ok: false, problem: `variants have different compare-ats: ${cmps.join(", ")}`, live }
     const c0 = num(cmps[0])
+    if (c0 > 0 && c0 <= num(want) + 0.005) return { ok: false, problem: `compare-at ${money(c0)} is not above the price ${want}`, live }
     if (c0 > 0 && 1 - num(want) / c0 > MAX_OFF + 0.005) return { ok: false, problem: `${Math.round((1 - num(want) / c0) * 100)}% off, more than 70%`, live }
     return { ok: true, problem: null, live }
   }
@@ -53,9 +60,23 @@ function check(c: Change, p: Live | null): { ok: boolean; problem: string | null
   if (c.kind === "draft") return status === "draft" ? { ok: true, problem: null, live: status } : { ok: false, problem: `status is ${status}, expected draft`, live: status }
   if (c.kind === "publish") {
     if (/duplicate/i.test(c.reason || "")) return { ok: true, problem: null, live: `${status} (duplicate)` }
-    return status === "active" ? { ok: true, problem: null, live: status } : { ok: false, problem: `status is ${status}, expected live`, live: status }
+    if (status !== "active") return { ok: false, problem: `status is ${status}, expected live`, live: status }
+    if (!p.onlineStoreUrl) return { ok: false, problem: "active but not on the Online Store sales channel", live: status }
+    return { ok: true, problem: null, live: status }
   }
   return { ok: true, problem: null, live: status }
+}
+
+// A clean title and description (AI listing text that was not read right shows up as "**", "Title:", "File Names")
+function listingProblem(p: Live): string | null {
+  const t = p.title || ""
+  const d = (p.descriptionHtml || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+  if (!/[a-z]{3}/i.test(t)) return `title is "${t}"`
+  if (/\*\*|^title:/i.test(t)) return `title has leftover AI text: "${t}"`
+  if (!d) return "description is empty"
+  if (/\*\*/.test(d)) return "description has ** (leftover AI formatting)"
+  if (/file names:|^title:|^description:/i.test(d)) return "description has leftover AI text (Title / Description / File Names)"
+  return null
 }
 
 export async function GET(_req: NextRequest) {
@@ -68,10 +89,17 @@ export async function GET(_req: NextRequest) {
   // The last change of each kind per product is the one that must be live now
   const last = new Map<string, Change>()
   // Changes made in Shopify itself (found by the hourly check) aren't dashboard fixes: nothing to check
-  for (const c of (data || []) as Change[]) if (!/outside dashboard/i.test(c.created_by || "") && !/hourly check/i.test(c.reason || "") && c.product_id && /^\d+$/.test(String(c.product_id))) last.set(`${c.store}|${c.product_id}|${c.kind}`, c)
+  const rows: BackcheckRow[] = []
+  for (const c of (data || []) as Change[]) {
+    if (/outside dashboard/i.test(c.created_by || "") || /hourly check/i.test(c.reason || "")) continue
+    if (!c.product_id || !/^\d+$/.test(String(c.product_id))) {
+      rows.push({ store: c.store, product_id: String(c.product_id || "-"), title: c.title || "-", kind: c.kind, want: c.new_value || c.kind, ok: false, problem: "no Shopify product id saved, so it can't be checked: check it by hand", live: "-" })
+      continue
+    }
+    last.set(`${c.store}|${c.product_id}|${c.kind}`, c)
+  }
   const byStore: Record<string, Change[]> = {}
   for (const c of Array.from(last.values())) (byStore[c.store] ||= []).push(c)
-  const rows: BackcheckRow[] = []
   const errors: string[] = []
   await Promise.all(Object.entries(byStore).map(async ([store, list]) => {
     const ids = Array.from(new Set(list.map((c) => String(c.product_id))))
@@ -79,13 +107,23 @@ export async function GET(_req: NextRequest) {
     for (let i = 0; i < ids.length; i += 50) {
       try {
         const d = await shopifyGql<{ nodes: (Live | null)[] }>(store,
-          `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status options { name values } variants(first: 100) { nodes { price compareAtPrice } } } } }`,
+          `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status onlineStoreUrl descriptionHtml options { name values } variants(first: 100) { nodes { price compareAtPrice } } } } }`,
           { ids: ids.slice(i, i + 50).map((x) => `gid://shopify/Product/${x}`) })
         for (const n of d.nodes || []) if (n?.id) live.set(n.id.split("/").pop()!, n)
       } catch (e) {
-        errors.push(`${store}: ${e instanceof Error ? e.message : String(e)}`)
+        const msg = e instanceof Error ? e.message : String(e)
+        errors.push(`${store}: ${msg}`)
+        // Not readable = not checked = a problem for every change of this store (never a silent "OK")
+        for (const c of list) rows.push({ store, product_id: String(c.product_id), title: c.title || String(c.product_id), kind: c.kind, want: c.new_value || c.kind, ok: false, problem: `couldn't read Shopify: ${msg}`, live: "-" })
         return
       }
+    }
+    for (const id of ids) {
+      const p = live.get(id)
+      if (!p) continue
+      const bad = listingProblem(p)
+      const t = list.find((c) => String(c.product_id) === id)?.title
+      rows.push({ store, product_id: id, title: p.title || t || id, kind: "listing", want: "clean title + description", ok: !bad, problem: bad, live: bad ? "-" : "clean" })
     }
     for (const c of list) {
       const p = live.get(String(c.product_id)) || null
@@ -108,6 +146,29 @@ export async function GET(_req: NextRequest) {
       }
     }
   }))
+  // Approved today but not applied: failed, or still waiting in a job that stopped (sync_status "apply-run:<store>")
+  const { data: runs } = await getServiceClient().from("sync_status").select("key,result").like("key", "apply-run:%")
+  type RunItem = { id: string; kind: string; product: string | null; product_ids?: string[]; new_price?: number }
+  type Run = { store?: string; results?: Record<string, { ok: boolean; msg: string }>; items?: RunItem[]; queued?: string[]; busy?: string[]; finished?: boolean; updated_at?: string; started_at?: string }
+  const day = amsterdamDay()
+  for (const row of runs || []) {
+    const j = row.result as Run | null
+    const store = j?.store || row.key.replace("apply-run:", "")
+    const when = j?.updated_at || j?.started_at
+    if (!j || !when || amsterdamDay(new Date(when)) !== day) continue
+    const items = new Map((j.items || []).map((it) => [it.id, it]))
+    const stuck = !j.finished && Date.now() - new Date(when).getTime() > 15 * 60_000
+    const left = new Set([...(j.queued || []), ...(j.busy || [])])
+    for (const [id, r] of Object.entries(j.results || {})) {
+      if (r.ok) continue
+      const it = items.get(id)
+      rows.push({ store, product_id: it?.product_ids?.[0] || "-", title: it?.product || id, kind: "apply", want: it?.kind === "price" && it.new_price ? `price ${money(it.new_price)}` : it?.kind || "fix", ok: false, problem: `approved but NOT applied: ${r.msg || "failed"}`, live: "-" })
+    }
+    if (stuck) for (const id of Array.from(left)) {
+      const it = items.get(id)
+      rows.push({ store, product_id: it?.product_ids?.[0] || "-", title: it?.product || id, kind: "apply", want: it?.kind || "fix", ok: false, problem: "approved but the job stopped before it was applied", live: "-" })
+    }
+  }
   rows.sort((a, b) => Number(a.ok) - Number(b.ok) || a.store.localeCompare(b.store))
   const stores: Record<string, { checked: number; ok: number; problems: number }> = {}
   for (const r of rows) { const s = (stores[r.store] ||= { checked: 0, ok: 0, problems: 0 }); s.checked++; if (r.ok) s.ok++; else s.problems++ }

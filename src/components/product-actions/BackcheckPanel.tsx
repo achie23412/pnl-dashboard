@@ -6,7 +6,7 @@ import { STORE_COLORS } from "@/lib/constants"
 
 type Row = { store: string; product_id: string; title: string; kind: string; want: string; ok: boolean; problem: string | null; live: string }
 type Res = { day: string; checked_at: string; stores: Record<string, { checked: number; ok: number; problems: number }>; rows: Row[]; errors: string[] }
-const KIND: Record<string, string> = { price: "Price", title: "Size format", chart: "Size chart labels", draft: "Draft", publish: "Publish" }
+const KIND: Record<string, string> = { price: "Price", title: "Size format", chart: "Size chart labels", draft: "Draft", publish: "Publish", listing: "Title / description", apply: "Approved fix" }
 
 export function BackcheckPanel() {
   const [res, setRes] = useState<Res | null>(null)
@@ -30,7 +30,7 @@ export function BackcheckPanel() {
         <div>
           <div className="text-[13px] font-semibold">Back-check: did today&apos;s fixes really go through?</div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-            Every product changed today, read live from Shopify: price on every variant, one compare-at (max 70% off), size names and order, size chart labels (S (UK 8/10) / S (US 4-6)), draft / live status. Read only.
+            Every product changed today, read live from Shopify: price on every variant, one compare-at above the price (max 70% off), size names and order, size chart labels (S (UK 8/10) / S (US 4-6)), draft / live status (live = on the Online Store), a clean title and description. Approved fixes that failed or never ran count as problems too, and so does anything that couldn't be read. Read only.
           </div>
         </div>
         <Button size="sm" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check again"}</Button>
@@ -46,13 +46,13 @@ export function BackcheckPanel() {
             ))}
             {!total && <span className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing applied today yet.</span>}
           </div>
-          {allGood && total > 0 && <div className="text-[12.5px] mt-2" style={{ color: "var(--green)" }}>✓ All {total} changes are live in Shopify exactly as applied.</div>}
+          {allGood && total > 0 && <div className="text-[12.5px] mt-2" style={{ color: "var(--green)" }}>✓ All {total} checks passed: every approved fix went through and is live in Shopify exactly as applied.</div>}
           {res.errors.map((e) => <div key={e} className="text-[12px] mt-2" style={{ color: "var(--red)" }}>Couldn&apos;t read {e}</div>)}
           {problems.length > 0 && (
             <div className="mt-3 text-[12px]">
-              <div className="font-semibold mb-1" style={{ color: "var(--red)" }}>{problems.length} not right in Shopify</div>
+              <div className="font-semibold mb-1" style={{ color: "var(--red)" }}>{problems.length} not right: fix these</div>
               {problems.map((r) => (
-                <div key={`${r.store}|${r.product_id}|${r.kind}`} className="py-1 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+                <div key={`${r.store}|${r.product_id}|${r.kind}|${r.title}|${r.problem}`} className="py-1 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
                   <span style={{ color: STORE_COLORS[r.store] || "var(--text)" }}>●</span> {r.store} · {KIND[r.kind] || r.kind} · {r.title}: <span style={{ color: "var(--red)" }}>{r.problem}</span>
                 </div>
               ))}
