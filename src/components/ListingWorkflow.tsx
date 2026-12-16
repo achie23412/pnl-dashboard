@@ -387,6 +387,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               {approvedJobs.length - draftable.length} waiting for USAdrop&apos;s quote (Ready for quotation): they can go to Shopify once quoted
             </span>
           )}
+          {(stage === "approved" || stage === "in_shopify") && <QuoteResync onDone={() => load()} />}
           {pushMsg && <div className="w-full text-[11.5px]" style={{ color: pushMsg.includes("Not done") ? "#ff9f0a" : "#30d158" }}>{pushMsg}</div>}
           <div className="ml-auto flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             <span>Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}</span>
@@ -479,6 +480,55 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
 
 const SYMBOL: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
 const STORE_CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & Collins": "GBP", "Susan & Allen": "USD", "Helen Downey": "AUD" }
+// "Resync USAdrop quotes" (owner, 16 Dec 2026): reads USAdrop's quotes again. Approved listings pick up a new quote
+// (price + draft button), and Shopify drafts made here are compared with their quote. Price changes on drafts are
+// shown first and only go to Shopify when you click Apply (drafts only, read back; live products are never touched).
+type ResyncRow = { id: number; store: string; title: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; status: string; done?: string; error?: string }
+function QuoteResync({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState<"check" | "apply" | null>(null)
+  const [res, setRes] = useState<{ asked: number; approved: number; rows: ResyncRow[] } | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const call = async (apply?: number[]) => {
+    setBusy(apply ? "apply" : "check"); setErr(null)
+    try {
+      const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quote_resync", ...(apply ? { apply } : {}) }) })
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
+      setRes(j); onDone()
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
+    setBusy(null)
+  }
+  const changes = res?.rows.filter((r) => r.status === "change") || []
+  const f = (n: number | null) => (n == null ? "none" : n.toFixed(2))
+  return (
+    <div className="w-full mt-1">
+      <button onClick={() => call()} disabled={!!busy} className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50" style={{ background: "rgba(250,204,21,0.15)", color: "#facc15", border: "1px solid rgba(250,204,21,0.35)" }}>
+        {busy === "check" ? "Reading USAdrop's quotes…" : "Resync USAdrop quotes"}
+      </button>
+      {err && <span className="text-[12px] ml-2" style={{ color: "#ff453a" }}>{err}</span>}
+      {res && (
+        <div className="mt-2 text-[12px] rounded-lg p-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+          <div style={{ color: "var(--text-dim)" }}>
+            Approved: {res.approved} checked{res.asked ? `, ${res.asked} newly put on Ready for quotation` : ""} (their price and draft button follow the quote). Drafts in Shopify: {res.rows.length} checked, {changes.length} need the quote price.
+          </div>
+          {res.rows.filter((r) => r.status !== "matches the quote").map((r) => (
+            <div key={r.id} className="py-1 border-t mt-1" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+              {r.store} · {r.title.slice(0, 70)} · now {f(r.now_price)}{r.now_compare ? ` (was ${f(r.now_compare)})` : ""}
+              {r.new_price != null && <> → <b>{f(r.new_price)}</b>{r.new_compare ? ` (was ${f(r.new_compare)}, ${Math.round((1 - r.new_price / r.new_compare) * 100)}% off)` : " (no compare-at)"}</>}
+              {" · "}<span style={{ color: r.error ? "#ff453a" : r.status === "changed" ? "#30d158" : r.status === "change" ? "#facc15" : "var(--text-dim)" }}>{r.error || r.done || r.status}</span>
+            </div>
+          ))}
+          {changes.length > 0 && (
+            <button onClick={() => call(changes.map((r) => r.id))} disabled={!!busy} className="mt-2 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "#0ea5e9", color: "#fff" }}>
+              {busy === "apply" ? "Changing drafts…" : `Apply the quote price to these ${changes.length} draft${changes.length === 1 ? "" : "s"}`}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const offOf = (price: number, compareAt: number) => Math.round((1 - price / compareAt) * 100)
 
 // The compare-at the draft will get, with its % off, next to the price (owner, 16 Dec 2026: "show compare price here

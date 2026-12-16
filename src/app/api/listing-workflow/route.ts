@@ -9,6 +9,8 @@ import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange } from "@/lib/gmc-health"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
 import { launchCompareAt } from "@/lib/sale-cap"
+import { setPrice } from "@/lib/product-apply"
+import { shopifyGql } from "@/lib/gmc-health"
 import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch } from "@/lib/product-quotes"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
@@ -202,6 +204,54 @@ export async function PATCH(req: NextRequest) {
     const { data: js, error: e } = await getServiceClient().from("listing_jobs").select("id,store,source_url").in("id", ids)
     if (e) return NextResponse.json({ error: e.message }, { status: 500 })
     return NextResponse.json({ ok: true, added: await askQuotes((js || []) as Job[]) })
+  }
+  // { action: "quote_resync", apply?: [ids] } (owner, 16 Dec 2026: "a button that resyncs with USAdrop quotes before
+  // putting in draft or when they're in draft still"). Without apply: approved listings go on Ready for quotation if
+  // they aren't yet, and every Shopify DRAFT made here is compared with its current USAdrop quote (price 28-32% COGS,
+  // …4.95/9.95, one price, the same compare-at pick) -> a list of changes. With apply: only those drafts are changed
+  // in Shopify (still draft, read back), and the quote becomes the product's USAdrop price. Live products are never touched.
+  if (body.action === "quote_resync") {
+    const db = getServiceClient()
+    const { data: js, error: e } = await db.from("listing_jobs").select("*").in("status", ["approved", "in_shopify"])
+    if (e) return NextResponse.json({ error: e.message }, { status: 500 })
+    const jobs = (js || []) as Job[]
+    const asked = await askQuotes(jobs.filter((j) => j.status === "approved")).catch(() => 0)
+    const quotes = new Map((await loadQuotes()).map((q) => [q.id, q]))
+    const rates = await usdRates()
+    const applyIds = Array.isArray(body.apply) ? new Set(body.apply.map(Number)) : null
+    type Row = { id: number; store: string; title: string; shopify: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; status: string; done?: string; error?: string }
+    const rows: Row[] = []
+    for (const j of jobs.filter((x) => x.status === "in_shopify" && x.shopify_product_id)) {
+      const pid = String(j.shopify_product_id).split("/").pop()!
+      const q = quotes.get(quoteKey(j.store, j.source_url))
+      const row: Row = { id: j.id, store: j.store, title: j.after?.title || j.before?.title || "", shopify: pid, now_price: null, now_compare: null, new_price: null, new_compare: null, status: "" }
+      rows.push(row)
+      try {
+        const d: { product: { status: string; variants: { nodes: { price: string; compareAtPrice: string | null }[] } } | null } = await shopifyGql(j.store,
+          `query($id: ID!) { product(id: $id) { status variants(first: 1) { nodes { price compareAtPrice } } } }`, { id: `gid://shopify/Product/${pid}` })
+        if (!d.product) { row.status = "not in Shopify any more"; continue }
+        const v = d.product.variants.nodes[0]
+        row.now_price = v ? Number(v.price) : null
+        row.now_compare = v && Number(v.compareAtPrice) ? Number(v.compareAtPrice) : null
+        if (d.product.status !== "DRAFT") { row.status = `${d.product.status.toLowerCase()}: not changed here (only drafts)`; continue }
+        if (!q) { row.status = "no USAdrop quote"; continue }
+        if (q.in_stock === false || q.status === "no_stock") { row.status = "USAdrop: not in stock"; continue }
+        if (q.status !== "quoted") { row.status = "waiting for USAdrop's quote"; continue }
+        const p = priceFromQuote(q, rates)
+        if (!p) { row.status = "quote has no price"; continue }
+        row.new_price = p.sale; row.new_compare = p.compare_at
+        const same = row.now_price != null && Math.abs(row.now_price - p.sale) < 0.005 && Math.abs((row.now_compare || 0) - (p.compare_at || 0)) < 0.005
+        row.status = same ? "matches the quote" : "change"
+        if (!same && applyIds?.has(j.id)) {
+          await setPrice(j.store, pid, row.now_price || 0, p.sale, p.compare_at)
+          await db.from("usadrop_prices").upsert({ store: j.store, product_id: pid, title: row.title, price_usd: q.unit_usd, updated_at: new Date().toISOString(), updated_by: "listing-quote" }, { onConflict: "store,product_id" }).then(() => clearUsadropPrices(), () => {})
+          await db.from("listing_jobs").update({ price: p.sale, updated_at: new Date().toISOString() }).eq("id", j.id)
+          row.done = `set to ${p.sale.toFixed(2)}${p.compare_at ? `, compare-at ${p.compare_at.toFixed(2)}` : ", no compare-at"} (read back from Shopify)`
+          row.status = "changed"
+        }
+      } catch (x) { row.error = x instanceof Error ? x.message : String(x) }
+    }
+    return NextResponse.json({ ok: true, asked, approved: jobs.filter((j) => j.status === "approved").length, rows, rate_date: rates.date })
   }
   // { action: "reprice", ids }: set the competitor-based price on listings that aren't in Shopify yet
   if (body.action === "reprice") {
