@@ -44,7 +44,7 @@ const LIST_COLUMNS = "id,cluster_key,title,category,gender,image,status,priority
 // idea (tens of MB, over Vercel's 4.5 MB answer limit) and drawing it froze the owner's browser ("my whole iMac is
 // slow"). The page gets the top REVIEW_CAP to review (high priority first, best scores first), every idea in the other
 // tabs, the real count per tab, and searches all ideas on the server for a keyword (?q=).
-const REVIEW_CAP = 2500
+const REVIEW_CAP = 1000
 const REVIEW = ["new", "under_review"]
 const TAB_STATUSES: Record<string, string[]> = {
   review: REVIEW,
