@@ -390,6 +390,32 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       items.usadrop.push({ key: `usd-over:${o.store}:${o.order_key}`, paid: true, amount: r2(e), text: `${o.order_name} (${brand(o.store)}, ${day(o.paid_date || o.order_date)}): billed ${usd(billed)}, your quote ${usd(quote)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
     }
   } catch (e) { errors.push(`USAdrop invoices vs quote: ${e instanceof Error ? e.message : String(e)}`) }
+  // Cancelled after USAdrop billed it (owner, 16 Dec 2026: "when an order is cancelled we should get COGS back and
+  // confirm in Slack"). An order on a USAdrop invoice that is cancelled in Shopify and never shipped: we paid for goods
+  // that didn't go out, so the whole billed amount is asked back on this week's credits message. checkCredits() below
+  // confirms it in the thread once a later invoice shows it taken off. Shipped orders are not asked back (the goods went
+  // out). Real numbers only: the amount is the invoice's billed_usd, never an estimate.
+  try {
+    const { orders: billed } = await readInvoiceOrders()
+    const byStore = new Map<string, Map<string, (typeof billed)[number]>>()
+    for (const o of billed) {
+      if ((o.paid_date || o.order_date || "") < FROM || STOPPED_STORES[o.store] || !(o.billed_usd > 0)) continue
+      if (!byStore.has(o.store)) byStore.set(o.store, new Map())
+      byStore.get(o.store)!.set(digits(o.order_key), o)
+    }
+    for (const [store, inv] of Array.from(byStore.entries())) {
+      const j = await shopify<{ orders: ShopOrder[] }>(store, `orders.json?status=cancelled&created_at_min=${FROM}T00:00:00Z&limit=250&fields=id,name,cancelled_at,fulfillments`)
+      const list = j.orders || []
+      if (list.length >= 250) errors.push(`${store}: 250+ cancelled orders since ${FROM}, only the first 250 checked`)
+      for (const so of list) {
+        const o = inv.get(digits(so.name))
+        if (!o || !so.cancelled_at) continue
+        const shipped = (so.fulfillments || []).some((f) => f.status !== "cancelled" && f.status !== "failure" && f.status !== "error")
+        if (shipped) continue
+        items.usadrop.push({ key: `cancel:${store}:${digits(o.order_key)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(store)}): cancelled on ${day(so.cancelled_at)} before it shipped, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
+      }
+    }
+  } catch (e) { errors.push(`USAdrop cancelled orders: ${e instanceof Error ? e.message : String(e)}`) }
   // Refunds that were the supplier's fault (W11): the amount is what the supplier billed for that order (we don't guess it)
   for (const c of [...(await openCases(["bad_item", "stuck", "sizing"])), ...(await recentClosed(["bad_item", "stuck", "sizing"]))]) {
     if (!c.data.credit || !c.order_number || !c.store) continue
@@ -406,6 +432,20 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   const rawKeys = ((all || []) as { data: { items?: { key: string }[] } }[]).flatMap((r) => (r.data?.items || []).map((i) => i.key))
   const listedOrders = new Set(rawKeys.map(orderOfKey).filter(Boolean) as string[])
   for (const i of items.usadrop) if (!i.key.startsWith("usd-over:")) { const k = orderOfKey(i.key); if (k) listedOrders.add(k) }
+  // Cancelled + billed: ask the full amount minus what was already asked back for that order another way
+  const askedBefore = new Map<string, number>()
+  for (const r of (all || []) as { data: { items?: CreditItem[] } }[]) for (const i of r.data?.items || []) {
+    const k = orderOfKey(i.key)
+    if (k && !i.key.startsWith("cancel:") && i.paid && i.amount) askedBefore.set(k, r2((askedBefore.get(k) || 0) + i.amount))
+  }
+  const cancelled = new Set(items.usadrop.filter((i) => i.key.startsWith("cancel:")).map((i) => orderOfKey(i.key)!))
+  items.usadrop = items.usadrop.filter((i) => i.key.startsWith("cancel:") || !cancelled.has(orderOfKey(i.key) || "")).map((i) => {
+    if (!i.key.startsWith("cancel:") || listed.has(creditId(i.key))) return i
+    const before = askedBefore.get(orderOfKey(i.key)!) || 0
+    if (!before) return i
+    const rest = r2((i.amount || 0) - before)
+    return { ...i, amount: rest, text: `${i.text.replace(/\. Please credit the full .*$/, "")}. ${usd(before)} of it was already asked back on an earlier message, so please credit the other ${usd(rest)}` }
+  }).filter((i) => !i.key.startsWith("cancel:") || (i.amount || 0) > 0.5)
   items.usadrop = items.usadrop.filter((i) => !i.key.startsWith("usd-over:") || !listedOrders.has(orderOfKey(i.key)!) || listed.has(i.key))
   let added = 0
   for (const s of ["usadrop", "shipgoods"] as Supplier[]) {
@@ -445,7 +485,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
 // store|order of a credit line's key (usd-over / slack:quote:billed / slack:agreed:billed|qorder)
 function orderOfKey(key: string): string | null {
   const p = key.split(":")
-  if (p[0] === "usd-over" && p.length >= 3) return `${p[1]}|${digits(p[2])}`
+  if ((p[0] === "usd-over" || p[0] === "cancel") && p.length >= 3) return `${p[1]}|${digits(p[2])}`
   if (p[0] === "slack" && (p[1] === "quote" || p[1] === "agreed") && (p[2] === "billed" || p[2] === "qorder") && p.length >= 5) return `${p[3]}|${digits(p[4])}`
   return null
 }
