@@ -194,13 +194,29 @@ export default function OpportunitiesPage() {
 
   const load = useCallback(async (silent = false) => {
     try {
-      const res = await fetch("/api/opportunities", { cache: "no-store" })
-      const json = await res.json()
-      if (!res.ok) {
-        if (!silent) setSetupNeeded(!!json.setup_needed)
-        throw new Error(json.error || `HTTP ${res.status}`)
+      // While the full competitor scan writes, the database is busy and a load can run past the server's time limit.
+      // Vercel then answers with a plain-text error page, which made Safari say "The string did not match the expected
+      // pattern" (owner, 16 Dec 2026). Read the answer as text, and try up to 3 times (5 s, 15 s apart) before showing
+      // an error; the list from the last good load stays on screen meanwhile.
+      let json: Record<string, unknown> & { error?: string; setup_needed?: boolean } = {}
+      let res: Response | null = null
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, attempt === 1 ? 5000 : 15000))
+        res = await fetch("/api/opportunities", { cache: "no-store" }).catch(() => null)
+        const text = res ? await res.text().catch(() => "") : ""
+        try {
+          json = text ? JSON.parse(text) : {}
+        } catch {
+          json = { error: res && (res.status === 504 || /timeout|timed out/i.test(text)) ? "the product list took too long to load (the database is busy, e.g. while all competitors are scanned)" : `the server answered with an error page (HTTP ${res?.status ?? "no answer"})` }
+        }
+        if (res?.ok && !json.error) break
+        if (json.setup_needed) break
       }
-      applyData(json)
+      if (!res?.ok || json.error) {
+        if (!silent) setSetupNeeded(!!json.setup_needed)
+        throw new Error(String(json.error || `HTTP ${res?.status ?? "no answer"}`) + ". The list below is from the last good load; it refreshes by itself.")
+      }
+      applyData(json as Parameters<typeof applyData>[0])
       try {
         localStorage.setItem(CACHE_KEY, JSON.stringify(json))
       } catch {

@@ -4,7 +4,8 @@ import { getServiceClient } from "@/lib/supabase"
 import { recomputeOpportunities, selectAll, selectAllFast, savePatternSummary, PATTERN_KEY, ACTIVE_WINDOW_DAYS } from "@/lib/opportunity-db"
 import { patternSummary, type CompetitorProduct } from "@/lib/opportunity-engine"
 
-export const maxDuration = 60
+// 300 s: while the full competitor scan writes, loading every idea can take longer than 60 s (16 Dec 2026)
+export const maxDuration = 300
 export const dynamic = "force-dynamic"
 
 const SETUP_HINT = "Run supabase/opportunities.sql in the Supabase SQL editor first."
