@@ -12,6 +12,10 @@ type ScanState = { round?: number; running?: boolean; rebuilding?: boolean; run_
 
 export async function resumeStalledScan(db: SupabaseClient, origin: string): Promise<string | null> {
   if (!process.env.CRON_SECRET) return null
+  // Pause switch (sync_status "competitor-scan-pause" with result.paused = true): no automatic restarts while the
+  // database is overloaded (owner, 16 Dec 2026: "everything every page loads superslow")
+  const { data: pause } = await db.from("sync_status").select("result").eq("key", "competitor-scan-pause").maybeSingle()
+  if ((pause?.result as { paused?: boolean } | null)?.paused) return null
   const { data } = await db.from("sync_status").select("result,ran_at").eq("key", "competitor-scan-daily").maybeSingle()
   const r = (data?.result || {}) as ScanState
   if (!data?.ran_at || r.finished || !r.run_started) return null
