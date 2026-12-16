@@ -78,7 +78,6 @@ type Plan = {
   mix: SalesMix
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
 // The publishing days: from start, the first n days whose weekday is ticked
 function publishDates(start: string, n: number, weekdays: number[]): string[] {
@@ -123,8 +122,8 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
   const [days, setDays] = useState(7)
   // Owner, 16 Dec 2026: "make me choose the days myself and you then spread it over when what goes live".
   // days = how many publishing days; only the ticked weekdays count; start = the first day
-  const [weekdays, setWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6])
-  const [start, setStart] = useState(() => new Date().toISOString().slice(0, 10))
+  const weekdays = [0, 1, 2, 3, 4, 5, 6]
+  const [start] = useState(() => new Date().toISOString().slice(0, 10))
   const [saved, setSaved] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [busy, setBusy] = useState(false)
@@ -168,22 +167,16 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
         <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <PillSelect label="Store" value={store} onChange={(v) => { setStore(v); setPlan(null) }} options={Object.keys(STORES)} />
-            <label className="flex items-center gap-1.5 rounded-lg px-2.5 py-1" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-              <span style={{ color: "var(--text-dim)" }}>Publish on</span>
-              <input type="number" min={1} max={60} value={days} onChange={(e) => { setDays(Math.max(1, Math.min(60, Math.round(Number(e.target.value) || 1)))); setPlan(null) }} className="w-12 bg-transparent text-center font-semibold" style={{ color: "var(--text)" }} aria-label="Number of publishing days" />
-              <span style={{ color: "var(--text-dim)" }}>day{days === 1 ? "" : "s"} from</span>
-              <input type="date" value={start} onChange={(e) => { if (e.target.value) { setStart(e.target.value); setPlan(null) } }} className="bg-transparent" style={{ color: "var(--text)", colorScheme: "dark" }} aria-label="First publishing day" />
-            </label>
-            <div className="flex items-center gap-1" title="Only these weekdays count as publishing days">
-              {WEEKDAYS.map((w, i) => {
-                const on = weekdays.includes(i)
-                return (
-                  <button key={w} onClick={() => { setWeekdays(on ? weekdays.filter((x) => x !== i) : [...weekdays, i]); setPlan(null) }} disabled={on && weekdays.length === 1}
-                    className="px-1.5 py-0.5 rounded-md text-[11.5px]" style={{ background: on ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.04)", color: on ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${on ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.08)"}` }}>
-                    {w}
-                  </button>
-                )
-              })}
+            {/* Owner, 16 Dec 2026: "just 2/3/4/10 batches, this is too complicated". 1 batch = 1 day of 10, from today, every day. */}
+            <div className="flex items-center gap-1">
+              <span style={{ color: "var(--text-dim)" }}>Batches:</span>
+              {[1, 2, 3, 4, 5, 7, 10, 14].map((n) => (
+                <button key={n} onClick={() => { setDays(n); setPlan(null) }}
+                  className="px-2.5 py-1 rounded-md font-semibold" style={{ background: days === n ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.04)", color: days === n ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${days === n ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` }}>
+                  {n}
+                </button>
+              ))}
+              <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>× {PUBLISH_PER_DAY} products, one batch a day from today</span>
             </div>
             <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
               {busy ? "Reading your data… (~20s)" : "Build batch"}
@@ -196,7 +189,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
               <div className="grid gap-2 md:grid-cols-4 mb-3">
                 {[
                   { l: "Upload now", v: String(plan.amount), s: `products for ${plan.store}` },
-                  { l: "Capacity", v: String(plan.capacity), s: `${PUBLISH_PER_DAY}/day × ${plan.days} publishing day${plan.days === 1 ? "" : "s"} (Drafting SOP)` },
+                  { l: "Capacity", v: String(plan.capacity), s: `${plan.days} batch${plan.days === 1 ? "" : "es"} × ${PUBLISH_PER_DAY} (Drafting SOP: 10 a day)` },
                   { l: "Already in progress", v: String(plan.pipeline), s: "approved, not live yet" },
                   { l: "Good candidates", v: String(plan.available), s: "high + medium priority, not in store yet" },
                 ].map((k) => (
