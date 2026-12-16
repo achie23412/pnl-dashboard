@@ -20,6 +20,7 @@ export type Job = {
   published_at: string | null
   notes: string | null
   // The price from its USAdrop quote (server, same rule as the draft step): 28-32% COGS, 4.95/9.95, max 70% off
+  launch_compare_at?: number | null // compare-at for the competitor-based price (server)
   quote?: { status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; sale: number | null; compare_at: number | null; currency: string | null; cogs_pct: number | null }
 }
 
@@ -461,7 +462,7 @@ function QuotePrice({ job }: { job: Job }) {
   const q = job.quote
   const c0 = SYMBOL[STORE_CUR[job.store] || ""] || ""
   // Before USAdrop quotes: the competitor's price in our currency, …4.95/9.95 (job.price)
-  const launch = job.price ? <span style={{ color: "#30d158" }}>price {c0}{job.price.toFixed(2)}</span> : <span style={{ color: "#facc15" }}>no price (competitor currency unknown)</span>
+  const launch = job.price ? <span style={{ color: "#30d158" }}>price {c0}{job.price.toFixed(2)}{job.launch_compare_at ? ` (was ${c0}${job.launch_compare_at.toFixed(2)})` : " (no compare-at)"}</span> : <span style={{ color: "#facc15" }}>no price (competitor currency unknown)</span>
   if (q?.status === "no_stock") return <span style={{ color: "#ff453a" }}>USAdrop: not in stock</span>
   if (!q || q.status === "waiting" || q.sale == null) return <>{launch}{q?.status === "waiting" ? <span> · USAdrop quote pending</span> : null}</>
   const c = SYMBOL[q.currency || ""] || ""

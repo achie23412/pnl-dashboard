@@ -25,6 +25,7 @@ export type SourceProduct = {
   price: number | null
   currency?: string | null // the source shop's currency (meta.json), e.g. DKK for glphs.com
   compareAt?: number | null // the cheapest variant's compare-at at the source
+  srcPrice?: number | null // the cheapest variant's price at the source (goes with compareAt)
 }
 
 export type GeneratedListing = { title: string; description: string; features: string[]; fileNames: string[]; check?: string }

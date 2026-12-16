@@ -73,8 +73,21 @@ export function launchOffPct(srcPrice: number | null | undefined, srcCompareAt: 
   if (!(Number(srcPrice) > 0) || pct <= 0) return 0
   return LAUNCH_OFF.reduce((best, x) => (Math.abs(x - pct) < Math.abs(best - pct) ? x : best), 0)
 }
-export function launchCompareAt(price: number, srcPrice: number | null | undefined, srcCompareAt: number | null | undefined): number | null {
-  const pct = launchOffPct(srcPrice, srcCompareAt)
+// Owner, 16 Dec 2026: "do it randomly add a compare price 40/50/60/70% and none and keep in mind what competitors have
+// also". With a seed (the product's source link + store) the step is picked at random, weighted towards the
+// competitor's: their step 3, the steps next to it 2, the rest 1 (so every option can come up, theirs the most).
+// The seed makes it the same pick every time for that product (card, draft and re-imports agree).
+export function launchOffPick(srcPrice: number | null | undefined, srcCompareAt: number | null | undefined, seed: string): number {
+  const c = LAUNCH_OFF.indexOf(launchOffPct(srcPrice, srcCompareAt))
+  const w = LAUNCH_OFF.map((_, i) => (i === c ? 3 : Math.abs(i - c) === 1 ? 2 : 1))
+  let h = 2166136261 // FNV-1a
+  for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0 }
+  let r = (h / 4294967296) * w.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < w.length; i++) { if (r < w[i]) return LAUNCH_OFF[i]; r -= w[i] }
+  return LAUNCH_OFF[c]
+}
+export function launchCompareAt(price: number, srcPrice: number | null | undefined, srcCompareAt: number | null | undefined, seed?: string): number | null {
+  const pct = seed ? launchOffPick(srcPrice, srcCompareAt, seed) : launchOffPct(srcPrice, srcCompareAt)
   if (!pct || !(price > 0)) return null
   const c = Math.min(end95(price / (1 - pct / 100)), compareAtCap(price))
   return c > price + 0.005 ? c : null

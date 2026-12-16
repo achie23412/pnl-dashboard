@@ -121,7 +121,7 @@ export async function sourceCurrency(url: string): Promise<string | null> {
 // rounded up to the next …4.95 / …9.95. Compare-at: the competitor's % off rounded to 40/50/60/70% (none = none).
 export function competitorLaunch(
   store: string, srcPrice: number | null | undefined, srcCompareAt: number | null | undefined, srcCurrency: string | null,
-  rates: Awaited<ReturnType<typeof usdRates>>,
+  rates: Awaited<ReturnType<typeof usdRates>>, seed?: string,
 ): { sale: number; compare_at: number | null; currency: string; converted: number } | null {
   if (!srcPrice || !(srcPrice > 0) || !srcCurrency) return null
   const currency = STORE_CURRENCY[store] || "USD"
@@ -129,7 +129,7 @@ export function competitorLaunch(
   if (!from || !to) return null
   const converted = r2((srcPrice / from) * to)
   const sale = end495(converted)
-  return { sale, compare_at: launchCompareAt(sale, srcPrice, srcCompareAt ?? null), currency, converted }
+  return { sale, compare_at: launchCompareAt(sale, srcPrice, srcCompareAt ?? null, seed), currency, converted }
 }
 
 export type QuotePricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
@@ -144,8 +144,8 @@ export function priceFromQuote(q: ProductQuote, rates: Awaited<ReturnType<typeof
   const sale = cogsPrice(cogs, QUOTE_COGS_TARGET) // ends in 4.95 / 9.95, COGS 28-32%
   let compare_at: number | null = null
   let off_pct: number | null = null
-  if (q.src_price && q.src_compare_at) {
-    compare_at = launchCompareAt(sale, q.src_price, q.src_compare_at) // 40/50/60/70% off or none (owner, 15 Dec 2026)
+  if (q.src_price) {
+    compare_at = launchCompareAt(sale, q.src_price, q.src_compare_at, q.id) // none/40/50/60/70% off, random near the competitor's (owner, 16 Dec 2026)
     off_pct = compare_at ? Math.round((1 - sale / compare_at) * 100) : null
   }
   return { currency, cogs, sale, compare_at, off_pct, cogs_pct: Math.round((cogs / sale) * 1000) / 10, rate_date: rates.date }

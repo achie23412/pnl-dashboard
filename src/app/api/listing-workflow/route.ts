@@ -8,6 +8,7 @@ import {
 import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange } from "@/lib/gmc-health"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
+import { launchCompareAt } from "@/lib/sale-cap"
 import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch } from "@/lib/product-quotes"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
@@ -102,6 +103,8 @@ export async function GET(req: NextRequest) {
       let rates: Awaited<ReturnType<typeof usdRates>> | null = null
       try { rates = await usdRates() } catch (e) { quoteErr = e instanceof Error ? e.message : String(e) }
       for (const j of open) {
+        // The compare-at the competitor-based price gets (same random-near-competitor pick as the draft)
+        if (j.price && j.before) (j as Job & { launch_compare_at?: number | null }).launch_compare_at = launchCompareAt(j.price, j.before.srcPrice ?? j.before.price, j.before.compareAt ?? null, quoteKey(j.store, j.source_url))
         const q = quotes.get(quoteKey(j.store, j.source_url))
         if (!q) continue
         const p = q.status === "quoted" && q.in_stock !== false && rates ? priceFromQuote(q, rates) : null
@@ -134,7 +137,7 @@ export async function POST(req: NextRequest) {
 // source currency or the ECB rate can't be read (no price then: never a guess)
 async function launchFor(store: string, url: string, before?: SourceProduct | null) {
   const src = await fetchQuoteSource(url)
-  const p = competitorLaunch(store, src.src_price ?? before?.price ?? null, src.src_compare_at, src.src_currency ?? null, await usdRates())
+  const p = competitorLaunch(store, src.src_price ?? before?.price ?? null, src.src_compare_at, src.src_currency ?? null, await usdRates(), quoteKey(store, url))
   return p ? { ...p, src_price: src.src_price, src_compare_at: src.src_compare_at, src_currency: src.src_currency ?? null } : null
 }
 
@@ -163,7 +166,7 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
     const before = fetchBefore || !job.before ? await fetchSourceProduct(job.source_url) : job.before
     // Our price straight away (owner, 16 Dec 2026): the competitor's price of this product in our currency, …4.95/9.95
     const launch = job.price == null ? await launchFor(job.store, job.source_url, before).catch(() => null) : null
-    if (launch) { before.currency = launch.src_currency; before.compareAt = launch.src_compare_at }
+    if (launch) { before.currency = launch.src_currency; before.compareAt = launch.src_compare_at; before.srcPrice = launch.src_price }
     if (before !== job.before || launch) {
       // Save "before" right away so it shows even if writing the listing fails
       await db.from("listing_jobs").update({ before, price: job.price ?? launch?.sale ?? null }).eq("id", job.id)
@@ -211,7 +214,7 @@ export async function PATCH(req: NextRequest) {
       try {
         const l = await launchFor(j.store, j.source_url, j.before)
         if (!l) { out.push({ id: j.id, price: null, error: "competitor currency or rate unknown" }); continue }
-        const before = j.before ? { ...j.before, currency: l.src_currency, compareAt: l.src_compare_at } : j.before
+        const before = j.before ? { ...j.before, currency: l.src_currency, compareAt: l.src_compare_at, srcPrice: l.src_price } : j.before
         const gmc = before && j.after ? gmcFor(before, j.after, l.sale) : j.gmc
         await db.from("listing_jobs").update({ price: l.sale, before, gmc, updated_at: new Date().toISOString() }).eq("id", j.id)
         out.push({ id: j.id, price: l.sale, from: `${l.src_price} ${l.src_currency} = ${l.converted} ${l.currency}` })
