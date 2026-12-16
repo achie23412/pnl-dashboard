@@ -110,7 +110,9 @@ export async function generateListing(src: SourceProduct, store: string, extraNo
   return parseListing(raw)
 }
 
-export function parseListing(text: string): GeneratedListing {
+export function parseListing(raw: string): GeneratedListing {
+  // Markdown bold ("**Title:**") left the title as "**" (S&A bestseller duplicate, 16 Dec 2026): strip it first
+  const text = raw.replace(/\*\*/g, "")
   const titleMatch = text.match(/Title:\s*(.+?)(?:\n|$)/)
   const descMatch = text.match(/Description:\s*([\s\S]+?)(?=\n\s*Key Features:|$)/)
   const featuresMatch = text.match(/Key Features:\s*([\s\S]+?)(?=\n\s*File Names:|$)/)

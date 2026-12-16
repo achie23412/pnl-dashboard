@@ -42,7 +42,7 @@ export async function createBestsellerDuplicate(store: string, product_name: str
   src.images = (p.images || []).map((i) => i.src)
   const notes = `This is a second listing of a product that already sells in this store, at a higher price. Write a clearly different title (other wording and word order, same product facts) and a different description from the current ones. Current title: "${p.title}".`
   const listing = await generateListing(src, store, notes)
-  if (!listing.title) throw new Error("No title came back from the listing prompt")
+  if (!listing.title || !/[a-z]{3}/i.test(listing.title)) throw new Error("No usable title came back from the listing prompt")
   if (norm(listing.title) === norm(p.title)) throw new Error("The new title is the same as the original; try again")
   const draft = await createDraftInShopify({ store, before: src, after: listing, price: newPrice })
   const old = src.price || 0
