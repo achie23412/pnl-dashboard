@@ -282,7 +282,8 @@ export default function OpportunitiesPage() {
 
   // "Scan all competitors now" (owner, 16 Dec 2026): starts the full server scan (same as 06:30) and shows its
   // progress. The page can be closed; it keeps running.
-  const [full, setFull] = useState<{ running: boolean; round?: number; remaining?: number; finished?: boolean; error?: string; ran_at?: string | null } | null>(null)
+  const [full, setFull] = useState<{ running: boolean; round?: number; remaining?: number | null; finished?: boolean; error?: string; ran_at?: string | null; run_started?: string; finished_at?: string | null; read?: number | null; read_ok?: number | null; tracked?: number | null } | null>(null)
+  const [tick, setTick] = useState(0)
   const pollFull = useCallback(async () => {
     const j = await fetch("/api/opportunities/scan-all", { cache: "no-store" }).then((r) => r.json()).catch(() => null)
     if (j) setFull(j)
@@ -290,7 +291,8 @@ export default function OpportunitiesPage() {
   }, [])
   useEffect(() => {
     pollFull()
-    const t = setInterval(async () => { const j = await pollFull(); if (j && !j.running && full?.running) load() }, 20000)
+    // Every 5 s while it runs (live counts), every 30 s otherwise
+    const t = setInterval(async () => { const j = await pollFull(); if (j && !j.running && full?.running) load() }, full?.running ? 5000 : 30000)
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [full?.running])
@@ -298,6 +300,7 @@ export default function OpportunitiesPage() {
     const r = await fetch("/api/opportunities/scan-all", { method: "POST" })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) { flash(j.error || `Could not start (HTTP ${r.status})`); return }
+    setFull({ running: true, round: 1, read: 0, run_started: new Date().toISOString() })
     flash("Full scan started on the server: every competitor, in ~4-minute rounds. You can close this page.")
     setTimeout(pollFull, 3000)
   }
@@ -465,6 +468,7 @@ export default function OpportunitiesPage() {
         {" · Every competitor is scanned by itself each day from 06:30 (in rounds of ~4 minutes until all are read). Season dates move to next year by themselves."}
       </div>
 
+      {full?.running && <FullScanPanel full={full} tick={tick} onTick={() => setTick((x) => x + 1)} />}
       <ResearchFlow />
       <FixBanner />
 
@@ -907,6 +911,37 @@ function OpportunityCard(props: {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+// Live progress of "Scan all competitors now" (owner, 16 Dec 2026: "SHOW THAT IT'S DOING SOMETHING")
+function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: number | null; run_started?: string; read?: number | null; read_ok?: number | null; tracked?: number | null }; tick: number; onTick: () => void }) {
+  useEffect(() => { const t = setInterval(onTick, 1000); return () => clearInterval(t) }, [onTick])
+  const read = full.read ?? 0
+  const total = full.remaining != null ? read + full.remaining : full.tracked ?? null
+  const pct = total ? Math.min(100, Math.round((read / total) * 100)) : null
+  const secs = full.run_started ? Math.max(0, Math.round((Date.now() - Date.parse(full.run_started)) / 1000)) : 0
+  const el = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
+  return (
+    <div className="rounded-2xl p-4 mb-4" style={{ background: "rgba(10,132,255,0.08)", border: "1px solid rgba(10,132,255,0.35)" }}>
+      <style>{`@keyframes scanslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}@keyframes scanpulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
+      <div className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
+        <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: "#0a84ff", animation: "scanpulse 1s ease-in-out infinite" }} />
+        Scanning all competitors · round {full.round || 1} · running {el}
+      </div>
+      <div className="mt-2 h-2.5 rounded-full overflow-hidden relative" style={{ background: "rgba(255,255,255,0.08)" }}>
+        {pct != null && <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "linear-gradient(90deg,#0a84ff,#8b5cf6)", transition: "width .8s" }} />}
+        <div className="absolute inset-y-0 w-1/3" style={{ background: "linear-gradient(90deg,transparent,rgba(255,255,255,0.35),transparent)", animation: "scanslide 1.4s linear infinite" }} />
+      </div>
+      <div className="mt-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
+        <b style={{ color: "var(--text)" }}>{read.toLocaleString()}</b> stores read so far{total ? ` of ${total.toLocaleString()}${full.remaining == null ? " tracked" : ""}` : ""}{pct != null ? ` (${pct}%)` : ""}
+        {full.read_ok != null && read > 0 ? ` · ${full.read_ok.toLocaleString()} with products, ${(read - full.read_ok).toLocaleString()} blocked or offline` : ""}
+        {full.remaining != null ? ` · ${full.remaining.toLocaleString()} still to read` : ""}
+      </div>
+      <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+        Runs on the server in ~4-minute rounds; the numbers update every 5 seconds. You can close this page. The product list refreshes by itself when it&apos;s done.
+      </div>
     </div>
   )
 }

@@ -8,14 +8,22 @@ import { getRole } from "@/lib/auth-role"
 
 export const dynamic = "force-dynamic"
 const KEY = "competitor-scan-daily"
-type State = { round?: number; running?: boolean; started?: string; scanned?: number; remaining?: number; finished?: boolean; error?: string }
+type State = { round?: number; running?: boolean; run_started?: string; started?: string; scanned?: number; remaining?: number | null; finished?: boolean; finished_at?: string | null; error?: string }
 
 async function state() {
   const { data } = await getServiceClient().from("sync_status").select("ran_at,ok,result").eq("key", KEY).maybeSingle()
   const r = (data?.result || {}) as State
   // A round takes ~4 minutes; a "running" state older than 7 minutes means it stopped
   const running = !!r.running && !!data?.ran_at && Date.now() - Date.parse(data.ran_at) < 7 * 60000
-  return { ran_at: data?.ran_at || null, ok: data?.ok ?? null, ...r, running }
+  // Live counts: stores read since this scan began (saved 8 at a time during a round) and how many are tracked
+  const db = getServiceClient()
+  const since = r.run_started || null
+  const [readR, okR, totalR] = await Promise.all([
+    since ? db.from("competitor_scan_state").select("domain", { count: "exact", head: true }).gte("last_scanned", since) : Promise.resolve({ count: null }),
+    since ? db.from("competitor_scan_state").select("domain", { count: "exact", head: true }).gte("last_scanned", since).eq("last_ok", true) : Promise.resolve({ count: null }),
+    db.from("competitors").select("id", { count: "exact", head: true }).or("status.is.null,status.neq.dead"),
+  ])
+  return { ran_at: data?.ran_at || null, ok: data?.ok ?? null, ...r, running, read: readR.count ?? null, read_ok: okR.count ?? null, tracked: totalR.count ?? null }
 }
 
 export async function GET() {

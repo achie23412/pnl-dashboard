@@ -102,12 +102,30 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
   const results: ScanCompetitor[] = []
   const failed: { domain: string; status: number }[] = []
   let next = 0
+  // Saved as they come in (8 stores at a time), so the "Scan all competitors now" progress moves during a round
+  // (owner, 16 Dec 2026: "show that it's doing something")
+  const pending: ScanCompetitor[] = []
+  const pendingFailed: { domain: string; status: number }[] = []
+  const flush = async () => {
+    const batch = pending.splice(0, pending.length)
+    if (batch.length) await ingestScan(db, { competitors: batch })
+    const bad = pendingFailed.splice(0, pendingFailed.length)
+    if (bad.length) {
+      const now = new Date().toISOString()
+      await db.from("competitor_scan_state").upsert(
+        bad.map((f) => ({ domain: f.domain, last_scanned: now, last_ok: false, last_error: f.status ? `HTTP ${f.status}` : "timeout / network", products_read: 0 })),
+        { onConflict: "domain" },
+      )
+    }
+  }
   const worker = async () => {
     while (next < queue.length && Date.now() - started < budget) {
       const { host, c } = queue[next++]
       const feed = await getJson<{ products: FeedProduct[] }>(`https://${host}/products.json?limit=${NEWEST_LIMIT}`)
       if (!feed.data) {
         failed.push({ domain: host, status: feed.status })
+        pendingFailed.push({ domain: host, status: feed.status })
+        if (pendingFailed.length >= 8) await flush()
         continue
       }
       let best: FeedProduct[] = []
@@ -119,27 +137,22 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
         }
       }
       const markets = (c.markets || []).map((m) => m.toUpperCase())
-      results.push({
+      const sc: ScanCompetitor = {
         domain: host,
         name: c.store_name || host,
         markets,
         currency: currencyForMarkets(markets),
         currency_assumed: true,
         products: [...best.map((p, i) => toScanProduct(p, i + 1)), ...(feed.data.products || []).map((p) => toScanProduct(p, null))],
-      })
+      }
+      results.push(sc)
+      pending.push(sc)
+      if (pending.length >= 8) await flush()
     }
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker))
 
-  // Save in batches of ~8 stores (keeps each upsert small).
-  for (let i = 0; i < results.length; i += 8) await ingestScan(db, { competitors: results.slice(i, i + 8) })
-  if (failed.length) {
-    const now = new Date().toISOString()
-    await db.from("competitor_scan_state").upsert(
-      failed.map((f) => ({ domain: f.domain, last_scanned: now, last_ok: false, last_error: f.status ? `HTTP ${f.status}` : "timeout / network", products_read: 0 })),
-      { onConflict: "domain" },
-    )
-  }
+  await flush() // the last few stores
 
   // Own catalogues once a day.
   const own: string[] = []
