@@ -101,10 +101,19 @@ export default function SupplierCostsPage() {
     }
     try {
       const res = await fetch("/api/supplier-data")
-      const data = await res.json()
+      // A server time-out answers with a plain-text page, not JSON: say so in words
+      const text = await res.text()
+      let data: { error?: string; products?: SupplierProduct[]; summary?: Summary | null; stale?: boolean; stale_error?: string; saved_at?: string } = {}
+      try {
+        data = JSON.parse(text)
+      } catch {
+        throw new Error(res.status === 504 ? "ShipGoods took too long to answer. Try Refresh in a minute." : `The server answered with an error page (HTTP ${res.status}).`)
+      }
       if (!res.ok) throw new Error(data.error || "Failed")
       setProducts(data.products || [])
       setSummary(data.summary || null)
+      // Numbers from the last good read (ShipGoods failed just now): shown, with a note
+      if (data.stale && !silent) setError(`Showing the last good read${data.saved_at ? ` (${new Date(data.saved_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})` : ""}: ShipGoods didn't answer just now (${data.stale_error || "error"}).`)
     } catch (e) {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
     } finally {

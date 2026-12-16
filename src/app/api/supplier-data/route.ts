@@ -16,7 +16,9 @@ import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/google-product-metrics"
 
-export const maxDuration = 60 // ShipGoods: ~10 pages of ~6 s for 30 days, 5 at a time ≈ 20–30 s
+// 300 s: a cold read (no copy on this server yet) took over 60 s when ShipGoods rate-limited (HTTP 429), and the
+// Supplier Costs page showed Vercel's error page (dashboard check, 16 Dec 2026)
+export const maxDuration = 300 // was 60; ShipGoods: ~10 pages of ~6 s for 30 days, 5 at a time ≈ 20–30 s
 // Without this, Next.js builds this route once at deploy time and Vercel served that copy until the
 // next deploy (seen 2026-11-30: x-vercel-cache HIT). Always fresh now, with a 2-minute shared copy
 // per server so the live pages (reloading every minute) don't call ShipGoods every time.
@@ -33,8 +35,14 @@ export async function GET(req: Request) {
   const rebuild = () => {
     const p = build().then(async (r) => ({ status: r.status, body: await r.json() }))
     const entry = { at: Date.now(), res: p }
-    p.then((r) => { if (r.status === 200) { lastGood = { body: r.body as Record<string, unknown> }; cached = entry } }, () => {})
+    p.then((r) => { if (r.status === 200) { lastGood = { body: r.body as Record<string, unknown> }; cached = entry; saveLastGood(r.body) } }, () => {})
     return entry
+  }
+  // A new server has no copy in memory: take the last good answer saved in the database, so a ShipGoods error or a
+  // slow read still shows numbers (marked as from the last good read) instead of an error
+  if (!lastGood) {
+    const saved = await loadLastGood()
+    if (saved) lastGood = { body: saved }
   }
   // Show the last good copy at once (up to 30 minutes old) and refresh it in the background: a cold ShipGoods read
   // takes 20–30 s and the Supplier pages sat on "Loading" (owner, 11 Dec 2026: "make all pages work bulletproof")
@@ -54,6 +62,21 @@ export async function GET(req: Request) {
     return NextResponse.json({ ...lastGood.body, stale: true, stale_error: err }, { headers: { "Cache-Control": "no-store" } })
   }
   return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } })
+}
+
+const LAST_GOOD_KEY = "supplier-data-last-good"
+async function loadLastGood(): Promise<Record<string, unknown> | null> {
+  try {
+    const { data } = await getServiceClient().from("sync_status").select("result,ran_at").eq("key", LAST_GOOD_KEY).maybeSingle()
+    // Only a copy from the last 24 h; older numbers would mislead
+    if (!data?.result || Date.now() - Date.parse(data.ran_at) > 24 * 3600_000) return null
+    return { ...(data.result as Record<string, unknown>), saved_at: data.ran_at }
+  } catch {
+    return null
+  }
+}
+function saveLastGood(body: unknown) {
+  getServiceClient().from("sync_status").upsert({ key: LAST_GOOD_KEY, ran_at: new Date().toISOString(), ok: true, result: body }, { onConflict: "key" }).then(() => {}, () => {})
 }
 
 function fmt(d: Date) {
