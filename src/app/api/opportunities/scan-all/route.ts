@@ -8,7 +8,7 @@ import { getRole } from "@/lib/auth-role"
 
 export const dynamic = "force-dynamic"
 const KEY = "competitor-scan-daily"
-type State = { round?: number; running?: boolean; run_started?: string; started?: string; scanned?: number; remaining?: number | null; finished?: boolean; finished_at?: string | null; error?: string }
+type State = { round?: number; running?: boolean; run_started?: string; started?: string; scanned?: number; remaining?: number | null; finished?: boolean; finished_at?: string | null; error?: string; rebuilding?: boolean }
 
 async function state() {
   const { data } = await getServiceClient().from("sync_status").select("ran_at,ok,result").eq("key", KEY).maybeSingle()

@@ -23,6 +23,23 @@ export async function GET(req: NextRequest) {
   }
   const round = Math.max(1, Math.min(MAX_ROUNDS, Number(req.nextUrl.searchParams.get("round")) || 1))
   const db = getServiceClient()
+  // ?rebuild=1: the step after the last scan round, in its own run so it gets the full 300 s. Rebuilding the ideas reads
+  // every competitor product (~75k); squeezed into the ~100 s left after a scan round it could be cut off (16 Dec 2026).
+  if (req.nextUrl.searchParams.get("rebuild")) {
+    const prevR = ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result || {}) as Record<string, unknown>
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, running: true, rebuilding: true } }, { onConflict: "key" })
+    try {
+      const recompute = (await runAutoScan(db, { budgetMs: 0, recompute: true })).recompute
+      revalidateTag("opportunity-patterns")
+      revalidateTag("competitor-finder")
+      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, running: false, rebuilding: false, finished: true, finished_at: new Date().toISOString(), recompute } }, { onConflict: "key" })
+      return NextResponse.json({ ok: true, rebuild: true, recompute })
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e)
+      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { ...prevR, running: false, rebuilding: false, error: `Rebuilding the product ideas failed: ${msg}` } }, { onConflict: "key" })
+      return NextResponse.json({ error: msg }, { status: 500 })
+    }
+  }
   // Progress for the "Scan all competitors now" button. run_started = when round 1 began (kept by later rounds), so
   // the button can count every store read since then.
   const prev = round > 1 ? ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result as { run_started?: string; remaining?: number } | null) : null
@@ -32,19 +49,14 @@ export async function GET(req: NextRequest) {
     // Scan only (no rebuild) first; rebuild in the round that finishes the queue or the last allowed round
     const result = await runAutoScan(db, { budgetMs: SCAN_MS, recompute: false })
     const last = result.remaining === 0 || round >= MAX_ROUNDS
-    let recompute = null
-    if (last) {
-      recompute = (await runAutoScan(db, { budgetMs: 0, recompute: true })).recompute
-      revalidateTag("opportunity-patterns") // refresh the cached patterns panel
-      revalidateTag("competitor-finder") // Find Competitors builds (cached 24 h): rebuilt from today's scan
-    } else {
-      // Next round as its own run. Only the start is awaited (a few seconds); it keeps running on its own.
-      const next = new URL(req.url)
-      next.searchParams.set("round", String(round + 1))
-      await fetch(next.toString(), { headers: { authorization: auth }, cache: "no-store", signal: AbortSignal.timeout(4000) }).catch(() => null)
-    }
-    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: !last, run_started, finished_at: last ? new Date().toISOString() : null, scanned: result.scanned, failed: result.failed.length, remaining: result.remaining, finished: last } }, { onConflict: "key" })
-    return NextResponse.json({ ok: true, round, ...result, recompute, next_round: last ? null : round + 1 })
+    // Save this round's state first, then start the next run (another scan round, or the rebuild after the last one).
+    // Only the start is awaited (a few seconds); it keeps running on its own.
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, rebuilding: last, run_started, finished_at: null, scanned: result.scanned, failed: result.failed.length, remaining: result.remaining, finished: false } }, { onConflict: "key" })
+    const next = new URL(req.url)
+    if (last) next.searchParams.set("rebuild", "1")
+    else next.searchParams.set("round", String(round + 1))
+    await fetch(next.toString(), { headers: { authorization: auth }, cache: "no-store", signal: AbortSignal.timeout(4000) }).catch(() => null)
+    return NextResponse.json({ ok: true, round, ...result, next: last ? "rebuild" : round + 1 })
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)
     await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { round, run_started, error: msg } }, { onConflict: "key" })

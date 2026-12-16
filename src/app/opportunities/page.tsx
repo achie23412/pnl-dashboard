@@ -944,7 +944,7 @@ function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: n
       <style>{`@keyframes scanslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}@keyframes scanpulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
       <div className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
         <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: "#0a84ff", animation: "scanpulse 1s ease-in-out infinite" }} />
-        Scanning all competitors · round {full.round || 1} · running {el}
+        {(full as { rebuilding?: boolean }).rebuilding ? <>All stores read · now adding the new product ideas to To review · running {el}</> : <>Scanning all competitors · round {full.round || 1} · running {el}</>}
       </div>
       <div className="mt-2 h-2.5 rounded-full overflow-hidden relative" style={{ background: "rgba(255,255,255,0.08)" }}>
         {pct != null && <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "linear-gradient(90deg,#0a84ff,#8b5cf6)", transition: "width .8s" }} />}
