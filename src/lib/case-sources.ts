@@ -404,15 +404,20 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       byStore.get(o.store)!.set(digits(o.order_key), o)
     }
     for (const [store, inv] of Array.from(byStore.entries())) {
-      const j = await shopify<{ orders: ShopOrder[] }>(store, `orders.json?status=cancelled&created_at_min=${FROM}T00:00:00Z&limit=250&fields=id,name,cancelled_at,fulfillments`)
-      const list = j.orders || []
-      if (list.length >= 250) errors.push(`${store}: 250+ cancelled orders since ${FROM}, only the first 250 checked`)
+      // Cancelled, or refunded in full / voided without pressing Cancel: both mean the customer got everything back
+      const seen = new Set<number>()
+      const list: ShopOrder[] = []
+      for (const q of ["status=cancelled", "status=any&financial_status=refunded", "status=any&financial_status=voided"]) {
+        const j = await shopify<{ orders: ShopOrder[] }>(store, `orders.json?${q}&created_at_min=${FROM}T00:00:00Z&limit=250&fields=id,name,cancelled_at,financial_status,updated_at,fulfillments`)
+        if ((j.orders || []).length >= 250) errors.push(`${store}: 250+ orders for ${q} since ${FROM}, only the first 250 checked`)
+        for (const so of j.orders || []) if (!seen.has(so.id)) { seen.add(so.id); list.push(so) }
+      }
       for (const so of list) {
         const o = inv.get(digits(so.name))
-        if (!o || !so.cancelled_at) continue
+        if (!o || !refundedOrCancelled(so)) continue
         const shipped = (so.fulfillments || []).some((f) => f.status !== "cancelled" && f.status !== "failure" && f.status !== "error")
         if (shipped) continue
-        items.usadrop.push({ key: `cancel:${store}:${digits(o.order_key)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(store)}): cancelled on ${day(so.cancelled_at)} before it shipped, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
+        items.usadrop.push({ key: `cancel:${store}:${digits(o.order_key)}`, paid: true, amount: r2(o.billed_usd), text: `${o.order_name} (${brand(store)}): ${so.cancelled_at ? `cancelled on ${day(so.cancelled_at)}` : "refunded in full"} before it shipped, but billed ${usd(o.billed_usd)}${o.file ? ` on ${o.file}` : ""}. Please credit the full ${usd(o.billed_usd)}` })
       }
     }
   } catch (e) { errors.push(`USAdrop cancelled orders: ${e instanceof Error ? e.message : String(e)}`) }
