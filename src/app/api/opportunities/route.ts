@@ -38,6 +38,8 @@ const getPatterns = unstable_cache(
   { revalidate: 3600, tags: [PATTERNS_TAG] },
 )
 
+const LIST_COLUMNS = "id,cluster_key,title,category,gender,image,status,priority,evidence_score,commercial_score,competitor_count,season,event_label,event_date,launch_by,timing_source,markets,target_store,source_url,catalogue_match,notes,competitor_count_at_decision,adapt_checks,last_import_job_id,first_observed,last_observed,created_at,updated_at,competitor_domains,first_source_url"
+
 export async function GET(req: NextRequest) {
   const db = getServiceClient()
   // ?build_patterns=1 → build and save the summary now (the daily competitor scan also does it after each rebuild)
@@ -55,7 +57,9 @@ export async function GET(req: NextRequest) {
     const [opps, jobs, summaryR] = await Promise.all([
       // 250 per page: each row carries its evidence (titles, images, prices of every source), and 1,000 at a time
       // timed out while the full competitor scan was writing (owner, 16 Dec 2026)
-      selectAll<Record<string, unknown>>(db, "opportunities", "*", undefined, "id", 250)
+      // Light columns only: evidence, observations etc. load per item when a card is opened. With ~47k ideas after
+      // the full scan (16 Dec 2026), reading every idea's evidence would take minutes and megabytes per page load.
+      selectAll<Record<string, unknown>>(db, "opportunities", LIST_COLUMNS, undefined, "id", 1000)
         .then((r) => r.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")))),
       db.from("import_jobs").select("*").order("updated_at", { ascending: false }).limit(300),
       // The patterns summary is extra and saved by each rebuild (one row). Not saved yet: build it, but the list
@@ -68,12 +72,7 @@ export async function GET(req: NextRequest) {
     // List view stays light: evidence (titles, images, prices of every source)
     // and the long explanations are loaded per item from /api/opportunities/[id]
     // when a card is opened.
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const light = opps.map(({ evidence, observations, inferences, data_gaps, priority_reason, timing_note, ...o }) => ({
-      ...o,
-      competitor_domains: Array.from(new Set(((evidence as { competitor_domain: string }[]) || []).map((e) => e.competitor_domain))),
-      first_source_url: ((evidence as { url: string }[]) || [])[0]?.url || null,
-    }))
+    const light = opps.map((o) => ({ ...o, competitor_domains: (o.competitor_domains as string[] | null) || [], first_source_url: (o.first_source_url as string | null) || null }))
     return NextResponse.json({ opportunities: light, jobs: jobs.data || [], ...summary })
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)

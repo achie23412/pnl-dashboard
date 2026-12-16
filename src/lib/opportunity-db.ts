@@ -4,7 +4,6 @@ import { HARDCODED_EVENTS } from "@/lib/calendar-hardcoded"
 import {
   buildOpportunities,
   patternSummary,
-  findExisting,
   shouldResurface,
   type CompetitorProduct,
   type OwnProduct,
@@ -128,8 +127,35 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   const inserts: Record<string, unknown>[] = []
   const history: { opportunity_id: number; from_status: string | null; to_status: string | null; note: string }[] = []
 
+  // Lookup instead of comparing every new idea with every existing one (47k x 1.6k after the full scan of 16 Dec
+  // 2026 ran past the time limit). Same result as findExisting: the first unclaimed existing idea (in list order)
+  // with the same cluster key or a shared evidence key.
+  const byKey = new Map<string, number[]>()
+  const byEv = new Map<string, number[]>()
+  existing.forEach((e, pos) => {
+    const k = byKey.get(e.cluster_key)
+    if (k) k.push(pos)
+    else byKey.set(e.cluster_key, [pos])
+    for (const x of e.evidence || []) {
+      const l = byEv.get(x.key)
+      if (l) { if (l[l.length - 1] !== pos) l.push(pos) } else byEv.set(x.key, [pos])
+    }
+  })
+  const findMatch = (d: { cluster_key: string; evidence: { key: string }[] }) => {
+    let best = Infinity
+    const consider = (list?: number[]) => {
+      if (!list) return
+      for (const pos of list) {
+        if (pos >= best) break
+        if (!claimed.has(existing[pos].id)) { best = pos; break }
+      }
+    }
+    consider(byKey.get(d.cluster_key))
+    for (const x of d.evidence) consider(byEv.get(x.key))
+    return best === Infinity ? null : existing[best]
+  }
   for (const d of drafts) {
-    const match = findExisting(d, existing.filter((e) => !claimed.has(e.id)))
+    const match = findMatch(d)
     const fields = {
       title: d.title,
       category: d.category,
@@ -154,6 +180,9 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
       priority_reason: d.priority_reason,
       first_observed: d.first_observed,
       last_observed: d.last_observed,
+      // Light copies for the Product Ideas list, so it doesn't have to load every idea's evidence (47k ideas)
+      competitor_domains: Array.from(new Set(d.evidence.map((e) => e.competitor_domain))),
+      first_source_url: d.evidence[0]?.url || null,
       updated_at: now,
     }
     if (match) {
@@ -186,16 +215,24 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
     if (failed?.error) throw new Error(failed.error.message)
   }
   await mark(`updated ${updates.length}`)
-  // Inserts: batched, then one history row each.
-  for (let i = 0; i < inserts.length; i += 200) {
-    const { data, error } = await db.from("opportunities").insert(inserts.slice(i, i + 200)).select("id")
-    if (error) throw new Error(error.message)
-    for (const r of (data || []) as { id: number }[]) {
-      history.push({ opportunity_id: r.id, from_status: null, to_status: "new", note: "Created from competitor scan." })
+  // Inserts: batches of 200, 4 batches at a time, then one history row each (also 4 at a time)
+  const insertBatches: Record<string, unknown>[][] = []
+  for (let i = 0; i < inserts.length; i += 200) insertBatches.push(inserts.slice(i, i + 200))
+  for (let i = 0; i < insertBatches.length; i += 4) {
+    if (i && i % 40 === 0) await mark(`saved ${i * 200} of ${inserts.length} new`)
+    const res = await Promise.all(insertBatches.slice(i, i + 4).map((b) => db.from("opportunities").insert(b).select("id")))
+    for (const { data, error } of res) {
+      if (error) throw new Error(error.message)
+      for (const r of (data || []) as { id: number }[]) {
+        history.push({ opportunity_id: r.id, from_status: null, to_status: "new", note: "Created from competitor scan." })
+      }
     }
   }
-  for (let i = 0; i < history.length; i += 500) {
-    await db.from("opportunity_history").insert(history.slice(i, i + 500))
+  await mark(`saved ${inserts.length} new`)
+  const histBatches: typeof history[] = []
+  for (let i = 0; i < history.length; i += 500) histBatches.push(history.slice(i, i + 500))
+  for (let i = 0; i < histBatches.length; i += 4) {
+    await Promise.all(histBatches.slice(i, i + 4).map((b) => db.from("opportunity_history").insert(b)))
   }
 
   // Untouched "new" items that no longer qualify (product gone, pattern faded)
