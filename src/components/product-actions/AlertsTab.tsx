@@ -115,7 +115,8 @@ export function AlertsTab() {
   }, [shared.changed])
   // A "Fix variant prices" alert comes from the live store check (mixed prices or over 70% off), so a change logged
   // today never counts as done for it: it closes by itself once the store really has one price
-  const changedOf = (a: Alert) => actionOf(a) === "variants" ? undefined : changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (a.product ? changedToday.get(`${a.store}|${a.product.toLowerCase()}`) : undefined)
+  // A draft duplicate's "put it live" only counts as done when it was really put live (made-as-draft today doesn't count)
+  const changedOf = (a: Alert) => actionOf(a) === "variants" ? undefined : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (a.product ? changedToday.get(`${a.store}|${a.product.toLowerCase()}`) : undefined)
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Price Ladder steps that are ready (7+ days, orders held): they go to Shopify by themselves in the next morning run, first
   const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
