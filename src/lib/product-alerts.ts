@@ -793,7 +793,9 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
     // Owner, 15 Dec 2026 ("add them to today's batch, we have room left over"): competitor price raises may also use
     // the room up to the 20% maximum
-    else if ((kind === "variants" || (kind === "raise" && a.apply?.rule_id === "competitor_price")) && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
+    // Owner, 16 Dec 2026 ("put them in Product Actions for today ... do this direct"): a bestseller duplicate that is
+    // still a draft goes into TODAY's batch, using the room up to the 20% maximum when the 15% is full
+    else if ((kind === "variants" || (kind === "raise" && a.apply?.rule_id === "competitor_price") || a.id.startsWith("dup-live|")) && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
     else out.set(a.id, "tomorrow")
   }
   return out
