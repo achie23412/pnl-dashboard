@@ -165,11 +165,17 @@ export async function readInvoiceOrders(): Promise<{ orders: SavedInvoiceOrder[]
   const db = getServiceClient()
   const t = await db.from("usadrop_invoice_orders").select("*")
   const fix = (o: SavedInvoiceOrder): SavedInvoiceOrder => ({ ...o, lines: o.lines ? unitLines(o.lines, Number(o.billed_usd)).map((l) => ({ ...l, unit_usd: r2(l.unit_usd) })) : o.lines })
-  if (!t.error) return { orders: ((t.data || []) as SavedInvoiceOrder[]).map((o) => fix({ ...o, billed_usd: Number(o.billed_usd), billed_eur: o.billed_eur != null ? Number(o.billed_eur) : null })), store: "table" }
-  if (!missingTable(t.error.message)) throw new Error(t.error.message)
+  if (t.error && !missingTable(t.error.message)) throw new Error(t.error.message)
   const kv = await db.from("sync_status").select("result").eq("key", KV_KEY).maybeSingle()
   if (kv.error) throw new Error(kv.error.message)
-  return { orders: ((kv.data?.result as { orders?: SavedInvoiceOrder[] } | null)?.orders || []).map(fix), store: "kv" }
+  const kvOrders = ((kv.data?.result as { orders?: SavedInvoiceOrder[] } | null)?.orders || []).map(fix)
+  if (t.error) return { orders: kvOrders, store: "kv" }
+  // Table exists: the orders saved in sync_status before it was created still count (first invoice wins, so a table
+  // row for the same order is the later copy and the saved one stays). Without this, running the SQL file would have
+  // dropped every invoice uploaded so far from COGS (dashboard check, 16 Dec 2026).
+  const tableOrders = ((t.data || []) as SavedInvoiceOrder[]).map((o) => fix({ ...o, billed_usd: Number(o.billed_usd), billed_eur: o.billed_eur != null ? Number(o.billed_eur) : null }))
+  const seen = new Set(kvOrders.map((o) => `${o.store}|${o.order_key}`))
+  return { orders: [...kvOrders, ...tableOrders.filter((o) => !seen.has(`${o.store}|${o.order_key}`))], store: "table" }
 }
 
 // First invoice wins (owner, 12 Dec 2026: "never take duplicate orders, only note the first one"): an order already
