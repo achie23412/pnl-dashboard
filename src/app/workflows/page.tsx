@@ -17,7 +17,7 @@ type Data = {
   qualityOpen: number
   priceAsked: number
   commslayer: number
-  scans24h: { total: number; failed: number; last: string | null }
+  scans24h: { total: number | null; failed: number | null; last: string | null }
 }
 type Tone = "green" | "amber" | "red" | "grey" | "blue"
 
@@ -559,8 +559,9 @@ export default function WorkflowsPage() {
       name: "Competitor and product list scan",
       what: "Checks the competitor stores we have not checked for the longest time. Updates our own product lists. Rebuilds Product Ideas.",
       when: "Every day at 05:30 UTC · runs by itself (Vercel)",
-      status: data.scans24h.total ? [data.scans24h.failed ? `${data.scans24h.failed} failed` : "Ran OK", data.scans24h.failed ? "amber" : "green"] : ["No scan in 24 hours", "amber"],
-      result: data.scans24h.total ? `${data.scans24h.total} stores checked in the last 24 hours · last one ${when(data.scans24h.last)}` : "No competitor store checked in the last 24 hours.",
+      // total null = the count didn't answer in time (busy database during the full scan): never show a wrong 0
+      status: data.scans24h.total == null && data.scans24h.last ? ["Ran (count not available right now)", "green"] : data.scans24h.total ? [data.scans24h.failed ? `${data.scans24h.failed} failed` : "Ran OK", data.scans24h.failed ? "amber" : "green"] : ["No scan in 24 hours", "amber"],
+      result: data.scans24h.total == null && data.scans24h.last ? `Stores were checked in the last 24 hours · last one ${when(data.scans24h.last)} · the count didn't load (busy database), try again later` : data.scans24h.total ? `${data.scans24h.total} stores checked in the last 24 hours · last one ${when(data.scans24h.last)}` : "No competitor store checked in the last 24 hours.",
       href: "/opportunities",
     },
     {

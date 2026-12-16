@@ -21,7 +21,7 @@ export async function GET() {
       db.from("competitor_scan_state").select("domain", { count: "exact", head: true }).gte("last_scanned", dayAgo),
       db.from("competitor_scan_state").select("domain", { count: "exact", head: true }).gte("last_scanned", dayAgo).eq("last_ok", false),
       db.from("competitor_scan_state").select("last_scanned").gte("last_scanned", dayAgo).order("last_scanned", { ascending: false }).limit(1),
-    ]).then(([t, f, l]) => ({ total: t.count ?? 0, failed: f.count ?? 0, last: (l.data?.[0]?.last_scanned as string | undefined) || null })),
+    ]).then(([t, f, l]) => ({ total: t.count ?? null, failed: f.count ?? null, last: (l.data?.[0]?.last_scanned as string | undefined) || null })),
   ])
   const risky = riskyProducts(complaintEvents(refunds.data || [], tickets.data || []))
   const told = new Set((flags.data || []).filter((f) => f.kind === "risky" && ["supplier_told", "cleared"].includes(f.status)).map((f) => `${f.store}|${String(f.product_title).trim().toLowerCase()}`))
