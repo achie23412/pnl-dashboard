@@ -1,0 +1,30 @@
+// Resumes the full competitor scan when a round was cut off before it started the next one.
+// Dashboard check, 16 Dec 2026: round 4 hit the server's time limit while the database was slow, so round 5 and the
+// rebuild never started; 301 stores stayed unread and no new product ideas reached To review. Called by the hourly
+// refresh and by the Product Ideas progress check, so a stalled scan carries on by itself.
+import type { SupabaseClient } from "@supabase/supabase-js"
+
+const STALE_MS = 8 * 60_000 // a round takes ~4-5 minutes; no word for 8 minutes = it stopped
+const MAX_RESUMES = 6 // per scan run, so a scan that keeps failing doesn't loop forever
+const MAX_ROUNDS = 15
+
+type ScanState = { round?: number; running?: boolean; rebuilding?: boolean; run_started?: string; remaining?: number | null; finished?: boolean }
+
+export async function resumeStalledScan(db: SupabaseClient, origin: string): Promise<string | null> {
+  if (!process.env.CRON_SECRET) return null
+  const { data } = await db.from("sync_status").select("result,ran_at").eq("key", "competitor-scan-daily").maybeSingle()
+  const r = (data?.result || {}) as ScanState
+  if (!data?.ran_at || r.finished || !r.run_started) return null
+  if (Date.now() - Date.parse(data.ran_at) < STALE_MS) return null // still running
+  if (Date.now() - Date.parse(r.run_started) > 20 * 3600_000) return null // an old run: the next daily scan starts fresh
+  const { data: wd } = await db.from("sync_status").select("result").eq("key", "competitor-scan-watchdog").maybeSingle()
+  const w = (wd?.result || {}) as { run_started?: string; resumes?: number }
+  const resumes = w.run_started === r.run_started ? w.resumes || 0 : 0
+  if (resumes >= MAX_RESUMES) return null
+  await db.from("sync_status").upsert({ key: "competitor-scan-watchdog", ran_at: new Date().toISOString(), ok: true, result: { run_started: r.run_started, resumes: resumes + 1 } }, { onConflict: "key" })
+  const round = r.round || 1
+  const rebuild = r.rebuilding || r.remaining === 0 || round >= MAX_ROUNDS
+  const url = `${origin}/api/cron/opportunities?${rebuild ? "rebuild=1" : `round=${round + 1}`}`
+  await fetch(url, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` }, cache: "no-store", signal: AbortSignal.timeout(4000) }).catch(() => null)
+  return rebuild ? "rebuild" : `round ${round + 1}`
+}

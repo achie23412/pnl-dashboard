@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resumeStalledScan } from "@/lib/scan-watchdog"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchShopifyRevenueAndRefunds, fetchMetaSpend, fetchTikTokSpend, fetchGoogleAdsSpend } from "@/lib/windsor"
 import { metaDirectConfigured, fetchMetaSpendDirect } from "@/lib/meta-direct"
@@ -16,6 +17,8 @@ export async function GET(req: NextRequest) {
   }
 
   const db = getServiceClient()
+  // Hourly: carry on a full competitor scan whose round was cut off (it doesn't wait for this refresh)
+  await resumeStalledScan(db, req.nextUrl.origin).catch(() => null)
   const { data: logRow } = await db.from("refresh_log").insert({ status: "running" }).select("id").single()
   const logId = logRow?.id
 

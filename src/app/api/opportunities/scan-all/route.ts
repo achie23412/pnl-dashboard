@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
+import { resumeStalledScan } from "@/lib/scan-watchdog"
 
 export const dynamic = "force-dynamic"
 const KEY = "competitor-scan-daily"
@@ -26,8 +27,10 @@ async function state() {
   return { ran_at: data?.ran_at || null, ok: data?.ok ?? null, ...r, running, read: readR.count ?? null, read_ok: okR.count ?? null, tracked: totalR.count ?? null }
 }
 
-export async function GET() {
-  return NextResponse.json(await state())
+export async function GET(req: NextRequest) {
+  // A scan whose round was cut off carries on by itself as soon as the page checks on it
+  const resumed = await resumeStalledScan(getServiceClient(), req.nextUrl.origin).catch(() => null)
+  return NextResponse.json({ ...(await state()), ...(resumed ? { resumed, running: true } : {}) })
 }
 
 export async function POST(req: NextRequest) {
