@@ -7,6 +7,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 import { getServiceClient } from "@/lib/supabase"
+import { STORE_CURRENCY } from "@/lib/currency"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
@@ -78,7 +79,7 @@ export const PRODUCT_GONE = "This product is gone"
 export type SameProduct = { url: string; domain: string; title: string; price: number | null; currency: string | null; last_seen: string }
 const coreTitle = (t: string) => (t.split("|").pop() || "").toLowerCase().replace(/[’`]/g, "'")
   .replace(/\b(women's|womens|women|ladies|men's|mens|men)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim()
-export async function sameProductElsewhere(url: string): Promise<SameProduct[]> {
+export async function sameProductElsewhere(url: string, store?: string): Promise<SameProduct[]> {
   const u = new URL(url)
   const domain = u.hostname.replace(/^www\./, "").toLowerCase()
   const handle = (u.pathname.split("/products/")[1] || "").split(/[/?#]/)[0].replace(/\.(json|js)$/, "")
@@ -95,15 +96,19 @@ export async function sameProductElsewhere(url: string): Promise<SameProduct[]> 
     file.length >= 12 ? db.from("competitor_products").select(cols).ilike("image", `%/${file}%`).gte("last_seen", since).neq("competitor_domain", domain).limit(50) : Promise.resolve({ data: [] }),
   ])
   type Row = { competitor_domain: string; title: string; url: string; image: string | null; price: number | null; currency: string | null; last_seen: string }
-  const rows = [...((byImage.data || []) as Row[]), ...((byTitle.data || []) as Row[]).filter((r) => coreTitle(r.title) === core)]
+  // Best first: same photo and same English title, a known currency (else no launch price), the store's own currency
+  const want = store ? STORE_CURRENCY[store] : undefined
+  const imageHit = new Set(((byImage.data || []) as Row[]).map((r) => r.url))
+  const rows = [...((byImage.data || []) as Row[]), ...((byTitle.data || []) as Row[])].filter((r) => imageHit.has(r.url) || coreTitle(r.title) === core)
   if (!rows.length) return []
+  const score = (r: Row) => (imageHit.has(r.url) ? 2 : 0) + (coreTitle(r.title) === core ? 2 : 0) + (r.currency ? 1 : 0) + (want && r.currency === want ? 1 : 0)
+  rows.sort((a, b) => score(b) - score(a) || String(b.last_seen).localeCompare(String(a.last_seen)))
   const domains = Array.from(new Set(rows.map((r) => r.competitor_domain)))
   const { data: state } = await db.from("competitor_scan_state").select("domain,last_ok").in("domain", domains)
   const ok = new Set(((state || []) as { domain: string; last_ok: boolean | null }[]).filter((x) => x.last_ok).map((x) => x.domain))
   const seen = new Set<string>()
   return rows
     .filter((r) => ok.has(r.competitor_domain) && r.url && !seen.has(r.competitor_domain) && (seen.add(r.competitor_domain), true))
-    .sort((a, b) => String(b.last_seen).localeCompare(String(a.last_seen)))
     .slice(0, 5)
     .map((r) => ({ url: r.url, domain: r.competitor_domain, title: r.title, price: r.price != null ? Number(r.price) : null, currency: r.currency, last_seen: r.last_seen }))
 }

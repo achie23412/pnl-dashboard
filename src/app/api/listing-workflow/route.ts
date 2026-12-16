@@ -87,10 +87,10 @@ export async function GET(req: NextRequest) {
   // the product is gone), for the "Use this link" buttons on the card
   const altId = Number(req.nextUrl.searchParams.get("alternatives"))
   if (altId) {
-    const { data: job } = await db.from("listing_jobs").select("source_url").eq("id", altId).maybeSingle()
+    const { data: job } = await db.from("listing_jobs").select("source_url,store").eq("id", altId).maybeSingle()
     if (!job?.source_url) return NextResponse.json({ error: "Job not found" }, { status: 404 })
     try {
-      return NextResponse.json({ alternatives: await sameProductElsewhere(job.source_url) })
+      return NextResponse.json({ alternatives: await sameProductElsewhere(job.source_url, job.store) })
     } catch (e) {
       return NextResponse.json({ alternatives: [], error: e instanceof Error ? e.message : String(e) })
     }
