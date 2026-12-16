@@ -187,8 +187,14 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
     }
     if (match) {
       claimed.add(match.id)
-      const patch: Record<string, unknown> = { ...fields }
-      if (!match.target_store && d.target_store) patch.target_store = d.target_store
+      // Every update row carries the same columns (saved in bulk below): id, its own cluster key, status and store
+      // as they are now, unless the rules below change them
+      const patch: Record<string, unknown> = {
+        ...fields,
+        cluster_key: match.cluster_key,
+        status: match.status,
+        target_store: !match.target_store && d.target_store ? d.target_store : match.target_store,
+      }
       // Rejected items stay hidden unless at least 2 more competitors now list it.
       if (match.status === "rejected" && shouldResurface(match.competitor_count_at_decision, d.competitor_count)) {
         patch.status = "new"
@@ -206,12 +212,15 @@ export async function recomputeOpportunities(db: Db, onPhase?: (phase: string) =
   }
 
   await mark(`matched: ${updates.length} to update, ${inserts.length} new`)
-  // Updates: parallel in chunks of 50 (was 20)
-  for (let i = 0; i < updates.length; i += 50) {
-    if (i && i % 500 === 0) await mark(`updated ${i} of ${updates.length}`)
-    const chunk = updates.slice(i, i + 50)
-    const results = await Promise.all(chunk.map((u) => db.from("opportunities").update(u.patch).eq("id", u.id)))
-    const failed = results.find((r) => r.error)
+  // Updates: saved in bulk on id, 250 rows per request, 4 requests at a time. One request per idea did ~170 a second,
+  // too slow for the ~41k ideas after the full scan (16 Dec 2026). Same values; columns not sent (notes, decisions,
+  // created_at …) are left as they are.
+  const updateBatches: Record<string, unknown>[][] = []
+  for (let i = 0; i < updates.length; i += 250) updateBatches.push(updates.slice(i, i + 250).map((u) => ({ id: u.id, ...u.patch })))
+  for (let i = 0; i < updateBatches.length; i += 4) {
+    if (i && i % 20 === 0) await mark(`updated ${i * 250} of ${updates.length}`)
+    const res = await Promise.all(updateBatches.slice(i, i + 4).map((b) => db.from("opportunities").upsert(b, { onConflict: "id" })))
+    const failed = res.find((r) => r.error)
     if (failed?.error) throw new Error(failed.error.message)
   }
   await mark(`updated ${updates.length}`)
