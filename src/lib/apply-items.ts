@@ -12,6 +12,7 @@
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amsterdamDay } from "@/lib/gmc-health"
 import { findProductIds, setPrice, applyLadderStep } from "@/lib/product-apply"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
+import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { getServiceClient } from "@/lib/supabase"
 import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
@@ -44,9 +45,22 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
     }
     const d = await createBestsellerDuplicate(it.store, it.product, Number(it.new_price))
-    // A duplicate takes 1 place in the day's 15% (owner): logged, so the batch is rebuilt with the room that's left
-    await logFeedChange({ store: it.store, product_id: d.url.split("/").pop() || it.id, title: d.title, kind: "publish", old_value: null, new_value: String(it.new_price), reason: "Bestseller duplicate made (draft)" }, BY).catch(() => {})
-    return { id: it.id, ok: true, status: "applied", msg: `Draft made: ${d.title}${d.aiPhotos ? ` · + ${d.aiPhotos} new angle${d.aiPhotos === 1 ? "" : "s"} by ${d.aiBy}` : ""}${d.aiNote ? ` · ${d.aiNote}` : ""} · ${d.url}` }
+    // Owner, 16 Dec 2026: "they should have been put live ... automatic when I approved". Approve and apply on a
+    // duplicate = made AND live (status active + every sales channel), read back from Shopify. A duplicate takes
+    // 1 place in the day's 15% (owner): logged, so the batch is rebuilt with the room that's left.
+    const dpid = d.url.split("/").pop() || it.id
+    let live = ""
+    try {
+      await publishInShopify(it.store, d.gid)
+      const st = await liveState(it.store, d.gid)
+      if (st.status !== "ACTIVE" || !st.channels.length) throw new Error(`read back: ${st.status.toLowerCase()}, ${st.channels.length} channels`)
+      live = `live on ${st.channels.join(", ")}`
+    } catch (e) {
+      await logFeedChange({ store: it.store, product_id: dpid, title: d.title, kind: "publish", old_value: null, new_value: String(it.new_price), reason: "Bestseller duplicate made (draft; publishing failed)" }, BY).catch(() => {})
+      return { id: it.id, ok: false, status: "failed", msg: `Draft made but NOT live: ${e instanceof Error ? e.message : String(e)} · ${d.url}` }
+    }
+    await logFeedChange({ store: it.store, product_id: dpid, title: d.title, kind: "publish", old_value: null, new_value: String(it.new_price), reason: "Bestseller duplicate made and published" }, BY).catch(() => {})
+    return { id: it.id, ok: true, status: "applied", msg: `Live (${live}): ${d.title}${d.aiPhotos ? ` · + ${d.aiPhotos} new angle${d.aiPhotos === 1 ? "" : "s"} by ${d.aiBy}` : ""}${d.aiNote ? ` · ${d.aiNote}` : ""} · ${d.url}` }
   }
   const ids = await findProductIds(it.store, it.product, it.product_ids || [])
   if (!ids.length) return { id: it.id, ok: false, status: "failed", msg: "Product not found in Shopify by its title" }

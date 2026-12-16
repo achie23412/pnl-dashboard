@@ -1,6 +1,7 @@
 // Bestseller duplicate (coach Kevin, 10 Dec 2026): copy a top-10 bestseller of a Google store into a NEW product at
 // a higher price (~30% COGS), with a slightly different title and description written by the owner's GMC SEO listing
-// prompt (word for word, lib/listing-sop.ts). Always created as a DRAFT (owner rule); the original is not touched.
+// prompt (word for word, lib/listing-sop.ts). Created as a draft first (photos are added to the draft); Product Actions
+// then puts it live right away, because the owner approved it there (owner, 16 Dec 2026). The original is not touched.
 // A draft is not in the Google feed, so it uses no feed room until it is published. Run from Today's batch
 // (Approve and apply, kind "duplicate").
 import { shopify } from "@/lib/gmc-health"
@@ -20,7 +21,7 @@ const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 // Photos (owner, 10 Dec 2026, after Kevin: changing photos is optional): the copy keeps the original's photos in the
 // same order. Higgsfield adds a side and a back view when the Higgsfield account has credits; otherwise OpenAI's image
 // model (ChatGPT) makes them, when OPENAI_API_KEY is set (owner, 10 Dec 2026). Neither → no new photos.
-export async function createBestsellerDuplicate(store: string, product_name: string, newPrice: number): Promise<{ title: string; url: string; aiPhotos: number; aiNote: string; aiBy: string }> {
+export async function createBestsellerDuplicate(store: string, product_name: string, newPrice: number): Promise<{ title: string; url: string; gid: string; aiPhotos: number; aiNote: string; aiBy: string }> {
   const ids = await findProductIds(store, product_name, [])
   if (!ids.length) throw new Error("Product not found in Shopify by its title")
   const { product: p } = await shopify<{ product: RestProduct }>(store, `products/${ids[0]}.json`)
@@ -77,5 +78,5 @@ export async function createBestsellerDuplicate(store: string, product_name: str
     if (r.errors.length) aiNotes.push(`OpenAI ${r.errors.join("; ")}`)
   } else if (hfSkipped && !aiPhotos) aiNotes.push("no new angles: no Higgsfield credits and OpenAI isn't connected")
   aiNote = aiNotes.join(" · ")
-  return { title: listing.title, url: adminUrl(store, draft.id), aiPhotos, aiNote, aiBy }
+  return { title: listing.title, url: adminUrl(store, draft.id), gid: draft.id, aiPhotos, aiNote, aiBy }
 }

@@ -249,6 +249,14 @@ export async function publishInShopify(store: string, productGid: string): Promi
   return nodes.map((n) => n.name)
 }
 
+// Read back after publishing: status + the channels the product is really on
+export async function liveState(store: string, productGid: string): Promise<{ status: string; channels: string[] }> {
+  const d = await shopify(store, `query($id: ID!) { product(id: $id) { status resourcePublicationsV2(first: 20) { nodes { isPublished publication { name } } } } }`, { id: productGid })
+  const p = d.product as { status: string; resourcePublicationsV2: { nodes: { isPublished: boolean; publication: { name: string } }[] } } | null
+  if (!p) throw new Error("Product not found in Shopify")
+  return { status: p.status, channels: p.resourcePublicationsV2.nodes.filter((n) => n.isPublished).map((n) => n.publication.name) }
+}
+
 // ── 5. Real status in Shopify (for the importer's sync): ACTIVE / DRAFT / ARCHIVED, null = deleted
 export async function shopifyStatuses(store: string, productGids: string[]): Promise<Record<string, "ACTIVE" | "DRAFT" | "ARCHIVED" | null>> {
   const out: Record<string, "ACTIVE" | "DRAFT" | "ARCHIVED" | null> = {}

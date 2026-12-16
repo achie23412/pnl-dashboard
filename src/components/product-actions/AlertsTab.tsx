@@ -127,7 +127,7 @@ export function AlertsTab() {
     const ap = applyOf(a)
     const c = signOf(a.store)
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
-    if (ap.kind === "duplicate") return `A NEW product is made as a draft at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield (or by ChatGPT when Higgsfield has no credits). The original is not changed. Takes 1 place in today's 15% batch.`
+    if (ap.kind === "duplicate") return `A NEW product is made and put LIVE (every sales channel) at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield (or by ChatGPT when Higgsfield has no credits). The original is not changed. Takes 1 place in today's 15% batch.`
     if (ap.kind === "variants") return `Every variant to ${c}${ap.new_price} (one price for the whole product); compare-at moves with the price (same % off), max 70% off. Counts as 1 feed change.`
     if (ap.kind === "chart") return "Size chart: only the size column is renamed to the store's format (S (UK 8/10) / S (US 4-6)); measurements stay the same. Takes a place in today's 15% batch."
     if (ap.kind === "sizes") return `Size labels to the store's one format${ap.size_map && Object.keys(ap.size_map).length ? ` (${Object.entries(ap.size_map).map(([a, b]) => `${a} → ${b}`).join(", ")})` : ""}, sizes put in order S → 5XL, size chart rows get the UK / US numbers. Same variants and IDs. Counts as 1 feed change.`

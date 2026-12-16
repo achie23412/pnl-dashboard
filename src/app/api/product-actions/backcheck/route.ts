@@ -4,7 +4,7 @@
 //   price   every variant has the new price, one compare-at for all variants, at most 70% off
 //   title   (size format) the size option shows exactly the new sizes, in that order
 //   draft   the product is a draft
-//   publish the product is live (a bestseller duplicate only has to exist: it's made as a draft)
+//   publish the product is live (also an approved bestseller duplicate since 16 Dec 2026; older ones were drafts)
 //   chart   (size chart labels, from sync_status "charts-applied:<store>") the chart rows show S (UK 8/10) / S (US 4-6):
 //           read again live, nothing left to relabel
 //   listing every checked product: the title and description must be clean (no "**", "Title:", "File Names", empty
@@ -59,7 +59,8 @@ function check(c: Change, p: Live | null): { ok: boolean; problem: string | null
   }
   if (c.kind === "draft") return status === "draft" ? { ok: true, problem: null, live: status } : { ok: false, problem: `status is ${status}, expected draft`, live: status }
   if (c.kind === "publish") {
-    if (/duplicate/i.test(c.reason || "")) return { ok: true, problem: null, live: `${status} (duplicate)` }
+    // Old duplicates (before 16 Dec 2026) were made as drafts on purpose; from now on an approved duplicate must be live
+    if (/duplicate made \(draft\)$/i.test(c.reason || "")) return { ok: true, problem: null, live: `${status} (duplicate, made as draft)` }
     if (status !== "active") return { ok: false, problem: `status is ${status}, expected live`, live: status }
     if (!p.onlineStoreUrl) return { ok: false, problem: "active but not on the Online Store sales channel", live: status }
     return { ok: true, problem: null, live: status }
