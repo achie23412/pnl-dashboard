@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic"
 // that weren't read in the last 24 h are left, starts the next round itself (?round=2, 3 … max 15). The last round
 // rebuilds the opportunities and the "Last scan" summary.
 const MAX_ROUNDS = 15
-const SCAN_MS = 230_000
+const SCAN_MS = 200_000 // leaves ~100 s of the 300 for saving, the next-round call and (last round) the rebuild
 
 export async function GET(req: NextRequest) {
   const auth = req.headers.get("authorization")
