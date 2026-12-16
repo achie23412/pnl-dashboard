@@ -40,8 +40,59 @@ const getPatterns = unstable_cache(
 
 const LIST_COLUMNS = "id,cluster_key,title,category,gender,image,status,priority,evidence_score,commercial_score,competitor_count,season,event_label,event_date,launch_by,timing_source,markets,target_store,source_url,catalogue_match,notes,competitor_count_at_decision,adapt_checks,last_import_job_id,first_observed,last_observed,created_at,updated_at,competitor_domains,first_source_url"
 
+// "To review" grew from ~1.6k to ~47k ideas after the full scan of 16 Dec 2026 (409k competitor products). Sending every
+// idea (tens of MB, over Vercel's 4.5 MB answer limit) and drawing it froze the owner's browser ("my whole iMac is
+// slow"). The page gets the top REVIEW_CAP to review (high priority first, best scores first), every idea in the other
+// tabs, the real count per tab, and searches all ideas on the server for a keyword (?q=).
+const REVIEW_CAP = 2500
+const REVIEW = ["new", "under_review"]
+const TAB_STATUSES: Record<string, string[]> = {
+  review: REVIEW,
+  approved: ["approved"],
+  import: ["queued", "importing", "failed"],
+  adapt: ["imported", "adapting"],
+  ready: ["ready_for_review", "ready_to_publish"],
+  saved: ["saved"],
+  rejected: ["rejected"],
+}
+type Db = ReturnType<typeof getServiceClient>
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function topReview(db: Db, cap: number, apply?: (q: any) => any) {
+  const out: Record<string, unknown>[] = []
+  for (const pr of ["high", "medium", "low", null]) {
+    for (let off = 0; out.length < cap; off += 1000) {
+      const want = Math.min(1000, cap - out.length)
+      let q = db.from("opportunities").select(LIST_COLUMNS).in("status", REVIEW)
+      q = pr ? q.eq("priority", pr) : q.is("priority", null)
+      if (apply) q = apply(q)
+      const { data, error } = await q
+        .order("commercial_score", { ascending: false, nullsFirst: false })
+        .order("evidence_score", { ascending: false, nullsFirst: false })
+        .order("id")
+        .range(off, off + want - 1)
+      if (error) throw new Error(error.message)
+      out.push(...((data || []) as unknown as Record<string, unknown>[]))
+      if (!data || data.length < want) break
+    }
+    if (out.length >= cap) break
+  }
+  return out
+}
+const lighten = (o: Record<string, unknown>) => ({ ...o, competitor_domains: (o.competitor_domains as string[] | null) || [], first_source_url: (o.first_source_url as string | null) || null })
+
 export async function GET(req: NextRequest) {
   const db = getServiceClient()
+  // ?q=words → ideas to review whose title has every word (up to 500), so a keyword finds ideas outside the top list
+  const q = (req.nextUrl.searchParams.get("q") || "").trim()
+  if (q) {
+    const words = q.toLowerCase().split(/\s+/).filter((w) => w.length >= 2).slice(0, 6)
+    try {
+      const rows = await topReview(db, 500, (qq) => words.reduce((acc, w) => acc.ilike("title", `%${w.replace(/[%_,()]/g, "")}%`), qq))
+      return NextResponse.json({ opportunities: rows.map(lighten) })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
+  }
   // ?build_patterns=1 → build and save the summary now (the daily competitor scan also does it after each rebuild)
   if (req.nextUrl.searchParams.get("build_patterns")) {
     try {
@@ -59,8 +110,11 @@ export async function GET(req: NextRequest) {
       // timed out while the full competitor scan was writing (owner, 16 Dec 2026)
       // Light columns only: evidence, observations etc. load per item when a card is opened. With ~47k ideas after
       // the full scan (16 Dec 2026), reading every idea's evidence would take minutes and megabytes per page load.
-      selectAll<Record<string, unknown>>(db, "opportunities", LIST_COLUMNS, undefined, "id", 1000)
-        .then((r) => r.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")))),
+      Promise.all([
+        selectAll<Record<string, unknown>>(db, "opportunities", LIST_COLUMNS, (qq) => qq.not("status", "in", `(${REVIEW.join(",")})`), "id", 1000)
+          .then((r) => r.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")))),
+        topReview(db, REVIEW_CAP),
+      ]).then(([others, review]) => [...others, ...review]),
       db.from("import_jobs").select("*").order("updated_at", { ascending: false }).limit(300),
       // The patterns summary is extra and saved by each rebuild (one row). Not saved yet: build it, but the list
       // never waits more than 8 s for it
@@ -72,8 +126,14 @@ export async function GET(req: NextRequest) {
     // List view stays light: evidence (titles, images, prices of every source)
     // and the long explanations are loaded per item from /api/opportunities/[id]
     // when a card is opened.
-    const light = opps.map((o) => ({ ...o, competitor_domains: (o.competitor_domains as string[] | null) || [], first_source_url: (o.first_source_url as string | null) || null }))
-    return NextResponse.json({ opportunities: light, jobs: jobs.data || [], ...summary })
+    // Real number of ideas per tab (the list holds at most REVIEW_CAP of "To review")
+    const countsR = await Promise.all(
+      Object.entries(TAB_STATUSES).map(async ([k, st]) => {
+        const { count } = await db.from("opportunities").select("id", { count: "exact", head: true }).in("status", st)
+        return [k, count ?? null] as const
+      }),
+    )
+    return NextResponse.json({ opportunities: opps.map(lighten), tab_counts: Object.fromEntries(countsR), review_cap: REVIEW_CAP, jobs: jobs.data || [], ...summary })
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ error: isMissingTable(msg) ? `Tables missing. ${SETUP_HINT}` : msg, setup_needed: isMissingTable(msg) }, { status: 500 })

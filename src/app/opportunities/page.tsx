@@ -136,6 +136,9 @@ export default function OpportunitiesPage() {
   const [fPriority, setFPriority] = useState<FilterValue>(EMPTY_FILTER)
   // Keyword filter (deep link ?q= from Find Competitors / Keyword Research): every word must be in the title
   const [kwq, setKwq] = useState("")
+  const [hidden, setHidden] = useState<Record<string, number>>({})
+  // Draw 50 cards at a time: drawing every idea (with its photo) froze the browser once there were thousands
+  const [limit, setLimit] = useState(50)
   // Fast growers (Competitors page rule): only products from stores that shot up last month (coach Kevin, 10 Dec)
   const [fastOnly, setFastOnly] = useState(false)
   const [inSeasonOnly, setInSeasonOnly] = useState(false)
@@ -172,8 +175,16 @@ export default function OpportunitiesPage() {
   const [batch, setBatch] = useState<{ ids: Set<number>; store: string } | null>(null)
 
   const CACHE_KEY = "opportunities:v3"
-  const applyData = (json: { opportunities?: Opportunity[]; jobs?: ImportJob[]; patterns?: { label: string; detail: string }[]; scan?: typeof scanInfo }) => {
-    setOpps(json.opportunities || [])
+  const applyData = (json: { opportunities?: Opportunity[]; jobs?: ImportJob[]; patterns?: { label: string; detail: string }[]; scan?: typeof scanInfo; tab_counts?: Record<string, number | null>; review_cap?: number }) => {
+    const list = json.opportunities || []
+    setOpps(list)
+    // Ideas per tab that the server has but didn't send (it sends the top review_cap to review); shown in the tab counts
+    const hid: Record<string, number> = {}
+    for (const t of TABS) {
+      const server = json.tab_counts?.[t.key]
+      if (server != null) hid[t.key] = Math.max(0, server - list.filter((o) => t.statuses.includes(o.status)).length)
+    }
+    setHidden(hid)
     setJobs(json.jobs || [])
     setPatterns(json.patterns || [])
     setScanInfo(json.scan || null)
@@ -463,7 +474,30 @@ export default function OpportunitiesPage() {
       ),
     [opps, tabStatuses, batch, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority, kwMatch, fastOnly, fastDomains, inSeasonOnly, seasonFor],
   )
-  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, opps.filter((o) => t.statuses.includes(o.status)).length])), [opps])
+  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, opps.filter((o) => t.statuses.includes(o.status)).length + (hidden[t.key] || 0)])), [opps, hidden])
+  useEffect(() => setLimit(50), [tab, batch, kwq, fastOnly, inSeasonOnly, fStore, fMarket, fCompetitor, fCategory, fSeason, fPriority])
+  // A keyword also searches every idea to review on the server (the page holds only the top ones), and adds the matches
+  useEffect(() => {
+    if (!kwWords.length) return
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/opportunities?q=${encodeURIComponent(kwWords.join(" "))}`, { cache: "no-store" })
+        const json = (await res.json()) as { opportunities?: Opportunity[] }
+        if (!res.ok || !Array.isArray(json.opportunities)) return
+        const found = json.opportunities
+        setOpps((list) => {
+          const have = new Set(list.map((o) => o.id))
+          const add = found.filter((o) => !have.has(o.id))
+          if (!add.length) return list
+          setHidden((h) => ({ ...h, review: Math.max(0, (h.review || 0) - add.filter((o) => ["new", "under_review"].includes(o.status)).length) }))
+          return [...list, ...add]
+        })
+      } catch {
+        // the keyword still filters the ideas on the page
+      }
+    }, 400)
+    return () => clearTimeout(t)
+  }, [kwWords])
   const jobById = useMemo(() => new Map(jobs.map((j) => [j.id, j])), [jobs])
 
   const toggle = (id: number) =>
@@ -570,10 +604,15 @@ export default function OpportunitiesPage() {
             className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold whitespace-nowrap"
             style={{ background: tab === t.key ? "rgba(255,255,255,0.08)" : "transparent", color: tab === t.key ? "var(--text)" : "var(--text-dim)" }}
           >
-            {t.label} <span style={{ color: "var(--text-dim)" }}>{counts[t.key] || 0}</span>
+            {t.label} <span style={{ color: "var(--text-dim)" }}>{(counts[t.key] || 0).toLocaleString()}</span>
           </button>
         ))}
       </div>
+      {(hidden[tab] || 0) > 0 && (
+        <div className="text-[11px] -mt-1 mb-3" style={{ color: "var(--text-muted)" }}>
+          This list holds the top {(counts[tab] - (hidden[tab] || 0)).toLocaleString()} of {(counts[tab] || 0).toLocaleString()} (high priority first, best scores first). A keyword searches all of them.
+        </div>
+      )}
 
       {/* Filters */}
       {gapKws.length > 0 && (
@@ -648,7 +687,7 @@ export default function OpportunitiesPage() {
         )
       ) : (
         <div className="space-y-2">
-          {visible.map((o) => (
+          {visible.slice(0, limit).map((o) => (
             <OpportunityCard
               key={o.id}
               o={o}
@@ -665,6 +704,12 @@ export default function OpportunitiesPage() {
               importer={importer[o.id]}
             />
           ))}
+          {visible.length > limit && (
+            <div className="flex items-center justify-center gap-3 py-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              Showing {limit.toLocaleString()} of {visible.length.toLocaleString()}
+              <Button size="sm" variant="ghost" onClick={() => setLimit((l) => l + 50)}>Show 50 more</Button>
+            </div>
+          )}
         </div>
       )}
       <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
