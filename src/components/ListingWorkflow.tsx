@@ -54,6 +54,11 @@ function uniqJobs(list: Job[]): Job[] {
 }
 
 // Listing written, price set and no red GMC items: can be approved
+// Quoted by USAdrop and in stock: the draft step can run
+function quoteReady(j: Job): boolean {
+  return j.quote?.status === "quoted" && j.quote.sale != null
+}
+
 function gmcReady(j: Job): boolean {
   if (!j.before || !j.after || !j.price) return false
   const issues = checkListing(
@@ -170,24 +175,33 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     load()
   }
 
-  const approvedJobs = useMemo(() => jobs.filter((j) => j.status === "approved"), [jobs])
+  const approvedJobs = useMemo(() => uniqJobs(jobs).filter((j) => j.status === "approved"), [jobs])
+  // Only quoted, in-stock products can become a draft (the quote wait, owner 16 Dec 2026: "keep the quote wait")
+  const draftable = approvedJobs.filter(quoteReady)
+  const [pushMsg, setPushMsg] = useState<string | null>(null)
 
   const pushAllDrafts = async () => {
-    if (!approvedJobs.length) return
-    setPushingAll({ done: 0, total: approvedJobs.length })
-    for (let i = 0; i < approvedJobs.length; i++) {
+    if (!draftable.length) return
+    setPushMsg(null)
+    setPushingAll({ done: 0, total: draftable.length })
+    let ok = 0
+    const fails: string[] = []
+    for (let i = 0; i < draftable.length; i++) {
+      const j = draftable[i]
       try {
         const res = await fetch("/api/listing-workflow", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: approvedJobs[i].id, action: "draft" }),
+          body: JSON.stringify({ id: j.id, action: "draft" }),
         })
         const data = await res.json()
-        if (res.ok && data?.id) replace(data)
-      } catch { /* individual card shows errors on reload */ }
-      setPushingAll({ done: i + 1, total: approvedJobs.length })
+        if (res.ok && data?.id) { replace(data); ok++ }
+        else fails.push(`${(j.after?.title || j.before?.title || "product").slice(0, 50)}: ${data?.error || `HTTP ${res.status}`}`)
+      } catch (e) { fails.push(`${(j.after?.title || "product").slice(0, 50)}: ${e instanceof Error ? e.message : String(e)}`) }
+      setPushingAll({ done: i + 1, total: draftable.length })
     }
     setPushingAll(null)
+    setPushMsg(`${ok} of ${draftable.length} put in Shopify as draft.${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
     load()
   }
 
@@ -360,13 +374,20 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           {stage === "approved" && approvedJobs.length > 0 && (
             <button
               onClick={pushAllDrafts}
-              disabled={!!pushingAll}
+              disabled={!!pushingAll || !draftable.length}
+              title={!draftable.length ? "None of these has a USAdrop quote yet: a draft is only made once USAdrop has quoted the product (in stock)" : ""}
               className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
               style={{ background: "#0ea5e9", color: "#fff" }}
             >
-              {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Put all in Shopify as draft (${approvedJobs.length})`}
+              {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Put quoted in Shopify as draft (${draftable.length})`}
             </button>
           )}
+          {stage === "approved" && approvedJobs.length > draftable.length && (
+            <span className="text-[11.5px]" style={{ color: "#facc15" }}>
+              {approvedJobs.length - draftable.length} waiting for USAdrop&apos;s quote (Ready for quotation): they can go to Shopify once quoted
+            </span>
+          )}
+          {pushMsg && <div className="w-full text-[11.5px]" style={{ color: pushMsg.includes("Not done") ? "#ff9f0a" : "#30d158" }}>{pushMsg}</div>}
           <div className="ml-auto flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             <span>Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}</span>
             <button onClick={syncNow} disabled={syncing} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
@@ -728,11 +749,12 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
         {job.status === "approved" && (
           <>
             <button onClick={() => act("reopen")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(255,255,255,0.06)", "var(--text)")}>Back to check</button>
-            <button onClick={() => saveThen("draft")} disabled={!!busy} className="px-4 py-1.5 rounded-lg font-semibold" style={btn("#0ea5e9", "#fff")}>
-              {busy === "draft" ? "Creating…" : "Put in Shopify as draft"}
+            <button onClick={() => saveThen("draft")} disabled={!!busy || !quoteReady(job)} title={!quoteReady(job) ? "Waiting for USAdrop's quote: the draft is made once USAdrop has quoted this product (in stock)" : ""} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#0ea5e9", "#fff")}>
+              {busy === "draft" ? "Creating…" : quoteReady(job) ? "Put in Shopify as draft" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : "Waiting for USAdrop's quote"}
             </button>
           </>
         )}
+        {err && <span className="text-[12px] px-2 py-1 rounded-md" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</span>}
         {job.status === "in_shopify" && (
           <button onClick={() => act("publish")} disabled={!!busy} className="px-4 py-1.5 rounded-lg font-semibold" style={btn("#22c55e", "#fff")}>
             {busy === "publish" ? "Publishing…" : "Publish (put live)"}
