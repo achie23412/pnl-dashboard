@@ -221,38 +221,38 @@ export async function selectAllFast<T>(db: Db, table: string, columns: string, a
   ])
   const lo = Number(ends[0].data?.[0]?.id), hi = Number(ends[1].data?.[0]?.id)
   if (!isFinite(lo) || !isFinite(hi)) return selectAll<T>(db, table, columns, apply, "id")
-  const BLOCK = 2000
-  const starts: number[] = []
-  for (let a = lo; a <= hi; a += BLOCK) starts.push(a)
-  const out: T[] = []
-  // One id range; on a statement timeout (busy database, e.g. right after the full competitor scan) the range is
-  // split in two and each half read again, down to 125 ids, after a short pause. The rebuild of the product ideas
-  // failed on one timed-out block and no new products reached To review (16 Dec 2026).
-  const readRange = async (a: number, size: number, tries = 0): Promise<T[]> => {
+  // 8 lanes over the id range, each paging through its own rows by "id > last seen" (1,000 at a time). Before this,
+  // fixed 2,000-id slices were read: every daily upsert uses new ids, so the range grew to millions of ids with few
+  // rows each, and the product-ideas rebuild ran past the 300 s limit (16 Dec 2026). A page that times out (busy
+  // database) is tried again with 250 rows after a short pause.
+  const LANES = 8
+  // Paging needs the id of each row
+  const cols = columns === "*" || columns.split(",").map((c) => c.trim()).includes("id") ? columns : `${columns},id`
+  const span = Math.ceil((hi - lo + 1) / LANES)
+  const lane = async (start: number, end: number): Promise<T[]> => {
     const rows: T[] = []
-    for (let from = 0; ; from += 1000) {
-      let q = db.from(table).select(columns).gte("id", a).lt("id", a + size)
-      if (apply) q = apply(q)
-      const { data, error } = await q.order("id").range(from, from + 999)
-      if (error) {
-        if (/statement timeout|timed out|fetch failed/i.test(error.message) && (size > 125 || tries < 2)) {
-          await new Promise((r) => setTimeout(r, 1500))
-          if (size <= 125) return readRange(a, size, tries + 1)
-          const half = Math.ceil(size / 2)
-          return [...(await readRange(a, half)), ...(await readRange(a + half, size - half))]
-        }
-        throw new Error(`${table}: ${error.message}`)
+    let last = start - 1
+    for (let n = 0; n < 2000; n++) {
+      let size = 1000
+      let data: unknown[] | null = null
+      for (let attempt = 0; attempt < 4; attempt++) {
+        let q = db.from(table).select(cols).gt("id", last).lt("id", end)
+        if (apply) q = apply(q)
+        const r = await q.order("id").limit(size)
+        if (!r.error) { data = r.data || []; break }
+        if (!/statement timeout|timed out|fetch failed/i.test(r.error.message) || attempt === 3) throw new Error(`${table}: ${r.error.message}`)
+        size = 250
+        await new Promise((res) => setTimeout(res, 1500))
       }
-      rows.push(...((data || []) as T[]))
-      if (!data || data.length < 1000) break
+      const got = (data || []) as T[]
+      rows.push(...got)
+      if (got.length < size) break
+      last = Number((got[got.length - 1] as Record<string, unknown>).id)
     }
     return rows
   }
-  const readBlock = (a: number) => readRange(a, BLOCK)
-  // 4 blocks at a time (was 8): gentler on the database
-  for (let i = 0; i < starts.length; i += 4) {
-    const got = await Promise.all(starts.slice(i, i + 4).map(readBlock))
-    for (const g of got) out.push(...g)
-  }
+  const parts = await Promise.all(Array.from({ length: LANES }, (_, k) => lane(lo + k * span, Math.min(hi + 1, lo + (k + 1) * span))))
+  const out: T[] = []
+  for (const p of parts) out.push(...p)
   return out
 }
