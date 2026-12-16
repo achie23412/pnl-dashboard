@@ -94,14 +94,17 @@ function spreadOver(picks: PlannerOpp[], dates: string[], pipeline: number) {
   const days = dates.map((date) => ({ date, pipeline: 0, items: [] as PlannerOpp[] }))
   let p = pipeline
   for (const d of days) { const t = Math.min(PUBLISH_PER_DAY, p); d.pipeline = t; p -= t }
-  const dl = picks.filter((o) => o.launch_by).sort((x, y) => String(x.launch_by).localeCompare(String(y.launch_by)))
+  // Owner, 16 Dec 2026: a season deadline that has already passed goes LAST, not first
+  const first = dates[0] || ""
+  const dl = picks.filter((o) => o.launch_by && o.launch_by >= first).sort((x, y) => String(x.launch_by).localeCompare(String(y.launch_by)))
+  const passed = picks.filter((o) => o.launch_by && o.launch_by < first).sort((x, y) => String(y.launch_by).localeCompare(String(x.launch_by)))
   const rest = picks.filter((o) => !o.launch_by)
   const byCat = new Map<string, PlannerOpp[]>()
   for (const o of rest) { const k = o.category || "Other"; byCat.set(k, [...(byCat.get(k) || []), o]) }
   const turns: PlannerOpp[] = []
   while (Array.from(byCat.values()).some((l) => l.length)) for (const l of Array.from(byCat.values())) if (l.length) turns.push(l.shift()!)
   let i = 0
-  for (const o of [...dl, ...turns]) {
+  for (const o of [...dl, ...turns, ...passed]) {
     while (i < days.length && days[i].pipeline + days[i].items.length >= PUBLISH_PER_DAY) i++
     if (i >= days.length) break
     days[i].items.push(o)
@@ -274,7 +277,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                       </tbody>
                     </table>
                     <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                      Season deadlines go first, then the types take turns so every day is a mix. Products already approved but not live fill the first days. Nothing goes live by itself: the Product Importer shows each product&apos;s day, and you click Publish.
+                      Upcoming season deadlines go first, then the types take turns so every day is a mix; products whose deadline has already passed go last. Products already approved but not live fill the first days. Nothing goes live by itself: the Product Importer shows each product&apos;s day, and you click Publish.
                     </div>
                   </div>
                 )
@@ -317,7 +320,6 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const { opps, store, days, today } = a
   const markets = STORES[store]
   const windowEnd = a.windowEnd // the last publishing day you picked
-  void today
   const notes: string[] = [...notes0]
   const catOf = (title: string, pt = "") => detectCategory(tokenize(title), pt || null) || "Other"
 
@@ -397,7 +399,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     if (a.seasons.length) { mult *= sw.mult; why.push(sw.why) }
     if (live === 0) { mult *= 1.2; why.push("none live yet → a few more") }
     else if (live / liveTotal >= 0.3) { mult *= 0.8; why.push(`already ${Math.round((live / liveTotal) * 100)}% of the store → fewer`) }
-    const urgent = list.filter((o) => o.launch_by && o.launch_by <= windowEnd).length
+    const urgent = list.filter((o) => o.launch_by && o.launch_by >= today && o.launch_by <= windowEnd).length
     if (urgent) why.push(`${urgent} with a launch deadline in this period`)
     const comp = list.reduce((s, o) => s + o.competitor_count, 0)
     why.unshift(`${comp} competitor listings`)
@@ -451,8 +453,10 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const picks: PlannerOpp[] = []
   for (const c of cats) {
     const ranked = (byCat.get(c.category) || []).slice().sort((x, y) => {
-      const ux = x.launch_by && x.launch_by <= windowEnd ? 0 : 1
-      const uy = y.launch_by && y.launch_by <= windowEnd ? 0 : 1
+      // upcoming deadline in this period first, then the rest, then deadlines that have already passed
+      const rk = (o: PlannerOpp) => (!o.launch_by ? 1 : o.launch_by < today ? 2 : o.launch_by <= windowEnd ? 0 : 1)
+      const ux = rk(x)
+      const uy = rk(y)
       return ux - uy
         || pr[x.priority || "low"] - pr[y.priority || "low"]
         || (y.commercial_score || 0) - (x.commercial_score || 0)
@@ -487,7 +491,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
 
   const women = picks.filter((p) => p.gender === "women").length
   const men = picks.filter((p) => p.gender === "men").length
-  if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by <= windowEnd).length} have a season deadline in this period (they go first inside their type).`)
+  if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by >= today && p.launch_by <= windowEnd).length} have a season deadline in this period (they go first inside their type).`)
 
   return { store, days, capacity, pipeline, available, amount, cats, picks, notes, mix }
 }
