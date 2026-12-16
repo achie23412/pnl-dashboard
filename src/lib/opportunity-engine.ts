@@ -578,13 +578,16 @@ function fmtPrice(n: number | null, cur: string | null, assumed: boolean): strin
   return `${cur || "?"} ${n.toFixed(2)}${assumed ? " (currency assumed)" : ""}`
 }
 
-// An opportunity needs a pattern: listed by 2+ competitors, or a top-5 spot in
-// a competitor's best-seller collection. A single new listing is noise.
+// An opportunity needs a pattern: listed by 3+ competitors, or by 2 where one has it in the top 5 of its best-seller
+// collection. Owner, 16 Dec 2026 ("if it's better yes"): the old bar (2+ competitors, or one top-5 bestseller) gave
+// 47,555 ideas to review after the full scan of ~3,900 stores; ideas with 1-2 competitors were 59% of that list but
+// only 15% of the high-priority ones. The new bar keeps ~20k, 79% of them high priority.
+export const MIN_COMPETITORS = 3
 export const TOP_BESTSELLER_RANK = 5
 export function qualifies(c: Cluster, _today: string): boolean {
   const comps = new Set(c.items.map((i) => i.p.competitor_domain))
-  if (comps.size >= 2) return true
-  return c.items.some((i) => i.p.bestseller_rank != null && i.p.bestseller_rank <= TOP_BESTSELLER_RANK)
+  if (comps.size >= MIN_COMPETITORS) return true
+  return comps.size >= 2 && c.items.some((i) => i.p.bestseller_rank != null && i.p.bestseller_rank <= TOP_BESTSELLER_RANK)
 }
 
 export function clusterKey(c: Cluster): string {
