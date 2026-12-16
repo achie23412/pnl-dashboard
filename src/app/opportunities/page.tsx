@@ -209,6 +209,9 @@ export default function OpportunitiesPage() {
         } catch {
           json = { error: res && (res.status === 504 || /timeout|timed out/i.test(text)) ? "the product list took too long to load (the database is busy, e.g. while all competitors are scanned)" : `the server answered with an error page (HTTP ${res?.status ?? "no answer"})` }
         }
+        // A 200 without the list (cut-off answer) counts as a failure: never swap the list for an empty one
+        // (owner's screenshot, 16 Dec 2026: "To review 0 · No products yet" in the middle of the scan)
+        if (res?.ok && !json.error && !Array.isArray((json as { opportunities?: unknown }).opportunities)) json = { error: "the product list came back incomplete" }
         if (res?.ok && !json.error) break
         if (json.setup_needed) break
       }
@@ -298,11 +301,18 @@ export default function OpportunitiesPage() {
 
   // "Scan all competitors now" (owner, 16 Dec 2026): starts the full server scan (same as 06:30) and shows its
   // progress. The page can be closed; it keeps running.
-  const [full, setFull] = useState<{ running: boolean; round?: number; remaining?: number | null; finished?: boolean; error?: string; ran_at?: string | null; run_started?: string; finished_at?: string | null; read?: number | null; read_ok?: number | null; tracked?: number | null } | null>(null)
+  const [full, setFull] = useState<{ running: boolean; round?: number; remaining?: number | null; finished?: boolean; error?: string; ran_at?: string | null; run_started?: string; finished_at?: string | null; read?: number | null; read_ok?: number | null; tracked?: number | null; queue_total?: number | null; rebuilding?: boolean; waiting?: boolean } | null>(null)
   const [tick, setTick] = useState(0)
   const pollFull = useCallback(async () => {
     const j = await fetch("/api/opportunities/scan-all", { cache: "no-store" }).then((r) => r.json()).catch(() => null)
-    if (j) setFull(j)
+    // A count that didn't answer in time (busy database) comes back empty: keep the last numbers instead of dropping
+    // to 0, and within one scan never let "stores read" or the round go backwards (owner, 16 Dec 2026: "make this
+    // more smooth")
+    if (j) setFull((prev) => {
+      const same = prev && prev.run_started && prev.run_started === j.run_started
+      const keep = (a: number | null | undefined, b: number | null | undefined) => (a == null ? b ?? null : same && b != null ? Math.max(a, b) : a)
+      return { ...j, read: keep(j.read, prev?.read), read_ok: keep(j.read_ok, prev?.read_ok), queue_total: keep(j.queue_total, same ? prev?.queue_total : null), round: same ? Math.max(j.round || 1, prev?.round || 1) : j.round }
+    })
     return j as { running: boolean } | null
   }, [])
   useEffect(() => {
@@ -471,7 +481,7 @@ export default function OpportunitiesPage() {
       description="Exactly what to list: products our competitors sell that we don't, with the season of each clothing type (from Seasons). Steps: 1. Plan the next upload (it puts in-season types first). 2. Review. 3. Import as draft. 4. Fix the listing in the Product Importer. 5. Final check. Nothing goes live from this page."
       actions={
         <Button variant="primary" onClick={startFullScan} disabled={!!full?.running || setupNeeded}>
-          {full?.running ? `Scanning all competitors… round ${full.round || 1}` : "Scan all competitors now"}
+          {full?.running ? `Scanning all competitors… batch ${full.round || 1}` : "Scan all competitors now"}
         </Button>
       }
     >
@@ -479,7 +489,7 @@ export default function OpportunitiesPage() {
         {scanInfo?.last_scan
           ? `Last scan ${scanInfo.last_scan} · ${scanInfo.products_in_window.toLocaleString()} products from ${scanInfo.competitors_in_window} competitors (last 45 days)`
           : "No scan yet."}
-        {full?.running && ` · Full scan running on the server: round ${full.round || 1}${full.remaining != null ? `, ${full.remaining.toLocaleString()} stores still to read` : ""} (the list updates when it's done)`}
+        {full?.running && ` · Full scan running on the server: batch ${full.round || 1} (the list updates when it's done)`}
         {full && !full.running && full.error && ` · Last full scan stopped: ${full.error}`}
         {" · Every competitor is scanned by itself each day from 06:30 (in rounds of ~4 minutes until all are read). Season dates move to next year by themselves."}
       </div>
@@ -932,10 +942,12 @@ function OpportunityCard(props: {
 }
 
 // Live progress of "Scan all competitors now" (owner, 16 Dec 2026: "SHOW THAT IT'S DOING SOMETHING")
-function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: number | null; run_started?: string; read?: number | null; read_ok?: number | null; tracked?: number | null }; tick: number; onTick: () => void }) {
+function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: number | null; run_started?: string; read?: number | null; read_ok?: number | null; tracked?: number | null; queue_total?: number | null }; tick: number; onTick: () => void }) {
   useEffect(() => { const t = setInterval(onTick, 1000); return () => clearInterval(t) }, [onTick])
   const read = full.read ?? 0
-  const total = full.remaining != null ? read + full.remaining : full.tracked ?? null
+  // queue_total = every store this scan has to read (fixed once round 1 has ended); "still to read" counts down live
+  const total = full.queue_total ? Math.max(full.queue_total, read) : null
+  const left = total != null ? Math.max(0, total - read) : full.remaining ?? null
   const pct = total ? Math.min(100, Math.round((read / total) * 100)) : null
   const secs = full.run_started ? Math.max(0, Math.round((Date.now() - Date.parse(full.run_started)) / 1000)) : 0
   const el = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
@@ -944,19 +956,19 @@ function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: n
       <style>{`@keyframes scanslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}@keyframes scanpulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
       <div className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
         <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: "#0a84ff", animation: "scanpulse 1s ease-in-out infinite" }} />
-        {(full as { rebuilding?: boolean }).rebuilding ? <>All stores read · now adding the new product ideas to To review · running {el}</> : <>Scanning all competitors · round {full.round || 1} · running {el}</>}
+        {(full as { rebuilding?: boolean }).rebuilding ? <>All stores read · now adding the new product ideas to To review · running {el}</> : (full as { waiting?: boolean }).waiting ? <>Scanning all competitors · starting the next batch · running {el}</> : <>Scanning all competitors · batch {full.round || 1} · running {el}</>}
       </div>
       <div className="mt-2 h-2.5 rounded-full overflow-hidden relative" style={{ background: "rgba(255,255,255,0.08)" }}>
         {pct != null && <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "linear-gradient(90deg,#0a84ff,#8b5cf6)", transition: "width .8s" }} />}
         <div className="absolute inset-y-0 w-1/3" style={{ background: "linear-gradient(90deg,transparent,rgba(255,255,255,0.35),transparent)", animation: "scanslide 1.4s linear infinite" }} />
       </div>
       <div className="mt-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
-        <b style={{ color: "var(--text)" }}>{read.toLocaleString()}</b> stores read so far{total ? ` of ${total.toLocaleString()}${full.remaining == null ? " tracked" : ""}` : ""}{pct != null ? ` (${pct}%)` : ""}
+        <b style={{ color: "var(--text)" }}>{read.toLocaleString()}</b> stores read so far{total ? ` of ${total.toLocaleString()}` : " (the total shows after the first batch)"}{pct != null ? ` (${pct}%)` : ""}
         {full.read_ok != null && read > 0 ? ` · ${full.read_ok.toLocaleString()} with products, ${(read - full.read_ok).toLocaleString()} blocked or offline` : ""}
-        {full.remaining != null ? ` · ${full.remaining.toLocaleString()} still to read` : ""}
+        {left != null ? ` · ${left.toLocaleString()} still to read` : ""}
       </div>
       <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-        Runs on the server in ~4-minute rounds; the numbers update every 5 seconds. You can close this page. The product list refreshes by itself when it&apos;s done.
+        Runs on the server in batches of ~3 minutes, one after the other; the numbers update every 5 seconds. You can close this page. The product list refreshes by itself when it&apos;s done.
       </div>
     </div>
   )

@@ -42,16 +42,23 @@ export async function GET(req: NextRequest) {
   }
   // Progress for the "Scan all competitors now" button. run_started = when round 1 began (kept by later rounds), so
   // the button can count every store read since then.
-  const prev = round > 1 ? ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result as { run_started?: string; remaining?: number } | null) : null
+  const prev = round > 1 ? ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result as { run_started?: string; remaining?: number; queue_total?: number | null } | null) : null
   const run_started = prev?.run_started || new Date().toISOString()
-  await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, run_started, started: new Date().toISOString(), remaining: prev?.remaining ?? null } }, { onConflict: "key" })
+  await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, run_started, started: new Date().toISOString(), remaining: prev?.remaining ?? null, queue_total: prev?.queue_total ?? null } }, { onConflict: "key" })
   try {
     // Scan only (no rebuild) first; rebuild in the round that finishes the queue or the last allowed round
     const result = await runAutoScan(db, { budgetMs: SCAN_MS, recompute: false })
     const last = result.remaining === 0 || round >= MAX_ROUNDS
+    // Every store this scan has to read = read since it began + still left; set once, after the first batch, so the
+    // progress bar has a fixed end (it jumped between 301 and 4,203 when it was worked out on each poll)
+    let queue_total = prev?.queue_total ?? null
+    if (queue_total == null) {
+      const { count } = await db.from("competitor_scan_state").select("domain", { count: "exact", head: true }).gte("last_scanned", run_started)
+      if (count != null) queue_total = count + result.remaining
+    }
     // Save this round's state first, then start the next run (another scan round, or the rebuild after the last one).
     // Only the start is awaited (a few seconds); it keeps running on its own.
-    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, rebuilding: last, run_started, finished_at: null, scanned: result.scanned, failed: result.failed.length, remaining: result.remaining, finished: false } }, { onConflict: "key" })
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, rebuilding: last, run_started, queue_total, finished_at: null, scanned: result.scanned, failed: result.failed.length, remaining: result.remaining, finished: false } }, { onConflict: "key" })
     const next = new URL(req.url)
     if (last) next.searchParams.set("rebuild", "1")
     else next.searchParams.set("round", String(round + 1))
@@ -59,7 +66,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: true, round, ...result, next: last ? "rebuild" : round + 1 })
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)
-    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { round, run_started, error: msg } }, { onConflict: "key" })
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: false, result: { round, run_started, queue_total: prev?.queue_total ?? null, error: msg } }, { onConflict: "key" })
     return NextResponse.json({ error: msg, round }, { status: 500 })
   }
 }

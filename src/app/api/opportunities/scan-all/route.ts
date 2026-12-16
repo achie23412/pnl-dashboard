@@ -9,13 +9,16 @@ import { resumeStalledScan } from "@/lib/scan-watchdog"
 
 export const dynamic = "force-dynamic"
 const KEY = "competitor-scan-daily"
-type State = { round?: number; running?: boolean; run_started?: string; started?: string; scanned?: number; remaining?: number | null; finished?: boolean; finished_at?: string | null; error?: string; rebuilding?: boolean }
+type State = { round?: number; running?: boolean; run_started?: string; started?: string; scanned?: number; remaining?: number | null; finished?: boolean; finished_at?: string | null; error?: string; rebuilding?: boolean; queue_total?: number | null }
 
 async function state() {
   const { data } = await getServiceClient().from("sync_status").select("ran_at,ok,result").eq("key", KEY).maybeSingle()
   const r = (data?.result || {}) as State
-  // A round takes ~4 minutes; a "running" state older than 7 minutes means it stopped
-  const running = !!r.running && !!data?.ran_at && Date.now() - Date.parse(data.ran_at) < 7 * 60000
+  // Running until the scan says it's finished: between batches (or when one was cut off and the watchdog restarts
+  // it after 8 minutes) the panel stays up instead of flashing away. No word for 15 minutes = it stopped.
+  const age = data?.ran_at ? Date.now() - Date.parse(data.ran_at) : Infinity
+  const running = !r.finished && !!r.run_started && (!!r.running || !!r.rebuilding || !!r.error) && age < 15 * 60000
+  const waiting = running && age > 5 * 60000
   // Live counts: stores read since this scan began (saved 8 at a time during a round) and how many are tracked
   const db = getServiceClient()
   const since = r.run_started || null
@@ -24,7 +27,7 @@ async function state() {
     since ? db.from("competitor_scan_state").select("domain", { count: "exact", head: true }).gte("last_scanned", since).eq("last_ok", true) : Promise.resolve({ count: null }),
     db.from("competitors").select("id", { count: "exact", head: true }).or("status.is.null,status.neq.dead"),
   ])
-  return { ran_at: data?.ran_at || null, ok: data?.ok ?? null, ...r, running, read: readR.count ?? null, read_ok: okR.count ?? null, tracked: totalR.count ?? null }
+  return { ran_at: data?.ran_at || null, ok: data?.ok ?? null, ...r, running, waiting, read: readR.count ?? null, read_ok: okR.count ?? null, tracked: totalR.count ?? null }
 }
 
 export async function GET(req: NextRequest) {
