@@ -128,22 +128,27 @@ export default function CompetitorsPage() {
 
   async function load(silent = false) {
     if (!silent) setLoading(true)
-    // All competitors, in pages of 1000 by id (the database returns at most 1000 rows per request).
-    // The table sorts them itself.
-    const all: Competitor[] = []
-    for (let fromId = 0; ; ) {
-      const { data, error } = await supabase
-        .from("competitors")
-        .select("*")
-        .gte("id", fromId)
-        .order("id", { ascending: true })
-        .limit(1000)
-      if (silent && error) return // live reload failed: keep the old list
-      const page = (data as Competitor[]) || []
-      all.push(...page)
-      if (page.length < 1000) break
-      fromId = (page[page.length - 1].id || 0) + 1
-    }
+    // All competitors, in blocks of 1000 ids (the database returns at most 1000 rows per request, and ids are unique,
+    // so a block never holds more). The blocks are read side by side, 6 at a time: one after another took ~5 s
+    // (dashboard check, 16 Dec 2026). The table sorts them itself.
+    const top = await supabase.from("competitors").select("id").order("id", { ascending: false }).limit(1)
+    if (silent && top.error) return // live reload failed: keep the old list
+    const maxId = Number(((top.data as { id: number }[] | null) || [])[0]?.id || 0)
+    const starts = Array.from({ length: Math.floor(maxId / 1000) + 1 }, (_, i) => i * 1000)
+    const blocks: Competitor[][] = new Array(starts.length).fill([])
+    let failed = !!top.error
+    let next = 0
+    await Promise.all(Array.from({ length: Math.min(6, starts.length) }, async () => {
+      while (next < starts.length) {
+        const i = next++
+        const { data, error } = await supabase.from("competitors").select("*")
+          .gte("id", starts[i]).lte("id", starts[i] + 999).order("id", { ascending: true }).limit(1000)
+        if (error) failed = true
+        blocks[i] = (data as Competitor[]) || []
+      }
+    }))
+    if (silent && failed) return
+    const all = blocks.flat()
     setCompetitors(all)
     if (!silent) setLoading(false)
     await loadCoverageSummary()
