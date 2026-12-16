@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 
 const STALE_MS = 8 * 60_000 // a round takes ~4-5 minutes; no word for 8 minutes = it stopped
-const MAX_RESUMES = 6 // per scan run, so a scan that keeps failing doesn't loop forever
+const MAX_RESUMES = 4 // per stall (8 minutes apart), so a scan that keeps failing doesn't loop forever
 const MAX_ROUNDS = 15
 
 type ScanState = { round?: number; running?: boolean; rebuilding?: boolean; run_started?: string; remaining?: number | null; finished?: boolean }
@@ -18,10 +18,14 @@ export async function resumeStalledScan(db: SupabaseClient, origin: string): Pro
   if (Date.now() - Date.parse(data.ran_at) < STALE_MS) return null // still running
   if (Date.now() - Date.parse(r.run_started) > 20 * 3600_000) return null // an old run: the next daily scan starts fresh
   const { data: wd } = await db.from("sync_status").select("result").eq("key", "competitor-scan-watchdog").maybeSingle()
-  const w = (wd?.result || {}) as { run_started?: string; resumes?: number }
-  const resumes = w.run_started === r.run_started ? w.resumes || 0 : 0
+  const w = (wd?.result || {}) as { run_started?: string; stalled_at?: string; resumes?: number; last_at?: string }
+  // Count retries per stall: once the scan writes new progress (ran_at changes) the count starts again. And wait
+  // 8 minutes between retries: the page checks every 5 s, which used up all retries in 30 s (16 Dec 2026).
+  const sameStall = w.run_started === r.run_started && w.stalled_at === data.ran_at
+  const resumes = sameStall ? w.resumes || 0 : 0
   if (resumes >= MAX_RESUMES) return null
-  await db.from("sync_status").upsert({ key: "competitor-scan-watchdog", ran_at: new Date().toISOString(), ok: true, result: { run_started: r.run_started, resumes: resumes + 1 } }, { onConflict: "key" })
+  if (sameStall && w.last_at && Date.now() - Date.parse(w.last_at) < STALE_MS) return null
+  await db.from("sync_status").upsert({ key: "competitor-scan-watchdog", ran_at: new Date().toISOString(), ok: true, result: { run_started: r.run_started, stalled_at: data.ran_at, resumes: resumes + 1, last_at: new Date().toISOString() } }, { onConflict: "key" })
   const round = r.round || 1
   const rebuild = r.rebuilding || r.remaining === 0 || round >= MAX_ROUNDS
   const url = `${origin}/api/cron/opportunities?${rebuild ? "rebuild=1" : `round=${round + 1}`}`
