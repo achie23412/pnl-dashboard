@@ -292,25 +292,21 @@ export function fetchOrders(updatedSince: string): Promise<SGOrder[]> {
 }
 
 async function loadOrders(updatedSince: string): Promise<SGOrder[]> {
-  const all: SGOrder[] = []
-  let page = 1
-  while (true) {
-    const params = new URLSearchParams({
-      updated_since: updatedSince,
-      per_page: "100",
-      page: String(page),
-    })
+  // Page 1 gives total_pages, then the other pages are read side by side (sgFetch keeps it to SG_MAX_PARALLEL at once
+  // and retries a 429). One page after another (~6 s each) made the Daily Report wait ~26 s (dashboard check,
+  // 16 Dec 2026). Same rows, in page order.
+  const page = async (n: number): Promise<{ items: SGOrder[]; total: number }> => {
+    const params = new URLSearchParams({ updated_since: updatedSince, per_page: "100", page: String(n) })
     const res = await sgFetch(`${BASE}/orders?${params}`, sgHeaders())
     if (!res.ok) throw new Error(`Shipgoods orders: ${res.status}`)
     const json = await res.json()
-    const items: SGOrder[] = json.data?.list ?? []
-    if (items.length === 0) break
-    all.push(...items)
-    const totalPages = json.data?.pagination?.total_pages ?? 1
-    if (page >= totalPages) break
-    page++
+    return { items: json.data?.list ?? [], total: json.data?.pagination?.total_pages ?? 1 }
   }
-  return all
+  const first = await page(1)
+  if (!first.items.length) return []
+  const total = Math.min(first.total, 100)
+  const rest = await Promise.all(Array.from({ length: Math.max(0, total - 1) }, (_, i) => page(i + 2)))
+  return [first, ...rest].flatMap((p) => p.items)
 }
 
 export async function fetchBilledCosts(
