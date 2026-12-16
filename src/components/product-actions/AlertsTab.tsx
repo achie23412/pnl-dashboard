@@ -133,6 +133,8 @@ export function AlertsTab() {
     if (ap.kind === "chart") return "Size chart: only the size column is renamed to the store's format (S (UK 8/10) / S (US 4-6)); measurements stay the same. Takes a place in today's 15% batch."
     if (ap.kind === "sizes") return `Size labels to the store's one format${ap.size_map && Object.keys(ap.size_map).length ? ` (${Object.entries(ap.size_map).map(([a, b]) => `${a} → ${b}`).join(", ")})` : ""}, sizes put in order S → 5XL, size chart rows get the UK / US numbers. Same variants and IDs. Counts as 1 feed change.`
     if (ap.kind === "recheck") return "Re-check with Google: every flagged variant's page is opened on the live store first (must load, stay on the product, be in stock). Only if all work, the product is sent to Google again so it re-crawls the page (no price, title or photo change). If a page fails, nothing is sent and you see why."
+    if (ap.kind === "republish" && ap.dup_live) return "Goes LIVE: draft → active on every sales channel (Online Store, Google & YouTube…), read back from Shopify. The price stays as it is. Counts as 1 feed change."
+    if (ap.kind === "republish" && !(ap.new_price && ap.old_price)) return "Goes live again: draft → active. The price stays as it is. Counts as 1 feed change."
     if (ap.kind === "draft") return "Product goes to draft in Shopify (offline, out of the Google feed). Counts as 1 feed change and 1 of today's drafts."
     const pct = ap.old_price && ap.new_price ? Math.round(((ap.new_price - ap.old_price) / ap.old_price) * 1000) / 10 : null
     const head = `Price ${c}${ap.old_price} → ${c}${ap.new_price}${pct != null ? ` (${pct > 0 ? "+" : ""}${pct}%)` : ""} on every variant`

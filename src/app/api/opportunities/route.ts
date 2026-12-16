@@ -52,7 +52,9 @@ export async function GET(req: NextRequest) {
   }
   try {
     const [opps, jobs, summaryR] = await Promise.all([
-      selectAll<Record<string, unknown>>(db, "opportunities", "*", undefined, "id")
+      // 250 per page: each row carries its evidence (titles, images, prices of every source), and 1,000 at a time
+      // timed out while the full competitor scan was writing (owner, 16 Dec 2026)
+      selectAll<Record<string, unknown>>(db, "opportunities", "*", undefined, "id", 250)
         .then((r) => r.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")))),
       db.from("import_jobs").select("*").order("updated_at", { ascending: false }).limit(300),
       // The patterns summary is extra and saved by each rebuild (one row). Not saved yet: build it, but the list

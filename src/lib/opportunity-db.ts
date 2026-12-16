@@ -19,9 +19,9 @@ export const ACTIVE_WINDOW_DAYS = 45
 
 // `key` = a unique column (e.g. "id") to page in a fixed order: without one the database may return
 // rows in a different order per page, so some are skipped and others counted twice.
-export async function selectAll<T>(db: Db, table: string, columns: string, apply?: (q: any) => any, key?: string): Promise<T[]> {
+export async function selectAll<T>(db: Db, table: string, columns: string, apply?: (q: any) => any, key?: string, pageSize = 1000): Promise<T[]> {
   const out: T[] = []
-  const PAGE = 1000
+  const PAGE = pageSize
   // Unique "id" key: page by "id > last seen id" instead of skipping rows (offset). Skipping 9,000 filtered rows made
   // Product Ideas time out in the database (owner, 11 Dec 2026: "make all pages work bulletproof"). Other keys can
   // repeat (e.g. product_id across stores), so they keep the old way.
@@ -32,11 +32,20 @@ export async function selectAll<T>(db: Db, table: string, columns: string, apply
       let q = db.from(table).select(cols)
       if (apply) q = apply(q)
       if (last !== null) q = q.gt("id", last)
-      const { data, error } = await q.order("id").limit(PAGE)
+      let lim = PAGE
+      let { data, error } = await q.order("id").limit(lim)
+      // A busy database (e.g. during the full competitor scan) can time a page out: try that page once more
+      if (error && /statement timeout/i.test(error.message)) {
+        let q2 = db.from(table).select(cols)
+        if (apply) q2 = apply(q2)
+        if (last !== null) q2 = q2.gt("id", last)
+        lim = Math.max(50, Math.floor(PAGE / 4))
+        ;({ data, error } = await q2.order("id").limit(lim))
+      }
       if (error) throw new Error(`${table}: ${error.message}`)
       const rows = (data || []) as T[]
       out.push(...rows)
-      if (rows.length < PAGE) break
+      if (rows.length < lim) break
       last = (rows[rows.length - 1] as Record<string, unknown>).id
     }
     return out

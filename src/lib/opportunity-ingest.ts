@@ -87,13 +87,15 @@ export async function ingestScan(db: Db, body: { competitors?: ScanCompetitor[];
     if (!o.store || !o.products?.length) continue
     const { error: delErr } = await db.from("own_products").delete().eq("store", o.store)
     if (delErr) throw new Error(`own_products: ${delErr.message}`)
-    const list = o.products.map((p) => ({
+    // One row per product: the store feed can list a product on two pages (it shifted while being read), and a
+    // batch with the same id twice fails ("ON CONFLICT DO UPDATE command cannot affect row a second time", 16 Dec 2026)
+    const list = Array.from(new Map(o.products.map((p) => [String(p.id), {
       store: o.store,
       shopify_product_id: String(p.id),
       handle: p.handle || null,
       title: String(p.title).slice(0, 500),
       product_type: p.product_type || null,
-    }))
+    }])).values())
     for (let i = 0; i < list.length; i += 500) {
       const { error } = await db.from("own_products").upsert(list.slice(i, i + 500), { onConflict: "store,shopify_product_id" })
       if (error) throw new Error(`own_products: ${error.message}`)
