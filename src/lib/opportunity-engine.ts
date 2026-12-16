@@ -449,14 +449,26 @@ export function clusterProducts(products: CompetitorProduct[]): Cluster[] {
 
 // ---------------------------------------------------------------- catalogue
 
+// Category and signature of each own product, worked out once (was redone for every idea x every own product,
+// which made the rebuild of ~400k competitor products far too slow; 16 Dec 2026). Same values, so same result.
+const ownPrep = new WeakMap<OwnProduct, { oc: string | null; sig: string[] }>()
+function prepOwn(o: OwnProduct) {
+  let v = ownPrep.get(o)
+  if (!v) {
+    v = { oc: detectCategory(tokenize(o.title), o.product_type), sig: signature(o.title) }
+    ownPrep.set(o, v)
+  }
+  return v
+}
+
 export function catalogueMatch(sig: string[], category: string | null, own: OwnProduct[], store: string | null): string | null {
   let best: OwnProduct | null = null
   let bestScore = 0
   for (const o of own) {
     if (store && o.store !== store) continue
-    const oc = detectCategory(tokenize(o.title), o.product_type)
+    const { oc, sig: osig } = prepOwn(o)
     if (category && oc && oc !== category) continue
-    const s = jaccard(sig, signature(o.title))
+    const s = jaccard(sig, osig)
     if (s > bestScore) {
       bestScore = s
       best = o
