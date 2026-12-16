@@ -93,7 +93,23 @@ export async function GET(req: NextRequest) {
   const publishedToday: Record<string, number> = {}
   for (const s of WORKFLOW_STORES) publishedToday[s] = 0
   for (const j of data || []) if (j.published_at && j.published_at >= since) publishedToday[j.store] = (publishedToday[j.store] || 0) + 1
-  return NextResponse.json({ jobs: data, publishedToday, limit: PUBLISH_PER_DAY, sync })
+  // The price each listing will get from its USAdrop quote (same rule as the draft step), shown on the card
+  const open = data.filter((j) => ["working", "review", "approved", "error"].includes(j.status))
+  let quoteErr: string | null = null
+  if (open.length) {
+    try {
+      const quotes = new Map((await loadQuotes()).map((q) => [q.id, q]))
+      let rates: Awaited<ReturnType<typeof usdRates>> | null = null
+      try { rates = await usdRates() } catch (e) { quoteErr = e instanceof Error ? e.message : String(e) }
+      for (const j of open) {
+        const q = quotes.get(quoteKey(j.store, j.source_url))
+        if (!q) continue
+        const p = q.status === "quoted" && q.in_stock !== false && rates ? priceFromQuote(q, rates) : null
+        ;(j as Job & { quote?: unknown }).quote = { status: q.in_stock === false ? "no_stock" : q.status, unit_usd: q.unit_usd ?? null, sale: p?.sale ?? null, compare_at: p?.compare_at ?? null, currency: p?.currency ?? null, cogs_pct: p?.cogs_pct ?? null }
+      }
+    } catch (e) { quoteErr = e instanceof Error ? e.message : String(e) }
+  }
+  return NextResponse.json({ jobs: data, publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr })
 }
 
 // POST { url, store, notes? } → runs fetch + generate + GMC check for one product
@@ -107,7 +123,30 @@ export async function POST(req: NextRequest) {
     .select()
     .single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json(await runGeneration(job as Job, true))
+  const done = await runGeneration(job as Job, true)
+  // Owner, 16 Dec 2026: "already make the price ready". The USAdrop quote is asked as soon as the listing is written,
+  // so the price (from the quote, never a guess) is ready by the time the listing is approved
+  await askQuotes([job as Job]).catch(() => {})
+  return NextResponse.json(done)
+}
+
+// Put jobs on Ready for quotation (USAdrop) if they aren't on it yet. Returns how many were added.
+async function askQuotes(jobs: Pick<Job, "id" | "store" | "source_url">[]): Promise<number> {
+  const quotes = await loadQuotes()
+  const have = new Set(quotes.map((q) => q.id))
+  const now = new Date().toISOString()
+  let added = 0
+  for (const j of jobs) {
+    const qk = quoteKey(j.store, j.source_url)
+    if (have.has(qk)) continue
+    try {
+      const src = await fetchQuoteSource(j.source_url)
+      quotes.push({ id: qk, store: j.store, source_url: j.source_url, ...src, listing_job_id: j.id, added_at: now, status: "waiting" })
+      have.add(qk); added++
+    } catch { /* the draft step asks again */ }
+  }
+  if (added) await saveQuotes(quotes)
+  return added
 }
 
 async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
@@ -141,9 +180,15 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
   }
 }
 
-// PATCH { id, action, ... }
+// PATCH { id, action, ... }  ·  { action: "ask_quotes", ids: [...] } puts listings on Ready for quotation
 export async function PATCH(req: NextRequest) {
   const body = await req.json()
+  if (body.action === "ask_quotes") {
+    const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter((n: number) => n > 0).slice(0, 200)
+    const { data: js, error: e } = await getServiceClient().from("listing_jobs").select("id,store,source_url").in("id", ids)
+    if (e) return NextResponse.json({ error: e.message }, { status: 500 })
+    return NextResponse.json({ ok: true, added: await askQuotes((js || []) as Job[]) })
+  }
   const db = getServiceClient()
   const { data: job, error } = await db.from("listing_jobs").select("*").eq("id", body.id).single()
   if (error || !job) return NextResponse.json({ error: "Job not found" }, { status: 404 })

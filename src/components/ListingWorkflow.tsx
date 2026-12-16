@@ -19,6 +19,8 @@ export type Job = {
   shopify_admin_url: string | null
   published_at: string | null
   notes: string | null
+  // The price from its USAdrop quote (server, same rule as the draft step): 28-32% COGS, 4.95/9.95, max 70% off
+  quote?: { status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; sale: number | null; compare_at: number | null; currency: string | null; cogs_pct: number | null }
 }
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -453,6 +455,21 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   )
 }
 
+const SYMBOL: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
+function QuotePrice({ job }: { job: Job }) {
+  const q = job.quote
+  if (!q) return <span style={{ color: "#facc15" }}>no price yet: not on Ready for quotation</span>
+  if (q.status === "no_stock") return <span style={{ color: "#ff453a" }}>USAdrop: not in stock</span>
+  if (q.status === "waiting") return <span style={{ color: "#facc15" }}>price: waiting for USAdrop&apos;s quote</span>
+  if (q.sale == null) return <span style={{ color: "#facc15" }}>quoted ${q.unit_usd ?? "?"}, price not worked out (no exchange rate)</span>
+  const c = SYMBOL[q.currency || ""] || ""
+  return (
+    <span style={{ color: "#30d158" }}>
+      price {c}{q.sale.toFixed(2)}{q.compare_at ? ` (was ${c}${q.compare_at.toFixed(2)})` : ""} · {q.cogs_pct}% COGS
+    </span>
+  )
+}
+
 function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: {
   job: Job; open: boolean; onToggle: () => void; onChange: (j: Job) => void; onReload: () => void
   checked?: boolean // undefined = no checkbox on this tab
@@ -485,7 +502,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
             {job.after?.title || job.before?.title || job.source_url}
           </div>
           <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
-            {job.store} · {job.price ? `competitor price ${job.price}` : "no competitor price"} · {new URL(job.source_url).hostname}
+            {job.store} · <QuotePrice job={job} /> · {job.price ? `competitor ${job.price}` : "no competitor price"} · {new URL(job.source_url).hostname}
           </div>
         </div>
         {job.after && (
