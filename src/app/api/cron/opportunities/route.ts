@@ -27,12 +27,12 @@ export async function GET(req: NextRequest) {
   // every competitor product (~75k); squeezed into the ~100 s left after a scan round it could be cut off (16 Dec 2026).
   if (req.nextUrl.searchParams.get("rebuild")) {
     const prevR = ((await db.from("sync_status").select("result").eq("key", "competitor-scan-daily").maybeSingle()).data?.result || {}) as Record<string, unknown>
-    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, running: true, rebuilding: true } }, { onConflict: "key" })
+    await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: true, rebuilding: true } }, { onConflict: "key" })
     try {
       const recompute = (await runAutoScan(db, { budgetMs: 0, recompute: true })).recompute
       revalidateTag("opportunity-patterns")
       revalidateTag("competitor-finder")
-      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, running: false, rebuilding: false, finished: true, finished_at: new Date().toISOString(), recompute } }, { onConflict: "key" })
+      await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: false, rebuilding: false, finished: true, finished_at: new Date().toISOString(), recompute } }, { onConflict: "key" })
       return NextResponse.json({ ok: true, rebuild: true, recompute })
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
