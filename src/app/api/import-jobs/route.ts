@@ -13,7 +13,8 @@ import {
   type LaunchPrice,
 } from "@/lib/shopify-import"
 import { end495, launchCompareAt } from "@/lib/sale-cap"
-import { loadQuotes, quoteKey, usdRates, priceFromQuote } from "@/lib/product-quotes"
+import { loadQuotes, quoteKey, usdRates, priceFromQuote, sourceCurrency } from "@/lib/product-quotes"
+import { STORE_CURRENCY } from "@/lib/currency"
 
 // Launch price (owner, 15 Dec 2026: new products go in right in one go). One price and one compare-at for every
 // variant. USAdrop quoted it: 30% COGS (28-32%, ends in 4.95 / 9.95). Not quoted yet: the competitor's lowest variant
@@ -29,9 +30,17 @@ async function launchPrice(store: string, sourceUrl: string, src: SourceProduct,
     const pr = priceFromQuote({ ...q, src_price: srcP, src_compare_at: srcC }, await usdRates())
     if (pr) return { launch: { price: pr.sale, compareAt: pr.compare_at }, note: `price ${pr.sale.toFixed(2)} ${pr.currency} = 30% COGS from USAdrop's quote $${q.unit_usd}${pr.compare_at ? `, compare-at ${pr.compare_at.toFixed(2)} (${pr.off_pct}% off)` : ", no compare-at"}`, unitUsd: q.unit_usd }
   }
-  const price = end495(applyPriceRule(srcP, rule))
+  // The competitor's price in our currency (owner, 16 Dec 2026): glphs.com shows DKK, so 409.77 DKK must become ~€55,
+  // not €409.77. Unknown currency or no rate = stop (never a guessed price)
+  const cur = await sourceCurrency(sourceUrl)
+  if (!cur) throw new Error("couldn't read the competitor's currency (meta.json), so no price: not imported")
+  const rates = await usdRates()
+  const store$ = STORE_CURRENCY[store] || "USD"
+  if (!rates.all[cur] || !rates.all[store$]) throw new Error(`no ECB rate for ${cur}, so no price: not imported`)
+  const conv = Math.round((applyPriceRule(srcP, rule) / rates.all[cur]) * rates.all[store$] * 100) / 100
+  const price = end495(conv)
   const compareAt = launchCompareAt(price, srcP, srcC)
-  return { launch: { price, compareAt }, note: `price ${price.toFixed(2)} = competitor price stand-in (no USAdrop quote yet; the 30% COGS rule takes over once quoted)${compareAt ? `, compare-at ${compareAt.toFixed(2)}` : ", no compare-at"}`, unitUsd: null }
+  return { launch: { price, compareAt }, note: `price ${price.toFixed(2)} ${store$} = competitor price ${srcP} ${cur} in ${store$} (${conv.toFixed(2)}), rounded up to 4.95/9.95, stand-in (no USAdrop quote yet; the 30% COGS rule takes over once quoted)${compareAt ? `, compare-at ${compareAt.toFixed(2)}` : ", no compare-at"}`, unitUsd: null }
 }
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 

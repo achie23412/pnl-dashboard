@@ -7,7 +7,7 @@
 // A Google listing draft is only made once its product is quoted and in stock (listing-workflow "draft").
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { launchCompareAt, cogsPrice } from "@/lib/sale-cap"
+import { launchCompareAt, cogsPrice, end495 } from "@/lib/sale-cap"
 
 const KV = "product-quotations"
 export const QUOTE_COGS_TARGET = 0.30 // owner: sale price at 28-32% COGS, aim for 30%
@@ -21,6 +21,7 @@ export type ProductQuote = {
   variants: string[]
   src_price: number | null // lowest variant price at the source
   src_compare_at: number | null // that variant's compare-at at the source
+  src_currency?: string | null // the source shop's currency (meta.json)
   listing_job_id?: number | null
   added_at: string
   status: "waiting" | "quoted" | "no_stock"
@@ -67,7 +68,7 @@ export async function quoteFor(store: string, url: string): Promise<ProductQuote
 }
 
 // The source product (any Shopify store's /products/<handle>): title, photo, variants, price and compare-at
-export async function fetchQuoteSource(url: string): Promise<Pick<ProductQuote, "title" | "image" | "variants" | "src_price" | "src_compare_at">> {
+export async function fetchQuoteSource(url: string): Promise<Pick<ProductQuote, "title" | "image" | "variants" | "src_price" | "src_compare_at" | "src_currency">> {
   const u = new URL(url.trim())
   const parts = u.pathname.split("/")
   const i = parts.indexOf("products")
@@ -86,16 +87,49 @@ export async function fetchQuoteSource(url: string): Promise<Pick<ProductQuote, 
     variants: vs.map((v) => v.title).filter((t) => t && t !== "Default Title"),
     src_price: cheapest ? Number(cheapest.price) : null,
     src_compare_at: cmp,
+    src_currency: await sourceCurrency(url),
   }
 }
 
-// Today's ECB rates (USD → store currency). Throws when they can't be read: no fallback rate (owner: never guess).
-export async function usdRates(): Promise<{ date: string; EUR: number; GBP: number; AUD: number; USD: 1 }> {
-  const res = await fetch("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR,GBP,AUD", { cache: "no-store" })
+// Today's ECB rates (USD → any currency). Throws when they can't be read: no fallback rate (owner: never guess).
+// all: every ECB currency per 1 USD (DKK, SEK, CHF, PLN…), for converting competitor prices.
+export async function usdRates(): Promise<{ date: string; EUR: number; GBP: number; AUD: number; USD: 1; all: Record<string, number> }> {
+  const res = await fetch("https://api.frankfurter.dev/v1/latest?base=USD", { cache: "no-store" })
   if (!res.ok) throw new Error(`ECB rates not available (${res.status})`)
   const j = await res.json()
   if (!j?.rates?.EUR || !j?.rates?.GBP || !j?.rates?.AUD) throw new Error("ECB rates not available")
-  return { date: j.date, EUR: j.rates.EUR, GBP: j.rates.GBP, AUD: j.rates.AUD, USD: 1 }
+  return { date: j.date, EUR: j.rates.EUR, GBP: j.rates.GBP, AUD: j.rates.AUD, USD: 1, all: { ...j.rates, USD: 1 } }
+}
+
+// The competitor's shop currency, from the store's own /meta.json (Shopify). null = unknown (then no price, never a guess)
+const currencyCache = new Map<string, string | null>()
+export async function sourceCurrency(url: string): Promise<string | null> {
+  let origin: string
+  try { origin = new URL(url.trim()).origin.toLowerCase() } catch { return null }
+  if (currencyCache.has(origin)) return currencyCache.get(origin) ?? null
+  let cur: string | null = null
+  try {
+    const r = await fetch(`${origin}/meta.json`, { headers: { "User-Agent": "Mozilla/5.0 (compatible)" }, signal: AbortSignal.timeout(8000) })
+    if (r.ok) { const m = await r.json(); cur = typeof m?.currency === "string" && /^[A-Z]{3}$/.test(m.currency) ? m.currency : null }
+  } catch { cur = null }
+  if (cur) currencyCache.set(origin, cur)
+  return cur
+}
+
+// Launch price before USAdrop quotes (owner, 16 Dec 2026: "convert the top competitor's price of this exact product to
+// our currency and then round to 4.95 or 9.95"): the competitor's price in the store's currency at today's ECB rate,
+// rounded up to the next …4.95 / …9.95. Compare-at: the competitor's % off rounded to 40/50/60/70% (none = none).
+export function competitorLaunch(
+  store: string, srcPrice: number | null | undefined, srcCompareAt: number | null | undefined, srcCurrency: string | null,
+  rates: Awaited<ReturnType<typeof usdRates>>,
+): { sale: number; compare_at: number | null; currency: string; converted: number } | null {
+  if (!srcPrice || !(srcPrice > 0) || !srcCurrency) return null
+  const currency = STORE_CURRENCY[store] || "USD"
+  const from = rates.all[srcCurrency], to = rates.all[currency]
+  if (!from || !to) return null
+  const converted = r2((srcPrice / from) * to)
+  const sale = end495(converted)
+  return { sale, compare_at: launchCompareAt(sale, srcPrice, srcCompareAt ?? null), currency, converted }
 }
 
 export type QuotePricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }

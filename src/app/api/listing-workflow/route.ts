@@ -8,7 +8,7 @@ import {
 import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange } from "@/lib/gmc-health"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
-import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote } from "@/lib/product-quotes"
+import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch } from "@/lib/product-quotes"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
 export const dynamic = "force-dynamic"
@@ -130,6 +130,14 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(done)
 }
 
+// The competitor's price of this exact product (cheapest variant) in the store's currency, …4.95/9.95. null when the
+// source currency or the ECB rate can't be read (no price then: never a guess)
+async function launchFor(store: string, url: string, before?: SourceProduct | null) {
+  const src = await fetchQuoteSource(url)
+  const p = competitorLaunch(store, src.src_price ?? before?.price ?? null, src.src_compare_at, src.src_currency ?? null, await usdRates())
+  return p ? { ...p, src_price: src.src_price, src_compare_at: src.src_compare_at, src_currency: src.src_currency ?? null } : null
+}
+
 // Put jobs on Ready for quotation (USAdrop) if they aren't on it yet. Returns how many were added.
 async function askQuotes(jobs: Pick<Job, "id" | "store" | "source_url">[]): Promise<number> {
   const quotes = await loadQuotes()
@@ -153,11 +161,14 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
   const db = getServiceClient()
   try {
     const before = fetchBefore || !job.before ? await fetchSourceProduct(job.source_url) : job.before
-    if (before !== job.before) {
+    // Our price straight away (owner, 16 Dec 2026): the competitor's price of this product in our currency, …4.95/9.95
+    const launch = job.price == null ? await launchFor(job.store, job.source_url, before).catch(() => null) : null
+    if (launch) { before.currency = launch.src_currency; before.compareAt = launch.src_compare_at }
+    if (before !== job.before || launch) {
       // Save "before" right away so it shows even if writing the listing fails
-      await db.from("listing_jobs").update({ before, price: job.price ?? before.price }).eq("id", job.id)
+      await db.from("listing_jobs").update({ before, price: job.price ?? launch?.sale ?? null }).eq("id", job.id)
     }
-    const price = job.price ?? before.price
+    const price = job.price ?? launch?.sale ?? null
     // Write the listing, then the second check: every problem the GMC check finds goes back to Claude to fix
     const after = await writeAndCheckListing(before, job.store, notes ?? job.notes ?? undefined, (l) => gmcFor(before, l, price))
     const gmc = gmcFor(before, after, price)
@@ -188,6 +199,25 @@ export async function PATCH(req: NextRequest) {
     const { data: js, error: e } = await getServiceClient().from("listing_jobs").select("id,store,source_url").in("id", ids)
     if (e) return NextResponse.json({ error: e.message }, { status: 500 })
     return NextResponse.json({ ok: true, added: await askQuotes((js || []) as Job[]) })
+  }
+  // { action: "reprice", ids }: set the competitor-based price on listings that aren't in Shopify yet
+  if (body.action === "reprice") {
+    const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter((n: number) => n > 0).slice(0, 200)
+    const db = getServiceClient()
+    const { data: js, error: e } = await db.from("listing_jobs").select("*").in("id", ids).in("status", ["review", "approved", "error"])
+    if (e) return NextResponse.json({ error: e.message }, { status: 500 })
+    const out: { id: number; price: number | null; from?: string; error?: string }[] = []
+    for (const j of (js || []) as Job[]) {
+      try {
+        const l = await launchFor(j.store, j.source_url, j.before)
+        if (!l) { out.push({ id: j.id, price: null, error: "competitor currency or rate unknown" }); continue }
+        const before = j.before ? { ...j.before, currency: l.src_currency, compareAt: l.src_compare_at } : j.before
+        const gmc = before && j.after ? gmcFor(before, j.after, l.sale) : j.gmc
+        await db.from("listing_jobs").update({ price: l.sale, before, gmc, updated_at: new Date().toISOString() }).eq("id", j.id)
+        out.push({ id: j.id, price: l.sale, from: `${l.src_price} ${l.src_currency} = ${l.converted} ${l.currency}` })
+      } catch (x) { out.push({ id: j.id, price: null, error: x instanceof Error ? x.message : String(x) }) }
+    }
+    return NextResponse.json({ ok: true, jobs: out })
   }
   const db = getServiceClient()
   const { data: job, error } = await db.from("listing_jobs").select("*").eq("id", body.id).single()

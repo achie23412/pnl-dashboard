@@ -23,6 +23,8 @@ export type SourceProduct = {
   options: { name: string; values: string[] }[]
   variants: { title: string; price: string; sku: string; options: string[] }[]
   price: number | null
+  currency?: string | null // the source shop's currency (meta.json), e.g. DKK for glphs.com
+  compareAt?: number | null // the cheapest variant's compare-at at the source
 }
 
 export type GeneratedListing = { title: string; description: string; features: string[]; fileNames: string[]; check?: string }

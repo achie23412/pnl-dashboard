@@ -456,12 +456,14 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
 }
 
 const SYMBOL: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
+const STORE_CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & Collins": "GBP", "Susan & Allen": "USD", "Helen Downey": "AUD" }
 function QuotePrice({ job }: { job: Job }) {
   const q = job.quote
-  if (!q) return <span style={{ color: "#facc15" }}>no price yet: not on Ready for quotation</span>
-  if (q.status === "no_stock") return <span style={{ color: "#ff453a" }}>USAdrop: not in stock</span>
-  if (q.status === "waiting") return <span style={{ color: "#facc15" }}>price: waiting for USAdrop&apos;s quote</span>
-  if (q.sale == null) return <span style={{ color: "#facc15" }}>quoted ${q.unit_usd ?? "?"}, price not worked out (no exchange rate)</span>
+  const c0 = SYMBOL[STORE_CUR[job.store] || ""] || ""
+  // Before USAdrop quotes: the competitor's price in our currency, …4.95/9.95 (job.price)
+  const launch = job.price ? <span style={{ color: "#30d158" }}>price {c0}{job.price.toFixed(2)}</span> : <span style={{ color: "#facc15" }}>no price (competitor currency unknown)</span>
+  if (q?.status === "no_stock") return <span style={{ color: "#ff453a" }}>USAdrop: not in stock</span>
+  if (!q || q.status === "waiting" || q.sale == null) return <>{launch}{q?.status === "waiting" ? <span> · USAdrop quote pending</span> : null}</>
   const c = SYMBOL[q.currency || ""] || ""
   return (
     <span style={{ color: "#30d158" }}>
@@ -502,7 +504,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
             {job.after?.title || job.before?.title || job.source_url}
           </div>
           <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
-            {job.store} · <QuotePrice job={job} /> · {job.price ? `competitor ${job.price}` : "no competitor price"} · {new URL(job.source_url).hostname}
+            {job.store} · <QuotePrice job={job} /> · {job.before?.price ? `competitor ${job.before.price}${job.before.currency ? ` ${job.before.currency}` : ""}` : "no competitor price"} · {new URL(job.source_url).hostname}
           </div>
         </div>
         {job.after && (
@@ -609,7 +611,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
               <div className="text-[10.5px] mb-2" style={{ color: "var(--text-dim)" }}>{b.title.length} characters</div>
               <div className="leading-relaxed mb-2 max-h-[180px] overflow-y-auto" style={{ color: "var(--text-muted)" }}>{b.description || "(no description)"}</div>
               <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                Price {b.price ?? "—"} · {b.variants.length} variant{b.variants.length === 1 ? "" : "s"}
+                Price {b.price ?? "—"}{b.currency ? ` ${b.currency}` : ""} · {b.variants.length} variant{b.variants.length === 1 ? "" : "s"}
                 {b.options.length ? ` · ${b.options.map((o) => `${o.name}: ${o.values.slice(0, 6).join(", ")}${o.values.length > 6 ? "…" : ""}`).join(" | ")}` : ""}
               </div>
             </div>
@@ -627,7 +629,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
                     <span className={field} style={{ color: "var(--text-dim)", marginBottom: 0 }}>Your price</span>
                     <input value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} inputMode="decimal" className="w-24 rounded-md px-2 py-1" style={input} />
                     <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
-                      The competitor's price, for reference only. The Shopify draft gets its price from USAdrop's quote (28-32% COGS, ending in 4.95 or 9.95, one price for all variants) when the draft is made.
+                      The competitor's price of this product in our currency (today's ECB rate), rounded up to 4.95 / 9.95. Once USAdrop quotes it, the draft uses the quote price (28-32% COGS) instead.
                     </span>
                   </div>
                 </>
