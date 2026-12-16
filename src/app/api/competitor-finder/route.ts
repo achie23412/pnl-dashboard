@@ -3,7 +3,7 @@ import { cachedKeywords, cachedCoverage } from "@/lib/competitor-finder-cache"
 import { getServiceClient } from "@/lib/supabase"
 import { checkStores, cleanDomain, MARKETS, type MarketCode } from "@/lib/competitor-finder"
 
-export const maxDuration = 60
+export const maxDuration = 300 // first build after a rebuild reads every competitor product (~409k)
 export const dynamic = "force-dynamic"
 
 

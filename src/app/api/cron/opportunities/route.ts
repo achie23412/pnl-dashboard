@@ -35,6 +35,11 @@ export async function GET(req: NextRequest) {
       const recompute = (await runAutoScan(db, { budgetMs: 0, recompute: true, onPhase })).recompute
       revalidateTag("opportunity-patterns")
       revalidateTag("competitor-finder")
+      // Build the 4 markets' keyword lists now, each in its own run, so To-dos and Product Ideas find them ready.
+      // Built on a page load instead, they read every competitor product on each visit and never finished (16 Dec 2026).
+      for (const mk of ["US", "UK", "IE", "AU"]) {
+        await fetch(`${req.nextUrl.origin}/api/competitor-finder?market=${mk}&view=domains`, { headers: { authorization: auth || "" }, cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => null)
+      }
       await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { ...prevR, error: null, running: false, rebuilding: false, finished: true, finished_at: new Date().toISOString(), recompute } }, { onConflict: "key" })
       return NextResponse.json({ ok: true, rebuild: true, recompute })
     } catch (e: unknown) {

@@ -27,11 +27,19 @@ const cachedScopes = unstable_cache(async () => {
 async function selectAll(table: string, build: (q: any) => any, max = 10000, columns = "*") {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const out: any[] = []
-  for (let i = 0; i < max; i += 1000) {
-    const { data, error } = await build(getServiceClient().from(table).select(columns)).range(i, i + 999)
-    if (error) throw new Error(error.message)
-    out.push(...(data || []))
-    if (!data || data.length < 1000) break
+  // 5 pages of 1,000 at a time (one after another, the 9,000+ GMC issues took ~10 pages x ~0.7 s; 16 Dec 2026).
+  // Same rows in the same order: pages are put back in order and reading stops at the first short page.
+  for (let i = 0; i < max; i += 5000) {
+    const starts = [0, 1, 2, 3, 4].map((k) => i + k * 1000).filter((st) => st < max)
+    const pages = await Promise.all(starts.map((st) => build(getServiceClient().from(table).select(columns)).range(st, st + 999)))
+    let short = false
+    for (const { data, error } of pages) {
+      if (error) throw new Error(error.message)
+      if (short) continue
+      out.push(...(data || []))
+      if (!data || data.length < 1000) short = true
+    }
+    if (short) break
   }
   return out
 }

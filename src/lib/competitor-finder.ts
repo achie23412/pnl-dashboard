@@ -7,7 +7,7 @@
 import { readFile } from "fs/promises"
 import path from "path"
 import { getServiceClient } from "@/lib/supabase"
-import { selectAll } from "@/lib/opportunity-db"
+import { selectAll, selectAllFast } from "@/lib/opportunity-db"
 import { liveTitles } from "@/lib/live-titles"
 import { isFashionKeyword, titleWordSet } from "@/lib/fashion-words"
 import { COUNTRY_STORES, coveredBy, indexTitles, timing, MONTHS } from "@/lib/season-keywords"
@@ -115,13 +115,14 @@ async function loadMarket(market: MarketCode) {
 
   const [plannerRaw, products, competitors, base, own] = await Promise.all([
     selectAll<{ keyword: string; avg_monthly: number; months: number[] | null }>(db, "season_keywords", "keyword,avg_monthly,months", (q) => q.eq("country", market), "keyword").catch(() => []),
-    selectAll<{ competitor_domain: string; title: string; vendor: string | null; markets: string[]; bestseller_rank: number | null }>(
+    // 8 lanes side by side (409k products after the full scan of 16 Dec 2026: one page after another took minutes).
+    // A failed read throws, so an empty list is never cached for a day as if competitors sold nothing.
+    selectAllFast<{ competitor_domain: string; title: string; vendor: string | null; markets: string[]; bestseller_rank: number | null }>(
       db,
       "competitor_products",
       "competitor_domain,title,vendor,markets,bestseller_rank",
       (q) => q.gte("last_seen", since),
-      "id",
-    ).catch(() => []),
+    ),
     selectAll<{ domain: string; markets: string[] | null; status: string }>(db, "competitors", "domain,markets,status", undefined, "id").catch(() => []),
     readFile(path.join(process.cwd(), "public", LOCAL_KW_FILE[market] || "keywords.json"), "utf8")
       .then((t) => JSON.parse(t) as { k: string; uk?: number; us?: number; vol?: number; tu?: number; ta?: number }[])
