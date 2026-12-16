@@ -50,6 +50,7 @@ const isFashion = (c: string) => !NON_FASHION.test(c) && FASHION.test(c)
 
 type CatPlan = {
   category: string
+  gender?: MixGender // set when the batch is split by gender first
   slots: number
   candidates: number
   urgent: number
@@ -232,8 +233,8 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     </thead>
                     <tbody>
                       {plan.cats.filter((c) => c.slots > 0).map((c) => (
-                        <tr key={c.category} style={{ borderTop: "1px solid rgba(255,255,255,0.05)", opacity: c.slots ? 1 : 0.5 }}>
-                          <td className="py-1.5 pr-2 font-medium" style={focusCategory === c.category ? { color: "#64b5ff" } : undefined}>{c.category}</td>
+                        <tr key={`${c.category}|${c.gender || ""}`} style={{ borderTop: "1px solid rgba(255,255,255,0.05)", opacity: c.slots ? 1 : 0.5 }}>
+                          <td className="py-1.5 pr-2 font-medium" style={focusCategory === c.category ? { color: "#64b5ff" } : undefined}>{c.category}{c.gender && c.gender !== "unknown" ? ` (${GENDER_LABEL[c.gender].toLowerCase()})` : ""}</td>
                           <td className="py-1.5 px-2" style={{ color: c.season?.inSeason ? "#30d158" : "var(--text-dim)" }}>{c.season ? STATUS_LABEL[c.season.status] : "—"}</td>
                           <td className="py-1.5 px-2 text-right font-bold" style={{ color: c.slots ? "#30d158" : "var(--text-dim)" }}>{c.slots}</td>
                           <td className="py-1.5 px-2 text-right">{c.candidates}{c.urgent ? <span style={{ color: "#f97316" }}> ({c.urgent} deadline)</span> : ""}</td>
@@ -250,7 +251,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     </div>
                   )}
                   <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. Slots per type: half competitor demand (with the rules above), half your own sales (the type's share of the store's units, last 30 days, 3+ units, same season factor); inside a type, the slots are split between men / women like your own sales of that type. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
+                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. First the batch is split men / women like the store's units (last 30 days); too few candidates of one gender → its places go to the other. Then per gender, slots per type: half competitor demand (with the rules above), half that gender's own sales (the type's share of that gender's units, 3+ units, same season factor). Unisex / unknown only fill what's left. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
                   </div>
                 </div>
               )}
@@ -371,12 +372,15 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   else {
     const top = mix.rows.filter((r) => r.units >= 3).slice(0, 3).map((r) => `${GENDER_LABEL[r.gender].toLowerCase()} ${r.category.toLowerCase()} (${Math.round(r.share * 100)}%)`)
     const g = mix.genders.filter((x) => x.gender !== "unknown").map((x) => `${GENDER_LABEL[x.gender]} ${Math.round(x.share * 100)}%`).join(" · ")
-    notes.push(`What sells in ${store} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. Half of the slots follow these sales, and inside each type the batch is split between men and women like your sales of that type.`)
+    notes.push(`What sells in ${store} (units, last 30 days): ${g || "gender not in titles"}${top.length ? `. Top: ${top.join(", ")}` : ""}. The batch is first split between men and women like these sales; then each gender's places go over its types (half competitor demand, half that gender's own sales).`)
   }
 
-  // Category weights
+  // One run: share `amount` places over the product types of `pool`. g = one gender (owner, 16 Dec 2026: the batch is
+  // split men / women like the store's sales FIRST, then each gender's places go over its types), or null = all genders.
+  const runPool = (pool: PlannerOpp[], amount: number, g: MixGender | null) => {
+  const gUnits = g ? mix.genders.find((x) => x.gender === g)?.units || 0 : 0
   const byCat = new Map<string, PlannerOpp[]>()
-  for (const o of cands) byCat.set(o.category!, [...(byCat.get(o.category!) || []), o])
+  for (const o of pool) byCat.set(o.category!, [...(byCat.get(o.category!) || []), o])
   const cats: CatPlan[] = []
   byCat.forEach((list, category) => {
     const demand = list.reduce((s, o) => s + ((o.commercial_score || 0) / 100) * ((o.evidence_score || 0) / 100) * (o.priority === "high" ? 1.5 : 1), 0)
@@ -391,9 +395,11 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       else if (roas !== null && roas < 1.8) { mult *= 0.8; why.push(`your ROAS ${roas.toFixed(1)}x below 1.8 → fewer`) }
       else why.push(`your ROAS ${roas?.toFixed(1)}x, ok`)
     } else why.push("not enough of your own data yet")
-    const sold = typeSold.get(category)
+    // what sells: for one gender, this type's share of THAT gender's units (e.g. men trousers 54 of 245 men units)
+    const gRow = g ? mixRow.get(`${g}|${category}`) : null
+    const sold = g ? (gRow ? { units: gRow.units, share: gUnits ? gRow.units / gUnits : 0 } : undefined) : typeSold.get(category)
     const soldShare = sold && sold.units >= 3 ? sold.share : 0
-    if (soldShare > 0) why.push(`sells: ${sold!.units} units (${Math.round(soldShare * 100)}% of the store)`)
+    if (soldShare > 0) why.push(`sells: ${sold!.units} units (${Math.round(soldShare * 100)}% of ${g ? `${GENDER_LABEL[g].toLowerCase()}'s units` : "the store"})`)
     const sea = seasonOf.get(category)
     const sw = seasonWeight(sea)
     if (a.seasons.length) { mult *= sw.mult; why.push(sw.why) }
@@ -403,7 +409,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     if (urgent) why.push(`${urgent} with a launch deadline in this period`)
     const comp = list.reduce((s, o) => s + o.competitor_count, 0)
     why.unshift(`${comp} competitor listings`)
-    cats.push({ category, slots: 0, candidates: list.length, urgent, soldShare, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, season: sea || null, cap: 0, why })
+    cats.push({ category, gender: g || undefined, slots: 0, candidates: list.length, urgent, soldShare, demand: demand * mult, ownSpend: ow.spend, ownRevenue: ow.revenue, ownRoas: roas, live, season: sea || null, cap: 0, why })
   })
 
   // Allocate slots by weight (largest remainder), max 40% per category; deadline items first inside each type
@@ -469,7 +475,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     const genders: MixGender[] = ["men", "women", "unknown"]
     const sold = Object.fromEntries(genders.map((g) => [g, mixRow.get(`${g}|${c.category}`)?.units || 0])) as Record<MixGender, number>
     const soldTotal = sold.men + sold.women + sold.unknown
-    if (soldTotal < 3) { picks.push(...ranked.slice(0, c.slots)); continue }
+    if (g || soldTotal < 3) { picks.push(...ranked.slice(0, c.slots)); continue }
     const queues = Object.fromEntries(genders.map((g) => [g, ranked.filter((o) => genderOf(o) === g)])) as Record<MixGender, PlannerOpp[]>
     const taken: Record<MixGender, number> = { men: 0, women: 0, unknown: 0 }
     for (let k = 0; k < c.slots; k++) {
@@ -486,6 +492,42 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     }
     const split = genders.filter((g) => taken[g]).map((g) => `${taken[g]} ${GENDER_LABEL[g].toLowerCase()}`).join(" / ")
     if (split) c.why.push(`split like your sales: ${split}`)
+  }
+  return { cats, picks }
+  }
+
+  // Owner, 16 Dec 2026: split the whole batch men / women like the store's own sales first (W&F: 76% men), then the
+  // types inside each gender. Too few candidates of one gender → its places go to the other, and the plan says so.
+  // Unisex / unknown candidates only fill what's left. No gendered sales yet → one pool, as before.
+  const menU = mix.genders.find((x) => x.gender === "men")?.units || 0
+  const womenU = mix.genders.find((x) => x.gender === "women")?.units || 0
+  const cats: CatPlan[] = []
+  const picks: PlannerOpp[] = []
+  if (menU + womenU >= 3) {
+    const pools = { men: cands.filter((o) => genderOf(o) === "men"), women: cands.filter((o) => genderOf(o) === "women"), unknown: cands.filter((o) => genderOf(o) === "unknown") }
+    const menTarget = Math.round((amount * menU) / (menU + womenU))
+    let m = Math.min(menTarget, pools.men.length)
+    const w = Math.min(amount - m, pools.women.length)
+    m = Math.min(pools.men.length, amount - w)
+    for (const [g, n] of [["men", m], ["women", w]] as [MixGender, number][]) {
+      if (!n) continue
+      const r = runPool(pools[g], n, g)
+      cats.push(...r.cats); picks.push(...r.picks)
+    }
+    const short = amount - picks.length
+    if (short > 0) {
+      const taken = new Set(picks.map((p) => p.id))
+      const r = runPool(cands.filter((o) => !taken.has(o.id)), short, null)
+      for (const c of r.cats) { const same = cats.find((x) => x.category === c.category && !x.gender); if (same) same.slots += c.slots; else cats.push(c) }
+      picks.push(...r.picks)
+    }
+    const pct = Math.round((menU / (menU + womenU)) * 100)
+    notes.push(`Men / women: your sales are ${pct}% men, so the target is ${menTarget} men · ${amount - menTarget} women. Picked ${picks.filter((p) => genderOf(p) === "men").length} men · ${picks.filter((p) => genderOf(p) === "women").length} women · ${picks.filter((p) => genderOf(p) === "unknown").length} unisex/unknown.`)
+    if (pools.men.length < menTarget) notes.push(`Only ${pools.men.length} strong men's candidates for ${menTarget} men's places: the other ${menTarget - pools.men.length} went to women's products. Find more men's competitors (Find Competitors) to fill them next time.`)
+    if (pools.women.length < amount - menTarget) notes.push(`Only ${pools.women.length} strong women's candidates for ${amount - menTarget} women's places: the rest went to men's products.`)
+  } else {
+    const r = runPool(cands, amount, null)
+    cats.push(...r.cats); picks.push(...r.picks)
   }
   cats.sort((x, y) => y.slots - x.slots || y.demand - x.demand)
 
