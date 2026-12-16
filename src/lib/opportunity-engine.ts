@@ -408,22 +408,38 @@ export function clusterProducts(products: CompetitorProduct[]): Cluster[] {
     buckets.set(k, arr)
   }
   const clusters: Cluster[] = []
+  // Word index: a product is only compared with clusters that share at least one word (any other cluster scores 0
+  // and can never win). Same result as comparing with every cluster (same score, same tie-break: the earliest
+  // cluster with the highest score), but no longer grows with the square of the product count: 409k products after
+  // the full scan of 16 Dec 2026 made the old loop run past the 300 s limit.
   buckets.forEach((items) => {
     const local: Cluster[] = []
+    const index = new Map<string, number[]>() // word -> clusters (by position in local) whose signature has it
     for (const it of items) {
-      let best: Cluster | null = null
-      let bestScore = 0
-      for (const c of local) {
-        const s = jaccard(it.sig, c.sig)
-        if (s > bestScore) {
-          bestScore = s
-          best = c
-        }
+      const shared = new Map<number, number>()
+      for (const t of it.sig) {
+        const list = index.get(t)
+        if (list) for (const ci of list) shared.set(ci, (shared.get(ci) || 0) + 1)
       }
-      if (best && bestScore >= SIMILARITY_THRESHOLD) {
-        best.items.push(it)
+      let best = -1
+      let bestScore = 0
+      shared.forEach((inter, ci) => {
+        const s = inter / (it.sig.length + local[ci].sig.length - inter)
+        if (s > bestScore || (s === bestScore && s > 0 && ci < best)) {
+          bestScore = s
+          best = ci
+        }
+      })
+      if (best >= 0 && bestScore >= SIMILARITY_THRESHOLD) {
+        local[best].items.push(it)
       } else {
+        const ci = local.length
         local.push({ items: [it], sig: it.sig, gender: it.gender, category: it.category })
+        for (const t of Array.from(new Set(it.sig))) {
+          const list = index.get(t)
+          if (list) list.push(ci)
+          else index.set(t, [ci])
+        }
       }
     }
     clusters.push(...local)
