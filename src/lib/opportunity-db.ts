@@ -225,20 +225,33 @@ export async function selectAllFast<T>(db: Db, table: string, columns: string, a
   const starts: number[] = []
   for (let a = lo; a <= hi; a += BLOCK) starts.push(a)
   const out: T[] = []
-  const readBlock = async (a: number) => {
+  // One id range; on a statement timeout (busy database, e.g. right after the full competitor scan) the range is
+  // split in two and each half read again, down to 125 ids, after a short pause. The rebuild of the product ideas
+  // failed on one timed-out block and no new products reached To review (16 Dec 2026).
+  const readRange = async (a: number, size: number, tries = 0): Promise<T[]> => {
     const rows: T[] = []
     for (let from = 0; ; from += 1000) {
-      let q = db.from(table).select(columns).gte("id", a).lt("id", a + BLOCK)
+      let q = db.from(table).select(columns).gte("id", a).lt("id", a + size)
       if (apply) q = apply(q)
       const { data, error } = await q.order("id").range(from, from + 999)
-      if (error) throw new Error(`${table}: ${error.message}`)
+      if (error) {
+        if (/statement timeout|timed out|fetch failed/i.test(error.message) && (size > 125 || tries < 2)) {
+          await new Promise((r) => setTimeout(r, 1500))
+          if (size <= 125) return readRange(a, size, tries + 1)
+          const half = Math.ceil(size / 2)
+          return [...(await readRange(a, half)), ...(await readRange(a + half, size - half))]
+        }
+        throw new Error(`${table}: ${error.message}`)
+      }
       rows.push(...((data || []) as T[]))
       if (!data || data.length < 1000) break
     }
     return rows
   }
-  for (let i = 0; i < starts.length; i += 8) {
-    const got = await Promise.all(starts.slice(i, i + 8).map(readBlock))
+  const readBlock = (a: number) => readRange(a, BLOCK)
+  // 4 blocks at a time (was 8): gentler on the database
+  for (let i = 0; i < starts.length; i += 4) {
+    const got = await Promise.all(starts.slice(i, i + 4).map(readBlock))
     for (const g of got) out.push(...g)
   }
   return out
