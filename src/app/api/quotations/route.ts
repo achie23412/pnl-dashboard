@@ -10,16 +10,13 @@ import { revalidateTag } from "next/cache"
 import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { casesNow } from "@/lib/case-run"
+import { quotationAlert, latestUrgent } from "@/lib/case-costs"
+import { importSheetQuotes, checkSheetAccess, QUOTE_SHEET_URL } from "@/lib/usadrop-quote-sheet"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
-import { channelId } from "@/lib/slack-channels"
-import { postText } from "@/lib/coach-report"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-// The Slack channel for quotation alerts (#usadrop-quotations, or SLACK_CH_USADROP_QUOTATIONS) and who to tag
-// (SLACK_QUOTATION_MENTION, e.g. "<@U0123ABC>"; empty = no tag)
-const CHANNEL = "usadrop-price-deductions" // owner 13 Dec 2026: no new channels
 
 async function addUrls(items: ProductQuote[], store: string, urls: string[], jobIds: Map<string, number> = new Map()) {
   const added: string[] = [], problems: string[] = []
@@ -98,6 +95,7 @@ export async function GET(req: NextRequest) {
   const role = await getRole()
   if (role !== "owner" && role !== "supplier" && role !== "coach") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
   if (req.nextUrl.searchParams.get("live") === "1") return NextResponse.json({ role, ...(await liveRows(role)) })
+  if (req.nextUrl.searchParams.get("sheet_check") === "1" && role === "owner") return NextResponse.json(await checkSheetAccess())
   const items = await loadQuotes()
   let rates: Awaited<ReturnType<typeof usdRates>> | null = null
   let rateError: string | null = null
@@ -107,7 +105,7 @@ export async function GET(req: NextRequest) {
     .map((q) => (role === "supplier"
       ? { id: q.id, store: q.store, source_url: q.source_url, title: q.title, image: q.image, variants: q.variants, added_at: q.added_at, status: q.status, unit_usd: q.unit_usd ?? null, in_stock: q.in_stock ?? null, supplier_note: q.supplier_note || "", quoted_at: q.quoted_at || null, size_chart: q.size_chart || "", photos: q.photos || [], chart_images: q.chart_images || [] }
       : { ...q, pricing: rates ? priceFromQuote(q, rates) : null }))
-  return NextResponse.json({ role, items: rows, rate_error: rateError, waiting: items.filter((q) => q.status === "waiting").length })
+  return NextResponse.json({ role, items: rows, rate_error: rateError, waiting: items.filter((q) => q.status === "waiting").length, sheet_url: QUOTE_SHEET_URL })
 }
 
 export async function POST(req: NextRequest) {
@@ -193,29 +191,26 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "alert") {
-    // Owner's click: "N products ready for quotation in the dashboard, check the list" in #usadrop-quotations
-    const waiting = items.filter((q) => q.status === "waiting")
-    const liveNeed = (await liveRows("owner").catch(() => ({ rows: [] as { status: string }[] }))).rows.filter((r) => r.status === "needs_quote").length
-    if (!waiting.length && !liveNeed) return NextResponse.json({ error: "No products waiting for a quote" }, { status: 400 })
-    if (!process.env.SLACK_BOT_TOKEN) return NextResponse.json({ error: "SLACK_BOT_TOKEN not set in Vercel" }, { status: 500 })
-    let channel: string
-    try { channel = await channelId(CHANNEL) } catch (e) {
-      return NextResponse.json({ error: `${e instanceof Error ? e.message : String(e)}. Make the channel #${CHANNEL} in Slack (with USAdrop in it) and add the PnL Coach Report app, or set SLACK_CH_USADROP_QUOTATIONS in Vercel.` }, { status: 400 })
-    }
-    const fresh = waiting.filter((q) => !q.alerted_at).length
-    const byStore = Array.from(new Set(waiting.map((q) => q.store))).map((s) => `${s}: ${waiting.filter((q) => q.store === s).length}`).join(" · ")
-    const mention = process.env.SLACK_QUOTATION_MENTION ? `${process.env.SLACK_QUOTATION_MENTION} ` : ""
-    const link = `${req.nextUrl.origin}/quotations`
-    const total = waiting.length + liveNeed
-    const head = `${total} product${total === 1 ? "" : "s"} ready for quotation`
-    const text = `${mention}*${head} in the dashboard, check the list:* <${link}|Ready for quotation>\n${waiting.length ? `New listings: ${byStore}${fresh && fresh < waiting.length ? ` (${fresh} new)` : ""}\n` : ""}${liveNeed ? `Live products without a price yet: ${liveNeed} (tab Live products: product link, ship-to market, fill in the price).\n` : ""}Per product please fill in: price per item incl. shipping (USD; different prices per variant = the highest) and whether it's in stock.`
-    try { await postText(channel, text) } catch (e) {
+    // Owner's click: the same alert as the automatic one, now (17 Dec 2026: USAdrop quotes in their Google Sheet). New
+    // listings waiting for a quote and the latest best sellers without a price go into the sheet; Slack links to the sheet.
+    try {
+      const r = await quotationAlert(req.nextUrl.origin, await latestUrgent(), true)
+      if (!r.posted) return NextResponse.json({ error: r.why === "no SLACK_BOT_TOKEN" ? "SLACK_BOT_TOKEN not set in Vercel" : `Not posted: ${r.why}` }, { status: 400 })
+      return NextResponse.json({ ok: true, posted: r.total || 0, sheet: r.sheet })
+    } catch (e) {
       return NextResponse.json({ error: `Slack: ${e instanceof Error ? e.message : String(e)}` }, { status: 500 })
     }
-    const now = new Date().toISOString()
-    for (const q of waiting) q.alerted_at = q.alerted_at || now
-    await saveQuotes(items)
-    return NextResponse.json({ ok: true, posted: waiting.length, live: liveNeed })
+  }
+
+  if (action === "sheet_import") {
+    // USAdrop's answers in their sheet → quotes now (the 2-hourly run does it too)
+    try {
+      const r = await importSheetQuotes()
+      if (r.cogs || r.live.length) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
+      return NextResponse.json({ ok: true, ...r })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
   }
 
   return NextResponse.json({ error: "Unknown action" }, { status: 400 })

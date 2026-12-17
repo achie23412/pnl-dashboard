@@ -18,6 +18,7 @@ import { slackPaused, postText } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { getServiceClient } from "./supabase"
 import { loadUsadropPrices } from "./usadrop-prices"
+import { addToQuoteSheet, importSheetQuotes, QUOTE_SHEET_URL, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
 import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
 
 export const COST_LIMIT_PCT = 32
@@ -35,8 +36,14 @@ const QUIET_DAYS = 30
 const AUTO_NOTE = /^(cost share now|price is in|sheet updated)/
 type Want = { key: string; supplier: Supplier; store: string; title: string; mode: "high" | "quote" | "shipgoods"; fields: { k: string; v: string }[]; pct?: number }
 
-export async function syncCostCases(origin: string, headers: Record<string, string>): Promise<{ high: number; quote: number; closed: number; alert?: { posted: boolean; why: string } | null; errors: string[] }> {
+export async function syncCostCases(origin: string, headers: Record<string, string>): Promise<{ high: number; quote: number; closed: number; alert?: { posted: boolean; why: string } | null; sheet?: SheetImport | null; errors: string[] }> {
   const errors: string[] = []
+  // USAdrop quotes in their Google Sheet now (17 Dec 2026): their new answers first, so quoted products drop off the alert
+  const sheetIn = await importSheetQuotes().catch((e) => { errors.push(`USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}`); return null })
+  if (sheetIn?.problems.length) errors.push(...sheetIn.problems.slice(0, 20).map((p) => `USAdrop's sheet ${p}`))
+  // Products with a USAdrop price already (quote, order quote, invoice or agreed) never count as "no price yet"
+  const priced = await loadUsadropPrices().catch(() => null)
+  const pricedMap = priced && !priced.error ? priced.map : null
   const want = new Map<string, Want>()
   const sheet = new Map<string, number>() // key → USAdrop quotation-sheet price now
   const urgent: Urgent[] = [] // sold 5+ in 7 days, no USAdrop price: goes to Kevin's quotation flow, not to this list
@@ -68,7 +75,9 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
       if (unit == null) {
         // No USAdrop price yet. Coach Kevin (12 Dec 2026): quotes go through Ready for Quotation on the dashboard with an
         // automatic tagged alert in #usadrop-quotations. The video's "5+ sold in 7 days" only makes it urgent in that alert.
-        if (w && w.qty >= 5) urgent.push({ key: `${store}|${lp.title}`, store, title: lp.title, qty: w.qty })
+        // Fix 17 Dec 2026: only products without a saved USAdrop price (the alert listed 10 that had one). Prices not
+        // readable = no urgent list (never a guess).
+        if (w && w.qty >= 5 && pricedMap && !pricedMap.has(`${store}|${lp.id}`)) urgent.push({ key: `${store}|${lp.title}`, store, title: lp.title, qty: w.qty, url: lp.url })
         continue
       }
       if (!rate || !(lp.price > 0)) continue
@@ -171,43 +180,61 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
     await patchCase(c, { status: "resolved", note: mode === "quote" ? "price is in" : mode === "shipgoods" ? "price is in line with the old supplier's quote" : `cost share now ${COST_LIMIT_PCT}% or less` })
     closed++
   }
-  return { high, quote: urgent.length, closed, alert, errors }
+  return { high, quote: urgent.length, closed, alert, sheet: sheetIn, errors }
 }
 
 // ---- Coach Kevin's quotation alert, automatic (12 Dec 2026: "extra channel in slack met een automatic alert en dat ze
 // getagd worden: 20 products ready for quotation in dashboard, check the list") ----
-// Posts in #usadrop-quotations at most once a day, and only when there is something new: new listings waiting for a
-// quote that were never alerted, or a best seller (5+ sold in 7 days) without a price that wasn't in an earlier alert.
-// Respects the pause switch. Plain text, tags SLACK_QUOTATION_MENTION.
-type Urgent = { key: string; store: string; title: string; qty: number }
+// Since 17 Dec 2026 USAdrop quotes only in their Google Sheet (Becky: "pls add product links and country in the sheet, we
+// will check everyday"; owner: "they want only to quote there and not in our dashboard"): the products go into the sheet
+// first (date, link, country) and the alert links to the sheet. Rows the dashboard can't add are listed in the message.
+// Posts at most once a day, and only when there is something new: new listings waiting for a quote that were never
+// alerted, or a best seller (5+ sold in 7 days) without a USAdrop price that wasn't in an earlier alert. Respects the
+// pause switch. force (the owner's button): posts now with the latest best-seller list. Plain text, tags SLACK_QUOTATION_MENTION.
+type Urgent = { key: string; store: string; title: string; qty: number; url?: string }
 const ALERT_KV = "quote-alert"
-export async function quotationAlert(origin: string, urgent: Urgent[]): Promise<{ posted: boolean; why: string }> {
-  if (await slackPaused()) return { posted: false, why: "paused" }
-  if (!process.env.SLACK_BOT_TOKEN) return { posted: false, why: "no SLACK_BOT_TOKEN" }
+const URGENT_KV = "quote-urgent"
+export async function latestUrgent(): Promise<Urgent[]> {
+  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", URGENT_KV).maybeSingle()
+  return ((data?.result as { urgent?: Urgent[] } | null)?.urgent || []) as Urgent[]
+}
+export async function quotationAlert(origin: string, urgent: Urgent[], force = false): Promise<{ posted: boolean; why: string; total?: number; sheet?: { added: number; error?: string } }> {
+  void origin
   const db = getServiceClient()
+  if (!force) await db.from("sync_status").upsert({ key: URGENT_KV, ran_at: new Date().toISOString(), ok: true, result: { urgent } }, { onConflict: "key" })
+  if (!force && await slackPaused()) return { posted: false, why: "paused" }
+  if (!process.env.SLACK_BOT_TOKEN) return { posted: false, why: "no SLACK_BOT_TOKEN" }
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
   const st = ((await db.from("sync_status").select("result").eq("key", ALERT_KV).maybeSingle()).data?.result || {}) as { date?: string; keys?: string[] }
-  if (st.date === today) return { posted: false, why: "already today" }
+  if (!force && st.date === today) return { posted: false, why: "already today" }
   const items = await loadQuotes()
   const waiting = items.filter((q) => q.status === "waiting")
   const fresh = waiting.filter((q) => !q.alerted_at)
   const seen = new Set(st.keys || [])
   const newUrgent = urgent.filter((u) => !seen.has(u.key))
-  if (!fresh.length && !newUrgent.length) return { posted: false, why: "nothing new" }
+  if (!force && !fresh.length && !newUrgent.length) return { posted: false, why: "nothing new" }
+  if (!waiting.length && !urgent.length) return { posted: false, why: "nothing waiting for a quote" }
+  // Into USAdrop's sheet first: every new listing waiting for a quote, and the best sellers without a price
+  const want = [
+    ...waiting.map((q) => ({ link: q.source_url, country: STORE_COUNTRY[q.store] })),
+    ...urgent.filter((u) => u.url).map((u) => ({ link: u.url!, country: STORE_COUNTRY[u.store] })),
+  ].filter((x) => x.link && x.country)
+  const sheet = await addToQuoteSheet(want).catch((e) => ({ added: 0, missing: want, error: `USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}` }))
   const channel = await channelId("usadrop-price-deductions") // owner 13 Dec 2026: no new channels; quotations live in the price chat
   const mention = process.env.SLACK_QUOTATION_MENTION ? `${process.env.SLACK_QUOTATION_MENTION} ` : ""
   const total = waiting.length + urgent.length
   const byStore = Array.from(new Set(waiting.map((q) => q.store))).map((s) => `${s} ${waiting.filter((q) => q.store === s).length}`).join(" · ")
   const text = [
-    `${mention}*${total} product${total === 1 ? "" : "s"} ready for quotation in the dashboard, check the list:* <${origin}/quotations|Ready for quotation>`,
+    `${mention}*${total} product${total === 1 ? "" : "s"} ready for quotation, please quote them in the sheet:* <${QUOTE_SHEET_URL}|KEANO & USAdrop quotation sheet>`,
     ...(waiting.length ? [`New listings: ${byStore}`] : []),
     ...(urgent.length ? ["Most urgent, sold 5+ times in 7 days and no price yet:", ...urgent.sort((a, b) => b.qty - a.qty).slice(0, 10).map((u) => `- ${u.title} · ${u.store} (${u.qty} sold)`)] : []),
-    "Per product: the price per item incl. shipping (USD) and in stock yes / no. Fill it in on the dashboard, not here.",
+    ...(sheet.missing.length ? ["Not in the sheet yet, please add them (product link · country):", ...sheet.missing.slice(0, 40).map((m) => `- ${m.link} · ${m.country}`), ...(sheet.missing.length > 40 ? [`- and ${sheet.missing.length - 40} more`] : [])] : []),
+    "Per product: the price per item incl. shipping (USD) in the price($) column, and \"no stock\" in the note if you can't get it. Fill it in the sheet, not here.",
   ].join("\n")
   await postText(channel, text)
   const now = new Date().toISOString()
   for (const q of waiting) q.alerted_at = q.alerted_at || now
   await saveQuotes(items)
   await db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result: { date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key)])).slice(-500) } }, { onConflict: "key" })
-  return { posted: true, why: `${total} products` }
+  return { posted: true, why: `${total} products`, total, sheet: { added: sheet.added, ...(sheet.error ? { error: sheet.error } : {}) } }
 }

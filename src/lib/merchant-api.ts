@@ -26,13 +26,17 @@ export const serviceAccountEmail = () => serviceAccount()?.client_email ?? null
 
 const b64url = (s: string | Buffer) => (typeof s === "string" ? Buffer.from(s, "utf8") : s).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_")
 
-let cached: { token: string; exp: number } | null = null
-async function accessToken(): Promise<string> {
+// One token per scope: Merchant API (content) and, with the same service account, USAdrop's quotation Google Sheet
+// (spreadsheets; the sheet is shared with the service account's email as editor)
+const cachedTokens = new Map<string, { token: string; exp: number }>()
+const accessToken = () => googleToken(SCOPE)
+export async function googleToken(scope: string): Promise<string> {
+  const cached = cachedTokens.get(scope)
   if (cached && cached.exp > Date.now() + 60000) return cached.token
   const sa = serviceAccount()
   if (!sa) throw new Error("GOOGLE_MERCHANT_SA_JSON is not set in Vercel")
   const iat = Math.floor(Date.now() / 1000)
-  const unsigned = `${b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64url(JSON.stringify({ iss: sa.client_email, scope: SCOPE, aud: "https://oauth2.googleapis.com/token", iat, exp: iat + 3600 }))}`
+  const unsigned = `${b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64url(JSON.stringify({ iss: sa.client_email, scope, aud: "https://oauth2.googleapis.com/token", iat, exp: iat + 3600 }))}`
   const signer = createSign("RSA-SHA256")
   signer.update(unsigned)
   const jwt = `${unsigned}.${b64url(signer.sign(sa.private_key))}`
@@ -44,8 +48,8 @@ async function accessToken(): Promise<string> {
   })
   const j = await res.json().catch(() => ({}))
   if (!res.ok || !j.access_token) throw new Error(`Google sign-in failed: ${j.error_description || j.error || res.status}`)
-  cached = { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 }
-  return cached.token
+  cachedTokens.set(scope, { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 })
+  return j.access_token as string
 }
 
 async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {

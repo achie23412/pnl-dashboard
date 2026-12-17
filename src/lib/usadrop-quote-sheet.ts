@@ -1,0 +1,179 @@
+// USAdrop's quotation Google Sheet (17 Dec 2026). Becky-USAdrop: "pls add product links and country in the sheet, we
+// will check everyday. We can provide quotes for up to 10 quotes per day"; owner: "they want only to quote there and not
+// in our dashboard". Columns: Date | Product link | Country | price($) | note.
+// - addToQuoteSheet: the products we need a quote for go in as rows (date, link, country). Needs the sheet shared with
+//   the dashboard's service account (GOOGLE_MERCHANT_SA_JSON) as editor, and the Google Sheets API on in its project.
+// - importSheetQuotes: every price USAdrop filled in becomes the quote on Ready for quotation (new listings) or the live
+//   product's USAdrop price, and drafts/live products made before the quote get it as COGS (quoteCogsForListings).
+//   Reading needs no login: the sheet is shared as "anyone with the link can view".
+// Never a guess: a price cell with more than one number, or a link/country we can't match, is listed as a problem.
+import { googleToken, serviceAccountEmail } from "@/lib/merchant-api"
+import {
+  loadQuotes, saveQuotes, quoteKey, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings,
+} from "@/lib/product-quotes"
+
+export const QUOTE_SHEET_ID = (process.env.USADROP_QUOTE_SHEET_ID || "1MdbTjx5THCWmCJWjIsJ51ufnDGF1HGTcPLxaSdAiZL4").trim()
+export const QUOTE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${QUOTE_SHEET_ID}/edit?gid=0#gid=0`
+
+export const STORE_COUNTRY: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
+const COUNTRY_STORE: Record<string, string> = { IE: "Walsh & Farley", UK: "Carter & Collins", GB: "Carter & Collins", US: "Susan & Allen", AU: "Helen Downey" }
+const NO_STOCK = /no stock|out of stock|not in stock|sold out|unavailable|can'?t (?:find|source|get)|cannot (?:find|source|get)|无货|缺货|没货|找不到/i
+
+export type SheetRow = { row: number; date: string; link: string; country: string; price: string; note: string }
+
+// CSV with quoted cells that may hold commas, quotes and line breaks
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = [], cell = "", q = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++ }
+      else if (c === '"') q = false
+      else cell += c
+    } else if (c === '"') q = true
+    else if (c === ",") { row.push(cell); cell = "" }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++
+      row.push(cell); rows.push(row); row = []; cell = ""
+    } else cell += c
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row) }
+  return rows
+}
+
+const normLink = (u: string) => u.trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
+
+export async function readQuoteSheet(): Promise<SheetRow[]> {
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${QUOTE_SHEET_ID}/export?format=csv&gid=0`, { cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(20000) })
+  if (!res.ok) throw new Error(`USAdrop's sheet: HTTP ${res.status} (is it shared as "anyone with the link can view"?)`)
+  const text = await res.text()
+  if (/^\s*<!doctype html|<html/i.test(text)) throw new Error(`USAdrop's sheet isn't readable by link: share it as "anyone with the link can view"`)
+  const rows = parseCsv(text)
+  return rows.slice(1).map((r, i) => ({
+    row: i + 2, date: (r[0] || "").trim(), link: (r[1] || "").trim(), country: (r[2] || "").trim().toUpperCase(),
+    price: (r[3] || "").trim(), note: (r[4] || "").trim(),
+  })).filter((r) => r.link)
+}
+
+// The one price in a cell ("12.5", "$12.50", "12,50"); more than one number = not read (never a guess)
+function priceOf(cell: string): { usd: number | null; problem?: string } {
+  const nums = Array.from(new Set((cell.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => Number(n.replace(",", ".")))))
+  if (!nums.length) return { usd: null }
+  if (nums.length > 1) return { usd: null, problem: `more than one number in price($): "${cell}"` }
+  const usd = Math.round(nums[0] * 100) / 100
+  return usd > 0 && usd < 1000 ? { usd } : { usd: null, problem: `price($) "${cell}" isn't a price per item` }
+}
+
+const amsterdamDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
+
+// Add rows for products that aren't in the sheet yet (same link + country). Returns what was added, or why it couldn't.
+export async function addToQuoteSheet(items: { link: string; country: string }[]): Promise<{ added: number; missing: { link: string; country: string }[]; error?: string }> {
+  const have = new Set((await readQuoteSheet()).map((r) => `${normLink(r.link)}|${r.country === "GB" ? "UK" : r.country}`))
+  const seen = new Set<string>()
+  const missing = items.filter((it) => {
+    const k = `${normLink(it.link)}|${it.country}`
+    if (have.has(k) || seen.has(k)) return false
+    seen.add(k); return true
+  })
+  if (!missing.length) return { added: 0, missing: [] }
+  try {
+    const token = await googleToken("https://www.googleapis.com/auth/spreadsheets")
+    const day = amsterdamDay()
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${QUOTE_SHEET_ID}/values/${encodeURIComponent("A1:E1")}:append?valueInputOption=USER_ENTERED`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ values: missing.map((m) => [day, m.link, m.country]) }),
+      cache: "no-store", signal: AbortSignal.timeout(20000),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      const msg = String(j?.error?.message || res.status)
+      const who = serviceAccountEmail()
+      const hint = /has not been used|is disabled|SERVICE_DISABLED/i.test(msg) ? "turn on the Google Sheets API for the dashboard's Google Cloud project"
+        : /permission|PERMISSION_DENIED/i.test(msg) ? `share the sheet with ${who || "the dashboard's service account"} as editor` : ""
+      return { added: 0, missing, error: `Couldn't add rows to USAdrop's sheet: ${msg}${hint ? ` (${hint})` : ""}` }
+    }
+    return { added: missing.length, missing: [] }
+  } catch (e) {
+    return { added: 0, missing, error: `Couldn't add rows to USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}` }
+  }
+}
+
+export type SheetImport = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; cogs: number; problems: string[] }
+
+// USAdrop's answers in the sheet → quotes. A new listing waiting for a quote gets it; a quote that is already in keeps it
+// (one fixed price per product, coach Kevin 17 Dec 2026) and a different sheet price is listed as a problem. A live product
+// (our own store link) gets USAdrop's answer, and its first USAdrop price stays (locked, owner 13 Dec 2026).
+export async function importSheetQuotes(): Promise<SheetImport> {
+  const out: SheetImport = { rows: 0, quoted: [], no_stock: [], live: [], cogs: 0, problems: [] }
+  const sheet = await readQuoteSheet()
+  out.rows = sheet.length
+  const answered = sheet.filter((r) => r.price || NO_STOCK.test(r.note))
+  if (!answered.length) return out
+  const items = await loadQuotes()
+  const byKey = new Map(items.map((q) => [q.id, q]))
+  const ourHost = new Map(Object.entries(LIVE_STORES).map(([s, d]) => [d, s]))
+  const liveByStore = new Map<string, Map<string, { id: string; title: string }>>()
+  const answers = new Map((await loadLiveAnswers()).map((a) => [`${a.store}|${a.id}`, a]))
+  const now = new Date().toISOString()
+  let changed = false
+  for (const r of answered) {
+    const where = `row ${r.row}`
+    const store = COUNTRY_STORE[r.country]
+    if (!store) { out.problems.push(`${where}: country "${r.country}" isn't one of our stores (IE, UK, US, AU)`); continue }
+    const noStock = NO_STOCK.test(r.note) || NO_STOCK.test(r.price)
+    const p = noStock ? { usd: priceOf(r.price).usd } : priceOf(r.price)
+    if (p.problem) { out.problems.push(`${where}: ${p.problem}`); continue }
+    if (!noStock && p.usd == null) continue // not answered yet
+    let host = ""
+    try { host = new URL(r.link).hostname.replace(/^www\./, "").toLowerCase() } catch { out.problems.push(`${where}: "${r.link}" isn't a link`); continue }
+    const ownStore = ourHost.get(host)
+    if (ownStore) {
+      // One of our live products
+      if (!liveByStore.has(ownStore)) {
+        const { products } = await fetchLiveProducts(ownStore)
+        liveByStore.set(ownStore, new Map(products.map((x) => [normLink(x.url), { id: x.id, title: x.title }])))
+      }
+      const lp = liveByStore.get(ownStore)!.get(normLink(r.link))
+      if (!lp) { out.problems.push(`${where}: not a live product of ${ownStore} any more`); continue }
+      const had = answers.get(`${ownStore}|${lp.id}`)
+      if (had && had.in_stock === !noStock && (noStock || had.unit_usd === p.usd)) continue
+      await saveLiveAnswer({ store: ownStore, id: lp.id, title: lp.title, unit_usd: p.usd, in_stock: !noStock, note: r.note.slice(0, 500), quoted_at: now, quoted_by: "USAdrop (sheet)" })
+      out.live.push(`${ownStore} · ${lp.title}${noStock ? " (not in stock)" : ` $${p.usd}`}`)
+      continue
+    }
+    const q = byKey.get(quoteKey(store, r.link))
+    if (!q) { out.problems.push(`${where}: ${r.link} (${r.country}) isn't on Ready for quotation`); continue }
+    if (q.status !== "waiting") {
+      const same = noStock ? q.status === "no_stock" : q.status === "quoted" && q.unit_usd === p.usd
+      if (!same) out.problems.push(`${where}: ${q.title} already has ${q.status === "no_stock" ? "not in stock" : `$${q.unit_usd}`}; the sheet says ${noStock ? "not in stock" : `$${p.usd}`} (kept the first answer)`)
+      continue
+    }
+    q.status = noStock ? "no_stock" : "quoted"
+    q.in_stock = !noStock
+    q.unit_usd = p.usd
+    q.supplier_note = r.note.slice(0, 500)
+    q.quoted_at = now
+    q.quoted_by = "USAdrop (sheet)"
+    changed = true
+    ;(noStock ? out.no_stock : out.quoted).push(`${q.store} · ${q.title}${noStock ? "" : ` $${p.usd}`}`)
+  }
+  if (changed) await saveQuotes(items)
+  if (changed || out.live.length) out.cogs = await quoteCogsForListings(changed ? items : undefined).catch(() => 0)
+  return out
+}
+
+// Read-only check that the service account can open the sheet (shared with it, Sheets API on). Nothing is written.
+export async function checkSheetAccess(): Promise<{ ok: boolean; account: string | null; error?: string }> {
+  const account = serviceAccountEmail()
+  try {
+    const token = await googleToken("https://www.googleapis.com/auth/spreadsheets")
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${QUOTE_SHEET_ID}/values/${encodeURIComponent("A1:E1")}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15000) })
+    if (res.ok) return { ok: true, account }
+    const j = await res.json().catch(() => ({}))
+    return { ok: false, account, error: String(j?.error?.message || res.status) }
+  } catch (e) {
+    return { ok: false, account, error: e instanceof Error ? e.message : String(e) }
+  }
+}

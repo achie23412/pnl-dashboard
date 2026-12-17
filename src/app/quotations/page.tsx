@@ -287,11 +287,12 @@ export default function QuotationsPage() {
   const [busy, setBusy] = useState("")
   const [tab, setTab] = useState<"new" | "live">("live")
   const [liveNeeds, setLiveNeeds] = useState(0)
+  const [sheetUrl, setSheetUrl] = useState<string | null>(null)
 
   const load = useCallback(() => {
     fetch("/api/quotations", { cache: "no-store" }).then((r) => r.json()).then((j) => {
       if (j.error) { setMsg({ tone: "error", text: j.error }); setItems([]); return }
-      setItems(j.items || []); setRole(j.role); setRateError(j.rate_error || null)
+      setItems(j.items || []); setRole(j.role); setRateError(j.rate_error || null); setSheetUrl(j.sheet_url || null)
     }).catch((e) => { setMsg({ tone: "error", text: String(e) }); setItems([]) })
   }, [])
   useEffect(() => { load() }, [load])
@@ -324,7 +325,7 @@ export default function QuotationsPage() {
       breadcrumb="Supply Chain → Ready for Quotation"
       description={supplier
         ? "New listings: products we want to list. Live products: products already on our stores without a price from you yet. Per product, please fill in the price per item including shipping (USD; different prices per variant = the highest) and tick whether it's in stock, then click Save quote."
-        : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). A listing can go into Shopify as a draft before it's quoted, at the competitor's price; once quoted, the quote is its COGS and Resync USAdrop quotes (Product Importer) puts the quote price on the draft. It goes live only once quoted and in stock. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once."}
+        : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). A listing can go into Shopify as a draft before it's quoted, at the competitor's price; once quoted, the quote is its COGS and Resync USAdrop quotes (Product Importer) puts the quote price on the draft. It goes live only once quoted and in stock. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once. Since 17 Dec USAdrop quotes in their Google Sheet: Send to USAdrop puts the products there and posts the Slack alert with the sheet link, and their prices come back here every 2 hours (or Read USAdrop's sheet)."}
       stats={tab === "live" ? undefined : [
         { label: "Waiting for quote", value: String(waiting), color: waiting ? "var(--amber)" : undefined, onClick: () => setStatus(status === "waiting" ? "All" : "waiting"), active: status === "waiting" },
         { label: "Quoted · in stock", value: String(quoted), onClick: () => setStatus(status === "quoted" ? "All" : "quoted"), active: status === "quoted" },
@@ -333,11 +334,21 @@ export default function QuotationsPage() {
       actions={owner ? (
         <div className="flex gap-2">
           <Button size="sm" disabled={!!busy} onClick={async () => added(await post({ action: "sync" }, "sync"))}>{busy === "sync" ? "Adding…" : "Add from Listing Workflow"}</Button>
-          <Button size="sm" variant="primary" disabled={!!busy || !(waiting + liveNeeds)} onClick={async () => {
-            if (!window.confirm(`Post in Slack #usadrop-price-deductions: "${waiting + liveNeeds} products ready for quotation in the dashboard, check the list"?`)) return
+          {sheetUrl && <a href={sheetUrl} target="_blank" rel="noreferrer" className="text-[12px] underline self-center" style={{ color: "#7dd3fc" }}>USAdrop&apos;s sheet ↗</a>}
+          <Button size="sm" disabled={!!busy} onClick={async () => {
+            // USAdrop quotes in their Google Sheet (17 Dec 2026): their answers become the quotes here
+            const j = await post({ action: "sheet_import" }, "sheet")
+            if (j) {
+              const n = (j.quoted?.length || 0) + (j.no_stock?.length || 0) + (j.live?.length || 0)
+              setMsg({ tone: j.problems?.length ? "info" : "success", text: `USAdrop's sheet: ${j.rows} rows read, ${n} new answer${n === 1 ? "" : "s"}${j.quoted?.length ? ` · quoted: ${j.quoted.join(", ")}` : ""}${j.no_stock?.length ? ` · not in stock: ${j.no_stock.join(", ")}` : ""}${j.live?.length ? ` · live products: ${j.live.join(", ")}` : ""}${j.cogs ? ` · ${j.cogs} product${j.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS` : ""}.${j.problems?.length ? ` Not read: ${j.problems.join(" · ")}` : ""}` })
+              load()
+            }
+          }}>{busy === "sheet" ? "Reading…" : "Read USAdrop's sheet"}</Button>
+          <Button size="sm" variant="primary" disabled={!!busy || !waiting} onClick={async () => {
+            if (!window.confirm(`Put the ${waiting} new listings waiting for a quote (and the best sellers without a USAdrop price) in USAdrop's sheet, and post "ready for quotation, please quote them in the sheet" in Slack #usadrop-price-deductions?`)) return
             const j = await post({ action: "alert" }, "alert")
-            if (j) { setMsg({ tone: "success", text: `Posted in Slack: ${j.posted + j.live} products ready for quotation.` }); load() }
-          }}>{busy === "alert" ? "Posting…" : `Send ${waiting + liveNeeds} to USAdrop (Slack)`}</Button>
+            if (j) { setMsg({ tone: j.sheet?.error ? "info" : "success", text: `Posted in Slack: ${j.posted} products ready for quotation. ${j.sheet?.added ? `${j.sheet.added} row${j.sheet.added === 1 ? "" : "s"} added to USAdrop's sheet.` : "Nothing new to add to USAdrop's sheet."}${j.sheet?.error ? ` ${j.sheet.error}; the Slack message lists those links instead.` : ""}` }); load() }
+          }}>{busy === "alert" ? "Posting…" : `Send ${waiting} to USAdrop (sheet + Slack)`}</Button>
         </div>
       ) : undefined}
     >
