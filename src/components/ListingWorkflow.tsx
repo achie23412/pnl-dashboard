@@ -92,6 +92,11 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   const [notes, setNotes] = useState("")
   const [running, setRunning] = useState<{ done: number; total: number } | null>(null)
   const [stage, setStage] = useState("review")
+  // ?stage=review / approved (links from Product Launch: "to write or check", "need a Shopify draft")
+  useEffect(() => {
+    const st = new URLSearchParams(window.location.search).get("stage")
+    if (st && STAGES.some((x) => x.key === st)) setStage(st)
+  }, [])
   const [openId, setOpenId] = useState<number | null>(null)
   const [approving, setApproving] = useState<{ done: number; total: number } | null>(null)
   const [pushingAll, setPushingAll] = useState<{ done: number; total: number } | null>(null)

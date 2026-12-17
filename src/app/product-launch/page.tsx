@@ -12,12 +12,17 @@
 //     based on data"). Publishing uses the Product Importer's own step (one by one, max 10 per store per day, the feed
 //     limit, only once quoted and at the quote price).
 //   - On the way: the rest, ranked the same way, grouped by what it still needs, with Make drafts / Resync sale price.
-// Simpler layout (owner, 17 Dec 2026: "this is still abit confusing make it simplere"): each store card shows the steps
+// Per-store needs list (owner, 17 Dec 2026: "make it simple so i can see easily what stores need products and via there
+// i go back a step to other pages to fix it"): each store card says how many products are coming (red under 10 = one
+// day of 10, amber under 20) and lists what the products still wait for, each line with the page that fixes it
+// (Product Ideas, Product Importer, Ready for Quotation) in the order of the flow bar. Earlier simpler layout
+// (owner, 17 Dec 2026: "this is still abit confusing make it simplere"): each store card shows the steps
 // to live in one row (Product Importer → Shopify draft → USAdrop's price → new sale price → ready), each with its count
 // and its one action; products get short tags (numbers on hover); the products on the way are folded away.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
+import { ResearchFlow } from "@/components/ResearchFlow"
 import { Panel, Button, Notice } from "@/components/ui"
 import { type Job } from "@/components/ListingWorkflow"
 import { useLiveReload } from "@/lib/live"
@@ -217,155 +222,93 @@ export default function ProductLaunchPage() {
 
   const shown = stores.filter((s) => storeF === "all" || s.store === storeF)
 
+  // How many products a store has coming (being written, checked, drafted, priced or ready), in days of 10 a day
+  const supply = (s: StoreView) => {
+    const n = s.open.length + s.waiting
+    return { n, days: Math.floor(n / limit), tone: n < limit ? "red" : n < 2 * limit ? "amber" : "green" } as const
+  }
+  const TONE = { red: "#ff6961", amber: "#ff9f0a", green: "#30d158" }
+  const needProducts = stores.filter((s) => supply(s).tone !== "green").length
+
   return (
     <PageShell
       title="Product Launch"
       breadcrumb="Front end"
-      description="What each store has ready to go live, the batches per go-live day, and which stores need a new batch. Writing and checking listings stays in the Product Importer."
+      description="Per store: does it have enough products coming, what is each product still waiting for, and where you fix that. Every line links to the page that does it."
       stats={[
         { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: `${totals.live} put live today (max ${limit} per store)`, color: "#30d158" },
-        { label: "New sale price to set", value: loaded ? String(totals.price) : "…", sub: "USAdrop quoted them: Resync sale price", color: totals.price ? "#64b5ff" : undefined },
-        { label: "Waiting for USAdrop", value: loaded ? String(totals.quote) : "…", sub: "draft made, no quote yet", color: "#facc15" },
-        { label: "On the way", value: loaded ? String(totals.coming) : "…", sub: "to write, check or draft" },
-        { label: "Stores needing a batch", value: loaded ? String(totals.needBatch) : "…", sub: "an empty day in the next 6 (from tomorrow)", color: totals.needBatch ? "#ff9f0a" : undefined },
+        { label: "Waiting for USAdrop's price", value: loaded ? String(totals.quote) : "…", sub: "fix in Ready for Quotation", color: "#facc15" },
+        { label: "Stores needing products", value: loaded ? String(needProducts) : "…", sub: `fewer than ${2 * limit} coming (2 days of ${limit})`, color: needProducts ? "#ff9f0a" : undefined },
       ]}
-      actions={<Link href="/product-importer" className="text-[12.5px]" style={{ color: "#64b5ff" }}>Product Importer →</Link>}
     >
+      <ResearchFlow />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
       {!loaded && <Notice tone="info">Loading the stores…</Notice>}
 
       <div className="flex flex-wrap items-center gap-2 mb-3 text-[12.5px]">
-        {["all", ...STORES].map((s) => (
-          <button key={s} onClick={() => setStoreF(s)} className="px-3 py-1 rounded-full" style={{ background: storeF === s ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.05)", color: "var(--text)" }}>
-            {s === "all" ? "All stores" : s}
+        {["all", ...STORES].map((st) => (
+          <button key={st} onClick={() => setStoreF(st)} className="px-3 py-1 rounded-full" style={{ background: storeF === st ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.05)", color: "var(--text)" }}>
+            {st === "all" ? "All stores" : st}
           </button>
         ))}
       </div>
 
-      {/* Overview: one row per store */}
-      {loaded && <Panel title="Stores at a glance" sub="Ready now, on the way, and the next 7 days (products planned per day, max 10). An empty day means: plan a new batch.">
-        <div className="overflow-x-auto">
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr style={{ color: "var(--text-dim)" }}>
-                <th className="text-left py-1.5 pr-3 font-medium">Store</th>
-                <th className="text-left py-1.5 pr-3 font-medium">Ready</th>
-                <th className="text-left py-1.5 pr-3 font-medium">Live today</th>
-                <th className="text-left py-1.5 pr-3 font-medium">On the way</th>
-                {week.map((d) => <th key={d} className="text-center py-1.5 px-1 font-medium">{dayLabel(d).replace(/ \w+$/, "")}</th>)}
-                <th className="text-left py-1.5 pl-3 font-medium">Next batch</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stores.map((s) => (
-                <tr key={s.store} style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                  <td className="py-2 pr-3 font-semibold" style={{ color: "var(--text)" }}>
-                    <button onClick={() => setStoreF(s.store)} className="text-left">{s.store}</button>
-                  </td>
-                  <td className="py-2 pr-3"><span style={{ color: s.count.ready ? "#30d158" : "var(--text-dim)" }}>{s.count.ready}</span></td>
-                  <td className="py-2 pr-3" style={{ color: "var(--text-muted)" }}>{s.liveToday}/{limit}</td>
-                  <td className="py-2 pr-3" style={{ color: "var(--text-muted)" }}>
-                    {[s.waiting && `${s.waiting} to write`, s.count.writing && `${s.count.writing} writing`, s.count.check && `${s.count.check} to check`, s.count.draft && `${s.count.draft} to draft`, s.count.error && `${s.count.error} error`].filter(Boolean).join(" · ") || "-"}
-                  </td>
-                  {week.map((d) => {
-                    const n = s.plannedOn(d)
-                    return (
-                      <td key={d} className="text-center py-2 px-1">
-                        <span className="inline-block min-w-[34px] px-1.5 py-0.5 rounded-md" style={{ background: n >= limit ? "rgba(48,209,88,0.15)" : n > 0 ? "rgba(250,204,21,0.12)" : "rgba(255,69,58,0.10)", color: n >= limit ? "#30d158" : n > 0 ? "#facc15" : "#ff6961" }}>
-                          {n}/{limit}
-                        </span>
-                      </td>
-                    )
-                  })}
-                  <td className="py-2 pl-3">
-                    {s.emptyDays.length
-                      ? <Link href={`/opportunities?plan=${encodeURIComponent(s.store)}`} style={{ color: "#ff9f0a" }}>Needed from {dayLabel(s.emptyDays[0])} → Plan a batch</Link>
-                      : <span style={{ color: "#30d158" }}>Planned through {s.lastPlanned ? dayLabel(s.lastPlanned) : "-"}</span>}
-                    {s.gaps.length > 0 && <div><Link href="/product-importer" style={{ color: "#ff9f0a" }}>{s.gaps.length} dropped out → Refill in Product Importer</Link></div>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>}
-
-      <div className="text-[12px] mb-2" style={{ color: "var(--text-dim)" }}>
-        Best first: Product Ideas score × what sells in that store × season. Hover a tag for the numbers.
-        {!rankData ? " Loading the sales and season data…" : <>
-          {!rankData.catalog && " Own sales couldn't be loaded, so they're not used now."}
-          {STORES.filter((st) => !rankData.seasons[st]).length > 0 && ` No season data for ${STORES.filter((st) => !rankData.seasons[st]).join(", ")}, so season isn't used there.`}
-        </>}
-      </div>
-
-      {/* Per store: the steps to live (count + the one action for each), Go live today, and the products on the way */}
+      {/* One card per store: how much is coming, what each product still needs (with the page that fixes it), go live */}
       {loaded && shown.map((s) => {
         const picked = pickedFor(s)
         const pub = s.ready.filter((j) => picked.includes(j.id))
         const priceAll = s.open.filter((j) => stepOf(j) === "price")
-        const draftAll = s.open.filter((j) => stepOf(j) === "draft")
-        const importerN = s.waiting + s.count.check + s.count.writing + s.count.error // sent to the importer + being written / checked
+        const sup = supply(s)
         const top = Math.min(s.left, s.ready.length)
         const comingN = s.coming.reduce((n, g) => n + g.jobs.length, 0)
+        const store = encodeURIComponent(s.store)
         const link = { color: "#64b5ff" }
+        const go = (href: string, label: string) => (
+          <Link href={href} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap hover:opacity-90" style={{ background: "rgba(100,181,255,0.12)", color: "#64b5ff" }}>{label} →</Link>
+        )
 
-        // The steps a product goes through, left to right; each shows how many are there and what to do
-        const steps: { key: string; n: number; label: string; color: string; act?: ReactNode; extra?: string }[] = [
-          { key: "importer", n: importerN, label: "In the Product Importer", color: "#94a3b8", extra: s.count.error ? `${s.count.error} with an error` : undefined,
-            act: <Link href="/product-importer" className="text-[11.5px]" style={link}>Open →</Link> },
-          { key: "draft", n: s.count.draft, label: "Need a Shopify draft", color: "#64b5ff",
-            act: <button onClick={() => runSteps(`${s.store}|draft`, draftAll, "draft")} disabled={!!busy} className="text-[11.5px] disabled:opacity-40" style={link}>{busy === `${s.store}|draft` ? "Making drafts…" : `Make ${draftAll.length} draft${draftAll.length === 1 ? "" : "s"}`}</button> },
-          { key: "quote", n: s.count.quote, label: "Waiting for USAdrop's price", color: "#facc15",
-            act: <Link href="/quotations" className="text-[11.5px]" style={link}>Ready for Quotation →</Link> },
-          { key: "price", n: s.count.price, label: "Priced: set the new sale price", color: "#64b5ff",
-            act: <button onClick={() => resyncPrices(`${s.store}|price`, s.store, priceAll, s.currency)} disabled={!!busy} className="text-[11.5px] disabled:opacity-40" style={link}>{busy === `${s.store}|price` ? "Setting prices…" : `Resync sale price (${priceAll.length})`}</button> },
-          { key: "ready", n: s.count.ready, label: "Ready to go live", color: "#30d158" },
-        ]
-
-        const tags = (j: Job) => (s.ranks.get(j.id)?.why || []).map((w, i) => (
-          <span key={i} title={`${w.text}${w.tip ? `\n${w.tip}` : ""}`} className="px-1.5 py-px rounded text-[10.5px]"
-            style={{ background: w.tone === "up" ? "rgba(48,209,88,0.12)" : w.tone === "down" ? "rgba(255,159,10,0.12)" : "rgba(255,255,255,0.06)", color: w.tone === "up" ? "#30d158" : w.tone === "down" ? "#ff9f0a" : "var(--text-dim)" }}>
-            {w.tag}
-          </span>
-        ))
-        const thumb = (j: Job, size: string) => {
-          const img = j.before?.images?.[0]
-          return img ? <img src={img} alt="" className={`${size} rounded object-cover flex-shrink-0`} /> : <div className={`${size} rounded flex-shrink-0`} style={{ background: "rgba(255,255,255,0.05)" }} />
-        }
-        const shopify = (j: Job) => j.shopify_admin_url ? <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a> : null
+        // What to do, in the order of the flow (the step number matches the bar at the top)
+        const todo: { n: number | null; text: string; step: number; color: string; act: ReactNode }[] = []
+        if (sup.tone !== "green") todo.push({ n: null, step: 4, color: TONE[sup.tone], text: sup.n ? `Only ${sup.n} product${sup.n === 1 ? "" : "s"} coming: plan a new batch` : "Nothing coming: plan a new batch", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
+        if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#ff6961" : "#94a3b8", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
+        if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "checked, need a Shopify draft", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
+        if (s.count.quote) todo.push({ n: s.count.quote, step: 6, color: "#facc15", text: "waiting for USAdrop's price", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
+        if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 6, color: "#ff6961", text: "not in stock at USAdrop", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
+        if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#64b5ff", text: "priced by USAdrop: put the new sale price on the draft", act: (
+          <Button size="sm" onClick={() => resyncPrices(`${s.store}|price`, s.store, priceAll, s.currency)} disabled={!!busy}>{busy === `${s.store}|price` ? "Setting prices…" : `Resync sale price (${priceAll.length})`}</Button>
+        ) })
 
         return (
-        <Panel key={s.store} title={s.store} sub={`Live today: ${s.liveToday}/${limit}`}>
-          {!s.open.length && !s.waiting && <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing on its way. <Link href={`/opportunities?plan=${encodeURIComponent(s.store)}`} style={link}>Plan a batch on Product Ideas →</Link></div>}
+        <Panel key={s.store} title={s.store} sub={`Live today: ${s.liveToday}/${limit}`}
+          right={<span className="text-[12.5px] font-semibold px-2.5 py-1 rounded-full" style={{ background: `${TONE[sup.tone]}1f`, color: TONE[sup.tone] }}>
+            {sup.tone === "red" ? "Needs products" : sup.tone === "amber" ? "Running low" : "Enough products"} · {sup.n} coming{sup.days ? ` (${sup.days} day${sup.days === 1 ? "" : "s"} of ${limit})` : ""}
+          </span>}>
 
-          {/* Steps to live */}
-          {(s.open.length > 0 || s.waiting > 0) && (
-            <div className="flex flex-wrap items-stretch gap-1.5">
-              {steps.map((st, i) => (
-                <div key={st.key} className="flex items-center gap-1.5">
-                  {i > 0 && <span className="text-[12px]" style={{ color: "var(--text-dim)" }}>→</span>}
-                  <div className="rounded-lg px-3 py-2 min-w-[150px]" style={{ background: st.n ? "rgba(255,255,255,0.04)" : "transparent", border: `1px solid ${st.n ? `${st.color}55` : "rgba(255,255,255,0.06)"}`, opacity: st.n ? 1 : 0.45 }}>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-[17px] font-semibold tabular-nums" style={{ color: st.n ? st.color : "var(--text-dim)" }}>{st.n}</span>
-                      <span className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>{st.label}</span>
-                    </div>
-                    {st.extra && <div className="text-[11px]" style={{ color: "#ff6961" }}>{st.extra}</div>}
-                    {st.n > 0 && st.act && <div className="mt-0.5">{st.act}</div>}
-                  </div>
+          {/* To do */}
+          {todo.length > 0 ? (
+            <div className="mb-3">
+              {todo.map((t, i) => (
+                <div key={i} className="flex items-center gap-3 py-1.5 text-[13px]" style={{ borderTop: i ? "1px solid rgba(255,255,255,0.05)" : undefined }}>
+                  <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold flex-shrink-0" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-muted)" }} title="Step in the bar at the top">{t.step}</span>
+                  <span className="w-8 text-right font-semibold tabular-nums flex-shrink-0" style={{ color: t.color }}>{t.n ?? ""}</span>
+                  <span className="flex-1 min-w-0" style={{ color: t.n == null ? t.color : "var(--text)" }}>{t.text}</span>
+                  {t.act}
                 </div>
               ))}
-              {s.count.no_stock > 0 && <div className="self-center text-[11.5px] ml-2" style={{ color: "#ff6961" }}>{s.count.no_stock} not in stock at USAdrop</div>}
             </div>
-          )}
+          ) : !s.ready.length ? (
+            <div className="text-[12.5px] mb-2" style={{ color: "var(--text-dim)" }}>Nothing to fix.</div>
+          ) : null}
 
           {/* Go live today */}
           {s.ready.length > 0 && (
-            <div className="rounded-xl px-3 py-2.5 mt-3" style={{ background: "rgba(48,209,88,0.04)", border: "1px solid rgba(48,209,88,0.15)" }}>
+            <div className="rounded-xl px-3 py-2.5" style={{ background: "rgba(48,209,88,0.04)", border: "1px solid rgba(48,209,88,0.15)" }}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Go live today</span>
-                <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>
-                  {!s.left ? `Today's ${limit} are live. The next ones can go tomorrow.` : `${picked.length} of ${s.ready.length} ticked · max ${s.left} today`}
+                <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold" style={{ background: "rgba(48,209,88,0.2)", color: "#30d158" }}>7</span>
+                <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
+                <span className="text-[12px]" style={{ color: "var(--text-muted)" }} title="Best first: Product Ideas score × what sells in that store × season. Hover a tag for the numbers.">
+                  {!s.left ? `Today's ${limit} are live. The next ones can go tomorrow.` : `best first · ${picked.length} ticked · max ${s.left} today`}
                 </span>
                 {s.left > 0 && (
                   <span className="ml-auto flex items-center gap-3">
@@ -380,18 +323,24 @@ export default function ProductLaunchPage() {
                 {s.ready.map((j, i) => {
                   const on = picked.includes(j.id)
                   const full = !on && picked.length >= s.left
+                  const img = j.before?.images?.[0]
                   return (
                     <div key={j.id} className="flex items-center gap-3 py-1.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
                       <input type="checkbox" className="flex-shrink-0" checked={on} disabled={!!busy || full} onChange={() => toggle(s, j.id)}
                         title={full ? (s.left ? `${s.left} ticked: that's today's ${limit}. Untick one to pick this.` : `${limit} live today already`) : "Put this one live today"} />
                       <span className="w-5 text-right tabular-nums text-[11px] flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}</span>
-                      {thumb(j, "w-8 h-8")}
+                      {img ? <img src={img} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" /> : <div className="w-8 h-8 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
                       <div className="min-w-0 flex-1">
                         <div className="truncate" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</div>
-                        <div className="flex flex-wrap gap-1 mt-0.5">{tags(j)}</div>
+                        <div className="flex flex-wrap gap-1 mt-0.5">
+                          {(s.ranks.get(j.id)?.why || []).map((w, k) => (
+                            <span key={k} title={`${w.text}${w.tip ? `\n${w.tip}` : ""}`} className="px-1.5 py-px rounded text-[10.5px]"
+                              style={{ background: w.tone === "up" ? "rgba(48,209,88,0.12)" : w.tone === "down" ? "rgba(255,159,10,0.12)" : "rgba(255,255,255,0.06)", color: w.tone === "up" ? "#30d158" : w.tone === "down" ? "#ff9f0a" : "var(--text-dim)" }}>{w.tag}</span>
+                          ))}
+                        </div>
                       </div>
                       <span className="text-[12px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }}>{money(j.price, s.currency)}</span>
-                      <span className="w-16 text-right flex-shrink-0">{shopify(j)}</span>
+                      {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                     </div>
                   )
                 })}
@@ -399,33 +348,28 @@ export default function ProductLaunchPage() {
             </div>
           )}
 
-          {/* The products on the way, per step (closed by default; the steps above have the counts and actions) */}
+          {/* The products themselves, per step (folded away) */}
           {comingN > 0 && (
             <details className="mt-3">
-              <summary className="cursor-pointer text-[12.5px]" style={{ color: "var(--text-muted)" }}>Show the {comingN} product{comingN === 1 ? "" : "s"} on the way</summary>
+              <summary className="cursor-pointer text-[12.5px]" style={{ color: "var(--text-muted)" }}>See the {comingN} product{comingN === 1 ? "" : "s"} not ready yet</summary>
               {s.coming.map((g) => (
                 <div key={g.step} className="mt-2">
                   <div className="flex items-center gap-2 text-[11.5px] font-semibold mb-0.5" style={{ color: STEP[g.step].color }}>
                     <span className="w-1.5 h-1.5 rounded-full" style={{ background: STEP[g.step].color }} />{STEP[g.step].label} ({g.jobs.length})
                   </div>
-                  {g.jobs.map((j) => (
-                    <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]">
-                      {thumb(j, "w-7 h-7")}
-                      <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
-                      <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>
-                        {g.step === "price" ? <>{money(j.price, s.currency)} → <span style={{ color: "#64b5ff" }}>{money(j.quote?.sale, s.currency)}</span></> : money(j.price, s.currency)}
-                      </span>
-                      <span className="w-20 text-right flex-shrink-0">
-                        {g.step === "price" ? (
-                          <button onClick={() => resyncPrices(`${j.id}|price`, s.store, [j], s.currency)} disabled={!!busy} className="text-[11.5px] disabled:opacity-40" style={link}>{busy === `${j.id}|price` ? "Setting…" : "Set price"}</button>
-                        ) : g.step === "draft" ? (
-                          <button onClick={() => runSteps(`${j.id}|draft`, [j], "draft")} disabled={!!busy} className="text-[11.5px] disabled:opacity-40" style={link}>{busy === `${j.id}|draft` ? "Making…" : "Make draft"}</button>
-                        ) : ["check", "error", "writing"].includes(g.step) ? (
-                          <Link href="/product-importer" className="text-[11.5px]" style={link}>Importer →</Link>
-                        ) : shopify(j)}
-                      </span>
-                    </div>
-                  ))}
+                  {g.jobs.map((j) => {
+                    const img = j.before?.images?.[0]
+                    return (
+                      <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]">
+                        {img ? <img src={img} alt="" className="w-7 h-7 rounded object-cover flex-shrink-0" /> : <div className="w-7 h-7 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
+                        <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
+                        <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>
+                          {g.step === "price" ? <>{money(j.price, s.currency)} → <span style={{ color: "#64b5ff" }}>{money(j.quote?.sale, s.currency)}</span></> : money(j.price, s.currency)}
+                        </span>
+                        {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
+                      </div>
+                    )
+                  })}
                   {g.step === "error" && g.jobs.some((j) => j.error) && <div className="pl-10 text-[11px]" style={{ color: "#ff6961" }}>{Array.from(new Set(g.jobs.map((j) => j.error).filter(Boolean))).join(" · ").slice(0, 300)}</div>}
                 </div>
               ))}
@@ -441,7 +385,7 @@ export default function ProductLaunchPage() {
                     <span className="w-24 flex-shrink-0" style={{ color: "var(--text-dim)" }}>{dayLabel(ams(new Date(j.published_at!)))}</span>
                     <span className="truncate flex-1" style={{ color: "var(--text)" }}>{titleOf(j)}</span>
                     <span className="flex-shrink-0" style={{ color: "var(--text-dim)" }}>{money(j.price, s.currency)}</span>
-                    {shopify(j)}
+                    {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                   </div>
                 ))}
               </div>
@@ -450,6 +394,36 @@ export default function ProductLaunchPage() {
         </Panel>
         )
       })}
+
+      {/* The batch plan per day (Product Ideas → Plan the next upload), folded away */}
+      {loaded && (
+        <details className="mt-2 mb-6">
+          <summary className="cursor-pointer text-[12.5px]" style={{ color: "var(--text-muted)" }}>Batch plan for the next 7 days (products planned per go-live day)</summary>
+          <div className="overflow-x-auto mt-2">
+            <table className="w-full text-[12.5px]">
+              <thead>
+                <tr style={{ color: "var(--text-dim)" }}>
+                  <th className="text-left py-1.5 pr-3 font-medium">Store</th>
+                  {week.map((d) => <th key={d} className="text-center py-1.5 px-1 font-medium">{dayLabel(d).replace(/ \w+$/, "")}</th>)}
+                  <th className="text-left py-1.5 pl-3 font-medium">Plan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stores.map((s) => (
+                  <tr key={s.store} style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                    <td className="py-2 pr-3 font-semibold" style={{ color: "var(--text)" }}>{s.store}</td>
+                    {week.map((d) => {
+                      const n = s.plannedOn(d)
+                      return <td key={d} className="text-center py-2 px-1 tabular-nums" style={{ color: n >= limit ? "#30d158" : n > 0 ? "#facc15" : "var(--text-dim)" }}>{n}/{limit}</td>
+                    })}
+                    <td className="py-2 pl-3"><Link href={`/opportunities?plan=${encodeURIComponent(s.store)}`} style={{ color: "#64b5ff" }}>Plan a batch →</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </PageShell>
   )
 }

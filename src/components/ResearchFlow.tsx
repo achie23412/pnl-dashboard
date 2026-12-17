@@ -1,7 +1,8 @@
 "use client"
-// The product research chain, shown on its 4 pages so each page says where it sits:
+// The product chain, shown on its pages so each page says where it sits and links to the others:
 // Competitors (who we watch) → Find Competitors (find more) → Seasons (when) → Product Ideas (exactly what to list)
-// → Product Importer (write the listing, GMC check, Shopify draft, publish).
+// → Product Importer (write, check, Shopify draft) → Ready for Quotation (USAdrop's price) → Product Launch (go live).
+// Owner, 17 Dec 2026: "make that linked … via there i go back a step to other pages to fix it".
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
@@ -10,7 +11,9 @@ const STEPS = [
   { href: "/keyword-maker", label: "Find Competitors", job: "find more stores" },
   { href: "/season-board", label: "Seasons", job: "when to list" },
   { href: "/opportunities", label: "Product Ideas", job: "exactly what to list" },
-  { href: "/product-importer", label: "Product Importer", job: "write, check and publish" },
+  { href: "/product-importer", label: "Product Importer", job: "write, check, draft" },
+  { href: "/quotations", label: "Ready for Quotation", job: "USAdrop's price" },
+  { href: "/product-launch", label: "Product Launch", job: "what each store needs, go live" },
 ]
 
 export function ResearchFlow() {

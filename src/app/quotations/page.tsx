@@ -6,6 +6,7 @@
 // (30% COGS) and compare-at, a listing can be a Shopify draft before that (competitor's price) and goes live once quoted.
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
+import { ResearchFlow } from "@/components/ResearchFlow"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { downloadXlsx, type XlsxCell, type XlsxColumn } from "@/lib/xlsx-write"
@@ -422,6 +423,13 @@ export default function QuotationsPage() {
   const [urls, setUrls] = useState("")
   const [busy, setBusy] = useState("")
   const [tab, setTab] = useState<"new" | "live">("live")
+  // ?tab=new|live and ?store=… (links from Product Launch: "waiting for USAdrop's price")
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search)
+    const t = sp.get("tab"), st = sp.get("store")
+    if (t === "new" || t === "live") setTab(t)
+    if (st && (STORES as readonly string[]).includes(st)) setStore(st)
+  }, [])
   const [liveNeeds, setLiveNeeds] = useState(0)
   const [ver, setVer] = useState(0)
   // Live products that sold in the last 30 days and have no USAdrop price: USAdrop quotes them after the new listings
@@ -511,6 +519,7 @@ export default function QuotationsPage() {
         </div>
       ) : undefined}
     >
+      <ResearchFlow />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <div className="flex gap-1 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
