@@ -14,7 +14,9 @@ import { launchCompareAt, end495 } from "@/lib/sale-cap"
 import { setPrice } from "@/lib/product-apply"
 import { shopifyGql } from "@/lib/gmc-health"
 import { loadSchedule } from "@/lib/upload-schedule"
-import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings } from "@/lib/product-quotes"
+import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
+import { importSheetQuotes } from "@/lib/usadrop-quote-sheet"
+import { revalidateTag } from "next/cache"
 import { STORE_CURRENCY } from "@/lib/currency"
 
 export const maxDuration = 120 // a draft now also copies the size chart and picks collections
@@ -331,15 +333,29 @@ export async function PATCH(req: NextRequest) {
   // in Shopify (still draft, read back), and the quote becomes the product's USAdrop price. Live products are never touched.
   // { only: [ids] } (owner, 17 Dec 2026: "show it changing the prices and before and after"): just those listings, one at a
   // time from Product Launch, each read from Shopify before and after; the slow whole-list work is skipped.
+  // { sheet: true } = Check all quotes on Product Launch (owner, 17 Dec 2026: "add a button to check all quotes. so we can
+  // change … our products that are still in draft and fix the prices before putting them live"): USAdrop's sheet is read
+  // first (what the 2-hourly run does), then every draft is compared with its quote.
+  // Live before the quote (owner, 17 Dec 2026: "let me skip the usadrop quotation then we will just change the price after
+  // we do got the quote later again"): a product put live from here while its quote was still open gets the quote price
+  // too, once USAdrop answers. That is a price change in the feed: checked against the 20% max and logged. Products put
+  // live after their quote, or live without a link to their quote, are never touched here.
   if (body.action === "quote_resync") {
     const db = getServiceClient()
     const onlyIds = Array.isArray(body.only) ? (body.only as unknown[]).map(Number).filter(Number.isFinite) : null
-    let sel = db.from("listing_jobs").select("*").in("status", ["approved", "in_shopify"])
+    let sheet: { quoted: number; no_stock: number; problems: string[] } | { error: string } | null = null
+    if (body.sheet === true && !onlyIds) {
+      sheet = await importSheetQuotes().then((r) => {
+        if (r.cogs || r.live.length) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
+        return { quoted: r.quoted.length, no_stock: r.no_stock.length, problems: r.problems.slice(0, 10) }
+      }, (x) => ({ error: x instanceof Error ? x.message : String(x) }))
+    }
+    let sel = db.from("listing_jobs").select("*").in("status", ["approved", "in_shopify", "published"])
     if (onlyIds) sel = sel.in("id", onlyIds.length ? onlyIds : [-1])
     const { data: js, error: e } = await sel
     if (e) return NextResponse.json({ error: e.message }, { status: 500 })
     const jobs = (js || []) as Job[]
-    const asked = onlyIds ? 0 : await askQuotes(jobs).catch(() => 0)
+    const asked = onlyIds ? 0 : await askQuotes(jobs.filter((j) => j.status !== "published")).catch(() => 0)
     const quoteList = await loadQuotes()
     // Drafts and live products made before USAdrop quoted them: a quote that's in now becomes their COGS
     const cogs = onlyIds ? 0 : await quoteCogsForListings(quoteList).catch(() => 0)
@@ -347,13 +363,18 @@ export async function PATCH(req: NextRequest) {
     const quotes = new Map(quoteList.map((q) => [q.id, q]))
     const rates = await usdRates()
     const applyIds = Array.isArray(body.apply) ? new Set(body.apply.map(Number)) : null
-    type Row = { id: number; store: string; title: string; shopify: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; after_price?: number | null; after_compare?: number | null; status: string; done?: string; error?: string }
+    type Row = { id: number; store: string; title: string; shopify: string; live: boolean; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; after_price?: number | null; after_compare?: number | null; status: string; done?: string; error?: string }
     const rows: Row[] = []
-    for (const j of jobs.filter((x) => x.status === "in_shopify" && x.shopify_product_id)) {
+    // Put live from here while its quote was open: still waiting, or quoted after it went live
+    const liveBeforeQuote = (j: Job, q: ProductQuote | undefined) =>
+      j.status === "published" && !!j.published_at && !!q && (q.status === "waiting" || (!!q.quoted_at && q.quoted_at > j.published_at))
+    for (const j of jobs.filter((x) => x.shopify_product_id && (x.status === "in_shopify" || liveBeforeQuote(x, quotes.get(quoteKey(x.store, x.source_url)))))) {
       const pid = String(j.shopify_product_id).split("/").pop()!
       const q = quotes.get(quoteKey(j.store, j.source_url))
-      const row: Row = { id: j.id, store: j.store, title: j.after?.title || j.before?.title || "", shopify: pid, now_price: null, now_compare: null, new_price: null, new_compare: null, status: "" }
+      const live = j.status === "published"
+      const row: Row = { id: j.id, store: j.store, title: j.after?.title || j.before?.title || "", shopify: pid, live, now_price: null, now_compare: null, new_price: null, new_compare: null, status: "" }
       rows.push(row)
+      if (live && q?.status === "waiting") { row.status = "waiting for USAdrop's quote"; continue }
       try {
         const d: { product: { status: string; variants: { nodes: { price: string; compareAtPrice: string | null }[] } } | null } = await shopifyGql(j.store,
           `query($id: ID!) { product(id: $id) { status variants(first: 1) { nodes { price compareAtPrice } } } }`, { id: `gid://shopify/Product/${pid}` })
@@ -361,9 +382,10 @@ export async function PATCH(req: NextRequest) {
         const v = d.product.variants.nodes[0]
         row.now_price = v ? Number(v.price) : null
         row.now_compare = v && Number(v.compareAtPrice) ? Number(v.compareAtPrice) : null
-        if (d.product.status !== "DRAFT") { row.status = `${d.product.status.toLowerCase()}: not changed here (only drafts)`; continue }
+        if (!live && d.product.status !== "DRAFT") { row.status = `${d.product.status.toLowerCase()}: not changed here (only drafts)`; continue }
+        if (live && d.product.status !== "ACTIVE") { row.status = `${d.product.status.toLowerCase()} in Shopify now: not changed here`; continue }
         if (!q) { row.status = "no USAdrop quote"; continue }
-        if (q.in_stock === false || q.status === "no_stock") { row.status = "USAdrop: not in stock"; continue }
+        if (q.in_stock === false || q.status === "no_stock") { row.status = live ? "USAdrop: not in stock, but it is live: put it back to draft" : "USAdrop: not in stock"; continue }
         if (q.status !== "quoted") { row.status = "waiting for USAdrop's quote"; continue }
         const p = priceFromQuote(q, rates)
         if (!p) { row.status = "quote has no price"; continue }
@@ -371,8 +393,19 @@ export async function PATCH(req: NextRequest) {
         const same = row.now_price != null && Math.abs(row.now_price - p.sale) < 0.005 && Math.abs((row.now_compare || 0) - (p.compare_at || 0)) < 0.005
         row.status = same ? "matches the quote" : "change"
         if (!same && applyIds?.has(j.id)) {
+          // A live product's price is a feed change: within the day's 20% max, logged for the feed %
+          if (live) {
+            const room = await feedRoom(j.store, pid, "price")
+            if (!room.ok) { row.error = room.error; continue }
+          }
           await setPrice(j.store, pid, row.now_price || 0, p.sale, p.compare_at)
-          await db.from("usadrop_prices").upsert({ store: j.store, product_id: pid, title: row.title, price_usd: q.unit_usd, updated_at: new Date().toISOString(), updated_by: "listing-quote" }, { onConflict: "store,product_id" }).then(() => clearUsadropPrices(), () => {})
+          if (live) {
+            await logFeedChange({ store: j.store, product_id: pid, title: row.title, kind: "price", old_value: row.now_price != null ? row.now_price.toFixed(2) : null, new_value: p.sale.toFixed(2), reason: "USAdrop quoted it after it went live: price set to the quote (28-32% COGS)" })
+            // Same table as Price Suggestions, so its 7-day wait sees this change
+            if (row.now_price) await db.from("price_changes").insert({ product_name: row.title || pid, store: j.store, old_price: row.now_price, new_price: p.sale, change_pct: Math.round(((p.sale - row.now_price) / row.now_price) * 1000) / 10, rule: "usadrop_quote", status: "applied", applied_at: new Date().toISOString() }).then(() => undefined, () => undefined)
+          }
+          // The quote becomes its USAdrop price; a live product keeps a USAdrop price it already has (locked, 13 Dec 2026)
+          await db.from("usadrop_prices").upsert({ store: j.store, product_id: pid, title: row.title, price_usd: q.unit_usd, updated_at: new Date().toISOString(), updated_by: "listing-quote" }, { onConflict: "store,product_id", ignoreDuplicates: live }).then(() => clearUsadropPrices(), () => {})
           await db.from("listing_jobs").update({ price: p.sale, updated_at: new Date().toISOString() }).eq("id", j.id)
           // After: what Shopify has now (setPrice already checked every variant)
           const a: { product: { variants: { nodes: { price: string; compareAtPrice: string | null }[] } } | null } = await shopifyGql(j.store,
@@ -380,12 +413,12 @@ export async function PATCH(req: NextRequest) {
           const av = a.product?.variants.nodes[0]
           row.after_price = av ? Number(av.price) : null
           row.after_compare = av && Number(av.compareAtPrice) ? Number(av.compareAtPrice) : null
-          row.done = `set to ${p.sale.toFixed(2)}${p.compare_at ? `, compare-at ${p.compare_at.toFixed(2)}` : ", no compare-at"} (read back from Shopify)`
+          row.done = `set to ${p.sale.toFixed(2)}${p.compare_at ? `, compare-at ${p.compare_at.toFixed(2)}` : ", no compare-at"} (read back from Shopify${live ? "; counted toward the feed %" : ""})`
           row.status = "changed"
         }
       } catch (x) { row.error = x instanceof Error ? x.message : String(x) }
     }
-    return NextResponse.json({ ok: true, asked, cogs, approved: jobs.filter((j) => j.status === "approved").length, rows, rate_date: rates.date })
+    return NextResponse.json({ ok: true, asked, cogs, sheet, approved: jobs.filter((j) => j.status === "approved").length, rows, rate_date: rates.date })
   }
   // { action: "reprice", ids }: set the competitor-based price on listings that aren't in Shopify yet.
   // { action: "reprice", auto: true }: every listing not in Shopify yet whose price is still the old rounded-up one
@@ -430,7 +463,8 @@ export async function PATCH(req: NextRequest) {
     // max 70%), and the quote becomes the product's USAdrop price. Not quoted yet (owner, 17 Dec 2026: "make me able
     // to put them in draft and still resync cog later"): the draft goes in at the competitor-based price on the card;
     // once USAdrop quotes it, the quote becomes its COGS (quotations "quote") and Resync USAdrop quotes → Apply sets
-    // the quote price on the draft. It goes live only once quoted ("publish" below). Not in stock = no draft.
+    // the quote price on the draft. It may go live before the quote (17 Dec 2026, "publish" below); Check all quotes on
+    // Product Launch then sets the quote price on the live product. Not in stock = no draft.
     const quotes = await loadQuotes()
     const qk = quoteKey(j.store, j.source_url)
     let quote = quotes.find((x) => x.id === qk)
@@ -522,11 +556,12 @@ export async function PATCH(req: NextRequest) {
       }
       case "publish": {
         if (j.status !== "in_shopify" || !j.shopify_product_id) throw new Error("Create the Shopify draft first")
-        // A draft made before USAdrop quoted it goes live only once quoted (Kevin + owner, 12 Dec 2026: list once quoted),
-        // so Resync USAdrop quotes can still set its price: it only changes drafts.
+        // Before USAdrop's quote is fine (owner, 17 Dec 2026: "let me skip the usadrop quotation then we will just change
+        // the price after we do got the quote later again"; was: only once quoted, 12 Dec 2026). It goes live at the
+        // competitor-based price; Check all quotes on Product Launch sets the quote price once USAdrop answers.
         const pq = (await loadQuotes()).find((x) => x.id === quoteKey(j.store, j.source_url))
         if (pq && (pq.status === "no_stock" || pq.in_stock === false)) throw new Error("USAdrop says this product is not in stock: don't put it live")
-        if (pq && pq.status === "waiting") throw new Error("Waiting for USAdrop's quote: it can go live once quoted (then Resync USAdrop quotes → Apply puts the quote price on the draft first)")
+        const beforeQuote = !pq || pq.status === "waiting"
         // Quoted after the draft was made: it goes live at the quote price (28-32% COGS), never at the competitor-based
         // price (owner, 17 Dec 2026: "resync saleprice if we got the usadrop quote"). Within 28-32% = fine.
         if (pq && pq.status === "quoted" && j.price != null) {
@@ -549,7 +584,7 @@ export async function PATCH(req: NextRequest) {
         if (!room.ok) throw new Error(room.error)
         const channels = await publishInShopify(j.store, j.shopify_product_id)
         await logFeedChange({ store: j.store, product_id: pid, kind: "publish", old_value: "draft", new_value: "active", reason: "Listing workflow: published" })
-        return NextResponse.json(await update({ status: "published", published_at: now, error: null, notes: `Published to: ${channels.join(", ")}` }))
+        return NextResponse.json(await update({ status: "published", published_at: now, error: null, notes: `Published to: ${channels.join(", ")}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}` }))
       }
       default:
         return NextResponse.json({ error: "Unknown action" }, { status: 400 })

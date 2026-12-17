@@ -437,8 +437,8 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             )}
             {stage === "approved" && (unquotedDraftable > 0 || approvedJobs.length > draftable.length) && (
               <span className="text-[11.5px]" style={{ color: "#facc15" }}
-                title="Not quoted yet: they go in at the competitor's price; once USAdrop quotes them, the quote is their COGS and Resync USAdrop quotes puts the quote price on the draft. They go live once quoted.">
-                {unquotedDraftable > 0 && `${unquotedDraftable} not quoted yet (live once quoted)`}
+                title="Not quoted yet: they go in at the competitor's price; once USAdrop quotes them, the quote is their COGS and Check all quotes (Product Launch) sets the quote price. They can go live before the quote.">
+                {unquotedDraftable > 0 && `${unquotedDraftable} not quoted yet`}
                 {approvedJobs.length > draftable.length && `${unquotedDraftable > 0 ? " · " : ""}${approvedJobs.length - draftable.length} not in stock or no price`}
               </span>
             )}
@@ -871,7 +871,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
         {job.status === "approved" && (
           <>
             <button onClick={() => act("reopen")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(255,255,255,0.06)", "var(--text)")}>Back to check</button>
-            <button onClick={() => saveThen("draft")} disabled={!!busy || !draftReady(job)} title={quoteReady(job) ? "At USAdrop's quote price (28-32% COGS)" : draftReady(job) ? "Not quoted yet: at the competitor's price. Once USAdrop quotes it, the quote is its COGS and Resync USAdrop quotes puts the quote price on the draft. It goes live once quoted." : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : "Set a price first"} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#0ea5e9", "#fff")}>
+            <button onClick={() => saveThen("draft")} disabled={!!busy || !draftReady(job)} title={quoteReady(job) ? "At USAdrop's quote price (28-32% COGS)" : draftReady(job) ? "Not quoted yet: at the competitor's price. Once USAdrop quotes it, the quote is its COGS and Check all quotes (Product Launch) sets the quote price. It can go live before the quote." : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : "Set a price first"} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#0ea5e9", "#fff")}>
               {busy === "draft" ? "Creating…" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : quoteReady(job) ? "Put in Shopify as draft" : "Put in Shopify as draft (competitor price)"}
             </button>
           </>

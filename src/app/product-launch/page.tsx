@@ -10,8 +10,13 @@
 //     are ticked from the top; the owner changes the ticks and puts them live (owner, 17 Dec 2026: "always 10 a day … I
 //     can just manually [pick] what 10 products to put live but still rank them in what order is recommended most
 //     based on data"). Publishing uses the Product Importer's own step (one by one, max 10 per store per day, the feed
-//     limit, only once quoted and at the quote price).
+//     limit; quoted = at the quote price, not quoted yet = at its current price until Check all quotes sets it).
 //   - On the way: the rest, ranked the same way, grouped by what it still needs, with Make drafts / Resync sale price.
+//   - Before USAdrop's quote (owner, 17 Dec 2026: "let me skip the usadrop quotation then we will just change the price
+//     after we do got the quote later again"): a Shopify draft can go live at its competitor-based price; Check all
+//     quotes reads USAdrop's sheet and lists every draft, and every product put live before its quote, whose price must
+//     change to the quote (before → after), to set in one go. Each store shows today's feed % (owner: "these all count
+//     as a feed change also add feed %"): going live and a live price change both count; the ticks stop at the 20% max.
 // Per-store needs list (owner, 17 Dec 2026: "make it simple so i can see easily what stores need products and via there
 // i go back a step to other pages to fix it"): each store card says how many products are coming (red under 10 = one
 // day of 10, amber under 20) and lists what the products still wait for, each line with the page that fixes it
@@ -63,10 +68,12 @@ function needsPrice(j: Job): boolean {
   return Math.abs(now - q.sale) >= 0.005
 }
 
+// No USAdrop quote yet: it can still go live (at the competitor-based price); Check all quotes sets the quote price later
+const noQuote = (j: Job) => !j.quote || j.quote.status === "waiting"
 // Where a product is on its way to live
-type Step = "ready" | "price" | "quote" | "no_stock" | "draft" | "check" | "writing" | "error"
+type Step = "ready" | "price" | "no_stock" | "draft" | "check" | "writing" | "error"
 function stepOf(j: Job): Step {
-  if (j.status === "in_shopify") return j.quote?.status === "no_stock" ? "no_stock" : j.quote?.status === "waiting" ? "quote" : needsPrice(j) ? "price" : "ready"
+  if (j.status === "in_shopify") return j.quote?.status === "no_stock" ? "no_stock" : needsPrice(j) ? "price" : "ready"
   if (j.status === "approved") return "draft"
   if (j.status === "error") return "error"
   if (j.status === "working") return "writing"
@@ -76,14 +83,14 @@ function stepOf(j: Job): Step {
 const STEP: Record<Step, { label: string; short: string; color: string }> = {
   ready: { label: "Ready to go live", short: "ready", color: "#30d158" },
   price: { label: "Quoted: update the sale price first", short: "new sale price", color: "#64b5ff" },
-  quote: { label: "Draft made, waiting for USAdrop's quote", short: "waiting for quote", color: "#facc15" },
   draft: { label: "Approved, no Shopify draft yet", short: "no draft yet", color: "#64b5ff" },
   check: { label: "To check in the Product Importer", short: "to check", color: "#94a3b8" },
   writing: { label: "Listing being written", short: "being written", color: "#94a3b8" },
   error: { label: "Error in the Product Importer", short: "error", color: "#ff6961" },
   no_stock: { label: "Not in stock at USAdrop", short: "not in stock", color: "#ff6961" },
 }
-const ORDER: Step[] = ["ready", "price", "quote", "draft", "check", "writing", "error", "no_stock"]
+const ORDER: Step[] = ["ready", "price", "draft", "check", "writing", "error", "no_stock"]
+type Room = { used: number; limit: number; hard: number; hardLeft: number; pct: number; hardPct: number }
 
 export default function ProductLaunchPage() {
   const [jobs, setJobs] = useState<Job[]>([])
@@ -97,11 +104,13 @@ export default function ProductLaunchPage() {
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null)
   const [storeF, setStoreF] = useState<string>("all")
+  const [feed, setFeed] = useState<Record<string, Room>>({})
 
   const load = useCallback(async () => {
     try {
       const get = (u: string) => fetch(u, { cache: "no-store" }).then(async (r) => { const t = await r.text(); try { return JSON.parse(t) } catch { throw new Error(`${u} answered ${r.status}`) } })
-      const [lw, us, ti] = await Promise.all([get("/api/listing-workflow"), get("/api/upload-schedule").catch(() => null), get("/api/opportunities/to-importer").catch(() => null)])
+      const [lw, us, ti, fw] = await Promise.all([get("/api/listing-workflow"), get("/api/upload-schedule").catch(() => null), get("/api/opportunities/to-importer").catch(() => null), get("/api/feed-watch").catch(() => null)])
+      setFeed((fw?.room || {}) as Record<string, Room>)
       if (lw.error) throw new Error(lw.error)
       setJobs((lw.jobs || []) as Job[])
       setPublishedToday(lw.publishedToday || {})
@@ -151,16 +160,20 @@ export default function ProductLaunchPage() {
     const weekAgo = Date.now() - 7 * 86400000
     const recent = jobs.filter((j) => j.store === store && j.status === "published" && j.published_at && Date.parse(j.published_at) >= weekAgo)
       .sort((a, b) => String(b.published_at).localeCompare(String(a.published_at)))
+    // Going live is a feed change: the day's places are also capped by the feed's 20% max (GMC Health counter)
+    const room = feed[store] || null
+    const left = Math.max(0, Math.min(limit - liveToday, room ? room.hardLeft : Infinity))
     return {
-      store, open, count, ranks, ready, coming, recent, plannedOn, lastPlanned, emptyDays, liveToday, left: Math.max(0, limit - liveToday),
+      store, open, count, ranks, ready, coming, recent, plannedOn, lastPlanned, emptyDays, liveToday, left, room,
+      feedCapped: !!room && room.hardLeft < limit - liveToday, unquoted: ready.filter(noQuote).length,
       waiting: (waiting[store] || []).length, gaps: short[store]?.items || [], currency: STORE_CURRENCY[store] || "USD",
     }
-  }), [jobs, sched, short, waiting, publishedToday, limit, today, week, rankData])
+  }), [jobs, sched, short, waiting, publishedToday, limit, today, week, rankData, feed])
 
   const totals = useMemo(() => ({
     ready: stores.reduce((n, s) => n + s.count.ready, 0),
     price: stores.reduce((n, s) => n + s.count.price, 0),
-    quote: stores.reduce((n, s) => n + s.count.quote, 0),
+    unquoted: stores.reduce((n, s) => n + s.unquoted, 0),
     coming: stores.reduce((n, s) => n + s.count.draft + s.count.check + s.count.writing + s.waiting, 0),
     live: stores.reduce((n, s) => n + s.liveToday, 0),
     needBatch: stores.filter((s) => s.emptyDays.length > 0).length,
@@ -186,8 +199,10 @@ export default function ProductLaunchPage() {
   }
   const publish = (key: string, store: string, list: Job[]) => {
     if (!list.length) return
-    const names = list.map((j, i) => `${i + 1}. ${titleOf(j).slice(0, 70)}`).join("\n")
-    if (!window.confirm(`Put ${list.length === 1 ? "this product" : `these ${list.length} products`} live in ${store} now?\n\n${names}\n\nMax ${limit} per store per day; the feed limit is checked per product.`)) return
+    const names = list.map((j, i) => `${i + 1}. ${titleOf(j).slice(0, 70)}${noQuote(j) ? " (no USAdrop quote yet)" : ""}`).join("\n")
+    const unq = list.filter(noQuote).length
+    const room = feed[store]
+    if (!window.confirm(`Put ${list.length === 1 ? "this product" : `these ${list.length} products`} live in ${store} now?\n\n${names}\n\n${unq ? `${unq} not quoted by USAdrop yet: they go live at the price they have now. Once USAdrop answers, Check all quotes sets the quote price (a price change, counted toward the feed %).\n\n` : ""}Each one counts toward today's feed changes${room ? ` (now ${room.used} of ${room.limit}, max ${room.hard})` : ""}. Max ${limit} per store per day.`)) return
     runSteps(key, list, "publish").then(() => resetPicks(store))
   }
 
@@ -195,31 +210,54 @@ export default function ProductLaunchPage() {
   // live products are never touched). A confirm lists every change first. One product at a time, so the list below shows
   // each price changing: before (read from Shopify) → after (read back) (owner, 17 Dec 2026: "show it changing the prices
   // and before and after").
-  type PriceRow = { id: number; title: string; before: number | null; beforeCmp: number | null; target: number | null; after: number | null; afterCmp: number | null; state: "waiting" | "setting" | "done" | "not"; note?: string }
-  const [priceRun, setPriceRun] = useState<{ store: string; currency: string; rows: PriceRow[]; finished: boolean } | null>(null)
-  const resyncPrices = async (key: string, store: string, list: Job[], currency: string) => {
-    if (!list.length) return
-    const lines = list.map((j, i) => `${i + 1}. ${titleOf(j).slice(0, 60)}: ${money(priceNow(j), currency)} → ${money(j.quote?.sale, currency)}`).join("\n")
-    if (!window.confirm(`Set USAdrop's quote price (28-32% COGS) on ${list.length === 1 ? "this draft" : `these ${list.length} drafts`} in ${store}?\n\n${lines}\n\nOnly products that are still a draft in Shopify change; each price is read back from Shopify.`)) return
+  type PriceRow = { id: number; store: string; title: string; currency: string; live: boolean; before: number | null; beforeCmp: number | null; target: number | null; after: number | null; afterCmp: number | null; state: "waiting" | "setting" | "done" | "not"; note?: string }
+  const [priceRun, setPriceRun] = useState<{ label: string; rows: PriceRow[]; finished: boolean } | null>(null)
+  type PriceItem = { id: number; store: string; title: string; live: boolean; before: number | null; target: number | null }
+  // Sets the quote price one product at a time (server: drafts, and live products put live before their quote with the
+  // feed check), so the list shows each price changing
+  const runPrices = async (key: string, label: string, items: PriceItem[]): Promise<boolean> => {
+    if (!items.length) return false
+    const cur = (st: string) => STORE_CURRENCY[st] || "USD"
+    const lines = items.map((x, i) => `${i + 1}. ${x.store === label ? "" : `${x.store}: `}${x.title.slice(0, 55)}${x.live ? " (live)" : ""}: ${money(x.before, cur(x.store))} → ${money(x.target, cur(x.store))}`).join("\n")
+    const liveN = items.filter((x) => x.live).length
+    if (!window.confirm(`Set USAdrop's quote price (28-32% COGS) on ${items.length === 1 ? "this product" : `these ${items.length} products`}?\n\n${lines}\n\n${liveN ? `${liveN} live: each is a price change in the feed, counted toward today's feed % (stops at the 20% max). ` : ""}Each price is read back from Shopify.`)) return false
     setBusy(key)
     setMsg(null)
-    let rows: PriceRow[] = list.map((j) => ({ id: j.id, title: titleOf(j), before: priceNow(j), beforeCmp: null, target: j.quote?.sale ?? null, after: null, afterCmp: null, state: "waiting" }))
-    const put = (id: number, p: Partial<PriceRow>) => { rows = rows.map((r) => (r.id === id ? { ...r, ...p } : r)); setPriceRun({ store, currency, rows, finished: false }) }
-    setPriceRun({ store, currency, rows, finished: false })
-    for (const j of list) {
-      put(j.id, { state: "setting" })
-      const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quote_resync", apply: [j.id], only: [j.id] }) })
-        .then((x) => x.json()).catch((e) => ({ error: String(e) }))
-      const row = ((r?.rows || []) as { id: number; status: string; now_price: number | null; now_compare: number | null; new_price: number | null; after_price?: number | null; after_compare?: number | null; done?: string; error?: string }[]).find((x) => x.id === j.id)
-      if (r?.error || !row) put(j.id, { state: "not", note: r?.error || "not found as a Shopify draft" })
-      else put(j.id, {
-        before: row.now_price, beforeCmp: row.now_compare, target: row.new_price ?? j.quote?.sale ?? null,
+    let rows: PriceRow[] = items.map((x) => ({ id: x.id, store: x.store, title: x.title, currency: cur(x.store), live: x.live, before: x.before, beforeCmp: null, target: x.target, after: null, afterCmp: null, state: "waiting" }))
+    const put = (id: number, p: Partial<PriceRow>) => { rows = rows.map((r) => (r.id === id ? { ...r, ...p } : r)); setPriceRun({ label, rows, finished: false }) }
+    setPriceRun({ label, rows, finished: false })
+    for (const x of items) {
+      put(x.id, { state: "setting" })
+      const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quote_resync", apply: [x.id], only: [x.id] }) })
+        .then((y) => y.json()).catch((e) => ({ error: String(e) }))
+      const row = ((r?.rows || []) as { id: number; status: string; now_price: number | null; now_compare: number | null; new_price: number | null; after_price?: number | null; after_compare?: number | null; done?: string; error?: string }[]).find((y) => y.id === x.id)
+      if (r?.error || !row) put(x.id, { state: "not", note: r?.error || "not found in Shopify" })
+      else put(x.id, {
+        before: row.now_price, beforeCmp: row.now_compare, target: row.new_price ?? x.target,
         after: row.done ? row.after_price ?? null : row.now_price, afterCmp: row.done ? row.after_compare ?? null : row.now_compare,
         state: row.done || row.status === "matches the quote" ? "done" : "not",
-        note: row.done ? "read back from Shopify" : row.status === "matches the quote" ? "already the quote price" : row.error || row.status,
+        note: row.done ? `read back from Shopify${x.live ? " · counted in the feed %" : ""}` : row.status === "matches the quote" ? "already the quote price" : row.error || row.status,
       })
     }
-    setPriceRun({ store, currency, rows, finished: true })
+    setPriceRun({ label, rows, finished: true })
+    setBusy(null)
+    load()
+    return true
+  }
+  const resyncPrices = (key: string, store: string, list: Job[]) =>
+    runPrices(key, store, list.map((j) => ({ id: j.id, store, title: titleOf(j), live: false, before: priceNow(j), target: j.quote?.sale ?? null })))
+
+  // Check all quotes: USAdrop's sheet read now, then every draft (and every product put live before its quote) compared
+  // with its quote. Nothing changes until "Set … prices".
+  type CheckRow = { id: number; store: string; title: string; live: boolean; now_price: number | null; new_price: number | null; status: string; error?: string }
+  const [check, setCheck] = useState<{ rows: CheckRow[]; sheet: { quoted: number; no_stock: number; problems: string[] } | { error: string } | null } | null>(null)
+  const checkQuotes = async () => {
+    setBusy("check")
+    setMsg(null)
+    const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quote_resync", sheet: true }) })
+      .then((x) => x.json()).catch((e) => ({ error: String(e) }))
+    if (r?.error) setMsg({ text: `Couldn't check the quotes: ${r.error}`, error: true })
+    else setCheck({ rows: (r.rows || []) as CheckRow[], sheet: r.sheet ?? null })
     setBusy(null)
     load()
   }
@@ -254,9 +292,10 @@ export default function ProductLaunchPage() {
       title="Product Launch"
       breadcrumb="Front end"
       description="Per store: does it have enough products coming, what is each product still waiting for, and where you fix that. Every line links to the page that does it."
+      actions={<Button size="sm" onClick={checkQuotes} disabled={!!busy} title="Reads USAdrop's quote sheet now, then lists every draft (and every product put live before its quote) whose price must change to the quote. Nothing changes until you set them.">{busy === "check" ? "Checking quotes…" : "Check all quotes"}</Button>}
       stats={[
         { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: `${totals.live} put live today (max ${limit} per store)`, color: "#30d158" },
-        { label: "Waiting for USAdrop's price", value: loaded ? String(totals.quote) : "…", sub: "fix in Ready for Quotation", color: "#facc15" },
+        { label: "Ready, not quoted yet", value: loaded ? String(totals.unquoted) : "…", sub: "can go live; Check all quotes sets USAdrop's price later", color: "#facc15" },
         { label: "Stores needing products", value: loaded ? String(needProducts) : "…", sub: `fewer than ${2 * limit} coming (2 days of ${limit})`, color: needProducts ? "#ff9f0a" : undefined },
       ]}
     >
@@ -271,7 +310,7 @@ export default function ProductLaunchPage() {
           <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(100,181,255,0.05)", border: "1px solid rgba(100,181,255,0.2)" }}>
             <div className="flex items-center gap-3 mb-1">
               <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
-                {priceRun.store}: sale prices {priceRun.finished ? "set" : "being set"} · {set} of {priceRun.rows.length} done{not ? ` · ${not} not changed` : ""}
+                {priceRun.label}: sale prices {priceRun.finished ? "set" : "being set"} · {set} of {priceRun.rows.length} done{not ? ` · ${not} not changed` : ""}
               </span>
               <span className="flex-1" />
               {priceRun.finished && <button onClick={() => setPriceRun(null)} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>}
@@ -280,13 +319,15 @@ export default function ProductLaunchPage() {
               {["Product", "Before", "", "After", ""].map((h, i) => <div key={i} className="py-1 pr-3 text-[11px]" style={{ color: "var(--text-dim)" }}>{h}</div>)}
               {priceRun.rows.map((r) => {
                 const tone = r.state === "done" ? "#30d158" : r.state === "not" ? "#ff9f0a" : r.state === "setting" ? "#64b5ff" : "var(--text-dim)"
-                const cmp = (c: number | null) => (c ? <span className="ml-1 line-through" style={{ color: "var(--text-dim)" }}>{money(c, priceRun.currency)}</span> : null)
+                const cmp = (c: number | null) => (c ? <span className="ml-1 line-through" style={{ color: "var(--text-dim)" }}>{money(c, r.currency)}</span> : null)
                 return [
-                  <div key={`${r.id}t`} className="py-1 pr-3 truncate" style={{ color: "var(--text)", borderTop: "1px solid rgba(255,255,255,0.04)" }} title={r.title}>{r.title}</div>,
-                  <div key={`${r.id}b`} className="py-1 pr-2 tabular-nums" style={{ color: "var(--text-muted)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>{money(r.before, priceRun.currency)}{cmp(r.beforeCmp)}</div>,
+                  <div key={`${r.id}t`} className="py-1 pr-3 truncate" style={{ color: "var(--text)", borderTop: "1px solid rgba(255,255,255,0.04)" }} title={r.title}>
+                    {r.store !== priceRun.label && <span style={{ color: "var(--text-dim)" }}>{r.store} · </span>}{r.live && <span className="mr-1 px-1 rounded text-[10px]" style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }}>live</span>}{r.title}
+                  </div>,
+                  <div key={`${r.id}b`} className="py-1 pr-2 tabular-nums" style={{ color: "var(--text-muted)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>{money(r.before, r.currency)}{cmp(r.beforeCmp)}</div>,
                   <div key={`${r.id}a`} className="py-1 pr-2" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>→</div>,
                   <div key={`${r.id}n`} className="py-1 pr-3 tabular-nums font-semibold" style={{ color: r.state === "done" ? "var(--text)" : "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>
-                    {r.state === "done" ? <>{money(r.after, priceRun.currency)}{cmp(r.afterCmp)}</> : r.state === "not" ? money(r.after ?? r.before, priceRun.currency) : money(r.target, priceRun.currency)}
+                    {r.state === "done" ? <>{money(r.after, r.currency)}{cmp(r.afterCmp)}</> : r.state === "not" ? money(r.after ?? r.before, r.currency) : money(r.target, r.currency)}
                   </div>,
                   <div key={`${r.id}s`} className="py-1 text-[11.5px]" style={{ color: tone, borderTop: "1px solid rgba(255,255,255,0.04)" }} title={r.note || ""}>
                     {r.state === "waiting" ? "waiting" : r.state === "setting" ? "setting in Shopify…" : r.state === "done" ? `✓ ${r.note}` : `not changed: ${(r.note || "").slice(0, 60)}`}
@@ -294,6 +335,54 @@ export default function ProductLaunchPage() {
                 ]
               })}
             </div>
+          </div>
+        )
+      })()}
+      {/* Check all quotes: what must change (before → after), what already has the quote price, what still waits */}
+      {check && (() => {
+        const change = check.rows.filter((r) => r.status === "change")
+        const matches = check.rows.filter((r) => r.status === "matches the quote")
+        const waitingQ = check.rows.filter((r) => r.status === "waiting for USAdrop's quote" || r.status === "no USAdrop quote")
+        const noStock = check.rows.filter((r) => /not in stock/.test(r.status))
+        const other = check.rows.filter((r) => !change.includes(r) && !matches.includes(r) && !waitingQ.includes(r) && !noStock.includes(r) && (r.error || !/not changed here/.test(r.status)))
+        const sh = check.sheet
+        const cur = (st: string) => STORE_CURRENCY[st] || "USD"
+        return (
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(250,204,21,0.04)", border: "1px solid rgba(250,204,21,0.2)" }}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1">
+              <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
+                Quotes checked · {change.length} price{change.length === 1 ? "" : "s"} to change · {matches.length} already at the quote · {waitingQ.length} still waiting for USAdrop
+              </span>
+              <span className="text-[11.5px]" style={{ color: sh && "error" in sh ? "#ff6961" : "var(--text-dim)" }}>
+                {sh ? ("error" in sh ? `USAdrop's sheet couldn't be read: ${sh.error}` : `USAdrop's sheet read: ${sh.quoted} new quote${sh.quoted === 1 ? "" : "s"}${sh.no_stock ? `, ${sh.no_stock} not in stock` : ""}`) : ""}
+              </span>
+              <span className="flex-1" />
+              {change.length > 0 && (
+                <Button size="sm" variant="primary" disabled={!!busy} onClick={() => runPrices("check|set", "All stores", change.map((r) => ({ id: r.id, store: r.store, title: r.title, live: r.live, before: r.now_price, target: r.new_price }))).then((ran) => { if (ran) setCheck(null) })}>
+                  {busy === "check|set" ? "Setting prices…" : `Set ${change.length} price${change.length === 1 ? "" : "s"}`}
+                </Button>
+              )}
+              <button onClick={() => setCheck(null)} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>
+            </div>
+            {change.map((r) => (
+              <div key={r.id} className="flex items-center gap-3 py-1 text-[12px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                <span className="w-28 flex-shrink-0 truncate" style={{ color: "var(--text-dim)" }}>{r.store}</span>
+                {r.live && <span className="px-1 rounded text-[10px] flex-shrink-0" style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }} title="Put live before USAdrop's quote: the new price counts toward the feed %">live</span>}
+                <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={r.title}>{r.title}</span>
+                <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(r.now_price, cur(r.store))} → <span className="font-semibold" style={{ color: "#64b5ff" }}>{money(r.new_price, cur(r.store))}</span></span>
+              </div>
+            ))}
+            {noStock.length > 0 && (
+              <div className="mt-1.5 text-[12px]" style={{ color: "#ff6961" }}>
+                Not in stock at USAdrop ({noStock.length}): {noStock.map((r) => `${r.store}: ${r.title.slice(0, 50)}${r.live ? " (live: put it back to draft)" : ""}`).join(" · ")}
+              </div>
+            )}
+            {other.length > 0 && (
+              <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>
+                Couldn&apos;t check: {other.map((r) => `${r.title.slice(0, 40)}: ${r.error || r.status}`).join(" · ").slice(0, 400)}
+              </div>
+            )}
+            {sh && !("error" in sh) && sh.problems.length > 0 && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>In USAdrop&apos;s sheet: {sh.problems.join(" · ").slice(0, 400)}</div>}
           </div>
         )
       })()}
@@ -323,14 +412,15 @@ export default function ProductLaunchPage() {
         if (sup.tone !== "green") todo.push({ n: null, step: 4, color: TONE[sup.tone], text: sup.n ? `Only ${sup.n} product${sup.n === 1 ? "" : "s"} coming: plan a new batch` : "Nothing coming: plan a new batch", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
         if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#ff6961" : "#94a3b8", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
         if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "approved, no Shopify draft yet (see why)", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
-        if (s.count.quote) todo.push({ n: s.count.quote, step: 6, color: "#facc15", text: "waiting for USAdrop's price", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
+        if (s.unquoted) todo.push({ n: s.unquoted, step: 6, color: "#facc15", text: "ready but not quoted by USAdrop yet: they can go live, the price follows the quote", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
         if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 4, color: "#ff6961", text: "not in stock at USAdrop: they won't go live, plan other products instead", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
         if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#64b5ff", text: "priced by USAdrop: put the new sale price on the draft", act: (
-          <Button size="sm" onClick={() => resyncPrices(`${s.store}|price`, s.store, priceAll, s.currency)} disabled={!!busy}>{busy === `${s.store}|price` ? "Setting prices…" : `Resync sale price (${priceAll.length})`}</Button>
+          <Button size="sm" onClick={() => resyncPrices(`${s.store}|price`, s.store, priceAll)} disabled={!!busy}>{busy === `${s.store}|price` ? "Setting prices…" : `Resync sale price (${priceAll.length})`}</Button>
         ) })
 
         return (
-        <Panel key={s.store} title={s.store} sub={`Live today: ${s.liveToday}/${limit}`}
+        <Panel key={s.store} title={s.store}
+          sub={<span>Live today: {s.liveToday}/{limit}{s.room && <> · <span title={`Feed changes today in ${s.store} (going live, price, title, draft, image and size-setting changes on live products). Target ${s.room.pct}% = ${s.room.limit} products, never over ${s.room.hardPct}% = ${s.room.hard}.`} style={{ color: s.room.used >= s.room.hard ? "#ff6961" : s.room.used >= s.room.limit ? "#ff9f0a" : undefined }}>Feed today: {s.room.used} of {s.room.limit} ({s.room.pct}%), max {s.room.hard} ({s.room.hardPct}%)</span></>}</span>}
           right={<span className="text-[12.5px] font-semibold px-2.5 py-1 rounded-full" style={{ background: `${TONE[sup.tone]}1f`, color: TONE[sup.tone] }}>
             {sup.tone === "red" ? "Needs products" : sup.tone === "amber" ? "Running low" : "Enough products"} · {sup.n} coming{sup.days ? ` (${sup.days} day${sup.days === 1 ? "" : "s"} of ${limit})` : ""}
           </span>}>
@@ -358,7 +448,7 @@ export default function ProductLaunchPage() {
                 <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold" style={{ background: "rgba(48,209,88,0.2)", color: "#30d158" }}>7</span>
                 <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
                 <span className="text-[12px]" style={{ color: "var(--text-muted)" }} title="Best first: Product Ideas score × what sells in that store × season. Hover a tag for the numbers.">
-                  {!s.left ? `Today's ${limit} are live. The next ones can go tomorrow.` : `best first · max ${s.left} today`}
+                  {!s.left ? (s.feedCapped ? `The feed's ${s.room?.hardPct}% max is reached today. The next ones can go tomorrow.` : `Today's ${limit} are live. The next ones can go tomorrow.`) : `best first · max ${s.left} today${s.feedCapped ? " (feed max)" : ""}`}
                 </span>
               </div>
               {/* The one selection bar for the ticked products (owner, 17 Dec 2026: "all same buttons but different places") */}
@@ -390,11 +480,16 @@ export default function ProductLaunchPage() {
                           ))}
                         </div>
                       </div>
-                      {/* Ready = the Shopify draft has USAdrop's quote price (read from Shopify on this load) */}
-                      <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={j.shop_price ? { background: "rgba(48,209,88,0.12)", color: "#30d158" } : { background: "rgba(255,255,255,0.06)", color: "var(--text-dim)" }}
+                      {/* Ready = the Shopify draft has USAdrop's quote price (read from Shopify on this load), or no quote yet */}
+                      {noQuote(j) ? (
+                        <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}
+                          title={`Not quoted by USAdrop yet: it goes live at the price it has now (competitor's price${j.shop_price ? `, ${money(j.shop_price.min, s.currency)} read from Shopify` : ""}). Once USAdrop answers, Check all quotes sets the quote price (28-32% COGS); on a live product that counts toward the feed %.`}>
+                          No quote yet
+                        </span>
+                      ) : <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={j.shop_price ? { background: "rgba(48,209,88,0.12)", color: "#30d158" } : { background: "rgba(255,255,255,0.06)", color: "var(--text-dim)" }}
                         title={`USAdrop quote $${j.quote?.unit_usd ?? "?"} → sale price ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).\n${j.shop_price ? `The Shopify draft has ${money(j.shop_price.min, s.currency)} (read from Shopify on this load).` : "Shopify couldn't be read just now: this is the price the dashboard last set."}`}>
                         {j.shop_price ? "USAdrop price" : "USAdrop price (not read from Shopify)"}
-                      </span>
+                      </span>}
                       <span className="text-[12px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
                       {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                     </div>
