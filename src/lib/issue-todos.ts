@@ -27,6 +27,8 @@ export type IssueInput = {
   gmcIssues?: { store: string; offer_id: string; title: string | null; issue_code: string; description: string | null }[] | null
   priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null }[] | null
   priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean }[] | null
+  // Open supplier cases and USAdrop Issues that wait on us (owner, 17 Dec 2026, Slack findings 5 and 8)
+  waitingOnUs?: { kind: "case" | "issue"; id: number; supplier: string; store: string | null; ref: string; status: string; since: string; customer_late?: boolean }[] | null
   usadrop?: {
     sheet: string | null; missing: { store: string; handle: string; title: string; variant: string; qty: number }[]
     // Orders USAdrop said in Slack it cancelled (supplier-cancels.ts) that Shopify still shows as not cancelled
@@ -514,6 +516,39 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       fix: "1. Open the USAdrop dashboard: My Orders → Quoted, and find the product's quote (product + shipping). 2. In Product Actions → Numbers, enter it as the product's USAdrop price. The P&L uses it from the next refresh.",
       href: "/product-actions?tab=numbers",
       hrefLabel: "Product Actions → Numbers",
+    })
+  }
+
+  // ---- Waiting for the customer for 2 days (Slack findings 5): Angel follows up, or offers what the policy says ----
+  const w = input.waitingOnUs || []
+  const custLate = w.filter((x) => x.kind === "case" && x.customer_late)
+  if (custLate.length) {
+    out.push({
+      key: keyOf("customer-late", "all", custLate.map((x) => x.id)),
+      title: `${plural(custLate.length, "order")} stuck 2+ days waiting for the customer or customer service`,
+      why: list(custLate.map((x) => `${x.ref}${x.store ? ` (${x.store})` : ""}`), 6),
+      source: "Supplier cases: waiting for the customer",
+      priority: "high",
+      fix: "Follow up with the customer once more today (out of stock: offer the similar item again). No answer after that = offer the refund the policy gives. Nothing ships before the customer says yes, and nothing is refunded by itself.",
+      href: "/supplier-chats",
+      hrefLabel: "Supplier chats",
+    })
+  }
+  // ---- The supplier waits for OUR answer for 12+ hours (Slack findings 8: USAdrop asks in three places) ----
+  const h12 = Date.now() - 12 * 3_600_000
+  for (const sup of ["USAdrop", "ShipGoods"]) {
+    const xs = w.filter((x) => x.supplier === sup && !x.customer_late && (x.kind === "issue" ? x.status === "waiting_owner" : x.status === "waiting_keano") && Date.parse(x.since) < h12)
+    if (!xs.length) continue
+    const issues = xs.filter((x) => x.kind === "issue")
+    out.push({
+      key: keyOf("supplier-waits", sup, xs.map((x) => `${x.kind}${x.id}`)),
+      title: `${sup} has waited 12+ hours for our answer on ${plural(xs.length, "item")}`,
+      why: list(xs.map((x) => `${x.ref}${x.store ? ` (${x.store})` : ""}`), 6),
+      source: issues.length ? "USAdrop Issues + Supplier chats" : "Supplier chats",
+      priority: "high",
+      fix: `Answer each one today: ${issues.length ? `${plural(issues.length, "question")} on USAdrop Issues (Waiting on Keano)` : ""}${issues.length && issues.length < xs.length ? ", and " : ""}${issues.length < xs.length ? `${plural(xs.length - issues.length, "case")} in Supplier chats (waiting for Keano)` : ""}. One clear answer per item, in its own thread.`,
+      href: issues.length ? "/supplier-issues" : "/supplier-chats",
+      hrefLabel: issues.length ? "USAdrop Issues" : "Supplier chats",
     })
   }
 

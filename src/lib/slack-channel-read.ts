@@ -15,8 +15,13 @@
 import { getServiceClient } from "./supabase"
 import { slackApi } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { patchCase, applyReplyTo, parseWords, parseReply, isInternal, knowPeople, SUPPLIER_NAME, channelNameFor, type Case, type Topic } from "./slack-cases"
+import { patchCase, openCase, applyReplyTo, parseWords, parseReply, isInternal, knowPeople, SUPPLIER_NAME, channelNameFor, type Case, type Topic } from "./slack-cases"
 import { markSupplierCancelled } from "./supplier-cancels"
+import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind } from "./slack-words"
+import { loadUsadropSwitch } from "./usadrop-switch"
+import { findOrder } from "./refund-link"
+import { slackPaused } from "./coach-report"
+export { orderNumbersIn, saysCancelled } from "./slack-words"
 
 type Supplier = "usadrop" | "shipgoods"
 type Msg = {
@@ -24,7 +29,7 @@ type Msg = {
   team?: string; user_team?: string; user_profile?: { display_name?: string; real_name?: string; name?: string; team?: string; is_restricted?: boolean; is_ultra_restricted?: boolean }
   files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[]
 }
-type State = { since: string; done: Record<string, string[]> }
+type State = { since: string; done: Record<string, string[]>; wrong?: string[] }
 
 const KV = "slack-channel-read"
 const TOPICS: Topic[] = ["order-status", "order-updates", "address-errors"] // order changes share #open-orders
@@ -38,23 +43,6 @@ export const isPersonMsg = (m: { bot_id?: string; subtype?: string; user?: strin
   !m.bot_id && !!m.user && (!m.subtype || m.subtype === "file_share" || m.subtype === "thread_broadcast")
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
 
-// "#1169", "order 1169", or a message that starts with the number ("@Celine 1169 - cancel order")
-export function orderNumbersIn(text: string): string[] {
-  const t = text.replace(/<[@!#][^>]*>/g, " ")
-  const out = new Set<string>()
-  for (const m of Array.from(t.matchAll(/#\s?(\d{3,6})\b/g))) out.add(m[1])
-  for (const m of Array.from(t.matchAll(/\border\s*(?:no\.?|number)?\s*#?\s?(\d{3,6})\b/gi))) out.add(m[1])
-  const lead = t.match(/^[\s,:-]*(?:(?:hi|hello|dear)\b[\s,]*)?(?:team\b[\s,:-]*)?(\d{3,6})\b/i)
-  if (lead) out.add(lead[1])
-  return Array.from(out)
-}
-
-// The supplier says the order IS cancelled (not "can't cancel", "not cancelled yet", "already shipped")
-export function saysCancelled(text: string): boolean {
-  const t = low(text)
-  if (!/\bcancel+ed\b|\bcancel+ation (is |was )?(done|completed)\b/.test(t)) return false
-  return !/(can't|cannot|can not|unable to|not able to|couldn't|could not|won't|will not)\s+(be\s+)?cancel|\bnot\s+(been\s+|yet\s+)?cancel+ed|\b(isn't|wasn't|hasn't been|has not been|haven't)\s+(been\s+)?cancel|already\s+(been\s+)?(shipped|sent)|too late/.test(t)
-}
 // Our team asks the supplier to cancel ("cancel order", "please cancel"); "only one item" = part of the order
 const asksCancel = (text: string) => /\bcancel\b/.test(low(text)) && !/\bcancel+ed\b/.test(low(text))
 const partOnly = (text: string) => /\bonly\b|\bone item\b|\b1 item\b|\bpart of\b/.test(low(text))
@@ -75,7 +63,65 @@ async function loadState(): Promise<State | null> {
   return (data?.result as State | null) || null
 }
 
-async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null, link: string, errors: string[]): Promise<number> {
+// Asked in the wrong supplier's chat (owner, 17 Dec 2026, Slack findings: orders from before the switch, W&F before #1133,
+// C&C before #1064, S&A before #51037, were asked about in the USAdrop chats). The order is looked up in Shopify (the
+// store named in the message, else every store that has that number); when every match ships through the other
+// supplier, the bot answers once in the message's thread where to ask. The old supplier is never named in a USAdrop chat
+// ("our other supplier", owner rule). Only our team's messages; nothing while Slack posting is paused.
+const ORDER_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey", "LUMEGLASSES"]
+async function whoShips(num: string, text: string): Promise<{ store: string; supplier: Supplier }[]> {
+  const named = ORDER_STORES.filter((s) => STORE_WORDS[s]?.test(low(text)))
+  const stores = named.length === 1 ? named : ORDER_STORES
+  const sw = await loadUsadropSwitch()
+  const found: { store: string; supplier: Supplier }[] = []
+  for (const store of stores) {
+    const o = await findOrder(store, num).catch(() => null)
+    if (!o) continue
+    const sup = supplierByNumber(sw[store]?.order ?? null, num)
+    if (sup) found.push({ store, supplier: sup })
+  }
+  return found
+}
+async function wrongChatReply(num: string, found: { store: string; supplier: Supplier }[], chat: Supplier, channel: string, threadTs: string, state: State, errors: string[]): Promise<boolean> {
+  const key = `${channel}|${threadTs}|${num}`
+  if ((state.wrong || []).includes(key)) return false
+  const right = wrongChat(found, chat)
+  if (!right) return false
+  if (await slackPaused()) return false
+  // The same chat of the other supplier (open orders → open orders, address errors → address errors)
+  let topic: Topic = "order-status"
+  for (const t of TOPICS) if (await channelId(channelNameFor(t, chat)).then((id) => id === channel, () => false)) { topic = t; break }
+  const target = await channelId(channelNameFor(topic, right)).catch(() => "")
+  const ref = `#${num} (${found.map((f) => f.store === "LUMEGLASSES" ? "Lumé" : f.store).join(", ")})`
+  const where = target ? `<#${target}>` : "the other supplier's chat"
+  try {
+    await slackApi("chat.postMessage", { channel, thread_ts: threadTs, text: `${ref} is not a ${SUPPLIER_NAME[chat]} order: it ships with our other supplier. Please ask about it in ${where}.`, unfurl_links: false, unfurl_media: false }, true)
+    state.wrong = [...(state.wrong || []), key].slice(-300)
+    return true
+  } catch (e) { errors.push(`wrong chat #${num}: ${e instanceof Error ? e.message : String(e)}`); return false }
+}
+
+// Our team's own request to the supplier (cancel, change, address) for an order without an open case: it becomes a case
+// on the dashboard (Supplier cases), so it shows when the supplier hasn't answered. Angel's message IS the post: the bot
+// never posts a second message, only its reminders (with the supplier tagged) go in her message's thread. The supplier's
+// answers in that thread are read like any other (applyMessage below).
+async function trackRequest(num: string, store: string | null, text: string, supplier: Supplier, channel: string, threadTs: string, at: string, link: string): Promise<boolean> {
+  const label = requestKind(text)
+  if (!label) return false
+  const S = SUPPLIER_NAME[supplier]
+  const ask = label === "Cancel" ? `${S}, don't ship this order and confirm it's cancelled` : label === "Address" ? `${S}, ship it to the new address and confirm` : `${S}, make the change before you ship and confirm`
+  const brandOf = (s: string) => (s === "LUMEGLASSES" ? "Lumé" : s)
+  const res = await openCase({
+    kind: "change", key: `slack|${channel}|${threadTs}|${num}`, supplier, store, order_number: `#${num}`,
+    title: `Order #${num}${store ? ` (${brandOf(store)})` : ""} — ${label}`,
+    fields: [{ k: "Request", v: label }, { k: "Asked in Slack", v: text.replace(/<[@!#][^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 300) }, { k: "Supplier confirmed", v: "-" }, { k: "Action required", v: ask }],
+    status: "waiting_supplier", by: "team",
+    data: { dashboard_only: true, thread: { channel, ts: threadTs }, base_at: at, source: "team request in Slack", links: { slack: link } },
+  })
+  return res.created
+}
+
+async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null, link: string, errors: string[], where?: { channel: string; state: State }): Promise<number> {
   const text = m.text || ""
   const nums = orderNumbersIn(text).length ? orderNumbersIn(text) : rootText ? orderNumbersIn(rootText) : []
   if (!nums.length) return 0
@@ -89,10 +135,28 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
   const both = `${text} ${rootText || ""}`
   const log = `${fromSupplier ? S : "team"} in Slack (not in the thread): ${text.replace(/\s+/g, " ").slice(0, 300)}`
   let n = 0
+  let asked = 0
   for (const num of nums) {
     const mine = pickStore(all.filter((c) => digits(c.order_number) === num), both)
     if (!mine.length) {
       if (all.some((c) => digits(c.order_number) === num)) errors.push(`#${num}: a Slack message names it, but more than one store has that order number and the message doesn't say which`)
+      // No case of this supplier for the order: maybe it's the other supplier's order (our team's messages, 3 at most)
+      else if (!fromSupplier && where && asked < 3) {
+        asked++
+        const found = await whoShips(num, both)
+        if (await wrongChatReply(num, found, supplier, where.channel, m.thread_ts || m.ts, where.state, errors)) n++
+        else if (!wrongChat(found, supplier)) {
+          // Not the other supplier's: a request of ours without a case becomes one
+          const mineSup = found.filter((f) => f.supplier === supplier)
+          const store = mineSup.length === 1 ? mineSup[0].store : null
+          if (await trackRequest(num, store, text, supplier, where.channel, m.thread_ts || m.ts, at, link).catch((e) => { errors.push(`#${num}: ${e instanceof Error ? e.message : String(e)}`); return false })) n++
+        }
+      }
+      continue
+    }
+    // Only closed cases for this order: a new request of ours is tracked again
+    if (!fromSupplier && where && !mine.some((c) => !c.closed_at) && !saysCancelled(text)) {
+      if (await trackRequest(num, mine[0].store, text, supplier, where.channel, m.thread_ts || m.ts, at, link).catch((e) => { errors.push(`#${num}: ${e instanceof Error ? e.message : String(e)}`); return false })) n++
       continue
     }
     if (fromSupplier && saysCancelled(text)) {
@@ -173,7 +237,7 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
         if (done.has(m.ts) || Number(m.ts) < Number(state.since)) continue
         read++
         const link = `https://slack.com/archives/${ch.id}/p${m.ts.replace(".", "")}`
-        try { applied += await applyMessage(m, ch.supplier, root, link, errors) } catch (e) { errors.push(`${link}: ${e instanceof Error ? e.message : String(e)}`) }
+        try { applied += await applyMessage(m, ch.supplier, root, link, errors, { channel: ch.id, state }) } catch (e) { errors.push(`${link}: ${e instanceof Error ? e.message : String(e)}`) }
         done.add(m.ts)
       }
       state.done[ch.id] = Array.from(done).filter((ts) => Number(ts) > Date.now() / 1000 - (WINDOW_DAYS + 1) * 86400)

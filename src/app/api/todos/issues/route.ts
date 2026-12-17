@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
     ])
   }
 
-  const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop, addressSent, slack] = await Promise.all([
+  const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop, addressSent, slack, waitCases, waitIssues] = await Promise.all([
     // ShipGoods overpays go out on the weekly "Supplier credits" message (case-sources.ts syncCreditCases): posted =
     // on a credits message that is in Slack (has ts). The old 09:45 job (todos "slack:overcharge:") no longer runs.
     db.from("slack_cases").select("ts,data").eq("kind", "credits").eq("supplier", "shipgoods").limit(500),
@@ -77,6 +77,9 @@ export async function GET(req: NextRequest) {
     pageData<NonNullable<IssueInput["usadrop"]>>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000),
     db.from("todos").select("auto_key").like("auto_key", "slack:address:%").limit(5000),
     Promise.race([checkChannels(), new Promise<null>((r) => setTimeout(() => r(null), 8000))]).catch(() => null),
+    // Waiting on us (Slack findings 5 and 8, 17 Dec 2026)
+    db.from("slack_cases").select("id,kind,supplier,store,order_number,title,status,data,history,opened_at").is("closed_at", null).in("status", ["waiting_keano", "waiting_cs", "waiting_customer"]).limit(500),
+    db.from("supplier_issues").select("id,store,product_name,order_number,status,updated_at").eq("status", "waiting_owner").limit(200),
   ])
 
   const loggedIds = new Set((logged.data || []).map((r) => digits(r.shopify_order_id)).filter(Boolean))
@@ -101,6 +104,12 @@ export async function GET(req: NextRequest) {
     priceSuggestions: suggestions?.suggestions || null,
     priceLadders: ladders?.ladders || null,
     usadrop: usadrop?.missing ? usadrop : null,
+    waitingOnUs: waitCases.error && waitIssues.error ? null : [
+      ...((waitCases.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; status: string; data: { status_at?: string; customer_late?: string } | null; history: { at: string; text: string }[] | null; opened_at: string }[])
+        .map((c) => ({ kind: "case" as const, id: c.id, supplier: c.supplier === "usadrop" ? "USAdrop" : "ShipGoods", store: c.store, ref: c.order_number ? `#${String(c.order_number).replace(/\D/g, "")}` : c.title, status: c.status, since: c.data?.status_at || [...(c.history || [])].reverse().find((h) => h.text.startsWith("status →"))?.at || c.opened_at, customer_late: !!c.data?.customer_late })),
+      ...((waitIssues.data || []) as { id: number; store: string | null; product_name: string | null; order_number: string | null; status: string; updated_at: string }[])
+        .map((x) => ({ kind: "issue" as const, id: x.id, supplier: "USAdrop", store: x.store, ref: x.order_number ? `#${String(x.order_number).replace(/\D/g, "")}` : (x.product_name || `issue ${x.id}`).slice(0, 40), status: x.status, since: x.updated_at })),
+    ],
   })
 
   const doneKeys = new Set((todos.data || []).map((t) => t.auto_key))

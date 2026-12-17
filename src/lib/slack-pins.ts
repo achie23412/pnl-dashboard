@@ -1,5 +1,5 @@
 // The pinned post of every supplier chat (slack-pins-v4.md, owner 13 Dec 2026). Two separate sets, never mixed:
-// USAdrop = the Google stores (clothes), ShipGoods = Lumé only (glasses). Every pin has the same 5 parts (what this chat
+// USAdrop = the Google stores (clothes) from the switch order on, ShipGoods = Lumé (glasses) and the Google orders before it. Every pin has the same 5 parts (what this chat
 // is for / when we post / what you do / how to answer / rules), after Arthur & Bryan's video. Answers are short, in the
 // supplier's own words (read by slack-cases.ts parseWords / parseReply and slack-lists.ts pieces). Plain text, no emojis.
 // Owner 13 Dec 2026 (late): every order is its own message with its own thread ("so we know per order, get replies per
@@ -8,6 +8,11 @@
 // USAdrop prices only count in its quotation sheet. #order-updates (shipped orders) and #sizing are their own chats.
 import type { Topic, Supplier } from "./slack-cases"
 
+// Which orders each supplier ships (owner, 17 Dec 2026, Slack findings: the pins said the old supplier = Lumé only, so
+// orders from before the switch were asked about in the USAdrop chats). Same numbers as Store Settings (usadrop_from_order).
+// The USAdrop pins never name the old supplier.
+const WHAT_USADROP = "Google store (Walsh & Farley from #1133, Carter & Collins from #1064, Susan & Allen from #51037, every Helen Downey order; older orders are with our other supplier)"
+const WHAT_OLD = "Lumé and older Google store (Walsh & Farley up to #1132, Carter & Collins up to #1063, Susan & Allen up to #51036)"
 const LIST_TIME = "One message per order, as soon as the order needs you"
 const THREAD = "Every order has its own message. Answer in the thread of that order, in your own short words. No order number needed."
 const DONE = "When it's solved the message says \"Status: done\". You can always scroll back per order."
@@ -24,7 +29,7 @@ export function casePin(topic: Topic, s: Supplier): string {
   ])
   const S = U ? "USAdrop" : "ShipGoods"
   const last = U ? "You can also see this on your dashboard." : "Everything you need is in this chat."
-  const what = U ? "Google store (Walsh & Farley, Carter & Collins, Susan & Allen, Helen Downey)" : "Lumé"
+  const what = U ? WHAT_USADROP : WHAT_OLD
   const chat = (t: string) => (U ? `#usadrop-${t}` : `#${t}`)
   const rules = (xs: string[]) => part("Rules", [...xs, last].map((x) => `- ${x}`))
   const head = (title: string, line: string) => `*${title} · ${S}*\n${line}`
@@ -273,7 +278,7 @@ const withRules = (rulesPart: string, extra: string[]) => {
 export function channelPin(ch: PinChannel, s: Supplier): string {
   const U = s === "usadrop"
   const S = U ? "USAdrop" : "ShipGoods"
-  const what = U ? "Google store (Walsh & Farley, Carter & Collins, Susan & Allen, Helen Downey)" : "Lumé"
+  const what = U ? WHAT_USADROP : WHAT_OLD
   if (ch === "open-orders") {
     const a = casePin("order-status", s), b = casePin("order-changes", s)
     return [

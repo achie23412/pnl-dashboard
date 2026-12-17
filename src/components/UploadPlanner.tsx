@@ -35,13 +35,13 @@ export type PlannerOpp = {
   catalogue_match: string | null
 }
 
-const STORES: Record<string, string[]> = {
+export const PLANNER_STORES: Record<string, string[]> = {
   "Walsh & Farley": ["IE"],
   "Carter & Collins": ["UK", "GB"],
   "Susan & Allen": ["US"],
   "Helen Downey": ["AU"],
 }
-const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP
+export const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP
 const PIPELINE: OppStatus[] = ["approved", "queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"]
 const TARGET_ROAS = 2.5 // OAK Google Ads SOP
 // The Google stores sell fashion: other scanned categories (gifts, toys, garden, gadgets…) are left out
@@ -81,7 +81,7 @@ type Plan = {
 
 const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
 // The publishing days: from start, the first n days whose weekday is ticked
-function publishDates(start: string, n: number, weekdays: number[]): string[] {
+export function publishDates(start: string, n: number, weekdays: number[]): string[] {
   const out: string[] = []
   for (let i = 0; out.length < n && i < 400; i++) {
     const d = addDays(start, i)
@@ -91,7 +91,7 @@ function publishDates(start: string, n: number, weekdays: number[]): string[] {
 }
 // Spread the picks over the days, max PUBLISH_PER_DAY each. Products already approved but not live fill the first
 // days; season deadlines go first (earliest first); the rest take turns by type so each day is a mix.
-function spreadOver(picks: PlannerOpp[], dates: string[], pipeline: number) {
+export function spreadOver(picks: PlannerOpp[], dates: string[], pipeline: number) {
   const days = dates.map((date) => ({ date, pipeline: 0, items: [] as PlannerOpp[] }))
   let p = pipeline
   for (const d of days) { const t = Math.min(PUBLISH_PER_DAY, p); d.pipeline = t; p -= t }
@@ -119,7 +119,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
   const [open, setOpen] = useState(false)
   const [store, setStore] = useState("Walsh & Farley")
   // Deep link from Seasons: ?plan=<store> opens the planner for that store
-  useEffect(() => { if (initialStore && STORES[initialStore]) { setStore(initialStore); setOpen(true) } }, [initialStore])
+  useEffect(() => { if (initialStore && PLANNER_STORES[initialStore]) { setStore(initialStore); setOpen(true) } }, [initialStore])
   const [days, setDays] = useState(7)
   // Owner, 16 Dec 2026: "make me choose the days myself and you then spread it over when what goes live".
   // days = how many publishing days; only the ticked weekdays count; start = the first day
@@ -163,7 +163,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
       {open && (
         <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <PillSelect label="Store" value={store} onChange={(v) => { setStore(v); setPlan(null) }} options={Object.keys(STORES)} />
+            <PillSelect label="Store" value={store} onChange={(v) => { setStore(v); setPlan(null) }} options={Object.keys(PLANNER_STORES)} />
             {/* Owner, 16 Dec 2026: "just 2/3/4/10 batches, this is too complicated". 1 batch = 1 day of 10, from today, every day. */}
             <div className="flex items-center gap-1">
               <span style={{ color: "var(--text-dim)" }}>Batches:</span>
@@ -302,7 +302,7 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   const [catRes, liveRes, seasonRes] = await Promise.all([
     fetch(`/api/product-catalog?store=all`).then((r) => r.json()).catch(() => null),
     fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
-    fetch(`/api/season?country=${STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
+    fetch(`/api/season?country=${PLANNER_STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
   ])
   const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }
   const gone = new Map<number, string>()
@@ -334,7 +334,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const notes0: string[] = []
   if (!a.seasons.length) notes0.push("No season data for this market (upload a Keyword Planner file on Seasons). Season timing is not used this time.")
   const { opps, store, days, today } = a
-  const markets = STORES[store]
+  const markets = PLANNER_STORES[store]
   const windowEnd = a.windowEnd // the last publishing day you picked
   const notes: string[] = [...notes0]
   const catOf = (title: string, pt = "") => detectCategory(tokenize(title), pt || null) || "Other"

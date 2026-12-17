@@ -19,6 +19,8 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
+import { parseWords } from "./slack-words"
+export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
 export type Supplier = "usadrop" | "shipgoods"
 export type Kind = "not_shipped" | "order_quote" | "stuck" | "address" | "change" | "qc" | "bad_item" | "sizing" | "price" | "quote" | "credits" | "question" | "announcement" | "overflow" | "list" | "cost"
@@ -47,6 +49,15 @@ const T = "slack_cases"
 const db = () => getServiceClient()
 const now = () => new Date().toISOString()
 export const SUPPLIER_NAME: Record<Supplier, string> = { usadrop: "USAdrop", shipgoods: "ShipGoods" }
+// The supplier's people, tagged in every reminder line (owner, 17 Dec 2026, Slack findings: the suppliers didn't answer bot
+// posts, 0 replies on 21 best-seller checks and 7 price requests, while they did answer when a person tagged them).
+// Override with SLACK_CONTACTS_USADROP / SLACK_CONTACTS_SHIPGOODS = "U…,U…".
+const envIds = (v?: string) => (v || "").split(",").map((x) => x.trim()).filter((x) => /^U[A-Z0-9]{6,}$/.test(x))
+export const SUPPLIER_CONTACTS: Record<Supplier, string[]> = {
+  usadrop: envIds(process.env.SLACK_CONTACTS_USADROP).length ? envIds(process.env.SLACK_CONTACTS_USADROP) : ["U0BHKJW287N" /* Celine-USAdrop */, "U0B8786K4L8" /* Becky-USAdrop */],
+  shipgoods: envIds(process.env.SLACK_CONTACTS_SHIPGOODS).length ? envIds(process.env.SLACK_CONTACTS_SHIPGOODS) : ["U0CM5U2799P" /* Cici */],
+}
+export const tagSupplier = (s: Supplier) => SUPPLIER_CONTACTS[s].map((u) => `<@${u}>`).join(" ")
 const DAY = 86400000
 
 // ---- Which chat, emoji, deadlines per kind ----
@@ -243,6 +254,8 @@ export async function patchCase(c: Case, p: Patch): Promise<Case> {
   const status = p.status || c.status
   const data: CaseData = { ...c.data, ...(p.data || {}) }
   if (p.note !== undefined) data.note = p.note
+  // When the status last changed: the clock for "waiting for the customer / customer service" (tickDeadlines)
+  if (status !== c.status) { data.status_at = now(); delete data.customer_late }
   if (p.line) data.outbox = [...(data.outbox || []), p.line]
   const hist = [...(c.history || [])]
   const logText = p.log || (p.status && p.status !== c.status ? `status → ${STATUS_LABEL[p.status].replace("{S}", SUPPLIER_NAME[c.supplier])}${p.note ? ` (${p.note})` : ""}` : p.line || "")
@@ -294,7 +307,15 @@ const slackErr = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?: boolean; lines?: number; error?: string }> {
   if (await slackPaused()) return {}
   if (c.kind === "list" || isListKind(c.kind)) return {} // the daily lists (slack-lists.ts syncLists)
-  if (c.data.dashboard_only) return {} // customer problems: Angel posts them in Slack herself (case-sources.ts)
+  if (c.data.dashboard_only) {
+    // Customer problems: Angel posts them in Slack herself (case-sources.ts). A request she posted herself
+    // (slack-channel-read.ts trackRequest) gets the bot's reminders in her message's thread, nothing else.
+    const th = c.data.thread as { channel?: string; ts?: string } | undefined
+    if (th?.channel && th.ts && (c.data.outbox || []).length && !c.closed_at) {
+      try { return { lines: await flushOutbox({ ...c, channel: th.channel, ts: th.ts }) } } catch (e) { return { error: `${c.title}: ${slackErr(e)}` } }
+    }
+    return {}
+  }
   try {
     // 1) Not posted yet (open cases only; a case closed before it was ever posted stays dashboard-only)
     if (!c.ts && !c.data.overflow_of) {
@@ -371,12 +392,24 @@ export async function tickDeadlines(c: Case, hol: Holiday[]): Promise<Case> {
     const d = String(Math.floor(workHours(base, c.supplier, hol, true) / 24))
     if (cur.fields.find((f) => f.k === "Days waiting")?.v !== d) cur = await patchCase(cur, { set: { "Days waiting": d } })
   }
+  // Waiting for the customer (owner, 17 Dec 2026, Slack findings: the chicken pajama orders #51037/#51066/#51071 and
+  // #1071/#1076 waited days for a customer's answer with nobody chasing). 2 days (calendar: the customer waits) on
+  // "waiting for the customer" or "waiting for customer service" = a to-do for Angel: follow up once more, or offer the
+  // refund the policy says. Never refunded by itself.
+  if (isOrderKind(cur.kind) && (cur.status === "waiting_customer" || cur.status === "waiting_cs") && !cur.data.customer_late) {
+    // When the status last changed (older cases: the last "status →" line of the history; updated_at moves every day)
+    const since = String(cur.data.status_at || [...(cur.history || [])].reverse().find((x) => x.text.startsWith("status →"))?.at || cur.opened_at)
+    if (Date.now() - Date.parse(since) >= 2 * DAY) {
+      cur = await patchCase(cur, { data: { customer_late: now() }, needs_look: true, log: `${cur.status === "waiting_customer" ? "the customer" : "customer service"} hasn't moved this in 2 days: on Angel's to-do` })
+    }
+  }
   // Only while we wait for the supplier
   if (cur.status !== "waiting_supplier") return cur
   const due = meta.reminders.filter((r) => h >= r.hours)
   if (!isListKind(cur.kind) && due.length > cur.reminders) {
     const r = due[due.length - 1] // the latest deadline passed (never two at once)
-    cur = await patchCase(cur, { line: r.text, log: `reminder: ${r.text}` })
+    const tag = tagSupplier(cur.supplier)
+    cur = await patchCase(cur, { line: `${tag ? `${tag} ` : ""}${r.text}`, log: `reminder: ${r.text}` })
     await db().from(T).update({ reminders: due.length, last_reminder_at: now() }).eq("id", cur.id)
     cur = { ...cur, reminders: due.length, last_reminder_at: now() }
   }
@@ -604,34 +637,7 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
   }
 }
 
-// ---- Replies: the supplier's own words ----
-// "shipped UL756843338YP", "ship 16 Dec", "will resend", "lost", "on the way", "delivered", "out of stock",
-// "can intercept", "already shipped UL…", "done", "price 19.44", "need photo", "not ours". "Key: value" lines still work.
-const TRACK = /\b(?=[A-Z0-9]*\d{6})[A-Z]{0,4}\d[A-Z0-9]{8,30}\b/i
-export function parseWords(text: string): Record<string, string> {
-  const t = text.replace(/[*_`]/g, " ").replace(/\s+/g, " ").trim()
-  const low = t.toLowerCase()
-  const out: Record<string, string> = { raw: t }
-  const tr = t.match(TRACK)?.[0]
-  if (/already\s*(been\s*)?(shipped|sent)/.test(low)) out.supplier_confirmed = `No, shipped${tr ? ` ${tr}` : ""}`
-  else if (/can\s*(still\s*)?(be\s*)?intercept/.test(low)) out.supplier_confirmed = "intercept"
-  else if (/^(done|ok done|cancelled|canceled|changed|stopped)\b|\b(is|has been|have)\s+(cancelled|canceled|changed|stopped)\b/.test(low)) out.supplier_confirmed = "Yes"
-  if (/not\s*ours|not\s*shipped\s*by\s*us|other\s*supplier/.test(low)) out.not_ours = "1"
-  if (/need(s)?\s*(a\s*)?(photo|picture|proof)|send\s*(a\s*)?photo|circle/.test(low)) out.need_photo = "1"
-  if (/out\s*of\s*stock|sold\s*out|no\s*stock/.test(low)) out.problem = "out of stock"
-  const fee = low.match(/\b(price|cost|fee|charge)\b[^0-9]{0,12}(\d+(?:[.,]\d{1,2})?)/)
-  if (fee && !/old|new/.test(low)) out.fee = fee[2].replace(",", ".")
-  if (/\blost\b/.test(low)) out.parcel_status = "Lost"
-  else if (/return(ed)?\s*(to\s*sender)?\b/.test(low) && !/not\s*received/.test(low)) out.parcel_status = "Returned"
-  else if (/\bdelivered\b/.test(low)) out.parcel_status = "Delivered"
-  else if (/on\s*the\s*way|in\s*transit|moving/.test(low)) out.parcel_status = "On the way"
-  if (/re-?send|re-?ship|send\s*(it\s*)?again|replacement/.test(low)) out.fix = "Resend"
-  if (tr && !out.supplier_confirmed) out.tracking = tr
-  const ship = low.match(/\bship(?:s|ping)?\s*(?:on|out)?\s*(\d{1,2}\s*[a-z]{3,9}|[a-z]{3,9}\s*\d{1,2}(?:st|nd|rd|th)?|today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/)
-  if (ship && !tr) out.ship_date = ship[1]
-  if (/^shipped\b|\bhas\s*(been\s*)?shipped|sent\s*out/.test(low) && tr) out.tracking = tr
-  return out
-}
+// ---- Replies: the supplier's own words (slack-words.ts, tested in tests/slack-words.test.mjs) ----
 
 // The supplier's own words first (whatsapp-findings.md): costs, proof, "not ours", resend, intercept; then per kind
 export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: boolean, files: SlackMsg["files"]): Patch | null {
@@ -656,9 +662,33 @@ export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: b
     return { set: { "New tracking": r.tracking }, status: "resolved", note: `resent, ${r.tracking}`, by }
   if ((c.kind === "stuck" || c.kind === "bad_item") && r.fix === "Resend" && !r.tracking)
     return { set: { Fix: "Resend", ...(r.parcel_status ? { "Parcel status": r.parcel_status } : {}) }, status: "waiting_supplier", note: null, by }
-  if (c.kind === "not_shipped" && r.problem && /stock/i.test(r.problem) && !c.fields.some((f) => f.k === "Problem"))
-    return { set: { Problem: "out of stock" }, status: "waiting_cs", note: "out of stock: customer is choosing", by }
+  // Out of stock, or the customer's size isn't available: not shipped AND not quoted yet (USAdrop answers the quote
+  // request with it too). Customer service offers a similar item or the refund; nothing ships before the customer says yes.
+  const noStock = (r.problem && /stock/i.test(r.problem)) || !!r.size_missing
+  if ((c.kind === "not_shipped" || c.kind === "order_quote") && noStock && !c.fields.some((f) => f.k === "Problem")) {
+    const what = r.problem && /stock/i.test(r.problem) ? "out of stock" : `size not available: ${String(r.raw || "").slice(0, 120)}`
+    return { set: { Problem: what }, status: "waiting_cs", note: "out of stock: customer is choosing", by }
+  }
   return applyReply(c, r, fromSupplier, files)
+}
+
+// Once per case (17 Dec 2026): supplier answers read before the out-of-stock wording was widened ("out of shock", "doesn't
+// have an S size", "maximum size is 44", …) are read again from the case's history, so #51037/#51066/#51071/#51097 stop
+// waiting for USAdrop and go to customer service.
+export async function rereadStockAnswers(): Promise<number> {
+  const open = (await openCases(["not_shipped", "order_quote"])).filter((c) => !c.data.stock_reread && !c.fields.some((f) => f.k === "Problem"))
+  let n = 0
+  for (const c of open) {
+    const S = SUPPLIER_NAME[c.supplier]
+    const said = (c.history || []).filter((h) => h.by === S).map((h) => h.text.replace(/^[^:]*:\s*/, ""))
+    let cur = c
+    for (const t of said) {
+      const p = applyReplyTo(cur, parseWords(t), true, undefined)
+      if (p?.set?.Problem) { cur = await patchCase(cur, { ...p, log: `read again (wider out-of-stock words): ${t.slice(0, 200)}`, needs_look: false }); n++; break }
+    }
+    await db().from(T).update({ data: { ...cur.data, stock_reread: true } }).eq("id", cur.id)
+  }
+  return n
 }
 
 // Read one case's thread: new replies → fields/status; ✅ on the post → resolved. Returns true when something changed.

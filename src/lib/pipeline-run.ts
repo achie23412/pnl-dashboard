@@ -1,0 +1,175 @@
+// Full process from Product Launch (owner, 17 Dec 2026: "make a button on this page that does the full process … Seasons →
+// Product Ideas → Product Importer → Ready for Quotation → Product Launch for all stores and I can choose how many
+// batches"). The browser plans each store's batches with the planner's own rules (sales mix, season, every product link
+// checked live at the competitor), approves the picks and sends them to the Product Importer; it then hands the list to
+// this run. The run works on the server, so the page can be closed:
+//   1. writes each listing (the same step as the Product Importer: competitor's price, USAdrop quote asked, GMC check)
+//   2. approves it when the GMC check passes, which makes the Shopify DRAFT (price, sizes, size chart, collections);
+//      a listing with a critical GMC issue stays on "Ready to check" for the owner
+//   3. puts every product waiting for a quote in USAdrop's sheet straight away (Ready for Quotation)
+// Nothing goes live here: Put live on Product Launch does that, 10 a day per store (Drafting SOP + the feed limit).
+// The run keeps going in ~4-minute rounds that start each other; if a round is cut off, the page's check, the
+// 10-minute cron starts it again. Only one round works at a time (active_round).
+import { getServiceClient } from "@/lib/supabase"
+import { createSession, SESSION_COOKIE } from "@/lib/session"
+import { normLink } from "@/lib/opportunity-links"
+import { loadQuotes, quoteKey } from "@/lib/product-quotes"
+import { addToQuoteSheet, STORE_COUNTRY } from "@/lib/usadrop-quote-sheet"
+
+export const RUN_KEY = "pipeline-run"
+const ROUND_MS = 110_000 // a round stops starting new listings after this: writing (~60 s) + approving with the draft (~30 s)
+// of the last one still fit in the route's 300 s
+const PARALLEL = 3
+const STALE_MS = 6 * 60_000 // no word from a round for this long = it was cut off
+
+export type ItemState = "waiting" | "writing" | "draft" | "approved" | "needs_check" | "error"
+export type RunItem = {
+  opp_id: number; store: string; url: string; title: string; date?: string
+  job_id?: number; state: ItemState; note?: string; at?: string
+}
+export type PipelineRun = {
+  id: string; started_at: string; stores: string[]; batches: number
+  phase: "planning" | "working" | "done" | "stopped"
+  items: RunItem[]
+  plan: Record<string, { picked: number; note?: string; error?: string }>
+  heartbeat?: string; round?: number; finished_at?: string; sheet?: { added: number; error?: string }
+  active_round?: string | null // the round working now (only one at a time: the page, the cron and the chain can all start one)
+}
+
+const db = () => getServiceClient()
+const now = () => new Date().toISOString()
+export const DONE: ItemState[] = ["draft", "approved", "needs_check", "error"]
+
+export async function loadRun(): Promise<PipelineRun | null> {
+  const { data } = await db().from("sync_status").select("result").eq("key", RUN_KEY).maybeSingle()
+  return (data?.result as PipelineRun | null) || null
+}
+export async function saveRun(r: PipelineRun) {
+  const { error } = await db().from("sync_status").upsert({ key: RUN_KEY, ran_at: now(), ok: r.phase !== "stopped", result: r }, { onConflict: "key" })
+  if (error) throw new Error(`Couldn't save the run: ${error.message}`)
+}
+// A round runs 3 listings at once: every read-change-save of the run goes through this lock, so one lane never saves
+// over another lane's change
+let chain: Promise<unknown> = Promise.resolve()
+function withRun<T>(fn: (r: PipelineRun | null) => Promise<T> | T): Promise<T> {
+  const next = chain.then(async () => fn(await loadRun()))
+  chain = next.catch(() => null)
+  return next
+}
+// Change one item in the saved run
+function patchItem(oppId: number, store: string, p: Partial<RunItem>) {
+  return withRun(async (r) => {
+    if (!r) return
+    const it = r.items.find((x) => x.opp_id === oppId && x.store === store)
+    if (!it) return
+    Object.assign(it, p, { at: now() })
+    r.heartbeat = now()
+    await saveRun(r)
+  })
+}
+
+export const isActive = (r: PipelineRun | null) => !!r && (r.phase === "planning" || r.phase === "working")
+export const isStalled = (r: PipelineRun | null) =>
+  !!r && r.phase === "working" && Date.now() - Date.parse(r.heartbeat || r.started_at) > STALE_MS && r.items.some((i) => !DONE.includes(i.state))
+// The page was closed while it was still planning: what was planned (approved and sent to the importer) is worked on
+export const isAbandonedPlan = (r: PipelineRun | null) =>
+  !!r && r.phase === "planning" && Date.now() - Date.parse(r.heartbeat || r.started_at) > 15 * 60_000
+
+type Job = { id: number; status: string; error?: string | null; after?: { title?: string } | null; existing?: boolean; notes?: string | null }
+
+// One listing: write it (or pick up the job that already exists), then approve it, which makes the Shopify draft
+async function doItem(origin: string, cookie: string, it: RunItem): Promise<Partial<RunItem>> {
+  const call = (method: string, body: unknown, ms: number) => fetch(`${origin}/api/listing-workflow`, {
+    method, headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(ms),
+  }).then(async (x) => ({ status: x.status, j: (await x.json().catch(() => ({}))) as Job & { error?: string } }))
+  let job: Job | null = null
+  // A round that was cut off may have left the job half-way: find it by store + product link first
+  const { data } = await db().from("listing_jobs").select("id,status,error,updated_at,source_url").eq("store", it.store).order("id", { ascending: false }).limit(3000)
+  const prev = ((data || []) as (Job & { updated_at: string; source_url: string })[])
+  const found = prev.find((p) => normLink(p.source_url) === normLink(it.url) && p.status !== "rejected")
+  if (found && found.status === "working" && Date.now() - Date.parse(found.updated_at) > 8 * 60_000) {
+    const r = await call("PATCH", { id: found.id, action: "retry" }, 125_000)
+    job = r.j?.id ? r.j : { ...found, status: "error", error: r.j?.error || `HTTP ${r.status}` }
+  } else if (found && found.status !== "error") {
+    job = found
+  } else {
+    const r = await call("POST", { url: it.url, store: it.store }, 125_000)
+    if (!r.j?.id) return { state: "error", note: String(r.j?.error || `HTTP ${r.status}`).slice(0, 300) }
+    job = r.j
+  }
+  const title = job.after?.title || it.title
+  if (job.status === "error") return { job_id: job.id, title, state: "error", note: String(job.error || "the listing couldn't be written").slice(0, 300) }
+  if (job.status === "working") return { job_id: job.id, title, state: "writing", note: "still being written" }
+  if (job.status === "in_shopify" || job.status === "published") return { job_id: job.id, title, state: "draft", note: job.status === "published" ? "already live" : undefined }
+  if (job.status === "approved") return { job_id: job.id, title, state: "approved", note: job.error || "approved; the hourly draft job makes its Shopify draft" }
+  if (job.status !== "review") return { job_id: job.id, title, state: "error", note: `status ${job.status}` }
+  const a = await call("PATCH", { id: job.id, action: "approve" }, 125_000)
+  if (a.j?.error && !a.j?.id) {
+    const gmc = /critical GMC/i.test(String(a.j.error))
+    return { job_id: job.id, title, state: gmc ? "needs_check" : "error", note: gmc ? "critical GMC issue: check it on the Product Importer (Ready to check)" : String(a.j.error).slice(0, 300) }
+  }
+  if (a.j?.status === "in_shopify") return { job_id: job.id, title, state: "draft" }
+  return { job_id: job.id, title, state: "approved", note: String(a.j?.error || "approved, no draft yet").slice(0, 300) }
+}
+
+// One round: up to PARALLEL listings at a time until ROUND_MS, then the next round is started (self-call)
+export async function workRound(origin: string, auth: string): Promise<{ done: number; left: number; phase: string }> {
+  const t0 = Date.now()
+  let r = await loadRun()
+  if (!r || r.phase !== "working") return { done: 0, left: 0, phase: r?.phase || "none" }
+  if (r.active_round && Date.now() - Date.parse(r.heartbeat || r.started_at) < STALE_MS) return { done: 0, left: -1, phase: "busy" }
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  r.active_round = token
+  r.heartbeat = now()
+  r.round = (r.round || 0) + 1
+  // Items a cut-off round left on "writing": back to waiting (doItem finds the job by its link)
+  for (const it of r.items) if (it.state === "writing" && Date.now() - Date.parse(it.at || r.started_at) > STALE_MS) it.state = "waiting"
+  await saveRun(r)
+  const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
+  let done = 0
+  const lane = async () => {
+    for (;;) {
+      if (Date.now() - t0 > ROUND_MS) return
+      const next = await withRun(async (cur) => {
+        if (!cur || cur.phase !== "working" || cur.active_round !== token) return null
+        const it = cur.items.find((i) => i.state === "waiting")
+        if (!it) return null
+        it.state = "writing"; it.at = now(); cur.heartbeat = now()
+        await saveRun(cur)
+        return { ...it }
+      })
+      if (!next) return
+      const res = await doItem(origin, cookie, next).catch((e) => ({ state: "error" as const, note: (e instanceof Error ? e.message : String(e)).slice(0, 300) }))
+      // "still being written" by another call: try again next round
+      await patchItem(next.opp_id, next.store, res.state === "writing" ? { ...res, state: "waiting" } : res)
+      done++
+    }
+  }
+  await Promise.all(Array.from({ length: PARALLEL }, lane))
+  await chain
+  r = await loadRun()
+  if (!r) return { done, left: 0, phase: "none" }
+  if (r.active_round !== token) return { done, left: -1, phase: "taken over" }
+  r.active_round = null
+  const left = r.items.filter((i) => !DONE.includes(i.state)).length
+  if (!left && r.phase === "working") {
+    // Ready for Quotation: every product of this run that waits for a quote goes into USAdrop's sheet now
+    const quotes = await loadQuotes().catch(() => [])
+    const keys = new Set(r.items.map((i) => quoteKey(i.store, i.url)))
+    const want = quotes.filter((q) => q.status === "waiting" && keys.has(q.id)).map((q) => ({ link: q.source_url, country: STORE_COUNTRY[q.store] })).filter((x) => x.country)
+    r.sheet = want.length ? await addToQuoteSheet(want).then((s) => ({ added: s.added, ...(s.error ? { error: s.error } : {}) })).catch((e) => ({ added: 0, error: e instanceof Error ? e.message : String(e) })) : { added: 0 }
+    r.phase = "done"
+    r.finished_at = now()
+    r.heartbeat = now()
+    await saveRun(r)
+    return { done, left: 0, phase: "done" }
+  }
+  await saveRun(r)
+  if (left && r.phase === "working") await kick(origin, auth)
+  return { done, left, phase: r.phase }
+}
+
+// Start the next round on the server (only the start is awaited, like the competitor scan)
+export async function kick(origin: string, auth: string) {
+  await fetch(`${origin}/api/pipeline?work=1`, { method: "POST", headers: { authorization: auth, "Content-Type": "application/json" }, body: "{}", cache: "no-store", signal: AbortSignal.timeout(4000) }).catch(() => null)
+}

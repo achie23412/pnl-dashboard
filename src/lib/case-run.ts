@@ -6,7 +6,7 @@
 // Slack events (/api/slack/events) read one thread the moment someone replies.
 import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
-import { openCases, readThread, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, isListKind, KIND, type Case } from "./slack-cases"
+import { openCases, readThread, rereadStockAnswers, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, isListKind, KIND, type Case } from "./slack-cases"
 import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, syncCsLogCases, syncCreditCases } from "./case-sources"
 import { syncIssueCases, readSupplierAnnouncements } from "./case-more"
 import { syncIssueSizeCharts } from "./issue-size-chart"
@@ -32,6 +32,7 @@ export async function runCasesQuick(origin: string, newPosts = false): Promise<R
   const announcements = paused ? { skipped: "paused" } : await readSupplierAnnouncements().catch(err)
   // Messages about an order outside its case thread (owner, 17 Dec 2026: "read slack back"): reading only, never posts
   const channelMessages = await readSupplierChannels().catch(err)
+  const stockReread = await rereadStockAnswers().catch(err)
   // 1) Read the threads (least recently read first)
   let read = 0
   if (!paused) {
@@ -57,7 +58,7 @@ export async function runCasesQuick(origin: string, newPosts = false): Promise<R
   const qc = await syncQcSlack().catch(err)
   // 4) Slack in line with the table (nothing while paused: the table is the queue)
   const slack = await pushAll({ newPosts })
-  return { paused, read, ticked, sizeCharts, issues, announcements, channelMessages, price, qc, productIds, slack, errors }
+  return { paused, read, ticked, sizeCharts, issues, announcements, channelMessages, stockReread, price, qc, productIds, slack, errors }
 }
 
 // Every case whose Slack message differs from the table, has thread lines waiting, or isn't posted yet
@@ -78,9 +79,11 @@ export async function pushAll(opts: { newPosts?: boolean } = {}): Promise<{ post
   // to existing messages are not limited.
   const newIn: Record<string, number> = {}
   for (const c of order) {
-    const pending = (c.data.outbox || []).length > 0 || (!c.ts && !c.closed_at && !c.data.overflow_of) || (c.ts && render(c) !== c.data.rendered) || (c.data.overflow_of && render(c) !== c.data.rendered)
+    // Not posted yet (a case Angel posted herself, dashboard_only, is never posted: only its thread lines go out)
+    const unposted = !c.ts && !c.closed_at && !c.data.overflow_of && !c.data.dashboard_only
+    const pending = (c.data.outbox || []).length > 0 || unposted || (c.ts && render(c) !== c.data.rendered) || (c.data.overflow_of && render(c) !== c.data.rendered)
     if (!pending) continue
-    if (!c.ts && !c.data.overflow_of) {
+    if (!c.ts && !c.data.overflow_of && !c.data.dashboard_only) {
       if (!opts.newPosts) continue
       const chat = `${c.supplier}|${(KIND as Record<string, { topic?: string }>)[c.kind]?.topic || c.kind}`
       if ((newIn[chat] || 0) >= NEW_PER_CHAT_PER_RUN) continue

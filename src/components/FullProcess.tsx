@@ -1,0 +1,197 @@
+"use client"
+// Full process button on Product Launch (owner, 17 Dec 2026: "make a button on this page that does the full process, we
+// have enough comps for now: Seasons → Product Ideas → Product Importer → Ready for Quotation → Product Launch, for all
+// stores, and I can choose how many batches"). 1 batch = 1 day of 10 per store, like the planner on Product Ideas.
+//   In this page (~1 minute per store; keep the page open until "Planned"): each store's batches are picked with the
+//   planner's own rules (sales mix, season, every product link checked live at the competitor), approved and sent to
+//   the Product Importer, with their go-live days saved.
+//   Then on the server (the page can be closed): every listing written, GMC-checked and approved, which makes the
+//   Shopify DRAFT (price, sizes, size chart, collections); USAdrop's quote sheet gets every product waiting for a quote.
+// Nothing goes live here: the store cards below put them live, 10 a day per store.
+import { useCallback, useEffect, useRef, useState } from "react"
+import { pickChecked, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, type PlannerOpp } from "@/components/UploadPlanner"
+import { useLiveReload } from "@/lib/live"
+
+type ItemState = "waiting" | "writing" | "draft" | "approved" | "needs_check" | "error"
+type Item = { opp_id: number; store: string; url: string; title: string; date?: string; job_id?: number; state: ItemState; note?: string }
+type Run = {
+  id: string; started_at: string; stores: string[]; batches: number; phase: "planning" | "working" | "done" | "stopped"
+  items: Item[]; plan: Record<string, { picked: number; note?: string; error?: string }>; finished_at?: string; sheet?: { added: number; error?: string }
+}
+const STORES = Object.keys(PLANNER_STORES)
+const BATCHES = [1, 2, 3, 4, 5, 7, 10, 14]
+const post = (body: unknown) => fetch("/api/pipeline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j })
+const postJ = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ error: String(e) }))
+
+export function FullProcess({ onChanged }: { onChanged?: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [stores, setStores] = useState<string[]>(STORES)
+  const [batches, setBatches] = useState(1)
+  const [run, setRun] = useState<Run | null>(null)
+  const [planning, setPlanning] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const wasActive = useRef(false)
+
+  const load = useCallback(async () => {
+    try {
+      const j = await fetch("/api/pipeline?fresh=1", { cache: "no-store" }).then((r) => r.json())
+      if (j.run !== undefined) setRun(j.run)
+      const active = !!j.active
+      if (wasActive.current && !active) { onChanged?.(); window.dispatchEvent(new Event("pnl-launch-changed")) }
+      wasActive.current = active
+    } catch { /* next tick */ }
+  }, [onChanged])
+  useEffect(() => { load() }, [load])
+  useLiveReload(() => load())
+  const active = !!run && (run.phase === "planning" || run.phase === "working")
+  useEffect(() => {
+    if (!active && !planning) return
+    const t = setInterval(load, 4000)
+    return () => clearInterval(t)
+  }, [active, planning, load])
+  // Planning happens in this page: keep it open (no forced reloads, a warning when leaving)
+  useEffect(() => {
+    if (!planning) return
+    const w = window as unknown as { __applyRunning?: boolean }
+    w.__applyRunning = true
+    const stop = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = "" }
+    window.addEventListener("beforeunload", stop)
+    return () => { w.__applyRunning = false; window.removeEventListener("beforeunload", stop) }
+  }, [planning])
+
+  const start = async () => {
+    if (!stores.length || planning) return
+    setErr(null)
+    try {
+      await post({ action: "start", stores, batches })
+      setOpen(true)
+      setPlanning("Reading Product Ideas…")
+      const text = await fetch("/api/opportunities", { cache: "no-store" }).then((r) => r.text())
+      let ideas: { opportunities?: PlannerOpp[]; error?: string } = {}
+      try { ideas = JSON.parse(text) } catch { throw new Error("Product Ideas didn't load (the database may be busy). Nothing was changed; try again in a minute.") }
+      if (!Array.isArray(ideas.opportunities)) throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
+      const taken = new Set<number>() // one idea goes to one store in a run
+      const today = new Date().toISOString().slice(0, 10)
+      const dates = publishDates(today, batches, [0, 1, 2, 3, 4, 5, 6])
+      for (const st of stores) {
+        try {
+          setPlanning(`${st}: picking ${batches} batch${batches === 1 ? "" : "es"}…`)
+          const opps = ideas.opportunities.filter((o) => !taken.has(o.id))
+          const plan = await pickChecked({ opps, store: st, days: batches, windowEnd: dates[dates.length - 1], onStep: (t) => setPlanning(`${st}: ${t}`) })
+          const note = plan.notes.slice(0, 3).join(" ")
+          if (!plan.picks.length) { await post({ action: "add", store: st, items: [], picked: 0, note: plan.pipeline ? `Enough coming already: ${plan.pipeline} approved or drafts waiting for ${batches} day${batches === 1 ? "" : "s"} of ${PUBLISH_PER_DAY}.` : `No strong candidates left. ${note}` }); continue }
+          setPlanning(`${st}: approving ${plan.picks.length}…`)
+          const ap = await postJ("/api/opportunities/bulk", { ids: plan.picks.map((p) => p.id), to: "approved", target_store: st })
+          const approved = ((ap.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
+          if (!approved.length) throw new Error(`Not approved: ${(ap.results || [])[0]?.error || ap.error || "no answer"}`)
+          setPlanning(`${st}: sending ${approved.length} to the Product Importer…`)
+          const sent = await postJ("/api/opportunities/to-importer", { ids: approved })
+          const links = ((sent.byStore || {})[st] || []) as { id: number; url: string }[]
+          if (!links.length) throw new Error(`Not sent: ${((sent.results || []) as { ok: boolean; error?: string }[]).find((r) => !r.ok)?.error || sent.error || "no answer"}`)
+          for (const p of plan.picks) taken.add(p.id)
+          // Go-live days, as the planner spreads them (deadlines first, a mix of types each day, 10 a day)
+          const sentIds = new Set(links.map((l) => l.id))
+          const sched = spreadOver(plan.picks.filter((p) => sentIds.has(p.id)), dates, plan.pipeline)
+          const dayOf = new Map(sched.days.flatMap((d) => d.items.map((o) => [o.id, d.date] as [number, string])))
+          const title = new Map(plan.picks.map((p) => [p.id, p.title]))
+          const items = links.map((l) => ({ opp_id: l.id, url: l.url, title: title.get(l.id) || "", date: dayOf.get(l.id) }))
+          await postJ("/api/upload-schedule", { store: st, items: items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date })) })
+          const dropped = approved.length - links.length
+          await post({ action: "add", store: st, items, picked: plan.picks.length, note: [dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", note].filter(Boolean).join(" ") })
+        } catch (e) {
+          await post({ action: "add", store: st, items: [], picked: 0, error: e instanceof Error ? e.message : String(e) }).catch(() => null)
+        }
+      }
+      setPlanning("Starting the server run…")
+      await post({ action: "go" })
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+    setPlanning(null)
+    load()
+  }
+
+  const stop = async () => { await post({ action: "stop" }).catch((e) => setErr(String(e))); load() }
+
+  const count = (st: string, s: ItemState[]) => (run?.items || []).filter((i) => i.store === st && s.includes(i.state)).length
+  const problems = (run?.items || []).filter((i) => i.state === "error" || i.state === "needs_check" || i.state === "approved")
+  const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
+  const chip = (on: boolean) => ({ background: on ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.04)", color: on ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${on ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` })
+  const showRun = run && (active || planning || (run.finished_at && Date.now() - Date.parse(run.finished_at) < 24 * 3_600_000))
+
+  return (
+    <div className="glass rounded-2xl p-4 mb-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-2">
+          <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Full process: steps 3 to 7</div>
+          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Picks, writes, checks and drafts new products for every store you tick. Nothing goes live until you Put live below.</div>
+        </div>
+        <span className="flex-1" />
+        {!active && !planning && <button onClick={() => setOpen(!open)} className="text-[12.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</button>}
+        {active && !planning && <button onClick={stop} className="text-[12px] px-2.5 py-1 rounded-md" style={{ color: "#ff9f0a", border: "1px solid rgba(255,159,10,0.4)" }} title="Stops after the listings being written now; drafts already made stay">Stop</button>}
+      </div>
+
+      {open && !active && !planning && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
+          <span style={{ color: "var(--text-dim)" }}>Stores:</span>
+          {STORES.map((s) => (
+            <button key={s} onClick={() => setStores((xs) => (xs.includes(s) ? xs.filter((x) => x !== s) : [...xs, s]))} className="px-2.5 py-1 rounded-md font-semibold" style={chip(stores.includes(s))}>{s}</button>
+          ))}
+          <span className="ml-2" style={{ color: "var(--text-dim)" }}>Batches:</span>
+          {BATCHES.map((n) => <button key={n} onClick={() => setBatches(n)} className="px-2.5 py-1 rounded-md font-semibold" style={chip(batches === n)}>{n}</button>)}
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="1 batch = 1 day of 10 per store, from today. Drafts already waiting count toward it.">× {PUBLISH_PER_DAY} a day per store</span>
+          <button onClick={start} disabled={!stores.length} className="ml-auto px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
+            Run the full process
+          </button>
+        </div>
+      )}
+      {err && <div className="rounded-lg px-3 py-2 mt-2 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
+
+      {showRun && run && (
+        <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
+          <div className="mb-2" style={{ color: planning ? "#64b5ff" : "var(--text-muted)" }}>
+            {planning ? `${planning} Keep this page open until the plan is done (about a minute per store).`
+              : run.phase === "working" ? `Writing and drafting on the server (${run.batches} batch${run.batches === 1 ? "" : "es"}). You can close this page.`
+              : run.phase === "done" ? `Done ${new Date(run.finished_at || run.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.${run.sheet ? ` USAdrop's quote sheet: ${run.sheet.added} added${run.sheet.error ? ` (not added: ${run.sheet.error})` : ""}.` : ""} The drafts are in the store cards below; Put live there (10 a day).`
+              : run.phase === "stopped" ? "Stopped. Drafts already made stay; the rest is still on the Product Importer." : "Planning…"}
+          </div>
+          <div className="grid gap-2 md:grid-cols-4">
+            {run.stores.map((st) => {
+              const p = run.plan[st]
+              const total = run.items.filter((i) => i.store === st).length
+              return (
+                <div key={st} className="rounded-lg p-3" style={box}>
+                  <div className="font-semibold">{st}</div>
+                  {!p ? <div style={{ color: "var(--text-dim)" }}>{planning ? "waiting to be planned" : "not planned"}</div>
+                    : p.error ? <div style={{ color: "#ff453a" }}>{p.error}</div>
+                    : !total ? <div style={{ color: "var(--text-dim)" }}>{p.note || "nothing new needed"}</div>
+                    : <>
+                      <div className="text-[18px] font-bold">{count(st, ["draft"])} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {total} drafts made</span></div>
+                      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+                        {count(st, ["writing"]) ? `${count(st, ["writing"])} being written · ` : ""}{count(st, ["waiting"]) ? `${count(st, ["waiting"])} waiting · ` : ""}
+                        {count(st, ["needs_check"]) ? <span style={{ color: "#ff9f0a" }}>{count(st, ["needs_check"])} to check · </span> : null}
+                        {count(st, ["approved"]) ? <span style={{ color: "#facc15" }}>{count(st, ["approved"])} approved, no draft yet · </span> : null}
+                        {count(st, ["error"]) ? <span style={{ color: "#ff453a" }}>{count(st, ["error"])} failed</span> : null}
+                      </div>
+                    </>}
+                </div>
+              )
+            })}
+          </div>
+          {problems.length > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-[12px]" style={{ color: "#ff9f0a" }}>{problems.length} need{problems.length === 1 ? "s" : ""} a look</summary>
+              <div className="mt-1 space-y-0.5 text-[12px]">
+                {problems.map((i) => (
+                  <div key={`${i.store}|${i.opp_id}`}><span style={{ color: "var(--text-dim)" }}>{i.store} · </span>{i.title.slice(0, 70)}: <span style={{ color: i.state === "error" ? "#ff453a" : "#facc15" }}>{i.note || i.state}</span>
+                    {i.state === "needs_check" && <a href="/product-importer" className="ml-1" style={{ color: "#64b5ff" }}>open →</a>}</div>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -2,6 +2,7 @@
 // supplier quality check (TSA SA-OPS-02: fabric close-up, stitching, fabric video, size chart, on-model
 // photo, supplier's own recommendation). Sales = Shopify orders (not cancelled) that contain the product,
 // last 180 days. Follow-up lives in cs_product_flags with kind "qc"; a daily cron posts new ones to Slack.
+import { productKeys } from "./slack-words"
 import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
@@ -99,17 +100,19 @@ const now = () => new Date().toISOString()
 async function addNewRows(): Promise<{ added: number; total: number; errors: string[] }> {
   const db = getServiceClient()
   const { products, errors } = await qcProducts(QC_SALES)
-  const { data: existing, error } = await db.from("cs_product_flags").select("store,product_title").eq("kind", "qc")
+  const { data: existing, error } = await db.from("cs_product_flags").select("store,product_title,data").eq("kind", "qc")
   if (error) throw new Error(error.message)
-  const have = new Set((existing || []).map((r) => `${r.store}|${r.product_title}`))
+  // Same product = same Shopify product id or the same title apart from case/punctuation ("Semi" and "Semi.", 17 Dec 2026)
+  const have = new Set(((existing || []) as { store: string; product_title: string; data: { product_id?: string } | null }[]).flatMap((r) => productKeys(r.store, r.product_title, r.data?.product_id)))
   let added = 0
   for (const p of products.filter((x) => (x.orders7 || 0) >= QC_SALES)) {
     const title = p.title.slice(0, 300)
-    if (have.has(`${p.store}|${title}`)) continue
+    const keys = productKeys(p.store, title, p.product_id)
+    if (keys.some((k) => have.has(k))) continue
     const data: QcData = { product_id: p.product_id, orders: p.orders, units: p.units, fifth_order: p.fifth_order, open_at: now(), orders7: p.orders7 } as QcData
     const ins = await db.from("cs_product_flags").upsert({ kind: "qc", store: p.store, product_title: title, status: "open", note: null, data, updated_at: now() }, { onConflict: "kind,store,product_title" })
     if (ins.error) throw new Error(`Couldn't save quality check rows: ${ins.error.message}${/check constraint/.test(ins.error.message) ? " (run supabase/qc-kind.sql in Supabase)" : ""}`)
-    added++; have.add(`${p.store}|${title}`)
+    added++; for (const k of keys) have.add(k)
   }
   return { added, total: products.length, errors }
 }
@@ -119,7 +122,18 @@ export async function postOpenToSlack(max = QC_PER_DAY): Promise<{ posted: numbe
   const db = getServiceClient()
   const { data, error } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc").eq("status", "open")
   if (error) throw new Error(error.message)
+  // A product that already has a check (posted, or done) is never posted twice, even when it has two rows
+  const { data: all } = await db.from("cs_product_flags").select("store,product_title,status,data").eq("kind", "qc")
+  const checked = new Set(((all || []) as FlagRow[]).filter((r) => r.status !== "open" || (r.data as { case_id?: number } | null)?.case_id)
+    .flatMap((r) => productKeys(r.store, r.product_title, (r.data as { product_id?: string } | null)?.product_id)))
+  const seen = new Set<string>()
   const open = ((data || []) as FlagRow[]).filter((r) => !(r.data as { case_id?: number } | null)?.case_id && SHOPIFY_STORES[r.store] && !STOPPED_STORES[r.store])
+    .filter((r) => {
+      const keys = productKeys(r.store, r.product_title, (r.data as { product_id?: string } | null)?.product_id)
+      if (keys.some((k) => checked.has(k) || seen.has(k))) return false
+      for (const k of keys) seen.add(k)
+      return true
+    })
     .sort((a, b) => Number(GOOGLE_STORES.includes(b.store)) - Number(GOOGLE_STORES.includes(a.store)) || Number(b.data?.orders || 0) - Number(a.data?.orders || 0))
   const sw = await loadUsadropSwitch()
   const since = new Date(Date.now() - 86400000).toISOString()

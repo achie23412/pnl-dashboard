@@ -175,8 +175,18 @@ async function act(b: Body, by: string): Promise<Record<string, unknown>> {
     }
     // ---- W10+W11: credits ----
     case "credited": {
+      // Only when the invoices show it (owner, 17 Dec 2026, Slack findings 7: a credit counts when it's on the supplier's
+      // bill, not when someone says so). The credits run compares every invoice uploaded after the message
+      // (case-sources.ts checkCredits) and closes the case by itself once the money shows.
       const c = await one(b.id)
-      return { case: await patchCase(c, { status: "resolved", note: "credit on the invoice", line: "Seen on the invoice.", by }) }
+      const chk = c.data.credit_check as { owed?: number; seen?: number; files?: string[] } | undefined
+      const owed = Number(chk?.owed || 0), seen = Number(chk?.seen || 0)
+      const money = (n: number) => `$${n.toFixed(2)}`
+      if (owed > 0 && seen < owed - 0.5) {
+        throw new Error(`Not on the invoices yet: they show ${money(seen)} of the ${money(owed)} taken off. Upload the newest ${c.supplier === "usadrop" ? "USAdrop invoice" : "ShipGoods bill"} first; the case closes by itself once the credit shows.`)
+      }
+      const how = owed > 0 ? `seen on the invoice: ${money(seen)}${chk?.files?.length ? ` (${chk.files.join(", ")})` : ""}` : "credit marked by hand (no amount to check against the invoices)"
+      return { case: await patchCase(c, { status: "resolved", note: how, line: owed > 0 ? `Seen on the invoice: ${money(seen)}.` : "Seen on the invoice.", by }) }
     }
     // ---- W5: quality check decision ----
     case "qc_decision": {

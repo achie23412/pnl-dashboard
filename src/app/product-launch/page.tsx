@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
+import { FullProcess } from "@/components/FullProcess"
 import { Panel, Button, Notice } from "@/components/ui"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { SelectionBar } from "@/components/Section"
@@ -402,6 +403,7 @@ export default function ProductLaunchPage() {
       ]}
     >
       <ResearchFlow />
+      <FullProcess onChanged={load} />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
       {/* Sale prices changing, one by one: before → after, both read from Shopify */}

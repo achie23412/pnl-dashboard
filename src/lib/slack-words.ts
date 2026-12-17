@@ -1,0 +1,114 @@
+// The suppliers' own words, read without a fill-in form (server and tests; no imports, so tests/slack-words.test.mjs can
+// load it with plain node). Every phrase that was ever missed is a test case (owner, 17 Dec 2026: "fix all and learn it
+// and don't make these mistakes again"). Add the new wording here AND as a test when a supplier answer isn't understood.
+// ---- Replies: the supplier's own words ----
+// "shipped UL756843338YP", "ship 16 Dec", "will resend", "lost", "on the way", "delivered", "out of stock",
+// "can intercept", "already shipped UL…", "done", "price 19.44", "need photo", "not ours". "Key: value" lines still work.
+const TRACK = /\b(?=[A-Z0-9]*\d{6})[A-Z]{0,4}\d[A-Z0-9]{8,30}\b/i
+// Out of stock in the suppliers' own words (owner, 17 Dec 2026, Slack findings: "out of shock", "doesn't have an S size",
+// "maximum size is 44", "largest size is EU 49", "only available in S-L" were all missed, so #51037/#51066/#51071/#51097
+// kept waiting for USAdrop). STOCK = the item; SIZE_GONE = the customer's size isn't made / not available.
+export const STOCK = /out\s*of\s*(?:stock|stok|stocks|shock)|sold\s*out|no\s*(?:more\s*)?stock|not\s*in\s*stock|\bstock\s*(?:is\s*)?(?:out|empty|finished)\b|\bno\s*inventory\b|\bdiscontinued\b/
+export const SIZE_GONE = new RegExp([
+  String.raw`\b(?:does|do|did)\s*(?:n'?t|not)\s*have\s*(?:an?\s+|the\s+|this\s+|that\s+)?(?:[2-5]?x{0,3}[sml]|xxs|xs|(?:eu|uk|us)?\s*\d{1,2}(?:\.\d)?)\s*size\b`, // doesn't have an S size
+  String.raw`\b(?:does|do|did)\s*(?:n'?t|not)\s*have\s*(?:an?\s+|the\s+)?size\s+(?:[2-5]?x{0,3}[sml]|xxs|xs|(?:eu|uk|us)?\s*\d{1,2})\b`, // doesn't have size S
+  String.raw`\b(?:does|do|did)\s*(?:n'?t|not)\s*have\s*(?:this\s+|that\s+|the\s+|your\s+|their\s+)?size\b(?!\s*(?:chart|guide|info))`, // don't have this size
+  String.raw`\bno\s*size\s*[a-z0-9]{1,4}\b`, // no size XL
+  String.raw`\b(?:max(?:imum)?|largest|biggest|smallest|min(?:imum)?)\s*size\b`, // maximum size is 44, largest size is EU 49
+  String.raw`\bonly\s*(?:available|have|has|comes?|made)\s*(?:in\s*)?(?:size\s*)?(?:[2-5]?x{0,3}[sml]\b|\d{1,2}\b)`, // only available in S-L
+  String.raw`\bsize\s*[a-z0-9]{0,5}\s*(?:is\s*)?(?:not\s*available|unavailable|sold\s*out|out\s*of\s*stock)`,
+  String.raw`(?:not\s*available|unavailable)\s*in\s*(?:this\s*|that\s*|the\s*)?size`,
+].join("|"))
+// The order isn't theirs (owner, 17 Dec 2026: USAdrop wrote "might not be fulfilled by us", "not within our scope",
+// "couldn't find this order" about old orders that ShipGoods ships)
+export const NOT_OURS = /not\s*ours|not\s*(?:shipped|fulfill?ed|sent|handled|processed)\s*by\s*us|other\s*supplier|(?:might|may)\s*not\s*(?:be\s*)?(?:fulfill?ed|shipped|sent)\s*by\s*us|not\s*(?:within|in)\s*our\s*scope|(?:can'?t|cannot|couldn'?t|could\s*not|unable\s*to)\s*find\s*(?:this|the|that|your)\s*order|no\s*(?:such|this)\s*order|not\s*(?:in|on)\s*our\s*(?:system|list|dashboard|order\s*list)/
+export function parseWords(text: string): Record<string, string> {
+  const t = text.replace(/[*_`]/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
+  const low = t.toLowerCase()
+  const out: Record<string, string> = { raw: t }
+  const tr = t.match(TRACK)?.[0]
+  if (/already\s*(been\s*)?(shipped|sent)/.test(low)) out.supplier_confirmed = `No, shipped${tr ? ` ${tr}` : ""}`
+  else if (/can\s*(still\s*)?(be\s*)?intercept/.test(low)) out.supplier_confirmed = "intercept"
+  else if (/^(done|ok done|cancelled|canceled|changed|stopped)\b|\b(is|has been|have)\s+(cancelled|canceled|changed|stopped)\b/.test(low)) out.supplier_confirmed = "Yes"
+  if (NOT_OURS.test(low)) out.not_ours = "1"
+  if (/need(s)?\s*(a\s*)?(photo|picture|proof)|send\s*(a\s*)?photo|circle/.test(low)) out.need_photo = "1"
+  if (STOCK.test(low)) out.problem = "out of stock"
+  if (SIZE_GONE.test(low)) out.size_missing = "1"
+  const fee = low.match(/\b(price|cost|fee|charge)\b[^0-9]{0,12}(\d+(?:[.,]\d{1,2})?)/)
+  if (fee && !/old|new/.test(low)) out.fee = fee[2].replace(",", ".")
+  if (/\blost\b/.test(low)) out.parcel_status = "Lost"
+  else if (/return(ed)?\s*(to\s*sender)?\b/.test(low) && !/not\s*received/.test(low)) out.parcel_status = "Returned"
+  else if (/\bdelivered\b/.test(low)) out.parcel_status = "Delivered"
+  else if (/on\s*the\s*way|in\s*transit|moving/.test(low)) out.parcel_status = "On the way"
+  if (/re-?send|re-?ship|send\s*(it\s*)?again|replacement/.test(low)) out.fix = "Resend"
+  if (tr && !out.supplier_confirmed) out.tracking = tr
+  const ship = low.match(/\bship(?:s|ping)?\s*(?:on|out)?\s*(\d{1,2}\s*[a-z]{3,9}|[a-z]{3,9}\s*\d{1,2}(?:st|nd|rd|th)?|today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/)
+  if (ship && !tr) out.ship_date = ship[1]
+  if (/^shipped\b|\bhas\s*(been\s*)?shipped|sent\s*out/.test(low) && tr) out.tracking = tr
+  return out
+}
+
+// ---- Order numbers and cancels in a message (moved from slack-channel-read.ts) ----
+const lowq = (s: string) => s.replace(/[\u2018\u2019`]/g, "'").toLowerCase()
+// "#1169", "order 1169", or a message that starts with the number ("@Celine 1169 - cancel order")
+export function orderNumbersIn(text: string): string[] {
+  const t = text.replace(/<[@!#][^>]*>/g, " ")
+  const out = new Set<string>()
+  for (const m of Array.from(t.matchAll(/#\s?(\d{3,6})\b/g))) out.add(m[1])
+  for (const m of Array.from(t.matchAll(/\border\s*(?:no\.?|number)?\s*#?\s?(\d{3,6})\b/gi))) out.add(m[1])
+  const lead = t.match(/^[\s,:-]*(?:(?:hi|hello|dear)\b[\s,]*)?(?:team\b[\s,:-]*)?(\d{3,6})\b/i)
+  if (lead) out.add(lead[1])
+  return Array.from(out)
+}
+
+// The supplier says the order IS cancelled (not "can't cancel", "not cancelled yet", "already shipped")
+export function saysCancelled(text: string): boolean {
+  const t = lowq(text)
+  if (!/\bcancel+ed\b|\bcancel+ation (is |was )?(done|completed)\b/.test(t)) return false
+  return !/(can't|cannot|can not|unable to|not able to|couldn't|could not|won't|will not)\s+(be\s+)?cancel|\bnot\s+(been\s+|yet\s+)?cancel+ed|\b(isn't|wasn't|hasn't been|has not been|haven't)\s+(been\s+)?cancel|already\s+(been\s+)?(shipped|sent)|too late/.test(t)
+}
+
+// ---- Which supplier ships an order (owner, 17 Dec 2026, Slack findings: old orders were asked about in the USAdrop chats,
+// and USAdrop answered "might not be fulfilled by us") ----
+// By the store's first USAdrop order number (Store Settings; "all" = #1). No switch = every order is the old supplier's.
+// Susan & Allen: Shopify says #51037 where the old supplier wrote 1037, so a shorter number is compared with the same
+// number of last digits (same rule as usadrop-switch.ts isUsadropOrderNo).
+export type SupplierId = "usadrop" | "shipgoods"
+export function supplierByNumber(firstUsadrop: number | null | undefined, orderNo: string | number): SupplierId | null {
+  const n = Number(String(orderNo).replace(/\D/g, "")) || 0
+  if (!(n > 0)) return null
+  if (!firstUsadrop || !(firstUsadrop > 0)) return "shipgoods"
+  const len = String(n).length
+  const from = String(firstUsadrop).length > len ? firstUsadrop % 10 ** len : firstUsadrop
+  return n >= from ? "usadrop" : "shipgoods"
+}
+// The order was asked about in the wrong supplier's chat: every store that has this order number ships it through the
+// other supplier. Two stores with the same number that disagree = not sure, so nothing is said.
+export function wrongChat(found: { store: string; supplier: SupplierId }[], chat: SupplierId): SupplierId | null {
+  if (!found.length) return null
+  const s = new Set(found.map((f) => f.supplier))
+  if (s.size !== 1) return null
+  const only = found[0].supplier
+  return only !== chat ? only : null
+}
+
+// ---- One best-seller check per product (owner, 17 Dec 2026, Slack findings: "Semi" and "Semi." were two checks of the
+// same Lumé frame). A product is the same when its Shopify product id is the same, or its title is the same apart from
+// case, spaces and punctuation.
+export const normTitle = (t: string | null | undefined) => String(t || "").toLowerCase().replace(/&amp;/g, "&").replace(/[^a-z0-9&]+/g, " ").trim()
+export function productKeys(store: string, title: string | null | undefined, productId: string | number | null | undefined): string[] {
+  const id = String(productId ?? "").split("/").pop() || ""
+  return [`${store}|t:${normTitle(title)}`, ...(/^\d{6,}$/.test(id) ? [`${store}|id:${id}`] : [])]
+}
+
+// ---- What our team asks the supplier about an order (owner, 17 Dec 2026, Slack findings: Angel's own cancel, change and
+// address requests (#1197, #1215, #1194, #51096) had no case, so nobody saw when the supplier didn't answer) ----
+export type RequestKind = "Cancel" | "Address" | "Change"
+export function requestKind(text: string): RequestKind | null {
+  const t = lowq(text)
+  if (/\bcancel+ed\b/.test(t) && !/\bplease\s+cancel\b|\bcan you cancel\b/.test(t)) return null // a cancel that's done, not a request
+  if (/\bcancel\b|\bdon'?t\s+ship\b|\bdo\s+not\s+ship\b|\bstop\s+(?:the\s+)?(?:order|shipment|shipping)\b|\bhold\s+(?:the\s+|this\s+)?order\b/.test(t)) return "Cancel"
+  if (/\baddress\b|\bpost\s*code\b|\bzip\s*code\b|\beircode\b|\bstreet\b|\bapartment\b|\bapt\b|\bhouse\s*number\b/.test(t)) return "Address"
+  if (/\bchange\b|\bswap\b|\bswitch\b|\binstead\b|\bexchange\b|\bupdate\s+(?:the\s+)?(?:size|colou?r|order)\b|\bsize\s+(?:to|from)\b|\bcolou?r\s+(?:to|from)\b/.test(t)) return "Change"
+  return null
+}

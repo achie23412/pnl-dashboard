@@ -99,7 +99,7 @@ export const CS_RULES: { title: string; items: string[] }[] = [
     title: "After a refund or store credit",
     items: [
       "Log it the same day on the Refunds or Store Credit page: the exact reason from the list and what happened in your own words (product, what's wrong, proof, what you agreed).",
-      "The right reason is what sends it to the supplier: quality / wrong / missing → #quality-check, size → #sizing, never received / late / returned → #order-updates, out of stock → #open-orders (usadrop- twin for USAdrop orders). The bot posts it; add the customer's photos in that post's thread.",
+      "The right reason is what sends it to the supplier: quality / wrong / missing → #quality-check, size → #sizing, never received / late / returned → #order-updates, out of stock → #open-orders (the usadrop- twin for USAdrop orders: W&F from #1133, C&C from #1064, S&A from #51037, every Helen Downey order; older Google orders and Lumé stay in the chats without usadrop-; the bot answers in the thread when an order is in the wrong chat). The bot posts it; add the customer's photos in that post's thread.",
       "Only write \"refunded\", \"credited\" or \"shipped\" to the customer after Shopify or the supplier shows it's done.",
     ],
   },
