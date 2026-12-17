@@ -36,15 +36,27 @@ export const offPct = (price: number, compareAt: number | null | undefined) => {
 
 // Owner, 12 Dec 2026: "when raising price the last ladder should end up the same as 4.95 or 9.95". The final price of
 // a raise ends in …4.95 or …9.95 (29.95, 34.95, 39.95…), never 38.45 or 42.95. end495 rounds UP to the next one.
+// Still used where a price may not go under a limit (Kevin's "straight to 32% COGS", a BE-ROAS target).
 export const end495 = (raw: number) => Math.round((Math.ceil(Math.round((raw + 0.05) * 100) / 500 - 1e-9) * 5 - 0.05) * 100) / 100
 
-// A COGS-target raise ending in 4.95/9.95 that keeps COGS inside 28-32% (owner): the next 4.95/9.95 up, unless that
-// pushes COGS under 28%, then the one below it when that is still at most 32% COGS. Never below the raw target's band.
-export function cogsPrice(cogs: number, targetPct: number, lo = 0.28, hi = 0.32): number {
-  const up = end495(cogs / targetPct)
-  if (cogs / up >= lo) return up
+// Owner, 17 Dec 2026: "the price should round to the nearest 4.95 or 9.95, whichever one is closer, when pricing
+// products". 61.99 → 59.95, 65.99 → 64.95, 53.95 → 54.95; exactly halfway goes up.
+export const near495 = (raw: number) => {
+  const up = end495(raw)
   const down = Math.round((up - 5) * 100) / 100
-  return down > 0 && cogs / down <= hi ? down : up
+  return down > 0 && raw - down < up - raw ? down : up
+}
+
+// A price at a COGS target, ending in 4.95/9.95, with COGS inside 28-32% (owner): the nearest 4.95/9.95 to the target
+// (owner, 17 Dec 2026), unless that puts COGS outside 28-32%, then the other one when that is inside. Neither inside
+// (very cheap items) = the one above, so COGS never goes over the band.
+export function cogsPrice(cogs: number, targetPct: number, lo = 0.28, hi = 0.32): number {
+  const raw = cogs / targetPct
+  const up = end495(raw)
+  const down = Math.round((up - 5) * 100) / 100
+  const inBand = (p: number) => p > 0 && cogs / p >= lo && cogs / p <= hi
+  const order = down > 0 && raw - down < up - raw ? [down, up] : [up, down]
+  return order.find(inBand) ?? up
 }
 
 // One compare-at for every variant (owner, 13 Dec 2026: "the same it had in the beginning but then upscaled so it's

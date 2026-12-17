@@ -548,8 +548,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Open New listings. Ideas you sent from Product Ideas show in the green box: click \"N for <store>\" to put them in the box (one store at a time). Or paste Shopify product links yourself (one per line) and pick the Store. Add notes if you know facts (for example the real fabric) and click Write listings. Keep the page open while it writes.",
       "Open the Check tab. Click a product to compare before and after: title (70 to 100 characters), description, key features, photos and the GMC check.",
       "Fix the red GMC items and set Your price. Click Save edits, or type what to change and click Rewrite.",
-      "Tick the products (or Select all) and click Approve in the bar above the list. Only products that pass the GMC check and have a price are approved.",
-      "On Approved, tick the products (or Select all) and click Put in Shopify as draft in the bar above the list. The draft also gets the competitor's size chart (in our sizes, cm) and goes into the right collections (gender, category, New In). The line under the product says what was added.",
+      "Tick the products (or Select all) and click Approve in the bar above the list. Only products that pass the GMC check and have a price are approved. Approve also puts each one in Shopify as a draft (not live), so it shows on Product Launch straight away.",
+      "The draft gets the price (the competitor's price in our currency, rounded to the nearest 4.95 or 9.95; once USAdrop quotes it, 30% COGS), the competitor's size chart (in our sizes, cm) and the right collections (gender, category, New In). The line under the product says what was added. A product that couldn't get a draft (USAdrop: not in stock, no price, a Shopify error) stays on Approved with the reason: Put in Shopify as draft there tries again.",
       "Putting drafts live is on Product Launch (next in the sidebar): per store and go-live day, max 10 per store per day.",
     ],
     parts: [

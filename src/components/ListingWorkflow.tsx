@@ -280,7 +280,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     const list = picked.filter(only)
     if (!list.length) return
     setBulk({ label, done: 0, total: list.length })
-    let ok = 0
+    let ok = 0, drafted = 0
     const fails: string[] = []
     const name = (j: Job) => (j.after?.title || j.before?.title || "product").split(/\s+[–—-]\s+/)[0].slice(0, 50)
     for (let i = 0; i < list.length; i++) {
@@ -291,14 +291,21 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           body: JSON.stringify({ id: list[i].id, action }),
         })
         const data = await res.json()
-        if (res.ok && data?.id) { replace(data); ok++ }
+        if (res.ok && data?.id) {
+          replace(data); ok++
+          if (data.status === "in_shopify") drafted++
+          // Approve also makes the Shopify draft (owner, 17 Dec 2026); one that stayed Approved says why
+          if (action === "approve" && data.status !== "in_shopify") fails.push(`${name(list[i])}: ${String(data.error || "no Shopify draft yet").replace(/^Approved, no Shopify draft yet: /, "")}`)
+        }
         else fails.push(`${name(list[i])}: ${data?.error || `HTTP ${res.status}`}`)
       } catch (e) { fails.push(`${name(list[i])}: ${e instanceof Error ? e.message : String(e)}`) }
       setBulk({ label, done: i + 1, total: list.length })
     }
     setBulk(null)
     setSelected(new Set())
-    setBulkMsg(`${doneLabel}: ${ok} of ${list.length}${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.${action === "draft" && ok ? " They are on Product Launch now." : ""}${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
+    setBulkMsg(action === "approve"
+      ? `Approved ${ok} of ${list.length}, ${drafted} in Shopify as draft${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.${drafted ? " They are on Product Launch now." : ""}${fails.length ? ` No draft yet: ${fails.join(" · ")}` : ""}`
+      : `${doneLabel}: ${ok} of ${list.length}${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.${action === "draft" && ok ? " They are on Product Launch now." : ""}${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
     load()
   }
   const pickedReady = picked.filter(gmcReady).length
@@ -443,7 +450,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                 <>
                   {stage === "review" && (
                     <>
-                      <button onClick={() => runSelected("approve", "Approving", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected products pass the GMC check and have a price" : ""} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "#10b981", color: "#fff" }}>
+                      <button onClick={() => runSelected("approve", "Approving + Shopify drafts", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected products pass the GMC check and have a price" : "Approves them and puts each in Shopify as a draft (not live)"} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "#10b981", color: "#fff" }}>
                         Approve ({pickedReady})
                       </button>
                       <button onClick={() => runSelected("reject", "Rejecting", "Rejected")} className="px-3 py-1 rounded-lg font-medium" style={{ background: "rgba(148,163,184,0.12)", color: "#cbd5e1" }}>
@@ -651,7 +658,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   const [features, setFeatures] = useState((job.after?.features || []).join("\n"))
   const [price, setPrice] = useState(job.price != null ? String(job.price) : "")
   const [busy, setBusy] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(job.status === "error" ? job.error : null)
+  const [err, setErr] = useState<string | null>(job.status === "error" || job.status === "approved" ? job.error : null)
   const [regenNotes, setRegenNotes] = useState("")
   // The link's store is closed or the product is gone: the same product on competitor stores that are online
   // (16 Dec 2026: timothyhenry-california.com closed; the blazer was live on aria-boutique.com and valoranewyork.com)
@@ -698,7 +705,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       onChange(data)
-      if (data.status === "error") setErr(data.error)
+      if (data.status === "error" || (data.status === "approved" && data.error)) setErr(data.error)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     }
@@ -852,11 +859,11 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
             <button
               onClick={() => saveThen("approve")}
               disabled={!!busy || !ready || !price}
-              title={!ready ? "Fix the red GMC items first" : !price ? "Set a price first" : ""}
+              title={!ready ? "Fix the red GMC items first" : !price ? "Set a price first" : "Approves it and puts it in Shopify as a draft (not live)"}
               className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-40"
               style={btn("#10b981", "#fff")}
             >
-              {busy === "approve" ? "Approving…" : "Approve"}
+              {busy === "approve" ? "Approving + Shopify draft…" : "Approve"}
             </button>
           </>
         )}

@@ -73,7 +73,7 @@ const STEP: Record<Step, { label: string; short: string; color: string }> = {
   ready: { label: "Ready to go live", short: "ready", color: "#30d158" },
   price: { label: "Quoted: update the sale price first", short: "new sale price", color: "#64b5ff" },
   quote: { label: "Draft made, waiting for USAdrop's quote", short: "waiting for quote", color: "#facc15" },
-  draft: { label: "Needs a Shopify draft", short: "need a draft", color: "#64b5ff" },
+  draft: { label: "Approved, no Shopify draft yet", short: "no draft yet", color: "#64b5ff" },
   check: { label: "To check in the Product Importer", short: "to check", color: "#94a3b8" },
   writing: { label: "Listing being written", short: "being written", color: "#94a3b8" },
   error: { label: "Error in the Product Importer", short: "error", color: "#ff6961" },
@@ -273,7 +273,7 @@ export default function ProductLaunchPage() {
         const todo: { n: number | null; text: string; step: number; color: string; act: ReactNode }[] = []
         if (sup.tone !== "green") todo.push({ n: null, step: 4, color: TONE[sup.tone], text: sup.n ? `Only ${sup.n} product${sup.n === 1 ? "" : "s"} coming: plan a new batch` : "Nothing coming: plan a new batch", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
         if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#ff6961" : "#94a3b8", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
-        if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "checked, need a Shopify draft", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
+        if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "approved, no Shopify draft yet (see why)", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
         if (s.count.quote) todo.push({ n: s.count.quote, step: 6, color: "#facc15", text: "waiting for USAdrop's price", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
         if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 4, color: "#ff6961", text: "not in stock at USAdrop: they won't go live, plan other products instead", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
         if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#64b5ff", text: "priced by USAdrop: put the new sale price on the draft", act: (

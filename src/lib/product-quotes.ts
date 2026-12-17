@@ -10,7 +10,7 @@
 import { QUOTE_COUNTRIES, STORE_MARKET, type QuoteCountry, type CountryPrices } from "@/lib/quote-countries"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { launchCompareAt, cogsPrice, end495 } from "@/lib/sale-cap"
+import { launchCompareAt, cogsPrice, near495 } from "@/lib/sale-cap"
 
 const KV = "product-quotations"
 export const QUOTE_COGS_TARGET = 0.30 // owner: sale price at 28-32% COGS, aim for 30%
@@ -165,7 +165,7 @@ export async function sourceCurrency(url: string): Promise<string | null> {
 
 // Launch price before USAdrop quotes (owner, 16 Dec 2026: "convert the top competitor's price of this exact product to
 // our currency and then round to 4.95 or 9.95"): the competitor's price in the store's currency at today's ECB rate,
-// rounded up to the next …4.95 / …9.95. Compare-at: the competitor's % off rounded to 40/50/60/70% (none = none).
+// rounded to the nearest …4.95 / …9.95 (owner, 17 Dec 2026: "whichever one is closer"). Compare-at: the competitor's % off rounded to 40/50/60/70% (none = none).
 export function competitorLaunch(
   store: string, srcPrice: number | null | undefined, srcCompareAt: number | null | undefined, srcCurrency: string | null,
   rates: Awaited<ReturnType<typeof usdRates>>, seed?: string,
@@ -175,7 +175,7 @@ export function competitorLaunch(
   const from = rates.all[srcCurrency], to = rates.all[currency]
   if (!from || !to) return null
   const converted = r2((srcPrice / from) * to)
-  const sale = end495(converted)
+  const sale = near495(converted)
   return { sale, compare_at: launchCompareAt(sale, srcPrice, srcCompareAt ?? null, seed), currency, converted }
 }
 

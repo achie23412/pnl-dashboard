@@ -12,7 +12,7 @@ import {
   type SourceProduct,
   type LaunchPrice,
 } from "@/lib/shopify-import"
-import { end495, launchCompareAt } from "@/lib/sale-cap"
+import { near495, launchCompareAt } from "@/lib/sale-cap"
 import { loadQuotes, quoteKey, usdRates, priceFromQuote, sourceCurrency } from "@/lib/product-quotes"
 import { STORE_CURRENCY } from "@/lib/currency"
 
@@ -38,9 +38,9 @@ async function launchPrice(store: string, sourceUrl: string, src: SourceProduct,
   const store$ = STORE_CURRENCY[store] || "USD"
   if (!rates.all[cur] || !rates.all[store$]) throw new Error(`no ECB rate for ${cur}, so no price: not imported`)
   const conv = Math.round((applyPriceRule(srcP, rule) / rates.all[cur]) * rates.all[store$] * 100) / 100
-  const price = end495(conv)
+  const price = near495(conv) // the nearest 4.95 / 9.95 (owner, 17 Dec 2026)
   const compareAt = launchCompareAt(price, srcP, srcC, quoteKey(store, sourceUrl))
-  return { launch: { price, compareAt }, note: `price ${price.toFixed(2)} ${store$} = competitor price ${srcP} ${cur} in ${store$} (${conv.toFixed(2)}), rounded up to 4.95/9.95, stand-in (no USAdrop quote yet; the 30% COGS rule takes over once quoted)${compareAt ? `, compare-at ${compareAt.toFixed(2)}` : ", no compare-at"}`, unitUsd: null }
+  return { launch: { price, compareAt }, note: `price ${price.toFixed(2)} ${store$} = competitor price ${srcP} ${cur} in ${store$} (${conv.toFixed(2)}), rounded to the nearest 4.95/9.95, stand-in (no USAdrop quote yet; the 30% COGS rule takes over once quoted)${compareAt ? `, compare-at ${compareAt.toFixed(2)}` : ", no compare-at"}`, unitUsd: null }
 }
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 
