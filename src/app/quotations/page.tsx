@@ -67,6 +67,9 @@ function ImageDrop({ label, kind, paths, onChange, onError }: { label: string; k
     </div>
   )
 }
+// The inputs start from the saved quote. Each use passes a key made of the saved quote, so after a save, an Excel import
+// or a reload with a new quote the cell starts again from the new values (Becky-USAdrop, 17 Dec 2026: "I upload one,
+// but no price": the import had saved $20.90 but the box still showed the empty value it had before).
 function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, onSaved }: { title: string; unit0: number | null; stock0: boolean | null; note0: string; extra0?: Extra; open: boolean; payload: Record<string, unknown>; onSaved: (msg: string, err?: boolean) => void }) {
   const [unit, setUnit] = useState(unit0 != null ? String(unit0) : "")
   const [stock, setStock] = useState(stock0 !== false)
@@ -359,7 +362,7 @@ function LiveTab({ role, setMsg, onNeeds, ver }: { role: string | null; setMsg: 
                       {r.usadrop_usd != null && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>${r.usadrop_usd.toFixed(2)} · {SOURCE[r.usadrop_source || "quote"]}{r.usadrop_at ? `, ${day(r.usadrop_at)}` : ""}</div>}
                     </td>
                     <td className={TD}>
-                      <QuoteCell title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open={r.status === "needs_quote"} payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}`} title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open={r.status === "needs_quote"} payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
                     </td>
                     {!supplier && <td className={TD + " text-right whitespace-nowrap"}>{r.price ? money(r.price, CUR[r.store]) : "–"}{r.compare_at ? <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>was {money(r.compare_at, CUR[r.store])}</div> : null}</td>}
                     {!supplier && <td className={TD + " text-right"} style={{ color: r.cogs_pct == null ? "var(--text-muted)" : r.cogs_pct > 32 ? "var(--red)" : r.cogs_pct >= 28 ? "var(--green)" : "var(--text)" }}>{r.cogs_pct != null ? `${r.cogs_pct}%` : "–"}</td>}
@@ -535,7 +538,7 @@ export default function QuotationsPage() {
                       {owner && it.status === "waiting" && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{it.alerted_at ? `Sent to USAdrop ${day(it.alerted_at)}` : "Not sent to USAdrop yet"}</div>}
                     </td>
                     <td className={TD}>
-                      <QuoteCell title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, photos: it.photos, chart_images: it.chart_images }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                      <QuoteCell key={`${it.id}|${it.quoted_at || ""}|${it.unit_usd ?? ""}|${it.status}`} title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, photos: it.photos, chart_images: it.chart_images }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
                     </td>
                     {!supplier && (
                       <td className={TD + " text-right whitespace-nowrap"}>
