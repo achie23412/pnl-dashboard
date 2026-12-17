@@ -7,7 +7,7 @@ import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { revalidateTag } from "next/cache"
-import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, type ProductQuote } from "@/lib/product-quotes"
+import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { casesNow } from "@/lib/case-run"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
@@ -152,7 +152,10 @@ export async function POST(req: NextRequest) {
     q.quoted_at = new Date().toISOString()
     q.quoted_by = role === "supplier" ? "USAdrop" : "owner"
     await saveQuotes(items)
-    return NextResponse.json({ ok: true })
+    // Already a Shopify draft or live (made before the quote): the quote is its COGS from now on
+    const cogs = await quoteCogsForListings(items).catch(() => 0)
+    if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
+    return NextResponse.json({ ok: true, cogs })
   }
 
   if (role !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })

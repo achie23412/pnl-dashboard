@@ -3,7 +3,7 @@
 // in dashboard met ready for quotation… extra channel in slack met een automatic alert… Selling price en compare at
 // price aanpassen en heb: 1) goeie cogs 2) weet je of het product op voorraad is". Products for the next listing
 // batches go here first; USAdrop (supplier login) fills in the price per item and stock; the quote sets the sale price
-// (30% COGS) and compare-at, and the Listing Workflow only makes the Google draft once it's quoted and in stock.
+// (30% COGS) and compare-at, a listing can be a Shopify draft before that (competitor's price) and goes live once quoted.
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
@@ -324,7 +324,7 @@ export default function QuotationsPage() {
       breadcrumb="Supply Chain → Ready for Quotation"
       description={supplier
         ? "New listings: products we want to list. Live products: products already on our stores without a price from you yet. Per product, please fill in the price per item including shipping (USD; different prices per variant = the highest) and tick whether it's in stock, then click Save quote."
-        : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). The Listing Workflow only makes a Google draft once the product is quoted and in stock. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once."}
+        : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). A listing can go into Shopify as a draft before it's quoted, at the competitor's price; once quoted, the quote is its COGS and Resync USAdrop quotes (Product Importer) puts the quote price on the draft. It goes live only once quoted and in stock. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once."}
       stats={tab === "live" ? undefined : [
         { label: "Waiting for quote", value: String(waiting), color: waiting ? "var(--amber)" : undefined, onClick: () => setStatus(status === "waiting" ? "All" : "waiting"), active: status === "waiting" },
         { label: "Quoted · in stock", value: String(quoted), onClick: () => setStatus(status === "quoted" ? "All" : "quoted"), active: status === "quoted" },

@@ -4,7 +4,9 @@
 // the /quotations page with their supplier login. From that quote the listing gets:
 //   sale price  = 30% COGS, ending in 4.95 / 9.95 (COGS kept at 28-32%) in the store's currency, at today's ECB rate (no rate = no price, never a guess)
 //   compare-at  = the source's % off rounded to 40/50/60/70% (owner, 15 Dec 2026); the source has none = no compare-at
-// A Google listing draft is only made once its product is quoted and in stock (listing-workflow "draft").
+// A listing can go into Shopify as a draft before it's quoted, at the competitor-based price (owner, 17 Dec 2026); the
+// quote then becomes its COGS (quoteCogsForListings) and Resync USAdrop quotes sets the quote price on the draft. It goes
+// live only once quoted and in stock (listing-workflow "publish"); not in stock = no draft.
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { launchCompareAt, cogsPrice, end495 } from "@/lib/sale-cap"
@@ -214,4 +216,32 @@ export async function saveLiveAnswer(a: LiveAnswer): Promise<void> {
     const up = await db.from("usadrop_prices").upsert({ store: a.store, product_id: a.id, title: a.title, price_usd: a.unit_usd, updated_at: a.quoted_at, updated_by: "usadrop-quote" }, { onConflict: "store,product_id" })
     if (up.error) throw new Error(up.error.message)
   }
+}
+
+// Listings put in Shopify before USAdrop quoted them (owner, 17 Dec 2026: "make me able to put them in draft and still
+// resync cog later"): once the quote is in (quoted, in stock, price per item), it becomes that Shopify product's USAdrop
+// price, so COGS counts from the first order on. A product that already has a USAdrop price keeps it (first price
+// locked, owner 13 Dec 2026). Runs when a quote is saved and on Resync USAdrop quotes. Returns how many got a price.
+export async function quoteCogsForListings(quotes?: ProductQuote[]): Promise<number> {
+  const db = getServiceClient()
+  const byKey = new Map((quotes || (await loadQuotes())).map((q) => [q.id, q]))
+  const { data: jobs, error } = await db.from("listing_jobs").select("store,source_url,shopify_product_id,after,before")
+    .in("status", ["in_shopify", "published"]).not("shopify_product_id", "is", null)
+  if (error) throw new Error(error.message)
+  const want: { store: string; product_id: string; title: string; price_usd: number }[] = []
+  for (const j of (jobs || []) as { store: string; source_url: string; shopify_product_id: string; after: { title?: string } | null; before: { title?: string } | null }[]) {
+    const q = byKey.get(quoteKey(j.store, j.source_url))
+    if (!q || q.status !== "quoted" || q.in_stock === false || !q.unit_usd || q.unit_usd <= 0) continue
+    want.push({ store: j.store, product_id: String(j.shopify_product_id).split("/").pop()!, title: j.after?.title || j.before?.title || q.title, price_usd: q.unit_usd })
+  }
+  if (!want.length) return 0
+  const { data: had, error: e2 } = await db.from("usadrop_prices").select("store,product_id").in("product_id", want.map((w) => w.product_id))
+  if (e2) throw new Error(e2.message)
+  const have = new Set(((had || []) as { store: string; product_id: string }[]).map((h) => `${h.store}|${h.product_id}`))
+  const now = new Date().toISOString()
+  const add = want.filter((w) => !have.has(`${w.store}|${w.product_id}`)).map((w) => ({ ...w, updated_at: now, updated_by: "listing-quote" }))
+  if (!add.length) return 0
+  const { error: e3 } = await db.from("usadrop_prices").upsert(add, { onConflict: "store,product_id" })
+  if (e3) throw new Error(e3.message)
+  return add.length
 }

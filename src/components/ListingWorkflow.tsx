@@ -55,9 +55,16 @@ function uniqJobs(list: Job[]): Job[] {
 }
 
 // Listing written, price set and no red GMC items: can be approved
-// Quoted by USAdrop and in stock: the draft step can run
+// Quoted by USAdrop and in stock: the draft gets the quote price
 function quoteReady(j: Job): boolean {
   return j.quote?.status === "quoted" && j.quote.sale != null
+}
+// Can go into Shopify as a draft (owner, 17 Dec 2026: "make me able to put them in draft and still resync cog later"):
+// quoted = the quote price; not quoted yet = the competitor-based price, and Resync USAdrop quotes sets the quote price
+// on the draft later. Not in stock or no price at all = no draft.
+function draftReady(j: Job): boolean {
+  if (j.quote?.status === "no_stock") return false
+  return quoteReady(j) || !!j.price
 }
 
 function gmcReady(j: Job): boolean {
@@ -177,8 +184,8 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   }
 
   const approvedJobs = useMemo(() => uniqJobs(jobs).filter((j) => j.status === "approved"), [jobs])
-  // Only quoted, in-stock products can become a draft (the quote wait, owner 16 Dec 2026: "keep the quote wait")
-  const draftable = approvedJobs.filter(quoteReady)
+  const draftable = approvedJobs.filter(draftReady)
+  const unquotedDraftable = draftable.filter((j) => !quoteReady(j)).length
   const [pushMsg, setPushMsg] = useState<string | null>(null)
 
   const pushAllDrafts = async () => {
@@ -378,16 +385,17 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             <button
               onClick={pushAllDrafts}
               disabled={!!pushingAll || !draftable.length}
-              title={!draftable.length ? "None of these has a USAdrop quote yet: a draft is only made once USAdrop has quoted the product (in stock)" : ""}
+              title="Quoted products go in at the quote price (28-32% COGS). Not quoted yet: the competitor's price on the card; once USAdrop quotes it, the quote is its COGS and Resync USAdrop quotes puts the quote price on the draft. It goes live once quoted."
               className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
               style={{ background: "#0ea5e9", color: "#fff" }}
             >
-              {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Put quoted in Shopify as draft (${draftable.length})`}
+              {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Put in Shopify as draft (${draftable.length})`}
             </button>
           )}
-          {stage === "approved" && approvedJobs.length > draftable.length && (
+          {stage === "approved" && (unquotedDraftable > 0 || approvedJobs.length > draftable.length) && (
             <span className="text-[11.5px]" style={{ color: "#facc15" }}>
-              {approvedJobs.length - draftable.length} waiting for USAdrop&apos;s quote (Ready for quotation): they can go to Shopify once quoted
+              {unquotedDraftable > 0 && `${unquotedDraftable} not quoted yet: they go in at the competitor's price; once USAdrop quotes them, the quote is their COGS and Resync USAdrop quotes puts the quote price on the draft (they go live once quoted).`}
+              {approvedJobs.length > draftable.length && ` ${approvedJobs.length - draftable.length} can't go in: not in stock at USAdrop or no price.`}
             </span>
           )}
           {(stage === "approved" || stage === "in_shopify") && <QuoteResync onDone={() => load()} />}
@@ -441,8 +449,8 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                     </>
                   )}
                   {stage === "approved" && (
-                    <button onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft")} className="px-3 py-1 rounded-lg font-semibold" style={{ background: "#0ea5e9", color: "#fff" }}>
-                      Put in Shopify as draft ({picked.length})
+                    <button onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft", draftReady)} className="px-3 py-1 rounded-lg font-semibold" style={{ background: "#0ea5e9", color: "#fff" }}>
+                      Put in Shopify as draft ({picked.filter(draftReady).length})
                     </button>
                   )}
                   {(stage === "approved" || stage === "rejected") && (
@@ -489,7 +497,7 @@ const STORE_CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & C
 type ResyncRow = { id: number; store: string; title: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; status: string; done?: string; error?: string }
 function QuoteResync({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState<"check" | "apply" | null>(null)
-  const [res, setRes] = useState<{ asked: number; approved: number; rows: ResyncRow[] } | null>(null)
+  const [res, setRes] = useState<{ asked: number; cogs?: number; approved: number; rows: ResyncRow[] } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const call = async (apply?: number[]) => {
     setBusy(apply ? "apply" : "check"); setErr(null)
@@ -512,7 +520,7 @@ function QuoteResync({ onDone }: { onDone: () => void }) {
       {res && (
         <div className="mt-2 text-[12px] rounded-lg p-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
           <div style={{ color: "var(--text-dim)" }}>
-            Approved: {res.approved} checked{res.asked ? `, ${res.asked} newly put on Ready for quotation` : ""} (their price and draft button follow the quote). Drafts in Shopify: {res.rows.length} checked, {changes.length} need the quote price.
+            Approved: {res.approved} checked{res.asked ? `, ${res.asked} newly put on Ready for quotation` : ""} (their price follows the quote). Drafts in Shopify: {res.rows.length} checked, {changes.length} need the quote price.{res.cogs ? ` ${res.cogs} product${res.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS.` : ""}
           </div>
           {res.rows.filter((r) => r.status !== "matches the quote").map((r) => (
             <div key={r.id} className="py-1 border-t mt-1" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
@@ -775,7 +783,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
                     <span className={field} style={{ color: "var(--text-dim)", marginBottom: 0 }}>Your price</span>
                     <input value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} inputMode="decimal" className="w-24 rounded-md px-2 py-1" style={input} />
                     <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
-                      The competitor's price of this product in our currency (today's ECB rate), rounded up to 4.95 / 9.95. Once USAdrop quotes it, the draft uses the quote price (28-32% COGS) instead.
+                      The competitor's price of this product in our currency (today's ECB rate), rounded up to 4.95 / 9.95. Quoted by USAdrop: the draft gets the quote price (28-32% COGS) instead. Drafted before the quote: Resync USAdrop quotes puts the quote price on the draft later.
                     </span>
                   </div>
                   <CompareAt job={job} />
@@ -848,15 +856,17 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
         {job.status === "approved" && (
           <>
             <button onClick={() => act("reopen")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(255,255,255,0.06)", "var(--text)")}>Back to check</button>
-            <button onClick={() => saveThen("draft")} disabled={!!busy || !quoteReady(job)} title={!quoteReady(job) ? "Waiting for USAdrop's quote: the draft is made once USAdrop has quoted this product (in stock)" : ""} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#0ea5e9", "#fff")}>
-              {busy === "draft" ? "Creating…" : quoteReady(job) ? "Put in Shopify as draft" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : "Waiting for USAdrop's quote"}
+            <button onClick={() => saveThen("draft")} disabled={!!busy || !draftReady(job)} title={quoteReady(job) ? "At USAdrop's quote price (28-32% COGS)" : draftReady(job) ? "Not quoted yet: at the competitor's price. Once USAdrop quotes it, the quote is its COGS and Resync USAdrop quotes puts the quote price on the draft. It goes live once quoted." : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : "Set a price first"} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#0ea5e9", "#fff")}>
+              {busy === "draft" ? "Creating…" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : quoteReady(job) ? "Put in Shopify as draft" : "Put in Shopify as draft (competitor price)"}
             </button>
           </>
         )}
         {err && <span className="text-[12px] px-2 py-1 rounded-md" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</span>}
         {job.status === "in_shopify" && (
-          <button onClick={() => act("publish")} disabled={!!busy} className="px-4 py-1.5 rounded-lg font-semibold" style={btn("#22c55e", "#fff")}>
-            {busy === "publish" ? "Publishing…" : "Publish (put live)"}
+          <button onClick={() => act("publish")} disabled={!!busy || job.quote?.status === "waiting" || job.quote?.status === "no_stock"}
+            title={job.quote?.status === "waiting" ? "Waiting for USAdrop's quote: it goes live once quoted (Resync USAdrop quotes → Apply puts the quote price on the draft first)" : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : ""}
+            className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#22c55e", "#fff")}>
+            {busy === "publish" ? "Publishing…" : job.quote?.status === "waiting" ? "Publish once quoted" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : "Publish (put live)"}
           </button>
         )}
         {job.status === "rejected" && (
