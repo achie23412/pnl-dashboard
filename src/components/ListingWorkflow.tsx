@@ -475,6 +475,8 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
               {syncing ? "Checking Shopify…" : "Sync with Shopify"}
             </button>
+            <a href="/product-launch" className="px-3 py-1.5 rounded-lg text-[12px] font-semibold" style={{ background: "rgba(48,209,88,0.15)", color: "#30d158" }}
+              title="Ready products and the batches per store and go-live day, with Publish">Product Launch →</a>
           </div>
         </div>
         {syncMsg && <div className="text-[11.5px] mb-2" style={{ color: "var(--text-dim)" }}>{syncMsg}</div>}
@@ -564,7 +566,7 @@ const STORE_CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & C
 // (price + draft button), and Shopify drafts made here are compared with their quote. Price changes on drafts are
 // shown first and only go to Shopify when you click Apply (drafts only, read back; live products are never touched).
 type ResyncRow = { id: number; store: string; title: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; status: string; done?: string; error?: string }
-function QuoteResync({ onDone }: { onDone: () => void }) {
+export function QuoteResync({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState<"check" | "apply" | null>(null)
   const [res, setRes] = useState<{ asked: number; cogs?: number; approved: number; rows: ResyncRow[] } | null>(null)
   const [err, setErr] = useState<string | null>(null)

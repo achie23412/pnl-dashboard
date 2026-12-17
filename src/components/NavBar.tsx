@@ -124,6 +124,16 @@ function ImportIcon() {
     </svg>
   )
 }
+function LaunchIcon() {
+  return (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 19l4-4" />
+      <path d="M14.5 4.5c2.5-1 4.5-1 5-0.5s0.5 2.5-0.5 5L13 16l-5-5 6.5-6.5z" />
+      <path d="M8 11l-3 0.5L3 14l4 1" />
+      <path d="M13 16l-0.5 3L10 21l-1-4" />
+    </svg>
+  )
+}
 function ListIcon() {
   return (
     <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
@@ -297,6 +307,7 @@ const SEARCH_WORDS: Record<string, string> = {
   "/coach-report": "coach slack daily post screenshot day by day profit loss kevin ascend",
   "/calendar": "events todo to-do tasks must do season holiday black friday shipping cutoff",
   "/opportunities": "competitor products launch season approve research trends new products",
+  "/product-launch": "launch publish put live go live batch batches ready drafts per store schedule plan days",
   "/product-importer": "import kopy listing redo listing gmc pre-launch scanner merchant center check draft shopify",
   "/product-actions": "product actions roas trend 7 14 30 90 days all time dropping stopped rising alerts rules drafting system draft sop kill exclude remove offline adgain problems fix performance roas breakeven be roas margin cogs winners threshold aov weekly cleanup status scale review price prices pricing markup price suggestions raise lower",
   "/competitors": "competitor tracker trendtrack stores visits trustpilot",
@@ -332,6 +343,8 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/opportunities", label: "Product Ideas", icon: <ProductsIcon /> },
       // 2. List them
       { href: "/product-importer", label: "Product Importer", icon: <ImportIcon /> },
+      // 2b. Put them live (owner, 17 Dec 2026: ready products and batches per store on their own page)
+      { href: "/product-launch", label: "Product Launch", icon: <LaunchIcon /> },
       // 3. Measure and act on what's live
       // GMC Health first (daily priority: rejected products and the feed counter), then the ranked fixes
       { href: "/gmc-health", label: "GMC Health", icon: <ShieldIcon /> },

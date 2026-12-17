@@ -150,6 +150,11 @@ export async function POST(req: NextRequest) {
   const { url, store, notes } = await req.json()
   if (!url || !WORKFLOW_STORES.includes(store)) return NextResponse.json({ error: "url and a Google store are required" }, { status: 400 })
   const db = getServiceClient()
+  // One job per store + product link (owner, 17 Dec 2026: the Corduroy Trucker Jacket was written twice, once by Refill
+  // and once from the "waiting for a listing" box while Refill was still writing it). An open job is returned as it is.
+  const { data: open } = await db.from("listing_jobs").select("*").eq("store", store).in("status", ["working", "review", "approved", "in_shopify", "published"]).order("id", { ascending: false }).limit(3000)
+  const same = (open || []).find((j: { source_url: string }) => normLink(j.source_url) === normLink(String(url)))
+  if (same) return NextResponse.json({ ...same, existing: true })
   const { data: job, error } = await db
     .from("listing_jobs")
     .insert({ store, source_url: String(url).trim(), status: "working", notes: notes || null })
