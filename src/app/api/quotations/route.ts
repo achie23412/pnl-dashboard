@@ -12,6 +12,7 @@ import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { casesNow } from "@/lib/case-run"
 import { quotationAlert, latestUrgent } from "@/lib/case-costs"
 import { importSheetQuotes, checkSheetAccess, QUOTE_SHEET_URL } from "@/lib/usadrop-quote-sheet"
+import { syncUsadropOrders, lastUsadropOrderSync, usadropLoginSet } from "@/lib/usadrop-api"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
 
 export const dynamic = "force-dynamic"
@@ -105,7 +106,8 @@ export async function GET(req: NextRequest) {
     .map((q) => (role === "supplier"
       ? { id: q.id, store: q.store, source_url: q.source_url, title: q.title, image: q.image, variants: q.variants, added_at: q.added_at, status: q.status, unit_usd: q.unit_usd ?? null, in_stock: q.in_stock ?? null, supplier_note: q.supplier_note || "", quoted_at: q.quoted_at || null, size_chart: q.size_chart || "", photos: q.photos || [], chart_images: q.chart_images || [] }
       : { ...q, pricing: rates ? priceFromQuote(q, rates) : null }))
-  return NextResponse.json({ role, items: rows, rate_error: rateError, waiting: items.filter((q) => q.status === "waiting").length, sheet_url: QUOTE_SHEET_URL })
+  const usadropSync = role === "owner" ? { login: usadropLoginSet(), last: await lastUsadropOrderSync().catch(() => null) } : null
+  return NextResponse.json({ role, items: rows, rate_error: rateError, waiting: items.filter((q) => q.status === "waiting").length, sheet_url: QUOTE_SHEET_URL, usadrop_sync: usadropSync })
 }
 
 export async function POST(req: NextRequest) {
@@ -200,6 +202,19 @@ export async function POST(req: NextRequest) {
     } catch (e) {
       return NextResponse.json({ error: `Slack: ${e instanceof Error ? e.message : String(e)}` }, { status: 500 })
     }
+  }
+
+  if (action === "usadrop_orders") {
+    // USAdrop's own order data now (quotes, paid status), read with the owner's USAdrop login; the 2-hourly run does it too
+    if (role !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+    const r = await syncUsadropOrders()
+    if (!r.ok) return NextResponse.json({ error: r.skipped || r.error || "USAdrop sync failed" }, { status: r.skipped ? 400 : 500 })
+    if (r.saved) {
+      clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions")
+      // Paying more than the product's price goes to Slack once per finding, as with a manual import
+      await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch(() => null)
+    }
+    return NextResponse.json(r)
   }
 
   if (action === "sheet_import") {

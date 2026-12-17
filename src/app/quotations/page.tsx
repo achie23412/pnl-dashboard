@@ -288,11 +288,12 @@ export default function QuotationsPage() {
   const [tab, setTab] = useState<"new" | "live">("live")
   const [liveNeeds, setLiveNeeds] = useState(0)
   const [sheetUrl, setSheetUrl] = useState<string | null>(null)
+  const [usadropSync, setUsadropSync] = useState<{ login: boolean; last: { ran_at: string; ok: boolean; skipped?: string; error?: string } | null } | null>(null)
 
   const load = useCallback(() => {
     fetch("/api/quotations", { cache: "no-store" }).then((r) => r.json()).then((j) => {
       if (j.error) { setMsg({ tone: "error", text: j.error }); setItems([]); return }
-      setItems(j.items || []); setRole(j.role); setRateError(j.rate_error || null); setSheetUrl(j.sheet_url || null)
+      setItems(j.items || []); setRole(j.role); setRateError(j.rate_error || null); setSheetUrl(j.sheet_url || null); setUsadropSync(j.usadrop_sync || null)
     }).catch((e) => { setMsg({ tone: "error", text: String(e) }); setItems([]) })
   }, [])
   useEffect(() => { load() }, [load])
@@ -344,6 +345,16 @@ export default function QuotationsPage() {
               load()
             }
           }}>{busy === "sheet" ? "Reading…" : "Read USAdrop's sheet"}</Button>
+          <Button size="sm" disabled={!!busy || !usadropSync?.login} title={usadropSync?.login
+            ? `USAdrop's orders (quotes, paid) are read every 2 hours${usadropSync.last ? `; last: ${new Date(usadropSync.last.ran_at).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${usadropSync.last.ok ? "" : ` (${usadropSync.last.error || usadropSync.last.skipped})`}` : ""}`
+            : "Add USADROP_EMAIL and USADROP_PASSWORD in Vercel first"} onClick={async () => {
+            // USAdrop's own order data (owner, 17 Dec 2026): quotes and paid status, read with the owner's USAdrop login
+            const j = await post({ action: "usadrop_orders" }, "orders")
+            if (j) {
+              setMsg({ tone: j.problems?.length ? "info" : "success", text: `USAdrop: ${j.read} orders read, ${j.quoted} quoted, ${j.saved} new or changed saved${j.paid ? `, ${j.paid} marked paid` : ""}${j.prices ? `, ${j.prices} new product price${j.prices === 1 ? "" : "s"}` : ""}.${j.problems?.length ? ` Not used: ${j.problems.join(" · ")}` : ""}` })
+              load()
+            }
+          }}>{busy === "orders" ? "Syncing…" : "Sync USAdrop orders"}</Button>
           <Button size="sm" variant="primary" disabled={!!busy || !waiting} onClick={async () => {
             if (!window.confirm(`Put the ${waiting} new listings waiting for a quote (and the best sellers without a USAdrop price) in USAdrop's sheet, and post "ready for quotation, please quote them in the sheet" in Slack #usadrop-price-deductions?`)) return
             const j = await post({ action: "alert" }, "alert")
