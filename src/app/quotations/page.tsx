@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { downloadXlsx, type XlsxCell, type XlsxColumn } from "@/lib/xlsx-write"
 
 type Pricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
 type Item = {
@@ -117,6 +118,46 @@ const PRIO = { high: { label: "High", tone: "red" as const, tip: "Sold in the la
 // The market USAdrop ships to for each store (the "Ship to" column of the supplier quote sheet)
 const SHIP_TO: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
 const CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & Collins": "GBP", "Susan & Allen": "USD", "Helen Downey": "AUD" }
+const COUNTRY: Record<string, string> = { US: "United States", UK: "United Kingdom", IE: "Ireland", AU: "Australia" }
+
+// Download as Excel (USAdrop, 17 Dec 2026: "Is it possible to export the detailed specifications for these items? …
+// we need to download product link and shipping country"). The rows on screen with the filters set (all of them, not
+// only the first 100 shown). Same columns for owner and supplier, and no sale prices, COGS % or ad spend, so the
+// file can go to USAdrop as it is.
+const ymd = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" }) : "")
+// "Black / XS", "Black / S" → "Black | XS, S": each option's values, in the order the store lists them
+const optionValues = (variants: string[]) => {
+  const pos: string[][] = []
+  for (const v of variants) v.split(" / ").forEach((x, i) => { const t = x.trim(); if (!t) return; (pos[i] ||= []); if (!pos[i].includes(t)) pos[i].push(t) })
+  return pos.map((p) => p.join(", ")).join(" | ")
+}
+const link = (url: string | null | undefined): XlsxCell => (url ? { link: url } : "")
+const stockCell = (answered: boolean, inStock: boolean | null) => (!answered || inStock == null ? "" : inStock ? "Yes" : "No")
+const fileName = (tab: string, store: string) => `usadrop-quotation-${tab}${store !== "All" ? `-${store.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : ""}-${ymd(new Date().toISOString())}`
+const SPEC_COLS: XlsxColumn[] = [
+  { header: "Product link", width: 60 }, { header: "Ship to country", width: 16 }, { header: "Country code", width: 8 }, { header: "Store", width: 16 },
+  { header: "Product", width: 50 }, { header: "Number of variants", width: 10 }, { header: "Variants", width: 60 }, { header: "Options (colour | size)", width: 40 }, { header: "Product image", width: 40 },
+]
+const specCells = (url: string, store: string, title: string, image: string | null, variants: string[]): XlsxCell[] => [
+  link(url), COUNTRY[SHIP_TO[store]] || "", SHIP_TO[store] || "", store, title, variants.length || 1, variants.join("; "), optionValues(variants), link(image),
+]
+function downloadNew(list: Item[], store: string) {
+  const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, ...SPEC_COLS, { header: "Added", width: 11 }, { header: "Status", width: 18 },
+    { header: "Price per item incl. shipping (USD)", width: 14 }, { header: "In stock", width: 9 }, { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
+  const rows = list.map((it, i): XlsxCell[] => [i + 1, ...specCells(it.source_url, it.store, it.title, it.image, it.variants), ymd(it.added_at), STATUS[it.status].label,
+    it.unit_usd ?? "", stockCell(it.status !== "waiting", it.in_stock), it.supplier_note || "", it.size_chart || "", ymd(it.quoted_at)])
+  downloadXlsx(fileName("new-listings", store), cols, rows, "New listings")
+}
+function downloadLive(list: Live[], store: string) {
+  const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, { header: "Priority", width: 9 }, { header: "Rank", width: 7 }, ...SPEC_COLS, { header: "Sales (30 days)", width: 9 },
+    { header: "Status", width: 18 }, { header: "USAdrop price per item incl. shipping (USD)", width: 14 }, { header: "Price from", width: 18 }, { header: "In stock", width: 9 },
+    { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
+  const rows = list.map((r, i): XlsxCell[] => [i + 1, PRIO[r.priority].label, r.rank, ...specCells(r.url, r.store, r.title, r.image, r.variants), r.sales_30d,
+    LIVE_STATUS[r.status].label, r.usadrop_usd ?? "", r.usadrop_source ? SOURCE[r.usadrop_source] : "", stockCell(!!r.quoted_at, r.in_stock), r.note || "", r.size_chart || "", ymd(r.quoted_at)])
+  downloadXlsx(fileName("live-products", store), cols, rows, "Live products")
+}
+const DL_TIP = "Download these products as an Excel file (the filters you set): product link, ship-to country, store, variants, options, photo link and the quote so far"
+
 const LIVE_STATUS = { needs_quote: { label: "Needs quote", tone: "amber" as const }, has_price: { label: "Has USAdrop price", tone: "green" as const }, no_stock: { label: "Not in stock", tone: "red" as const } }
 const SOURCE = { quote: "quote", billed: "billed on an invoice", agreed: "agreed price" }
 
@@ -171,7 +212,10 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
           <div className="text-[18px] font-semibold">{total ? Math.round((done / total) * 100) : 0}% <span className="text-[12px] font-normal" style={{ color: "var(--text-muted)" }}>{done} of {total}</span></div>
         </div>
       </div>
-      <FilterBar right={<input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-full text-[13px]" style={input} />}>
+      <FilterBar right={<div className="flex items-center gap-2">
+        <input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-full text-[13px]" style={input} />
+        <Button size="sm" disabled={!list.length} title={DL_TIP} onClick={() => downloadLive(list, store)}>Download Excel ({list.length})</Button>
+      </div>}>
         <PillSelect value={store} onChange={(v) => { setStore(v); setShown(100) }} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={(v) => { setStatus(v); setShown(100) }} options={[{ value: "All", label: "All live products" }, { value: "needs_quote", label: "Needs quote" }, { value: "has_price", label: "Has USAdrop price" }, { value: "no_stock", label: "Not in stock" }]} />
         <PillSelect value={prio} onChange={(v) => { setPrio(v); setShown(100) }} options={[{ value: "All", label: "All priorities" }, { value: "high", label: "High: sold (30d)" }, { value: "medium", label: "Medium: ad spend, no sale" }, { value: "low", label: "Low: no sales, no spend" }]} />
@@ -316,7 +360,7 @@ export default function QuotationsPage() {
         </Panel>
       )}
 
-      <FilterBar>
+      <FilterBar right={<Button size="sm" disabled={!list.length} title={DL_TIP} onClick={() => downloadNew(list, store)}>Download Excel ({list.length})</Button>}>
         <PillSelect value={store} onChange={setStore} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={setStatus} options={[{ value: "All", label: "All" }, { value: "waiting", label: "Waiting for quote" }, { value: "quoted", label: "Quoted · in stock" }, { value: "no_stock", label: "Not in stock" }]} />
       </FilterBar>
