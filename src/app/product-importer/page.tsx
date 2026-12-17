@@ -4,7 +4,7 @@ import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
 import { PillSelect } from "@/components/PillSelect"
-import { ListingWorkflow, type WorkflowStats } from "@/components/ListingWorkflow"
+import { ListingWorkflow } from "@/components/ListingWorkflow"
 import { KopyImporter } from "@/components/KopyImporter"
 import { GmcScanner } from "@/components/GmcScanner"
 import { Panel, Badge, Button, Notice } from "@/components/ui"
@@ -36,7 +36,6 @@ export default function ProductImporterPage() {
   const [rawResult, setRawResult] = useState("")
   const [error, setError] = useState("")
   const [copied, setCopied] = useState("")
-  const [stats, setStats] = useState<WorkflowStats | null>(null)
   const [fromOpportunity, setFromOpportunity] = useState<{ id: number; title: string; adminUrl: string | null } | null>(null)
 
   useEffect(() => {
@@ -103,23 +102,12 @@ export default function ProductImporterPage() {
     setTimeout(() => setCopied(""), 2000)
   }, [])
 
-  const goList = {
-    onClick: () => { setTab("listings"); setTimeout(() => document.getElementById("listing-workflow")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60) },
-  }
 
   return (
     <PageShell
       title="Product Importer"
       breadcrumb="Front End → Product Importer"
       description="After Product Ideas. 1. Load the ideas you sent (or paste links). 2. Write the listing. 3. Check it against Google Merchant Center (GMC) rules. 4. Shopify draft. Putting drafts live (max 10 a day per store) is on Product Launch."
-      stats={[
-        // The list and its stage tabs live inside the New listings workflow: a click opens that tab and scrolls to it
-        { label: "Ready to check", value: stats ? String(stats.review) : "—", ...goList },
-        { label: "Approved", value: stats ? String(stats.approved) : "—", ...goList },
-        // Drafts and live products are on Product Launch: these two tiles open it
-        { label: "Draft in Shopify", value: stats ? String(stats.inShopify) : "—", sub: "Product Launch →", onClick: () => { window.location.href = "/product-launch" } },
-        { label: "Published today", value: stats ? String(stats.publishedToday) : "—", sub: "Product Launch →", onClick: () => { window.location.href = "/product-launch" } },
-      ]}
     >
       <ResearchFlow />
       <FeedLimitBar />
@@ -143,7 +131,7 @@ export default function ProductImporterPage() {
       </div>
 
       {/* New Listings tab */}
-      {tab === "listings" && <div id="listing-workflow"><ListingWorkflow onStats={setStats} /></div>}
+      {tab === "listings" && <div id="listing-workflow"><ListingWorkflow /></div>}
 
       {/* GMC check tab */}
       {tab === "gmc" && <GmcScanner />}

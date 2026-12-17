@@ -1,4 +1,5 @@
 "use client"
+import { SelectionBar } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { safeHref } from "@/lib/safe-href"
@@ -583,11 +584,8 @@ export default function OpportunitiesPage() {
       {batch && (
         <Notice tone="success">
           <div className="flex flex-wrap items-center gap-2">
-            <span>You see only the planned batch: {batch.ids.size} products for <b>{batch.store}</b>. 1. Check them. 2. Untick any you don&apos;t want. 3. Click <b>Approve all and open Product Importer</b>.</span>
-            <span className="ml-auto flex items-center gap-2">
-              <Button variant="primary" size="sm" onClick={approveAndSend} disabled={sending || selected.size === 0}>{sending ? "Approving…" : `Approve all ${selected.size} and open Product Importer`}</Button>
-              <Button variant="ghost" size="sm" onClick={() => { setBatch(null); setSelected(new Set()) }}>Show all again</Button>
-            </span>
+            <span title="Untick any you don't want, then use the bar below">Showing only the planned batch: {batch.ids.size} products for <b>{batch.store}</b>.</span>
+            <span className="ml-auto"><Button variant="ghost" size="sm" onClick={() => { setBatch(null); setSelected(new Set()) }}>Show all again</Button></span>
           </div>
         </Notice>
       )}
@@ -654,27 +652,28 @@ export default function OpportunitiesPage() {
 
       {/* Bulk bar */}
       {selected.size > 0 && (
-        <div className="glass rounded-2xl px-3 py-2 mb-4 flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--text)" }}>
-          <span>{selected.size} selected</span>
-          {tab === "approved" ? (
-            <Button variant="primary" size="sm" onClick={() => queue(Array.from(selected))}>Send to Product Importer</Button>
-          ) : (
-            <>
+        <SelectionBar count={selected.size} className="mb-4"
+          left={<>
+            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear</Button>
+            {tab !== "approved" && (
               <PillSelect
                 value={bulkStore}
                 onChange={setBulkStore}
                 options={[{ value: "", label: "Store for products without a store…" }, ...STORE_NAMES.map((s) => ({ value: s }))]}
               />
-              <Button variant="primary" size="sm" onClick={approveAndSend} disabled={sending}>{sending ? "Approving…" : `Approve all ${selected.size} and open Product Importer`}</Button>
+            )}
+          </>}>
+          {tab === "approved" ? (
+            <Button variant="primary" size="sm" onClick={() => queue(Array.from(selected))}>Send to Product Importer</Button>
+          ) : (
+            <>
+              <Button variant="primary" size="sm" onClick={approveAndSend} disabled={sending}>{sending ? "Approving…" : "Approve and open Product Importer"}</Button>
               <Button size="sm" onClick={() => bulk("approved")}>Approve only</Button>
               <Button size="sm" onClick={() => bulk("saved")}>Save for later</Button>
               <Button variant="danger" size="sm" onClick={() => bulk("rejected")}>Reject</Button>
             </>
           )}
-          <span className="ml-auto">
-            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear</Button>
-          </span>
-        </div>
+        </SelectionBar>
       )}
 
       {loading ? (

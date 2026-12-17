@@ -85,6 +85,7 @@ const DELETABLE: Job["status"][] = ["working", "review", "approved", "rejected",
 
 export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => void }) {
   const [jobs, setJobs] = useState<Job[]>([])
+  const [loaded, setLoaded] = useState(false) // the tiles show — until the list is in, not 0
   const [publishedToday, setPublishedToday] = useState<Record<string, number>>({})
   const [limit, setLimit] = useState(10)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -99,8 +100,6 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     if (st && STAGES.some((x) => x.key === st)) setStage(st)
   }, [])
   const [openId, setOpenId] = useState<number | null>(null)
-  const [approving, setApproving] = useState<{ done: number; total: number } | null>(null)
-  const [pushingAll, setPushingAll] = useState<{ done: number; total: number } | null>(null)
   // Ideas sent from Product Ideas that have no listing yet, per store
   const [waiting, setWaiting] = useState<Record<string, { id: number; url: string }[]>>({})
   const loadWaiting = useCallback(async (autoFill = false) => {
@@ -123,6 +122,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       if (data.sync) setSyncMsg(`Checked with Shopify ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}: ${data.sync.changed ? `${data.sync.changed} updated (live, archived or deleted in Shopify)` : "everything matches"}${data.sync.errors?.length ? ` · could not check ${data.sync.errors.join("; ")}` : ""}`)
       setJobs(uniqJobs(data.jobs))
+      setLoaded(true)
       setPublishedToday(data.publishedToday)
       setLimit(data.limit)
       setLoadError(null)
@@ -134,8 +134,10 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   // While the page is open: reload (and so re-check Shopify) on every live tick
   useLiveReload(() => load())
   const syncNow = async () => { setSyncing(true); await load(true); setSyncing(false) }
+  const resync = useQuoteResync(() => load())
 
   useEffect(() => {
+    if (!loaded) return
     const pubToday = Object.values(publishedToday).reduce((a, b) => a + b, 0)
     onStats?.({
       review: jobs.filter((j) => j.status === "review").length,
@@ -143,7 +145,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       inShopify: jobs.filter((j) => j.status === "in_shopify").length,
       publishedToday: pubToday,
     })
-  }, [jobs, publishedToday, onStats])
+  }, [jobs, publishedToday, onStats, loaded])
 
   const replace = (j: Job) => setJobs((xs) => xs.map((x) => (x.id === j.id ? j : x)))
 
@@ -224,57 +226,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     loadShort()
   }
 
-  const approvable = useMemo(() => jobs.filter((j) => j.status === "review" && gmcReady(j)), [jobs])
-
-  const approveAll = async () => {
-    if (!approvable.length) return
-    setApproving({ done: 0, total: approvable.length })
-    for (let i = 0; i < approvable.length; i++) {
-      try {
-        const res = await fetch("/api/listing-workflow", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: approvable[i].id, action: "approve" }),
-        })
-        const data = await res.json()
-        if (res.ok && data?.id) replace(data)
-      } catch { /* individual card shows errors on reload */ }
-      setApproving({ done: i + 1, total: approvable.length })
-    }
-    setApproving(null)
-    load()
-  }
-
   const approvedJobs = useMemo(() => uniqJobs(jobs).filter((j) => j.status === "approved"), [jobs])
   const draftable = approvedJobs.filter(draftReady)
   const unquotedDraftable = draftable.filter((j) => !quoteReady(j)).length
-  const [pushMsg, setPushMsg] = useState<string | null>(null)
-
-  const pushAllDrafts = async () => {
-    if (!draftable.length) return
-    setPushMsg(null)
-    setPushingAll({ done: 0, total: draftable.length })
-    let ok = 0
-    const fails: string[] = []
-    for (let i = 0; i < draftable.length; i++) {
-      const j = draftable[i]
-      try {
-        const res = await fetch("/api/listing-workflow", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: j.id, action: "draft" }),
-        })
-        const data = await res.json()
-        if (res.ok && data?.id) { replace(data); ok++ }
-        else fails.push(`${(j.after?.title || j.before?.title || "product").slice(0, 50)}: ${data?.error || `HTTP ${res.status}`}`)
-      } catch (e) { fails.push(`${(j.after?.title || "product").slice(0, 50)}: ${e instanceof Error ? e.message : String(e)}`) }
-      setPushingAll({ done: i + 1, total: draftable.length })
-    }
-    setPushingAll(null)
-    setPushMsg(`${ok} of ${draftable.length} put in Shopify as draft${ok ? ": they are on Product Launch now" : ""}.${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
-    load()
-  }
-
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
     for (const s of STAGES) c[s.key] = jobs.filter((j) => s.statuses.includes(j.status)).length
@@ -327,6 +281,8 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     if (!list.length) return
     setBulk({ label, done: 0, total: list.length })
     let ok = 0
+    const fails: string[] = []
+    const name = (j: Job) => (j.after?.title || j.before?.title || "product").split(/\s+[–—-]\s+/)[0].slice(0, 50)
     for (let i = 0; i < list.length; i++) {
       try {
         const res = await fetch("/api/listing-workflow", {
@@ -336,12 +292,13 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         })
         const data = await res.json()
         if (res.ok && data?.id) { replace(data); ok++ }
-      } catch { /* the product shows its error after reload */ }
+        else fails.push(`${name(list[i])}: ${data?.error || `HTTP ${res.status}`}`)
+      } catch (e) { fails.push(`${name(list[i])}: ${e instanceof Error ? e.message : String(e)}`) }
       setBulk({ label, done: i + 1, total: list.length })
     }
     setBulk(null)
     setSelected(new Set())
-    setBulkMsg(`${doneLabel}: ${ok} of ${list.length}${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.`)
+    setBulkMsg(`${doneLabel}: ${ok} of ${list.length}${list.length < picked.length ? ` (${picked.length - list.length} skipped: not ready)` : ""}.${action === "draft" && ok ? " They are on Product Launch now." : ""}${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
     load()
   }
   const pickedReady = picked.filter(gmcReady).length
@@ -438,46 +395,16 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               {s.label} <span style={{ opacity: 0.6 }}>{counts[s.key]}</span>
             </button>
           ))}
-          {stage === "review" && approvable.length > 0 && (
-            <button
-              onClick={approveAll}
-              disabled={!!approving}
-              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
-              style={{ background: "#10b981", color: "#fff" }}
-            >
-              {approving ? `Approving… ${approving.done}/${approving.total}` : `Approve all (${approvable.length})`}
-            </button>
-          )}
-          {stage === "approved" && approvedJobs.length > 0 && (
-            <button
-              onClick={pushAllDrafts}
-              disabled={!!pushingAll || !draftable.length}
-              title="Quoted products go in at the quote price (28-32% COGS). Not quoted yet: the competitor's price on the card; once USAdrop quotes it, the quote is its COGS and Resync USAdrop quotes puts the quote price on the draft. It goes live once quoted."
-              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
-              style={{ background: "#0ea5e9", color: "#fff" }}
-            >
-              {pushingAll ? `Pushing… ${pushingAll.done}/${pushingAll.total}` : `Put in Shopify as draft (${draftable.length})`}
-            </button>
-          )}
-          {stage === "approved" && (unquotedDraftable > 0 || approvedJobs.length > draftable.length) && (
-            <span className="text-[11.5px]" style={{ color: "#facc15" }}
-              title="Not quoted yet: they go in at the competitor's price; once USAdrop quotes them, the quote is their COGS and Resync USAdrop quotes puts the quote price on the draft. They go live once quoted.">
-              {unquotedDraftable > 0 && `${unquotedDraftable} not quoted yet (live once quoted)`}
-              {approvedJobs.length > draftable.length && `${unquotedDraftable > 0 ? " · " : ""}${approvedJobs.length - draftable.length} not in stock or no price`}
-            </span>
-          )}
-          {stage === "approved" && <QuoteResync onDone={() => load()} />}
-          {pushMsg && <div className="w-full text-[11.5px]" style={{ color: pushMsg.includes("Not done") ? "#ff9f0a" : "#30d158" }}>{pushMsg}</div>}
-          <div className="ml-auto flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+          <div className="ml-auto flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {syncMsg && <span className="max-w-[340px] truncate" title={syncMsg}>{syncMsg.replace(/^Checked with Shopify/, "Shopify checked")}</span>}
             <button onClick={syncNow} disabled={syncing} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
               title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
               {syncing ? "Checking Shopify…" : "Sync with Shopify"}
             </button>
-            <a href="/product-launch" className="px-3 py-1.5 rounded-lg text-[12px] font-semibold" style={{ background: "rgba(48,209,88,0.15)", color: "#30d158" }}
-              title="Ready products and the batches per store and go-live day, with Publish">Product Launch →</a>
+            {stage === "approved" && resync.button}
           </div>
         </div>
+        {stage === "approved" && resync.panel}
         {/* Selection bar: pick all or some, then delete or run this tab's action on them */}
         {canSelect && visible.length > 0 && (
           <div className="rounded-lg px-3 py-2 mb-3 flex flex-wrap items-center gap-2 text-[12.5px]" style={box}>
@@ -499,6 +426,13 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             )}
             {picked.length > 0 && (
               <button onClick={() => setSelected(new Set())} className="px-2 py-0.5 rounded-md" style={chip(false)}>Clear</button>
+            )}
+            {stage === "approved" && (unquotedDraftable > 0 || approvedJobs.length > draftable.length) && (
+              <span className="text-[11.5px]" style={{ color: "#facc15" }}
+                title="Not quoted yet: they go in at the competitor's price; once USAdrop quotes them, the quote is their COGS and Resync USAdrop quotes puts the quote price on the draft. They go live once quoted.">
+                {unquotedDraftable > 0 && `${unquotedDraftable} not quoted yet (live once quoted)`}
+                {approvedJobs.length > draftable.length && `${unquotedDraftable > 0 ? " · " : ""}${approvedJobs.length - draftable.length} not in stock or no price`}
+              </span>
             )}
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -527,13 +461,13 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                       Back to check ({picked.length})
                     </button>
                   )}
-                  <button onClick={deleteSelected} disabled={!pickedDeletable} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "rgba(255,69,58,0.15)", color: "#ff453a", border: "1px solid rgba(255,69,58,0.3)" }}>
+                  <button onClick={deleteSelected} disabled={!pickedDeletable} title="Only removes them from this list. Nothing changes in Shopify." className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "rgba(255,69,58,0.15)", color: "#ff453a", border: "1px solid rgba(255,69,58,0.3)" }}>
                     Delete ({pickedDeletable})
                   </button>
                 </>
               )}
             </div>
-            {bulkMsg && !bulk && <div className="w-full text-[11.5px]" style={{ color: "var(--text-dim)" }}>{bulkMsg} Delete only removes products from this list. Nothing changes in Shopify.</div>}
+            {bulkMsg && !bulk && <div className="w-full text-[11.5px]" style={{ color: "var(--text-dim)" }}>{bulkMsg}</div>}
           </div>
         )}
         {visible.length === 0 && (
@@ -564,7 +498,7 @@ const STORE_CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & C
 // (price + draft button), and Shopify drafts made here are compared with their quote. Price changes on drafts are
 // shown first and only go to Shopify when you click Apply (drafts only, read back; live products are never touched).
 type ResyncRow = { id: number; store: string; title: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; status: string; done?: string; error?: string }
-export function QuoteResync({ onDone }: { onDone: () => void }) {
+export function useQuoteResync(onDone: () => void) {
   const [busy, setBusy] = useState<"check" | "apply" | null>(null)
   const [res, setRes] = useState<{ asked: number; cogs?: number; approved: number; rows: ResyncRow[] } | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -580,14 +514,17 @@ export function QuoteResync({ onDone }: { onDone: () => void }) {
   }
   const changes = res?.rows.filter((r) => r.status === "change") || []
   const f = (n: number | null) => (n == null ? "none" : n.toFixed(2))
-  return (
-    <div className="w-full mt-1">
-      <button onClick={() => call()} disabled={!!busy} className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50" style={{ background: "rgba(250,204,21,0.15)", color: "#facc15", border: "1px solid rgba(250,204,21,0.35)" }}>
-        {busy === "check" ? "Reading USAdrop's quotes…" : "Resync USAdrop quotes"}
-      </button>
-      {err && <span className="text-[12px] ml-2" style={{ color: "#ff453a" }}>{err}</span>}
+  const button = (
+    <button onClick={() => call()} disabled={!!busy} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
+      title="Reads USAdrop's quotes again: approved products take the quote price, drafts made here are compared with their quote (changes are shown first)">
+      {busy === "check" ? "Reading USAdrop's quotes…" : "Resync USAdrop quotes"}
+    </button>
+  )
+  const panel = (err || res) ? (
+    <div className="mb-3">
+      {err && <div className="text-[12px]" style={{ color: "#ff453a" }}>{err}</div>}
       {res && (
-        <div className="mt-2 text-[12px] rounded-lg p-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+        <div className="text-[12px] rounded-lg p-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
           <div style={{ color: "var(--text-dim)" }}>
             Approved: {res.approved} checked{res.asked ? `, ${res.asked} newly put on Ready for quotation` : ""} (their price follows the quote). Drafts in Shopify: {res.rows.length} checked, {changes.length} need the quote price.{res.cogs ? ` ${res.cogs} product${res.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS.` : ""}
           </div>
@@ -606,7 +543,8 @@ export function QuoteResync({ onDone }: { onDone: () => void }) {
         </div>
       )}
     </div>
-  )
+  ) : null
+  return { button, panel }
 }
 
 function PlannedDay({ date }: { date: string }) {

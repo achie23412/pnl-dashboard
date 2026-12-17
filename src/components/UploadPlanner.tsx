@@ -271,7 +271,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     const r = await fetch("/api/upload-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: plan.store, items }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
                     setSaved(r.error ? `Schedule not saved: ${r.error}` : `Saved: ${r.saved} products, ${dayLabel(sched.days[0].date)} to ${dayLabel(sched.days[sched.days.length - 1].date)}.`)
                   }} className="px-4 py-2 rounded-lg font-semibold" style={{ background: "#10b981", color: "#fff" }}
-                    title="Shows only this batch in the list below, with the store filled in. Untick any you don't want, then click Approve all and open the Product Importer.">
+                    title="Shows only this batch in the list below, with the store filled in. Untick any you don't want, then click Approve and open Product Importer in the bar above the list.">
                     Select these {plan.picks.length} + save the days
                   </button>
                   {saved && <span style={{ color: saved.startsWith("Schedule not") ? "#ff453a" : "#30d158" }}>{saved}</span>}

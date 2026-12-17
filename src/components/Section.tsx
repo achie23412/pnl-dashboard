@@ -40,3 +40,18 @@ export function Section({ title, sub, right, more, moreLabel, children, classNam
     </div>
   )
 }
+
+// The one place for actions on ticked rows (owner, 17 Dec 2026: "im going insane from all same buttons but different
+// places"): what to pick on the left, then on the right "N selected" and the actions, main action first, Reject /
+// Delete last. A list has no other copy of these buttons (no "Approve all" in a banner, tab row or tile).
+export function SelectionBar({ left, count, children, className = "mb-3" }: { left?: React.ReactNode; count: number; children?: React.ReactNode; className?: string }) {
+  return (
+    <div className={`rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 text-[12.5px] ${className}`} style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", color: "var(--text)" }}>
+      {left}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        <span style={{ color: count ? "#cfe6ff" : "var(--text-dim)" }}>{count} selected</span>
+        {children}
+      </div>
+    </div>
+  )
+}

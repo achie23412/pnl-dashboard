@@ -15,6 +15,15 @@ One look, one way of working, one voice on every page.
 - Panel subtitles over ~90 characters are cut to one line with "more" by themselves; still keep them short.
 - No per-step sub-text in step bars or tabs; the step's job goes in its `title`.
 
+## Every button once, always in the same place (owner, 17 Dec 2026: "all same buttons but different places")
+- A list has two rows above it: row 1 = its tabs on the left, tools for the whole list on the right (Sync, Resync,
+  Download). Row 2 = `SelectionBar`: pick / Select all / Clear on the left, "N selected" and the actions for the ticked
+  rows on the right, main action first, Reject / Delete last.
+- No second copy of an action anywhere: no "Approve all" in a banner, a tab row or a tile next to the selection bar.
+  Select all + the bar does it.
+- Links to the next page: the step bar only (no extra "Product Launch →" buttons or link tiles).
+- Stat tiles show numbers. A tile that only repeats a tab's count is left out.
+
 ## Controls
 - Filters on a list: `FilterSelect` (pick several, Only show / Hide). Single choices: `PillSelect`. Never a native `<select>`.
 - Dates: `SingleDatePicker` / the shared date range.
