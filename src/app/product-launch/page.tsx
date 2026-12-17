@@ -214,7 +214,7 @@ export default function ProductLaunchPage() {
     setLiveRun({ store, currency: cur, done: false, items: list.map((j) => ({ id: j.id, title: titleOf(j), img: j.before?.images?.[0], price: priceNow(j) ?? null, state: "waiting" })) })
     const set = (ids: number[], f: (it: LiveItem) => Partial<LiveItem>) =>
       setLiveRun((r) => (r ? { ...r, items: r.items.map((it) => (ids.includes(it.id) ? { ...it, ...f(it) } : it)) } : r))
-    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null }
+    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null; sizes?: string }
     for (let i = 0; i < list.length; i += 5) {
       const ids = list.slice(i, i + 5).map((j) => j.id)
       set(ids, () => ({ state: "going" }))
@@ -234,6 +234,7 @@ export default function ProductLaunchPage() {
           detail: [
             `Active in Shopify, on ${x.on?.length ? x.on.length : "its"} channel${x.on?.length === 1 ? "" : "s"}`,
             x.missing?.length ? `NOT on: ${x.missing.join(", ")}` : "",
+            x.sizes ? x.sizes.split(";")[0] : "",
             p ? (off ? `price in Shopify ${money(p.min, cur)}${p.max !== p.min ? `-${money(p.max, cur)}` : ""} (expected ${money(x.expected, cur)})` : `price ${money(p.min, cur)}`) : "",
           ].filter(Boolean).join(" · "),
         }))

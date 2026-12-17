@@ -18,7 +18,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
-import { SIZE_OPTION, sortSizes } from "@/lib/size-format"
+import { SIZE_OPTION, sortSizes, sizeFixFor } from "@/lib/size-format"
 import { relabelChart } from "@/lib/size-chart"
 
 export interface ApplyItem extends ApplyPayload { id: string; store: string; product: string | null; product_ids: string[] }
@@ -222,6 +222,21 @@ async function recheckPage(it: ApplyItem, pid: string): Promise<ApplyResult> {
   await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), tags: [tags, "gmc-recheck"].filter(Boolean).join(", ") } } })
   await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), tags } } })
   return { id: it.id, ok: true, status: "applied", msg: `All ${vids.length} flagged page${vids.length === 1 ? "" : "s"} load and are in stock; sent to Google again for a re-crawl (usually 1–3 days)` }
+}
+
+// A Shopify DRAFT's sizes in the store's one format (owner, 17 Dec 2026: the Product Importer's drafts kept the
+// competitor's XXL / "S (UK 36)" / L, M, S order; the rule is "import right first time"). Only drafts: a live product's
+// size change is a feed change and goes through Product Actions. Same rename as below (variant IDs kept, chart relabelled,
+// read back). Nothing to do = ok.
+export async function fixDraftSizes(store: string, pid: string, title: string | null): Promise<{ ok: boolean; changed: boolean; msg: string }> {
+  const gid = `gid://shopify/Product/${pid}`
+  const d = (await gql(store, `query($id: ID!) { product(id: $id) { status options { name values } } }`, { id: gid })) as { product: { status: string; options: { name: string; values: string[] }[] } | null }
+  if (!d.product) return { ok: false, changed: false, msg: "product not found in Shopify" }
+  if (d.product.status !== "DRAFT") return { ok: true, changed: false, msg: `not a draft (${d.product.status.toLowerCase()}): size changes go through Product Actions` }
+  const fix = sizeFixFor(d.product.options)
+  if (!fix) return { ok: true, changed: false, msg: "Sizes already in the store's format (or not letter sizes)" }
+  const r = await renameSizes({ id: `sizes|${store}|${pid}`, store, product: title, product_ids: [pid], kind: "sizes", size_map: fix.map, rule: "One size format" } as ApplyItem, pid, false)
+  return { ok: r.ok, changed: r.ok, msg: r.msg }
 }
 
 // One size format per store (owner, 15 Dec 2026): renames the size option's values (e.g. XXL → 2XL, "8/10 (S)" → S),

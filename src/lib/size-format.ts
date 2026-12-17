@@ -8,7 +8,11 @@
 export const SIZE_OPTION = /size|größe|maat|taille/i
 export const SIZE_ORDER = ["3XS", "2XS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"]
 const X: Record<string, string> = { XXXS: "3XS", XXS: "2XS", XXL: "2XL", XXXL: "3XL", XXXXL: "4XL", XXXXXL: "5XL" }
-const WORD: Record<string, string> = { "X-SMALL": "XS", XSMALL: "XS", SMALL: "S", MEDIUM: "M", LARGE: "L", "X-LARGE": "XL", XLARGE: "XL", "XX-LARGE": "2XL" }
+const WORD: Record<string, string> = {
+  "X-SMALL": "XS", XSMALL: "XS", "XX-SMALL": "2XS", SMALL: "S", MEDIUM: "M", LARGE: "L", "X-LARGE": "XL", XLARGE: "XL", "XX-LARGE": "2XL",
+  // 17 Dec 2026: a C&C/S&A draft came in as "XX-Large, 3X-Large"
+  "2X-LARGE": "2XL", "3X-LARGE": "3XL", "4X-LARGE": "4XL", "5X-LARGE": "5XL", "XXX-LARGE": "3XL",
+}
 
 // The plain letter for a size label, or null when it is not a letter size we can read safely
 export function letterSize(v: string): string | null {

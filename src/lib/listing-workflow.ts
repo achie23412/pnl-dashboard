@@ -9,6 +9,7 @@ import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { publishEverywhere } from "@/lib/product-settings"
+import { sizeFixFor, SIZE_ORDER } from "@/lib/size-format"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
@@ -248,15 +249,24 @@ export async function createDraftInShopify(job: {
 
   // Variant prices: keep the source's relative price differences, anchored on the chosen price
   const minSrc = before.price || 0
-  const options = before.options.length && !(before.options.length === 1 && before.options[0].name === "Title")
+  const srcOptions = before.options.length && !(before.options.length === 1 && before.options[0].name === "Title")
     ? before.options
     : [{ name: "Title", values: ["Default Title"] }]
-  const variants = (before.variants.length ? before.variants : [{ title: "Default Title", price: String(price), sku: "", options: ["Default Title"] }])
+  // One size format per store (owner, 15 Dec 2026; 17 Dec 2026: these drafts kept the competitor's XXL / "S (UK 36)" /
+  // L, M, S order): plain S, M, L, XL, 2XL… in the standard order, the same rule as the Kopy import. Left as it is when
+  // it can't be done safely (shoes and waist numbers, labels we can't read, two sizes that would get the same name).
+  const sz = sizeFixFor(srcOptions)
+  const sizeVal = (name: string, v: string) => (sz && name === sz.option ? sz.map[v] || v : v)
+  const options = sz ? srcOptions.map((o) => (o.name === sz.option ? { ...o, values: sz.to } : o)) : srcOptions
+  const sizeAt = sz ? srcOptions.findIndex((o) => o.name === sz.option) : -1
+  const rankOf = (v: { options: string[] }) => (sizeAt < 0 ? 0 : SIZE_ORDER.indexOf(sizeVal(sz!.option, v.options[sizeAt] || "")))
+  const srcVariants = before.variants.length ? before.variants : [{ title: "Default Title", price: String(price), sku: "", options: ["Default Title"] }]
+  const variants = (sz ? [...srcVariants].sort((a, b) => rankOf(a) - rankOf(b)) : srcVariants)
     .map((v) => {
       // Quoted products: one price on every variant (owner rule), compare-at moving with it
       const diff = !job.onePrice && minSrc ? (Number(v.price) || minSrc) - minSrc : 0
       return {
-        optionValues: options.map((o, i) => ({ optionName: o.name, name: v.options[i] || o.values[0] })),
+        optionValues: options.map((o, i) => ({ optionName: o.name, name: sizeVal(o.name, v.options[i] || srcOptions[i].values[0]) })),
         price: (price + diff).toFixed(2),
         ...(job.compareAt && job.compareAt > price ? { compareAtPrice: job.compareAt.toFixed(2) } : {}),
         // Every product, every store (owner, 17 Dec 2026): charge taxes off, continue selling when out of stock on

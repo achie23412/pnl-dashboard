@@ -10,6 +10,7 @@ import { addHistory, setStatus } from "@/lib/opportunity-db"
 import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange, feedRoomToday, isGoogleStore } from "@/lib/gmc-health"
 import { allPublications, publishEverywhere } from "@/lib/product-settings"
+import { fixDraftSizes } from "@/lib/apply-items"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
 import { launchCompareAt, end495 } from "@/lib/sale-cap"
 import { setPrice } from "@/lib/product-apply"
@@ -350,7 +351,7 @@ export async function PATCH(req: NextRequest) {
     const stores = Array.from(new Set(list.map((j) => j.store)))
     if (stores.length !== 1) return NextResponse.json({ error: "Put live one store at a time" }, { status: 400 })
     const store = stores[0]
-    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null; before_quote?: boolean }
+    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null; before_quote?: boolean; sizes?: string }
     const out: Res[] = []
     const fail = async (j: Job, error: string) => {
       out.push({ id: j.id, ok: false, error })
@@ -390,6 +391,9 @@ export async function PATCH(req: NextRequest) {
     }
     const one = async ({ j, pid, gid, beforeQuote }: (typeof go)[number]) => {
       try {
+        // Sizes in the store's one format while it is still a draft (no feed change), so it goes live right first time
+        const sizes = await fixDraftSizes(store, pid, j.after?.title || null)
+        if (!sizes.ok) throw new Error(`Sizes couldn't be put in the store's format, so it stays a draft: ${sizes.msg}`)
         const r = await publishEverywhere(store, gid, true, known)
         // Read back: it only counts as live when Shopify itself says ACTIVE (one retry if the read fails; the channels
         // were read back by publishEverywhere)
@@ -404,7 +408,7 @@ export async function PATCH(req: NextRequest) {
           status: "published", published_at: at, error: null, updated_at: at,
           notes: `Published to: ${channels.join(", ")}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}`,
         }).eq("id", j.id)
-        out.push({ id: j.id, ok: true, status: st.status, on: r.on, missing: r.missing, price: prices[gid] ?? null, expected: j.price ?? null, before_quote: beforeQuote })
+        out.push({ id: j.id, ok: true, status: st.status, on: r.on, missing: r.missing, price: prices[gid] ?? null, expected: j.price ?? null, before_quote: beforeQuote, sizes: sizes.changed ? sizes.msg : undefined })
       } catch (x) {
         await fail(j, x instanceof Error ? x.message : String(x))
       }
@@ -668,6 +672,8 @@ export async function PATCH(req: NextRequest) {
         const pid = String(j.shopify_product_id).split("/").pop() || String(j.shopify_product_id)
         const room = await feedRoom(j.store, pid, "publish")
         if (!room.ok) throw new Error(room.error)
+        const sizes = await fixDraftSizes(j.store, pid, j.after?.title || null)
+        if (!sizes.ok) throw new Error(`Sizes couldn't be put in the store's format, so it stays a draft: ${sizes.msg}`)
         const channels = await publishInShopify(j.store, j.shopify_product_id)
         await logFeedChange({ store: j.store, product_id: pid, kind: "publish", old_value: "draft", new_value: "active", reason: "Listing workflow: published" })
         return NextResponse.json(await update({ status: "published", published_at: now, error: null, notes: `Published to: ${channels.join(", ")}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}` }))

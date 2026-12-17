@@ -21,6 +21,7 @@ import { amsterdamDay, shopifyGql } from "@/lib/gmc-health"
 import { SIZE_OPTION, sizeFixFor } from "@/lib/size-format"
 import { MAX_OFF } from "@/lib/sale-cap"
 import { relabelChart } from "@/lib/size-chart"
+import { fixDraftSizes } from "@/lib/apply-items"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -183,10 +184,20 @@ export async function GET(_req: NextRequest) {
 export async function POST(req: NextRequest) {
   const role = await getRole()
   if (role !== "owner" && role !== "coach") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
-  const b = (await req.json().catch(() => null)) as { store?: string; products?: { id: string | number; price?: number | null }[] } | null
+  const b = (await req.json().catch(() => null)) as { store?: string; products?: { id: string | number; price?: number | null }[]; fix_sizes?: boolean } | null
   const store = String(b?.store || "")
   const list = (b?.products || []).map((p) => ({ id: String(p.id).split("/").pop() || "", price: p.price ?? null })).filter((p) => /^\d+$/.test(p.id)).slice(0, 100)
   if (!store || !list.length) return NextResponse.json({ error: "Send { store, products: [{ id, price }] }" }, { status: 400 })
+  // fix_sizes (owner only): DRAFTS whose sizes aren't in the store's format get them put right first (no feed change:
+  // Google doesn't see drafts); live products are never touched here. Then everything is read and checked as usual.
+  const fixed: Record<string, string> = {}
+  if (b?.fix_sizes) {
+    if (role !== "owner") return NextResponse.json({ error: "Only the owner can change sizes" }, { status: 403 })
+    for (const p of list) {
+      const r = await fixDraftSizes(store, p.id, null).catch((e) => ({ ok: false, changed: false, msg: e instanceof Error ? e.message : String(e) }))
+      if (r.changed || !r.ok) fixed[p.id] = `${r.ok ? "" : "FAILED: "}${r.msg}`
+    }
+  }
   const live = new Map<string, Live>()
   try {
     for (let i = 0; i < list.length; i += 50) {
@@ -222,5 +233,5 @@ export async function POST(req: NextRequest) {
     const off = c0 > 0 ? ` (compare-at ${money(c0)}, ${Math.round((1 - num(prices[0]) / c0) * 100)}% off)` : " (no compare-at)"
     return { product_id: id, title: p.title, ok: !problems.length, problems, live: `${prices.join(" / ")}${off} · ${p.status.toLowerCase()} · sizes ${size ? size.values.join(", ") : "none"}` }
   })
-  return NextResponse.json({ store, checked_at: new Date().toISOString(), checked: rows.length, ok: rows.filter((r) => r.ok).length, rows })
+  return NextResponse.json({ store, checked_at: new Date().toISOString(), checked: rows.length, ok: rows.filter((r) => r.ok).length, rows, fixed })
 }
