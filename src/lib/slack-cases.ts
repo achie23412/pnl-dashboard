@@ -414,7 +414,7 @@ const no = (v?: string) => /^(n|no|nee|false)\b/i.test(String(v || "").trim())
 // Internal people (Keano, customer service) vs the supplier, for the scorecard. SLACK_INTERNAL_USERS = "U…,U…"
 const INTERNAL = new Set([...(process.env.SLACK_INTERNAL_USERS || "").split(",").map((x) => x.trim()).filter(Boolean), "U0CQCVDPWTW" /* Angel */])
 // Record first, then switch on once the list in sync_status "slack-people" is checked
-const PEOPLE_ON = false
+const PEOPLE_ON = true // checked 17 Dec 2026: Celine-USAdrop (name) and Cici (other company) = supplier
 export const isInternal = (user?: string) => !!user && (INTERNAL.has(user) || (PEOPLE_ON && PEOPLE.get(user)?.side === "team"))
 
 // Who wrote a message in a supplier chat: our team or the supplier (owner, 17 Dec 2026: the owner's own "No dont ship
@@ -465,9 +465,15 @@ export async function knowPeople(msgs: Writer[]): Promise<{ learned: number; err
         }
       }
       const m = msgs.find((x) => x.user === id && x.user_profile)
-      if (!m?.user_profile) continue // nothing known yet: stays "supplier" unless listed as team
-      const pr = m.user_profile
-      judge(id, [pr.display_name, pr.real_name, pr.name].filter(Boolean).join(" / ").slice(0, 80), pr.team || m.user_team || m.team, !!(pr.is_restricted || pr.is_ultra_restricted), false)
+      if (m?.user_profile) {
+        const pr = m.user_profile
+        judge(id, [pr.display_name, pr.real_name, pr.name].filter(Boolean).join(" / ").slice(0, 80), pr.team || m.user_team || m.team, !!(pr.is_restricted || pr.is_ultra_restricted), false)
+        continue
+      }
+      // No profile on the message (Slack leaves it off for our own members): the workspace Slack tags the message with
+      const t = msgs.find((x) => x.user === id && (x.user_team || x.team))
+      const team = t?.user_team || t?.team
+      if (ownTeam && team) judge(id, "", team, false, false) // nothing known otherwise: stays "supplier" unless listed as team
     }
   } catch (e) { error = e instanceof Error ? e.message : String(e) }
   if (learned || error) await db.from("sync_status").upsert({ key: "slack-people", ran_at: new Date().toISOString(), ok: !error, result: { people: Array.from(PEOPLE.values()), ...(error ? { error } : {}) } }, { onConflict: "key" })
