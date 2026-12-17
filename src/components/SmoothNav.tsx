@@ -57,7 +57,7 @@ export function SmoothNav() {
     setWidth(0.14)
     trickle.current = setInterval(() => setWidth((w) => w + (0.88 - w) * 0.07), 180)
     if (cap.current) clearTimeout(cap.current)
-    cap.current = setTimeout(finish, 10_000) // never a bar that keeps running
+    cap.current = setTimeout(finish, 5_000) // never a bar that keeps running (a slow background check doesn't hold it)
   }
 
   useEffect(() => {

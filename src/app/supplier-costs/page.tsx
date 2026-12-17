@@ -1,5 +1,6 @@
 "use client"
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
+import { readCache, writeCache } from "@/lib/cached-state"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
@@ -74,6 +75,8 @@ function cogsBadge(pct: number | null): { label: string; tone: "green" | "red" |
   if (pct > 32) return { label: "High", tone: "red" }
   return { label: "Low", tone: "amber" }
 }
+
+const LINK_CACHE = "pnl:supplier-costs-links"
 
 export default function SupplierCostsPage() {
   const feeSettings = useFeeSettings()
@@ -182,16 +185,28 @@ export default function SupplierCostsPage() {
   // High-COGS products (for the store page links in the issue titles)
   const highProducts = useMemo(() => cogsHighProducts(products), [products])
   // Store page link per high-COGS product (looked up in Shopify), for the message and the issue titles
+  // Remembered for a day in this browser (owner, 17 Dec 2026 "more smooth": every visit looked up ~50 links in Shopify)
   const [links, setLinks] = useState<Record<string, string>>({})
   const linkAsked = useRef(new Set<string>()) // look each product up once, not again on every live reload
   useEffect(() => {
+    const saved = () => {
+      const c = readCache<{ at: number; links: Record<string, string> }>(LINK_CACHE)
+      return c && Date.now() - c.at < 86_400_000 ? c : { at: Date.now(), links: {} as Record<string, string> }
+    }
+    const known = saved().links
+    if (Object.keys(known).length) setLinks((m) => ({ ...known, ...m }))
     highProducts.forEach((p) => {
-      if (linkAsked.current.has(p.key)) return
+      if (linkAsked.current.has(p.key) || known[p.key]) return
       linkAsked.current.add(p.key)
       const q = new URLSearchParams({ store: p.store, title: p.title, format: "json" })
       fetch(`/api/product-link?${q}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => j?.url && setLinks((m) => ({ ...m, [p.key]: j.url })))
+        .then((j) => {
+          if (!j?.url) return
+          setLinks((m) => ({ ...m, [p.key]: j.url }))
+          const c = saved()
+          writeCache(LINK_CACHE, { at: c.at, links: { ...c.links, [p.key]: j.url } })
+        })
         .catch(() => {})
     })
   }, [highProducts])
