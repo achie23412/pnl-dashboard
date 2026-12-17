@@ -112,13 +112,14 @@ export default function ProductImporterPage() {
     <PageShell
       title="Product Importer"
       breadcrumb="Front End → Product Importer"
-      description="The last step after Product Ideas. 1. Load the ideas you sent (or paste links). 2. Write the listing. 3. Check it against Google Merchant Center (GMC) rules. 4. Shopify draft. 5. Publish, max 10 a day per store."
+      description="After Product Ideas. 1. Load the ideas you sent (or paste links). 2. Write the listing. 3. Check it against Google Merchant Center (GMC) rules. 4. Shopify draft. Putting drafts live (max 10 a day per store) is on Product Launch."
       stats={[
         // The list and its stage tabs live inside the New listings workflow: a click opens that tab and scrolls to it
         { label: "Ready to check", value: stats ? String(stats.review) : "—", ...goList },
         { label: "Approved", value: stats ? String(stats.approved) : "—", ...goList },
-        { label: "Draft in Shopify", value: stats ? String(stats.inShopify) : "—", ...goList },
-        { label: "Published today", value: stats ? String(stats.publishedToday) : "—", ...goList },
+        // Drafts and live products are on Product Launch: these two tiles open it
+        { label: "Draft in Shopify", value: stats ? String(stats.inShopify) : "—", sub: "on Product Launch →", onClick: () => { window.location.href = "/product-launch" } },
+        { label: "Published today", value: stats ? String(stats.publishedToday) : "—", sub: "on Product Launch →", onClick: () => { window.location.href = "/product-launch" } },
       ]}
     >
       <ResearchFlow />

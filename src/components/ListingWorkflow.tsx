@@ -27,11 +27,11 @@ export type Job = {
 }
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
+// Drafts in Shopify and live products are on Product Launch (owner, 17 Dec 2026: "this all here is cluttery";
+// the importer only writes and checks listings and makes the Shopify drafts)
 const STAGES: { key: string; label: string; statuses: Job["status"][] }[] = [
   { key: "review", label: "Check", statuses: ["review", "working", "error"] },
   { key: "approved", label: "Approved", statuses: ["approved"] },
-  { key: "in_shopify", label: "In Shopify (draft)", statuses: ["in_shopify"] },
-  { key: "published", label: "Live", statuses: ["published"] },
   { key: "rejected", label: "Rejected", statuses: ["rejected"] },
 ]
 const STATUS_STYLE: Record<Job["status"], { label: string; color: string }> = {
@@ -263,7 +263,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       setPushingAll({ done: i + 1, total: draftable.length })
     }
     setPushingAll(null)
-    setPushMsg(`${ok} of ${draftable.length} put in Shopify as draft.${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
+    setPushMsg(`${ok} of ${draftable.length} put in Shopify as draft${ok ? ": they are on Product Launch now" : ""}.${fails.length ? ` Not done: ${fails.join(" · ")}` : ""}`)
     load()
   }
 
@@ -273,9 +273,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     return c
   }, [jobs])
   const current = STAGES.find((s) => s.key === stage) || STAGES[0]
-  // In Shopify (draft): the planned live day first (today's on top), then the rest
   const visible = uniqJobs(jobs).filter((j) => current.statuses.includes(j.status))
-    .sort((a, b) => (stage === "in_shopify" ? (a.planned_live || "9999").localeCompare(b.planned_live || "9999") : 0))
 
   // ---- Selection (select all / some, then delete or run the tab's action on them) ----
   const [selected, setSelected] = useState<Set<number>>(new Set())
@@ -413,7 +411,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           </button>
         </div>
         <div className="text-[11.5px] mt-2" style={{ color: "var(--text-dim)" }}>
-          Nothing goes to Shopify until you approve it. Approved products go in as a draft first. Publishing is a separate click, max {limit} per store per day.
+          Nothing goes to Shopify until you approve it. Approved products go in as a draft first. Putting drafts live is on <a href="/product-launch" className="underline">Product Launch</a>, max {limit} per store per day.
         </div>
       </div>
 
@@ -467,10 +465,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               {approvedJobs.length > draftable.length && ` ${approvedJobs.length - draftable.length} can't go in: not in stock at USAdrop or no price.`}
             </span>
           )}
-          {(stage === "approved" || stage === "in_shopify") && <QuoteResync onDone={() => load()} />}
+          {stage === "approved" && <QuoteResync onDone={() => load()} />}
           {pushMsg && <div className="w-full text-[11.5px]" style={{ color: pushMsg.includes("Not done") ? "#ff9f0a" : "#30d158" }}>{pushMsg}</div>}
           <div className="ml-auto flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            <span>Published today: {STORES.map((s) => `${s.split(" ")[0]} ${publishedToday[s] || 0}/${limit}`).join(" · ")}</span>
             <button onClick={syncNow} disabled={syncing} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
               title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
               {syncing ? "Checking Shopify…" : "Sync with Shopify"}

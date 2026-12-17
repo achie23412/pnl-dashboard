@@ -103,8 +103,12 @@ export default function ProductLaunchPage() {
     // A batch planned now can't be live today: the next batch is needed from the first empty day from tomorrow on
     const emptyDays = week.slice(1).filter((d) => plannedOn(d) === 0)
     const liveToday = publishedToday[store] || 0
+    // Put live in the last 7 days (was the importer's Live tab), newest first
+    const weekAgo = Date.now() - 7 * 86400000
+    const recent = jobs.filter((j) => j.store === store && j.status === "published" && j.published_at && Date.parse(j.published_at) >= weekAgo)
+      .sort((a, b) => String(b.published_at).localeCompare(String(a.published_at)))
     return {
-      store, open, count, batches, plannedOn, lastPlanned, emptyDays, liveToday, left: Math.max(0, limit - liveToday),
+      store, open, count, batches, recent, plannedOn, lastPlanned, emptyDays, liveToday, left: Math.max(0, limit - liveToday),
       waiting: (waiting[store] || []).length, gaps: short[store]?.items || [], currency: STORE_CURRENCY[store] || "USD",
     }
   }), [jobs, sched, short, waiting, publishedToday, limit, today, week])
@@ -138,7 +142,7 @@ export default function ProductLaunchPage() {
   const publish = (key: string, store: string, list: Job[]) => {
     if (!list.length) return
     const names = list.map((j, i) => `${i + 1}. ${titleOf(j).slice(0, 70)}`).join("\n")
-    if (!window.confirm(`Put these ${list.length} products live in ${store} now?\n\n${names}\n\nMax ${limit} per store per day; the feed limit is checked per product.`)) return
+    if (!window.confirm(`Put ${list.length === 1 ? "this product" : `these ${list.length} products`} live in ${store} now?\n\n${names}\n\nMax ${limit} per store per day; the feed limit is checked per product.`)) return
     runSteps(key, list, "publish")
   }
 
@@ -259,7 +263,7 @@ export default function ProductLaunchPage() {
                       const img = j.before?.images?.[0]
                       const quotePrice = j.quote?.sale
                       return (
-                        <div key={j.id} className="flex items-center gap-3 py-1.5 text-[12.5px]">
+                        <div key={j.id} className="flex items-center gap-3 py-1.5 text-[12.5px]" title={j.notes || undefined}>
                           {img ? <img src={img} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" /> : <div className="w-8 h-8 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
                           <div className="min-w-0 flex-1">
                             <div className="truncate" style={{ color: "var(--text)" }}>{titleOf(j)}</div>
@@ -271,6 +275,13 @@ export default function ProductLaunchPage() {
                             </div>
                           </div>
                           <Badge tone={STEP[st].tone}>{STEP[st].label}</Badge>
+                          {st === "ready" && (
+                            <button onClick={() => publish(`${j.id}|one`, s.store, [j])} disabled={!!busy || !s.left}
+                              title={!s.left ? `${s.store} already has ${s.liveToday} live today (max ${limit})` : "Put only this product live"}
+                              className="text-[11.5px] px-2 py-0.5 rounded-md flex-shrink-0 disabled:opacity-40" style={{ background: "rgba(48,209,88,0.15)", color: "#30d158" }}>
+                              {busy === `${j.id}|one` ? "Putting live…" : "Put live"}
+                            </button>
+                          )}
                           {j.shopify_admin_url
                             ? <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={{ color: "#64b5ff" }}>Shopify ↗</a>
                             : ["check", "error", "writing"].includes(st) ? <Link href="/product-importer" className="text-[11.5px] flex-shrink-0" style={{ color: "#64b5ff" }}>Importer →</Link> : null}
@@ -282,6 +293,21 @@ export default function ProductLaunchPage() {
               )
             })}
           </div>
+          {s.recent.length > 0 && (
+            <details className="mt-3">
+              <summary className="cursor-pointer text-[12.5px]" style={{ color: "var(--text-muted)" }}>Put live in the last 7 days ({s.recent.length})</summary>
+              <div className="mt-1.5 divide-y" style={{ borderColor: "rgba(255,255,255,0.05)" }}>
+                {s.recent.map((j) => (
+                  <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]" title={j.notes || undefined}>
+                    <span className="w-24 flex-shrink-0" style={{ color: "var(--text-dim)" }}>{dayLabel(ams(new Date(j.published_at!)))}</span>
+                    <span className="truncate flex-1" style={{ color: "var(--text)" }}>{titleOf(j)}</span>
+                    <span className="flex-shrink-0" style={{ color: "var(--text-dim)" }}>{money(j.price, s.currency)}</span>
+                    {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={{ color: "#64b5ff" }}>Shopify ↗</a>}
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
         </Panel>
       ))}
     </PageShell>

@@ -550,7 +550,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Fix the red GMC items and set Your price. Click Save edits, or type what to change and click Rewrite.",
       "Click Approve. Approve all approves every product that passes the GMC check and has a price.",
       "On Approved, click Put in Shopify as draft (or Put all in Shopify as draft). The draft also gets the competitor's size chart (in our sizes, cm) and goes into the right collections (gender, category, New In). The line under the product says what was added.",
-      "On In Shopify (draft), click Publish (put live). Max 10 per store per day; the count is under Published today.",
+      "Putting drafts live is on Product Launch (next in the sidebar): per store and go-live day, max 10 per store per day.",
     ],
     parts: [
       {
@@ -559,12 +559,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "Quick import: load a single product, many links or a whole store or collection. Set the price rule and click Import ... as draft. The Import queue holds the products approved on Product Ideas.",
           "AI listing tool: paste product details, a competitor link or an image description, pick the target store and click Write listing. Copy the title, description, key features and file names into the draft.",
           "GMC check: paste a product link (or Type it in) to see what Google would flag before you list it.",
-          "The tiles (Ready to check, Approved, Draft in Shopify, Published today) open the New listings list.",
+          "The tiles Ready to check and Approved open the New listings list; Draft in Shopify and Published today open Product Launch.",
         ],
       },
     ],
     watch: [
-      "The list follows Shopify by itself: every load, every minute while the page is open and every hour in the background. A product published, archived or deleted in Shopify moves to Live or Rejected with the reason. Sync with Shopify checks right now.",
+      "The list follows Shopify by itself: every load, every minute while the page is open and every hour in the background. A product published in Shopify shows as live on Product Launch; archived or deleted moves to Rejected with the reason. Sync with Shopify checks right now.",
       "Nothing goes to Shopify until you approve it, and it goes in as a draft first. Quick import also only makes drafts.",
       "Every listing is written with the Google Merchant Center SEO listing prompt, word for word (title, 5 sentences, 3 key features, 20 file names).",
       "Second check: right after the listing is written, the GMC check runs and every text problem (colour or size in the title, repeated words, wrong length, sentence count, sales words) goes back to the AI to fix, up to 2 rounds. The Check tab says what it fixed. After the draft, the photo check says whether Shopify processed every photo (a failed photo becomes \"Image not processed\" in Merchant Center).",
@@ -590,6 +590,27 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     when: "When adding products",
     who: "Owner / team",
+  },
+  "/product-launch": {
+    what: "Putting new products live in the Google stores. Per store: what can go live now, what is still on its way, the batches per go-live day, and which stores need a new batch. Writing and checking listings stays in the Product Importer.",
+    steps: [
+      "Look at Stores at a glance: Ready, Live today (max 10), On the way and the next 7 days (products planned per day, out of 10).",
+      "A store with an empty day says Needed from <day> → Plan a batch: click it to plan that store's next batch on Product Ideas.",
+      "\"N dropped out\" means planned products failed or were rejected: Refill them in the Product Importer.",
+      "Under each store, the batches per go-live day. Make N Shopify drafts makes the drafts for approved listings. Put N live (or Put live on one product) puts quoted drafts live; a confirm lists the products first.",
+      "Drafts waiting for USAdrop's quote can't go live yet. Resync USAdrop quotes (top right) reads the quotes again and puts the quote price on the drafts.",
+      "Put live in the last 7 days (under each store) lists what went live, with a Shopify link.",
+    ],
+    when: "Daily",
+    who: "Owner",
+    watch: [
+      "Max 10 products live per store per day, and the Google feed limit (15% target, never over 20%) is checked per product.",
+      "A product goes live only once USAdrop has quoted it; not in stock at USAdrop = it can't go live.",
+    ],
+    connects: [
+      { label: "Product Ideas", href: "/opportunities", why: "Plan the next batch for a store" },
+      { label: "Product Importer", href: "/product-importer", why: "Write and check listings, Refill dropped-out products" },
+    ],
   },
   "/product-actions": {
     what: "Everything you change on a live product in the Google stores, on one page: what to draft, raise in price or fix today (To do), every product with its status (All products), and the numbers behind it (Numbers). All of it counts toward the same 15% feed limit shown at the top.",
