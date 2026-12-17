@@ -451,6 +451,8 @@ async function applyChange(c: ChangeRequest): Promise<{ old_value: string | null
     if (c.kind === "draft" && old !== "active") throw new Error(`Not live in Shopify (status: ${old || "unknown"})`)
     if (old === target) return { old_value: old, new_value: target }
     await shopify(c.store, `products/${c.product_id}.json`, { method: "PUT", body: { product: { id: Number(c.product_id), status: target } } })
+    // Live again = every sales channel and every catalog (owner, 17 Dec 2026)
+    if (target === "active") await import("./product-settings").then((m) => m.publishEverywhere(c.store, c.product_id, false))
     return { old_value: old || null, new_value: target }
   }
   if (c.kind === "price") {

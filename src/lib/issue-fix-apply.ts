@@ -12,6 +12,7 @@ import Anthropic from "@anthropic-ai/sdk"
 import { getServiceClient } from "./supabase"
 import { gql } from "./variant-images"
 import { feedRoom, logFeedChange } from "./gmc-health"
+import { publishEverywhere } from "./product-settings"
 import { SIZE, validate, writeSupplierChart, useMetafield } from "./size-chart"
 import { readChart, addMessage, type Read } from "./issue-size-chart"
 import { issueVariants, type FixState, type SupplierIssue } from "./supplier-issues"
@@ -114,6 +115,8 @@ export async function undoFix(it: SupplierIssue, st: FixState): Promise<{ ok: tr
       const room = await feedRoom(it.store, it.product_id, "publish", "hard")
       if (!room.ok) return { ok: false, error: room.error }
       await setStatus(it.store, gid, u.product.from)
+      // Live again = every sales channel and every catalog (owner, 17 Dec 2026)
+      if (u.product.from === "ACTIVE") await publishEverywhere(it.store, gid, false)
       const back = await readProduct(it.store, gid)
       if (back.status !== u.product.from) return { ok: false, error: `Shopify says ${back.status.toLowerCase()} after putting it back` }
       await logFeedChange({ store: it.store, product_id: it.product_id, title: p.title, kind: "publish", old_value: "DRAFT", new_value: u.product.from, reason })

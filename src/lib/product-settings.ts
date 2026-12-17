@@ -1,0 +1,155 @@
+// Product settings for every product in every store (owner, 17 Dec 2026: "always have these sections on all products:
+// charge taxes is off, and continue selling when out of stock on always … all new and old products all stores. and
+// only when turned on live it goes to all channels and all catalogs"). Server only.
+//  - New products: createDraftInShopify sets both on every variant (listing-workflow.ts), and a draft is on no channel.
+//  - Going live (Product Launch, duplicates, back live, issue undo): publishEverywhere = every sales channel AND every
+//    catalog (market / app catalogs have their own publication), read back per publication.
+//  - Old products: scanSettings lists what's off; applySettings fixes one store's products (after the owner's yes on the
+//    list), read back from Shopify.
+// Exception: variants the USAdrop issue fixes made "sold out" (not in stock at USAdrop, owner 17 Dec 2026) keep "don't
+// sell when out of stock", or they would sell again.
+import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
+import { shopify, shopifyGql } from "./gmc-health"
+import { getServiceClient } from "./supabase"
+
+type Pub = { id: string; name: string }
+const gidOf = (id: string | number, type = "Product") => (String(id).startsWith("gid://") ? String(id) : `gid://shopify/${type}/${id}`)
+const num = (gid: string) => gid.split("/").pop() || gid
+
+// Every publication: the sales channels plus each catalog's publication (markets, apps)
+export async function allPublications(store: string): Promise<{ pubs: Pub[]; note?: string }> {
+  const d = await shopifyGql<{ publications: { nodes: Pub[] } }>(store, `{ publications(first: 50) { nodes { id name } } }`)
+  const pubs = new Map(d.publications.nodes.map((p) => [p.id, p]))
+  let note: string | undefined
+  try {
+    const c = await shopifyGql<{ catalogs: { nodes: { title: string; status: string; publication: { id: string } | null }[] } }>(store,
+      `{ catalogs(first: 50) { nodes { title status publication { id } } } }`)
+    for (const x of c.catalogs.nodes) if (x.publication && x.status !== "ARCHIVED" && !pubs.has(x.publication.id)) pubs.set(x.publication.id, { id: x.publication.id, name: `${x.title} (catalog)` })
+  } catch (e) { note = `catalogs not readable: ${e instanceof Error ? e.message.slice(0, 120) : String(e)}` }
+  return { pubs: Array.from(pubs.values()), note }
+}
+
+// Which publications a product is on (one cheap boolean per publication)
+async function publishedOn(store: string, gid: string, pubs: Pub[]): Promise<Record<string, boolean>> {
+  if (!pubs.length) return {}
+  const fields = pubs.map((p, i) => `p${i}: publishedOnPublication(publicationId: "${p.id}")`).join(" ")
+  const d = await shopifyGql<{ product: Record<string, boolean> | null }>(store, `query($id: ID!) { product(id: $id) { ${fields} } }`, { id: gid })
+  if (!d.product) throw new Error("product not found in Shopify")
+  return Object.fromEntries(pubs.map((p, i) => [p.id, !!d.product![`p${i}`]]))
+}
+
+// Live = status ACTIVE + on every channel and catalog, read back
+export async function publishEverywhere(store: string, productId: string | number, setActive = true): Promise<{ on: string[]; missing: string[]; note?: string }> {
+  const gid = gidOf(productId)
+  const { pubs, note } = await allPublications(store)
+  if (setActive) await shopify(store, `products/${num(gid)}.json`, { method: "PUT", body: { product: { id: Number(num(gid)), status: "active" } } })
+  if (pubs.length) {
+    const r = await shopifyGql<{ publishablePublish: { userErrors: { message: string }[] } }>(store,
+      `mutation($id: ID!, $input: [PublicationInput!]!) { publishablePublish(id: $id, input: $input) { userErrors { message } } }`,
+      { id: gid, input: pubs.map((p) => ({ publicationId: p.id })) })
+    if (r.publishablePublish.userErrors?.length) throw new Error(r.publishablePublish.userErrors.map((e) => e.message).join("; "))
+  }
+  const on = await publishedOn(store, gid, pubs)
+  return { on: pubs.filter((p) => on[p.id]).map((p) => p.name), missing: pubs.filter((p) => !on[p.id]).map((p) => p.name), note }
+}
+
+// ---- Old products ----
+type RestVariant = { id: number; title: string; taxable: boolean; inventory_policy: string; inventory_management: string | null }
+type RestProduct = { id: number; title: string; status: string; variants: RestVariant[] }
+export type SettingsRow = { id: string; title: string; status: string; taxes_on: number; stop_selling: number; variants: string[] }
+export type StoreScan = { store: string; products: number; variants: number; rows: SettingsRow[]; kept_sold_out: number; publications: string[]; live: number; live_missing: { id: string; title: string; missing: string[] }[]; note?: string; error?: string }
+
+async function allRestProducts(store: string): Promise<RestProduct[]> {
+  const out: RestProduct[] = []
+  let since = 0
+  for (let i = 0; i < 40; i++) {
+    const j = await shopify<{ products?: RestProduct[] }>(store, `products.json?limit=250&since_id=${since}&fields=id,title,status,variants`)
+    const list = j.products || []
+    out.push(...list)
+    if (list.length < 250) break
+    since = list[list.length - 1].id
+  }
+  return out
+}
+
+// Variants the USAdrop issue fixes set to sold out (kept that way)
+async function soldOutByIssue(): Promise<Set<string>> {
+  const { data } = await getServiceClient().from("supplier_issues").select("product_fixes").not("product_fixes", "is", null)
+  const ids = new Set<string>()
+  for (const r of (data || []) as { product_fixes: Record<string, { applied?: { undo?: { variants?: { id: string }[] } } | null }> | null }[]) {
+    for (const f of Object.values(r.product_fixes || {})) for (const v of f.applied?.undo?.variants || []) ids.add(num(String(v.id)))
+  }
+  return ids
+}
+
+export async function scanStore(store: string, withChannels = true): Promise<StoreScan> {
+  const keep = await soldOutByIssue()
+  const products = await allRestProducts(store)
+  const rows: SettingsRow[] = []
+  let variants = 0, kept = 0
+  for (const p of products) {
+    variants += p.variants.length
+    const tax = p.variants.filter((v) => v.taxable)
+    const deny = p.variants.filter((v) => v.inventory_policy !== "continue")
+    const denyFix = deny.filter((v) => !keep.has(String(v.id)))
+    kept += deny.length - denyFix.length
+    if (tax.length || denyFix.length) {
+      rows.push({ id: String(p.id), title: p.title, status: p.status, taxes_on: tax.length, stop_selling: denyFix.length, variants: Array.from(new Set([...tax, ...denyFix].map((v) => String(v.id)))) })
+    }
+  }
+  const live = products.filter((p) => p.status === "active")
+  const { pubs, note } = await allPublications(store)
+  const liveMissing: StoreScan["live_missing"] = []
+  if (withChannels && pubs.length) {
+    // 25 products per query, one boolean per publication each
+    for (let i = 0; i < live.length; i += 25) {
+      const chunk = live.slice(i, i + 25)
+      const fields = pubs.map((p, k) => `p${k}: publishedOnPublication(publicationId: "${p.id}")`).join(" ")
+      const d = await shopifyGql<{ nodes: (Record<string, boolean> & { id: string } | null)[] }>(store,
+        `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id ${fields} } } }`, { ids: chunk.map((p) => gidOf(p.id)) })
+      chunk.forEach((p, k) => {
+        const n = d.nodes[k]
+        if (!n) return
+        const missing = pubs.filter((_, x) => !n[`p${x}`]).map((x) => x.name)
+        if (missing.length) liveMissing.push({ id: String(p.id), title: p.title, missing })
+      })
+    }
+  }
+  return { store, products: products.length, variants, rows, kept_sold_out: kept, publications: pubs.map((p) => p.name), live: live.length, live_missing: liveMissing, note }
+}
+
+export async function scanSettings(withChannels = true): Promise<StoreScan[]> {
+  const stores = Object.keys(SHOPIFY_STORES).filter((s) => !STOPPED_STORES[s])
+  return Promise.all(stores.map((s) => scanStore(s, withChannels).catch((e) => ({ store: s, products: 0, variants: 0, rows: [], kept_sold_out: 0, publications: [], live: 0, live_missing: [], error: e instanceof Error ? e.message : String(e) }))))
+}
+
+// Charge taxes off + continue selling on, for the given products of one store (max `limit` per call), read back.
+// Variants the issue fixes made sold out are left alone. No price, title, status or photo change.
+export async function applySettings(store: string, productIds: string[], limit = 40): Promise<{ done: { id: string; title: string; variants: number }[]; failed: { id: string; error: string }[]; left: number }> {
+  const keep = await soldOutByIssue()
+  const done: { id: string; title: string; variants: number }[] = []
+  const failed: { id: string; error: string }[] = []
+  const todo = productIds.slice(0, limit)
+  type GV = { id: string; taxable: boolean; inventoryPolicy: string }
+  const read = async (gid: string) => (await shopifyGql<{ product: { title: string; variants: { nodes: GV[] } } | null }>(store,
+    `query($id: ID!) { product(id: $id) { title variants(first: 250) { nodes { id taxable inventoryPolicy } } } }`, { id: gid })).product
+  for (const id of todo) {
+    const gid = gidOf(id)
+    try {
+      const p = await read(gid)
+      if (!p) throw new Error("not in Shopify any more")
+      const bad = p.variants.nodes.filter((v) => v.taxable || (v.inventoryPolicy !== "CONTINUE" && !keep.has(num(v.id))))
+      if (bad.length) {
+        const r = await shopifyGql<{ productVariantsBulkUpdate: { userErrors: { message: string }[] } }>(store,
+          `mutation($pid: ID!, $v: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $pid, variants: $v) { userErrors { message } } }`,
+          { pid: gid, v: bad.map((v) => ({ id: v.id, taxable: false, ...(keep.has(num(v.id)) ? {} : { inventoryPolicy: "CONTINUE" }) })) })
+        if (r.productVariantsBulkUpdate.userErrors?.length) throw new Error(r.productVariantsBulkUpdate.userErrors.map((e) => e.message).join("; "))
+        const after = await read(gid)
+        const still = (after?.variants.nodes || []).filter((v) => v.taxable || (v.inventoryPolicy !== "CONTINUE" && !keep.has(num(v.id))))
+        if (still.length) throw new Error(`read back: ${still.length} variant(s) still not right`)
+      }
+      done.push({ id, title: p.title, variants: bad.length })
+    } catch (e) { failed.push({ id, error: e instanceof Error ? e.message : String(e) }) }
+  }
+  return { done, failed, left: Math.max(0, productIds.length - todo.length) }
+}

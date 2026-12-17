@@ -13,6 +13,7 @@ import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amster
 import { findProductIds, setPrice, applyLadderStep } from "@/lib/product-apply"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
+import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
 import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
@@ -116,7 +117,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       if (bad) return { id: it.id, ok: false, status: "failed", msg: `${newP > 0 ? `Price ${oldP} → ${newP} done, but ` : ""}publish failed: ${bad.error || "unknown"}` }
       if (r.some((x) => x.status === "queued")) return { id: it.id, ok: true, status: "queued", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note}; ` : ""}live again on ${r[0].planned_for} (feed room used today)` }
     } else {
-      await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), status: "active" } } })
+      // Live again = every sales channel and every catalog (owner, 17 Dec 2026)
+      await publishEverywhere(it.store, pid)
     }
     return { id: it.id, ok: true, status: "applied", msg: `${newP > 0 ? `Price ${oldP} → ${newP}${note} · ` : ""}live again` }
   }

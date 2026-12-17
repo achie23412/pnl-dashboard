@@ -1,0 +1,40 @@
+// Product settings in every store (owner, 17 Dec 2026: "charge taxes is off, and continue selling when out of stock on
+// always … all new and old products all stores. and only when turned on live it goes to all channels and all catalogs").
+// GET ?store=<name>[&channels=0]: read-only scan of one store (or every store without ?store): products with charge taxes
+//   on or "continue selling" off, and live products missing a sales channel or catalog. Nothing changes.
+// POST { store, ids }: charge taxes off + continue selling on for those products (max 40 per call), read back. Owner only.
+import { NextRequest, NextResponse } from "next/server"
+import { getRole } from "@/lib/auth-role"
+import { scanStore, scanSettings, applySettings } from "@/lib/product-settings"
+import { SHOPIFY_STORES } from "@/lib/constants"
+
+export const dynamic = "force-dynamic"
+export const maxDuration = 300
+
+export async function GET(req: NextRequest) {
+  if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+  const store = req.nextUrl.searchParams.get("store")
+  const channels = req.nextUrl.searchParams.get("channels") !== "0"
+  try {
+    if (store) {
+      if (!SHOPIFY_STORES[store]) return NextResponse.json({ error: `Unknown store ${store}` }, { status: 400 })
+      return NextResponse.json({ stores: [await scanStore(store, channels)] })
+    }
+    return NextResponse.json({ stores: await scanSettings(channels) })
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+  }
+}
+
+export async function POST(req: NextRequest) {
+  if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+  const body = (await req.json().catch(() => ({}))) as { store?: string; ids?: unknown[] }
+  if (!body.store || !SHOPIFY_STORES[body.store]) return NextResponse.json({ error: "Pick a store" }, { status: 400 })
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x) => /^\d{6,}$/.test(x))
+  if (!ids.length) return NextResponse.json({ error: "No product ids" }, { status: 400 })
+  try {
+    return NextResponse.json(await applySettings(body.store, ids))
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+  }
+}

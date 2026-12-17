@@ -8,6 +8,7 @@ import { getShopifyToken } from "@/lib/shopify-sessions"
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
+import { publishEverywhere } from "@/lib/product-settings"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
@@ -258,6 +259,9 @@ export async function createDraftInShopify(job: {
         optionValues: options.map((o, i) => ({ optionName: o.name, name: v.options[i] || o.values[0] })),
         price: (price + diff).toFixed(2),
         ...(job.compareAt && job.compareAt > price ? { compareAtPrice: job.compareAt.toFixed(2) } : {}),
+        // Every product, every store (owner, 17 Dec 2026): charge taxes off, continue selling when out of stock on
+        taxable: false,
+        inventoryPolicy: "CONTINUE",
       }
     })
 
@@ -306,24 +310,11 @@ export async function createDraftInShopify(job: {
   return { id: r.product.id, handle: r.product.handle }
 }
 
-// ── 4. Publish: set ACTIVE and publish to every sales channel (Online Store, Google & YouTube, ...)
+// ── 4. Publish: set ACTIVE and publish to every sales channel (Online Store, Google & YouTube, ...) and every catalog
+// (owner, 17 Dec 2026: "only when turned on live it goes to all channels and all catalogs"), read back per publication
 export async function publishInShopify(store: string, productGid: string): Promise<string[]> {
-  const pubs = await shopify(store, `{ publications(first: 20) { nodes { id name } } }`, {})
-  const nodes: { id: string; name: string }[] = pubs.publications.nodes
-  const upd = await shopify(store, `
-    mutation($product: ProductUpdateInput!) { productUpdate(product: $product) { userErrors { message } } }`, {
-    product: { id: productGid, status: "ACTIVE" },
-  })
-  if (upd.productUpdate.userErrors?.length) throw new Error(upd.productUpdate.userErrors.map((e: { message: string }) => e.message).join("; "))
-  if (nodes.length) {
-    const pub = await shopify(store, `
-      mutation($id: ID!, $input: [PublicationInput!]!) { publishablePublish(id: $id, input: $input) { userErrors { message } } }`, {
-      id: productGid,
-      input: nodes.map((n) => ({ publicationId: n.id })),
-    })
-    if (pub.publishablePublish.userErrors?.length) throw new Error(pub.publishablePublish.userErrors.map((e: { message: string }) => e.message).join("; "))
-  }
-  return nodes.map((n) => n.name)
+  const r = await publishEverywhere(store, productGid)
+  return [...r.on, ...(r.missing.length ? [`NOT on: ${r.missing.join(", ")}`] : []), ...(r.note ? [r.note] : [])]
 }
 
 // Read back after publishing: status + the channels the product is really on
