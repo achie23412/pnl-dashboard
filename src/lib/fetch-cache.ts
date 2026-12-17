@@ -141,7 +141,9 @@ export function installFetchCache() {
       // A save: nothing from before it is shown again (also emptied when it is done)
       const change = isChangeRequest(url.href, method, init?.body)
       if (change) clearFetchCache()
-      return track(original(input, init)).then((res) => {
+      // A save or background job isn't counted for the top bar (Refunds' Shopify check, ~9 s, held it); reads sent
+      // as POST (/api/db selects) still are
+      return (change ? original(input, init) : track(original(input, init))).then((res) => {
         if (change) clearFetchCache()
         return res
       })

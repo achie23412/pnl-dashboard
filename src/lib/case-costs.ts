@@ -204,10 +204,8 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   const db = getServiceClient()
   if (!force) await db.from("sync_status").upsert({ key: URGENT_KV, ran_at: new Date().toISOString(), ok: true, result: { urgent } }, { onConflict: "key" })
   if (!force && await slackPaused()) return { posted: false, why: "paused" }
-  if (!process.env.SLACK_BOT_TOKEN) return { posted: false, why: "no SLACK_BOT_TOKEN" }
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
   const st = ((await db.from("sync_status").select("result").eq("key", ALERT_KV).maybeSingle()).data?.result || {}) as { date?: string; keys?: string[] }
-  if (!force && st.date === today) return { posted: false, why: "already today" }
   const items = await loadQuotes()
   const waiting = items.filter((q) => q.status === "waiting")
   const fresh = waiting.filter((q) => !q.alerted_at)
@@ -218,16 +216,24 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   const sold = soldNeedingQuote((await liveQuoteRows("owner").catch(() => ({ rows: [] }))).rows)
   const liveKey = (r: { store: string; id: string }) => `live:${r.store}|${r.id}`
   const newSold = sold.filter((r) => !seen.has(liveKey(r)))
-  if (!force && !fresh.length && !newUrgent.length && !newSold.length) return { posted: false, why: "nothing new" }
-  if (!waiting.length && !urgent.length && !sold.length) return { posted: false, why: "nothing waiting for a quote" }
   // Into USAdrop's sheet, in this order: every new listing waiting for a quote, then the live products that sold (most
-  // sales first), then any other best seller without a price
+  // sales first), then any other best seller without a price. On EVERY run (every 2 hours), not only with the day's
+  // Slack post (owner, 17 Dec 2026: listings made after the morning post, and the sold live products added that day,
+  // waited until the next morning). Only rows not in the sheet yet are added.
   const want = [
     ...waiting.map((q) => ({ link: q.source_url, country: STORE_COUNTRY[q.store] })),
     ...sold.map((r) => ({ link: r.url, country: STORE_COUNTRY[r.store] })),
     ...urgent.filter((u) => u.url).map((u) => ({ link: u.url!, country: STORE_COUNTRY[u.store] })),
   ].filter((x) => x.link && x.country)
-  const sheet = await addToQuoteSheet(want).catch((e) => ({ added: 0, missing: want, error: `USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}` }))
+  const sheet = want.length
+    ? await addToQuoteSheet(want).catch((e) => ({ added: 0, missing: want, error: `USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}` }))
+    : { added: 0, missing: [] as typeof want }
+  const sheetOut = { added: sheet.added, ...("error" in sheet && sheet.error ? { error: sheet.error } : {}) }
+  // The Slack post stays once a day
+  if (!process.env.SLACK_BOT_TOKEN) return { posted: false, why: "no SLACK_BOT_TOKEN", sheet: sheetOut }
+  if (!force && st.date === today) return { posted: false, why: "already today", sheet: sheetOut }
+  if (!force && !fresh.length && !newUrgent.length && !newSold.length) return { posted: false, why: "nothing new", sheet: sheetOut }
+  if (!waiting.length && !urgent.length && !sold.length) return { posted: false, why: "nothing waiting for a quote", sheet: sheetOut }
   const channel = await channelId("usadrop-price-deductions") // owner 13 Dec 2026: no new channels; quotations live in the price chat
   const mention = process.env.SLACK_QUOTATION_MENTION ? `${process.env.SLACK_QUOTATION_MENTION} ` : ""
   const soldUrls = new Set(sold.map((r) => r.url))
@@ -247,5 +253,5 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   for (const q of waiting) q.alerted_at = q.alerted_at || now
   await saveQuotes(items)
   await db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result: { date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key), ...sold.map(liveKey)])).slice(-1500) } }, { onConflict: "key" })
-  return { posted: true, why: `${total} products`, total, sheet: { added: sheet.added, ...(sheet.error ? { error: sheet.error } : {}) } }
+  return { posted: true, why: `${total} products`, total, sheet: sheetOut }
 }

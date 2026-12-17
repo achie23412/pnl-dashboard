@@ -377,7 +377,7 @@ export default function SupplierCostsPage() {
           <div className="flex flex-wrap gap-2">
             {cogsAlerts > 0 && (
               <Badge tone="red">
-                {summary?.cogs_above_32 ?? 0} above 32% · {summary?.cogs_below_28 ?? 0} below 28%: check the price
+                {summary?.cogs_above_32 ?? 0} product{summary?.cogs_above_32 === 1 ? "" : "s"} above 32% · {summary?.cogs_below_28 ?? 0} below 28%: check the price
               </Badge>
             )}
             {priceAlerts > 0 && (

@@ -8,6 +8,7 @@ import { db } from "@/lib/db-client"
 import { CS_PAGES } from "@/lib/cs-access"
 import { SUPPLIER_PAGES } from "@/lib/supplier-access"
 import { fireLive, isUserEditing, liveListenerCount, isChangeRequest } from "@/lib/live"
+import type { CronState } from "@/lib/cron-health"
 
 // Pages re-read their saved data every 3 minutes, the same as the fastest sync (Shopify), so nothing new is missed; a save
 // in any tab still reloads at once. Was every minute (Supabase disk IO + egress over the free plan, 15 Dec 2026).
@@ -528,6 +529,8 @@ export function NavBar() {
   const busy = useRef(false)
   const laneBusy = useRef<Record<string, boolean>>({})
   const [laneAt, setLaneAt] = useState<Record<string, string>>({})
+  // Automations (scheduled jobs): last run and OK / failed / late, read every 5 minutes (owner, 17 Dec 2026)
+  const [autos, setAutos] = useState<CronState[] | null>(null)
   const live = pathname !== "/login" && role !== undefined && role !== null
   const canSync = role === "owner" || role === "coach"
 
@@ -612,6 +615,9 @@ export function NavBar() {
     const id = setInterval(loop, 15_000)
     const first = setTimeout(loop, 3_000) // start the fast lanes soon after opening, not after 15 s
     document.addEventListener("visibilitychange", onVisible)
+    const readAutos = () => { if (canSync) fetch("/api/automations").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.jobs) setAutos(j.jobs) }).catch(() => {}) }
+    readAutos()
+    const autosId = setInterval(readAutos, 5 * 60_000)
     if (canSync) fetch("/api/live-sync").then((r) => r.json()).then((j) => {
       const m: Record<string, string> = {}
       for (const s of (j.status || []) as { key: string; ran_at: string }[]) m[s.key.replace("live-", "")] = s.ran_at
@@ -619,6 +625,7 @@ export function NavBar() {
     }).catch(() => {})
     return () => {
       clearInterval(id)
+      clearInterval(autosId)
       clearTimeout(first)
       document.removeEventListener("visibilitychange", onVisible)
     }
@@ -966,6 +973,18 @@ export function NavBar() {
                 ))}
             </div>
           )}
+          {canSync && autos && autos.some((a) => a.state !== "never") && (() => {
+            const bad = autos.filter((a) => a.state === "failed" || a.state === "late")
+            const at = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }) : "")
+            const word = { ok: "OK", failed: "FAILED", late: "didn't run", running: "running now", never: "no run recorded yet" } as const
+            const tip = autos.map((a) => `${a.label} (${a.when}): ${word[a.state]}${a.ran_at ? `, last run ${at(a.ran_at)}` : ""}${a.state === "failed" && a.error ? ` · ${a.error.slice(0, 120)}` : ""}`).join("\n")
+            return (
+              <Link href="/todos" title={tip} className="flex items-center gap-1 text-[9.5px] hover:underline" style={{ color: bad.length ? "#ff6961" : "var(--text-dim)" }}>
+                <span className="w-1 h-1 rounded-full" style={{ background: bad.length ? "#ff6961" : "#30d158" }} />
+                {bad.length ? `${bad.length} automation${bad.length === 1 ? "" : "s"} need${bad.length === 1 ? "s" : ""} a look` : `Automations OK (${autos.filter((a) => a.state !== "never").length} of ${autos.length} checked)`}
+              </Link>
+            )
+          })()}
         </div>
 
         {/* Refresh button */}

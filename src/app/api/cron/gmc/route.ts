@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { merchantConfigured } from "@/lib/merchant-api"
 import { getSettings, syncStore, markSyncError, processQueue } from "@/lib/gmc-health"
 import { watchAllStores } from "@/lib/feed-watch"
+import { cronLogged } from "@/lib/cron-health"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic"
 // Daily (07:40 Amsterdam): read GMC issues and price suggestions for the Google stores, then apply
 // queued feed changes as far as today's limit allows. The GMC Health page shows the week's list
 // from Monday on.
-export async function GET(req: NextRequest) {
+async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -32,3 +33,6 @@ export async function GET(req: NextRequest) {
   out.queue = await processQueue().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
   return NextResponse.json(out)
 }
+
+// Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)
+export const GET = cronLogged((req) => (req.nextUrl.searchParams.get("sync") === "only" ? "gmc-sync" : "gmc"), run)

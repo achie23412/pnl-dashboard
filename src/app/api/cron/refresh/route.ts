@@ -8,10 +8,11 @@ import { fetchShopifySessions, hasAnySessionsCredentials } from "@/lib/shopify-s
 import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
 import { usadropDailyCogs } from "@/lib/usadrop-cogs"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
+import { cronLogged } from "@/lib/cron-health"
 
 export const maxDuration = 60
 
-export async function GET(req: NextRequest) {
+async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -211,3 +212,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
+
+// Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)
+export const GET = cronLogged("refresh", run)

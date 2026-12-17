@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { runPriceSlack } from "@/lib/price-slack"
 import { runCasesFull } from "@/lib/case-run"
+import { cronLogged } from "@/lib/cron-health"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 300
@@ -8,7 +9,7 @@ export const maxDuration = 300
 // Every 2 hours (08:45–18:45): new volume-price asks (W8), then the full supplier-case run (slack-workflows.md): every
 // source (Shopify, 17TRACK, ShipGoods, CS log, invoices, USAdrop Issues) → cases → Slack. Chargebacks are NOT posted in
 // Slack any more (owner, 13 Dec 2026: done on the Disputes page).
-export async function GET(req: NextRequest) {
+async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -20,3 +21,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
 }
+
+// Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)
+export const GET = cronLogged("price-deductions", run)

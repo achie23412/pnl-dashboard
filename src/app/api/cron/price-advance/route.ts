@@ -4,6 +4,7 @@ import { checkLadder, catalogUnits } from "@/lib/price-ladder-check"
 import { applyLadderStep } from "@/lib/product-apply"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
+import { cronLogged } from "@/lib/cron-health"
 
 export const maxDuration = 120
 
@@ -13,7 +14,7 @@ export const maxDuration = 120
 // itself, within the store's 15% target (never the 20% maximum; no room → tried again next morning).
 // Bigger drop = wait: stays on this price. Pause a ladder on the page to stop it.
 // Needs the columns from supabase/price-ladder-check.sql; without them the page works the check out live.
-export async function GET(req: NextRequest) {
+async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -89,3 +90,6 @@ export async function GET(req: NextRequest) {
     ...(saveError ? { save_error: saveError } : {}),
   })
 }
+
+// Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)
+export const GET = cronLogged("price-advance", run)

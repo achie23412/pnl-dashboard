@@ -5,6 +5,7 @@ import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, breakEvenRoas } from "@/lib/c
 import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, toEur, type EurRates } from "@/lib/currency"
 import type { RevenueRow, SpendRow, CogsRow } from "@/lib/types"
+import type { CronState } from "@/lib/cron-health"
 
 export type AutoTodo = {
   key: string // stable per day/period, used to remember "done"
@@ -55,6 +56,8 @@ export type TodoInput = {
   // Automatic coach post (Coach Report, Slack, 09:00-10:00 Amsterdam): images that should go out today,
   // the ones still not sent, and the ones that failed. Undefined = not checked (no to-do).
   coachReport?: { configured: boolean; missing: string[]; failed: { part: string; error: string | null }[]; afterWindow: boolean }
+  // Scheduled jobs (lib/cron-health): last run, failed / late. Undefined = not checked (no to-do).
+  automations?: CronState[]
 }
 
 export function buildAutoTodos(input: TodoInput): AutoTodo[] {
@@ -216,6 +219,27 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         hrefLabel: "Coach Report",
       })
     }
+  }
+
+  // Automations (owner, 17 Dec 2026): a scheduled job that failed, didn't finish or didn't run when it should have.
+  // One to-do per failure (the key carries the failed run's time, so a new failure is a new to-do).
+  const ams = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }) : "never")
+  for (const a of input.automations || []) {
+    if (!a.todo || (a.state !== "failed" && a.state !== "late")) continue
+    const failed = a.state === "failed"
+    todos.push({
+      key: `automation:${a.key}:${failed ? a.started_at || a.ran_at : a.ran_at}`,
+      priority: "high",
+      title: failed ? `Automation failed: ${a.label}` : `Automation didn't run: ${a.label}`,
+      why: failed
+        ? `Run of ${ams(a.started_at || a.ran_at)}: ${(a.error || "no error text").slice(0, 200)}. Last OK run: ${ams(a.last_ok_at)}.`
+        : `Normally ${a.when}; last run ${ams(a.ran_at)}.`,
+      source: "Automations (sidebar), the scheduled jobs in vercel.json",
+      fix: failed
+        ? "Ask Claude to look at this automation's error. Until it runs again, what it does (see the sidebar list) doesn't happen by itself."
+        : "Ask Claude to check why it didn't run (Vercel cron, a deploy, or a time-out).",
+      href: a.href,
+    })
   }
 
   // ── Data health

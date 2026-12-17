@@ -4,6 +4,7 @@ import { productStatusMap } from "@/lib/feed-watch"
 import { feedRoomToday, type FeedRoom } from "@/lib/gmc-health"
 import { googleProductMetrics, type ProductMetrics } from "@/lib/google-product-metrics"
 import { scoreChange, type Priority } from "@/lib/change-priority"
+import { cronLogged } from "@/lib/cron-health"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -143,7 +144,7 @@ function evaluateRules(
   return results
 }
 
-export async function GET() {
+async function run() {
   const m = await googleProductMetrics()
   const rows = m.rows
   const errors = [...m.errors]
@@ -232,3 +233,6 @@ export async function GET() {
     ],
   })
 }
+
+// Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)
+export const GET = cronLogged("drafting-products", run)

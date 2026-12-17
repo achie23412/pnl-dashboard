@@ -295,7 +295,9 @@ async function build() {
 
       let cogsAlert: string | null = null
       let cogsAction: string | null = null
-      if (roundedCogsPct !== null && p.total_qty >= 1) {
+      // The 28-32% COGS rule is for the Google stores only (Kevin); Lumé and the stopped Blinky aren't flagged
+      // (owner, 17 Dec 2026: the sidebar badge said 182, of which 102 variant lines were Lumé / Blinky)
+      if (google && roundedCogsPct !== null && p.total_qty >= 1) {
         if (roundedCogsPct > 32) {
           cogsAlert = `COGS% ${roundedCogsPct.toFixed(1)}% — above 32% target`
           cogsAction = "Raise the price to 30% COGS in one change (Product Actions), or draft the product"
@@ -345,9 +347,12 @@ async function build() {
     const productsWithAlerts = supplierProducts.filter(
       (p) => p.price_alert || p.negotiation_alert || p.cogs_alert
     )
-    const cogsOutOfRange = supplierProducts.filter((p) => p.cogs_alert).length
-    const cogsAbove = supplierProducts.filter((p) => p.cogs_pct !== null && p.cogs_pct > 32).length
-    const cogsBelow = supplierProducts.filter((p) => p.cogs_pct !== null && p.cogs_pct < 28).length
+    // Counted per product (not per size/colour line), Google stores only: the badge is the number of products to fix
+    const perProduct = (f: (p: (typeof supplierProducts)[number]) => boolean) =>
+      new Set(supplierProducts.filter((p) => GOOGLE_STORES.includes(p.store) && f(p)).map((p) => `${p.store}|${p.title.trim().toLowerCase()}`)).size
+    const cogsOutOfRange = perProduct((p) => !!p.cogs_alert)
+    const cogsAbove = perProduct((p) => !!p.cogs_alert && p.cogs_pct !== null && p.cogs_pct > 32)
+    const cogsBelow = perProduct((p) => !!p.cogs_alert && p.cogs_pct !== null && p.cogs_pct < 28)
 
     return NextResponse.json({
       invoices: invoices.sort((a, b) => b.date.localeCompare(a.date)),

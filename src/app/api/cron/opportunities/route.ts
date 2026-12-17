@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { runAutoScan } from "@/lib/opportunity-autoscan"
 import { revalidateTag } from "next/cache"
+import { cronLogged } from "@/lib/cron-health"
 
 export const maxDuration = 300
 export const dynamic = "force-dynamic"
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic"
 const MAX_ROUNDS = 15
 const SCAN_MS = 150_000 // leaves ~150 s of the 300 for saving and the next-round call; 200 s ran out of time when the database was slow (round 4, 16 Dec 2026)
 
-export async function GET(req: NextRequest) {
+async function run(req: NextRequest) {
   const auth = req.headers.get("authorization")
   if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -78,3 +79,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: msg, round }, { status: 500 })
   }
 }
+
+// Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)
+export const GET = cronLogged("opportunities", run)

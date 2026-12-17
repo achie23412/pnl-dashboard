@@ -5,6 +5,7 @@ import { LIFE_FROM } from "@/lib/product-alerts"
 import { syncShipgoods } from "@/lib/shipgoods-store"
 import { syncProductCatalog } from "@/lib/shipgoods"
 import { checkRefunds } from "@/lib/refund-control"
+import { cronLogged } from "@/lib/cron-health"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -13,7 +14,9 @@ export const dynamic = "force-dynamic"
 // Rules/Performance/Alerts, Price Suggestions, Season Board; 90 days: Quality Checks) so the first
 // visitor of the day doesn't wait ~30 s for ShipGoods. The catalog keeps them for 15 minutes and
 // refreshes them in the background after that.
-export async function GET(req: NextRequest) {
+const amsDay = (n: number) => new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
+
+async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -39,6 +42,9 @@ export async function GET(req: NextRequest) {
     catalog(daysAgo(13), daysAgo(7)), // the 7 days before the last 7
     catalog(daysAgo(59), daysAgo(0)), // 60 days
     catalog(LIFE_FROM, daysAgo(0)), // since live
+    // Supplier order costs per day (Home's default 30 days, Daily Report's today / yesterday / 7 days), in the
+    // browser's Amsterdam days (owner, 17 Dec 2026: the first open of a range took ~13 s)
+    ...[[29, 0], [0, 0], [1, 1], [6, 0]].map(([f, t]) => `/api/order-cogs?from=${amsDay(f)}&to=${amsDay(t)}&by=day`),
     // Google Ads Scaling: saves every campaign's daily budget in google_budget_history each hour,
     // so the budget history outlives Google's 30-day change history
     "/api/google-scaling",
@@ -48,7 +54,7 @@ export async function GET(req: NextRequest) {
     "/api/listing-workflow",
     "/api/opportunities/to-importer",
   ]
-  const label = (u: string) => u.replace(/^\/api\/product-catalog\?store=all&from=([\d-]+)&to=([\d-]+)$/, "/api/product-catalog $1 to $2")
+  const label = (u: string) => u.replace(/^\/api\/order-cogs\?from=([\d-]+)&to=([\d-]+)&by=day$/, "/api/order-cogs $1 to $2").replace(/^\/api\/product-catalog\?store=all&from=([\d-]+)&to=([\d-]+)$/, "/api/product-catalog $1 to $2")
   const results = await Promise.all(urls.map(async (u) => {
     const t = Date.now()
     try {
@@ -60,3 +66,6 @@ export async function GET(req: NextRequest) {
   }))
   return NextResponse.json({ sync, catalogSync, refunds, warmed: results })
 }
+
+// Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)
+export const GET = cronLogged("warm", run)
