@@ -362,7 +362,7 @@ export default function RefundsPage() {
 
   const save = async () => {
     setSaveMsg(null)
-    const picked = items.filter((i) => i.picked).map((i) => ({ title: i.title, variant: i.variant, qty: i.refundQty, price: i.price, product_id: i.product_id }))
+    const picked = items.filter((i) => i.picked).map((i) => ({ title: i.title, variant: i.variant, qty: i.refundQty, price: i.price, product_id: i.product_id, line_item_id: i.line_item_id || null }))
     const extra = manualItem.trim() ? [{ title: manualItem.trim(), variant: null, qty: 1, price: 0, product_id: null }] : []
     setSaving(true)
     try {
@@ -627,7 +627,7 @@ export default function RefundsPage() {
               {items.map((it, i) => (
                 <div key={i} className="row-hover flex items-center gap-3 py-1.5 text-[12.5px]" style={ROW_BORDER}>
                   <input type="checkbox" checked={it.picked} onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, picked: e.target.checked } : y)))} />
-                  <span className="flex-1 min-w-0 truncate" style={{ color: "var(--text)" }}>
+                  <span className="flex-1 min-w-0 break-words" style={{ color: "var(--text)" }}>
                     {it.title}
                     {it.variant && <span style={{ color: "var(--text-dim)" }}> · {it.variant}</span>}
                   </span>
@@ -813,7 +813,7 @@ export default function RefundsPage() {
                     <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.refund_date)}</td>
                     <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
                     <td className={TD} style={{ color: "var(--text)" }}>{r.order_number}</td>
-                    <td className={`${TD} max-w-[240px] truncate`} style={{ color: "var(--text-muted)" }}>
+                    <td className={`${TD} max-w-[260px] whitespace-normal break-words`} style={{ color: "var(--text-muted)" }}>
                       {r.items.length ? r.items.map((i) => `${i.qty}× ${i.title}${i.variant ? ` (${i.variant})` : ""}`).join(", ") : loss[r.id]?.items.length ? loss[r.id].items.map((i) => `${i.qty}× ${i.title}`).join(", ") : "—"}
                       {(() => {
                         const risk = r.items.map((i) => findRisk(r.store, [i.product_id], i.title)).find(Boolean) || null
@@ -821,10 +821,11 @@ export default function RefundsPage() {
                       })()}
                     </td>
                     <td className={TD}><Badge tone={isFull(r.refund_type) ? "red" : "amber"}>{typeLabel(r.refund_type)}</Badge>{r.percentage != null && r.refund_type === "partial" && <span className="block text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{r.percentage}%</span>}</td>
-                    <td className={`${TD} max-w-[260px]`} style={{ color: "var(--text)" }}>
+                    <td className={`${TD} max-w-[320px] whitespace-normal`} style={{ color: "var(--text)" }}>
                       {reasonLabel(r.reason)}
                       {needsReason(r) && <span className="block mt-0.5"><Badge tone="amber" title="Open the row and pick the exact reason + write the problem">Needs exact reason</Badge></span>}
-                      {cleanNote(r.reason_note) && <div className="text-[11px] truncate" style={{ color: "var(--text-dim)" }} title={cleanNote(r.reason_note)}>{cleanNote(r.reason_note)}</div>}
+                      {/* The note in full, never cut off (owner, 17 Dec 2026: "make it full readable always") */}
+                      {cleanNote(r.reason_note) && <div className="text-[11px] mt-0.5 whitespace-pre-wrap break-words" style={{ color: "var(--text-dim)" }}>{cleanNote(r.reason_note)}</div>}
                     </td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
                       {money(Number(r.amount), r.currency)}
@@ -863,6 +864,9 @@ export default function RefundsPage() {
                             <span key={k}>{i.qty}× {i.title}{i.variant ? ` · ${i.variant}` : ""} {i.price ? `@ ${money(i.price, r.currency)}` : ""}</span>
                           ))}
                           {r.order_total != null && <span>Order total {money(Number(r.order_total), r.currency)}</span>}
+                          {r.shopify_order_id && SHOPIFY_STORES[r.store] && (
+                            <a href={`https://admin.shopify.com/store/${SHOPIFY_STORES[r.store].domain.replace(".myshopify.com", "")}/orders/${r.shopify_order_id}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Order {r.order_number} in Shopify ↗</a>
+                          )}
                           {r.customer_email && <span>{r.customer_email}</span>}
                           {r.logged_by && <span>Logged by {r.logged_by}</span>}
                           {r.conversation_url && <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Conversation</a>}

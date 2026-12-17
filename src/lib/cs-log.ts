@@ -54,6 +54,7 @@ export interface OrderItem {
   qty: number
   price: number // per unit, what the customer paid (after line discounts), store currency
   product_id: string | null
+  line_item_id?: string | null // Shopify line item the refund is for (owner, 17 Dec 2026: pick the actual product)
 }
 
 export interface OrderLookup {

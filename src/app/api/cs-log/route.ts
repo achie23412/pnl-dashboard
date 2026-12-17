@@ -211,6 +211,28 @@ export async function PATCH(req: Request) {
     const EDITABLE = ["refund_date", "refund_type", "reason", "reason_note", "percentage", "amount", "conversation_url", "threat", "shopify_order_id"] as const
     const upd: Record<string, unknown> = {}
     const diff: Record<string, { from: unknown; to: unknown }> = {}
+    // The order and the products the refund is for (owner, 17 Dec 2026: "select the actual order and what product").
+    // A changed order is checked in Shopify: its id, total and email come from Shopify, never from the browser.
+    if (typeof b.order_number === "string" && b.order_number.trim()) {
+      const want = b.order_number.trim().startsWith("#") ? b.order_number.trim() : `#${b.order_number.trim()}`
+      if (want.replace(/\D/g, "") !== String(cur.data.order_number || "").replace(/\D/g, "")) {
+        const o = await findOrder(String(cur.data.store), want.replace(/\D/g, "")).catch(() => null)
+        if (!o) return NextResponse.json({ error: `Order ${want} isn't in ${cur.data.store} in Shopify. Check the number.` }, { status: 400 })
+        for (const [k, v] of [["order_number", o.name], ["shopify_order_id", o.id], ["order_total", o.total], ["customer_email", o.email]] as const) {
+          if (String(cur.data[k] ?? "") !== String(v ?? "")) { upd[k] = v; diff[k] = { from: cur.data[k], to: v } }
+        }
+        delete b.shopify_order_id
+      }
+    }
+    if (Array.isArray(b.items)) {
+      const items = (b.items as Record<string, unknown>[]).map((i) => ({
+        title: String(i.title || "").slice(0, 300), variant: i.variant ? String(i.variant).slice(0, 200) : null,
+        qty: Math.max(1, Math.round(Number(i.qty) || 1)), price: Math.round((Number(i.price) || 0) * 100) / 100,
+        product_id: i.product_id ? String(i.product_id) : null, line_item_id: i.line_item_id ? String(i.line_item_id) : null,
+      })).filter((i) => i.title)
+      if (!items.length) return NextResponse.json({ error: "Tick at least one product." }, { status: 400 })
+      if (JSON.stringify(items) !== JSON.stringify(cur.data.items || [])) { upd.items = items; diff.items = { from: cur.data.items, to: items } }
+    }
     for (const k of EDITABLE) {
       if (!(k in b)) continue
       let v: unknown = b[k]
@@ -236,7 +258,7 @@ export async function PATCH(req: Request) {
     upd.approval_status = approvalFor(amountEur, threat, keep)
     if (upd.approval_status !== cur.data.approval_status) diff.approval_status = { from: cur.data.approval_status, to: upd.approval_status }
     upd.updated_at = new Date().toISOString()
-    if ("amount" in upd || "shopify_order_id" in upd) upd.shopify_status = "checking"
+    if ("amount" in upd || "shopify_order_id" in upd || "order_number" in upd) upd.shopify_status = "checking"
     const res = await db.from("cs_refunds").update(upd).eq("id", id).select("*").single()
     if (res.error) return NextResponse.json({ error: setupHint(res.error.message) }, { status: 500 })
     await history(id, by, "edited", diff)
