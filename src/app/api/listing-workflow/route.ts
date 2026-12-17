@@ -462,6 +462,15 @@ export async function PATCH(req: NextRequest) {
         const pq = (await loadQuotes()).find((x) => x.id === quoteKey(j.store, j.source_url))
         if (pq && (pq.status === "no_stock" || pq.in_stock === false)) throw new Error("USAdrop says this product is not in stock: don't put it live")
         if (pq && pq.status === "waiting") throw new Error("Waiting for USAdrop's quote: it can go live once quoted (then Resync USAdrop quotes → Apply puts the quote price on the draft first)")
+        // Quoted after the draft was made: it goes live at the quote price (28-32% COGS), never at the competitor-based
+        // price (owner, 17 Dec 2026: "resync saleprice if we got the usadrop quote"). Within 28-32% = fine.
+        if (pq && pq.status === "quoted" && j.price != null) {
+          const qp = priceFromQuote(pq, await usdRates())
+          if (qp && Math.abs(j.price - qp.sale) >= 0.005) {
+            const pct = (qp.cogs / j.price) * 100
+            if (pct < 28 || pct > 32) throw new Error(`USAdrop quoted it: at ${j.price.toFixed(2)} the COGS is ${pct.toFixed(1)}%. Resync the sale price first (${qp.sale.toFixed(2)}, 28-32% COGS).`)
+          }
+        }
         const since = amsterdamDayStart()
         const { count } = await db
           .from("listing_jobs")
