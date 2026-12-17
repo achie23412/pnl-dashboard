@@ -145,12 +145,14 @@ const SPEC_COLS: XlsxColumn[] = [
 const specCells = (url: string, store: string, title: string, image: string | null, variants: string[]): XlsxCell[] => [
   link(url), COUNTRY[SHIP_TO[store]] || "", SHIP_TO[store] || "", store, title, variants.length || 1, variants.join("; "), optionValues(variants), link(image),
 ]
-function downloadNew(list: Item[], store: string) {
+function downloadNew(list: Item[], store: string, sold: Live[] = []) {
   const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, ...SPEC_COLS, { header: "Added", width: 11 }, { header: "Status", width: 18 },
     { header: "Price per item incl. shipping (USD)", width: 14 }, { header: "In stock", width: 9 }, { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
   const rows = list.map((it, i): XlsxCell[] => [i + 1, ...specCells(it.source_url, it.store, it.title, it.image, it.variants), ymd(it.added_at), STATUS[it.status].label,
     it.unit_usd ?? "", stockCell(it.status !== "waiting", it.in_stock), it.supplier_note || "", it.size_chart || "", ymd(it.quoted_at)])
-  downloadXlsx(fileName("new-listings", store), cols, rows, "New listings")
+  const more = sold.map((r, i): XlsxCell[] => [list.length + i + 1, ...specCells(r.url, r.store, r.title, r.image, r.variants), "", `Live product, sold ${r.sales_30d} in 30 days`,
+    "", "", r.note || "", r.size_chart || "", ""])
+  downloadXlsx(fileName(sold.length ? "to-quote" : "new-listings", store), cols, [...rows, ...more], "To quote")
 }
 function downloadLive(list: Live[], store: string) {
   const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, { header: "Priority", width: 9 }, { header: "Rank", width: 7 }, ...SPEC_COLS, { header: "Sales (30 days)", width: 9 },
@@ -265,7 +267,7 @@ const LIVE_STATUS = { needs_quote: { label: "Needs quote", tone: "amber" as cons
 const SOURCE = { quote: "quote", billed: "billed on an invoice", agreed: "agreed price" }
 
 // Every live (published) product of the USAdrop stores: the ones without a USAdrop price still need a quote
-function LiveTab({ role, setMsg, onNeeds, ver }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void; onNeeds: (n: number) => void; ver: number }) {
+function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void; onNeeds: (n: number) => void; ver: number; onRows: (rows: Live[]) => void }) {
   const [rows, setRows] = useState<Live[] | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [store, setStore] = useState("All")
@@ -289,9 +291,10 @@ function LiveTab({ role, setMsg, onNeeds, ver }: { role: string | null; setMsg: 
       const order = { needs_quote: 0, no_stock: 1, has_price: 2 }
       rs.sort((a, b) => order[a.status] - order[b.status] || a.rank - b.rank)
       onNeeds(rs.filter((r) => r.status === "needs_quote").length)
+      onRows(rs)
       setRows(rs); setErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
     }).catch((e) => retry(e instanceof Error ? e.message : String(e)))
-  }, [setMsg, onNeeds])
+  }, [setMsg, onNeeds, onRows])
   useEffect(() => { load() }, [load, ver])
   const supplier = role === "supplier"
   const inStore = (rows || []).filter((r) => store === "All" || r.store === store)
@@ -391,6 +394,15 @@ export default function QuotationsPage() {
   const [tab, setTab] = useState<"new" | "live">("live")
   const [liveNeeds, setLiveNeeds] = useState(0)
   const [ver, setVer] = useState(0)
+  // Live products that sold in the last 30 days and have no USAdrop price: USAdrop quotes them after the new listings
+  // (owner, 17 Dec 2026: "also add these to the need quote … but first the new listings have prio")
+  const [liveAll, setLiveAll] = useState<Live[] | null>(null)
+  const onLiveRows = useCallback((rs: Live[]) => setLiveAll(rs), [])
+  useEffect(() => {
+    if (tab !== "new") return
+    fetch("/api/quotations?live=1", { cache: "no-store" }).then((r) => r.json()).then((j) => { if (Array.isArray(j.rows)) setLiveAll(j.rows) }).catch(() => {})
+  }, [tab, ver])
+  const sold = useMemo(() => (liveAll || []).filter((r) => r.status === "needs_quote" && r.priority === "high").sort((a, b) => a.rank - b.rank), [liveAll])
   const [sheetUrl, setSheetUrl] = useState<string | null>(null)
   const [usadropSync, setUsadropSync] = useState<{ login: boolean; last: { ran_at: string; ok: boolean; skipped?: string; error?: string } | null } | null>(null)
 
@@ -423,6 +435,7 @@ export default function QuotationsPage() {
   const waiting = (items || []).filter((i) => i.status === "waiting").length
   const quoted = (items || []).filter((i) => i.status === "quoted").length
   const noStock = (items || []).filter((i) => i.status === "no_stock").length
+  const soldShown = status === "All" || status === "waiting" ? sold.filter((r) => store === "All" || r.store === store) : []
 
   return (
     <PageShell
@@ -435,6 +448,7 @@ export default function QuotationsPage() {
         { label: "Waiting for quote", value: String(waiting), color: waiting ? "var(--amber)" : undefined, onClick: () => setStatus(status === "waiting" ? "All" : "waiting"), active: status === "waiting" },
         { label: "Quoted · in stock", value: String(quoted), onClick: () => setStatus(status === "quoted" ? "All" : "quoted"), active: status === "quoted" },
         { label: "Not in stock", value: String(noStock), onClick: () => setStatus(status === "no_stock" ? "All" : "no_stock"), active: status === "no_stock" },
+        { label: "Then: sold live products", value: liveAll ? String(sold.length) : "…", sub: "sold in 30 days, no USAdrop price yet" },
       ]}
       actions={owner ? (
         <div className="flex gap-2">
@@ -459,11 +473,11 @@ export default function QuotationsPage() {
               load()
             }
           }}>{busy === "orders" ? "Syncing…" : "Sync USAdrop orders"}</Button>
-          <Button size="sm" variant="primary" disabled={!!busy || !waiting} onClick={async () => {
-            if (!window.confirm(`Put the ${waiting} new listings waiting for a quote (and the best sellers without a USAdrop price) in USAdrop's sheet, and post "ready for quotation, please quote them in the sheet" in Slack #usadrop-price-deductions?`)) return
+          <Button size="sm" variant="primary" disabled={!!busy || (!waiting && !sold.length)} onClick={async () => {
+            if (!window.confirm(`Put these in USAdrop's sheet, in this order, and post "ready for quotation, please quote them in the sheet" in Slack #usadrop-price-deductions?\n\n1. The ${waiting} new listings waiting for a quote\n2. Then the ${sold.length} live products that sold in the last 30 days without a USAdrop price (most sales first)`)) return
             const j = await post({ action: "alert" }, "alert")
             if (j) { setMsg({ tone: j.sheet?.error ? "info" : "success", text: `Posted in Slack: ${j.posted} products ready for quotation. ${j.sheet?.added ? `${j.sheet.added} row${j.sheet.added === 1 ? "" : "s"} added to USAdrop's sheet.` : "Nothing new to add to USAdrop's sheet."}${j.sheet?.error ? ` ${j.sheet.error}; the Slack message lists those links instead.` : ""}` }); load() }
-          }}>{busy === "alert" ? "Posting…" : `Send ${waiting} to USAdrop (sheet + Slack)`}</Button>
+          }}>{busy === "alert" ? "Posting…" : `Send ${waiting}${sold.length ? ` + ${sold.length} sold` : ""} to USAdrop (sheet + Slack)`}</Button>
         </div>
       ) : undefined}
     >
@@ -476,7 +490,7 @@ export default function QuotationsPage() {
         </div>
         {(owner || supplier) && <ExcelImport setMsg={setMsg} onSaved={() => { load(); setVer((v) => v + 1) }} />}
       </div>
-      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} onNeeds={setLiveNeeds} ver={ver} /> : <>
+      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} onNeeds={setLiveNeeds} ver={ver} onRows={onLiveRows} /> : <>
       {owner && rateError && <Notice tone="warning">Sale prices can&apos;t be worked out right now: {rateError}. No fallback rate is used.</Notice>}
 
       {owner && (
@@ -489,7 +503,7 @@ export default function QuotationsPage() {
         </Panel>
       )}
 
-      <FilterBar right={<Button size="sm" disabled={!list.length} title={DL_TIP} onClick={() => downloadNew(list, store)}>Download Excel ({list.length})</Button>}>
+      <FilterBar right={<Button size="sm" disabled={!list.length && !soldShown.length} title={`${DL_TIP}${soldShown.length ? `. After the new listings: the ${soldShown.length} live products that sold in the last 30 days without a USAdrop price` : ""}`} onClick={() => downloadNew(list, store, soldShown)}>Download Excel ({list.length + soldShown.length})</Button>}>
         <PillSelect value={store} onChange={setStore} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={setStatus} options={[{ value: "All", label: "All" }, { value: "waiting", label: "Waiting for quote" }, { value: "quoted", label: "Quoted · in stock" }, { value: "no_stock", label: "Not in stock" }]} />
       </FilterBar>
@@ -568,6 +582,43 @@ export default function QuotationsPage() {
                         }}>Remove</button>
                       </td>
                     )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
+
+      {soldShown.length > 0 && (
+        <Panel title={`Then: live products that sold in the last 30 days (${soldShown.length})`} sub="Already on our stores and selling, but no price from USAdrop yet. Quote these after the new listings above; most sales first." pad={false} className="mt-4">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead><tr>
+                <th className={TH + " text-left"}>Product</th>
+                <th className={TH + " text-left"}>Ship to</th>
+                <th className={TH + " text-left"}>Sold (30 days)</th>
+                <th className={TH + " text-left"}>{supplier ? "Your quote (per item, incl. shipping)" : "USAdrop quote"}</th>
+              </tr></thead>
+              <tbody>
+                {soldShown.map((r) => (
+                  <tr key={`${r.store}|${r.id}`} style={ROW_BORDER}>
+                    <td className={TD}>
+                      <div className="flex items-center gap-3 min-w-[260px]">
+                        {r.image ? <img src={r.image} alt="" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
+                        <div className="min-w-0">
+                          <a href={r.url} target="_blank" rel="noreferrer" className="font-medium hover:underline line-clamp-2">{r.title}</a>
+                          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                            {r.variants.length ? `${r.variants.length} variant${r.variants.length === 1 ? "" : "s"}: ${r.variants.slice(0, 6).join(", ")}${r.variants.length > 6 ? "…" : ""}` : "One variant"}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{r.store}</div></td>
+                    <td className={TD + " whitespace-nowrap"}>{r.sales_30d}</td>
+                    <td className={TD}>
+                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}`} title={r.title} unit0={null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) setVer((v) => v + 1) }} />
+                    </td>
                   </tr>
                 ))}
               </tbody>

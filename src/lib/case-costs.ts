@@ -19,6 +19,7 @@ import { channelId } from "./slack-channels"
 import { getServiceClient } from "./supabase"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { addToQuoteSheet, importSheetQuotes, QUOTE_SHEET_URL, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
+import { liveQuoteRows, soldNeedingQuote } from "./live-quote-rows"
 import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
 
 export const COST_LIMIT_PCT = 32
@@ -212,21 +213,31 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   const fresh = waiting.filter((q) => !q.alerted_at)
   const seen = new Set(st.keys || [])
   const newUrgent = urgent.filter((u) => !seen.has(u.key))
-  if (!force && !fresh.length && !newUrgent.length) return { posted: false, why: "nothing new" }
-  if (!waiting.length && !urgent.length) return { posted: false, why: "nothing waiting for a quote" }
-  // Into USAdrop's sheet first: every new listing waiting for a quote, and the best sellers without a price
+  // Live products that sold in the last 30 days and have no USAdrop price: after the new listings (owner, 17 Dec 2026:
+  // "also add these to the need quote … but first the new listings have prio"). Most sales first.
+  const sold = soldNeedingQuote((await liveQuoteRows("owner").catch(() => ({ rows: [] }))).rows)
+  const liveKey = (r: { store: string; id: string }) => `live:${r.store}|${r.id}`
+  const newSold = sold.filter((r) => !seen.has(liveKey(r)))
+  if (!force && !fresh.length && !newUrgent.length && !newSold.length) return { posted: false, why: "nothing new" }
+  if (!waiting.length && !urgent.length && !sold.length) return { posted: false, why: "nothing waiting for a quote" }
+  // Into USAdrop's sheet, in this order: every new listing waiting for a quote, then the live products that sold (most
+  // sales first), then any other best seller without a price
   const want = [
     ...waiting.map((q) => ({ link: q.source_url, country: STORE_COUNTRY[q.store] })),
+    ...sold.map((r) => ({ link: r.url, country: STORE_COUNTRY[r.store] })),
     ...urgent.filter((u) => u.url).map((u) => ({ link: u.url!, country: STORE_COUNTRY[u.store] })),
   ].filter((x) => x.link && x.country)
   const sheet = await addToQuoteSheet(want).catch((e) => ({ added: 0, missing: want, error: `USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}` }))
   const channel = await channelId("usadrop-price-deductions") // owner 13 Dec 2026: no new channels; quotations live in the price chat
   const mention = process.env.SLACK_QUOTATION_MENTION ? `${process.env.SLACK_QUOTATION_MENTION} ` : ""
-  const total = waiting.length + urgent.length
+  const soldUrls = new Set(sold.map((r) => r.url))
+  const total = waiting.length + sold.length + urgent.filter((u) => !u.url || !soldUrls.has(u.url)).length
   const byStore = Array.from(new Set(waiting.map((q) => q.store))).map((s) => `${s} ${waiting.filter((q) => q.store === s).length}`).join(" · ")
+  const soldByStore = Array.from(new Set(sold.map((r) => r.store))).map((s) => `${s} ${sold.filter((r) => r.store === s).length}`).join(" · ")
   const text = [
     `${mention}*${total} product${total === 1 ? "" : "s"} ready for quotation, please quote them in the sheet:* <${QUOTE_SHEET_URL}|KEANO & USAdrop quotation sheet>`,
-    ...(waiting.length ? [`New listings: ${byStore}`] : []),
+    ...(waiting.length ? [`First, new listings: ${byStore}`] : []),
+    ...(sold.length ? [`${waiting.length ? "Then, l" : "L"}ive products that sold in the last 30 days and have no price from you yet: ${soldByStore}`] : []),
     ...(urgent.length ? ["Most urgent, sold 5+ times in 7 days and no price yet:", ...urgent.sort((a, b) => b.qty - a.qty).slice(0, 10).map((u) => `- ${u.title} · ${u.store} (${u.qty} sold)`)] : []),
     ...(sheet.missing.length ? ["Not in the sheet yet, please add them (product link · country):", ...sheet.missing.slice(0, 40).map((m) => `- ${m.link} · ${m.country}`), ...(sheet.missing.length > 40 ? [`- and ${sheet.missing.length - 40} more`] : [])] : []),
     "Per product: the price per item incl. shipping (USD) in the price($) column, and \"no stock\" in the note if you can't get it. Fill it in the sheet, not here.",
@@ -235,6 +246,6 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   const now = new Date().toISOString()
   for (const q of waiting) q.alerted_at = q.alerted_at || now
   await saveQuotes(items)
-  await db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result: { date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key)])).slice(-500) } }, { onConflict: "key" })
+  await db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result: { date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key), ...sold.map(liveKey)])).slice(-1500) } }, { onConflict: "key" })
   return { posted: true, why: `${total} products`, total, sheet: { added: sheet.added, ...(sheet.error ? { error: sheet.error } : {}) } }
 }
