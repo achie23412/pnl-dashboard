@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createSession, SESSION_COOKIE } from "@/lib/session"
 import { daysAgo } from "@/lib/product-complaints"
+import { LIFE_FROM } from "@/lib/product-alerts"
 import { syncShipgoods } from "@/lib/shipgoods-store"
 import { syncProductCatalog } from "@/lib/shipgoods"
 import { checkRefunds } from "@/lib/refund-control"
@@ -27,9 +28,17 @@ export async function GET(req: NextRequest) {
   ])
   const origin = req.nextUrl.origin
   const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
+  const catalog = (from: string, to: string) => `/api/product-catalog?store=all&from=${from}&to=${to}`
   const urls = [
     "/api/product-catalog?store=all",
-    `/api/product-catalog?store=all&from=${daysAgo(89)}&to=${daysAgo(0)}`,
+    catalog(daysAgo(89), daysAgo(0)),
+    // Product Actions opens with seven windows at once (Alerts, Rules, Trend): 30 and 90 days above, and these
+    // (owner, 17 Dec 2026: "Yes, keep them warm"; each was a ~30 s build on the first open of the day)
+    catalog(daysAgo(6), daysAgo(0)), // 7 days
+    catalog(daysAgo(13), daysAgo(0)), // 14 days
+    catalog(daysAgo(13), daysAgo(7)), // the 7 days before the last 7
+    catalog(daysAgo(59), daysAgo(0)), // 60 days
+    catalog(LIFE_FROM, daysAgo(0)), // since live
     // Google Ads Scaling: saves every campaign's daily budget in google_budget_history each hour,
     // so the budget history outlives Google's 30-day change history
     "/api/google-scaling",
@@ -39,13 +48,14 @@ export async function GET(req: NextRequest) {
     "/api/listing-workflow",
     "/api/opportunities/to-importer",
   ]
+  const label = (u: string) => u.replace(/^\/api\/product-catalog\?store=all&from=([\d-]+)&to=([\d-]+)$/, "/api/product-catalog $1 to $2")
   const results = await Promise.all(urls.map(async (u) => {
     const t = Date.now()
     try {
       const r = await fetch(origin + u, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(40000) })
-      return { url: u.replace(/from=.*$/, "90 days"), status: r.status, seconds: Math.round((Date.now() - t) / 100) / 10 }
+      return { url: label(u), status: r.status, seconds: Math.round((Date.now() - t) / 100) / 10 }
     } catch (e) {
-      return { url: u.replace(/from=.*$/, "90 days"), error: e instanceof Error ? e.message : String(e) }
+      return { url: label(u), error: e instanceof Error ? e.message : String(e) }
     }
   }))
   return NextResponse.json({ sync, catalogSync, refunds, warmed: results })
