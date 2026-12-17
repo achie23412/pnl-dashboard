@@ -3,7 +3,7 @@
 // ?sync=1 first re-checks Shopify when the last check is over 10 minutes old (the hourly cron also does it).
 import { NextRequest, NextResponse } from "next/server"
 import { watchAllStores, lastWatch, productStatusMap } from "@/lib/feed-watch"
-import { feedRoomToday, amsterdamDay } from "@/lib/gmc-health"
+import { feedRoomToday, amsterdamDay, feedLogToday } from "@/lib/gmc-health"
 import { getServiceClient } from "@/lib/supabase"
 
 export const dynamic = "force-dynamic"
@@ -19,6 +19,11 @@ export async function GET(req: NextRequest) {
       lastWatch().catch(() => null),
     ])
     return NextResponse.json({ v: `${c.count ?? 0}|${last || ""}` })
+  }
+  // ?log=1 → what changed today per store, one row per product (the feed bar's day list)
+  if (req.nextUrl.searchParams.get("log")) {
+    try { return NextResponse.json({ log: await feedLogToday() }) }
+    catch (e) { return NextResponse.json({ log: {}, error: e instanceof Error ? e.message : String(e) }) }
   }
   try {
     let synced: unknown = null

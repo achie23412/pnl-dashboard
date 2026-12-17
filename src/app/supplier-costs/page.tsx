@@ -4,7 +4,7 @@ import { readCache, writeCache } from "@/lib/cached-state"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
-import { cogsHighTodos, cogsHighProducts } from "@/lib/issue-todos"
+import { cogsHighTodos, cogsHighProducts, COGS_LIST_SKIP } from "@/lib/issue-todos"
 import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue, passesAny } from "@/components/FilterSelect"
@@ -183,7 +183,7 @@ export default function SupplierCostsPage() {
     if (!res || !res.ok) flip(!done) // roll back if saving failed
   }
   // High-COGS products (for the store page links in the issue titles)
-  const highProducts = useMemo(() => cogsHighProducts(products), [products])
+  const highProducts = useMemo(() => cogsHighProducts(products).filter((p) => !COGS_LIST_SKIP.has(p.store)), [products])
   // Store page link per high-COGS product (looked up in Shopify), for the message and the issue titles
   // Remembered for a day in this browser (owner, 17 Dec 2026 "more smooth": every visit looked up ~50 links in Shopify)
   const [links, setLinks] = useState<Record<string, string>>({})
@@ -276,7 +276,7 @@ export default function SupplierCostsPage() {
     >
       {/* one place: COGS Invoices, Profit & Loss and Quality Checks are in the sidebar (owner, 17 Dec 2026) */}
       <FixBanner />
-      {/* Every product above 32% COGS as its own issue (Blinky left out: stopped 26 Nov) */}
+      {/* Every Google product above 32% COGS as its own issue (Blinky left out: stopped 26 Nov; Lumé left out: 17 Dec) */}
       {!loading && (issues.length > 0 || unquoted.length > 0) && (
         <Panel
           title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
@@ -290,6 +290,28 @@ export default function SupplierCostsPage() {
               {unquoted.slice(0, 6).map((p) => `${p.title.trim()} (${p.store})`).join(", ")}{unquoted.length > 6 ? ` and ${unquoted.length - 6} more` : ""}.
             </div>
           )}
+          {/* Where each raise is in Product Actions (owner, 17 Dec 2026: "the issues should get pushed to product actions
+              so we do actually get to 28-32% … so I just push the product actions"): every one already is; this says when */}
+          {paSugs && openIssues.length > 0 && (() => {
+            const google = openIssues.filter((i) => i.store && !COGS_LIST_SKIP.has(i.store))
+            const when = new Map<string, number>()
+            let now = 0, none = 0
+            for (const i of google) {
+              const sg = paSugs.get(paKey(i.store!, i.title.replace(/^COGS [\d.]+%:\s*/, "")))
+              if (!sg) { none++; continue }
+              const d = sg.cooldown_until && new Date(sg.cooldown_until) > new Date() ? sg.cooldown_until.slice(0, 10) : null
+              if (!d) now++
+              else when.set(d, (when.get(d) || 0) + 1)
+            }
+            const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+            const parts = [now ? `${now} ready to approve now` : "", ...Array.from(when.entries()).sort().map(([d, n]) => `${n} on ${day(d)}`)].filter(Boolean)
+            return (
+              <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: "rgba(100,181,255,0.07)", border: "1px solid rgba(100,181,255,0.25)", color: "var(--text-muted)" }}>
+                <b style={{ color: "var(--text)" }}>Product Actions has a raise to 30% COGS for {google.length - none} of these {google.length}</b>: {parts.join(" · ")}{none ? ` · ${none} without a raise (see the line)` : ""}.
+                {" "}Each one shows up in <Link href="/product-actions" className="hover:underline" style={{ color: "#64b5ff" }}>Product Actions → To do</Link> by itself when the 7-day wait after its last price change ends (Kevin&apos;s rule); you only Approve and apply.
+              </div>
+            )
+          })()}
           <div className="space-y-1.5">
             {[...openIssues, ...(showDoneIssues ? doneIssues : [])].map((i) => {
               const done = doneKeys.has(i.key)

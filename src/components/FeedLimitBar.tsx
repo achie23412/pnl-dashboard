@@ -18,9 +18,21 @@ export function FeedLimitBar(props: { className?: string; force?: boolean }) {
   return <FeedLimitBarInner className={props.className} />
 }
 
+type LogRow = { product_id: string; title: string; at: string; outside: boolean; changes: { kind: string; old: string | null; new: string | null; by: string | null; at: string | null; reason: string | null }[] }
+const KIND: Record<string, string> = { publish: "Went live", price: "Price", title: "Title", draft: "Draft", image: "Photo", settings: "Settings" }
+
 function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   const [rows, setRows] = useState<Usage[] | null>(null)
+  // Click a store: what changed there today (owner, 17 Dec 2026: "make it clickable to see what has been done that day")
+  const [openStore, setOpenStore] = useState<string | null>(null)
+  const [log, setLog] = useState<Record<string, LogRow[]> | null>(null)
+  const [logErr, setLogErr] = useState<string | null>(null)
+  const loadLog = useCallback(() => fetch("/api/feed-watch?log=1", { cache: "no-store" }).then((r) => r.json()).then((j) => { setLog(j.log || {}); setLogErr(j.error || null) }).catch((e) => setLogErr(String(e))), [])
+  useEffect(() => { if (openStore) loadLog() }, [openStore, loadLog])
+  useEffect(() => { openStoreRef.current = openStore; loadLogRef.current = loadLog }, [openStore, loadLog])
   const [at, setAt] = useState<string | null>(null)
+  const openStoreRef = useRef<string | null>(null)
+  const loadLogRef = useRef<(() => unknown) | null>(null)
   // Same numbers on every page: /api/feed-watch re-reads Shopify first when the last check is over
   // 10 minutes old, so changes made in Shopify (by hand, Kopy, an app) are counted too
   const load = useCallback((fast = false) => fetch(`/api/feed-watch?sync=${fast ? "fast" : "1"}`, { cache: "no-store" }).then((r) => r.json()).then((j) => {
@@ -29,6 +41,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
     list.sort((a, b) => (ORDER.indexOf(a.store) + 99) % 99 - (ORDER.indexOf(b.store) + 99) % 99)
     if (list.length) setRows(list)
     setAt(j.checked_at || null)
+    if (openStoreRef.current) loadLogRef.current?.()
   }).catch(() => {}), [])
   useEffect(() => {
     load()
@@ -115,7 +128,10 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
           const pendPct = s.hard ? Math.min(100 - pct, (pending / s.hard) * 100) : 0
           const color = full ? "var(--red)" : past ? "#fb923c" : s.limit && s.changed >= s.limit * 0.75 ? "#fbbf24" : "var(--green)"
           return (
-            <div key={s.store} title={s.outside ? `${s.outside} of these were changed in Shopify outside the dashboard` : undefined}>
+            <div key={s.store} role="button" tabIndex={0} onClick={() => setOpenStore((o) => (o === s.store ? null : s.store))}
+              className="cursor-pointer rounded-lg -mx-1.5 px-1.5 py-1 hover:bg-white/[0.03]"
+              style={openStore === s.store ? { background: "rgba(100,181,255,0.07)" } : undefined}
+              title={`${s.outside ? `${s.outside} of these were changed in Shopify outside the dashboard. ` : ""}Click to see what changed today`}>
               <div className="flex items-center justify-between text-[11.5px]">
                 <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text-muted)" }}>
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />{s.store}
@@ -142,6 +158,40 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
           )
         })}
       </div>
+      {openStore && (() => {
+        const list = log?.[openStore] || null
+        const fmt = (t: string | null) => (t ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "")
+        const live = list ? list.filter((r) => r.changes.some((c) => c.kind === "publish")).length : 0
+        return (
+          <div className="mt-3 rounded-xl px-3 py-2.5" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
+            <div className="flex items-center gap-2 text-[12px] mb-1.5">
+              <b style={{ color: "var(--text)" }}>{openStore} today</b>
+              <span style={{ color: "var(--text-dim)" }}>{list ? `${list.length} product${list.length === 1 ? "" : "s"} changed${live ? ` · ${live} went live (new products count too)` : ""}` : logErr ? `couldn't load: ${logErr}` : "loading…"}</span>
+              <span className="flex-1" />
+              <button onClick={(e) => { e.stopPropagation(); setOpenStore(null) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>
+            </div>
+            {list && list.length === 0 && <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing changed in this store today.</div>}
+            {list && list.length > 0 && (
+              <div className="max-h-[320px] overflow-auto">
+                {list.map((r) => (
+                  <div key={r.product_id} className="flex items-start gap-2 py-1 text-[12px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                    <span className="w-11 flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>{fmt(r.at)}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="truncate block" style={{ color: "var(--text)" }} title={r.title}>{r.title || `Product ${r.product_id}`}</span>
+                      <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                        {r.changes.map((c, i) => (
+                          <span key={i}>{i ? " · " : ""}<b style={{ color: c.kind === "publish" ? "#30d158" : c.kind === "draft" ? "#ff9f0a" : "var(--text)" }}>{KIND[c.kind] || c.kind}</b>{c.old || c.new ? ` ${c.old ?? ""}${c.old && c.new ? " → " : ""}${c.new ?? ""}` : ""}</span>
+                        ))}
+                      </span>
+                    </span>
+                    <span className="flex-shrink-0 text-[11px]" style={{ color: "var(--text-dim)" }}>{r.outside ? "in Shopify" : "dashboard"}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })()}
     </div>
   )
 }

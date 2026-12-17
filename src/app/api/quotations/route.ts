@@ -7,6 +7,7 @@ import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { revalidateTag } from "next/cache"
+import { kickPnl } from "@/lib/pnl-refresh"
 import { cleanPrices, STORE_MARKET, loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { casesNow } from "@/lib/case-run"
@@ -89,7 +90,7 @@ export async function POST(req: NextRequest) {
       })
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
     clearUsadropPrices()
-    revalidateTag("product-catalog"); revalidateTag("price-suggestions")
+    revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req)
     await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch(() => null) // a quote above the agreed price goes on the weekly credits message
     return NextResponse.json({ ok: true })
   }
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest) {
     await saveQuotes(items)
     // Already a Shopify draft or live (made before the quote): the quote is its COGS from now on
     const cogs = await quoteCogsForListings(items).catch(() => 0)
-    if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
+    if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req) }
     return NextResponse.json({ ok: true, cogs })
   }
 
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
     try {
       const r = await applyQuoteAnswers(rows, role === "supplier" ? "USAdrop (Excel import)" : "owner (Excel import)", dry)
       if (!dry && (r.quoted.length || r.no_stock.length || r.live.length || r.countries.length)) {
-        clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions")
+        clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req)
         await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch(() => null) // a quote above the agreed price goes on the weekly credits message
       }
       return NextResponse.json({ ok: true, dry, ...r })
@@ -194,7 +195,7 @@ export async function POST(req: NextRequest) {
     const r = await syncUsadropOrders()
     if (!r.ok) return NextResponse.json({ error: r.skipped || r.error || "USAdrop sync failed" }, { status: r.skipped ? 400 : 500 })
     if (r.saved) {
-      clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions")
+      clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req)
       // Paying more than the product's price goes to Slack once per finding, as with a manual import
       await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch(() => null)
     }
@@ -205,7 +206,7 @@ export async function POST(req: NextRequest) {
     // USAdrop's answers in their sheet → quotes now (the 2-hourly run does it too)
     try {
       const r = await importSheetQuotes()
-      if (r.cogs || r.live.length) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
+      if (r.cogs || r.live.length) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req) }
       return NextResponse.json({ ok: true, ...r })
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })

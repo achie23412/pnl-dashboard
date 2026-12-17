@@ -119,8 +119,11 @@ export function cogsSupplierMessage(items: CogsHighProduct[], links: Record<stri
 
 // One issue per product with COGS above 32%.
 // Used by the Calendar to-do list and the Supplier Costs page, so both show the same issues and the same tick.
+// Lumé left out of the list and the to-dos (owner, 17 Dec 2026: "all for lumeglasses can be filtered out"): its COGS
+// has no fix here (no Product Actions price rule for Lumé). Its ShipGoods price-request cases (case-costs.ts) stay.
+export const COGS_LIST_SKIP = new Set(["LUMEGLASSES"])
 export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
-  return cogsHighProducts(products)
+  return cogsHighProducts(products).filter((p) => !COGS_LIST_SKIP.has(p.store))
     .map(({ key, variants: vs, cost30, cost32 }) => {
       const top = vs[0]
       const pct = top.cogs_pct || 0

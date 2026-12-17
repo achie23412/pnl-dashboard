@@ -118,6 +118,6 @@ export async function POST(req: NextRequest) {
 
 // GET: when each fast sync last ran (for the sidebar)
 export async function GET() {
-  const { data } = await getServiceClient().from("sync_status").select("key,ran_at,ok").in("key", ["live-shopify", "live-google", "live-gmc"])
+  const { data } = await getServiceClient().from("sync_status").select("key,ran_at,ok").in("key", ["live-shopify", "live-google", "live-gmc", "live-cogs"])
   return NextResponse.json({ status: data || [] })
 }

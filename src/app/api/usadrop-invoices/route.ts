@@ -3,6 +3,7 @@
 // ?preview=1 only reads the file and returns what would be saved. See lib/usadrop-invoices.ts.
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
+import { kickPnl } from "@/lib/pnl-refresh"
 import { getRole } from "@/lib/auth-role"
 import { parseInvoice, saveInvoiceOrders, readInvoiceOrders, splitNewOrders, saveInvoiceCredits } from "@/lib/usadrop-invoices"
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
@@ -56,7 +57,9 @@ export async function POST(req: NextRequest) {
         ? await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
         : null
       revalidateTag("product-catalog"); revalidateTag("price-suggestions")
-      return NextResponse.json({ ok: true, ...r, agreed, credits })
+      // Profit & Loss / Cashflow / Real Results: the daily tables are rebuilt now with the billed amounts
+      const pnl = await kickPnl(req, true)
+      return NextResponse.json({ ok: true, ...r, agreed, credits, pnl })
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
   }
   const form = await req.formData().catch(() => null)

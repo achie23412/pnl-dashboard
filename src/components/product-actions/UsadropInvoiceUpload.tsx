@@ -106,8 +106,8 @@ export function UsadropInvoiceUpload() {
       loadSaved()
       // Follow-up in its own call (it can take over a minute): billed prices → USAdrop prices, supplier credit check
       fetch("/api/usadrop-invoices?sync_prices=1&credits=1", { method: "POST" })
-        .then(async (r) => { const x = await r.json().catch(() => ({ error: `HTTP ${r.status}` })); if (!r.ok || x.error) throw new Error(x.error || `HTTP ${r.status}`) })
-        .then(() => { setMsg({ tone: "success", text: `${done} Product prices updated from the invoice.` }); loadSaved() })
+        .then(async (r) => { const x = await r.json().catch(() => ({ error: `HTTP ${r.status}` })); if (!r.ok || x.error) throw new Error(x.error || `HTTP ${r.status}`); return x as { pnl?: string } })
+        .then((x) => { setMsg({ tone: "success", text: `${done} Product prices updated from the invoice. Profit & Loss ${x.pnl === "updated" ? "updated too" : `${x.pnl || "updates"} (the next data refresh fixes it)`}.` }); loadSaved() })
         .catch((e) => setMsg({ tone: "error", text: `${done} Updating product prices from the invoice failed: ${e instanceof Error ? e.message : String(e)}` }))
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     setBusy("")

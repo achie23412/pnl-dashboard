@@ -2,6 +2,7 @@
 // title?, price_usd }] }; price_usd empty or 0 removes that product's price. See lib/usadrop-prices.ts.
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
+import { kickPnl } from "@/lib/pnl-refresh"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
@@ -32,5 +33,6 @@ export async function POST(req: NextRequest) {
   // Every page that works from COGS picks the new price up right away
   revalidateTag("product-catalog")
   revalidateTag("price-suggestions")
+  await kickPnl(req)
   return NextResponse.json({ ok: true, saved: upsert.length, removed: remove.length })
 }

@@ -3,6 +3,7 @@
 // ShipGoods | USAdrop); rows without a USAdrop price are skipped. ?post=1 also runs the Slack post now.
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
+import { kickPnl } from "@/lib/pnl-refresh"
 import { getRole } from "@/lib/auth-role"
 import { syncAgreedPrices } from "@/lib/usadrop-invoice-prices"
 import { casesNow } from "@/lib/case-run"
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
     const saved = await saveAgreed(rows)
     // Agreed prices count as USAdrop prices for products without a quote or billed price (owner, 12 Dec 2026)
     const prices = await syncAgreedPrices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))
-    revalidateTag("product-catalog"); revalidateTag("price-suggestions")
+    revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req)
     const slack = req.nextUrl.searchParams.get("post") ? await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }) : null
     return NextResponse.json({ ok: true, saved, slack, prices })
   } catch (e) {

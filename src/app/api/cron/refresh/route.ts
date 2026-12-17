@@ -6,8 +6,8 @@ import { metaDirectConfigured, fetchMetaSpendDirect } from "@/lib/meta-direct"
 import { fetchShopifyDirect } from "@/lib/shopify-direct"
 import { fetchShopifySessions, hasAnySessionsCredentials } from "@/lib/shopify-sessions"
 import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
-import { usadropDailyCogs } from "@/lib/usadrop-cogs"
-import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
+import { clearUsadropPrices } from "@/lib/usadrop-prices"
+import { addUsadropCogs, saveDailyCogs } from "@/lib/pnl-refresh"
 import { cronLogged } from "@/lib/cron-health"
 
 export const maxDuration = 60
@@ -18,6 +18,7 @@ async function run(req: NextRequest) {
   }
 
   const db = getServiceClient()
+  clearUsadropPrices() // a price saved seconds ago must be in this refresh
   // Hourly: read ShipGoods for Supplier Costs in its own run and save it, so that page opens from the saved copy at once
   await fetch(`${req.nextUrl.origin}/api/supplier-data?fresh=1`, { headers: { authorization: req.headers.get("authorization") || "" }, cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => null)
   // Hourly: carry on a full competitor scan whose round was cut off (it doesn't wait for this refresh)
@@ -89,20 +90,7 @@ async function run(req: NextRequest) {
     const tiktokSpend = tiktokResult.status === "fulfilled" ? tiktokResult.value : (errors.push(`TikTok: ${tiktokResult.reason}`), [])
     const googleSpend = googleResult.status === "fulfilled" ? googleResult.value : (errors.push(`Google Ads: ${googleResult.reason}`), [])
     const cogs = cogsResult.status === "fulfilled" ? cogsResult.value : (errors.push(`COGS: ${cogsResult.reason}`), [])
-    // USAdrop (from each store's switch order, Store Settings): costs of the USAdrop orders placed that day.
-    // ShipGoods bills are already cut by ORDER NUMBER in fetchQuotedDailyCogs (owner, 12 Dec 2026: ShipGoods up to
-    // W&F #1132, C&C #1063, S&A #1036), so a bill for an older ShipGoods order still counts on the day it was billed.
-    try {
-      const ud = await usadropDailyCogs(from, today)
-      for (const e of ud.errors) errors.push(`USAdrop COGS ${e}`)
-      for (const r of ud.rows) {
-        const hit = cogs.find((c) => c.date === r.date && c.store === r.store)
-        if (hit) hit.cogs = Math.round((hit.cogs + r.cogs) * 100) / 100
-        else cogs.push(r)
-      }
-    } catch (e: unknown) {
-      errors.push(`USAdrop COGS: ${e instanceof Error ? e.message : String(e)}`)
-    }
+    await addUsadropCogs(cogs, from, today, errors) // same code as the costs-only run (lib/pnl-refresh.ts)
 
     const spend = [...metaSpend, ...tiktokSpend, ...googleSpend]
 
@@ -119,24 +107,7 @@ async function run(req: NextRequest) {
     if (spend.length > 0) {
       await db.from("daily_spend").upsert(spend, { onConflict: "date,channel,account" })
     }
-    if (cogs.length > 0) {
-      await db.from("daily_cogs").upsert(cogs, { onConflict: "date,store" })
-    }
-    // ShipGoods stores: a saved COGS day in this window that ShipGoods no longer bills (e.g. an old
-    // USAdrop quote row, written while USAdrop was switched on too early) is removed, so the pages
-    // estimate that day per order again. Only when the ShipGoods read worked.
-    if (cogsResult.status === "fulfilled") {
-      const sgStores = Object.values(SHIPGOODS_SHOP_MAP)
-      const fresh = new Set(cogs.map((c) => `${c.date}|${c.store}`))
-      const { data: saved, error: savedErr } = await db.from("daily_cogs").select("date,store").in("store", sgStores).gte("date", from).lte("date", today)
-      if (savedErr) errors.push(`COGS cleanup: ${savedErr.message}`)
-      for (const r of saved || []) {
-        const d = String(r.date).slice(0, 10)
-        if (fresh.has(`${d}|${r.store}`)) continue
-        const { error: delErr } = await db.from("daily_cogs").delete().eq("date", d).eq("store", r.store)
-        if (delErr) errors.push(`COGS cleanup ${r.store} ${d}: ${delErr.message}`)
-      }
-    }
+    await saveDailyCogs(cogs, cogsResult.status === "fulfilled", from, today, errors)
 
     // Shopify refunds: replace the window's shopify-sourced rows (the refunds
     // table has no unique key, so delete + insert keeps the refresh idempotent).

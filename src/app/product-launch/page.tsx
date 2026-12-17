@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
+import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { FullProcess } from "@/components/FullProcess"
 import { Panel, Button, Notice } from "@/components/ui"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
@@ -403,6 +404,8 @@ export default function ProductLaunchPage() {
       ]}
     >
       <ResearchFlow />
+      {/* Going live is a feed change (owner, 17 Dec 2026: "add this to product launch also since it counts as feed % change") */}
+      <FeedLimitBar />
       <FullProcess onChanged={load} coming={loaded && !err ? Object.fromEntries(stores.map((s) => [s.store, supply(s).n])) : undefined} />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}

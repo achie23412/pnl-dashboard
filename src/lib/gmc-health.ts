@@ -483,20 +483,59 @@ function amsterdamDayStartIso(day: string) {
 
 // Products published in Shopify today that the dashboard didn't log (e.g. Kopy drafts published
 // in Shopify admin): they change the Google feed too, so they count toward the 15%.
-async function publishedToday(store: string, day: string): Promise<string[]> {
+// Products that went live today (new imports put live count as feed changes), with title and time for the day log
+async function publishedTodayFull(store: string, day: string): Promise<{ id: string; title: string; at: string }[]> {
   if (!isGoogleStore(store)) return []
   try {
-    const ids: string[] = []
-    let path: string | null = `products.json?status=active&published_at_min=${encodeURIComponent(amsterdamDayStartIso(day))}&fields=id&limit=250`
+    const out: { id: string; title: string; at: string }[] = []
+    let path: string | null = `products.json?status=active&published_at_min=${encodeURIComponent(amsterdamDayStartIso(day))}&fields=id,title,published_at&limit=250`
     for (let i = 0; path && i < 5; i++) {
-      const j: { products?: { id: number }[] } = await shopify(store, path)
-      for (const p of j.products || []) ids.push(String(p.id))
+      const j: { products?: { id: number; title?: string; published_at?: string }[] } = await shopify(store, path)
+      for (const p of j.products || []) out.push({ id: String(p.id), title: p.title || "", at: p.published_at || "" })
       path = (j.products || []).length === 250 ? `${path.split("&since_id=")[0]}&since_id=${(j.products || [])[249].id}` : null
     }
-    return ids
+    return out
   } catch {
     return [] // Shopify unreachable: count only the dashboard's own changes
   }
+}
+async function publishedToday(store: string, day: string): Promise<string[]> {
+  return (await publishedTodayFull(store, day)).map((p) => p.id)
+}
+
+// What changed today per Google store, one row per product (the same products the counter counts), newest first
+// (owner, 17 Dec 2026: "make it clickable to see what has been done that day and the new product imports live are
+// counted right?"). Going live comes from Shopify itself, so products put live anywhere are in it.
+export type FeedLogRow = { product_id: string; title: string; at: string; outside: boolean; changes: { kind: string; old: string | null; new: string | null; by: string | null; at: string | null; reason: string | null }[] }
+export async function feedLogToday(): Promise<Record<string, FeedLogRow[]>> {
+  const day = amsterdamDay()
+  const settings = await getSettings()
+  const out: Record<string, FeedLogRow[]> = {}
+  await Promise.all(settings.map(async (s) => {
+    const [{ data, error }, pub] = await Promise.all([
+      getServiceClient().from("feed_changes").select("product_id,title,kind,old_value,new_value,reason,created_by,applied_at,created_at").eq("store", s.store).eq("planned_for", day).eq("status", "applied"),
+      publishedTodayFull(s.store, day),
+    ])
+    if (error) throw new Error(error.message)
+    const by = new Map<string, FeedLogRow>()
+    type FC = { product_id: string; title: string | null; kind: string; old_value: string | null; new_value: string | null; reason: string | null; created_by: string | null; applied_at: string | null; created_at: string }
+    for (const r of (data || []) as FC[]) {
+      const at = r.applied_at || r.created_at
+      const row = by.get(r.product_id) || { product_id: r.product_id, title: r.title || "", at, outside: r.created_by === OUTSIDE_BY, changes: [] }
+      if (!row.title && r.title) row.title = r.title
+      if (at > row.at) row.at = at
+      row.outside = row.outside && r.created_by === OUTSIDE_BY
+      row.changes.push({ kind: r.kind, old: r.old_value, new: r.new_value, by: r.created_by, at, reason: r.reason })
+      by.set(r.product_id, row)
+    }
+    for (const p of pub) {
+      const row = by.get(p.id)
+      if (row) { if (!row.changes.some((c) => c.kind === "publish")) row.changes.push({ kind: "publish", old: null, new: null, by: "Shopify", at: p.at, reason: "went live" }); if (!row.title) row.title = p.title; continue }
+      by.set(p.id, { product_id: p.id, title: p.title, at: p.at, outside: true, changes: [{ kind: "publish", old: null, new: null, by: "Shopify", at: p.at, reason: "went live" }] })
+    }
+    out[s.store] = Array.from(by.values()).sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  }))
+  return out
 }
 
 async function usageFor(store: string, day: string): Promise<Usage> {

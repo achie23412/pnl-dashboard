@@ -529,6 +529,7 @@ export function NavBar() {
   const busy = useRef(false)
   const laneBusy = useRef<Record<string, boolean>>({})
   const [laneAt, setLaneAt] = useState<Record<string, string>>({})
+  const cogsAt = useRef<string | null>(null)
   // Automations (scheduled jobs): last run and OK / failed / late, read every 5 minutes (owner, 17 Dec 2026)
   const [autos, setAutos] = useState<CronState[] | null>(null)
   // Product Launch: stores whose new listings aren't all live yet today (from 12:00 Amsterdam), a red count in the menu
@@ -600,8 +601,24 @@ export function NavBar() {
         laneBusy.current[what] = false
       }
     }
+    // A cost change (invoice, quote, USAdrop price) rebuilds Profit & Loss's daily costs in its own run
+    // (lib/pnl-refresh.ts); when that run's stamp moves, every open page reloads (owner, 17 Dec 2026: "fully sync always")
+    const checkCogs = () => {
+      if (!canSync || document.visibilityState !== "visible") return
+      fetch("/api/live-sync", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+        const at = ((j.status || []) as { key: string; ran_at: string }[]).find((s) => s.key === "live-cogs")?.ran_at || ""
+        if (cogsAt.current !== null && at && at !== cogsAt.current) {
+          window.dispatchEvent(new Event("pnl-refreshed"))
+          lastTick.current = Date.now()
+          setLastRead(Date.now())
+          fireLive("sync")
+        }
+        cogsAt.current = at
+      }).catch(() => {})
+    }
     const loop = () => {
       setNow(Date.now())
+      checkCogs()
       // Syncing keeps going while the tab is in the background or the window is minimised;
       // only the page reload waits until the tab is visible again (it reloads then, see onVisible).
       fastLane("shopify")
