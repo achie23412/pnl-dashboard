@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
     }
   }
   // { usadrop_orders: [...] }: the orders as USAdrop's own order data gives them (Shopify product id per line and the
-  // ship-to country), so store and product are exact; otherwise { text }: the order list pasted from USAdrop's page
+  // ship-to country), so store and product are exact; paid: true = USAdrop shows the order as paid, so it is marked paid
+  // at the quoted amount (owner, 17 Dec 2026). Otherwise { text }: the order list pasted from USAdrop's page
   const apiOrders = Array.isArray(body.usadrop_orders) ? (body.usadrop_orders as UsadropApiOrder[]) : null
   const text = String(body.text || "")
   if (!apiOrders && !text.trim()) return NextResponse.json({ error: "Paste USAdrop's order list first" }, { status: 400 })

@@ -13,7 +13,9 @@ import { unitLines } from "@/lib/usadrop-invoices"
 
 export type QuoteLine = { title: string; variant: string; qty: number; unit_usd: number; product_id: string | null }
 // paid_at: the owner marked it paid at the quoted amount (no invoice yet). An uploaded invoice still replaces it.
-export type OrderQuote = { store: string; order: string; order_key: string; date: string | null; amount_usd: number; lines: QuoteLine[]; quoted_at?: string; paid_at?: string }
+// paid_in_usadrop: USAdrop's own order data says we paid this order (owner, 17 Dec 2026: "yes this is the price ... make
+// this sync"), so saving it marks it paid at the quoted amount, the same as the owner's mark.
+export type OrderQuote = { store: string; order: string; order_key: string; date: string | null; amount_usd: number; lines: QuoteLine[]; quoted_at?: string; paid_at?: string; paid_in_usadrop?: boolean }
 export type QuoteProblem = { order: string; reason: string }
 
 const KV = "usadrop-order-quotes"
@@ -90,7 +92,7 @@ export async function parseOrderQuotes(text: string): Promise<{ orders: OrderQuo
 // country, so the store and product are exact. Matching by title alone left 4 of 206 orders out: 2 titles exist in
 // two stores and 2 products are no longer in the product list.
 export type UsadropApiOrder = {
-  order: string; date: string | null; amount_usd: number; country?: string | null
+  order: string; date: string | null; amount_usd: number; country?: string | null; paid?: boolean
   lines: { product_id: string | null; title: string; variant: string; qty: number; unit_usd: number }[]
 }
 const COUNTRY_STORE: Record<string, string> = { IE: "Walsh & Farley", GB: "Carter & Collins", UK: "Carter & Collins", US: "Susan & Allen", AU: "Helen Downey" }
@@ -124,7 +126,7 @@ export async function ordersFromUsadrop(input: UsadropApiOrder[]): Promise<{ ord
       continue
     }
     orders.push({
-      store, order, order_key: order.slice(1), date: o.date, amount_usd: r2(amount),
+      store, order, order_key: order.slice(1), date: o.date, amount_usd: r2(amount), ...(o.paid ? { paid_in_usadrop: true } : {}),
       lines: lines.map((l) => {
         const p = ownById.get(String(l.product_id))
         return { title: p && p.store === store ? p.title : String(l.title || "").trim(), variant: String(l.variant || "").trim(), qty: Number(l.qty), unit_usd: r2(Number(l.unit_usd)), product_id: l.product_id ? String(l.product_id) : null }
@@ -158,14 +160,18 @@ export async function markQuotesPaid(keys: string[] | "all"): Promise<number> {
 }
 
 // Save the order quotes (newest quote per order wins) and the product prices (highest variant per product)
-export async function saveOrderQuotes(orders: OrderQuote[]): Promise<{ orders: number; prices: number; kept: number }> {
-  if (!orders.length) return { orders: 0, prices: 0, kept: 0 }
+export async function saveOrderQuotes(orders: OrderQuote[]): Promise<{ orders: number; prices: number; kept: number; paid: number }> {
+  if (!orders.length) return { orders: 0, prices: 0, kept: 0, paid: 0 }
   const db = getServiceClient()
   const now = new Date().toISOString()
   const m = await loadOrderQuotes()
+  let paid = 0
   for (const o of orders) {
     const prev = m.get(`${o.store}|${o.order_key}`)
-    m.set(`${o.store}|${o.order_key}`, { ...o, quoted_at: now, ...(prev?.paid_at ? { paid_at: prev.paid_at } : {}) })
+    // Paid stays paid; an order USAdrop shows as paid gets marked paid now
+    const paidAt = prev?.paid_at || (o.paid_in_usadrop ? now : undefined)
+    if (paidAt && !prev?.paid_at) paid++
+    m.set(`${o.store}|${o.order_key}`, { ...o, quoted_at: now, ...(paidAt ? { paid_at: paidAt } : {}) })
   }
   const up = await db.from("sync_status").upsert({ key: KV, ran_at: now, ok: true, result: { orders: Array.from(m.values()) } }, { onConflict: "key" })
   if (up.error) throw new Error(up.error.message)
@@ -189,5 +195,5 @@ export async function saveOrderQuotes(orders: OrderQuote[]): Promise<{ orders: n
     if (error) throw new Error(error.message)
     clearUsadropPrices()
   }
-  return { orders: orders.length, prices: rows.length, kept: best.size - rows.length }
+  return { orders: orders.length, prices: rows.length, kept: best.size - rows.length, paid }
 }
