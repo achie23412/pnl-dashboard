@@ -131,7 +131,9 @@ const NOT_IN_STOCK_CELL = /^(no|n|false|0|not in stock|out of stock|sold out)$/i
 // for a product that already has one is listed, not saved. dry = only say what would happen, nothing is saved.
 export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = false): Promise<SheetImport> {
   const out: SheetImport = { rows: sheet.length, quoted: [], no_stock: [], live: [], countries: [], cogs: 0, problems: [], unchanged: 0, empty: 0 }
-  const isNoStock = (r: QuoteAnswer) => NO_STOCK.test(r.note) || NO_STOCK.test(r.price) || NOT_IN_STOCK_CELL.test((r.in_stock || "").trim())
+  // Becky (USAdrop, 17 Dec 2026): "if something has no stock, what should we fill in the sheet? just fill 'no'?" → a
+  // plain "no" / "n" / "x" in the price cell counts as not in stock too (a price cell is never "no" otherwise)
+  const isNoStock = (r: QuoteAnswer) => NO_STOCK.test(r.note) || NO_STOCK.test(r.price) || /^(no|n|x|none|nostock)$/i.test(r.price.replace(/[\s.]/g, "")) || NOT_IN_STOCK_CELL.test((r.in_stock || "").trim())
   const hasExtra = (r: QuoteAnswer) => Object.values(r.prices || {}).some((v) => (v || "").trim())
   const answered = sheet.filter((r) => r.price || isNoStock(r) || hasExtra(r))
   out.empty = sheet.length - answered.length

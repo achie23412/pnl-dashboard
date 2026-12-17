@@ -49,7 +49,7 @@ export async function syncIssueCases(origin: string): Promise<{ opened: number; 
           { k: "Answer", v: it.decision === "approved" ? "Yes: go ahead" : it.decision === "rejected" ? "No: suggest something else, or we refund" : "-" },
           { k: "Also on", v: `<${origin}/supplier-issues|USAdrop Issues>` },
         ],
-        status: it.status === "resolved" ? "resolved" : fromUsadrop && it.decision === "pending" ? "waiting_keano" : "waiting_supplier",
+        status: it.status === "resolved" ? "resolved" : it.status === "waiting_customer" ? "waiting_customer" : fromUsadrop && it.decision === "pending" ? "waiting_keano" : "waiting_supplier",
         data: { issue_id: it.id },
       })
       if (r.created) {

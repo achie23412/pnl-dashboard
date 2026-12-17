@@ -6,7 +6,8 @@
 //   W10 + W11  invoices above quote/agreed + refunds that were the supplier's fault → credits (one per supplier per week)
 import { getServiceClient } from "./supabase"
 import { shopify } from "./gmc-health"
-import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
+import { SHOPIFY_STORES, STOPPED_STORES, SG_QUOTE_SHEET_ID, SG_QUOTE_SHEET_GID } from "./constants"
+import { QUOTE_SHEET_ID } from "./usadrop-quote-sheet"
 import { loadUsadropSwitch, isUsadropOrderNo, type UsadropSwitch } from "./usadrop-switch"
 import { openOrderIssues, type OpenOrder } from "./tracking-slack"
 import { shopifyAddressErrors } from "./address-slack"
@@ -316,7 +317,29 @@ export const isoWeek = (d = new Date()) => {
 type CreditItem = { key: string; text: string; amount: number | null; paid: boolean }
 const FROM = "2026-12-01" // invoices from this date on (USAdrop started early Dec; older ShipGoods differences were handled by hand)
 
-type Inv = { id: number | string; date: string; store: string; order_id_in_shop: string; amount: number; has_price_discrepancy: boolean; quoted_total?: number | null; charged_quoted_lines?: number }
+type SgLine = { title: string; quantity: number; unit_cost: number; quoted_unit: number | null; quote_src?: string | null; quote_date?: string | null }
+type Inv = { id: number | string; date: string; store: string; order_id_in_shop: string; amount: number; has_price_discrepancy: boolean; quoted_total?: number | null; charged_quoted_lines?: number; items?: SgLine[] }
+// Where a quote comes from, on every credit line (owner, 17 Dec 2026, after ShipGoods asked "Where is the price you
+// quoted from?"). Only what the dashboard really knows: the source it read and the date it has.
+const short = (t: string) => t.split(/\s+[–—-]\s+/)[0].trim().slice(0, 70)
+const sgSource = (l: Pick<SgLine, "quote_src" | "quote_date">) =>
+  l.quote_src === "shipgoods_sheet" ? `your quotation sheet${l.quote_date ? `, row dated ${l.quote_date}` : ""}`
+    : l.quote_src === "quotation_tab" ? "the Quotation Sheet tab you filled in"
+    : l.quote_src === "launch_sheet" ? "our launch sheet (not on your quotation sheet)"
+    : "your quote"
+const udSource = (src?: string | null, at?: string | null) => {
+  const d = at ? `, ${day(at)}` : ""
+  if (src === "listing-quote" || src === "import-quote" || src === "usadrop-quote") return `your quote sheet${d}`
+  if (src === "quote-list") return `your quote on your Orders page${d}`
+  if (src === "invoice") return `your price on your first invoice${d}`
+  if (src === "agreed") return "your agreed price list"
+  if (src === "owner") return `the price you gave us${at ? `, saved ${day(at)}` : ""}`
+  return "your quote"
+}
+const SHEET_LINK: Record<Supplier, string> = {
+  shipgoods: `Your quotation sheet: <https://docs.google.com/spreadsheets/d/${SG_QUOTE_SHEET_ID}/edit#gid=${SG_QUOTE_SHEET_GID}|open>`,
+  usadrop: `Your quote sheet: <https://docs.google.com/spreadsheets/d/${QUOTE_SHEET_ID}/edit|open>`,
+}
 type SgInv = Inv & { discount?: number; items?: { quantity?: number }[] }
 
 export async function syncCreditCases(origin: string, headers: Record<string, string>): Promise<{ items: number; errors: string[] }> {
@@ -337,7 +360,17 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
         if (!i.has_price_discrepancy || STOPPED_STORES[i.store]) continue
         const e = extra(i)
         if (!(e > 0.5)) continue
-        items.shipgoods.push({ key: `over:${i.id}`, paid: true, amount: r2(e), text: `#${i.order_id_in_shop} (${brand(i.store)}, ${i.date}): billed ${usd(i.charged_quoted_lines ?? i.amount)}, your quote ${usd(i.quoted_total ?? 0)} (+${usd(e)})` })
+        const head = `#${i.order_id_in_shop} (${brand(i.store)}, ${day(i.date)})`
+        const billed = usd(i.charged_quoted_lines ?? i.amount), quote = usd(i.quoted_total ?? 0)
+        const q = (i.items || []).filter((l) => l.quoted_unit != null)
+        const none = (i.items || []).filter((l) => l.quoted_unit == null)
+        let text = q.length === 1
+          ? `${head}: ${short(q[0].title)}${q[0].quantity > 1 ? ` x${q[0].quantity}` : ""}, billed ${billed}, your quote ${quote} (+${usd(e)}). Quote from: ${sgSource(q[0])}`
+          : q.length > 1
+            ? `${head}: billed ${billed}, your quote ${quote} (+${usd(e)}): ${q.map((l) => `${short(l.title)} ${usd(l.unit_cost)} vs ${usd(l.quoted_unit || 0)}${l.quantity > 1 ? ` x${l.quantity}` : ""} (${sgSource(l)})`).join("; ")}`
+            : `${head}: billed ${billed}, your quote ${quote} (+${usd(e)})`
+        if (q.length && none.length) text += `. The other item${none.length > 1 ? "s" : ""} (${none.map((l) => short(l.title)).join(", ")}) ${none.length > 1 ? "have" : "has"} no quote and ${none.length > 1 ? "are" : "is"} not counted`
+        items.shipgoods.push({ key: `over:${i.id}`, paid: true, amount: r2(e), text })
       }
     }
   } catch (e) { errors.push(`ShipGoods invoices: ${e instanceof Error ? e.message : String(e)}`) }
@@ -362,7 +395,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
           const unit = Math.abs(Number(li.product_cost) || 0) / li.quantity
           if (!(unit - p > 0.5)) continue
           const ord = o.order_id_in_shop || o.order_number || o.order_id
-          items.shipgoods.push({ key: `sg-agreed:${o.id}:${titleKey(li.title)}`, paid: true, amount: r2((unit - p) * li.quantity), text: `#${String(ord).replace(/^#/, "")} ${li.title} (${brand(store)}, ${o.bill_date}): billed ${usd(unit)}, agreed ${usd(p)} (+${usd((unit - p) * li.quantity)}${li.quantity > 1 ? `, ${li.quantity} pcs` : ""})` })
+          items.shipgoods.push({ key: `sg-agreed:${o.id}:${titleKey(li.title)}`, paid: true, amount: r2((unit - p) * li.quantity), text: `#${String(ord).replace(/^#/, "")} ${short(li.title)} (${brand(store)}, ${day(o.bill_date)}): billed ${usd(unit)}, agreed ${usd(p)} (+${usd((unit - p) * li.quantity)}${li.quantity > 1 ? `, ${li.quantity} pcs` : ""}). Agreed in #price-deductions on ${day(String(f.data!.agreed_at))}` })
         }
       }
     }
@@ -372,9 +405,9 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     for (const f of await findAboveAgreed()) {
       if (f.date && f.date < FROM) continue
       const ord = f.order ? `#${String(f.order).replace(/^#/, "")} ` : ""
-      if (f.kind === "over_quote") items.usadrop.push({ key: f.key, paid: true, amount: r2(f.charged - f.agreed), text: `${ord}(${brand(f.store)}): billed ${usd(f.charged)}, your quote was ${usd(f.agreed)} (+${usd(f.charged - f.agreed)})` })
-      else if (f.kind === "billed") items.usadrop.push({ key: f.key, paid: true, amount: r2((f.charged - f.agreed) * (f.qty || 1)), text: `${ord}${f.title} (${brand(f.store)}): billed ${usd(f.charged)}, agreed ${usd(f.agreed)} (+${usd((f.charged - f.agreed) * (f.qty || 1))}${(f.qty || 1) > 1 ? `, ${f.qty} pcs` : ""})` })
-      else items.usadrop.push({ key: f.key, paid: false, amount: null, text: `${ord}${f.title} (${brand(f.store)}): quote ${usd(f.charged)}, agreed ${usd(f.agreed)} (not paid yet: please fix the quote)` })
+      if (f.kind === "over_quote") items.usadrop.push({ key: f.key, paid: true, amount: r2(f.charged - f.agreed), text: `${ord}(${brand(f.store)}): billed ${usd(f.charged)}, your quote for this order ${usd(f.agreed)} (+${usd(f.charged - f.agreed)})` })
+      else if (f.kind === "billed") items.usadrop.push({ key: f.key, paid: true, amount: r2((f.charged - f.agreed) * (f.qty || 1)), text: `${ord}${short(f.title)} (${brand(f.store)}): billed ${usd(f.charged)}, agreed ${usd(f.agreed)} (+${usd((f.charged - f.agreed) * (f.qty || 1))}${(f.qty || 1) > 1 ? `, ${f.qty} pcs` : ""}) (your agreed price list)` })
+      else items.usadrop.push({ key: f.key, paid: false, amount: null, text: `${ord}${short(f.title)} (${brand(f.store)}): quote ${usd(f.charged)}, agreed ${usd(f.agreed)} (your agreed price list; not paid yet: please fix the quote)` })
     }
   } catch (e) { errors.push(`USAdrop agreed prices: ${e instanceof Error ? e.message : String(e)}`) }
   // USAdrop: an invoiced order billed above the products' USAdrop quote (COGS Invoices → "Above quote"). Owner, 14 Dec 2026:
@@ -389,8 +422,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       const quote = q.reduce((s, l) => s + (l.quote_usd || 0) * l.qty, 0)
       const e = billed - quote
       if (!(e > 0.5)) continue
-      const SRC: Record<string, string> = { "quote-list": "your quote list", agreed: "agreed price", owner: "your quoted price", invoice: "your earlier invoice" }
-      const over = q.filter((l) => l.status === "over").map((l) => `${l.title.slice(0, 50)} ${usd(l.unit_usd)} vs ${usd(l.quote_usd || 0)} (${SRC[l.quote_src || ""] || "quote"})${l.qty > 1 ? ` x${l.qty}` : ""}`)
+      const over = q.filter((l) => l.status === "over").map((l) => `${short(l.title)} ${usd(l.unit_usd)} vs ${usd(l.quote_usd || 0)}${l.qty > 1 ? ` x${l.qty}` : ""} (${udSource(l.quote_src, l.quote_at)})`)
       items.usadrop.push({ key: `usd-over:${o.store}:${o.order_key}`, paid: true, amount: r2(e), text: `${o.order_name} (${brand(o.store)}, ${day(o.paid_date || o.order_date)}): billed ${usd(billed)}, your quote ${usd(quote)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
     }
   } catch (e) { errors.push(`USAdrop invoices vs quote: ${e instanceof Error ? e.message : String(e)}`) }
@@ -401,6 +433,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
   // invoice later finds the line already listed.
   try {
     const [oq, prices, inv] = await Promise.all([loadOrderQuotes(), loadUsadropPrices(), readInvoiceOrders()])
+    const saved = new Map(prices.rows.map((r) => [`${r.store}|${r.product_id}`, r]))
     const invoiced = new Set(inv.orders.map((o) => `${o.store}|${digits(o.order_key)}`))
     for (const q of Array.from(oq.values())) {
       if (!q.paid_at || STOPPED_STORES[q.store] || (q.date || "") < FROM || invoiced.has(`${q.store}|${digits(q.order_key)}`)) continue
@@ -412,7 +445,10 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       const price = priced.reduce((s, x) => s + x.p * x.l.qty, 0)
       const e = paid - price
       if (!(e > 0.5)) continue
-      const over = priced.filter((x) => x.l.unit_usd - x.p > 0.005).map((x) => `${x.l.title.slice(0, 50)} ${usd(x.l.unit_usd)} vs ${usd(x.p)}${x.l.qty > 1 ? ` x${x.l.qty}` : ""}`)
+      const over = priced.filter((x) => x.l.unit_usd - x.p > 0.005).map((x) => {
+        const r = x.l.product_id ? saved.get(`${q.store}|${x.l.product_id}`) : undefined
+        return `${short(x.l.title)} ${usd(x.l.unit_usd)} vs ${usd(x.p)}${x.l.qty > 1 ? ` x${x.l.qty}` : ""} (${udSource(r?.updated_by, r?.updated_at)})`
+      })
       items.usadrop.push({ key: `usd-over:${q.store}:${q.order_key}`, paid: true, amount: r2(e), text: `${q.order} (${brand(q.store)}, ${day(q.date)}): paid ${usd(paid)}, your price ${usd(price)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
     }
   } catch (e) { errors.push(`USAdrop paid orders vs price: ${e instanceof Error ? e.message : String(e)}`) }
@@ -500,6 +536,7 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       { k: "Refunds to credit", v: refunds ? `${refunds} order${refunds === 1 ? "" : "s"} (what you billed for them)` : "-" },
       ...(quotes ? [{ k: "Quotes too high", v: String(quotes) }] : []),
       { k: "Orders", v: `${list.filter((i) => i.paid).length} (list in the thread)` },
+      { k: "Quotes from", v: `each line says where. ${SHEET_LINK[s]}` },
       { k: "Action required", v: `${SUPPLIER_NAME[s]}, take it off the next invoice${quotes ? " and fix the quotes" : ""}` },
     ]
     const linesOut = fresh.map((i) => `• ${i.text}`).join("\n")

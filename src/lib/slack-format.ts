@@ -123,7 +123,14 @@ export function pinnedText(topic: Topic, supplierName: string): string {
     ...(p.cs || []).map((x) => `*Customer service:* ${x}`),
     "",
     "*Rules:*",
-    ...bullets([...p.rules, usadrop ? "You also see this on your dashboard" : "Everything you need is here in Slack"]),
+    ...bullets([
+      ...p.rules,
+      // Out of stock on an order (agreed with USAdrop and coach Kevin, 17 Dec 2026): report it, offer a similar item, wait
+      ...(topic === "open-orders" ? [usadrop
+        ? "Out of stock: report it the same day on USAdrop Issues (the order, which colour/size, a similar item with its price). Don't ship anything until Keano says yes: we ask the customer first"
+        : "Out of stock: tell us the same day in the order's thread (which colour/size, a similar item with its price). Don't ship anything until we say yes: we ask the customer first"] : []),
+      usadrop ? "You also see this on your dashboard" : "Everything you need is here in Slack",
+    ]),
   ].join("\n")
 }
 

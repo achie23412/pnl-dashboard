@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { casesNow } from "@/lib/case-run"
-import { ISSUE_STORES, PROBLEMS, SETUP_HINT, autoFix, type FixState, type IssueMessage, type SupplierIssue } from "@/lib/supplier-issues"
+import { ISSUE_STORES, PROBLEMS, SETUP_HINT, autoFix, type FixState, type IssueMessage, type SupplierIssue, OOS_TEXT, isOrderOos, hasSimilar } from "@/lib/supplier-issues"
 import { applyFix, undoFix } from "@/lib/issue-fix-apply"
 
 export const dynamic = "force-dynamic"
@@ -44,6 +44,9 @@ export async function POST(req: NextRequest) {
   if (!linkOk(alt_link)) return NextResponse.json({ error: "The alternative link must start with http" }, { status: 400 })
   const by = who(role)
   const details = clean(b.details)
+  // Out of stock (agreed 17 Dec 2026): say which colour/size, so only that variant goes offline and the customer
+  // gets the right email. "all" = the whole product.
+  if (problem === "Out of stock" && !clean(b.variant, 200)) return NextResponse.json({ error: "Out of stock: tick the colour/size that is out of stock (or write \"all\" if the whole product is out of stock)" }, { status: 400 })
   const now = new Date().toISOString()
   const { data, error } = await getServiceClient().from("supplier_issues").insert({
     store, product_name, problem, alt_link: alt_link || null, details: details || null,
@@ -133,6 +136,35 @@ export async function PATCH(req: NextRequest) {
     if (error) return err(/product_fixes/.test(error.message) ? { message: "Run supabase/supplier-issues.sql again in Supabase (adds product_fixes)" } : error)
     return NextResponse.json({ issue: data })
   }
+  // Out of stock on an order (lib/supplier-issues.ts OOS_TEXT): Keano asks the customer, then sends the answer to USAdrop
+  let oosText = ""
+  if (b.oos !== undefined) {
+    if (role !== "owner") return NextResponse.json({ error: "Only Keano sends the customer's answer" }, { status: 403 })
+    if (!isOrderOos(issue)) return NextResponse.json({ error: "Only for an out-of-stock issue with an order number" }, { status: 400 })
+    if (issue.status === "resolved") return NextResponse.json({ error: "This issue is closed: reopen it first" }, { status: 400 })
+    if (b.oos === "asked") {
+      patch.status = "waiting_customer"
+      oosText = OOS_TEXT.asked
+    } else if (b.oos === "similar") {
+      if (!hasSimilar(issue)) return NextResponse.json({ error: "USAdrop hasn't added a similar item yet (photos or a link)" }, { status: 400 })
+      patch.decision = "approved"
+      patch.status = "waiting_supplier"
+      patch.supplier_done = false
+      oosText = OOS_TEXT.similar
+    } else if (b.oos === "other") {
+      const l = clean(b.link, 1000)
+      if (!l || !/^https?:\/\//i.test(l)) return NextResponse.json({ error: "Paste the link of the product the customer picked" }, { status: 400 })
+      patch.decision = "pending"
+      patch.status = "waiting_supplier"
+      patch.supplier_done = false
+      oosText = `${OOS_TEXT.other} ${l}\nPlease tell us here if it's in stock and its price. Don't ship it until we say yes.`
+    } else if (b.oos === "refund") {
+      patch.decision = "pending"
+      patch.status = "waiting_supplier"
+      patch.supplier_done = false
+      oosText = OOS_TEXT.refund
+    } else return NextResponse.json({ error: "Bad step" }, { status: 400 })
+  }
   if (b.decision !== undefined || b.status !== undefined) {
     if (role !== "owner") return NextResponse.json({ error: "Only Keano decides and closes issues" }, { status: 403 })
     if (b.decision !== undefined) {
@@ -147,13 +179,13 @@ export async function PATCH(req: NextRequest) {
       }
     }
     if (b.status !== undefined) {
-      if (!["waiting_owner", "waiting_supplier", "resolved"].includes(b.status)) return NextResponse.json({ error: "Bad status" }, { status: 400 })
+      if (!["waiting_owner", "waiting_supplier", "waiting_customer", "resolved"].includes(b.status)) return NextResponse.json({ error: "Bad status" }, { status: 400 })
       patch.status = b.status
       notes.push(b.status === "resolved" ? "Closed the issue" : "Reopened the issue")
     }
   }
   const text = clean(b.message)
-  const add: IssueMessage[] = [...notes.map((t) => ({ by, text: t, at: now })), ...(text ? [{ by, text, at: now }] : [])]
+  const add: IssueMessage[] = [...notes.map((t) => ({ by, text: t, at: now })), ...(oosText ? [{ by, text: oosText, at: now }] : []), ...(text ? [{ by, text, at: now }] : [])]
   if (add.length) patch.messages = [...(issue.messages || []), ...add]
   // A message from one side puts the ball with the other side (unless the issue is closed or just decided)
   if (text && patch.status === undefined && issue.status !== "resolved") patch.status = role === "supplier" ? "waiting_owner" : "waiting_supplier"

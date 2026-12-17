@@ -8,7 +8,8 @@ export const ISSUE_DOMAINS: Record<string, string> = {
 }
 export const PROBLEMS = ["Colour difference", "Different style", "Size", "Material / quality", "Out of stock", "Other"] as const
 export type Decision = "pending" | "approved" | "rejected"
-export type IssueStatus = "waiting_owner" | "waiting_supplier" | "resolved"
+// waiting_customer: an out-of-stock order where Keano is asking the customer (similar item / other product / refund)
+export type IssueStatus = "waiting_owner" | "waiting_supplier" | "waiting_customer" | "resolved"
 // kind: "problem" = what came from the factory; "alternative" = the option USAdrop suggests (the sheet's Image 1–3)
 export type PhotoKind = "problem" | "alternative"
 // "rejected" = an alternative Keano rejected (kept for the history, shown apart; set by the server only)
@@ -104,3 +105,69 @@ export function productFixes(it: SupplierIssue): ProductFix[] {
   return out
 }
 export const SETUP_HINT = "Run supabase/supplier-issues.sql once in Supabase → SQL editor (it makes the table and the photo bucket)."
+
+
+// ======================= Out of stock on an order =======================
+// Agreed 17 Dec 2026 (coach Kevin: "out of stock? > usadrop moet similar item opgeven en jij moet contact met klant
+// zoeken"; Becky, USAdrop: "will provide a similar one if there are orders but item out of stock"):
+//   1. USAdrop opens an issue the same day: problem "Out of stock", the order, which colour/size, and a similar item
+//      (photos and/or link, price in the comments). USAdrop ships nothing until Keano says yes.
+//   2. Keano emails the customer (CS playbook C8 / C9 with the similar item as option 1) and clicks "Asked the customer":
+//      USAdrop is told to hold the order (status waiting_customer).
+//   3. The customer's answer goes back to USAdrop with one click: similar item (= approve, ship it), another product
+//      (link, USAdrop says stock + price, Keano approves), or refund (USAdrop cancels, credits what it billed; Keano
+//      refunds in Shopify and sends T03-cancelled).
+//   4. Out of stock for longer: the "Take offline" fix on this page (only those variants, or the whole product).
+// The step is read from Keano's messages (these exact texts), so no extra column is needed.
+export const OOS_TEXT = {
+  asked: "We are asking the customer now. Please hold this order and don't ship anything until we reply here.",
+  similar: "The customer said yes to your similar item. Please ship the similar item now, then click Mark handled.",
+  other: "The customer picked another product instead (same value):",
+  refund: "The customer wants a refund. Please cancel this order and don't ship it. If you already billed it, please take it off the next invoice. Then click Mark handled.",
+} as const
+export type OosStep = keyof typeof OOS_TEXT
+export const isOrderOos = (it: Pick<SupplierIssue, "problem" | "order_number">) => it.problem === "Out of stock" && !!(it.order_number || "").replace(/\D/g, "")
+export function oosStep(it: SupplierIssue): OosStep | null {
+  for (const m of [...(it.messages || [])].reverse()) {
+    if (m.by !== "Keano") continue
+    const k = (Object.keys(OOS_TEXT) as OosStep[]).find((x) => m.text.startsWith(OOS_TEXT[x]))
+    if (k) return k
+  }
+  return null
+}
+export const hasSimilar = (it: SupplierIssue) => !!it.alt_link || (it.photos || []).some((p) => p.kind === "alternative")
+// The email to the customer: CS playbook C8 (product out of stock) or C9 (size / colour out of stock), with USAdrop's
+// similar item as option 1 when there is one. Name, amount and signature stay placeholders (the issue has no customer
+// data). The similar item goes to the customer as a photo, never as the 1688 link.
+export function oosEmail(it: SupplierIssue): string {
+  const order = (it.order_number || "").split(/[,\s]+/).find((x) => /\d/.test(x))?.replace(/^#?/, "#") || "[ORDER NUMBER]"
+  const item = it.product_name.split(/\s+[–—-]\s+/)[0].trim()
+  // "all" / empty = the whole product is out of stock (C8); a colour or size named = C9
+  const variant = /^(all|whole( product)?|-|none|n\/a)?$/i.test((it.variant || "").trim()) ? "" : (it.variant || "").trim()
+  const store = ISSUE_DOMAINS[it.store] ? `https://${ISSUE_DOMAINS[it.store]}` : "[STORE LINK]"
+  const similar = hasSimilar(it)
+  const opts = variant
+    ? [
+        ...(similar ? ["A very similar item instead, at no extra cost (photo attached)."] : []),
+        "The same item in another size or colour that is in stock: [AVAILABLE OPTIONS].",
+        `Another item of a similar price from ${store}.`,
+        "A refund of [AMOUNT + CURRENCY] for that item.",
+      ]
+    : [
+        ...(similar ? ["A very similar item instead, at no extra cost (photo attached)."] : []),
+        `Another item of a similar price (up to [AMOUNT]) from ${store}, at no extra cost.`,
+        "A refund of [AMOUNT + CURRENCY] for that item.",
+      ]
+  return [
+    `Subject: Order ${order} – ${variant ? "your size or colour is" : "an item is"} out of stock`,
+    "",
+    "Hi [CUSTOMER NAME],",
+    "",
+    `I'm sorry: ${item}${variant ? ` in ${variant}` : " from your order"} is out of stock${variant ? "" : " and we can't send it"}. You can choose:`,
+    ...opts.map((o, i) => `${i + 1}. ${o}`),
+    "",
+    "[Your other item(s) will ship as normal.] Reply with your choice and I'll take care of it.",
+    "",
+    "[SIGNATURE]",
+  ].join("\n")
+}

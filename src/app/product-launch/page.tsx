@@ -223,8 +223,10 @@ export default function ProductLaunchPage() {
   const shown = stores.filter((s) => storeF === "all" || s.store === storeF)
 
   // How many products a store has coming (being written, checked, drafted, priced or ready), in days of 10 a day
+  // Not in stock at USAdrop never goes live (Becky, 17 Dec 2026: "if the product is out of stock, you can test other
+  // products instead"), so it doesn't count as coming
   const supply = (s: StoreView) => {
-    const n = s.open.length + s.waiting
+    const n = s.open.filter((j) => stepOf(j) !== "no_stock").length + s.waiting
     return { n, days: Math.floor(n / limit), tone: n < limit ? "red" : n < 2 * limit ? "amber" : "green" } as const
   }
   const TONE = { red: "#ff6961", amber: "#ff9f0a", green: "#30d158" }
@@ -274,7 +276,7 @@ export default function ProductLaunchPage() {
         if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#ff6961" : "#94a3b8", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
         if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "checked, need a Shopify draft", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
         if (s.count.quote) todo.push({ n: s.count.quote, step: 6, color: "#facc15", text: "waiting for USAdrop's price", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
-        if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 6, color: "#ff6961", text: "not in stock at USAdrop", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
+        if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 4, color: "#ff6961", text: "not in stock at USAdrop: they won't go live, plan other products instead", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
         if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#64b5ff", text: "priced by USAdrop: put the new sale price on the draft", act: (
           <Button size="sm" onClick={() => resyncPrices(`${s.store}|price`, s.store, priceAll, s.currency)} disabled={!!busy}>{busy === `${s.store}|price` ? "Setting prices…" : `Resync sale price (${priceAll.length})`}</Button>
         ) })

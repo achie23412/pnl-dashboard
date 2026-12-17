@@ -13,7 +13,7 @@ import SlackThreadsPanel from "@/components/SlackThreadsPanel"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
-import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
+import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, hasSimilar, OOS_TEXT, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
 
 type Product = { id: string; title: string; handle?: string; image: string | null; variants: string[] }
 type Tone = "red" | "amber" | "green" | "grey" | "blue"
@@ -21,6 +21,7 @@ type Tone = "red" | "amber" | "green" | "grey" | "blue"
 const STATUS: Record<IssueStatus, { label: string; tone: Tone }> = {
   waiting_owner: { label: "Waiting on Keano", tone: "amber" },
   waiting_supplier: { label: "Waiting on USAdrop", tone: "blue" },
+  waiting_customer: { label: "Waiting on the customer", tone: "grey" },
   resolved: { label: "Resolved", tone: "grey" },
 }
 const DECISION: Record<string, { label: string; tone: Tone }> = {
@@ -134,6 +135,7 @@ export default function SupplierIssuesPage() {
       stats={[
         { label: "Waiting on Keano", value: loading ? "—" : String(count("waiting_owner")), color: count("waiting_owner") ? "#f0a35e" : undefined, sub: "USAdrop asked or suggested something · click to see", onClick: () => setFilter("waiting_owner"), active: show === "waiting_owner" },
         { label: "Waiting on USAdrop", value: loading ? "—" : String(count("waiting_supplier")), sub: "Keano answered or decided · click to see", onClick: () => setFilter("waiting_supplier"), active: show === "waiting_supplier" },
+        { label: "Waiting on the customer", value: loading ? "—" : String(count("waiting_customer")), sub: "Out of stock: Keano asked the customer · click to see", onClick: () => setFilter("waiting_customer"), active: show === "waiting_customer" },
         { label: "Resolved", value: loading ? "—" : String(count("resolved")), sub: "Closed issues · click to see", onClick: () => setFilter("resolved"), active: show === "resolved" },
       ]}
       actions={canEdit ? <Button variant="primary" onClick={() => setAdding((v) => !v)}>{adding ? "Close" : "+ New issue"}</Button> : undefined}
@@ -142,7 +144,7 @@ export default function SupplierIssuesPage() {
       {adding && <NewIssue onDone={(it) => { setIssues((xs) => [it, ...xs]); setAdding(false); setOpenId(it.id) }} />}
 
       <FilterBar right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product, order #, variant…" className="px-3 py-1.5 rounded-full text-[12.5px] w-[240px]" style={input} />}>
-        <PillSelect label="Show" value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: "open", label: "Open" }, { value: "waiting_owner", label: "Waiting on Keano" }, { value: "waiting_supplier", label: "Waiting on USAdrop" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All" }]} />
+        <PillSelect label="Show" value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: "open", label: "Open" }, { value: "waiting_owner", label: "Waiting on Keano" }, { value: "waiting_supplier", label: "Waiting on USAdrop" }, { value: "waiting_customer", label: "Waiting on the customer" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All" }]} />
         <PillSelect label="Store" value={fStore || "all"} onChange={(v) => setFStore(v === "all" ? "" : v)} options={[{ value: "all", label: "All stores" }, ...ISSUE_STORES.map((s) => ({ value: s, count: issues.filter((i) => i.store === s && i.status !== "resolved").length }))]} />
       </FilterBar>
 
@@ -278,6 +280,7 @@ function NewIssue({ onDone }: { onDone: (it: SupplierIssue) => void }) {
 
   const save = async () => {
     if (!product) { setErr("Pick a product"); return }
+    if (problem === "Out of stock" && !variants.length && !freeVariant.trim()) { setErr("Out of stock: tick the colour/size that is out of stock (or type \"all\" if the whole product is out of stock)"); return }
     setErr(null); setBusy("Saving…")
     try {
       const variant = [...variants, ...(freeVariant.trim() ? [freeVariant.trim()] : [])].join(", ")
@@ -330,6 +333,11 @@ function NewIssue({ onDone }: { onDone: (it: SupplierIssue) => void }) {
         <label className={label} style={{ color: "var(--text-dim)" }}>Problem
           <div className="mt-1"><PillSelect fullWidth value={problem} onChange={setProblem} options={[...PROBLEMS]} /></div>
         </label>
+        {problem === "Out of stock" && (
+          <div className="md:col-span-2 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text)" }}>
+            <b>Out of stock on an order:</b> tick the colour/size that is out of stock (type &ldquo;all&rdquo; if the whole product is out), add a <b>similar item</b> (photos and/or 1688 link, with its price in the comments) and write if it will be back soon. <b>Don&apos;t ship anything until Keano says yes</b>: Keano asks the customer first.
+          </div>
+        )}
         <label className={label} style={{ color: "var(--text-dim)" }}>1688 link for the alternative (optional)
           <input value={alt} onChange={(e) => setAlt(e.target.value)} placeholder="https://detail.1688.com/offer/…" className="mt-1 w-full px-3 py-2 rounded-lg text-[13px]" style={input} />
         </label>
@@ -382,6 +390,7 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
           : <>Please find another option: add new <b>Alternative photos</b> and/or a new 1688 link, or reply below, then click <b>Send new option to Keano</b>.</>}
       </div>
     )}
+    {isOrderOos(it) && it.status !== "resolved" && <OosBox it={it} isOwner={isOwner} canEdit={canEdit} send={send} busy={!!busy} />}
     <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
       <div className="flex flex-col gap-3">
         <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>
@@ -440,6 +449,58 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
       </div>
     </div>
     </>
+  )
+}
+
+// Out of stock on an order (agreed 17 Dec 2026 with coach Kevin and USAdrop; lib/supplier-issues.ts OOS_TEXT).
+// Keano: 1) email the customer (CS playbook C8 / C9, USAdrop's similar item as option 1), 2) "Asked the customer" tells
+// USAdrop to hold the order, 3) one click sends the customer's answer to USAdrop. USAdrop sees what to do now.
+function OosBox({ it, isOwner, canEdit, send, busy }: { it: SupplierIssue; isOwner: boolean; canEdit: boolean; send: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
+  const step = oosStep(it)
+  const similar = hasSimilar(it)
+  const [copied, setCopied] = useState(false)
+  const email = oosEmail(it)
+  const box = { background: "rgba(255,159,10,0.06)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text)" }
+  const now = step === "asked" ? "Keano is asking the customer. Hold the order."
+    : step === "similar" ? "The customer took the similar item: USAdrop ships it."
+    : step === "other" ? "The customer picked another product: USAdrop says stock and price, then Keano approves."
+    : step === "refund" ? "The customer wants a refund: USAdrop cancels the order and credits it; Keano refunds in Shopify."
+    : similar ? "USAdrop offered a similar item: email the customer." : "Waiting for USAdrop's similar item (or email the customer without one)."
+  if (!isOwner) {
+    const todo = step === "asked" ? <>Keano is asking the customer now. <b>Hold this order and don&apos;t ship anything</b> until Keano replies here.</>
+      : step === "similar" ? <>The customer said yes: <b>ship the similar item</b>, then click Mark handled.</>
+      : step === "other" ? <>The customer picked another product (link in the messages). <b>Reply with stock and price</b>; don&apos;t ship it until Keano says yes.</>
+      : step === "refund" ? <>The customer wants a refund: <b>cancel this order and don&apos;t ship it</b>. If you already billed it, take it off the next invoice. Then click Mark handled.</>
+      : <>Add a <b>similar item</b> (Alternative photos and/or the 1688 link, price in a message). <b>Don&apos;t ship anything</b> until Keano says yes: Keano asks the customer first.</>
+    return <div className="mb-3 rounded-lg px-3 py-2 text-[12.5px]" style={box}><b>Out of stock on order {it.order_number}:</b> {todo}</div>
+  }
+  return (
+    <div className="mb-3 rounded-lg px-3 py-2.5 text-[12.5px]" style={box}>
+      <div><b>Out of stock on order {it.order_number}</b>{it.variant ? ` (${it.variant})` : ""}: {now}</div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="font-semibold">1.</span>
+        <Button size="sm" disabled={busy} onClick={async () => { await navigator.clipboard.writeText(email).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000) }}>{copied ? "Copied" : "Copy the email to the customer"}</Button>
+        <span style={{ color: "var(--text-dim)" }}>CS playbook {it.variant && !/^all$/i.test(it.variant.trim()) ? "C9" : "C8"}{similar ? ", with the similar item as option 1: attach USAdrop's photo, never the 1688 link" : ""}.</span>
+      </div>
+      <details className="mt-1"><summary className="cursor-pointer text-[11.5px]" style={{ color: "var(--text-dim)" }}>See the email</summary><pre className="mt-1 whitespace-pre-wrap text-[11.5px] rounded p-2" style={{ background: "rgba(0,0,0,0.25)" }}>{email}</pre></details>
+      {canEdit && (
+        <>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="font-semibold">2.</span>
+            <Button size="sm" variant={step ? "secondary" : "primary"} disabled={busy || step === "asked"} onClick={() => send({ oos: "asked" })}>{step === "asked" ? "Customer asked: USAdrop holds the order" : "I emailed the customer: tell USAdrop to hold"}</Button>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="font-semibold">3.</span>
+            <span style={{ color: "var(--text-dim)" }}>The customer chose:</span>
+            <Button size="sm" variant="primary" disabled={busy || !similar} title={similar ? "" : "USAdrop hasn't added a similar item yet"} onClick={() => { if (window.confirm(`Tell USAdrop to ship the similar item for order ${it.order_number}?`)) send({ oos: "similar" }) }}>Similar item</Button>
+            <Button size="sm" disabled={busy} onClick={() => { const l = window.prompt("Link of the product the customer picked (same value, from our store):", ""); if (l && l.trim()) send({ oos: "other", link: l.trim() }) }}>Another product</Button>
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => { if (window.confirm(`Tell USAdrop to cancel order ${it.order_number} and not ship it?\n\nYou refund the customer in Shopify yourself, then send CS playbook T03-cancelled.`)) send({ oos: "refund" }) }}>Refund</Button>
+          </div>
+          {step === "refund" && <div className="mt-2 text-[11.5px]" style={{ color: "#ff9f0a" }}>Your part: refund the customer in Shopify and send T03-cancelled. If USAdrop already billed the order, the credit is asked on the weekly Supplier credits post once the order is cancelled in Shopify.</div>}
+          <div className="mt-2 text-[11px]" style={{ color: "var(--text-dim)" }}>What USAdrop gets: &ldquo;{OOS_TEXT.asked}&rdquo; then the customer&apos;s answer. Out of stock for longer? Use &ldquo;Take this product (or variant) offline&rdquo; below.</div>
+        </>
+      )}
+    </div>
   )
 }
 

@@ -164,7 +164,7 @@ async function build() {
       amount: number
       product_total: number
       discount: number
-      items: (OrderCostItem["items"][number] & { quoted_unit: number | null })[]
+      items: (OrderCostItem["items"][number] & { quoted_unit: number | null; quote_src?: string | null; quote_date?: string | null })[]
       has_price_discrepancy: boolean
       quoted_total: number | null // sum of quoted COG x qty for lines with a quote
       quoted_lines: number
@@ -179,7 +179,7 @@ async function build() {
       let quotedTotal = 0
       let chargedQuoted = 0
       let quotedLines = 0
-      const lines: (OrderCostItem["items"][number] & { quoted_unit: number | null })[] = []
+      const lines: (OrderCostItem["items"][number] & { quoted_unit: number | null; quote_src?: string | null; quote_date?: string | null })[] = []
 
       for (const li of order.items) {
         const pKey = `${li.title}::${li.variant_title}::${store}`
@@ -224,7 +224,7 @@ async function build() {
           existing.quote_price = existing.quote_price ?? catalog.unit_price
           if (isOverQuote(li.unit_cost, catalog.unit_price)) hasDiscrepancy = true
         }
-        lines.push({ ...li, quoted_unit: quotedUnit })
+        lines.push({ ...li, quoted_unit: quotedUnit, quote_src: sheetQuote?.source ?? null, quote_date: sheetQuote?.date ?? null })
 
         productMap.set(pKey, existing)
       }

@@ -11,6 +11,7 @@ export interface Quote {
   handle: string | null // from the product link
   cog_usd: number
   source?: "shipgoods_sheet" | "launch_sheet" | "quotation_tab"
+  date?: string | null // ShipGoods sheet: the row's date (DD-MM-YYYY), shown on credit lines
 }
 
 // Product-link host -> store, for the ShipGoods quotation sheet
@@ -130,7 +131,8 @@ export function fetchShipgoodsSheet(): Promise<Quote[]> {
       const store = QUOTE_HOST_STORE[host]
       const cog = parseMoney(c[8] || "")
       if (!handle || !store || cog <= 0) continue
-      out.push({ store, product_name: handle.replace(/-/g, " "), handle, cog_usd: cog, source: "shipgoods_sheet" })
+      const date = (c[0] || "").trim()
+      out.push({ store, product_name: handle.replace(/-/g, " "), handle, cog_usd: cog, source: "shipgoods_sheet", date: /^\d{1,2}-\d{1,2}-\d{4}$/.test(date) ? date : null })
     }
     return out
   })()
