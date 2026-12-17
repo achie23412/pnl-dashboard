@@ -329,20 +329,25 @@ export async function PATCH(req: NextRequest) {
   // they aren't yet, and every Shopify DRAFT made here is compared with its current USAdrop quote (price 28-32% COGS,
   // …4.95/9.95, one price, the same compare-at pick) -> a list of changes. With apply: only those drafts are changed
   // in Shopify (still draft, read back), and the quote becomes the product's USAdrop price. Live products are never touched.
+  // { only: [ids] } (owner, 17 Dec 2026: "show it changing the prices and before and after"): just those listings, one at a
+  // time from Product Launch, each read from Shopify before and after; the slow whole-list work is skipped.
   if (body.action === "quote_resync") {
     const db = getServiceClient()
-    const { data: js, error: e } = await db.from("listing_jobs").select("*").in("status", ["approved", "in_shopify"])
+    const onlyIds = Array.isArray(body.only) ? (body.only as unknown[]).map(Number).filter(Number.isFinite) : null
+    let sel = db.from("listing_jobs").select("*").in("status", ["approved", "in_shopify"])
+    if (onlyIds) sel = sel.in("id", onlyIds.length ? onlyIds : [-1])
+    const { data: js, error: e } = await sel
     if (e) return NextResponse.json({ error: e.message }, { status: 500 })
     const jobs = (js || []) as Job[]
-    const asked = await askQuotes(jobs).catch(() => 0)
+    const asked = onlyIds ? 0 : await askQuotes(jobs).catch(() => 0)
     const quoteList = await loadQuotes()
     // Drafts and live products made before USAdrop quoted them: a quote that's in now becomes their COGS
-    const cogs = await quoteCogsForListings(quoteList).catch(() => 0)
+    const cogs = onlyIds ? 0 : await quoteCogsForListings(quoteList).catch(() => 0)
     if (cogs) clearUsadropPrices()
     const quotes = new Map(quoteList.map((q) => [q.id, q]))
     const rates = await usdRates()
     const applyIds = Array.isArray(body.apply) ? new Set(body.apply.map(Number)) : null
-    type Row = { id: number; store: string; title: string; shopify: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; status: string; done?: string; error?: string }
+    type Row = { id: number; store: string; title: string; shopify: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; after_price?: number | null; after_compare?: number | null; status: string; done?: string; error?: string }
     const rows: Row[] = []
     for (const j of jobs.filter((x) => x.status === "in_shopify" && x.shopify_product_id)) {
       const pid = String(j.shopify_product_id).split("/").pop()!
@@ -369,6 +374,12 @@ export async function PATCH(req: NextRequest) {
           await setPrice(j.store, pid, row.now_price || 0, p.sale, p.compare_at)
           await db.from("usadrop_prices").upsert({ store: j.store, product_id: pid, title: row.title, price_usd: q.unit_usd, updated_at: new Date().toISOString(), updated_by: "listing-quote" }, { onConflict: "store,product_id" }).then(() => clearUsadropPrices(), () => {})
           await db.from("listing_jobs").update({ price: p.sale, updated_at: new Date().toISOString() }).eq("id", j.id)
+          // After: what Shopify has now (setPrice already checked every variant)
+          const a: { product: { variants: { nodes: { price: string; compareAtPrice: string | null }[] } } | null } = await shopifyGql(j.store,
+            `query($id: ID!) { product(id: $id) { variants(first: 1) { nodes { price compareAtPrice } } } }`, { id: `gid://shopify/Product/${pid}` })
+          const av = a.product?.variants.nodes[0]
+          row.after_price = av ? Number(av.price) : null
+          row.after_compare = av && Number(av.compareAtPrice) ? Number(av.compareAtPrice) : null
           row.done = `set to ${p.sale.toFixed(2)}${p.compare_at ? `, compare-at ${p.compare_at.toFixed(2)}` : ", no compare-at"} (read back from Shopify)`
           row.status = "changed"
         }

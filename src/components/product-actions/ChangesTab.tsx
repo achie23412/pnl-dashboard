@@ -13,7 +13,7 @@ import type { AppliedChange } from "@/app/api/product-actions/changes/route"
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const KIND: Record<string, { label: string; tone: "red" | "green" | "amber" | "blue" | "grey" | "accent" }> = {
   draft: { label: "Drafted", tone: "red" }, publish: { label: "Published", tone: "green" }, price: { label: "Price", tone: "blue" },
-  title: { label: "Title", tone: "accent" }, image: { label: "Image", tone: "amber" },
+  title: { label: "Title", tone: "accent" }, image: { label: "Image", tone: "amber" }, settings: { label: "Size settings", tone: "grey" },
 }
 const day = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }).format(new Date(iso))
 const time = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }).format(new Date(iso))
@@ -64,7 +64,7 @@ export function ChangesTab() {
         { label: "Changes", value: rows ? String(shown.length) : "—", sub: `Last ${days} days` },
         { label: "Products changed", value: rows ? String(products) : "—", sub: "Different products" },
         { label: "Today", value: rows ? String(shown.filter((r) => day(r.at) === todayKey).length) : "—", color: "var(--green)", sub: "Applied today" },
-        { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image")} listing fixes` },
+        { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image")} listing fixes · ${count("settings")} size settings` },
       ]}
     >
       {/* Refresh for the whole list on the right of the filter row (owner, 17 Dec 2026: every button in one place) */}

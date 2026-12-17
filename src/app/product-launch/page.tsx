@@ -192,23 +192,34 @@ export default function ProductLaunchPage() {
   }
 
   // Resync sale price: the quote price on these drafts, with the server's own checks (still DRAFT in Shopify, read back;
-  // live products are never touched). A confirm lists every change first.
+  // live products are never touched). A confirm lists every change first. One product at a time, so the list below shows
+  // each price changing: before (read from Shopify) → after (read back) (owner, 17 Dec 2026: "show it changing the prices
+  // and before and after").
+  type PriceRow = { id: number; title: string; before: number | null; beforeCmp: number | null; target: number | null; after: number | null; afterCmp: number | null; state: "waiting" | "setting" | "done" | "not"; note?: string }
+  const [priceRun, setPriceRun] = useState<{ store: string; currency: string; rows: PriceRow[]; finished: boolean } | null>(null)
   const resyncPrices = async (key: string, store: string, list: Job[], currency: string) => {
     if (!list.length) return
     const lines = list.map((j, i) => `${i + 1}. ${titleOf(j).slice(0, 60)}: ${money(priceNow(j), currency)} → ${money(j.quote?.sale, currency)}`).join("\n")
     if (!window.confirm(`Set USAdrop's quote price (28-32% COGS) on ${list.length === 1 ? "this draft" : `these ${list.length} drafts`} in ${store}?\n\n${lines}\n\nOnly products that are still a draft in Shopify change; each price is read back from Shopify.`)) return
     setBusy(key)
-    setMsg({ text: `Setting ${list.length} sale price${list.length === 1 ? "" : "s"} in Shopify…` })
-    const ids = new Set(list.map((j) => j.id))
-    const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quote_resync", apply: Array.from(ids) }) })
-      .then((x) => x.json()).catch((e) => ({ error: String(e) }))
-    if (r?.error) setMsg({ text: `Not done: ${r.error}`, error: true })
-    else {
-      const rows = ((r.rows || []) as { id: number; title: string; status: string; done?: string; error?: string }[]).filter((x) => ids.has(x.id))
-      const done = rows.filter((x) => x.done)
-      const not = rows.filter((x) => !x.done)
-      setMsg({ text: `${done.length} sale price${done.length === 1 ? "" : "s"} set (read back from Shopify).${not.length ? ` Not changed: ${not.map((x) => `${x.title.slice(0, 40)}: ${x.error || x.status}`).join(" · ")}` : ""}`, error: !done.length && not.length > 0 })
+    setMsg(null)
+    let rows: PriceRow[] = list.map((j) => ({ id: j.id, title: titleOf(j), before: priceNow(j), beforeCmp: null, target: j.quote?.sale ?? null, after: null, afterCmp: null, state: "waiting" }))
+    const put = (id: number, p: Partial<PriceRow>) => { rows = rows.map((r) => (r.id === id ? { ...r, ...p } : r)); setPriceRun({ store, currency, rows, finished: false }) }
+    setPriceRun({ store, currency, rows, finished: false })
+    for (const j of list) {
+      put(j.id, { state: "setting" })
+      const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quote_resync", apply: [j.id], only: [j.id] }) })
+        .then((x) => x.json()).catch((e) => ({ error: String(e) }))
+      const row = ((r?.rows || []) as { id: number; status: string; now_price: number | null; now_compare: number | null; new_price: number | null; after_price?: number | null; after_compare?: number | null; done?: string; error?: string }[]).find((x) => x.id === j.id)
+      if (r?.error || !row) put(j.id, { state: "not", note: r?.error || "not found as a Shopify draft" })
+      else put(j.id, {
+        before: row.now_price, beforeCmp: row.now_compare, target: row.new_price ?? j.quote?.sale ?? null,
+        after: row.done ? row.after_price ?? null : row.now_price, afterCmp: row.done ? row.after_compare ?? null : row.now_compare,
+        state: row.done || row.status === "matches the quote" ? "done" : "not",
+        note: row.done ? "read back from Shopify" : row.status === "matches the quote" ? "already the quote price" : row.error || row.status,
+      })
     }
+    setPriceRun({ store, currency, rows, finished: true })
     setBusy(null)
     load()
   }
@@ -252,6 +263,40 @@ export default function ProductLaunchPage() {
       <ResearchFlow />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
+      {/* Sale prices changing, one by one: before → after, both read from Shopify */}
+      {priceRun && (() => {
+        const set = priceRun.rows.filter((r) => r.state === "done").length
+        const not = priceRun.rows.filter((r) => r.state === "not").length
+        return (
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(100,181,255,0.05)", border: "1px solid rgba(100,181,255,0.2)" }}>
+            <div className="flex items-center gap-3 mb-1">
+              <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
+                {priceRun.store}: sale prices {priceRun.finished ? "set" : "being set"} · {set} of {priceRun.rows.length} done{not ? ` · ${not} not changed` : ""}
+              </span>
+              <span className="flex-1" />
+              {priceRun.finished && <button onClick={() => setPriceRun(null)} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>}
+            </div>
+            <div className="grid text-[12px]" style={{ gridTemplateColumns: "minmax(0,1fr) auto auto auto auto" }}>
+              {["Product", "Before", "", "After", ""].map((h, i) => <div key={i} className="py-1 pr-3 text-[11px]" style={{ color: "var(--text-dim)" }}>{h}</div>)}
+              {priceRun.rows.map((r) => {
+                const tone = r.state === "done" ? "#30d158" : r.state === "not" ? "#ff9f0a" : r.state === "setting" ? "#64b5ff" : "var(--text-dim)"
+                const cmp = (c: number | null) => (c ? <span className="ml-1 line-through" style={{ color: "var(--text-dim)" }}>{money(c, priceRun.currency)}</span> : null)
+                return [
+                  <div key={`${r.id}t`} className="py-1 pr-3 truncate" style={{ color: "var(--text)", borderTop: "1px solid rgba(255,255,255,0.04)" }} title={r.title}>{r.title}</div>,
+                  <div key={`${r.id}b`} className="py-1 pr-2 tabular-nums" style={{ color: "var(--text-muted)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>{money(r.before, priceRun.currency)}{cmp(r.beforeCmp)}</div>,
+                  <div key={`${r.id}a`} className="py-1 pr-2" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>→</div>,
+                  <div key={`${r.id}n`} className="py-1 pr-3 tabular-nums font-semibold" style={{ color: r.state === "done" ? "var(--text)" : "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                    {r.state === "done" ? <>{money(r.after, priceRun.currency)}{cmp(r.afterCmp)}</> : r.state === "not" ? money(r.after ?? r.before, priceRun.currency) : money(r.target, priceRun.currency)}
+                  </div>,
+                  <div key={`${r.id}s`} className="py-1 text-[11.5px]" style={{ color: tone, borderTop: "1px solid rgba(255,255,255,0.04)" }} title={r.note || ""}>
+                    {r.state === "waiting" ? "waiting" : r.state === "setting" ? "setting in Shopify…" : r.state === "done" ? `✓ ${r.note}` : `not changed: ${(r.note || "").slice(0, 60)}`}
+                  </div>,
+                ]
+              })}
+            </div>
+          </div>
+        )
+      })()}
       {!loaded && <Notice tone="info">Loading the stores…</Notice>}
 
       {/* Filters only in the filter row (owner, 17 Dec 2026): one Store pick instead of a row of buttons */}

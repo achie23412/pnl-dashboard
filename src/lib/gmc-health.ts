@@ -432,7 +432,9 @@ export async function accessScopes(store: string): Promise<string[]> {
   return (j.access_scopes || []).map((s: { handle: string }) => s.handle)
 }
 
-export type ChangeKind = "draft" | "publish" | "price" | "title" | "image"
+// settings: variant (size) settings on a live product, e.g. charge taxes / continue selling (owner, 17 Dec 2026:
+// "count those size changes to feed %")
+export type ChangeKind = "draft" | "publish" | "price" | "title" | "image" | "settings"
 export interface ChangeRequest {
   store: string
   product_id: string

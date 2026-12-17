@@ -9,7 +9,7 @@
 // Exception: variants the USAdrop issue fixes made "sold out" (not in stock at USAdrop, owner 17 Dec 2026) keep "don't
 // sell when out of stock", or they would sell again.
 import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
-import { shopify, shopifyGql } from "./gmc-health"
+import { shopify, shopifyGql, feedRoom, logFeedChange } from "./gmc-health"
 import { getServiceClient } from "./supabase"
 
 type Pub = { id: string; name: string }
@@ -156,8 +156,8 @@ export async function applySettings(store: string, productIds: string[], limit =
   const failed: { id: string; error: string }[] = []
   const todo = productIds.slice(0, limit)
   type GV = { id: string; taxable: boolean; inventoryPolicy: string; inventoryQuantity: number | null; inventoryItem: { tracked: boolean } | null }
-  const read = async (gid: string) => (await shopifyGql<{ product: { title: string; variants: { nodes: GV[] } } | null }>(store,
-    `query($id: ID!) { product(id: $id) { title variants(first: 250) { nodes { id taxable inventoryPolicy inventoryQuantity inventoryItem { tracked } } } } }`, { id: gid })).product
+  const read = async (gid: string) => (await shopifyGql<{ product: { title: string; status: string; variants: { nodes: GV[] } } | null }>(store,
+    `query($id: ID!) { product(id: $id) { title status variants(first: 250) { nodes { id taxable inventoryPolicy inventoryQuantity inventoryItem { tracked } } } } }`, { id: gid })).product
   for (const id of todo) {
     const gid = gidOf(id)
     try {
@@ -166,6 +166,12 @@ export async function applySettings(store: string, productIds: string[], limit =
       // Sizes that stay sold out: set sold out by an issue fix, or counting stock and at 0 now (decided on this first read)
       const keep = new Set(p.variants.nodes.filter((v) => v.inventoryPolicy !== "CONTINUE" && (issueKeep.has(num(v.id)) || (v.inventoryItem?.tracked && (v.inventoryQuantity ?? 0) <= 0))).map((v) => num(v.id)))
       const bad = p.variants.nodes.filter((v) => v.taxable || (v.inventoryPolicy !== "CONTINUE" && !keep.has(num(v.id))))
+      // A live product's size settings count toward today's feed changes (owner, 17 Dec 2026): never over the 20% max
+      const live = p.status === "ACTIVE"
+      if (bad.length && live) {
+        const room = await feedRoom(store, id, "settings", "hard")
+        if (!room.ok) throw new Error(room.error)
+      }
       if (bad.length) {
         const r = await shopifyGql<{ productVariantsBulkUpdate: { userErrors: { message: string }[] } }>(store,
           `mutation($pid: ID!, $v: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $pid, variants: $v) { userErrors { message } } }`,
@@ -174,6 +180,7 @@ export async function applySettings(store: string, productIds: string[], limit =
         const after = await read(gid)
         const still = (after?.variants.nodes || []).filter((v) => v.taxable || (v.inventoryPolicy !== "CONTINUE" && !keep.has(num(v.id))))
         if (still.length) throw new Error(`read back: ${still.length} variant(s) still not right`)
+        if (live) await logFeedChange({ store, product_id: id, title: p.title, kind: "settings", old_value: `${bad.length} size(s): charge taxes on / stop selling at 0`, new_value: "charge taxes off, continue selling", reason: "Product settings: charge taxes off, continue selling on (owner, 17 Dec 2026)" })
       }
       done.push({ id, title: p.title, variants: bad.length, kept_sold_out: keep.size })
     } catch (e) { failed.push({ id, error: e instanceof Error ? e.message : String(e) }) }

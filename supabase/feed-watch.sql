@@ -18,4 +18,5 @@ alter table feed_snapshot enable row level security;
 
 -- feed_changes also logs photo changes
 alter table feed_changes drop constraint if exists feed_changes_kind_check;
-alter table feed_changes add constraint feed_changes_kind_check check (kind in ('price', 'title', 'draft', 'publish', 'image'));
+alter table feed_changes add constraint feed_changes_kind_check check (kind in ('price', 'title', 'draft', 'publish', 'image', 'settings'));
+-- 'settings' (17 Dec 2026): size settings on a live product (charge taxes / continue selling) count toward the feed limit
