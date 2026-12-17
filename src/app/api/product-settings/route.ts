@@ -3,9 +3,10 @@
 // GET ?store=<name>[&channels=0]: read-only scan of one store (or every store without ?store): products with charge taxes
 //   on or "continue selling" off, and live products missing a sales channel or catalog. Nothing changes.
 // POST { store, ids }: charge taxes off + continue selling on for those products (max 40 per call), read back. Owner only.
+// POST { store, ids, channels: true }: those live products onto every sales channel and catalog (max 40), read back.
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
-import { scanStore, scanSettings, applySettings } from "@/lib/product-settings"
+import { scanStore, scanSettings, applySettings, publishLiveEverywhere } from "@/lib/product-settings"
 import { SHOPIFY_STORES } from "@/lib/constants"
 
 export const dynamic = "force-dynamic"
@@ -28,12 +29,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
-  const body = (await req.json().catch(() => ({}))) as { store?: string; ids?: unknown[] }
+  const body = (await req.json().catch(() => ({}))) as { store?: string; ids?: unknown[]; channels?: boolean }
   if (!body.store || !SHOPIFY_STORES[body.store]) return NextResponse.json({ error: "Pick a store" }, { status: 400 })
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((x) => /^\d{6,}$/.test(x))
   if (!ids.length) return NextResponse.json({ error: "No product ids" }, { status: 400 })
   try {
-    return NextResponse.json(await applySettings(body.store, ids))
+    return NextResponse.json(body.channels ? await publishLiveEverywhere(body.store, ids) : await applySettings(body.store, ids))
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
