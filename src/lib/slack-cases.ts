@@ -413,7 +413,9 @@ const no = (v?: string) => /^(n|no|nee|false)\b/i.test(String(v || "").trim())
 
 // Internal people (Keano, customer service) vs the supplier, for the scorecard. SLACK_INTERNAL_USERS = "U…,U…"
 const INTERNAL = new Set([...(process.env.SLACK_INTERNAL_USERS || "").split(",").map((x) => x.trim()).filter(Boolean), "U0CQCVDPWTW" /* Angel */])
-export const isInternal = (user?: string) => !!user && (INTERNAL.has(user) || PEOPLE.get(user)?.side === "team")
+// Record first, then switch on once the list in sync_status "slack-people" is checked
+const PEOPLE_ON = false
+export const isInternal = (user?: string) => !!user && (INTERNAL.has(user) || (PEOPLE_ON && PEOPLE.get(user)?.side === "team"))
 
 // Who wrote a message in a supplier chat: our team or the supplier (owner, 17 Dec 2026: the owner's own "No dont ship
 // this one!" and "Also look for a different supplier" were read as USAdrop's answers, because only Angel was known).
@@ -426,32 +428,49 @@ const PEOPLE = new Map<string, SlackPerson>()
 let peopleLoadedAt = 0
 let ownTeam: string | null = null
 const SUPPLIER_WORDS = /usa\s?drop|ship\s?goods/i
-export async function knowPeople(users: (string | undefined)[]): Promise<{ learned: number; error?: string }> {
+// The profile Slack puts on every message a person writes (no extra scope needed)
+type MsgProfile = { display_name?: string; real_name?: string; name?: string; team?: string; is_restricted?: boolean; is_ultra_restricted?: boolean }
+type Writer = { user?: string; team?: string; user_team?: string; user_profile?: MsgProfile }
+let noUsersScope = false
+export async function knowPeople(msgs: Writer[]): Promise<{ learned: number; error?: string }> {
   const db = getServiceClient()
   if (Date.now() - peopleLoadedAt > 10 * 60 * 1000) {
     const { data } = await db.from("sync_status").select("result").eq("key", "slack-people").maybeSingle()
     for (const p of ((data?.result as { people?: SlackPerson[] } | null)?.people || [])) PEOPLE.set(p.id, p)
     peopleLoadedAt = Date.now()
   }
-  const todo = Array.from(new Set(users.filter((u): u is string => !!u && !PEOPLE.has(u) && !INTERNAL.has(u))))
+  const todo = Array.from(new Set(msgs.map((m) => m.user).filter((u): u is string => !!u && !PEOPLE.has(u) && !INTERNAL.has(u))))
   if (!todo.length) return { learned: 0 }
   let error: string | undefined
   let learned = 0
+  const judge = (id: string, name: string, team: string | null | undefined, guest: boolean, stranger: boolean) => {
+    const why = SUPPLIER_WORDS.test(name) ? "name" : stranger || (ownTeam && team && team !== ownTeam) ? "other company" : guest ? "guest" : ""
+    PEOPLE.set(id, { id, name, side: why ? "supplier" : "team", why: why || "member of our workspace", at: new Date().toISOString() })
+    learned++
+  }
   try {
     if (!ownTeam) ownTeam = String((await slackApi("auth.test", {}, false)).team_id || "") || null
     for (const id of todo.slice(0, 20)) {
-      const u = (await slackApi("users.info", { user: id }, false)).user as {
-        id: string; team_id?: string; name?: string; real_name?: string; is_bot?: boolean; is_restricted?: boolean; is_ultra_restricted?: boolean; is_stranger?: boolean
-        profile?: { display_name?: string; real_name?: string }
+      if (!noUsersScope) {
+        try {
+          const u = (await slackApi("users.info", { user: id }, false)).user as {
+            team_id?: string; name?: string; real_name?: string; is_restricted?: boolean; is_ultra_restricted?: boolean; is_stranger?: boolean
+            profile?: { display_name?: string; real_name?: string }
+          }
+          judge(id, [u.profile?.display_name, u.profile?.real_name || u.real_name, u.name].filter(Boolean).join(" / ").slice(0, 80), u.team_id, !!(u.is_restricted || u.is_ultra_restricted), !!u.is_stranger)
+          continue
+        } catch (e) {
+          if (!/missing_scope|not_allowed/.test(String(e))) throw e
+          noUsersScope = true // the app has no users:read: the message's own profile is used
+        }
       }
-      const name = [u.profile?.display_name, u.profile?.real_name || u.real_name, u.name].filter(Boolean).join(" / ").slice(0, 80)
-      const why = SUPPLIER_WORDS.test(name) ? "name" : u.is_stranger || (ownTeam && u.team_id && u.team_id !== ownTeam) ? "other company" : u.is_restricted || u.is_ultra_restricted ? "guest" : ""
-      PEOPLE.set(id, { id, name, side: why ? "supplier" : "team", why: why || "member of our workspace", at: new Date().toISOString() })
-      learned++
+      const m = msgs.find((x) => x.user === id && x.user_profile)
+      if (!m?.user_profile) continue // nothing known yet: stays "supplier" unless listed as team
+      const pr = m.user_profile
+      judge(id, [pr.display_name, pr.real_name, pr.name].filter(Boolean).join(" / ").slice(0, 80), pr.team || m.user_team || m.team, !!(pr.is_restricted || pr.is_ultra_restricted), false)
     }
   } catch (e) { error = e instanceof Error ? e.message : String(e) }
-  if (learned) await db.from("sync_status").upsert({ key: "slack-people", ran_at: new Date().toISOString(), ok: !error, result: { people: Array.from(PEOPLE.values()), ...(error ? { error } : {}) } }, { onConflict: "key" })
-  else if (error) await db.from("sync_status").upsert({ key: "slack-people", ran_at: new Date().toISOString(), ok: false, result: { people: Array.from(PEOPLE.values()), error } }, { onConflict: "key" })
+  if (learned || error) await db.from("sync_status").upsert({ key: "slack-people", ran_at: new Date().toISOString(), ok: !error, result: { people: Array.from(PEOPLE.values()), ...(error ? { error } : {}) } }, { onConflict: "key" })
   return { learned, error }
 }
 
@@ -626,7 +645,7 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   try {
     msgs = ((await slackApi("conversations.replies", { channel: c.channel, ts: c.ts, limit: 200, ...(c.data.read_until ? { oldest: c.data.read_until } : {}) }, false)).messages || []) as SlackMsg[]
   } catch (e) { return { changed: false, error: slackErr(e) } }
-  await knowPeople(msgs.map((m) => m.user)).catch(() => null)
+  await knowPeople(msgs as Writer[]).catch(() => null)
   let cur = c
   let changed = false
   const root = msgs.find((m) => m.ts === c.ts)

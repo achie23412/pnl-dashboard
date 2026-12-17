@@ -21,6 +21,7 @@ import { markSupplierCancelled } from "./supplier-cancels"
 type Supplier = "usadrop" | "shipgoods"
 type Msg = {
   ts: string; user?: string; bot_id?: string; subtype?: string; text?: string; thread_ts?: string; reply_count?: number; latest_reply?: string
+  team?: string; user_team?: string; user_profile?: { display_name?: string; real_name?: string; name?: string; team?: string; is_restricted?: boolean; is_ultra_restricted?: boolean }
   files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[]
 }
 type State = { since: string; done: Record<string, string[]> }
@@ -165,7 +166,7 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
         }
       }
       // Our team or the supplier: every writer is looked up first (the owner's messages are not the supplier's answers)
-      const who = await knowPeople(items.map((x) => x.m.user)).catch((e) => ({ learned: 0, error: String(e) }))
+      const who = await knowPeople(items.map((x) => x.m)).catch((e) => ({ learned: 0, error: String(e) }))
       if (who.error) errors.push(`who wrote it: ${who.error}`)
       const done = new Set(state.done[ch.id] || [])
       for (const { m, root } of items.sort((a, b) => Number(a.m.ts) - Number(b.m.ts))) {
