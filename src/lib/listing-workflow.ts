@@ -366,7 +366,10 @@ export async function shopifyPrices(store: string, productGids: string[]): Promi
 const SKIP_COLLECTION = /home ?page|sale|clearance|under\s*[$£€]?\d|gift|christmas|stocking|black friday|best ?seller|^best$/i
 type ColRule = { column: string; relation: string; condition: string }
 type StoreCol = { id: string; title: string; ruleSet: { appliedDisjunctively: boolean; rules: ColRule[] } | null }
-export async function addToCollections(store: string, productGid: string, listing: { title: string; productType: string; tags: string[] }, opts: { dry?: boolean } = {}): Promise<string> {
+// The pick only (nothing changes): which collections and tags. Used by the draft step and by the Product Launch fix,
+// which shows the pick first and then adds exactly those tags.
+export type CollectionPlan = { want: string[]; tags: string[]; manual: { id: string; title: string }[] } | { error: string }
+export async function planCollections(store: string, listing: { title: string; productType: string; tags: string[] }): Promise<CollectionPlan> {
   try {
     const data = await shopify(store, `{ collections(first: 250) { nodes { id title ruleSet { appliedDisjunctively rules { column relation condition } } } } }`, {})
     const usable = ((data.collections.nodes || []) as StoreCol[]).filter((c) => !SKIP_COLLECTION.test(c.title))
@@ -379,8 +382,8 @@ export async function addToCollections(store: string, productGid: string, listin
       if (c.ruleSet.appliedDisjunctively) for (const r of rules) options.push({ label: `"${c.title}" via tag ${r.condition}`, title: c.title, tags: [r.condition] })
       else options.push({ label: `"${c.title}" via tags ${rules.map((r) => r.condition).join(" + ")}`, title: c.title, tags: rules.map((r) => r.condition) })
     }
-    if (!options.length) return "collections: the store has no tag or hand-picked collections to sort into"
-    if (!process.env.ANTHROPIC_API_KEY) return "collections: ANTHROPIC_API_KEY missing"
+    if (!options.length) return { error: "the store has no tag or hand-picked collections to sort into" }
+    if (!process.env.ANTHROPIC_API_KEY) return { error: "ANTHROPIC_API_KEY missing" }
     const res = await new Anthropic().messages.create({
       model: "claude-sonnet-5-5",
       max_tokens: 300,
@@ -393,15 +396,28 @@ Return JSON only: {"pick": [1, 4]}`,
     const out = (res.content as Anthropic.ContentBlock[]).filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("")
     const picked = Array.from(new Set(((JSON.parse(out.match(/\{[\s\S]*\}/)?.[0] || "{}").pick || []) as unknown[]).map(Number)))
       .map((n) => options[n - 1]).filter((o): o is (typeof options)[number] => !!o).slice(0, 4)
-    if (!picked.length) return "collections: none matched, add it by hand"
-    const tags = Array.from(new Set(picked.flatMap((o) => o.tags || [])))
-    const want = Array.from(new Set(picked.map((o) => o.title)))
+    if (!picked.length) return { error: "none matched, add it by hand" }
+    return {
+      want: Array.from(new Set(picked.map((o) => o.title))),
+      tags: Array.from(new Set(picked.flatMap((o) => o.tags || []))),
+      manual: picked.filter((o) => o.collectionId).map((o) => ({ id: o.collectionId!, title: o.title })),
+    }
+  } catch (e) {
+    return { error: (e instanceof Error ? e.message : String(e)).slice(0, 200) }
+  }
+}
+
+export async function addToCollections(store: string, productGid: string, listing: { title: string; productType: string; tags: string[] }, opts: { dry?: boolean } = {}): Promise<string> {
+  try {
+    const plan = await planCollections(store, listing)
+    if ("error" in plan) return `collections: ${plan.error}`
+    const { tags, want } = plan
     if (opts.dry) return `collections: would add ${want.join(", ")}${tags.length ? ` (tags ${tags.join(", ")})` : ""}`
     if (tags.length) {
       const r = await shopify(store, `mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`, { id: productGid, tags })
       if (r.tagsAdd.userErrors?.length) return `collections: Shopify refused the tags (${r.tagsAdd.userErrors.map((e: { message: string }) => e.message).join("; ")}), add it by hand`
     }
-    for (const o of picked) if (o.collectionId) await shopify(store, `mutation($id: ID!, $p: [ID!]!) { collectionAddProducts(id: $id, productIds: $p) { userErrors { message } } }`, { id: o.collectionId, p: [productGid] })
+    for (const m of plan.manual) await shopify(store, `mutation($id: ID!, $p: [ID!]!) { collectionAddProducts(id: $id, productIds: $p) { userErrors { message } } }`, { id: m.id, p: [productGid] })
     // Read back: tag collections can take a moment to pick the product up
     let inNow: string[] = []
     for (let i = 0; i < 4; i++) {
@@ -420,6 +436,54 @@ Return JSON only: {"pick": [1, 4]}`,
   } catch (e) {
     return `collections: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
   }
+}
+
+// ── 6b. Collections back-check (owner, 17 Dec 2026: "Yes, add the check"): every Shopify draft is read on each Product
+// Launch load: is it in a gender collection (tag women / men) and in a category collection (tag women-… / men-…)?
+// "tagged" = it has the tag but Shopify hasn't sorted it yet (that takes ~2 minutes); "missing" = no tag, nothing will
+// put it there. A store without such tag collections isn't checked (never a guess).
+const GENDER_TAG = /^(women|men)$/i
+const CATEGORY_TAG = /^(women|men)-[a-z0-9-]+$/i
+type SortCols = { gender: Map<string, string[]>; category: Map<string, string[]> } // collection title -> its tags
+const sortCache = new Map<string, { at: number; v: SortCols }>()
+async function sortCollections(store: string): Promise<SortCols> {
+  const hit = sortCache.get(store)
+  if (hit && Date.now() - hit.at < 10 * 60000) return hit.v
+  const data = await shopify(store, `{ collections(first: 250) { nodes { id title ruleSet { appliedDisjunctively rules { column relation condition } } } } }`, {})
+  const v: SortCols = { gender: new Map(), category: new Map() }
+  for (const c of (data.collections.nodes || []) as StoreCol[]) {
+    if (SKIP_COLLECTION.test(c.title) || !c.ruleSet) continue
+    const rules = c.ruleSet.rules || []
+    if (!rules.length || !rules.every((r) => r.column === "TAG" && r.relation === "EQUALS")) continue
+    const tags = rules.map((r) => r.condition.toLowerCase())
+    if (tags.every((t) => GENDER_TAG.test(t))) v.gender.set(c.title, tags)
+    else if (tags.some((t) => CATEGORY_TAG.test(t))) v.category.set(c.title, tags)
+  }
+  sortCache.set(store, { at: Date.now(), v })
+  return v
+}
+export type ColState = "in" | "tagged" | "missing"
+export type ColCheck = { gender: ColState; category: ColState; in: string[] }
+export async function draftCollections(store: string, productGids: string[]): Promise<Record<string, ColCheck>> {
+  const sort = await sortCollections(store)
+  if (!sort.gender.size || !sort.category.size) return {}
+  const out: Record<string, ColCheck> = {}
+  const ids = productGids.map((g) => (g.startsWith("gid://") ? g : `gid://shopify/Product/${g}`))
+  const state = (inCols: string[], tags: string[], kind: Map<string, string[]>): ColState =>
+    inCols.some((t) => kind.has(t)) ? "in" : Array.from(kind.values()).some((ts) => ts.some((t) => tags.includes(t))) ? "tagged" : "missing"
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50)
+    const data = await shopify(store, `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id tags collections(first: 30) { nodes { title } } } } }`, { ids: chunk })
+    const nodes = (data.nodes || []) as ({ id: string; tags: string[]; collections: { nodes: { title: string }[] } } | null)[]
+    chunk.forEach((id, k) => {
+      const n = nodes[k]
+      if (!n?.collections) return
+      const inCols = n.collections.nodes.map((c) => c.title)
+      const tags = (n.tags || []).map((t) => t.toLowerCase())
+      out[id] = { gender: state(inCols, tags, sort.gender), category: state(inCols, tags, sort.category), in: inCols }
+    })
+  }
+  return out
 }
 
 // ── 2b. Second check: run the GMC/SOP check on the new listing and send every text problem back to Claude

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { addSizeChart } from "@/lib/size-chart"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, shopifyPrices, addToCollections, checkPhotos,
+  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, shopifyPrices, addToCollections, draftCollections, checkPhotos,
   PRODUCT_GONE, STORE_CLOSED, type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { linksOf, normLink } from "@/lib/opportunity-links"
@@ -86,6 +86,14 @@ async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Jo
           ;(j as Job & { shop_price?: { min: number; max: number } | null }).shop_price = pr[gid] ?? null
         }
       } catch (e) { errors.push(`${store} prices: ${e instanceof Error ? e.message : String(e)}`) }
+      // …and whether each is in its gender + category collection (Product Launch flags the ones that aren't)
+      try {
+        const cols = await draftCollections(store, drafts.map((j) => j.shopify_product_id!))
+        for (const j of drafts) {
+          const gid = j.shopify_product_id!.startsWith("gid://") ? j.shopify_product_id! : `gid://shopify/Product/${j.shopify_product_id}`
+          if (cols[gid]) (j as Job & { cols?: unknown }).cols = cols[gid]
+        }
+      } catch (e) { errors.push(`${store} collections: ${e instanceof Error ? e.message : String(e)}`) }
     }
   }
   const now = new Date().toISOString()

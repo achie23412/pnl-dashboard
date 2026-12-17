@@ -20,6 +20,7 @@ export type Job = {
   price: number | null
   error: string | null
   shopify_admin_url: string | null
+  shopify_product_id?: string | null // the API sends the whole row
   published_at: string | null
   notes: string | null
   // The price from its USAdrop quote (server, same rule as the draft step): 28-32% COGS, 4.95/9.95, max 70% off
@@ -28,6 +29,8 @@ export type Job = {
   idea?: LaunchIdea | null // the Product Ideas record (Product Launch ranks with it)
   quote?: { status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; sale: number | null; compare_at: number | null; currency: string | null; cogs_pct: number | null }
   shop_price?: { min: number; max: number } | null // Shopify drafts: the real variant prices, read on every load
+  // Shopify drafts: in a gender / category collection? ("tagged" = Shopify still sorting it, ~2 min; read on every load)
+  cols?: { gender: "in" | "tagged" | "missing"; category: "in" | "tagged" | "missing"; in: string[] } | null
 }
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]

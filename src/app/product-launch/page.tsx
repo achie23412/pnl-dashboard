@@ -68,6 +68,13 @@ function needsPrice(j: Job): boolean {
   return Math.abs(now - q.sale) >= 0.005
 }
 
+// Collections back-check (owner, 17 Dec 2026: "Yes, add the check"): a Shopify draft that isn't in its gender or its
+// category collection and doesn't have the tag for it either (so Shopify will never put it there). "tagged" = Shopify is
+// still sorting it (~2 minutes), not flagged. Read from Shopify on every load; stores without tag collections: no check.
+const colMissing = (j: Job): ("gender" | "category")[] =>
+  j.status !== "in_shopify" || !j.cols ? [] : (["gender", "category"] as const).filter((k) => j.cols![k] === "missing")
+const colLabel = (m: ("gender" | "category")[]) => (m.length === 2 ? "No collection" : m[0] === "gender" ? "No gender collection" : "No category collection")
+const colTip = (j: Job) => `Not in its ${colMissing(j).join(" and ")} collection in Shopify, and it doesn't have the tag that puts it there.\nIn now: ${j.cols?.in.join(", ") || "no collection"}.\nSort into collections (the store's to-do line) picks them, shows the pick, then adds the tags.`
 // No USAdrop quote yet: it can still go live (at the competitor-based price); Check all quotes sets the quote price later
 const noQuote = (j: Job) => !j.quote || j.quote.status === "waiting"
 // Where a product is on its way to live
@@ -244,6 +251,43 @@ export default function ProductLaunchPage() {
     load()
     return true
   }
+  // Sort into collections: the pick first (Claude, from the store's own tag collections: one gender + one category), shown
+  // in a confirm; then exactly those tags are added and the collections read back (the 17 Dec way for the 51 drafts).
+  // Drafts only, so no feed change.
+  const sortCols = async (key: string, store: string, list: Job[]) => {
+    const ids = list.map((j) => String(j.shopify_product_id || "").split("/").pop()!).filter((x) => /^\d{6,}$/.test(x))
+    if (!ids.length) return
+    setBusy(key)
+    setMsg({ text: `Picking collections for ${ids.length} draft${ids.length === 1 ? "" : "s"}…` })
+    const post = (body: unknown) => fetch("/api/product-settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ error: String(e) }))
+    type Plan = { id: string; title: string; result: string; plan?: { want: string[]; tags: string[] } | { error: string } }
+    const plans: Plan[] = []
+    for (let i = 0; i < ids.length; i += 15) {
+      const r = await post({ store, ids: ids.slice(i, i + 15), collections: true, dry: true })
+      if (r?.error) { setMsg({ text: `Couldn't pick collections: ${r.error}`, error: true }); setBusy(null); return }
+      plans.push(...((r.results || []) as Plan[]))
+    }
+    const ok = plans.filter((p) => p.plan && !("error" in p.plan) && p.plan.tags.length) as (Plan & { plan: { want: string[]; tags: string[] } })[]
+    const bad = plans.filter((p) => !ok.includes(p as (typeof ok)[number]))
+    if (!ok.length) { setMsg({ text: `No collection picked: ${bad.map((p) => `${p.title.slice(0, 40)}: ${p.result}`).join(" · ")}`, error: true }); setBusy(null); return }
+    const lines = ok.map((p, i) => `${i + 1}. ${p.title.slice(0, 55)} → ${p.plan.want.join(", ")}`).join("\n")
+    if (!window.confirm(`Put ${ok.length === 1 ? "this draft" : `these ${ok.length} drafts`} in ${store} into these collections?\n\n${lines}${bad.length ? `\n\nNo pick for ${bad.length}: ${bad.map((p) => p.title.slice(0, 40)).join(", ")}` : ""}\n\nOnly the tags for these collections are added; the drafts stay drafts (no feed change). Shopify takes about 2 minutes to sort them.`)) { setMsg(null); setBusy(null); return }
+    setMsg({ text: `Adding the tags to ${ok.length} draft${ok.length === 1 ? "" : "s"}…` })
+    const done: { title: string; missing: string[]; error?: string }[] = []
+    for (let i = 0; i < ok.length; i += 20) {
+      const r = await post({ store, tags: ok.slice(i, i + 20).map((p) => ({ id: p.id, tags: p.plan.tags, want: p.plan.want })) })
+      if (r?.error) { done.push(...ok.slice(i, i + 20).map((p) => ({ title: p.title, missing: p.plan.want, error: r.error }))); continue }
+      done.push(...((r.results || []) as { title: string; missing: string[]; error?: string }[]))
+    }
+    const failed = done.filter((d) => d.error)
+    const sorting = done.filter((d) => !d.error && d.missing.length)
+    setMsg({
+      text: `${done.length - failed.length} draft${done.length - failed.length === 1 ? "" : "s"} tagged${sorting.length ? `; Shopify is still sorting ${sorting.length} into ${Array.from(new Set(sorting.flatMap((d) => d.missing))).join(", ")} (about 2 minutes, then this page shows them as fine)` : ", collections read back from Shopify"}.${failed.length ? ` Not done: ${failed.map((d) => `${d.title.slice(0, 40)}: ${d.error}`).join(" · ")}` : ""}`,
+      error: failed.length > 0 && failed.length === done.length,
+    })
+    setBusy(null)
+    load()
+  }
   const resyncPrices = (key: string, store: string, list: Job[]) =>
     runPrices(key, store, list.map((j) => ({ id: j.id, store, title: titleOf(j), live: false, before: priceNow(j), target: j.quote?.sale ?? null })))
 
@@ -413,6 +457,10 @@ export default function ProductLaunchPage() {
         if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#ff6961" : "#94a3b8", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
         if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "approved, no Shopify draft yet (see why)", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
         if (s.unquoted) todo.push({ n: s.unquoted, step: 6, color: "#facc15", text: "ready but not quoted by USAdrop yet: they can go live, the price follows the quote", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
+        const unsorted = s.open.filter((j) => colMissing(j).length > 0)
+        if (unsorted.length) todo.push({ n: unsorted.length, step: 5, color: "#ff6961", text: `Shopify draft${unsorted.length === 1 ? "" : "s"} not in ${unsorted.length === 1 ? "its" : "their"} gender + category collection`, act: (
+          <Button size="sm" onClick={() => sortCols(`${s.store}|cols`, s.store, unsorted)} disabled={!!busy}>{busy === `${s.store}|cols` ? "Sorting…" : `Sort into collections (${unsorted.length})`}</Button>
+        ) })
         if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 4, color: "#ff6961", text: "not in stock at USAdrop: they won't go live, plan other products instead", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
         if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#64b5ff", text: "priced by USAdrop: put the new sale price on the draft", act: (
           <Button size="sm" onClick={() => resyncPrices(`${s.store}|price`, s.store, priceAll)} disabled={!!busy}>{busy === `${s.store}|price` ? "Setting prices…" : `Resync sale price (${priceAll.length})`}</Button>
@@ -480,6 +528,7 @@ export default function ProductLaunchPage() {
                           ))}
                         </div>
                       </div>
+                      {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
                       {/* Ready = the Shopify draft has USAdrop's quote price (read from Shopify on this load), or no quote yet */}
                       {noQuote(j) ? (
                         <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}
@@ -514,6 +563,7 @@ export default function ProductLaunchPage() {
                       <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]">
                         {img ? <img src={img} alt="" className="w-7 h-7 rounded object-cover flex-shrink-0" /> : <div className="w-7 h-7 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
+                        {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
                         <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>
                           {g.step === "price" ? <span title={`In Shopify now: ${money(priceNow(j), s.currency)}${j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005 ? ` to ${money(j.shop_price.max, s.currency)} (variants differ)` : ""}. USAdrop quote $${j.quote?.unit_usd ?? "?"} → ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).`}>{money(priceNow(j), s.currency)} → <span style={{ color: "#64b5ff" }}>{money(j.quote?.sale, s.currency)}</span></span> : money(priceNow(j), s.currency)}
                         </span>
