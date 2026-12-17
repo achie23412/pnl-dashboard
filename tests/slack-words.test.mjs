@@ -20,6 +20,14 @@ test("the customer's size isn't available", () => {
   }
 })
 
+test("a similar item offered instead = out of stock (#51097, #51071, 17 Dec 2026)", () => {
+  for (const t of [
+    "Hi @Angel, this is the closest similar style we could find to your product. Please confirm, or you can check with the customer.",
+    "May I ask if the customer has replied Can we ship this similar style",
+    "pls confirm similar product",
+  ]) assert.ok(stock(t), t)
+})
+
 test("normal answers are NOT read as out of stock", () => {
   for (const t of ["ship 16 Dec", "shipped UL756843338YP", "true to size, cotton", "we don't have the size chart yet", "price 14.70", "will resend tomorrow", "the max is 2 weeks"]) {
     assert.ok(!stock(t) && !sizeGone(t), t)

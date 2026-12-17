@@ -697,7 +697,9 @@ export async function rereadStockAnswers(): Promise<number> {
     await patchCase(c, { set: { Problem: "out of stock" }, status: "waiting_cs", note: "out of stock: customer is choosing", log: "same order is out of stock in its other case: no ship reminders, customer service asks the customer" })
     n++
   }
-  const open = (await openCases(["not_shipped", "order_quote"])).filter((c) => !c.data.stock_reread && !c.fields.some((f) => f.k === "Problem"))
+  // Read every open case's supplier lines again each time the word list grows (bump READ_V with the new words)
+  const READ_V = 2 // 2: "closest similar style", "ship this similar style" (17 Dec 2026)
+  const open = (await openCases(["not_shipped", "order_quote"])).filter((c) => (c.data.stock_reread as unknown) !== READ_V && !c.fields.some((f) => f.k === "Problem"))
   for (const c of open) {
     const S = SUPPLIER_NAME[c.supplier]
     const said = (c.history || []).filter((h) => h.by === S).map((h) => h.text.replace(/^[^:]*:\s*/, ""))
@@ -706,7 +708,7 @@ export async function rereadStockAnswers(): Promise<number> {
       const p = applyReplyTo(cur, parseWords(t), true, undefined)
       if (p?.set?.Problem) { cur = await patchCase(cur, { ...p, log: `read again (wider out-of-stock words): ${t.slice(0, 200)}`, needs_look: false }); n++; break }
     }
-    await db().from(T).update({ data: { ...cur.data, stock_reread: true } }).eq("id", cur.id)
+    await db().from(T).update({ data: { ...cur.data, stock_reread: READ_V } }).eq("id", cur.id)
   }
   return n
 }
