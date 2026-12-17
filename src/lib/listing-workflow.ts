@@ -357,38 +357,63 @@ export async function shopifyPrices(store: string, productGids: string[]): Promi
   return out
 }
 
-// ── 6. Collections: put a new draft in the store's matching hand-picked collections (gender + category, and
-// "New In" when the store has one). Rule-based (smart) collections pick products up by their own rules.
-// Home page, sale, price, gift and holiday collections are never chosen. Never throws.
+// ── 6. Collections: a new draft goes into its right collections at once (owner, 17 Dec 2026: "for the new products it
+// also goes to the right collections immediately"). The Google stores sort by tags: the gender collection ("Women",
+// "Men": tag women / men) and one category collection ("Women's Dresses": tag women-dresses). Claude picks from the
+// store's own collections; the product gets the tag(s) of each pick (hand-picked collections get the product added),
+// then the collections are read back from Shopify. Home page, sale, price, gift and holiday collections are never
+// chosen, and "New In"-type collections fill themselves. Never throws.
 const SKIP_COLLECTION = /home ?page|sale|clearance|under\s*[$£€]?\d|gift|christmas|stocking|black friday|best ?seller|^best$/i
-export async function addToCollections(store: string, productGid: string, listing: { title: string; productType: string; tags: string[] }): Promise<string> {
+type ColRule = { column: string; relation: string; condition: string }
+type StoreCol = { id: string; title: string; ruleSet: { appliedDisjunctively: boolean; rules: ColRule[] } | null }
+export async function addToCollections(store: string, productGid: string, listing: { title: string; productType: string; tags: string[] }, opts: { dry?: boolean } = {}): Promise<string> {
   try {
-    const data = await shopify(store, `{ collections(first: 250) { nodes { id title ruleSet { appliedDisjunctively } } } }`, {})
-    const all = (data.collections.nodes || []) as { id: string; title: string; ruleSet: unknown }[]
-    const manual = all.filter((c) => !c.ruleSet && !SKIP_COLLECTION.test(c.title))
-    if (!manual.length) return "collections: the store only has rule-based collections (they add products by their own rules)"
+    const data = await shopify(store, `{ collections(first: 250) { nodes { id title ruleSet { appliedDisjunctively rules { column relation condition } } } } }`, {})
+    const usable = ((data.collections.nodes || []) as StoreCol[]).filter((c) => !SKIP_COLLECTION.test(c.title))
+    // One option per way in: a hand-picked collection, or the tag(s) that put the product in a tag collection
+    const options: { label: string; title: string; collectionId?: string; tags?: string[] }[] = []
+    for (const c of usable) {
+      if (!c.ruleSet) { options.push({ label: `"${c.title}" (hand-picked)`, title: c.title, collectionId: c.id }); continue }
+      const rules = c.ruleSet.rules || []
+      if (!rules.length || !rules.every((r) => r.column === "TAG" && r.relation === "EQUALS")) continue // fills itself (price, title, …)
+      if (c.ruleSet.appliedDisjunctively) for (const r of rules) options.push({ label: `"${c.title}" via tag ${r.condition}`, title: c.title, tags: [r.condition] })
+      else options.push({ label: `"${c.title}" via tags ${rules.map((r) => r.condition).join(" + ")}`, title: c.title, tags: rules.map((r) => r.condition) })
+    }
+    if (!options.length) return "collections: the store has no tag or hand-picked collections to sort into"
     if (!process.env.ANTHROPIC_API_KEY) return "collections: ANTHROPIC_API_KEY missing"
     const res = await new Anthropic().messages.create({
       model: "claude-sonnet-5-5",
       max_tokens: 300,
-      system: `You sort a new fashion product into a store's collections. Pick ONLY from the list, using the exact titles.
-Pick: the gender collection (e.g. "Women" or "Men") if it exists, the one category collection that matches the product (e.g. "Women's Dresses"), and "New In" if it exists.
+      system: `You sort a new fashion product into a store's collections. Pick ONLY option numbers from the list.
+Pick: the gender collection ("Women" or "Men"; both only for a unisex product) and the ONE category collection that matches the product (e.g. "Women's Dresses"); when a collection has several tags, pick the tag that fits the product.
 Never pick a collection for the other gender or a different product category. If nothing fits a step, skip it.
-Return JSON only: {"collections": ["...", "..."]}`,
-      messages: [{ role: "user", content: `Product title: ${listing.title}\nProduct type: ${listing.productType || "-"}\nTags: ${listing.tags.slice(0, 20).join(", ") || "-"}\n\nCollections:\n${manual.map((c) => `- ${c.title}`).join("\n")}` }],
+Return JSON only: {"pick": [1, 4]}`,
+      messages: [{ role: "user", content: `Product title: ${listing.title}\nProduct type: ${listing.productType || "-"}\n\nOptions:\n${options.map((o, i) => `${i + 1}. ${o.label}`).join("\n")}` }],
     } as unknown as Anthropic.MessageCreateParamsNonStreaming)
     const out = (res.content as Anthropic.ContentBlock[]).filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("")
-    const picked = ((JSON.parse(out.match(/\{[\s\S]*\}/)?.[0] || "{}").collections || []) as string[])
-      .map((t) => manual.find((c) => c.title.toLowerCase() === String(t).trim().toLowerCase()))
-      .filter((c): c is (typeof manual)[number] => !!c)
-      .slice(0, 4)
+    const picked = Array.from(new Set(((JSON.parse(out.match(/\{[\s\S]*\}/)?.[0] || "{}").pick || []) as unknown[]).map(Number)))
+      .map((n) => options[n - 1]).filter((o): o is (typeof options)[number] => !!o).slice(0, 4)
     if (!picked.length) return "collections: none matched, add it by hand"
-    const done: string[] = []
-    for (const c of picked) {
-      const r = await shopify(store, `mutation($id: ID!, $p: [ID!]!) { collectionAddProducts(id: $id, productIds: $p) { userErrors { message } } }`, { id: c.id, p: [productGid] })
-      if (!r.collectionAddProducts.userErrors?.length) done.push(c.title)
+    const tags = Array.from(new Set(picked.flatMap((o) => o.tags || [])))
+    const want = Array.from(new Set(picked.map((o) => o.title)))
+    if (opts.dry) return `collections: would add ${want.join(", ")}${tags.length ? ` (tags ${tags.join(", ")})` : ""}`
+    if (tags.length) {
+      const r = await shopify(store, `mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`, { id: productGid, tags })
+      if (r.tagsAdd.userErrors?.length) return `collections: Shopify refused the tags (${r.tagsAdd.userErrors.map((e: { message: string }) => e.message).join("; ")}), add it by hand`
     }
-    return done.length ? `collections: ${done.join(", ")}` : "collections: Shopify refused, add it by hand"
+    for (const o of picked) if (o.collectionId) await shopify(store, `mutation($id: ID!, $p: [ID!]!) { collectionAddProducts(id: $id, productIds: $p) { userErrors { message } } }`, { id: o.collectionId, p: [productGid] })
+    // Read back: tag collections can take a moment to pick the product up
+    let inNow: string[] = []
+    for (let i = 0; i < 4; i++) {
+      const d = await shopify(store, `query($id: ID!) { product(id: $id) { collections(first: 30) { nodes { title } } } }`, { id: productGid })
+      inNow = ((d.product?.collections?.nodes || []) as { title: string }[]).map((c) => c.title)
+      if (want.every((t) => inNow.includes(t))) break
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+    const missing = want.filter((t) => !inNow.includes(t))
+    return missing.length
+      ? `collections: ${want.filter((t) => inNow.includes(t)).join(", ") || "none yet"}; NOT yet in ${missing.join(", ")}${tags.length ? ` (tags ${tags.join(", ")} added)` : ""}`
+      : `collections: ${want.join(", ")} (read back)`
   } catch (e) {
     return `collections: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
   }

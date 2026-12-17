@@ -90,6 +90,9 @@ export function buildShopifyPayload(src: SourceProduct, store: string, rule: Pri
       sku: v.sku || undefined,
       grams: v.grams ?? undefined,
       inventory_management: null,
+      // Every product, every store (owner, 17 Dec 2026): charge taxes off, continue selling when out of stock on
+      taxable: false,
+      inventory_policy: "continue",
     }
   })
   return {

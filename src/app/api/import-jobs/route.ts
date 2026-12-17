@@ -43,6 +43,7 @@ async function launchPrice(store: string, sourceUrl: string, src: SourceProduct,
   return { launch: { price, compareAt }, note: `price ${price.toFixed(2)} ${store$} = competitor price ${srcP} ${cur} in ${store$} (${conv.toFixed(2)}), rounded to the nearest 4.95/9.95, stand-in (no USAdrop quote yet; the 30% COGS rule takes over once quoted)${compareAt ? `, compare-at ${compareAt.toFixed(2)}` : ", no compare-at"}`, unitUsd: null }
 }
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
+import { addToCollections } from "@/lib/listing-workflow"
 
 export const maxDuration = 60
 
@@ -218,10 +219,14 @@ export async function POST(req: NextRequest) {
       // Quoted: the quote becomes this product's USAdrop price, so COGS is right from the first order
       if (!res.existed && lp.unitUsd) await db.from("usadrop_prices").upsert({ store: job.store, product_id: res.productId, title: body.product.title, price_usd: lp.unitUsd, updated_at: new Date().toISOString(), updated_by: "import-quote" }, { onConflict: "store,product_id" }).then(() => null, () => null)
       // Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the import.
+      // The right collections at once (owner, 17 Dec 2026): gender + category, read back. Never fails the import.
+      let cols = ""
       if (!res.existed) {
         await fetchSourceJson(job.source_url)
           .then((src) => linkVariantImages(job.store, res.productId, src))
           .catch(() => null)
+        const srcTags = Array.isArray(body.product.tags) ? body.product.tags : String(body.product.tags || "").split(",").map((t: string) => t.trim()).filter(Boolean)
+        cols = await addToCollections(job.store, `gid://shopify/Product/${res.productId}`, { title: body.product.title, productType: body.product.product_type || "", tags: srcTags })
       }
       const { data: done } = await db
         .from("import_jobs")
@@ -231,7 +236,7 @@ export async function POST(req: NextRequest) {
         .single()
       if (job.opportunity_id) {
         await db.from("opportunities").update({ status: "imported", updated_at: new Date().toISOString() }).eq("id", job.opportunity_id)
-        await addHistory(db, job.opportunity_id, "importing", "imported", res.existed ? `Product already existed in ${job.store} (same handle); linked ${res.productId}, nothing duplicated.` : `Imported as DRAFT into ${job.store}: ${res.productId} · ${lp.note}.`)
+        await addHistory(db, job.opportunity_id, "importing", "imported", res.existed ? `Product already existed in ${job.store} (same handle); linked ${res.productId}, nothing duplicated.` : `Imported as DRAFT into ${job.store}: ${res.productId} · ${lp.note}${cols ? ` · ${cols}` : ""}.`)
       }
       return NextResponse.json({ job: done, existed: res.existed })
     } catch (e: unknown) {
