@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     }
     const [data, sw] = await Promise.all([usadropOrderCosts(from, to), loadUsadropSwitch()])
     // line items stay server-side (same answer size as before)
-    const orders = data.orders.map((o) => ({ store: o.store, date: o.date, order: o.order, cogs_usd: o.cogs_usd, quoted: o.quoted, unquoted: o.unquoted, invoiced: !!o.invoiced, quote_order: !!o.quote_order, paid_quote: !!o.paid_quote, estimate_usd: o.estimate_usd ?? null, shipped: !!o.shipped, fulfillment: o.fulfillment || null, needs_quote: !!o.needs_quote }))
+    const orders = data.orders.map((o) => ({ store: o.store, date: o.date, order: o.order, cogs_usd: o.cogs_usd, quoted: o.quoted, unquoted: o.unquoted, invoiced: !!o.invoiced, quote_order: !!o.quote_order, paid_quote: !!o.paid_quote, estimate_usd: o.estimate_usd ?? null, shipped: !!o.shipped, fulfillment: o.fulfillment || null, needs_quote: !!o.needs_quote, ...(o.supplier_cancelled ? { supplier_cancelled: true, financial: o.financial || null, shopify_id: o.shopify_id } : {}) }))
     return NextResponse.json({ switch: sw, stores: Object.keys(sw), sheet: usadropSheetUrl(), ...data, orders })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })

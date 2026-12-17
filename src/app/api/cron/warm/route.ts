@@ -3,6 +3,7 @@ import { createSession, SESSION_COOKIE } from "@/lib/session"
 import { daysAgo } from "@/lib/product-complaints"
 import { syncShipgoods } from "@/lib/shipgoods-store"
 import { syncProductCatalog } from "@/lib/shipgoods"
+import { checkRefunds } from "@/lib/refund-control"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -17,9 +18,12 @@ export async function GET(req: NextRequest) {
   }
   // First save the last 7 days of ShipGoods costs (~2 pages), so the catalogs below read them
   // from the database instead of the slow ShipGoods API
-  const [sync, catalogSync] = await Promise.all([
+  // Refunds done in Shopify leave every list and to-do within the hour (owner, 17 Dec 2026: W&F #1125 was refunded but
+  // the home page still said "Refund 1 threat case"; the full check only ran once a day at 07:00)
+  const [sync, catalogSync, refunds] = await Promise.all([
     syncShipgoods(daysAgo(6), daysAgo(0), 15000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     syncProductCatalog().catch((e) => ({ synced: 0, error: e instanceof Error ? e.message : String(e) })),
+    checkRefunds(60, { olderThanMin: 30 }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
   ])
   const origin = req.nextUrl.origin
   const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
@@ -44,5 +48,5 @@ export async function GET(req: NextRequest) {
       return { url: u.replace(/from=.*$/, "90 days"), error: e instanceof Error ? e.message : String(e) }
     }
   }))
-  return NextResponse.json({ sync, catalogSync, warmed: results })
+  return NextResponse.json({ sync, catalogSync, refunds, warmed: results })
 }

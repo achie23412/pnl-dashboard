@@ -26,7 +26,11 @@ export type IssueInput = {
   gmcIssues?: { store: string; offer_id: string; title: string | null; issue_code: string; description: string | null }[] | null
   priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null }[] | null
   priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean }[] | null
-  usadrop?: { sheet: string | null; missing: { store: string; handle: string; title: string; variant: string; qty: number }[] } | null
+  usadrop?: {
+    sheet: string | null; missing: { store: string; handle: string; title: string; variant: string; qty: number }[]
+    // Orders USAdrop said in Slack it cancelled (supplier-cancels.ts) that Shopify still shows as not cancelled
+    orders?: { store: string; order: string; date: string; supplier_cancelled?: boolean; financial?: string | null; shopify_id?: string | null }[]
+  } | null
 }
 
 const hash = (s: string) => {
@@ -473,6 +477,23 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       fix: "1. Open Price Ladder. 2. Press Next step on each ready product.",
       href: "/price-ladder",
       hrefLabel: "Price Ladder",
+    })
+  }
+
+  // ---- USAdrop cancelled the order, Shopify still shows it paid (owner, 17 Dec 2026: #1169) ----
+  // The supplier case is closed (nothing ships), so only the customer's money is left: refund or cancel it in Shopify.
+  const supplierCancelled = (input.usadrop?.orders || []).filter((o) => o.supplier_cancelled && o.financial !== "REFUNDED" && o.financial !== "VOIDED")
+  for (const [store, xs] of Array.from(byStore(supplierCancelled))) {
+    out.push({
+      key: keyOf("supplier-cancelled", store, xs.map((o) => o.order)),
+      title: `Refund ${plural(xs.length, "order")} USAdrop cancelled`,
+      why: `USAdrop cancelled ${list(xs.map((o) => `${o.order} (${o.date})`))} and won't ship it, but Shopify still shows it as ${list(Array.from(new Set(xs.map((o) => (o.financial || "paid").toLowerCase().replace(/_/g, " ")))))}.`,
+      source: "USAdrop message in Slack (#usadrop-open-orders)",
+      priority: "high",
+      store,
+      fix: "Cancel the order in Shopify with a full refund (Orders → the order → More actions → Cancel order), or if one item should still ship, tell USAdrop in Slack and refund only the cancelled item. The to-do clears itself once Shopify shows it refunded or cancelled.",
+      href: "/refunds?open=1",
+      hrefLabel: "Refunds",
     })
   }
 

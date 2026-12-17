@@ -104,14 +104,20 @@ type RefundRow = {
 // Shopify is the truth: when an order was refunded there (also by hand, also while the refund
 // still waited for the Owner), the refund becomes "refunded" with Shopify's date and amount.
 // A waiting refund with nothing refunded yet stays waiting (the money shouldn't have gone out).
-export async function checkRefunds(limit = 40): Promise<{ checked: number; notRefunded: number; refunded: number }> {
+// opts.ids: only these rows (the home to-dos recheck the refunds they would show, owner 17 Dec 2026: "this is already
+// done... should be synced automatically to the full dashboard"); opts.olderThanMin: skip rows checked more recently.
+export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThanMin?: number } = {}): Promise<{ checked: number; notRefunded: number; refunded: number }> {
   const db = getServiceClient()
   const since = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10)
-  const { data } = await db
+  if (opts.ids && !opts.ids.length) return { checked: 0, notRefunded: 0, refunded: 0 }
+  let q = db
     .from("cs_refunds")
     .select("id,store,shopify_order_id,amount,approval_status,shopify_status,created_at,refund_date")
     .gte("refund_date", since)
     .neq("shopify_status", "refunded")
+  if (opts.ids) q = q.in("id", opts.ids)
+  if (opts.olderThanMin) q = q.or(`shopify_checked_at.is.null,shopify_checked_at.lt.${new Date(Date.now() - opts.olderThanMin * 60000).toISOString()}`)
+  const { data } = await q
     .order("shopify_checked_at", { ascending: true, nullsFirst: true }) // least recently checked first
     .limit(limit)
   const rows = (data || []) as RefundRow[]

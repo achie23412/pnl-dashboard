@@ -4,6 +4,8 @@ import { syncOneThread } from "@/lib/slack-sync"
 import { onThreadEvent } from "@/lib/slack-cases"
 import { syncPriceSlack } from "@/lib/price-slack"
 import { syncQcSlack } from "@/lib/qc-trigger"
+import { readSupplierChannels, isSupplierOrderChannel, isPersonMsg } from "@/lib/slack-channel-read"
+import { pushAll } from "@/lib/case-run"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -22,7 +24,7 @@ function verified(raw: string, ts: string | null, sig: string | null): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-type Ev = { type?: string; subtype?: string; bot_id?: string; channel?: string; ts?: string; thread_ts?: string; reaction?: string; item?: { type?: string; channel?: string; ts?: string } }
+type Ev = { type?: string; subtype?: string; bot_id?: string; user?: string; channel?: string; ts?: string; thread_ts?: string; reaction?: string; item?: { type?: string; channel?: string; ts?: string } }
 
 export async function POST(req: Request) {
   const raw = await req.text()
@@ -34,8 +36,16 @@ export async function POST(req: Request) {
   // Slack retries when we were slow; the first delivery already did the work
   if (req.headers.get("x-slack-retry-num")) return NextResponse.json({ ok: true, retry: true })
   const e = body.event || {}
+  // A new message (not in a thread) in a supplier order chat: it may be about an order's case (owner, 17 Dec 2026:
+  // "#1169 … we cancelled it as requested" was a new message, and the case kept chasing USAdrop)
+  if (e.type === "message" && isPersonMsg(e) && e.channel && (!e.thread_ts || e.thread_ts === e.ts)) {
+    if (!(await isSupplierOrderChannel(e.channel))) return NextResponse.json({ ok: true, ignored: "not a supplier order chat" })
+    const r = await readSupplierChannels(e.channel).catch((err) => ({ error: String(err) }))
+    if ((r as { applied?: number }).applied) await pushAll().catch(() => null)
+    return NextResponse.json({ ok: true, channel_message: r })
+  }
   let channel: string | undefined, threadTs: string | undefined
-  if (e.type === "message" && !e.bot_id && !e.subtype && e.thread_ts && e.thread_ts !== e.ts) { channel = e.channel; threadTs = e.thread_ts }
+  if (e.type === "message" && isPersonMsg(e) && e.thread_ts && e.thread_ts !== e.ts) { channel = e.channel; threadTs = e.thread_ts }
   if ((e.type === "reaction_added" || e.type === "reaction_removed") && e.item?.type === "message") { channel = e.item.channel; threadTs = e.item.ts }
   if (!channel || !threadTs) return NextResponse.json({ ok: true, ignored: e.type || body.type })
   // A supplier case (slack_cases): read its thread now and mirror Price Deductions / Quality Checks; else the old threads
@@ -45,5 +55,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, case: c })
   }
   const r = await syncOneThread(channel, threadTs).catch((err) => ({ found: true, errors: [String(err)] }))
-  return NextResponse.json({ ok: true, ...r })
+  // A reply in a person's thread (not a case) in a supplier order chat: read it like a channel message
+  let cm: unknown = null
+  if (e.type === "message" && (await isSupplierOrderChannel(channel).catch(() => false))) {
+    cm = await readSupplierChannels(channel).catch((err) => ({ error: String(err) }))
+    if ((cm as { applied?: number }).applied) await pushAll().catch(() => null)
+  }
+  return NextResponse.json({ ok: true, ...r, ...(cm ? { channel_message: cm } : {}) })
 }

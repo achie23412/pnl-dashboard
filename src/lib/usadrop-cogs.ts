@@ -16,6 +16,7 @@ import { fetchOrders } from "@/lib/shipgoods"
 import { quotedLineCosts } from "@/lib/quoted-cogs"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
 import { loadNotOurs, notOursKey } from "@/lib/usadrop-not-ours"
+import { loadSupplierCancels, cancelKey } from "@/lib/supplier-cancels"
 
 // Orders ShipGoods billed (store|order number), also after a store's switch: those were shipped by
 // ShipGoods after all, so their real bill counts and they get no USAdrop estimate (never both).
@@ -62,6 +63,10 @@ export type UsadropOrderCost = {
   // not paid (no invoice), USAdrop didn't quote this order, and at least one item has no USAdrop price (counts $0).
   // An order whose every item has a USAdrop price (the locked first price) has a final COGS: not on the list.
   needs_quote?: boolean
+  // Owner, 17 Dec 2026: USAdrop said in Slack it cancelled this order (supplier-cancels.ts) and it wasn't billed, paid or
+  // shipped: no COGS and nothing to quote. financial = Shopify's payment status, for the "still paid in Shopify" to-do.
+  supplier_cancelled?: boolean
+  financial?: string | null
   items: UsadropLine[]
 }
 
@@ -170,7 +175,9 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
   const quoteSig = `${orderQuotes.size}:${Array.from(orderQuotes.values()).reduce((m, q) => { const t = q.paid_at && q.paid_at > (q.quoted_at || "") ? q.paid_at : q.quoted_at || ""; return t > m ? t : m }, "")}`
   // Orders marked "not a USAdrop order" (paid/shipped via ShipGoods): never USAdrop COGS, never "not quoted"
   const notOurs = await loadNotOurs().catch(() => ({ rows: [], set: new Set<string>() }))
-  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}|${billed.sig}|${quoteSig}|${Array.from(notOurs.set).sort().join(",")}`
+  // Orders USAdrop said it cancelled (read from Slack)
+  const cancels = await loadSupplierCancels().catch(() => ({ rows: [], set: new Set<string>() }))
+  const ck = `${start}|${to}|${stores.map((s) => `${s}${sw[s].order}`).join(",")}|${priceSig}|${billed.sig}|${quoteSig}|${Array.from(notOurs.set).sort().join(",")}|${Array.from(cancels.set).sort().join(",")}`
   const hit = orderCache.get(ck)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data
   if (orderCache.size > 50) orderCache = new Map()
@@ -209,6 +216,9 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
           // Refunded before it shipped: USAdrop never buys or ships it, so there is no cost and nothing to quote
           const ful0 = o.displayFulfillmentStatus || ""
           if ((o.displayFinancialStatus === "REFUNDED" || o.displayFinancialStatus === "VOIDED") && ful0 !== "FULFILLED" && ful0 !== "PARTIALLY_FULFILLED") continue
+          // Cancelled at USAdrop, and not billed, paid or shipped: USAdrop never buys it, so no cost and no quote
+          const cancelledThere = cancels.set.has(cancelKey(store, o.name)) && !billed.map.has(invoiceKey(store, o.name)) &&
+            !orderQuotes.get(invoiceKey(store, o.name))?.paid_at && ful0 !== "FULFILLED" && ful0 !== "PARTIALLY_FULFILLED"
           let cost = 0, quoted = 0, unquoted = 0
           const items: UsadropLine[] = []
           for (const li of o.lineItems.nodes) {
@@ -223,6 +233,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
             if (quote != null) { cost += quote * qty; quoted += qty; items.push({ ...line, cost_usd: r2(quote * qty), quoted: true }); continue }
             unquoted += qty
             items.push({ ...line, cost_usd: 0, quoted: false })
+            if (cancelledThere) continue
             const mk = `${store}|${handle}|${norm(variant)}`
             const m = missing.get(mk) || { store, handle, title: li.title, variant, qty: 0 }
             m.qty += qty
@@ -230,6 +241,10 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
           }
           const ful = o.displayFulfillmentStatus || null
           const shipped = ful === "FULFILLED" || ful === "PARTIALLY_FULFILLED"
+          if (cancelledThere) {
+            orders.push({ store, date: d, order: o.name, shopify_id: o.legacyResourceId ? String(o.legacyResourceId) : null, cogs_usd: 0, quoted, unquoted: 0, items: items.map((li) => ({ ...li, cost_usd: 0 })), fulfillment: ful, shipped, needs_quote: false, supplier_cancelled: true, financial: o.displayFinancialStatus || null })
+            continue
+          }
           const bill = billed.map.get(invoiceKey(store, o.name))
           if (bill != null) {
             // Spread the bill over the items by their estimated share, so per-product costs add up to the bill

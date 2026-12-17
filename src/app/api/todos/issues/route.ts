@@ -1,6 +1,7 @@
 // GET → { auto: AutoTodo & {done} } — what the dashboard pages flag, as to-dos.
 // Reuses the pages' own data routes (same rules as the pages), with the caller's login cookie.
 // The slow ones (ShipGoods, Shopify disputes, CommsLayer) are kept 10 minutes per server.
+import { checkRefunds } from "@/lib/refund-control"
 import { NextRequest, NextResponse } from "next/server"
 import { checkChannels } from "@/lib/slack-channels"
 import { getServiceClient } from "@/lib/supabase"
@@ -44,6 +45,17 @@ export async function GET(req: NextRequest) {
   const origin = new URL(req.url).origin
   const cookie = req.headers.get("cookie") || ""
   const db = getServiceClient()
+
+  // The refunds these to-dos would show are checked in Shopify first (at most 8 s), so a refund done there a minute
+  // ago never shows as a to-do (owner, 17 Dec 2026: "this is already done... should be synced automatically")
+  const open = await db.from("cs_refunds").select("id").gte("refund_date", daysAgo(45)).neq("shopify_status", "refunded")
+    .or("approval_status.eq.flagged,shopify_status.in.(not_refunded,partial,checking,pending)").limit(40)
+  if (open.data?.length) {
+    await Promise.race([
+      checkRefunds(40, { ids: open.data.map((r) => Number(r.id)), olderThanMin: 5 }).catch(() => null),
+      new Promise((r) => setTimeout(r, 8000)),
+    ])
+  }
 
   const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop, addressSent, slack] = await Promise.all([
     db.from("todos").select("auto_key").like("auto_key", "slack:overcharge:%").limit(5000),

@@ -589,7 +589,7 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   let cur = c
   let changed = false
   const root = msgs.find((m) => m.ts === c.ts)
-  const replies = msgs.filter((m) => m.ts !== c.ts && !m.bot_id && !m.subtype && m.user && (!c.data.read_until || Number(m.ts) > Number(c.data.read_until)))
+  const replies = msgs.filter((m) => m.ts !== c.ts && !m.bot_id && (!m.subtype || m.subtype === "file_share" || m.subtype === "thread_broadcast") && m.user && (!c.data.read_until || Number(m.ts) > Number(c.data.read_until)))
   for (const m of replies) {
     const fromSupplier = !isInternal(m.user)
     const at = new Date(Number(m.ts) * 1000).toISOString()
