@@ -3,8 +3,10 @@ import { addSizeChart } from "@/lib/size-chart"
 import { getServiceClient } from "@/lib/supabase"
 import {
   WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, addToCollections, checkPhotos,
-  type SourceProduct, type GeneratedListing,
+  PRODUCT_GONE, STORE_CLOSED, type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
+import { linksOf, normLink } from "@/lib/opportunity-links"
+import { addHistory } from "@/lib/opportunity-db"
 import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange } from "@/lib/gmc-health"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
@@ -185,10 +187,60 @@ async function askQuotes(jobs: Pick<Job, "id" | "store" | "source_url">[]): Prom
   return added
 }
 
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "") } catch { return u } }
+
+// The Product Ideas idea this job came from (same store + link), if any
+async function ideaFor(store: string, url: string) {
+  const { data } = await getServiceClient().from("opportunities").select("id,status,source_url,evidence").eq("target_store", store).eq("source_url", url).limit(1)
+  return ((data || [])[0] || null) as { id: number; status: string; source_url: string | null; evidence: { url?: string | null; last_seen?: string | null; bestseller_rank?: number | null }[] | null } | null
+}
+
+// The job and its idea move to another link together, so Product Ideas keeps following the job
+async function moveIdeaLink(store: string, from: string, to: string, why: string) {
+  const idea = await ideaFor(store, from).catch(() => null)
+  if (!idea) return
+  await getServiceClient().from("opportunities").update({ source_url: to, updated_at: new Date().toISOString() }).eq("id", idea.id)
+  await addHistory(getServiceClient(), idea.id, idea.status, idea.status, why).catch(() => {})
+}
+
+// The source product. When its link is gone (404) or its store is closed (owner, 17 Dec 2026: "why did you choose these
+// two if they're unavailable"), the same product is read from a competitor that still sells it: the idea's other links
+// first (most recently seen first), then the same photo / title at stores read in the last 2 days. The job and its idea
+// move to that link and the competitor's price comes from there. Only when no one has it any more is it an error.
+async function sourceOrSame(job: Job): Promise<SourceProduct> {
+  try {
+    return await fetchSourceProduct(job.source_url)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (!msg.startsWith(PRODUCT_GONE) && !msg.startsWith(STORE_CLOSED)) throw e
+    const idea = await ideaFor(job.store, job.source_url).catch(() => null)
+    const same = await sameProductElsewhere(job.source_url, job.store).catch(() => [])
+    const tried = new Set([normLink(job.source_url)])
+    const cands = [...(idea ? linksOf(idea) : []), ...same.map((x) => x.url)]
+      .filter((u) => { const k = normLink(u); if (tried.has(k)) return false; tried.add(k); return true })
+      .slice(0, 6)
+    const failed = [`${hostOf(job.source_url)} (${msg.startsWith(STORE_CLOSED) ? "store closed" : "404"})`]
+    for (const url of cands) {
+      try {
+        const p = await fetchSourceProduct(url)
+        p.switchedFrom = job.source_url
+        await getServiceClient().from("listing_jobs").update({ source_url: url }).eq("id", job.id)
+        await moveIdeaLink(job.store, job.source_url, url, `Product Importer: ${hostOf(job.source_url)} no longer has this product, so it is read from ${hostOf(url)} (same product).`)
+        job.source_url = url
+        return p
+      } catch (e2) {
+        const m = e2 instanceof Error ? e2.message : String(e2)
+        failed.push(`${hostOf(url)} (${m.startsWith(STORE_CLOSED) ? "store closed" : m.startsWith(PRODUCT_GONE) ? "404" : "didn't answer"})`)
+      }
+    }
+    throw new Error(`${PRODUCT_GONE} at every competitor that sold it: ${failed.join(", ")}. Reject it.`)
+  }
+}
+
 async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
   const db = getServiceClient()
   try {
-    const before = fetchBefore || !job.before ? await fetchSourceProduct(job.source_url) : job.before
+    const before = fetchBefore || !job.before ? await sourceOrSame(job) : job.before
     // Our price straight away (owner, 16 Dec 2026): the competitor's price of this product in our currency, …4.95/9.95
     // Owner, 16 Dec 2026: "directly when making the listing, when rewriting also": every write and rewrite sets it again
     const launch = await launchFor(job.store, job.source_url, before).catch(() => null)
@@ -335,6 +387,7 @@ export async function PATCH(req: NextRequest) {
         let next: URL
         try { next = new URL(String(body.url || "")) } catch { throw new Error("Not a valid link") }
         if (!/^https?:$/.test(next.protocol) || !next.pathname.includes("/products/")) throw new Error("Not a Shopify product link (it needs /products/<name> in it).")
+        await moveIdeaLink(j.store, j.source_url, next.toString(), `Product Importer: link changed to ${hostOf(next.toString())} (same product).`).catch(() => {})
         const fresh = await update({ source_url: next.toString(), before: null, after: null, gmc: null, price: null, error: null, status: "working" })
         return NextResponse.json(await runGeneration(fresh as Job, true))
       }

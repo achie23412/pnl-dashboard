@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { setStatus } from "@/lib/opportunity-db"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
+import { checkIdeaLinks, goneReason, type IdeaLink } from "@/lib/opportunity-links"
 
 // Product Ideas → Product Importer (New listings), one pipeline:
 //   POST {ids}: approved ideas go to "Queued" and come back grouped per store with their product links.
 //              Product Ideas hands these links to the Product Importer's New listings box.
 //   GET:        ideas waiting to be written (per store), the Product Importer stage of every idea (matched on store + product link), and a status sync:
 //              draft in Shopify or published → "Ready to publish"; error → "Import failed".
+//   Every idea's product link is checked live first (owner, 17 Dec 2026): the first live link is sent; an idea whose
+//   every competitor link is gone is not sent and is set to Rejected with the reason.
 export const dynamic = "force-dynamic"
+export const maxDuration = 120
 
 const norm = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
 
@@ -23,14 +27,22 @@ export async function POST(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const results: { id: number; ok: boolean; error?: string }[] = []
   const byStore: Record<string, { id: number; url: string }[]> = {}
-  for (const o of (data || []) as Opp[]) {
-    if (!["approved", "failed"].includes(o.status)) { results.push({ id: o.id, ok: false, error: `status is "${o.status}"; approve it first` }); continue }
-    if (!o.target_store || !WORKFLOW_STORES.includes(o.target_store)) { results.push({ id: o.id, ok: false, error: "no store chosen" }); continue }
-    const url = urlOf(o)
-    if (!url) { results.push({ id: o.id, ok: false, error: "no product link" }); continue }
+  const ok = ((data || []) as Opp[]).filter((o) => {
+    if (!["approved", "failed"].includes(o.status)) { results.push({ id: o.id, ok: false, error: `status is "${o.status}"; approve it first` }); return false }
+    if (!o.target_store || !WORKFLOW_STORES.includes(o.target_store)) { results.push({ id: o.id, ok: false, error: "no store chosen" }); return false }
+    if (!urlOf(o)) { results.push({ id: o.id, ok: false, error: "no product link" }); return false }
+    return true
+  })
+  const checks = new Map<number, IdeaLink>()
+  try { for (const c of await checkIdeaLinks(ok.map((o) => o.id), { budgetMs: 90000 })) checks.set(c.id, c) } catch { /* not checked: the importer checks each link again */ }
+  for (const o of ok) {
+    const c = checks.get(o.id)
+    if (c?.state === "gone") { results.push({ id: o.id, ok: false, error: `Gone: no competitor sells it any more (${goneReason(c.checked)})${c.rejected ? "; set to Rejected" : ""}` }); continue }
+    const url = c?.url || urlOf(o)!
+    const how = !c ? " (link not checked)" : c.state === "unknown" ? " (link not confirmed: the store didn't answer clearly)" : ""
     try {
-      await setStatus(db, o.id, "queued", `Sent to Product Importer (New listings) for ${o.target_store}.`, { source_url: url, last_import_job_id: null }, ["approved", "failed"])
-      ;(byStore[o.target_store] ||= []).push({ id: o.id, url })
+      await setStatus(db, o.id, "queued", `Sent to Product Importer (New listings) for ${o.target_store}${how}.`, { source_url: url, last_import_job_id: null }, ["approved", "failed"])
+      ;(byStore[o.target_store!] ||= []).push({ id: o.id, url })
       results.push({ id: o.id, ok: true })
     } catch (e) {
       results.push({ id: o.id, ok: false, error: e instanceof Error ? e.message : String(e) })

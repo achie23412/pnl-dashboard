@@ -619,7 +619,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
             {job.after?.title || job.before?.title || job.source_url}
           </div>
           <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
-            {job.planned_live && job.status !== "published" && <PlannedDay date={job.planned_live} />}{job.store} · <QuotePrice job={job} /> · {job.before?.price ? `competitor ${job.before.price}${job.before.currency ? ` ${job.before.currency}` : ""}` : "no competitor price"} · {new URL(job.source_url).hostname}
+            {job.planned_live && job.status !== "published" && <PlannedDay date={job.planned_live} />}{job.store} · <QuotePrice job={job} /> · {job.before?.price ? `competitor ${job.before.price}${job.before.currency ? ` ${job.before.currency}` : ""}` : "no competitor price"} · {new URL(job.source_url).hostname}{job.before?.switchedFrom ? <span style={{ color: "#facc15" }}> (the product was gone at {(() => { try { return new URL(job.before!.switchedFrom!).hostname } catch { return job.before!.switchedFrom } })()}, so it was read here)</span> : null}
           </div>
         </div>
         {job.after && (

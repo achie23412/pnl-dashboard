@@ -28,6 +28,7 @@ export type SourceProduct = {
   currency?: string | null // the source shop's currency (meta.json), e.g. DKK for glphs.com
   compareAt?: number | null // the cheapest variant's compare-at at the source
   srcPrice?: number | null // the cheapest variant's price at the source (goes with compareAt)
+  switchedFrom?: string | null // the first link, when that product was gone and the same product was read from this link
 }
 
 export type GeneratedListing = { title: string; description: string; features: string[]; fileNames: string[]; check?: string }
@@ -72,6 +73,32 @@ export async function fetchSourceProduct(url: string): Promise<SourceProduct> {
 
 export const STORE_CLOSED = "This store is closed"
 export const PRODUCT_GONE = "This product is gone"
+
+// Is this competitor product still there? (owner, 17 Dec 2026: "why did you choose these two if they're unavailable",
+// two products in a batch were deleted by the competitor). Reads the public product JSON like fetchSourceProduct:
+// 200 with a product = live, 404/410 = gone, 402 = store closed. Anything else (limiting requests, timeout, an error
+// page) = unknown, which is never counted as gone.
+export type LinkState = "live" | "gone" | "closed" | "unknown"
+export async function checkProductLink(url: string): Promise<{ state: LinkState; status: number }> {
+  let u: URL
+  try { u = new URL(url) } catch { return { state: "gone", status: 0 } }
+  const parts = u.pathname.split("/")
+  const i = parts.indexOf("products")
+  const handle = i >= 0 ? parts[i + 1]?.replace(/\.(json|js)$/, "") : ""
+  if (!handle) return { state: "gone", status: 0 }
+  try {
+    const res = await fetch(`${u.origin}/products/${handle}.json`, { headers: { "User-Agent": "Mozilla/5.0 (compatible)" }, cache: "no-store", signal: AbortSignal.timeout(8000) })
+    if (res.ok) {
+      const j = await res.json().catch(() => null) as { product?: unknown } | null
+      return { state: j?.product ? "live" : "unknown", status: res.status }
+    }
+    if (res.status === 404 || res.status === 410) return { state: "gone", status: res.status }
+    if (res.status === 402) return { state: "closed", status: res.status }
+    return { state: "unknown", status: res.status }
+  } catch {
+    return { state: "unknown", status: 0 }
+  }
+}
 
 // The same product on competitor stores that are online: same photo file, or the same title once the shop's own name
 // ("Winifred | …") and words like "Women's" are left out. From the daily competitor scan (stores read in the last

@@ -127,10 +127,12 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
   const [saved, setSaved] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [busy, setBusy] = useState(false)
+  const [busyText, setBusyText] = useState("")
   const [err, setErr] = useState<string | null>(null)
 
   const build = async () => {
     setBusy(true)
+    setBusyText("Reading your data… (~20s)")
     setErr(null)
     try {
       const to = new Date().toISOString().slice(0, 10)
@@ -141,7 +143,32 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
         fetch(`/api/season?country=${STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
       ])
       const dates = publishDates(start, days, weekdays)
-      setPlan(makePlan({ opps, store, days, today: to, windowEnd: dates[dates.length - 1] || to, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }))
+      const base = { store, days, today: to, windowEnd: dates[dates.length - 1] || to, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }
+      // Every pick's product page is checked live before the batch is shown (owner, 17 Dec 2026: "why did you choose
+      // these two if they're unavailable"). A product no competitor sells any more is set to Rejected on the server
+      // and the next best candidate takes its place; repeated until every pick is checked.
+      const gone = new Map<number, string>()
+      const ok = new Set<number>()
+      let unclear = 0
+      let p = makePlan({ opps, ...base })
+      for (let round = 0; round < 6; round++) {
+        const ids = p.picks.filter((o) => !ok.has(o.id)).map((o) => o.id)
+        if (!ids.length) break
+        setBusyText(`Checking ${ids.length} product link${ids.length === 1 ? "" : "s"} at the competitors…`)
+        const r = await fetch("/api/opportunities/check-links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
+        if (!Array.isArray(r.results)) throw new Error(`The product links couldn't be checked: ${r.error || "no answer"}. Nothing was picked; try again.`)
+        let dead = 0
+        for (const c of r.results as { id: number; title: string; state: string }[]) {
+          if (c.state === "gone") { gone.set(c.id, c.title); dead++ } else { ok.add(c.id); if (c.state === "unknown") unclear++ }
+        }
+        if (!dead) break
+        p = makePlan({ opps: opps.filter((o) => !gone.has(o.id)), ...base })
+      }
+      const unchecked = p.picks.filter((o) => !ok.has(o.id)).length
+      if (unchecked) throw new Error(`${unchecked} picked products couldn't be checked at the competitor. Nothing was picked; try again.`)
+      if (gone.size) p.notes.unshift(`Left out ${gone.size} product${gone.size === 1 ? "" : "s"} no competitor sells any more (every product link is offline, checked just now; set to Rejected): ${Array.from(gone.values()).map((t) => t.slice(0, 40)).join(" · ")}`)
+      p.notes.unshift(`Every product below was checked at the competitor just now: the page is there.${unclear ? ` ${unclear} store${unclear === 1 ? "" : "s"} didn't answer clearly; the Product Importer checks those again and reads the product from another competitor if it's gone.` : ""}`)
+      setPlan(p)
       setSaved(null)
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -179,7 +206,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
               <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>× {PUBLISH_PER_DAY} products, one batch a day from today</span>
             </div>
             <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
-              {busy ? "Reading your data… (~20s)" : "Build batch"}
+              {busy ? busyText || "Reading your data… (~20s)" : "Build batch"}
             </button>
           </div>
           {err && <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
