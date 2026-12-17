@@ -16,6 +16,7 @@ import { tokenize, detectCategory, type OppStatus } from "@/lib/opportunity-engi
 import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
 import { salesMix, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
 import { SalesMixTable } from "@/components/SalesMixTable"
+import { Section } from "@/components/Section"
 
 export type PlannerOpp = {
   id: number
@@ -153,7 +154,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
         <div>
           <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Plan the next upload</div>
           <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            How many products to upload, and which ones, based on your data. It selects them in the list below. Nothing is approved until you click Approve.
+            Picks the next products from your sales and the competitors. Nothing is approved until you click Approve.
           </div>
         </div>
         <span className="text-[12.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</span>
@@ -172,7 +173,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                   {n}
                 </button>
               ))}
-              <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>× {PUBLISH_PER_DAY} products, one batch a day from today</span>
+              <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="One batch a day from today">× {PUBLISH_PER_DAY} a day</span>
             </div>
             <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
               {busy ? busyText || "Reading your data… (~20s)" : "Build batch"}
@@ -185,9 +186,9 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
               <div className="grid gap-2 md:grid-cols-4 mb-3">
                 {[
                   { l: "Upload now", v: String(plan.amount), s: `products for ${plan.store}` },
-                  { l: "Capacity", v: String(plan.capacity), s: `${plan.days} batch${plan.days === 1 ? "" : "es"} × ${PUBLISH_PER_DAY} (Drafting SOP: 10 a day)` },
+                  { l: "Capacity", v: String(plan.capacity), s: `${plan.days} × ${PUBLISH_PER_DAY} a day` },
                   { l: "Already in progress", v: String(plan.pipeline), s: "approved, not live yet" },
-                  { l: "Good candidates", v: String(plan.available), s: "high + medium priority, not in store yet" },
+                  { l: "Good candidates", v: String(plan.available), s: "not in the store yet" },
                 ].map((k) => (
                   <div key={k.l} className="rounded-lg p-3" style={box}>
                     <div className="text-[10.5px] uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>{k.l}</div>
@@ -197,59 +198,50 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                 ))}
               </div>
 
-              {plan.notes.length > 0 && (
-                <ul className="mb-3 space-y-0.5 list-disc pl-4" style={{ color: "var(--text-muted)" }}>
-                  {plan.notes.map((n, i) => <li key={i}>{n}</li>)}
-                </ul>
-              )}
-
-              <div className="mb-3"><SalesMixTable mix={plan.mix} /></div>
+              <SalesMixTable mix={plan.mix} />
 
               {plan.cats.length > 0 && (
-                <div className="rounded-lg p-3 mb-3 overflow-x-auto" style={box}>
-                  <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-dim)" }}>The mix, and why</div>
+                <Section title="Upload per type" sub="Hover a type to see why it got this many" moreLabel="Why these numbers"
+                  more={<>
+                    {plan.cats.filter((c) => c.slots > 0).map((c) => (
+                      <div key={`why|${c.category}|${c.gender || ""}`}><b style={{ color: "var(--text-muted)" }}>{c.category}{c.gender && c.gender !== "unknown" ? ` (${GENDER_LABEL[c.gender].toLowerCase()})` : ""}:</b> {c.why.join(" · ")}</div>
+                    ))}
+                    {plan.cats.some((c) => c.slots === 0) && <div>Not picked this time (weaker demand or results): {plan.cats.filter((c) => c.slots === 0).map((c) => `${c.category} (${c.candidates})`).join(", ")}</div>}
+                    {plan.notes.map((n, i) => <div key={`note${i}`}>{n}</div>)}
+                    <div>Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. First the batch is split men / women like the store&apos;s units (last 30 days); too few candidates of one gender → its places go to the other. Then per gender, slots per type: half competitor demand (with the rules above), half that gender&apos;s own sales (the type&apos;s share of that gender&apos;s units, 3+ units, same season factor). Unisex / unknown only fill what&apos;s left. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.</div>
+                  </>}>
                   <table className="w-full">
                     <thead>
                       <tr style={{ color: "var(--text-dim)" }}>
-                        <th className="text-left font-medium pb-1">Category</th>
-                        <th className="text-left font-medium pb-1 px-2">Season (Seasons page)</th>
+                        <th className="text-left font-medium pb-1">Type</th>
+                        <th className="text-left font-medium pb-1 px-2">Season</th>
                         <th className="text-right font-medium pb-1 px-2">Upload</th>
                         <th className="text-right font-medium pb-1 px-2">Candidates</th>
                         <th className="text-right font-medium pb-1 px-2">Live now</th>
-                        <th className="text-right font-medium pb-1 px-2">Your ad spend → sales (30 days)</th>
-                        <th className="text-left font-medium pb-1 pl-2">Why</th>
+                        <th className="text-right font-medium pb-1 pl-2">Ad spend → sales (30d)</th>
                       </tr>
                     </thead>
                     <tbody>
                       {plan.cats.filter((c) => c.slots > 0).map((c) => (
-                        <tr key={`${c.category}|${c.gender || ""}`} style={{ borderTop: "1px solid rgba(255,255,255,0.05)", opacity: c.slots ? 1 : 0.5 }}>
+                        <tr key={`${c.category}|${c.gender || ""}`} title={c.why.join(" · ")} style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
                           <td className="py-1.5 pr-2 font-medium" style={focusCategory === c.category ? { color: "#64b5ff" } : undefined}>{c.category}{c.gender && c.gender !== "unknown" ? ` (${GENDER_LABEL[c.gender].toLowerCase()})` : ""}</td>
                           <td className="py-1.5 px-2" style={{ color: c.season?.inSeason ? "#30d158" : "var(--text-dim)" }}>{c.season ? STATUS_LABEL[c.season.status] : "—"}</td>
                           <td className="py-1.5 px-2 text-right font-bold" style={{ color: c.slots ? "#30d158" : "var(--text-dim)" }}>{c.slots}</td>
                           <td className="py-1.5 px-2 text-right">{c.candidates}{c.urgent ? <span style={{ color: "#f97316" }}> ({c.urgent} deadline)</span> : ""}</td>
                           <td className="py-1.5 px-2 text-right">{c.live}</td>
-                          <td className="py-1.5 px-2 text-right">{c.ownSpend > 0 ? `${eur(c.ownSpend)} → ${eur(c.ownRevenue)}${c.ownRoas !== null ? ` (${c.ownRoas.toFixed(1)}x)` : ""}` : "—"}</td>
-                          <td className="py-1.5 pl-2" style={{ color: "var(--text-muted)" }}>{c.why.join(" · ")}</td>
+                          <td className="py-1.5 pl-2 text-right">{c.ownSpend > 0 ? `${eur(c.ownSpend)} → ${eur(c.ownRevenue)}${c.ownRoas !== null ? ` (${c.ownRoas.toFixed(1)}x)` : ""}` : "—"}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  {plan.cats.some((c) => c.slots === 0) && (
-                    <div className="mt-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                      Not picked this time (weaker demand or results): {plan.cats.filter((c) => c.slots === 0).map((c) => `${c.category} (${c.candidates})`).join(", ")}
-                    </div>
-                  )}
-                  <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    Sales per product: Shopify orders, last 30 days. Ad spend: Google Ads per product. Rules: ROAS 2.5 or more (OAK target) → more. Spend but no sales → fewer. No live products in a category → a few more. First the batch is split men / women like the store's units (last 30 days); too few candidates of one gender → its places go to the other. Then per gender, slots per type: half competitor demand (with the rules above), half that gender's own sales (the type's share of that gender's units, 3+ units, same season factor). Unisex / unknown only fill what's left. Category above 30% of the store → fewer. Season (same rule as Seasons): list now ×1.6, push budget ×1.4, at peak ×0.7, off-season ×0.4, phase out ×0.3. Max 40% of the batch per category; 15% target, max 20% for a type that is at peak, phasing out or off-season.
-                  </div>
-                </div>
+                </Section>
               )}
 
               {plan.picks.length > 0 && (() => {
                 const sched = spreadOver(plan.picks, publishDates(start, days, weekdays), plan.pipeline)
                 return (
-                  <div className="rounded-lg p-3 mb-3 overflow-x-auto" style={box}>
-                    <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-dim)" }}>When what goes live ({PUBLISH_PER_DAY} per day max)</div>
+                  <Section title={`Go-live days (${PUBLISH_PER_DAY} a day max)`}
+                    more={<>Upcoming season deadlines go first, then the types take turns so every day is a mix; products whose deadline has already passed go last. Products already approved but not live fill the first days. Nothing goes live by itself: the Product Importer shows each product&apos;s day, and you click Publish.</>}>
                     <table className="w-full">
                       <tbody>
                         {sched.days.map((d) => (
@@ -259,17 +251,14 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                             <td className="py-1.5 align-top" style={{ color: "var(--text-muted)" }}>
                               {d.pipeline > 0 && <span style={{ color: "#facc15" }}>{d.pipeline} already approved, not live yet{d.items.length ? " · " : ""}</span>}
                               {d.items.map((o, i) => (
-                                <span key={o.id}>{i ? " · " : ""}{o.title.slice(0, 45)}{o.launch_by && o.launch_by < d.date ? <span style={{ color: "#ff453a" }}> (after its season deadline {o.launch_by})</span> : o.launch_by && o.launch_by <= sched.days[sched.days.length - 1].date ? <span style={{ color: "#f97316" }}> (deadline {o.launch_by})</span> : null}</span>
+                                <span key={o.id}>{i ? " · " : ""}{o.title.split(/\s+[–—-]\s+/)[0].slice(0, 45)}{o.launch_by && o.launch_by < d.date ? <span style={{ color: "#ff453a" }}> (after its season deadline {o.launch_by})</span> : o.launch_by && o.launch_by <= sched.days[sched.days.length - 1].date ? <span style={{ color: "#f97316" }}> (deadline {o.launch_by})</span> : null}</span>
                               ))}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                      Upcoming season deadlines go first, then the types take turns so every day is a mix; products whose deadline has already passed go last. Products already approved but not live fill the first days. Nothing goes live by itself: the Product Importer shows each product&apos;s day, and you click Publish.
-                    </div>
-                  </div>
+                  </Section>
                 )
               })()}
 
@@ -280,14 +269,12 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     const sched = spreadOver(plan.picks, publishDates(start, days, weekdays), plan.pipeline)
                     const items = sched.days.flatMap((d) => d.items.map((o) => ({ opp_id: o.id, title: o.title, date: d.date })))
                     const r = await fetch("/api/upload-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: plan.store, items }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
-                    setSaved(r.error ? `Schedule not saved: ${r.error}` : `Schedule saved: ${r.saved} products, ${dayLabel(sched.days[0].date)} to ${dayLabel(sched.days[sched.days.length - 1].date)}.`)
-                  }} className="px-4 py-2 rounded-lg font-semibold" style={{ background: "#10b981", color: "#fff" }}>
-                    Select these {plan.picks.length} for {plan.store} + save the days
+                    setSaved(r.error ? `Schedule not saved: ${r.error}` : `Saved: ${r.saved} products, ${dayLabel(sched.days[0].date)} to ${dayLabel(sched.days[sched.days.length - 1].date)}.`)
+                  }} className="px-4 py-2 rounded-lg font-semibold" style={{ background: "#10b981", color: "#fff" }}
+                    title="Shows only this batch in the list below, with the store filled in. Untick any you don't want, then click Approve all and open the Product Importer.">
+                    Select these {plan.picks.length} + save the days
                   </button>
                   {saved && <span style={{ color: saved.startsWith("Schedule not") ? "#ff453a" : "#30d158" }}>{saved}</span>}
-                  <span style={{ color: "var(--text-dim)" }}>
-                    1. Click to show only this batch below, with the store filled in. 2. Untick any you don't want. 3. Click Approve all and open Product Importer.
-                  </span>
                 </div>
               ) : (
                 <div style={{ color: "var(--text-dim)" }}>Nothing to upload right now for {plan.store}.</div>

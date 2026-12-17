@@ -4,6 +4,7 @@
 // price aanpassen en heb: 1) goeie cogs 2) weet je of het product op voorraad is". Products for the next listing
 // batches go here first; USAdrop (supplier login) fills in the price per item and stock; the quote sets the sale price
 // (30% COGS) and compare-at, a listing can be a Shopify draft before that (competitor's price) and goes live once quoted.
+import { More } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
@@ -666,7 +667,7 @@ export default function QuotationsPage() {
         </Panel>
       )}
       </>}
-      {owner && tab === "new" && <div className="text-[11.5px] mt-3" style={{ color: "var(--text-muted)" }}>Sale price = USAdrop&apos;s price per item ÷ 0.30 in the store&apos;s currency at today&apos;s ECB rate, .95 ending; one price on every variant. Compare-at keeps the source product&apos;s % off (max 70% off). When the Listing Workflow makes the draft, the quote also becomes the product&apos;s USAdrop price for COGS.</div>}
+      {owner && tab === "new" && <More label="How the sale price is set" className="mt-3"><div>Sale price = USAdrop&apos;s price per item ÷ 0.30 in the store&apos;s currency at today&apos;s ECB rate, .95 ending; one price on every variant. Compare-at keeps the source product&apos;s % off (max 70% off). When the Listing Workflow makes the draft, the quote also becomes the product&apos;s USAdrop price for COGS.</div></More>}
     </PageShell>
   )
 }

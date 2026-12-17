@@ -1,4 +1,5 @@
 "use client"
+import { More } from "@/components/Section"
 import type { LaunchIdea } from "@/lib/launch-rank"
 import { useLiveReload } from "@/lib/live"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -353,25 +354,17 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
 
   return (
     <div className="space-y-4">
-      {/* Step strip */}
+      {/* New products (owner, 17 Dec 2026: "to many text"): help is in "How it works" and on hover */}
       <div className="glass rounded-2xl p-4">
-        <div className="flex flex-wrap items-center gap-2 text-[11.5px] mb-3" style={{ color: "var(--text-dim)" }}>
-          {["1 Paste product links", "2 Write new listing (GMC SEO prompt)", "3 GMC check + auto-fix", "4 You compare before and after", "5 Shopify draft", "6 Publish (max 10/day)"].map((s, i) => (
-            <span key={i} className="flex items-center gap-2">
-              <span className="px-2 py-1 rounded-md" style={{ background: "rgba(10,132,255,0.1)", color: "#64b5ff" }}>{s}</span>
-              {i < 5 && <span>→</span>}
-            </span>
-          ))}
-        </div>
         <div className="text-[13.5px] font-semibold mb-2" style={{ color: "var(--text)" }}>New products</div>
         {Object.entries(short).filter(([, x]) => x.items.length).map(([st, x]) => (
           <div key={st} className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.35)", color: "var(--text-muted)" }}>
             <span><b style={{ color: "var(--text)" }}>{st} batch: {x.items.length} of {x.wanted} dropped out</b> ({x.items.map((g) => `${g.title.slice(0, 40)}: ${g.why}`).join(" · ")})</span>
             <button onClick={() => refill(st)} disabled={!!refilling || !!running}
+              title={`Picks ${x.items.length} new product${x.items.length === 1 ? "" : "s"} for ${st} with the batch planner's rules (links checked live), on the same go-live days, and writes the listings.`}
               className="px-3 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "#ff9f0a", color: "#111" }}>
               {refilling === st ? "Refilling…" : `Refill ${x.items.length}`}
             </button>
-            <span style={{ color: "var(--text-dim)" }}>Picks {x.items.length} new product{x.items.length === 1 ? "" : "s"} for {st} with the batch planner&apos;s rules (links checked live), on the same go-live days, and writes the listings.</span>
           </div>
         ))}
         {refillMsg && (
@@ -381,14 +374,13 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         )}
         {Object.keys(waiting).length > 0 && (
           <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(48,209,88,0.08)", border: "1px solid rgba(48,209,88,0.3)", color: "var(--text-muted)" }}>
-            <span>From Product Ideas, waiting for a listing:</span>
+            <span>From Product Ideas:</span>
             {Object.entries(waiting).map(([st, items]) => (
-              <button key={st} onClick={() => { setStore(st); setUrls(items.map((x) => x.url).join("\n")) }}
+              <button key={st} onClick={() => { setStore(st); setUrls(items.map((x) => x.url).join("\n")) }} title="Puts them in the box below; then click Write listings. One store at a time."
                 className="px-2.5 py-1 rounded-md font-semibold" style={{ background: store === st && urls ? "rgba(48,209,88,0.25)" : "rgba(255,255,255,0.06)", color: "var(--text)" }}>
                 {items.length} for {st}
               </button>
             ))}
-            <span style={{ color: "var(--text-dim)" }}>Click to put them in the box, then click Write listings. One store at a time.</span>
           </div>
         )}
         <textarea
@@ -404,7 +396,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           <input
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Optional notes for the listing (e.g. real fabric: 100% linen)"
+            placeholder="Notes for the listing (optional)"
             className="flex-1 min-w-[200px] px-3 py-2 rounded-lg text-[12.5px]"
             style={input}
           />
@@ -417,9 +409,10 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             {running ? `Working… ${running.done}/${running.total}` : "Write listings"}
           </button>
         </div>
-        <div className="text-[11.5px] mt-2" style={{ color: "var(--text-dim)" }}>
-          Nothing goes to Shopify until you approve it. Approved products go in as a draft first. Putting drafts live is on <a href="/product-launch" className="underline">Product Launch</a>, max {limit} per store per day.
-        </div>
+        <More className="mt-2">
+          <div>Steps: 1. Paste product links. 2. Write the new listing (GMC SEO prompt). 3. GMC check and auto-fix. 4. You compare before and after. 5. Shopify draft. 6. Publish (max {limit} a day per store).</div>
+          <div>Nothing goes to Shopify until you approve it. Approved products go in as a draft first. Putting drafts live is on <a href="/product-launch" className="underline">Product Launch</a>, max {limit} per store per day.</div>
+        </More>
       </div>
 
       {loadError && (
@@ -467,14 +460,16 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             </button>
           )}
           {stage === "approved" && (unquotedDraftable > 0 || approvedJobs.length > draftable.length) && (
-            <span className="text-[11.5px]" style={{ color: "#facc15" }}>
-              {unquotedDraftable > 0 && `${unquotedDraftable} not quoted yet: they go in at the competitor's price; once USAdrop quotes them, the quote is their COGS and Resync USAdrop quotes puts the quote price on the draft (they go live once quoted).`}
-              {approvedJobs.length > draftable.length && ` ${approvedJobs.length - draftable.length} can't go in: not in stock at USAdrop or no price.`}
+            <span className="text-[11.5px]" style={{ color: "#facc15" }}
+              title="Not quoted yet: they go in at the competitor's price; once USAdrop quotes them, the quote is their COGS and Resync USAdrop quotes puts the quote price on the draft. They go live once quoted.">
+              {unquotedDraftable > 0 && `${unquotedDraftable} not quoted yet (live once quoted)`}
+              {approvedJobs.length > draftable.length && `${unquotedDraftable > 0 ? " · " : ""}${approvedJobs.length - draftable.length} not in stock or no price`}
             </span>
           )}
           {stage === "approved" && <QuoteResync onDone={() => load()} />}
           {pushMsg && <div className="w-full text-[11.5px]" style={{ color: pushMsg.includes("Not done") ? "#ff9f0a" : "#30d158" }}>{pushMsg}</div>}
           <div className="ml-auto flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+            {syncMsg && <span className="max-w-[340px] truncate" title={syncMsg}>{syncMsg.replace(/^Checked with Shopify/, "Shopify checked")}</span>}
             <button onClick={syncNow} disabled={syncing} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
               title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
               {syncing ? "Checking Shopify…" : "Sync with Shopify"}
@@ -483,7 +478,6 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               title="Ready products and the batches per store and go-live day, with Publish">Product Launch →</a>
           </div>
         </div>
-        {syncMsg && <div className="text-[11.5px] mb-2" style={{ color: "var(--text-dim)" }}>{syncMsg}</div>}
         {/* Selection bar: pick all or some, then delete or run this tab's action on them */}
         {canSelect && visible.length > 0 && (
           <div className="rounded-lg px-3 py-2 mb-3 flex flex-wrap items-center gap-2 text-[12.5px]" style={box}>

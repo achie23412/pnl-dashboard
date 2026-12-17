@@ -93,13 +93,9 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   return (
     <div className={`glass rounded-2xl px-4 py-3 ${className}`}>
       <div className="flex items-center justify-between mb-2">
-        <div className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>
-          Google feed changes today <span className="font-normal" style={{ color: "var(--text-dim)" }}>· target 15% of each store&apos;s feed per day, never over 20%</span>
-          <span className="ml-3 inline-flex items-center gap-3 text-[11px] font-normal" style={{ color: "var(--text-dim)" }}>
-            <span className="inline-flex items-center gap-1"><span className="inline-block w-3 h-[6px] rounded-full" style={{ background: "var(--green)" }} />changed, confirmed by Shopify</span>
-            <span className="inline-flex items-center gap-1"><span className="inline-block w-3 h-[6px] rounded-full" style={{ background: "rgba(255,255,255,0.45)" }} />applied, not confirmed yet</span>
-            <span className="inline-flex items-center gap-1"><span className="inline-block w-[2px] h-[10px] rounded" style={{ background: "rgba(255,255,255,0.55)" }} />15% target</span>
-          </span>
+        <div className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}
+          title="Target 15% of each store's feed per day, never over 20%. Green = changed, confirmed by Shopify. Grey = applied, not confirmed yet. The white mark = the 15% target.">
+          Google feed changes today <span className="font-normal" style={{ color: "var(--text-dim)" }}>· max 20% a day</span>
         </div>
         <span className="flex items-center gap-3">
           {at && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>Shopify checked {new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>}
@@ -135,8 +131,8 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                 {s.limit > 0 && <span className="absolute top-[-2px] h-[10px] w-[2px] rounded" style={{ left: `${targetAt}%`, background: "rgba(255,255,255,0.55)" }} title="15% target" />}
               </div>
               <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
-                {!s.limit ? "Limit shows after the first GMC sync" : full ? `${s.changed} changed: 20% max (${s.hard}) reached, everything waits until tomorrow` : past ? `${s.changed} changed: 15% target (${s.limit}) met, only urgent ones up to ${s.hard}` : `${s.changed} of ${s.limit} changed (max ${s.hard})`}
-                {s.limit ? ` · drafts ${s.drafts} of ${s.max_drafts}` : ""}
+                {!s.limit ? "Limit shows after the first GMC sync" : full ? `${s.changed} changed: max reached, the rest waits until tomorrow` : past ? `${s.changed} changed: target met, only urgent ones up to ${s.hard}` : `${s.changed} of ${s.limit} changed`}
+                {s.limit ? ` · drafts ${s.drafts}/${s.max_drafts}` : ""}
               </div>
               {run && (
                 <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>

@@ -4,6 +4,7 @@
 // which keywords to list now, push budget on, or phase out, which stores still miss them,
 // and what to list next per category. Dates come from the same calendar as the Calendar
 // page and the to-do list (src/lib/calendar-hardcoded.ts + season schedule).
+import { More } from "@/components/Section"
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
@@ -385,7 +386,7 @@ export default function SeasonBoardPage() {
                 </table>
               </div>
             )}
-            <div className="px-4 py-3 text-[10.5px]" style={{ color: "var(--text-dim)" }}>Priority = next month&apos;s searches × growth, on a scale of 0 to 100. Hit rate = products of this type with ROAS at or above breakeven and at least 1 sale ÷ products with €10+ ad spend (last 30 days, product catalog).</div>
+            <More label="How it's worked out" className="px-4 py-3"><div>Priority = next month&apos;s searches × growth, on a scale of 0 to 100. Hit rate = products of this type with ROAS at or above breakeven and at least 1 sale ÷ products with €10+ ad spend (last 30 days, product catalog).</div></More>
           </Panel>
 
           {/* List now */}

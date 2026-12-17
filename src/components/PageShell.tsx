@@ -3,6 +3,7 @@ import { SafeBoundary } from "@/components/SafeBoundary"
 import { PageGuide } from "@/components/PageGuide"
 import { StatTile, DeltaPill } from "@/components/ui"
 import { UsadropNote } from "@/components/UsadropNote"
+import { More } from "@/components/Section"
 import { createContext, useContext } from "react"
 
 // Inside a page with tabs (Product Actions) a tab's own PageShell shows no breadcrumb, title or guide:
@@ -37,9 +38,7 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
     return (
       <div>
         {actions && <div className="flex flex-wrap items-center justify-end gap-2 mb-3">{actions}</div>}
-        {description && (
-          <p className="text-[13px] leading-relaxed mb-4 max-w-3xl" style={{ color: "var(--text-dim)" }}>{description}</p>
-        )}
+        {description && <More label="More detail" className="mb-3">{description}</More>}
         {supplierNote && <UsadropNote kind={supplierNote} />}
         {stats && stats.length > 0 && (
           <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
@@ -74,14 +73,8 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
 
-      <PageGuide />
-
-      {description && (
-        <p className="text-[13px] leading-relaxed mb-4 max-w-3xl" style={{ color: "var(--text-dim)" }}>
-          <span className="font-semibold">More detail: </span>
-          {description}
-        </p>
-      )}
+      {/* Owner, 17 Dec 2026 ("to many text"): the page's explanation opens with "How to use this page", not on the page */}
+      <PageGuide description={description} />
 
       {supplierNote && <UsadropNote kind={supplierNote} />}
 

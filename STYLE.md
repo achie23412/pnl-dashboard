@@ -8,6 +8,13 @@ One look, one way of working, one voice on every page.
 - Under the stats: filters in one row (`FilterBar`), then the content in `Panel`s, top to bottom in the order you work.
 - No extra wrapper boxes, no custom page padding or `max-w-7xl`. PageShell handles spacing.
 
+## Less text (owner, 17 Dec 2026: "to many text again … one format layout and apply to all")
+- A block = short title + at most one short line + the numbers / list / buttons. Use `Section` (inside a panel) or `Panel`.
+- Explanations (how it's worked out, rules, steps, "1. click … 2. …") never sit open on the page: put them in `more` of
+  `Section`, in `<More>`, or in a button's `title` (hover). The page description opens with "How to use this page".
+- Panel subtitles over ~90 characters are cut to one line with "more" by themselves; still keep them short.
+- No per-step sub-text in step bars or tabs; the step's job goes in its `title`.
+
 ## Controls
 - Filters on a list: `FilterSelect` (pick several, Only show / Hide). Single choices: `PillSelect`. Never a native `<select>`.
 - Dates: `SingleDatePicker` / the shared date range.

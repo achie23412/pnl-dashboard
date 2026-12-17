@@ -104,7 +104,6 @@ export default function ProductImporterPage() {
   }, [])
 
   const goList = {
-    sub: "Click to open the list",
     onClick: () => { setTab("listings"); setTimeout(() => document.getElementById("listing-workflow")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60) },
   }
 
@@ -118,8 +117,8 @@ export default function ProductImporterPage() {
         { label: "Ready to check", value: stats ? String(stats.review) : "—", ...goList },
         { label: "Approved", value: stats ? String(stats.approved) : "—", ...goList },
         // Drafts and live products are on Product Launch: these two tiles open it
-        { label: "Draft in Shopify", value: stats ? String(stats.inShopify) : "—", sub: "on Product Launch →", onClick: () => { window.location.href = "/product-launch" } },
-        { label: "Published today", value: stats ? String(stats.publishedToday) : "—", sub: "on Product Launch →", onClick: () => { window.location.href = "/product-launch" } },
+        { label: "Draft in Shopify", value: stats ? String(stats.inShopify) : "—", sub: "Product Launch →", onClick: () => { window.location.href = "/product-launch" } },
+        { label: "Published today", value: stats ? String(stats.publishedToday) : "—", sub: "Product Launch →", onClick: () => { window.location.href = "/product-launch" } },
       ]}
     >
       <ResearchFlow />
@@ -130,15 +129,15 @@ export default function ProductImporterPage() {
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className="flex-1 px-4 py-2.5 rounded-lg text-[12.5px] font-medium transition-all"
+            title={t.desc}
+            className="flex-1 px-4 py-2 rounded-lg text-[12.5px] font-medium transition-all"
             style={{
               background: tab === t.key ? "rgba(10,132,255,0.15)" : "transparent",
               color: tab === t.key ? "#cfe6ff" : "var(--text-muted)",
               border: tab === t.key ? "1px solid rgba(10,132,255,0.3)" : "1px solid transparent",
             }}
           >
-            <div>{t.label}</div>
-            <div className="text-[10.5px] font-normal mt-0.5" style={{ color: tab === t.key ? "rgba(199,210,254,0.6)" : "var(--text-dim)" }}>{t.desc}</div>
+            {t.label}
           </button>
         ))}
       </div>

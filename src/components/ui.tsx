@@ -2,6 +2,7 @@
 // Shared building blocks so every page looks and reads the same.
 // Rules of use: see STYLE.md in the repo root.
 import Link from "next/link"
+import { useState } from "react"
 import { IconChip, autoIconName } from "@/components/icons"
 
 type Tone = "red" | "green" | "amber" | "blue" | "grey" | "accent"
@@ -52,7 +53,7 @@ export function Panel({
                 </div>
               )
             })()}
-            {sub && <div className="text-[12px] mt-0.5" style={{ color: "var(--text-muted)" }}>{sub}</div>}
+            {sub && <PanelSub sub={sub} />}
           </div>
           {(right || href) && (
             <div className="flex items-center gap-2 shrink-0">
@@ -63,6 +64,18 @@ export function Panel({
         </div>
       )}
       {pad ? children : <div className="overflow-x-auto">{children}</div>}
+    </div>
+  )
+}
+
+// A panel's line under the title: one line. Longer text is cut, with "more" to read it all (hover shows it too).
+function PanelSub({ sub }: { sub: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  if (typeof sub !== "string" || sub.length <= 90) return <div className="text-[12px] mt-0.5" style={{ color: "var(--text-muted)" }}>{sub}</div>
+  return (
+    <div className="text-[12px] mt-0.5 flex items-baseline gap-1.5 max-w-3xl" style={{ color: "var(--text-muted)" }}>
+      <span className={open ? "" : "truncate"} title={open ? undefined : sub}>{sub}</span>
+      <button type="button" onClick={() => setOpen(!open)} className="shrink-0 hover:underline" style={{ color: "#64b5ff" }}>{open ? "less" : "more"}</button>
     </div>
   )
 }

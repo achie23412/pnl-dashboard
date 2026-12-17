@@ -26,7 +26,7 @@ function Steps({ items, red }: { items: string[]; red?: Set<number> }) {
   )
 }
 
-export function PageGuide() {
+export function PageGuide({ description }: { description?: string }) {
   const path = usePathname() || "/"
   const guide = PAGE_GUIDES[path]
   const [hidden, setHidden] = useState(true)
@@ -35,14 +35,21 @@ export function PageGuide() {
     setHidden(true)
     try { Object.keys(localStorage).filter((k) => k.startsWith("page-guide-open:")).forEach((k) => localStorage.removeItem(k)) } catch { /* private mode */ }
   }, [path])
-  if (!guide) return null
+  if (!guide && !description) return null
   const toggle = () => setHidden((h) => !h)
-
   if (hidden) {
     return (
       <button onClick={toggle} className="text-[11.5px] mb-3 pl-10 md:pl-0 hover:underline" style={{ color: "#64b5ff" }}>
-        ⓘ How to use this page
+        ⓘ {guide ? "How to use this page" : "More detail"}
       </button>
+    )
+  }
+  if (!guide) {
+    return (
+      <div className="glass rounded-2xl card-pad mb-4 max-w-3xl flex items-start justify-between gap-3">
+        <p className="text-[13px] leading-relaxed" style={{ color: "var(--text-muted)" }}>{description}</p>
+        <button onClick={toggle} className="text-[11.5px] shrink-0 hover:underline" style={{ color: "var(--text-dim)" }}>Hide</button>
+      </div>
     )
   }
   const side = (guide.watch?.length || 0) + (guide.connects?.length || 0) > 0
@@ -52,6 +59,7 @@ export function PageGuide() {
         <div>
           <div className={HEAD} style={{ color: "var(--text-dim)" }}>What it is for</div>
           <div className="mt-1 text-[14.5px] font-semibold leading-snug" style={{ color: "var(--text)" }}>{guide.what}</div>
+          {description && <p className="mt-1.5 text-[13px] leading-relaxed max-w-3xl" style={{ color: "var(--text-muted)" }}>{description}</p>}
         </div>
         <button onClick={toggle} className="text-[11.5px] shrink-0 hover:underline" style={{ color: "var(--text-dim)" }} title="Fold this box away">
           Hide
