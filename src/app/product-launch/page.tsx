@@ -513,10 +513,13 @@ export default function ProductLaunchPage() {
 
         // What to do, in the order of the flow (the step number matches the bar at the top)
         const todo: { n: number | null; text: string; step: number; color: string; act: ReactNode }[] = []
-        if (sup.tone !== "green") todo.push({ n: null, step: 4, color: TONE[sup.tone], text: sup.n ? `Only ${sup.n} product${sup.n === 1 ? "" : "s"} coming: plan a new batch` : "Nothing coming: plan a new batch", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
+        // Owner, 17 Dec 2026 ("fix this its confusing": "Running low · 10 coming", "Only 10 products coming: plan a new batch" and
+        // "10 ready to go live" read as three different groups): say it in days, and add the batch right here
+        const addBatch = <Button size="sm" onClick={() => window.dispatchEvent(new CustomEvent("pnl-fullprocess-store", { detail: s.store }))}>Add a batch</Button>
+        if (sup.tone !== "green") todo.push({ n: null, step: 4, color: TONE[sup.tone], text: !sup.n ? "Nothing left to put live: add a batch of 10" : sup.n < limit ? `Only ${sup.n} product${sup.n === 1 ? "" : "s"} left, not a full day of ${limit}: add a batch` : `Only 1 day of products left (${sup.n}): add a batch so the store keeps going`, act: addBatch })
         if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#ff6961" : "#94a3b8", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
         if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "approved, no Shopify draft yet (see why)", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
-        if (s.unquoted) todo.push({ n: s.unquoted, step: 6, color: "#facc15", text: "ready but not quoted by USAdrop yet: they can go live, the price follows the quote", act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
+        if (s.unquoted) todo.push({ n: s.unquoted, step: 6, color: "#facc15", text: s.unquoted === s.ready.length ? "ready below have no USAdrop quote yet (that's all of them). They can still go live; the price changes when USAdrop quotes." : `of the ${s.ready.length} ready below have no USAdrop quote yet. They can still go live; the price changes when USAdrop quotes.`, act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
         const unsorted = s.open.filter((j) => colMissing(j).length > 0)
         if (unsorted.length) todo.push({ n: unsorted.length, step: 5, color: "#ff6961", text: `Shopify draft${unsorted.length === 1 ? "" : "s"} not in ${unsorted.length === 1 ? "its" : "their"} gender + category collection`, act: (
           <Button size="sm" onClick={() => sortCols(`${s.store}|cols`, s.store, unsorted)} disabled={!!busy}>{busy === `${s.store}|cols` ? "Sorting…" : `Sort into collections (${unsorted.length})`}</Button>
@@ -530,7 +533,7 @@ export default function ProductLaunchPage() {
         <Panel key={s.store} title={s.store}
           sub={<span><span title="New listings from the Product Importer put live in this store: today, the last 7 days, and all that are live now" style={{ color: s.liveToday >= limit ? "#30d158" : undefined }}>New live today: {s.liveToday}/{limit} · 7 days: {s.recent.length} · live in all: {s.liveTotal}</span>{s.room && <> · <span title={`Feed changes today in ${s.store} (going live, price, title, draft, image and size-setting changes on live products). Target ${s.room.pct}% = ${s.room.limit} products, never over ${s.room.hardPct}% = ${s.room.hard}.`} style={{ color: s.room.used >= s.room.hard ? "#ff6961" : s.room.used >= s.room.limit ? "#ff9f0a" : undefined }}>Feed today: {s.room.used} of {s.room.limit} ({s.room.pct}%), max {s.room.hard} ({s.room.hardPct}%)</span></>}</span>}
           right={<span className="text-[12.5px] font-semibold px-2.5 py-1 rounded-full" style={{ background: `${TONE[sup.tone]}1f`, color: TONE[sup.tone] }}>
-            {sup.tone === "red" ? "Needs products" : sup.tone === "amber" ? "Running low" : "Enough products"} · {sup.n} coming{sup.days ? ` (${sup.days} day${sup.days === 1 ? "" : "s"} of ${limit})` : ""}
+            {!sup.n ? "Nothing left to put live" : sup.days === 0 ? `Not a full day left · ${sup.n} product${sup.n === 1 ? "" : "s"}` : `${sup.days} day${sup.days === 1 ? "" : "s"} of products left`}{sup.n ? ` · ${s.ready.length} ready${sup.n - s.ready.length > 0 ? ` + ${sup.n - s.ready.length} in the works` : ""}` : ""}
           </span>}>
 
           {/* To do */}

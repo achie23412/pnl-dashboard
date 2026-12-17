@@ -37,6 +37,17 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
   const [hidden, setHidden] = useState<string | null>(null) // the run whose result was hidden (Hide result)
   useEffect(() => { try { setHidden(localStorage.getItem("fullprocess-hidden")) } catch { /* private mode */ } }, [])
   const wasActive = useRef(false)
+  const box0 = useRef<HTMLDivElement>(null)
+  // "Add a batch" on a store card: this panel, opened with only that store and 1 batch (the owner still clicks Run)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const st = (e as CustomEvent<string>).detail
+      if (STORES.includes(st)) { setStores([st]); setBatches(1); setOpen(true) }
+      box0.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+    window.addEventListener("pnl-fullprocess-store", on)
+    return () => window.removeEventListener("pnl-fullprocess-store", on)
+  }, [])
 
   const load = useCallback(async () => {
     try {
@@ -136,7 +147,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
   const showRun = run && (active || planning || (run.id !== hidden && run.finished_at && Date.now() - Date.parse(run.finished_at) < 24 * 3_600_000))
 
   return (
-    <div className="glass rounded-2xl p-4 mb-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
+    <div ref={box0} className="glass rounded-2xl p-4 mb-4 scroll-mt-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-2">
           <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Full process: steps 3 to 7</div>
