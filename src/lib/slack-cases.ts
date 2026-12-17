@@ -413,7 +413,47 @@ const no = (v?: string) => /^(n|no|nee|false)\b/i.test(String(v || "").trim())
 
 // Internal people (Keano, customer service) vs the supplier, for the scorecard. SLACK_INTERNAL_USERS = "U…,U…"
 const INTERNAL = new Set([...(process.env.SLACK_INTERNAL_USERS || "").split(",").map((x) => x.trim()).filter(Boolean), "U0CQCVDPWTW" /* Angel */])
-export const isInternal = (user?: string) => !!user && INTERNAL.has(user)
+export const isInternal = (user?: string) => !!user && (INTERNAL.has(user) || PEOPLE.get(user)?.side === "team")
+
+// Who wrote a message in a supplier chat: our team or the supplier (owner, 17 Dec 2026: the owner's own "No dont ship
+// this one!" and "Also look for a different supplier" were read as USAdrop's answers, because only Angel was known).
+// Every person who writes is looked up once in Slack (users.info): a supplier is a guest, someone from another company
+// (Slack Connect) or someone whose name says the supplier ("Celine-USAdrop"); a full member of our workspace is team.
+// Saved in sync_status "slack-people", so it shows who is counted as what. Without the users:read scope nothing is
+// learned and only SLACK_INTERNAL_USERS (and Angel) count as team, as before.
+export type SlackPerson = { id: string; name: string; side: "team" | "supplier"; why: string; at: string }
+const PEOPLE = new Map<string, SlackPerson>()
+let peopleLoadedAt = 0
+let ownTeam: string | null = null
+const SUPPLIER_WORDS = /usa\s?drop|ship\s?goods/i
+export async function knowPeople(users: (string | undefined)[]): Promise<{ learned: number; error?: string }> {
+  const db = getServiceClient()
+  if (Date.now() - peopleLoadedAt > 10 * 60 * 1000) {
+    const { data } = await db.from("sync_status").select("result").eq("key", "slack-people").maybeSingle()
+    for (const p of ((data?.result as { people?: SlackPerson[] } | null)?.people || [])) PEOPLE.set(p.id, p)
+    peopleLoadedAt = Date.now()
+  }
+  const todo = Array.from(new Set(users.filter((u): u is string => !!u && !PEOPLE.has(u) && !INTERNAL.has(u))))
+  if (!todo.length) return { learned: 0 }
+  let error: string | undefined
+  let learned = 0
+  try {
+    if (!ownTeam) ownTeam = String((await slackApi("auth.test", {}, false)).team_id || "") || null
+    for (const id of todo.slice(0, 20)) {
+      const u = (await slackApi("users.info", { user: id }, false)).user as {
+        id: string; team_id?: string; name?: string; real_name?: string; is_bot?: boolean; is_restricted?: boolean; is_ultra_restricted?: boolean; is_stranger?: boolean
+        profile?: { display_name?: string; real_name?: string }
+      }
+      const name = [u.profile?.display_name, u.profile?.real_name || u.real_name, u.name].filter(Boolean).join(" / ").slice(0, 80)
+      const why = SUPPLIER_WORDS.test(name) ? "name" : u.is_stranger || (ownTeam && u.team_id && u.team_id !== ownTeam) ? "other company" : u.is_restricted || u.is_ultra_restricted ? "guest" : ""
+      PEOPLE.set(id, { id, name, side: why ? "supplier" : "team", why: why || "member of our workspace", at: new Date().toISOString() })
+      learned++
+    }
+  } catch (e) { error = e instanceof Error ? e.message : String(e) }
+  if (learned) await db.from("sync_status").upsert({ key: "slack-people", ran_at: new Date().toISOString(), ok: !error, result: { people: Array.from(PEOPLE.values()), ...(error ? { error } : {}) } }, { onConflict: "key" })
+  else if (error) await db.from("sync_status").upsert({ key: "slack-people", ran_at: new Date().toISOString(), ok: false, result: { people: Array.from(PEOPLE.values()), error } }, { onConflict: "key" })
+  return { learned, error }
+}
 
 type SlackMsg = { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string; reactions?: { name: string }[]; files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[] }
 const DONE = ["white_check_mark", "heavy_check_mark", "ballot_box_with_check"]
@@ -586,6 +626,7 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   try {
     msgs = ((await slackApi("conversations.replies", { channel: c.channel, ts: c.ts, limit: 200, ...(c.data.read_until ? { oldest: c.data.read_until } : {}) }, false)).messages || []) as SlackMsg[]
   } catch (e) { return { changed: false, error: slackErr(e) } }
+  await knowPeople(msgs.map((m) => m.user)).catch(() => null)
   let cur = c
   let changed = false
   const root = msgs.find((m) => m.ts === c.ts)

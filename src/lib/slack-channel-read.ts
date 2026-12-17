@@ -15,7 +15,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { patchCase, applyReplyTo, parseWords, parseReply, isInternal, SUPPLIER_NAME, channelNameFor, type Case, type Topic } from "./slack-cases"
+import { patchCase, applyReplyTo, parseWords, parseReply, isInternal, knowPeople, SUPPLIER_NAME, channelNameFor, type Case, type Topic } from "./slack-cases"
 import { markSupplierCancelled } from "./supplier-cancels"
 
 type Supplier = "usadrop" | "shipgoods"
@@ -117,7 +117,7 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
     for (const c of mine.filter((x) => !x.closed_at)) {
       if (fromSupplier) {
         const p = applyReplyTo(c, { ...parseWords(text), ...parseReply(text) }, true, m.files)
-        await patchCase(c, { ...(p || {}), by: S, log, needs_look: !p, supplier_replied_at: at, overdue: false })
+        await patchCase(c, { ...(p || {}), by: S, log: `${log}${p?.status && p.status !== c.status ? ` (status → ${p.status}${p.note ? `: ${p.note}` : ""})` : ""}`, needs_look: !p, supplier_replied_at: at, overdue: false })
         n++
       } else if (asksCancel(text) && (c.kind === "not_shipped" || c.kind === "order_quote")) {
         if (partOnly(text)) await patchCase(c, { set: { "Cancel asked": `${day}, part of the order` }, log, by: "team" })
@@ -164,6 +164,9 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
           for (const r of rep) if (r.ts !== m.ts && isPersonMsg(r)) items.push({ m: r, root: m.text || "" })
         }
       }
+      // Our team or the supplier: every writer is looked up first (the owner's messages are not the supplier's answers)
+      const who = await knowPeople(items.map((x) => x.m.user)).catch((e) => ({ learned: 0, error: String(e) }))
+      if (who.error) errors.push(`who wrote it: ${who.error}`)
       const done = new Set(state.done[ch.id] || [])
       for (const { m, root } of items.sort((a, b) => Number(a.m.ts) - Number(b.m.ts))) {
         if (done.has(m.ts) || Number(m.ts) < Number(state.since)) continue
