@@ -100,7 +100,8 @@ export default function ProductLaunchPage() {
     const batches = [...days.map((d) => ({ day: d as string | null, jobs: byDay.get(d)! })), ...(byDay.has("none") ? [{ day: null as string | null, jobs: byDay.get("none")! }] : [])]
       .map((b) => ({ ...b, jobs: b.jobs.slice().sort((x, y) => ORDER.indexOf(stepOf(x)) - ORDER.indexOf(stepOf(y))) }))
     const lastPlanned = items.map((i) => i.date).filter((d) => d >= today).sort().pop() || null
-    const emptyDays = week.filter((d) => plannedOn(d) === 0)
+    // A batch planned now can't be live today: the next batch is needed from the first empty day from tomorrow on
+    const emptyDays = week.slice(1).filter((d) => plannedOn(d) === 0)
     const liveToday = publishedToday[store] || 0
     return {
       store, open, count, batches, plannedOn, lastPlanned, emptyDays, liveToday, left: Math.max(0, limit - liveToday),
@@ -153,7 +154,7 @@ export default function ProductLaunchPage() {
         { label: "Waiting for USAdrop", value: String(totals.quote), sub: "draft made, no quote yet", color: "#facc15" },
         { label: "On the way", value: String(totals.coming), sub: "to write, check or draft" },
         { label: "Put live today", value: `${totals.live}`, sub: `max ${limit} per store` },
-        { label: "Stores needing a batch", value: String(totals.needBatch), sub: "an empty day in the next 7", color: totals.needBatch ? "#ff9f0a" : undefined },
+        { label: "Stores needing a batch", value: String(totals.needBatch), sub: "an empty day in the next 6 (from tomorrow)", color: totals.needBatch ? "#ff9f0a" : undefined },
       ]}
       actions={<Link href="/product-importer" className="text-[12.5px]" style={{ color: "#64b5ff" }}>Product Importer →</Link>}
     >

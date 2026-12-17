@@ -6,7 +6,7 @@ import {
   PRODUCT_GONE, STORE_CLOSED, type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { linksOf, normLink } from "@/lib/opportunity-links"
-import { addHistory } from "@/lib/opportunity-db"
+import { addHistory, setStatus } from "@/lib/opportunity-db"
 import { checkListing, isReady } from "@/lib/gmc-check"
 import { feedRoom, logFeedChange } from "@/lib/gmc-health"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
@@ -496,11 +496,34 @@ export async function DELETE(req: NextRequest) {
   if (!id && !ids.length) return NextResponse.json({ error: "id or ids required" }, { status: 400 })
   const db = getServiceClient()
   if (ids.length) {
-    const { data, error } = await db.from("listing_jobs").delete().in("id", ids.slice(0, 1000)).not("status", "in", "(published,in_shopify)").select("id")
+    const { data, error } = await db.from("listing_jobs").delete().in("id", ids.slice(0, 1000)).not("status", "in", "(published,in_shopify)").select("id,store,source_url")
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    await closeDeletedIdeas(db, data || []).catch(() => null)
     return NextResponse.json({ ok: true, deleted: (data || []).length })
   }
-  const { error } = await db.from("listing_jobs").delete().eq("id", id).neq("status", "published")
+  const { data, error } = await db.from("listing_jobs").delete().eq("id", id).neq("status", "published").select("id,store,source_url")
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  await closeDeletedIdeas(db, data || []).catch(() => null)
   return NextResponse.json({ ok: true })
+}
+
+// A listing deleted here takes its Product Idea out of the batch (owner, 17 Dec 2026: a deleted listing's idea stayed
+// "queued" and came back as "waiting for a listing"). Rejected = the batch counts it as dropped out, so Refill replaces
+// it. Not when another listing of the same product is still open (deleting a duplicate).
+async function closeDeletedIdeas(db: ReturnType<typeof getServiceClient>, gone: { store: string; source_url: string }[]) {
+  if (!gone.length) return
+  const day = new Date().toISOString().slice(0, 10)
+  const { data: open } = await db.from("listing_jobs").select("store,source_url").in("store", Array.from(new Set(gone.map((g) => g.store))))
+    .in("status", ["working", "review", "approved", "in_shopify", "published", "error"]).limit(5000)
+  const still = new Set((open || []).map((j: { store: string; source_url: string }) => `${j.store}|${normLink(j.source_url)}`))
+  const { data: ideas } = await db.from("opportunities").select("id,target_store,source_url,last_import_job_id").in("status", ["queued", "failed"])
+    .in("target_store", Array.from(new Set(gone.map((g) => g.store)))).limit(2000)
+  for (const g of gone) {
+    const k = `${g.store}|${normLink(g.source_url)}`
+    if (still.has(k)) continue
+    for (const o of (ideas || []) as { id: number; target_store: string; source_url: string | null; last_import_job_id: number | null }[]) {
+      if (o.last_import_job_id || `${o.target_store}|${normLink(o.source_url)}` !== k) continue
+      await setStatus(db, o.id, "rejected", `Listing deleted in the Product Importer (${day}).`, {}, ["queued", "failed"]).catch(() => null)
+    }
+  }
 }
