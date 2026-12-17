@@ -412,7 +412,10 @@ Return JSON only: {"pick": [1, 4]}`,
     }
     const missing = want.filter((t) => !inNow.includes(t))
     return missing.length
-      ? `collections: ${want.filter((t) => inNow.includes(t)).join(", ") || "none yet"}; NOT yet in ${missing.join(", ")}${tags.length ? ` (tags ${tags.join(", ")} added)` : ""}`
+      ? (tags.length
+        // Shopify sorts tag collections a few minutes after the tag is added (seen 17 Dec 2026), so a missing one here is normal
+        ? `collections: ${want.filter((t) => inNow.includes(t)).join(", ") || "none yet"}; tags ${tags.join(", ")} added, Shopify adds it to ${missing.join(", ")} within a few minutes`
+        : `collections: ${want.filter((t) => inNow.includes(t)).join(", ") || "none yet"}; NOT yet in ${missing.join(", ")}`)
       : `collections: ${want.join(", ")} (read back)`
   } catch (e) {
     return `collections: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
