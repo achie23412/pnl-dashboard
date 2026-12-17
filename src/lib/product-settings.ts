@@ -41,7 +41,8 @@ async function publishedOn(store: string, gid: string, pubs: Pub[]): Promise<Rec
 // Live = status ACTIVE + on every channel and catalog, read back
 export async function publishEverywhere(store: string, productId: string | number, setActive = true, known?: { pubs: Pub[]; note?: string }): Promise<{ on: string[]; missing: string[]; note?: string }> {
   const gid = gidOf(productId)
-  const { pubs, note } = known || (await allPublications(store))
+  // A store app without read_publications (Lumé) still goes live; the note says channels weren't read
+  const { pubs, note } = known || (await allPublications(store).catch((e) => ({ pubs: [] as Pub[], note: `channels not readable: ${e instanceof Error ? e.message.slice(0, 140) : String(e)}` })))
   if (setActive) await shopify(store, `products/${num(gid)}.json`, { method: "PUT", body: { product: { id: Number(num(gid)), status: "active" } } })
   if (pubs.length) {
     const r = await shopifyGql<{ publishablePublish: { userErrors: { message: string }[] } }>(store,
@@ -54,9 +55,9 @@ export async function publishEverywhere(store: string, productId: string | numbe
 }
 
 // ---- Old products ----
-type RestVariant = { id: number; title: string; taxable: boolean; inventory_policy: string; inventory_management: string | null }
+type RestVariant = { id: number; title: string; taxable: boolean; inventory_policy: string; inventory_management: string | null; inventory_quantity?: number }
 type RestProduct = { id: number; title: string; status: string; variants: RestVariant[] }
-export type SettingsRow = { id: string; title: string; status: string; taxes_on: number; stop_selling: number; tracked_stop: number; variants: string[] }
+export type SettingsRow = { id: string; title: string; status: string; taxes_on: number; stop_selling: number; tracked_stop: number; sold_out_now: number; variants: string[] }
 export type StoreScan = { store: string; products: number; variants: number; rows: SettingsRow[]; kept_sold_out: number; publications: string[]; live: number; live_missing: { id: string; title: string; missing: string[] }[]; note?: string; error?: string }
 
 async function allRestProducts(store: string): Promise<RestProduct[]> {
@@ -95,7 +96,7 @@ export async function scanStore(store: string, withChannels = true): Promise<Sto
     kept += deny.length - denyFix.length
     if (tax.length || denyFix.length) {
       // tracked_stop: stock is counted AND it stops selling at 0 = shows sold out once the count is 0
-      rows.push({ id: String(p.id), title: p.title, status: p.status, taxes_on: tax.length, stop_selling: denyFix.length, tracked_stop: denyFix.filter((v) => v.inventory_management === "shopify").length, variants: Array.from(new Set([...tax, ...denyFix].map((v) => String(v.id)))) })
+      rows.push({ id: String(p.id), title: p.title, status: p.status, taxes_on: tax.length, stop_selling: denyFix.length, tracked_stop: denyFix.filter((v) => v.inventory_management === "shopify").length, sold_out_now: denyFix.filter((v) => v.inventory_management === "shopify" && (v.inventory_quantity ?? 0) <= 0).length, variants: Array.from(new Set([...tax, ...denyFix].map((v) => String(v.id)))) })
     }
   }
   const live = products.filter((p) => p.status === "active")

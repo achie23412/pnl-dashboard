@@ -25,6 +25,8 @@ const MAX_READS = 60 // thread reads per quick run (Slack allows ~50 a minute; s
 export async function runCasesQuick(origin: string, newPosts = false): Promise<Record<string, unknown>> {
   const errors: string[] = []
   const paused = await slackPaused()
+  // Product ID (the number) on every open product message (Cici, ShipGoods, 17 Dec 2026). First, so a long run still gets it
+  const productIds = await addProductIds().catch(err)
   const sizeCharts = await syncIssueSizeCharts().catch(err) // USAdrop size charts → our chart (before the issue sync, so its message goes out)
   const issues = await syncIssueCases(origin).catch(err)
   const announcements = paused ? { skipped: "paused" } : await readSupplierAnnouncements().catch(err)
@@ -53,8 +55,6 @@ export async function runCasesQuick(origin: string, newPosts = false): Promise<R
   // 3) Pages that keep their own rows (Price Deductions, Quality Checks)
   const price = await syncPriceSlack().catch(err)
   const qc = await syncQcSlack().catch(err)
-  // Product ID (the number) on every open product message (Cici, ShipGoods, 17 Dec 2026)
-  const productIds = await addProductIds().catch(err)
   // 4) Slack in line with the table (nothing while paused: the table is the queue)
   const slack = await pushAll({ newPosts })
   return { paused, read, ticked, sizeCharts, issues, announcements, channelMessages, price, qc, productIds, slack, errors }

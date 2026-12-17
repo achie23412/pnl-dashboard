@@ -34,7 +34,8 @@ async function idByTitle(store: string, title: string): Promise<string | null> {
   return ps.length === 1 ? String(ps[0].id) : null
 }
 
-export async function addProductIds(): Promise<{ added: number; not_found: string[] }> {
+// dry: only say what it would add (owner check), nothing is saved
+export async function addProductIds(dry = false): Promise<{ added: number; not_found: string[]; found?: string[] }> {
   const open = (await openCases([...KINDS])).filter((c) => c.store && !c.fields.some((f) => f.k === "Product ID"))
   if (!open.length) return { added: 0, not_found: [] }
   const { data } = await getServiceClient().from("cs_product_flags").select("kind,store,product_title,data").in("kind", ["price", "qc"])
@@ -42,6 +43,7 @@ export async function addProductIds(): Promise<{ added: number; not_found: strin
     .map((r) => [`${r.kind}|${r.store}|${r.product_title}`, r.data?.product_id != null ? String(r.data.product_id) : null]))
   let added = 0
   const notFound: string[] = []
+  const found: string[] = []
   for (const c of open) {
     try {
       let id: string | null = c.data.product_id != null ? String(c.data.product_id) : fromFlag.get(`${c.kind}|${c.key}`) || null
@@ -51,9 +53,10 @@ export async function addProductIds(): Promise<{ added: number; not_found: strin
       }
       if (!isProductId(id) && c.product) id = await idByTitle(c.store!, c.product)
       if (!isProductId(id)) { notFound.push(c.title.slice(0, 80)); continue }
+      if (dry) { found.push(`${c.title.slice(0, 60)}: ${id}`); added++; continue }
       await patchCase(c, { fields: withProductId(c.fields, id), data: { product_id: id } })
       added++
     } catch (e) { notFound.push(`${c.title.slice(0, 60)}: ${e instanceof Error ? e.message : String(e)}`) }
   }
-  return { added, not_found: notFound }
+  return { added, not_found: notFound, ...(dry ? { found } : {}) }
 }
