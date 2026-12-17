@@ -223,11 +223,11 @@ export default function ProductLaunchPage() {
       breadcrumb="Front end"
       description="What each store has ready to go live, the batches per go-live day, and which stores need a new batch. Writing and checking listings stays in the Product Importer."
       stats={[
-        { label: "Ready to go live", value: String(totals.ready), sub: `${totals.live} put live today (max ${limit} per store)`, color: "#30d158" },
-        { label: "New sale price to set", value: String(totals.price), sub: "USAdrop quoted them: Resync sale price", color: totals.price ? "#64b5ff" : undefined },
-        { label: "Waiting for USAdrop", value: String(totals.quote), sub: "draft made, no quote yet", color: "#facc15" },
-        { label: "On the way", value: String(totals.coming), sub: "to write, check or draft" },
-        { label: "Stores needing a batch", value: String(totals.needBatch), sub: "an empty day in the next 6 (from tomorrow)", color: totals.needBatch ? "#ff9f0a" : undefined },
+        { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: `${totals.live} put live today (max ${limit} per store)`, color: "#30d158" },
+        { label: "New sale price to set", value: loaded ? String(totals.price) : "…", sub: "USAdrop quoted them: Resync sale price", color: totals.price ? "#64b5ff" : undefined },
+        { label: "Waiting for USAdrop", value: loaded ? String(totals.quote) : "…", sub: "draft made, no quote yet", color: "#facc15" },
+        { label: "On the way", value: loaded ? String(totals.coming) : "…", sub: "to write, check or draft" },
+        { label: "Stores needing a batch", value: loaded ? String(totals.needBatch) : "…", sub: "an empty day in the next 6 (from tomorrow)", color: totals.needBatch ? "#ff9f0a" : undefined },
       ]}
       actions={<Link href="/product-importer" className="text-[12.5px]" style={{ color: "#64b5ff" }}>Product Importer →</Link>}
     >
