@@ -11,16 +11,23 @@ export const maxDuration = 60
 
 type DbKeyword = { country: string; keyword: string; category: string | null; months: number[]; avg_monthly: number; uploaded_at: string; source?: string | null }
 
+// All pages at once (owner, 17 Dec 2026: Season Board waited ~5.5 s, mostly reading the pages one after another)
 async function allKeywords(country?: string): Promise<DbKeyword[]> {
   const db = getServiceClient()
-  const out: DbKeyword[] = []
-  for (let from = 0; ; from += 1000) {
-    let q = db.from("season_keywords").select("country,keyword,category,months,avg_monthly,uploaded_at,source").order("country").order("keyword").range(from, from + 999)
+  let head = db.from("season_keywords").select("keyword", { count: "exact", head: true })
+  if (country) head = head.eq("country", country)
+  const { count, error: e0 } = await head
+  if (e0) throw new Error(e0.message)
+  const pages = Math.max(1, Math.ceil((count || 0) / 1000))
+  const res = await Promise.all(Array.from({ length: pages }, (_, i) => {
+    let q = db.from("season_keywords").select("country,keyword,category,months,avg_monthly,uploaded_at,source").order("country").order("keyword").range(i * 1000, i * 1000 + 999)
     if (country) q = q.eq("country", country)
-    const { data, error } = await q
-    if (error) throw new Error(error.message)
-    out.push(...((data || []) as DbKeyword[]))
-    if (!data || data.length < 1000) break
+    return q
+  }))
+  const out: DbKeyword[] = []
+  for (const r of res) {
+    if (r.error) throw new Error(r.error.message)
+    out.push(...((r.data || []) as DbKeyword[]))
   }
   return out
 }
@@ -100,7 +107,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ country, month, categories })
     }
     const [data, sug] = await Promise.all([
-      cachedCountry(country),
+      memo(`season-country:${country}`, 30 * 60_000, () => cachedCountry(country)),
       getServiceClient().from("season_keyword_suggestions").select("*").order("created_at", { ascending: false }).limit(200),
     ])
     if (sug.error) throw new Error(sug.error.message)
@@ -140,7 +147,7 @@ export async function POST(req: NextRequest) {
         const { error } = await db.from("season_keywords").upsert(chunk, { onConflict: "country,keyword" })
         if (error) throw new Error(error.message)
       }
-      revalidateTag(SEASON_TAG); forget("season-cat:")
+      revalidateTag(SEASON_TAG); forget("season-cat:"); forget("season-country:")
       return NextResponse.json({ ok: true, saved: rows.length, skipped: all.length - rows.length })
     }
     if (body.action === "suggest") {

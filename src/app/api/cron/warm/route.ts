@@ -5,6 +5,8 @@ import { LIFE_FROM } from "@/lib/product-alerts"
 import { syncShipgoods } from "@/lib/shipgoods-store"
 import { syncProductCatalog } from "@/lib/shipgoods"
 import { checkRefunds } from "@/lib/refund-control"
+import { refreshRecentRefunds } from "@/lib/refund-pnl"
+import { linkAndMergeRefunds } from "@/lib/refund-link"
 import { cronLogged } from "@/lib/cron-health"
 
 export const maxDuration = 60
@@ -24,10 +26,15 @@ async function run(req: NextRequest) {
   // from the database instead of the slow ShipGoods API
   // Refunds done in Shopify leave every list and to-do within the hour (owner, 17 Dec 2026: W&F #1125 was refunded but
   // the home page still said "Refund 1 threat case"; the full check only ran once a day at 07:00)
-  const [sync, catalogSync, refunds] = await Promise.all([
+  // Plus what opening Refunds did (owner, 17 Dec 2026: the page waited ~8 s for it): yesterday's and today's Shopify
+  // refunds into the P&L and refunds linked to their orders, so the page can skip its own check when this ran
+  const capped = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<{ error: string }>((r) => setTimeout(() => r({ error: `still running after ${ms / 1000} s` }), ms))])
+  const [sync, catalogSync, refunds, refundsPnl, refundsLink] = await Promise.all([
     syncShipgoods(daysAgo(6), daysAgo(0), 15000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     syncProductCatalog().catch((e) => ({ synced: 0, error: e instanceof Error ? e.message : String(e) })),
     checkRefunds(60, { olderThanMin: 30 }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    capped(refreshRecentRefunds(), 25_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    capped(linkAndMergeRefunds(25), 20_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
   ])
   const origin = req.nextUrl.origin
   const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
@@ -47,7 +54,7 @@ async function run(req: NextRequest) {
     ...[[29, 0], [0, 0], [1, 1], [6, 0]].map(([f, t]) => `/api/order-cogs?from=${amsDay(f)}&to=${amsDay(t)}&by=day`),
     // Google Ads Scaling: saves every campaign's daily budget in google_budget_history each hour,
     // so the budget history outlives Google's 30-day change history
-    "/api/google-scaling",
+    "/api/google-scaling?fresh=1",
     // Find Competitors per Google market (cached 1 h): keeps the daily to-do's top-5 keywords complete
     ...["US", "UK", "IE", "AU"].flatMap((m) => [`/api/competitor-finder?market=${m}&view=notours&limit=1`, `/api/competitor-finder?market=${m}&view=coverage`]),
     // Product Importer ↔ Shopify status sync (live, draft, archived, deleted), then Product Ideas follows it
@@ -64,7 +71,7 @@ async function run(req: NextRequest) {
       return { url: label(u), error: e instanceof Error ? e.message : String(e) }
     }
   }))
-  return NextResponse.json({ sync, catalogSync, refunds, warmed: results })
+  return NextResponse.json({ sync, catalogSync, refunds, refundsPnl, refundsLink, warmed: results })
 }
 
 // Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)

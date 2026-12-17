@@ -277,13 +277,17 @@ export default function RefundsPage() {
   useEffect(() => {
     load()
     loadLoss()
-    fetch("/api/refund-check").then((r) => r.json()).then((j) => j?.last?.ran_at && setLastSync(j.last.ran_at)).catch(() => {})
+    // Compare logged refunds with Shopify on open only when the hourly job's check is over an hour old (owner, 17 Dec
+    // 2026: opening the page ran an ~8 s check that the hourly job had just done); the 10-minute check below stays
+    fetch("/api/refund-check").then((r) => r.json()).then((j) => {
+      if (j?.last?.ran_at) setLastSync(j.last.ran_at)
+      const age = j?.last?.ran_at ? Date.now() - Date.parse(j.last.ran_at) : Infinity
+      if (age > 65 * 60_000 && Date.now() - Number(localStorage.getItem("refunds:checked") || 0) > 600000) runCheck()
+    }).catch(() => runCheck())
     try {
       setLoggedBy(localStorage.getItem("cs:name") || "")
-      // Compare logged refunds with Shopify at most every 10 minutes (plus a daily job).
-      if (Date.now() - Number(localStorage.getItem("refunds:checked") || 0) > 600000) runCheck()
     } catch {
-      runCheck()
+      // optional
     }
   }, [load, loadLoss, runCheck])
 

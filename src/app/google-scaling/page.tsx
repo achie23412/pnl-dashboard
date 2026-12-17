@@ -321,10 +321,14 @@ export default function GoogleScalingPage() {
     if (!silent) setLoading(true)
     return fetch("/api/google-scaling")
       .then((r) => r.json())
-      .then((d: ScalingData) => {
+      .then((d: ScalingData & { saved_at?: string }) => {
         if (silent && d.error && !d.stores?.length) return
         setData(d)
         setStore((cur) => cur || d.stores?.[0]?.store || "")
+        // The hourly copy came back at once: get today's numbers from Windsor in the background and swap them in
+        if (d.saved_at && Date.now() - Date.parse(d.saved_at) > 5 * 60_000) {
+          fetch("/api/google-scaling?fresh=1").then((r) => r.json()).then((f: ScalingData) => { if (!f.error && f.stores?.length) setData(f) }).catch(() => {})
+        }
       })
       .catch((e) => {
         if (!silent) setData({ today: "", usdPerEur: 0, thresholds: { excludeSpend: 0, cpcMax: 0, cpcMinSpend: 0, brandSpend: 0 }, stores: [], error: String(e) })

@@ -5,8 +5,10 @@
 import type { NextRequest } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 
-// maxGapH: longest normal time between two finished runs (+ margin), so overnight pauses don't count as late
-export const CRON_JOBS: { key: string; label: string; when: string; href: string; maxGapH: number; todo: boolean }[] = [
+// maxGapH: longest normal time between two finished runs (+ margin), so overnight pauses don't count as late.
+// mac: a scheduled task in the Claude app on the owner's Mac (not Vercel); it reports its own result (POST /api/automations).
+// fix / lateFix: the to-do's "what to do" for that job, when the general text doesn't fit.
+export const CRON_JOBS: { key: string; label: string; when: string; href: string; maxGapH: number; todo: boolean; mac?: boolean; fix?: string; lateFix?: string }[] = [
   { key: "refresh", label: "Data refresh", when: "every hour", href: "/", maxGapH: 2.5, todo: false }, // own to-do (refresh_log)
   { key: "warm", label: "Pre-load slow pages", when: "every hour", href: "/product-actions", maxGapH: 2.5, todo: true },
   { key: "gmc-sync", label: "GMC approvals", when: "every hour", href: "/gmc-health", maxGapH: 2.5, todo: true },
@@ -19,6 +21,14 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   { key: "coach-report", label: "Coach report", when: "09:00-09:54", href: "/coach-report", maxGapH: 26, todo: true },
   { key: "price-deductions", label: "Supplier cases + USAdrop quote sheet", when: "every 2 h, 09:45-19:45", href: "/supplier-cases", maxGapH: 16, todo: true },
   { key: "competitor-visits", label: "Competitor visits", when: "every 15 min, 05:00-10:45", href: "/competitors", maxGapH: 21, todo: true },
+  // Approved listings get their Shopify draft (owner, 17 Dec 2026: "do all of it")
+  { key: "listing-drafts", label: "Shopify drafts for approved listings", when: "every hour at :35", href: "/product-launch", maxGapH: 2.5, todo: true },
+  // The Mac task that saves USAdrop's paid amounts as COGS (it logged out on 17 Dec 2026 and nothing showed it)
+  {
+    key: "usadrop-paid", label: "USAdrop paid orders to COGS (Mac task)", when: "08:09 on the Mac", href: "/cogs-invoices", maxGapH: 26, todo: true, mac: true,
+    fix: "Log in at app.usadrop.com in Chrome with Remember Me ticked. The 08:09 task tries again tomorrow; to save today's paid orders now, press Run now on the task in the Claude app (Scheduled).",
+    lateFix: "The task only runs while the Mac is on and the Claude app is open. Open the app; it runs a missed task by itself, or press Run now on it (Scheduled).",
+  },
 ]
 
 const KEY = (job: string) => `cron:${job}`
@@ -78,8 +88,22 @@ export function cronLogged<R extends NextRequest>(job: string | ((req: R) => str
   }
 }
 
+// A Mac scheduled task's own report of one run (POST /api/automations): same record as a Vercel run
+export async function recordRun(job: string, ok: boolean, error: string | null, note?: string | null) {
+  const now = new Date().toISOString()
+  const before = await read(job).catch(() => null)
+  const r: Saved & { note?: string | null } = { ...(before?.result || {}), started_at: now, ms: 0, error: ok ? null : error || "failed" }
+  if (ok) r.last_ok_at = now
+  else r.last_error_at = now
+  if (note !== undefined) r.note = note
+  await save(job, { ran_at: now, ok, result: r })
+}
+
 export type CronState = {
   key: string
+  mac?: boolean
+  fix?: string
+  lateFix?: string
   label: string
   when: string
   href: string
@@ -99,7 +123,7 @@ export async function cronHealth(): Promise<CronState[]> {
   return CRON_JOBS.map((j) => {
     const r = rows.get(KEY(j.key))
     const res = r?.result || {}
-    const base = { key: j.key, label: j.label, when: j.when, href: j.href, todo: j.todo, ran_at: r?.ran_at ?? null, started_at: res.started_at ?? null, error: res.error ?? null, last_ok_at: res.last_ok_at ?? null, seconds: res.ms != null ? Math.round(res.ms / 1000) : null }
+    const base = { key: j.key, mac: j.mac, fix: j.fix, lateFix: j.lateFix, label: j.label, when: j.when, href: j.href, todo: j.todo, ran_at: r?.ran_at ?? null, started_at: res.started_at ?? null, error: res.error ?? null, last_ok_at: res.last_ok_at ?? null, seconds: res.ms != null ? Math.round(res.ms / 1000) : null }
     if (!r) return { ...base, state: "never" as const }
     const started = res.started_at ? Date.parse(res.started_at) : 0
     const finished = r.ran_at ? Date.parse(r.ran_at) : 0

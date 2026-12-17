@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { buildScaling } from "@/lib/google-scaling"
 import { getServiceClient } from "@/lib/supabase"
 
@@ -10,8 +10,15 @@ const KEY = "google-scaling-last-good"
 // Read-only: the Google Ads scaling to-do per Google store (OAK Media × Ascend SOP).
 // Every good answer is kept; when Windsor fails (owner, 14 Dec 2026: "Timeout connecting to server" left the page
 // empty) the last good answer is shown with its time and the error, never made-up numbers.
-export async function GET() {
+// Opening the page (owner, 17 Dec 2026: it waited ~8.5 s on every open): the copy the hourly job built (max 70 minutes
+// old, with saved_at) comes back at once; the page then asks ?fresh=1 in the background and swaps the new numbers in.
+// ?fresh=1 (the hourly job and that background ask) always builds it again from Windsor.
+export async function GET(req: NextRequest) {
   const db = getServiceClient()
+  if (req.nextUrl.searchParams.get("fresh") !== "1") {
+    const { data: last } = await db.from("sync_status").select("ran_at,result").eq("key", KEY).maybeSingle()
+    if (last?.result && last.ran_at && Date.now() - Date.parse(last.ran_at) < 70 * 60_000) return NextResponse.json({ ...(last.result as object), saved_at: last.ran_at })
+  }
   try {
     const data = await buildScaling()
     if (!data.error && data.stores.length) {

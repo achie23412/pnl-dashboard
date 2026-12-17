@@ -237,10 +237,10 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
       why: failed
         ? `Run of ${ams(a.started_at || a.ran_at)}: ${(a.error || "no error text").slice(0, 200)}. Last OK run: ${ams(a.last_ok_at)}.`
         : `Normally ${a.when}; last run ${ams(a.ran_at)}.`,
-      source: "Automations (sidebar), the scheduled jobs in vercel.json",
+      source: a.mac ? "Automations (sidebar), a scheduled task in the Claude app on the Mac" : "Automations (sidebar), the scheduled jobs in vercel.json",
       fix: failed
-        ? "Ask Claude to look at this automation's error. Until it runs again, what it does (see the sidebar list) doesn't happen by itself."
-        : "Ask Claude to check why it didn't run (Vercel cron, a deploy, or a time-out).",
+        ? a.fix || "Ask Claude to look at this automation's error. Until it runs again, what it does (see the sidebar list) doesn't happen by itself."
+        : a.lateFix || "Ask Claude to check why it didn't run (Vercel cron, a deploy, or a time-out).",
       href: a.href,
     })
   }
@@ -249,14 +249,17 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
   for (const l of input.launch || []) {
     if (!l.due) continue
     const can = Math.min(10 - l.liveToday, l.drafts, l.feedLeft ?? Infinity)
+    const appr = l.approved ? ` · ${l.approved} approved without a Shopify draft yet (made by itself every hour at :35)` : ""
     todos.push({
       key: `launch:${today}:${l.store}`,
       priority: "high",
       store: l.store,
       title: `Put today's new listings live: ${l.store}`,
-      why: `${l.liveToday} of 10 live today · ${l.drafts} Shopify draft${l.drafts === 1 ? "" : "s"} waiting${l.feedLeft != null ? ` · feed room for ${l.feedLeft} more` : ""}. ${can} can still go live today.`,
+      why: `${l.liveToday} of 10 live today · ${l.drafts} Shopify draft${l.drafts === 1 ? "" : "s"} waiting${appr}${l.feedLeft != null ? ` · feed room for ${l.feedLeft} more` : ""}. ${can} can go live now.`,
       source: "Product Launch (10 new listings per store per day, Drafting SOP)",
-      fix: "Open Product Launch, tick the top products of this store and press Put live. It disappears by itself once the store's 10 are live.",
+      fix: l.drafts
+        ? "Open Product Launch, tick the top products of this store and press Put live. It disappears by itself once the store's 10 are live."
+        : "No Shopify drafts yet: the hourly job makes them for the approved listings (or press Put in Shopify as draft in the Product Importer). Then put them live on Product Launch.",
       href: "/product-launch",
       hrefLabel: "Product Launch",
       group: "Put new listings live (#)",

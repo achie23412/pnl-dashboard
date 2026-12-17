@@ -18,7 +18,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { amsterdamDay, shopifyGql } from "@/lib/gmc-health"
-import { SIZE_OPTION } from "@/lib/size-format"
+import { SIZE_OPTION, sizeFixFor } from "@/lib/size-format"
 import { MAX_OFF } from "@/lib/sale-cap"
 import { relabelChart } from "@/lib/size-chart"
 
@@ -174,4 +174,53 @@ export async function GET(_req: NextRequest) {
   const stores: Record<string, { checked: number; ok: number; problems: number }> = {}
   for (const r of rows) { const s = (stores[r.store] ||= { checked: 0, ok: 0, problems: 0 }); s.checked++; if (r.ok) s.ok++; else s.problems++ }
   return NextResponse.json({ day: amsterdamDay(), checked_at: new Date().toISOString(), stores, rows, errors })
+}
+
+// POST { store, products: [{ id, price }] } (owner, 17 Dec 2026: the 21 Shopify drafts made for C&C and S&A): a read-only
+// check of new drafts, which aren't feed changes so GET doesn't see them: status draft, one price for all variants and it
+// is the listing's price, one compare-at above the price and at most 70% off, the sizes in the store's one format, a
+// clean title and description. Nothing in Shopify is changed.
+export async function POST(req: NextRequest) {
+  const role = await getRole()
+  if (role !== "owner" && role !== "coach") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
+  const b = (await req.json().catch(() => null)) as { store?: string; products?: { id: string | number; price?: number | null }[] } | null
+  const store = String(b?.store || "")
+  const list = (b?.products || []).map((p) => ({ id: String(p.id).split("/").pop() || "", price: p.price ?? null })).filter((p) => /^\d+$/.test(p.id)).slice(0, 100)
+  if (!store || !list.length) return NextResponse.json({ error: "Send { store, products: [{ id, price }] }" }, { status: 400 })
+  const live = new Map<string, Live>()
+  try {
+    for (let i = 0; i < list.length; i += 50) {
+      const d = await shopifyGql<{ nodes: (Live | null)[] }>(store,
+        `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status onlineStoreUrl descriptionHtml options { name values } variants(first: 100) { nodes { price compareAtPrice } } } } }`,
+        { ids: list.slice(i, i + 50).map((x) => `gid://shopify/Product/${x.id}`) })
+      for (const n of d.nodes || []) if (n?.id) live.set(n.id.split("/").pop()!, n)
+    }
+  } catch (e) {
+    return NextResponse.json({ error: `couldn't read Shopify: ${e instanceof Error ? e.message : String(e)}` }, { status: 502 })
+  }
+  const rows = list.map(({ id, price }) => {
+    const p = live.get(id)
+    if (!p) return { product_id: id, title: id, ok: false, problems: ["product not found in Shopify"], live: "-" }
+    const problems: string[] = []
+    const vs = p.variants.nodes
+    const prices = Array.from(new Set(vs.map((v) => money(num(v.price)))))
+    const cmps = Array.from(new Set(vs.map((v) => (num(v.compareAtPrice) > 0 ? money(num(v.compareAtPrice)) : "none"))))
+    if (p.status !== "DRAFT") problems.push(`status is ${p.status.toLowerCase()}, expected draft`)
+    if (prices.length > 1) problems.push(`variants have different prices: ${prices.join(", ")}`)
+    else if (price != null && prices[0] !== money(num(price))) problems.push(`price ${prices[0]}, the listing says ${money(num(price))}`)
+    if (cmps.length > 1) problems.push(`variants have different compare-ats: ${cmps.join(", ")}`)
+    const c0 = num(cmps[0])
+    if (cmps.length === 1 && c0 > 0) {
+      if (c0 <= num(prices[0]) + 0.005) problems.push(`compare-at ${money(c0)} is not above the price ${prices[0]}`)
+      else if (1 - num(prices[0]) / c0 > MAX_OFF + 0.005) problems.push(`${Math.round((1 - num(prices[0]) / c0) * 100)}% off, more than 70%`)
+    }
+    const size = p.options.find((o) => SIZE_OPTION.test(o.name))
+    const fix = sizeFixFor(p.options)
+    if (fix) problems.push(`sizes ${fix.from.join(", ")} are not in the store's format (${fix.to.join(", ")})`)
+    const bad = listingProblem(p)
+    if (bad) problems.push(bad)
+    const off = c0 > 0 ? ` (compare-at ${money(c0)}, ${Math.round((1 - num(prices[0]) / c0) * 100)}% off)` : " (no compare-at)"
+    return { product_id: id, title: p.title, ok: !problems.length, problems, live: `${prices.join(" / ")}${off} · ${p.status.toLowerCase()} · sizes ${size ? size.values.join(", ") : "none"}` }
+  })
+  return NextResponse.json({ store, checked_at: new Date().toISOString(), checked: rows.length, ok: rows.filter((r) => r.ok).length, rows })
 }
