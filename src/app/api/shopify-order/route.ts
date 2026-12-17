@@ -36,12 +36,16 @@ export async function GET(req: Request) {
     const o = (orders || []).find((x: { name: string }) => byId || x.name.replace(/^#/, "") === raw) || orders?.[0]
     if (!o) return NextResponse.json({ error: `Order ${raw ? "#" + raw : byId} not found in ${store}.` }, { status: 404 })
 
-    type Line = { id: number; title: string; variant_title: string | null; quantity: number; price: string; total_discount: string; product_id: number | null }
+    type Line = { id: number; title: string; variant_title: string | null; quantity: number; price: string; total_discount: string; product_id: number | null; discount_allocations?: { amount: string }[] }
+    // Price paid per unit: list price minus every discount Shopify allocated to the line (discount codes and automatic
+    // discounts, order-level ones included; owner, 17 Dec 2026: W&F #1047's lines added up to €151.61 on a €141.12 order).
+    // total_discount only when Shopify sends no allocations.
+    const lineDiscount = (l: Line) => (l.discount_allocations?.length ? l.discount_allocations.reduce((a, d) => a + (parseFloat(d.amount) || 0), 0) : parseFloat(l.total_discount) || 0)
     const items: OrderItem[] = (o.line_items as Line[]).map((l) => ({
       title: l.title,
       variant: l.variant_title,
       qty: l.quantity,
-      price: Math.round(((parseFloat(l.price) || 0) - (parseFloat(l.total_discount) || 0) / Math.max(1, l.quantity)) * 100) / 100,
+      price: Math.round(((parseFloat(l.price) || 0) - lineDiscount(l) / Math.max(1, l.quantity)) * 100) / 100,
       product_id: l.product_id ? String(l.product_id) : null,
       line_item_id: l.id ? String(l.id) : null,
     }))
