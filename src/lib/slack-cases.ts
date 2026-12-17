@@ -689,6 +689,14 @@ export async function rereadStockAnswers(): Promise<number> {
     await patchCase(c, { set: { Tracking: "-" }, status: stock ? "waiting_cs" : "waiting_supplier", note: stock ? "out of stock: customer is choosing" : null, data: { link_track_fixed: true }, log: `"${tr}" was the number of a product link, not a tracking code` })
     n++
   }
+  // Same order, out of stock in another case (17 Dec 2026: #51066/#51071/#51097 were out of stock in their quote case, and
+  // we told USAdrop "DO NOT ship", but their not-shipped case went back to "Please ship today" reminders). One order, one
+  // answer: the other open cases of that order wait for customer service too, and get no more reminders.
+  const stockOrders = new Set(all.filter((c) => /stock|size not available/i.test(c.fields.find((f) => f.k === "Problem")?.v || "")).map((c) => `${c.store}|${c.order_number}`))
+  for (const c of all.filter((x) => x.order_number && (x.status === "waiting_supplier" || x.status === "checking") && !x.fields.some((f) => f.k === "Problem") && stockOrders.has(`${x.store}|${x.order_number}`))) {
+    await patchCase(c, { set: { Problem: "out of stock" }, status: "waiting_cs", note: "out of stock: customer is choosing", log: "same order is out of stock in its other case: no ship reminders, customer service asks the customer" })
+    n++
+  }
   const open = (await openCases(["not_shipped", "order_quote"])).filter((c) => !c.data.stock_reread && !c.fields.some((f) => f.k === "Problem"))
   for (const c of open) {
     const S = SUPPLIER_NAME[c.supplier]
