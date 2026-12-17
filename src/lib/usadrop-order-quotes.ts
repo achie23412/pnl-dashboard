@@ -85,6 +85,55 @@ export async function parseOrderQuotes(text: string): Promise<{ orders: OrderQuo
   return { orders, problems }
 }
 
+// The same orders read straight from USAdrop's order data (owner, 17 Dec 2026: "go sync usadrop quotes prices to
+// dashboard"). Each line carries the Shopify product id of the shop that sent the order, and each order its ship-to
+// country, so the store and product are exact. Matching by title alone left 4 of 206 orders out: 2 titles exist in
+// two stores and 2 products are no longer in the product list.
+export type UsadropApiOrder = {
+  order: string; date: string | null; amount_usd: number; country?: string | null
+  lines: { product_id: string | null; title: string; variant: string; qty: number; unit_usd: number }[]
+}
+const COUNTRY_STORE: Record<string, string> = { IE: "Walsh & Farley", GB: "Carter & Collins", UK: "Carter & Collins", US: "Susan & Allen", AU: "Helen Downey" }
+
+export async function ordersFromUsadrop(input: UsadropApiOrder[]): Promise<{ orders: OrderQuote[]; problems: QuoteProblem[] }> {
+  const db = getServiceClient()
+  const [sw, own] = await Promise.all([
+    loadUsadropSwitch(),
+    selectAll<{ store: string; shopify_product_id: string; title: string }>(db, "own_products", "store,shopify_product_id,title", undefined, "id"),
+  ])
+  const ownById = new Map(own.map((p) => [String(p.shopify_product_id), p]))
+  const orders: OrderQuote[] = []
+  const problems: QuoteProblem[] = []
+  for (const o of input) {
+    const order = `#${String(o.order || "").replace(/[^0-9]/g, "")}`
+    // Lines with 0 pieces are items taken off the order
+    const lines = (o.lines || []).filter((l) => Number(l.qty) > 0)
+    if (order === "#" || !lines.length) { problems.push({ order, reason: "no items found" }); continue }
+    if (lines.some((l) => !(Number(l.unit_usd) > 0))) { problems.push({ order, reason: "an item has no quoted price" }); continue }
+    const amount = Number(o.amount_usd)
+    const sum = lines.reduce((t, l) => t + Number(l.unit_usd) * Number(l.qty), 0)
+    if (!(amount > 0) || Math.abs(sum - amount) > Math.max(0.03, amount * 0.002)) { problems.push({ order, reason: `item prices ($${sum.toFixed(2)}) don't add up to the order amount $${amount.toFixed(2)}` }); continue }
+    const fits = Object.keys(sw).filter((s) => isUsadropOrderNo(sw, s, order))
+    // Store: the one that owns the products (by Shopify id); for products no longer in the list, the ship-to country
+    const byId = Array.from(new Set(lines.map((l) => ownById.get(String(l.product_id))?.store).filter((x): x is string => !!x)))
+    const byCountry = COUNTRY_STORE[String(o.country || "").toUpperCase()]
+    const store = byId.length === 1 ? (fits.includes(byId[0]) ? byId[0] : null)
+      : byId.length === 0 && byCountry && fits.includes(byCountry) ? byCountry : null
+    if (!store) {
+      problems.push({ order, reason: byId.length > 1 ? `items from more than one store (${byId.join(", ")})` : byId.length ? `${byId[0]} doesn't use USAdrop for this order number` : `can't tell the store (country ${o.country || "unknown"})` })
+      continue
+    }
+    orders.push({
+      store, order, order_key: order.slice(1), date: o.date, amount_usd: r2(amount),
+      lines: lines.map((l) => {
+        const p = ownById.get(String(l.product_id))
+        return { title: p && p.store === store ? p.title : String(l.title || "").trim(), variant: String(l.variant || "").trim(), qty: Number(l.qty), unit_usd: r2(Number(l.unit_usd)), product_id: l.product_id ? String(l.product_id) : null }
+      }),
+    })
+  }
+  return { orders, problems }
+}
+
 export async function loadOrderQuotes(): Promise<Map<string, OrderQuote>> {
   const { data } = await getServiceClient().from("sync_status").select("result").eq("key", KV).maybeSingle()
   const list = ((data?.result as { orders?: OrderQuote[] } | null)?.orders || [])

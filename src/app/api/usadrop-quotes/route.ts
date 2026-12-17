@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { getRole } from "@/lib/auth-role"
-import { parseOrderQuotes, saveOrderQuotes, markQuotesPaid } from "@/lib/usadrop-order-quotes"
+import { parseOrderQuotes, saveOrderQuotes, markQuotesPaid, ordersFromUsadrop, type UsadropApiOrder } from "@/lib/usadrop-order-quotes"
 import { casesNow } from "@/lib/case-run"
 
 export const dynamic = "force-dynamic"
@@ -23,10 +23,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
     }
   }
+  // { usadrop_orders: [...] }: the orders as USAdrop's own order data gives them (Shopify product id per line and the
+  // ship-to country), so store and product are exact; otherwise { text }: the order list pasted from USAdrop's page
+  const apiOrders = Array.isArray(body.usadrop_orders) ? (body.usadrop_orders as UsadropApiOrder[]) : null
   const text = String(body.text || "")
-  if (!text.trim()) return NextResponse.json({ error: "Paste USAdrop's order list first" }, { status: 400 })
+  if (!apiOrders && !text.trim()) return NextResponse.json({ error: "Paste USAdrop's order list first" }, { status: 400 })
   try {
-    const { orders, problems } = await parseOrderQuotes(text)
+    const { orders, problems } = apiOrders ? await ordersFromUsadrop(apiOrders) : await parseOrderQuotes(text)
     if (body.preview) return NextResponse.json({ preview: true, orders, problems })
     const saved = await saveOrderQuotes(orders)
     revalidateTag("product-catalog"); revalidateTag("price-suggestions")
