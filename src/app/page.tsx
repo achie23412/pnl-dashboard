@@ -9,7 +9,6 @@ import { RangeButtons } from "@/components/RangeButtons"
 import { TrendCard } from "@/components/TrendCard"
 import { NextBestAction } from "@/components/NextBestAction"
 import { FixBanner } from "@/components/FixBanner"
-import { QuoteMismatchBanner } from "@/components/QuoteMismatchBanner"
 import { HomePeakAlerts } from "@/components/SeasonVisits"
 import { KPICards } from "@/components/KPICards"
 import { StoreComparison } from "@/components/StoreComparison"
@@ -620,7 +619,8 @@ export default function Dashboard() {
         }
       }} />
 
-      <QuoteMismatchBanner rows={orderCogsDay.filter((r) => r.date >= dateFrom && r.date <= dateTo && (store === "Overall" || r.store === store))} />
+      {/* No "ShipGoods billed above the quote" banner (owner, 17 Dec 2026: "these should be sent automatic in slack WHY DOES
+          IT EVEN SHOW ME"): overpaid orders go to #supplier-payments by themselves; only a failed post is a to-do */}
 
       <HomePeakAlerts />
 

@@ -11,7 +11,8 @@ export type IssueInput = {
     products: { title: string; variant_title: string; store: string; cogs_pct: number | null; cogs_alert: string | null; price_alert: string | null; total_qty: number; avg_cost?: number; sale_price?: number; sale_currency?: string; sale_price_usd?: number; cogs_unit?: number | null; cogs_source?: string; price_now?: number; price_now_usd?: number; price_now_live?: boolean }[]
     invoices: { id: number | string; store: string; order_number: string; has_price_discrepancy: boolean; quote_status?: string; amount?: number; charged_quoted_lines?: number; quoted_total?: number | null }[]
   } | null
-  overchargePosted?: string[] | null
+  overchargePosted?: string[] | null // ShipGoods invoice ids on a "Supplier credits" message that is in Slack
+  creditsSync?: { ran_at: string; result: { errors?: string[]; shipgoods_over?: string[] } } | null // last credits run (case-sources.ts)
   slackMissing?: string[] | null // supplier/team channels the bot isn't in (src/lib/slack-channels.ts)
   slackCheckError?: string | null // the channel check itself failed (e.g. missing scope)
   addressSent?: string[] | null // "<store>:<order>" already posted in #address-errors / #usadrop-address-errors (todos "slack:address:…") // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
@@ -240,24 +241,28 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
 
   // ---- Supplier costs and invoices ----
   if (input.supplier) {
-    // Same rule as the daily Slack post (src/lib/overcharge-slack.ts): only orders that cost more than quoted AS A
-    // WHOLE (over $0.50). Orders the bot already posted in #supplier-payments are handled there, so they're
-    // not a to-do (owner, 11 Dec 2026: "these can be sent automatic in the right slack channels right?").
+    // Orders that cost more than quoted AS A WHOLE (over $0.50) go to ShipGoods' #supplier-payments by themselves, on
+    // the weekly "Supplier credits" message (case-sources.ts syncCreditCases, every 2 hours; posted by the 15-min run).
+    // Owner, 17 Dec 2026: "these should be sent automatic in slack WHY DOES IT EVEN SHOW ME". So it's only a to-do
+    // when that broke: the credits run failed, or a run saw the order 30+ min ago and it's still not in Slack.
     const posted = new Set((input.overchargePosted || []).map(String))
+    const cs = input.creditsSync
+    const seen = new Set((cs && Date.now() - Date.parse(cs.ran_at) > 30 * 60000 ? cs.result.shipgoods_over || [] : []).map(String))
+    const runErrors = (cs?.result.errors || []).filter((e) => /ShipGoods|credits shipgoods|credit check/i.test(e))
     const extra = (i: (typeof input.supplier.invoices)[number]) => (i.charged_quoted_lines ?? i.amount ?? 0) - (i.quoted_total ?? 0)
-    const overQuote = ours(input.supplier.invoices).filter((i) =>
-      i.has_price_discrepancy && extra(i) > 0.5 && !posted.has(String(i.id)))
-    for (const [store, xs] of Array.from(byStore(overQuote))) {
+    const notPosted = ours(input.supplier.invoices).filter((i) =>
+      i.has_price_discrepancy && extra(i) > 0.5 && !posted.has(String(i.id)) && (seen.has(String(i.id)) || runErrors.length > 0))
+    if (input.overchargePosted && input.creditsSync !== undefined) for (const [store, xs] of Array.from(byStore(notPosted))) {
       out.push({
         key: keyOf("over-quote", store, xs.map((i) => i.id)),
-        title: `Supplier charged above quote on ${plural(xs.length, "order")} (not posted in Slack yet)`,
-        why: `Orders ${list(xs.map((i) => i.order_number))} cost more than the quote in total (>$0.50 and >3%), and the bot hasn't posted them in #supplier-payments yet.`,
-        source: "COGS Invoices: charged above quote · Slack post 09:45",
+        title: `Overcharge on ${plural(xs.length, "order")} didn't reach Slack`,
+        why: `Orders ${list(xs.map((i) => i.order_number))} cost more than the quote (over $0.50) and should be on ShipGoods' weekly "Supplier credits" message in #supplier-payments, but they aren't.${runErrors.length ? ` The last run said: ${runErrors.join("; ").slice(0, 300)}` : ""}`,
+        source: "Supplier credits (Slack #supplier-payments)",
         priority: "high",
         store,
-        fix: "The bot posts these in the supplier's #supplier-payments channel every day at 09:45 Amsterdam. Still here after that? Open COGS Invoices and press the Slack button, or check that the PnL Coach Report app is in that channel.",
-        href: "/cogs-invoices",
-        hrefLabel: "COGS Invoices",
+        fix: "Check that the PnL Coach Report app is in #supplier-payments. It goes out by itself on the next run once that's fixed.",
+        href: "/supplier-chats",
+        hrefLabel: "Supplier Chats",
       })
     }
     const underQuote = ours(input.supplier.invoices).filter((i) => i.quote_status === "under")

@@ -332,7 +332,9 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       sgInvoices = (j.invoices || []) as SgInv[]
       const extra = (i: Inv) => (i.charged_quoted_lines ?? i.amount) - (i.quoted_total ?? 0)
       for (const i of (j.invoices || []) as Inv[]) {
-        if (!i.has_price_discrepancy || STOPPED_STORES[i.store] || i.date < FROM) continue
+        // No start date (owner, 17 Dec 2026: "if we pay more always always send it in slack"): the 24-29 Nov orders
+        // were left out by a 1 Dec start date and never posted
+        if (!i.has_price_discrepancy || STOPPED_STORES[i.store]) continue
         const e = extra(i)
         if (!(e > 0.5)) continue
         items.shipgoods.push({ key: `over:${i.id}`, paid: true, amount: r2(e), text: `#${i.order_id_in_shop} (${brand(i.store)}, ${i.date}): billed ${usd(i.charged_quoted_lines ?? i.amount)}, your quote ${usd(i.quoted_total ?? 0)} (+${usd(e)})` })
@@ -508,6 +510,9 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
     } catch (e) { errors.push(`credits ${s}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   await checkCredits(sgInvoices).catch((e) => errors.push(`credit check: ${e instanceof Error ? e.message : String(e)}`))
+  // What this run saw (home to-do: an overpaid order is only a to-do when a run saw it and it's still not posted)
+  await db.from("sync_status").upsert({ key: "credits-sync", ran_at: new Date().toISOString(), ok: !errors.length,
+    result: { errors, shipgoods_over: items.shipgoods.filter((i) => i.key.startsWith("over:")).map((i) => i.key.slice(5)) } }, { onConflict: "key" })
   return { items: added, errors }
 }
 

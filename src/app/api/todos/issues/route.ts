@@ -58,7 +58,9 @@ export async function GET(req: NextRequest) {
   }
 
   const [overchargePosted, refunds, shopRefunds, logged, priceFlags, qualityFlags, todos, supplier, supplyChain, disputes, inbox, gmc, suggestions, ladders, usadrop, addressSent, slack] = await Promise.all([
-    db.from("todos").select("auto_key").like("auto_key", "slack:overcharge:%").limit(5000),
+    // ShipGoods overpays go out on the weekly "Supplier credits" message (case-sources.ts syncCreditCases): posted =
+    // on a credits message that is in Slack (has ts). The old 09:45 job (todos "slack:overcharge:") no longer runs.
+    db.from("slack_cases").select("ts,data").eq("kind", "credits").eq("supplier", "shipgoods").limit(500),
     db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by,refund_confirmed_at").gte("refund_date", daysAgo(45)),
     db.from("refunds").select("store,order_id,amount,date").eq("source", "shopify").gte("date", daysAgo(14)),
     db.from("cs_refunds").select("shopify_order_id").gte("refund_date", daysAgo(30)),
@@ -87,7 +89,9 @@ export async function GET(req: NextRequest) {
     slackMissing: slack && !slack.error ? slack.missing : null,
     slackCheckError: slack?.error || null,
     addressSent: addressSent.error ? null : (addressSent.data || []).map((r) => String(r.auto_key).slice("slack:address:".length)),
-    overchargePosted: overchargePosted.error ? null : (overchargePosted.data || []).map((r) => String(r.auto_key).slice("slack:overcharge:".length)),
+    overchargePosted: overchargePosted.error ? null : ((overchargePosted.data || []) as { ts: string | null; data: { items?: { key: string }[] } | null }[])
+      .filter((r) => r.ts).flatMap((r) => (r.data?.items || []).map((i) => i.key)).filter((k) => k.startsWith("over:")).map((k) => k.slice(5)),
+    creditsSync: await db.from("sync_status").select("ran_at,result").eq("key", "credits-sync").maybeSingle().then((r) => r.data as { ran_at: string; result: { errors?: string[]; shipgoods_over?: string[] } } | null, () => null),
     priceFlags: priceFlags.data || [],
     supplyChain,
     disputes: disputes?.disputes || null,

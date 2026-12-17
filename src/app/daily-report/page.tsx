@@ -12,7 +12,6 @@ import { UnpaidCogsBanner } from "@/components/UnpaidCogsBanner"
 import { UnpaidOrdersModal, daysWaiting } from "@/components/UnpaidOrdersModal"
 import type { RevenueRow, SpendRow, CogsRow, RefundRow } from "@/lib/types"
 import { FixBanner } from "@/components/FixBanner"
-import { QuoteMismatchBanner } from "@/components/QuoteMismatchBanner"
 import { PageShell } from "@/components/PageShell"
 import { DatePicker } from "@/components/DatePicker"
 import { getDateRange } from "@/lib/date-range"
@@ -420,7 +419,6 @@ export default function DailyReportPage() {
         { label: "Google Ads Scaling", href: "/google-scaling" },
       ]} />
       <FixBanner />
-      <QuoteMismatchBanner rows={orderCogs?.filter((r) => passes(fStore, r.store))} />
       <UnpaidCogsBanner rows={unpaidRows} />
       <UnpaidOrdersModal
         open={unpaidOpen}
