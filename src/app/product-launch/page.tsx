@@ -244,7 +244,7 @@ export default function ProductLaunchPage() {
       </div>
 
       {/* Overview: one row per store */}
-      <Panel title="Stores at a glance" sub="Ready now, on the way, and the next 7 days (products planned per day, max 10). An empty day means: plan a new batch.">
+      {loaded && <Panel title="Stores at a glance" sub="Ready now, on the way, and the next 7 days (products planned per day, max 10). An empty day means: plan a new batch.">
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead>
@@ -289,7 +289,7 @@ export default function ProductLaunchPage() {
             </tbody>
           </table>
         </div>
-      </Panel>
+      </Panel>}
 
       <div className="text-[12px] mb-2" style={{ color: "var(--text-dim)" }}>
         Best first: Product Ideas score × what sells in that store × season. Hover a tag for the numbers.
@@ -300,12 +300,12 @@ export default function ProductLaunchPage() {
       </div>
 
       {/* Per store: the steps to live (count + the one action for each), Go live today, and the products on the way */}
-      {shown.map((s) => {
+      {loaded && shown.map((s) => {
         const picked = pickedFor(s)
         const pub = s.ready.filter((j) => picked.includes(j.id))
         const priceAll = s.open.filter((j) => stepOf(j) === "price")
         const draftAll = s.open.filter((j) => stepOf(j) === "draft")
-        const importerN = s.count.check + s.count.writing + s.count.error
+        const importerN = s.waiting + s.count.check + s.count.writing + s.count.error // sent to the importer + being written / checked
         const top = Math.min(s.left, s.ready.length)
         const comingN = s.coming.reduce((n, g) => n + g.jobs.length, 0)
         const link = { color: "#64b5ff" }
@@ -337,10 +337,10 @@ export default function ProductLaunchPage() {
 
         return (
         <Panel key={s.store} title={s.store} sub={`Live today: ${s.liveToday}/${limit}`}>
-          {!s.open.length && <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing on its way. <Link href={`/opportunities?plan=${encodeURIComponent(s.store)}`} style={link}>Plan a batch on Product Ideas →</Link></div>}
+          {!s.open.length && !s.waiting && <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing on its way. <Link href={`/opportunities?plan=${encodeURIComponent(s.store)}`} style={link}>Plan a batch on Product Ideas →</Link></div>}
 
           {/* Steps to live */}
-          {s.open.length > 0 && (
+          {(s.open.length > 0 || s.waiting > 0) && (
             <div className="flex flex-wrap items-stretch gap-1.5">
               {steps.map((st, i) => (
                 <div key={st.key} className="flex items-center gap-1.5">
