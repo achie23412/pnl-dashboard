@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(await workRound(origin, cronAuth()))
   }
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
-  const b = (await req.json().catch(() => null)) as { action?: string; stores?: string[]; batches?: number; store?: string; items?: RunItem[]; picked?: number; note?: string; error?: string } | null
+  const b = (await req.json().catch(() => null)) as { action?: string; stores?: string[]; batches?: number; store?: string; items?: RunItem[]; picked?: number; note?: string; error?: string; waiting?: number; wanted?: number } | null
   const cur = await loadRun()
   try {
     switch (b?.action) {
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
           if (!it?.opp_id || !it.url || have.has(`${store}|${it.opp_id}`)) continue
           cur.items.push({ opp_id: Number(it.opp_id), store, url: String(it.url), title: String(it.title || "").slice(0, 200), date: it.date, state: "waiting" })
         }
-        cur.plan[store] = { picked: Number(b.picked) || 0, ...(b.note ? { note: String(b.note).slice(0, 600) } : {}), ...(b.error ? { error: String(b.error).slice(0, 400) } : {}) }
+        cur.plan[store] = { picked: Number(b.picked) || 0, ...(b.waiting != null ? { waiting: Number(b.waiting) || 0 } : {}), ...(b.wanted ? { wanted: Number(b.wanted) } : {}), ...(b.note ? { note: String(b.note).slice(0, 600) } : {}), ...(b.error ? { error: String(b.error).slice(0, 400) } : {}) }
         cur.heartbeat = new Date().toISOString()
         await saveRun(cur)
         return NextResponse.json({ ok: true, run: cur })

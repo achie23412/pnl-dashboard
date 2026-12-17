@@ -31,7 +31,7 @@ export type PipelineRun = {
   id: string; started_at: string; stores: string[]; batches: number
   phase: "planning" | "working" | "done" | "stopped"
   items: RunItem[]
-  plan: Record<string, { picked: number; note?: string; error?: string }>
+  plan: Record<string, { picked: number; note?: string; error?: string; waiting?: number; wanted?: number }>
   heartbeat?: string; round?: number; finished_at?: string; sheet?: { added: number; error?: string }
   active_round?: string | null // the round working now (only one at a time: the page, the cron and the chain can all start one)
 }

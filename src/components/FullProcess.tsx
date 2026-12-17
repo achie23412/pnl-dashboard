@@ -9,14 +9,14 @@
 //   Shopify DRAFT (price, sizes, size chart, collections); USAdrop's quote sheet gets every product waiting for a quote.
 // Nothing goes live here: the store cards below put them live, 10 a day per store.
 import { useCallback, useEffect, useRef, useState } from "react"
-import { pickChecked, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, type PlannerOpp } from "@/components/UploadPlanner"
+import { pickChecked, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, PIPELINE, type PlannerOpp } from "@/components/UploadPlanner"
 import { useLiveReload } from "@/lib/live"
 
 type ItemState = "waiting" | "writing" | "draft" | "approved" | "needs_check" | "error"
 type Item = { opp_id: number; store: string; url: string; title: string; date?: string; job_id?: number; state: ItemState; note?: string }
 type Run = {
   id: string; started_at: string; stores: string[]; batches: number; phase: "planning" | "working" | "done" | "stopped"
-  items: Item[]; plan: Record<string, { picked: number; note?: string; error?: string }>; finished_at?: string; sheet?: { added: number; error?: string }
+  items: Item[]; plan: Record<string, { picked: number; note?: string; error?: string; waiting?: number; wanted?: number }>; finished_at?: string; sheet?: { added: number; error?: string }
 }
 const STORES = Object.keys(PLANNER_STORES)
 const BATCHES = [1, 2, 3, 4, 5, 7, 10, 14]
@@ -31,6 +31,8 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
   const [run, setRun] = useState<Run | null>(null)
   const [planning, setPlanning] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [hidden, setHidden] = useState<string | null>(null) // the run whose result was hidden (Hide result)
+  useEffect(() => { try { setHidden(localStorage.getItem("fullprocess-hidden")) } catch { /* private mode */ } }, [])
   const wasActive = useRef(false)
 
   const load = useCallback(async () => {
@@ -73,14 +75,18 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
       if (!Array.isArray(ideas.opportunities)) throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
       const taken = new Set<number>() // one idea goes to one store in a run
       const today = new Date().toISOString().slice(0, 10)
-      const dates = publishDates(today, batches, [0, 1, 2, 3, 4, 5, 6])
+      const wanted = batches * PUBLISH_PER_DAY
       for (const st of stores) {
         try {
-          setPlanning(`${st}: picking ${batches} batch${batches === 1 ? "" : "es"}…`)
+          // Batches are NEW products on top of what's already waiting (owner, 17 Dec 2026: 1 batch made nothing because
+          // every store already had a day of drafts waiting). The waiting ones keep the first go-live days.
+          const waiting = ideas.opportunities.filter((o) => o.target_store === st && PIPELINE.includes(o.status)).length
+          const dates = publishDates(today, Math.ceil(waiting / PUBLISH_PER_DAY) + batches, [0, 1, 2, 3, 4, 5, 6])
+          setPlanning(`${st}: picking ${wanted} new products…`)
           const opps = ideas.opportunities.filter((o) => !taken.has(o.id))
-          const plan = await pickChecked({ opps, store: st, days: batches, windowEnd: dates[dates.length - 1], onStep: (t) => setPlanning(`${st}: ${t}`) })
+          const plan = await pickChecked({ opps, store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount: wanted, onStep: (t) => setPlanning(`${st}: ${t}`) })
           const note = plan.notes.slice(0, 3).join(" ")
-          if (!plan.picks.length) { await post({ action: "add", store: st, items: [], picked: 0, note: plan.pipeline ? `Enough coming already: ${plan.pipeline} approved or drafts waiting for ${batches} day${batches === 1 ? "" : "s"} of ${PUBLISH_PER_DAY}.` : `No strong candidates left. ${note}` }); continue }
+          if (!plan.picks.length) { await post({ action: "add", store: st, items: [], picked: 0, waiting: plan.pipeline, wanted, note: `No strong candidates left for this store. ${note}`.trim() }); continue }
           setPlanning(`${st}: approving ${plan.picks.length}…`)
           const ap = await postJ("/api/opportunities/bulk", { ids: plan.picks.map((p) => p.id), to: "approved", target_store: st })
           const approved = ((ap.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
@@ -98,9 +104,9 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
           const items = links.map((l) => ({ opp_id: l.id, url: l.url, title: title.get(l.id) || "", date: dayOf.get(l.id) }))
           await postJ("/api/upload-schedule", { store: st, items: items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date })) })
           const dropped = approved.length - links.length
-          await post({ action: "add", store: st, items, picked: plan.picks.length, note: [dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", note].filter(Boolean).join(" ") })
+          await post({ action: "add", store: st, items, picked: plan.picks.length, waiting: plan.pipeline, wanted, note: [dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", plan.picks.length < wanted ? note : ""].filter(Boolean).join(" ") })
         } catch (e) {
-          await post({ action: "add", store: st, items: [], picked: 0, error: e instanceof Error ? e.message : String(e) }).catch(() => null)
+          await post({ action: "add", store: st, items: [], picked: 0, wanted, error: e instanceof Error ? e.message : String(e) }).catch(() => null)
         }
       }
       setPlanning("Starting the server run…")
@@ -118,7 +124,7 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
   const problems = (run?.items || []).filter((i) => i.state === "error" || i.state === "needs_check" || i.state === "approved")
   const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
   const chip = (on: boolean) => ({ background: on ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.04)", color: on ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${on ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` })
-  const showRun = run && (active || planning || (run.finished_at && Date.now() - Date.parse(run.finished_at) < 24 * 3_600_000))
+  const showRun = run && (active || planning || (run.id !== hidden && run.finished_at && Date.now() - Date.parse(run.finished_at) < 24 * 3_600_000))
 
   return (
     <div className="glass rounded-2xl p-4 mb-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
@@ -140,7 +146,7 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
           ))}
           <span className="ml-2" style={{ color: "var(--text-dim)" }}>Batches:</span>
           {BATCHES.map((n) => <button key={n} onClick={() => setBatches(n)} className="px-2.5 py-1 rounded-md font-semibold" style={chip(batches === n)}>{n}</button>)}
-          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="1 batch = 1 day of 10 per store, from today. Drafts already waiting count toward it.">× {PUBLISH_PER_DAY} a day per store</span>
+          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="New products on top of what's already waiting. They go live after the waiting ones, 10 a day.">= {batches * PUBLISH_PER_DAY} new products per store{stores.length > 1 ? ` (${batches * PUBLISH_PER_DAY * stores.length} in all)` : ""}, on top of what&apos;s already waiting</span>
           <button onClick={start} disabled={!stores.length} className="ml-auto px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
             Run the full process
           </button>
@@ -148,37 +154,54 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
       )}
       {err && <div className="rounded-lg px-3 py-2 mt-2 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
 
-      {showRun && run && (
-        <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
-          <div className="mb-2" style={{ color: planning ? "#64b5ff" : "var(--text-muted)" }}>
-            {planning ? `${planning} Keep this page open until the plan is done (about a minute per store).`
-              : run.phase === "working" ? `Writing and drafting on the server (${run.batches} batch${run.batches === 1 ? "" : "es"}). You can close this page.`
-              : run.phase === "done" ? `Done ${new Date(run.finished_at || run.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.${run.sheet ? ` USAdrop's quote sheet: ${run.sheet.added} added${run.sheet.error ? ` (not added: ${run.sheet.error})` : ""}.` : ""} The drafts are in the store cards below; Put live there (10 a day).`
-              : run.phase === "stopped" ? "Stopped. Drafts already made stay; the rest is still on the Product Importer." : "Planning…"}
-          </div>
-          <div className="grid gap-2 md:grid-cols-4">
-            {run.stores.map((st) => {
-              const p = run.plan[st]
-              const total = run.items.filter((i) => i.store === st).length
-              return (
-                <div key={st} className="rounded-lg p-3" style={box}>
-                  <div className="font-semibold">{st}</div>
-                  {!p ? <div style={{ color: "var(--text-dim)" }}>{planning ? "waiting to be planned" : "not planned"}</div>
-                    : p.error ? <div style={{ color: "#ff453a" }}>{p.error}</div>
-                    : !total ? <div style={{ color: "var(--text-dim)" }}>{p.note || "nothing new needed"}</div>
-                    : <>
-                      <div className="text-[18px] font-bold">{count(st, ["draft"])} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {total} drafts made</span></div>
-                      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                        {count(st, ["writing"]) ? `${count(st, ["writing"])} being written · ` : ""}{count(st, ["waiting"]) ? `${count(st, ["waiting"])} waiting · ` : ""}
-                        {count(st, ["needs_check"]) ? <span style={{ color: "#ff9f0a" }}>{count(st, ["needs_check"])} to check · </span> : null}
-                        {count(st, ["approved"]) ? <span style={{ color: "#facc15" }}>{count(st, ["approved"])} approved, no draft yet · </span> : null}
-                        {count(st, ["error"]) ? <span style={{ color: "#ff453a" }}>{count(st, ["error"])} failed</span> : null}
-                      </div>
-                    </>}
-                </div>
-              )
-            })}
-          </div>
+      {showRun && run && (() => {
+        const made = run.items.filter((i) => i.state === "draft").length
+        const total = run.items.length
+        const left = run.items.filter((i) => i.state === "waiting" || i.state === "writing").length
+        const look = problems.length
+        const at = (iso?: string) => new Date(iso || run.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+        const perStore = run.stores.map((st) => `${st} ${count(st, ["draft"])}`).join(" · ")
+        // One status line that says plainly where it is: planning, running, done (with what it made), nothing made, stopped
+        const s = planning ? { tone: "#64b5ff", tag: "Planning", text: `${planning} Keep this page open until it says Running (about a minute per store).` }
+          : run.phase === "planning" ? { tone: "#64b5ff", tag: "Planning", text: "Planning in another tab or window." }
+          : run.phase === "working" ? { tone: "#64b5ff", tag: "Running", text: `${made} of ${total} drafts made, ${left} still being written and checked (${perStore}). It runs on the server: you can close this page.` }
+          : run.phase === "stopped" ? { tone: "#98989d", tag: "Stopped", text: `Stopped at ${at(run.finished_at)}: ${made} drafts made. The rest stays on the Product Importer.` }
+          : made > 0 ? { tone: "#30d158", tag: "Done", text: `Finished at ${at(run.finished_at)}: ${made} new Shopify draft${made === 1 ? "" : "s"} made (${perStore})${look ? `, ${look} need a look (below)` : ""}.${run.sheet?.added ? ` ${run.sheet.added} put in USAdrop's quote sheet.` : ""} Next: Put live in the store cards below, 10 a day.` }
+          : { tone: "#ff9f0a", tag: "Done, nothing made", text: `Finished at ${at(run.finished_at)}, but no new drafts were made: see each store below.${total ? "" : " Run it again to make new products."}` }
+        return (
+          <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
+            <div className="flex flex-wrap items-start gap-2 rounded-lg px-3 py-2 mb-2" style={{ background: `${s.tone}14`, border: `1px solid ${s.tone}55` }}>
+              <span className="px-2 py-0.5 rounded-md text-[11.5px] font-bold whitespace-nowrap" style={{ background: `${s.tone}33`, color: s.tone }}>{s.tag}</span>
+              <span className="flex-1 min-w-[240px]">{s.text}{run.sheet?.error ? <span style={{ color: "#ff9f0a" }}> USAdrop&apos;s sheet: {run.sheet.error}</span> : null}</span>
+              {!active && !planning && <button onClick={() => { try { localStorage.setItem("fullprocess-hidden", run.id) } catch { /* private mode */ } setHidden(run.id) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Hide result</button>}
+            </div>
+            <div className="grid gap-2 md:grid-cols-4">
+              {run.stores.map((st) => {
+                const p = run.plan[st]
+                const n = run.items.filter((i) => i.store === st).length
+                const d = count(st, ["draft"])
+                const doneStore = !!p && n > 0 && d + count(st, ["needs_check", "approved", "error"]) === n
+                return (
+                  <div key={st} className="rounded-lg p-3" style={box}>
+                    <div className="font-semibold">{st}</div>
+                    {!p ? <div style={{ color: "var(--text-dim)" }}>{planning ? "waiting to be planned" : "not planned"}</div>
+                      : p.error ? <div style={{ color: "#ff453a" }}>Not done: {p.error}</div>
+                      : !n ? <div style={{ color: "#ff9f0a" }}>{p.note || "Nothing new made."}</div>
+                      : <>
+                        <div className="text-[18px] font-bold" style={{ color: doneStore ? "#30d158" : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? ": done" : ""}</span></div>
+                        <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+                          {p.waiting ? `${p.waiting} were already waiting · ` : ""}
+                          {count(st, ["writing"]) ? `${count(st, ["writing"])} being written · ` : ""}{count(st, ["waiting"]) ? `${count(st, ["waiting"])} in the queue · ` : ""}
+                          {count(st, ["needs_check"]) ? <span style={{ color: "#ff9f0a" }}>{count(st, ["needs_check"])} to check · </span> : null}
+                          {count(st, ["approved"]) ? <span style={{ color: "#facc15" }}>{count(st, ["approved"])} approved, no draft yet · </span> : null}
+                          {count(st, ["error"]) ? <span style={{ color: "#ff453a" }}>{count(st, ["error"])} failed</span> : null}
+                        </div>
+                        {p.wanted && n < p.wanted ? <div className="text-[11.5px] mt-0.5" style={{ color: "#ff9f0a" }}>{n} of {p.wanted} wanted: {p.note || "not enough strong candidates"}</div> : null}
+                      </>}
+                  </div>
+                )
+              })}
+            </div>
           {problems.length > 0 && (
             <details className="mt-2">
               <summary className="cursor-pointer text-[12px]" style={{ color: "#ff9f0a" }}>{problems.length} need{problems.length === 1 ? "s" : ""} a look</summary>
@@ -190,8 +213,9 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
               </div>
             </details>
           )}
-        </div>
-      )}
+          </div>
+        )
+      })()}
     </div>
   )
 }

@@ -42,7 +42,7 @@ export const PLANNER_STORES: Record<string, string[]> = {
   "Helen Downey": ["AU"],
 }
 export const PUBLISH_PER_DAY = 10 // Ascend Drafting SOP
-const PIPELINE: OppStatus[] = ["approved", "queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"]
+export const PIPELINE: OppStatus[] = ["approved", "queued", "importing", "imported", "adapting", "ready_for_review", "ready_to_publish"]
 const TARGET_ROAS = 2.5 // OAK Google Ads SOP
 // The Google stores sell fashion: other scanned categories (gifts, toys, garden, gadgets…) are left out
 const NON_FASHION = /^(general|home|gifts?|toys?|garden|gadgets?|pets?|crafts?|auto|beauty|health|kitchen|electronics|office|sports? equipment)\b/i
