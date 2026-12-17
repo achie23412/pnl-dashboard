@@ -1,7 +1,10 @@
 "use client"
 // Full process button on Product Launch (owner, 17 Dec 2026: "make a button on this page that does the full process, we
 // have enough comps for now: Seasons → Product Ideas → Product Importer → Ready for Quotation → Product Launch, for all
-// stores, and I can choose how many batches"). 1 batch = 1 day of 10 per store, like the planner on Product Ideas.
+// stores, and I can choose how many batches"). 1 batch = 10 NEW products per store on top of what's coming, plus what
+// fills the last half-full day, so a store always ends on a round 10/20/30 (owner, 17 Dec 2026: "we should have round
+// batches 10/20/30 etc always"). "Round up" only fills the last half-full day (21 coming → 9 new → 30).
+// "Coming" = the store card's own count below (open listings not out of stock + sent to the importer).
 //   In this page (~1 minute per store; keep the page open until "Planned"): each store's batches are picked with the
 //   planner's own rules (sales mix, season, every product link checked live at the competitor), approved and sent to
 //   the Product Importer, with their go-live days saved.
@@ -24,7 +27,7 @@ const post = (body: unknown) => fetch("/api/pipeline", { method: "POST", headers
   .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j })
 const postJ = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ error: String(e) }))
 
-export function FullProcess({ onChanged }: { onChanged?: () => void }) {
+export function FullProcess({ onChanged, coming }: { onChanged?: () => void; coming?: Record<string, number> }) {
   const [open, setOpen] = useState(false)
   const [stores, setStores] = useState<string[]>(STORES)
   const [batches, setBatches] = useState(1)
@@ -62,11 +65,16 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
     return () => { w.__applyRunning = false; window.removeEventListener("beforeunload", stop) }
   }, [planning])
 
-  const start = async () => {
-    if (!stores.length || planning) return
+  // New products for a store: what fills the last half-full day to a round 10, plus 10 per batch (round = only the fill)
+  const fill = (have: number) => (PUBLISH_PER_DAY - (have % PUBLISH_PER_DAY)) % PUBLISH_PER_DAY
+  const newFor = (st: string, round: boolean) => (coming?.[st] == null ? null : fill(coming[st]) + (round ? 0 : batches * PUBLISH_PER_DAY))
+  const toRound = STORES.filter((st) => stores.includes(st) && (newFor(st, true) || 0) > 0)
+
+  const start = async (round = false) => {
+    if (!stores.length || planning || !coming) return
     setErr(null)
     try {
-      await post({ action: "start", stores, batches })
+      await post({ action: "start", stores, batches: round ? 0 : batches })
       setOpen(true)
       setPlanning("Reading Product Ideas…")
       const text = await fetch("/api/opportunities", { cache: "no-store" }).then((r) => r.text())
@@ -75,18 +83,19 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
       if (!Array.isArray(ideas.opportunities)) throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
       const taken = new Set<number>() // one idea goes to one store in a run
       const today = new Date().toISOString().slice(0, 10)
-      const wanted = batches * PUBLISH_PER_DAY
       for (const st of stores) {
+        // Batches are NEW products on top of what's already coming (owner, 17 Dec 2026: 1 batch made nothing because
+        // every store already had a day of drafts waiting); the coming ones keep the first go-live days
+        const waiting = coming[st] ?? ideas.opportunities.filter((o) => o.target_store === st && PIPELINE.includes(o.status)).length
+        const wanted = fill(waiting) + (round ? 0 : batches * PUBLISH_PER_DAY)
         try {
-          // Batches are NEW products on top of what's already waiting (owner, 17 Dec 2026: 1 batch made nothing because
-          // every store already had a day of drafts waiting). The waiting ones keep the first go-live days.
-          const waiting = ideas.opportunities.filter((o) => o.target_store === st && PIPELINE.includes(o.status)).length
-          const dates = publishDates(today, Math.ceil(waiting / PUBLISH_PER_DAY) + batches, [0, 1, 2, 3, 4, 5, 6])
+          if (!wanted) { await post({ action: "add", store: st, items: [], picked: 0, waiting, wanted: 0, note: `Already round: ${waiting} coming (${waiting / PUBLISH_PER_DAY} full day${waiting === PUBLISH_PER_DAY ? "" : "s"} of ${PUBLISH_PER_DAY}).` }); continue }
+          const dates = publishDates(today, Math.ceil((waiting + wanted) / PUBLISH_PER_DAY), [0, 1, 2, 3, 4, 5, 6])
           setPlanning(`${st}: picking ${wanted} new products…`)
           const opps = ideas.opportunities.filter((o) => !taken.has(o.id))
           const plan = await pickChecked({ opps, store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount: wanted, onStep: (t) => setPlanning(`${st}: ${t}`) })
           const note = plan.notes.slice(0, 3).join(" ")
-          if (!plan.picks.length) { await post({ action: "add", store: st, items: [], picked: 0, waiting: plan.pipeline, wanted, note: `No strong candidates left for this store. ${note}`.trim() }); continue }
+          if (!plan.picks.length) { await post({ action: "add", store: st, items: [], picked: 0, waiting, wanted, note: `No strong candidates left for this store. ${note}`.trim() }); continue }
           setPlanning(`${st}: approving ${plan.picks.length}…`)
           const ap = await postJ("/api/opportunities/bulk", { ids: plan.picks.map((p) => p.id), to: "approved", target_store: st })
           const approved = ((ap.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
@@ -98,13 +107,13 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
           for (const p of plan.picks) taken.add(p.id)
           // Go-live days, as the planner spreads them (deadlines first, a mix of types each day, 10 a day)
           const sentIds = new Set(links.map((l) => l.id))
-          const sched = spreadOver(plan.picks.filter((p) => sentIds.has(p.id)), dates, plan.pipeline)
+          const sched = spreadOver(plan.picks.filter((p) => sentIds.has(p.id)), dates, waiting)
           const dayOf = new Map(sched.days.flatMap((d) => d.items.map((o) => [o.id, d.date] as [number, string])))
           const title = new Map(plan.picks.map((p) => [p.id, p.title]))
           const items = links.map((l) => ({ opp_id: l.id, url: l.url, title: title.get(l.id) || "", date: dayOf.get(l.id) }))
           await postJ("/api/upload-schedule", { store: st, items: items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date })) })
           const dropped = approved.length - links.length
-          await post({ action: "add", store: st, items, picked: plan.picks.length, waiting: plan.pipeline, wanted, note: [dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", plan.picks.length < wanted ? note : ""].filter(Boolean).join(" ") })
+          await post({ action: "add", store: st, items, picked: plan.picks.length, waiting, wanted, note: [dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", plan.picks.length < wanted ? note : ""].filter(Boolean).join(" ") })
         } catch (e) {
           await post({ action: "add", store: st, items: [], picked: 0, wanted, error: e instanceof Error ? e.message : String(e) }).catch(() => null)
         }
@@ -146,10 +155,20 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
           ))}
           <span className="ml-2" style={{ color: "var(--text-dim)" }}>Batches:</span>
           {BATCHES.map((n) => <button key={n} onClick={() => setBatches(n)} className="px-2.5 py-1 rounded-md font-semibold" style={chip(batches === n)}>{n}</button>)}
-          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="New products on top of what's already waiting. They go live after the waiting ones, 10 a day.">= {batches * PUBLISH_PER_DAY} new products per store{stores.length > 1 ? ` (${batches * PUBLISH_PER_DAY * stores.length} in all)` : ""}, on top of what&apos;s already waiting</span>
-          <button onClick={start} disabled={!stores.length} className="ml-auto px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
+          <button onClick={() => start(false)} disabled={!stores.length || !coming} title={coming ? undefined : "Loading the store counts…"} className="ml-auto px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
             Run the full process
           </button>
+          {/* What each store gets: always ends on a round 10/20/30 (coming → coming + new) */}
+          <div className="basis-full text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+            {!coming ? "Loading the store counts…" : <>Makes {stores.map((st) => { const n = newFor(st, false) || 0; return `${st} ${n} new (${coming[st]} → ${coming[st] + n})` }).join(" · ")}. Always ends on a round 10.</>}
+          </div>
+          {coming && (
+            <div className="basis-full flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+              <span>Round up only:</span>
+              <span>{toRound.length ? toRound.map((st) => `${st} +${newFor(st, true)} (${coming[st]} → ${coming[st] + (newFor(st, true) || 0)})`).join(" · ") : "every ticked store is already on a round 10"}</span>
+              <button onClick={() => start(true)} disabled={!toRound.length} className="px-3 py-1 rounded-md font-semibold disabled:opacity-40" style={{ color: "#64b5ff", border: "1px solid rgba(100,181,255,0.4)" }} title="Only fills each store's last half-full day, so it's on a round 10/20/30">Round up</button>
+            </div>
+          )}
         </div>
       )}
       {err && <div className="rounded-lg px-3 py-2 mt-2 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
@@ -186,7 +205,7 @@ export function FullProcess({ onChanged }: { onChanged?: () => void }) {
                     <div className="font-semibold">{st}</div>
                     {!p ? <div style={{ color: "var(--text-dim)" }}>{planning ? "waiting to be planned" : "not planned"}</div>
                       : p.error ? <div style={{ color: "#ff453a" }}>Not done: {p.error}</div>
-                      : !n ? <div style={{ color: "#ff9f0a" }}>{p.note || "Nothing new made."}</div>
+                      : !n ? <div style={{ color: p.wanted === 0 ? "var(--text-dim)" : "#ff9f0a" }}>{p.note || "Nothing new made."}</div>
                       : <>
                         <div className="text-[18px] font-bold" style={{ color: doneStore ? "#30d158" : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? ": done" : ""}</span></div>
                         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>

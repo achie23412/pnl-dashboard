@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
         if (isActive(cur) && !isStalled(cur) && !(cur!.phase === "planning" && Date.now() - Date.parse(cur!.heartbeat || cur!.started_at) > 10 * 60_000))
           return NextResponse.json({ error: "A full process is already running: wait for it to finish or stop it first.", run: cur }, { status: 409 })
         const stores = (b.stores || []).filter((s) => WORKFLOW_STORES.includes(s))
-        const batches = Math.max(1, Math.min(14, Number(b.batches) || 1))
+        const batches = b.batches === 0 ? 0 : Math.max(1, Math.min(14, Number(b.batches) || 1)) // 0 = Round up only
         if (!stores.length) return NextResponse.json({ error: "Pick at least one store" }, { status: 400 })
         const run: PipelineRun = { id: new Date().toISOString(), started_at: new Date().toISOString(), stores, batches, phase: "planning", items: [], plan: {}, heartbeat: new Date().toISOString() }
         await saveRun(run)
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
           if (!it?.opp_id || !it.url || have.has(`${store}|${it.opp_id}`)) continue
           cur.items.push({ opp_id: Number(it.opp_id), store, url: String(it.url), title: String(it.title || "").slice(0, 200), date: it.date, state: "waiting" })
         }
-        cur.plan[store] = { picked: Number(b.picked) || 0, ...(b.waiting != null ? { waiting: Number(b.waiting) || 0 } : {}), ...(b.wanted ? { wanted: Number(b.wanted) } : {}), ...(b.note ? { note: String(b.note).slice(0, 600) } : {}), ...(b.error ? { error: String(b.error).slice(0, 400) } : {}) }
+        cur.plan[store] = { picked: Number(b.picked) || 0, ...(b.waiting != null ? { waiting: Number(b.waiting) || 0 } : {}), ...(b.wanted != null ? { wanted: Number(b.wanted) || 0 } : {}), ...(b.note ? { note: String(b.note).slice(0, 600) } : {}), ...(b.error ? { error: String(b.error).slice(0, 400) } : {}) }
         cur.heartbeat = new Date().toISOString()
         await saveRun(cur)
         return NextResponse.json({ ok: true, run: cur })

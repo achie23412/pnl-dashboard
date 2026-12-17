@@ -403,7 +403,7 @@ export default function ProductLaunchPage() {
       ]}
     >
       <ResearchFlow />
-      <FullProcess onChanged={load} />
+      <FullProcess onChanged={load} coming={loaded && !err ? Object.fromEntries(stores.map((s) => [s.store, supply(s).n])) : undefined} />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
       {/* Sale prices changing, one by one: before → after, both read from Shopify */}
