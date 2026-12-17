@@ -142,6 +142,31 @@ export async function GET(req: NextRequest) {
       for (const j of data) { const d = when.get(`${j.store}|${nu(j.source_url)}`); if (d) (j as Job & { planned_live?: string }).planned_live = d }
     }
   } catch { /* no schedule shown */ }
+  // The product idea behind each open listing: Product Launch ranks what to put live first with it (owner, 17 Dec 2026:
+  // "rank them in what order is recommended most based on data"). Matched on the product link (+ store when it has one).
+  try {
+    const nu = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
+    const open = data.filter((j) => ["working", "review", "approved", "in_shopify", "error"].includes(j.status) && j.source_url)
+    const urls = Array.from(new Set(open.map((j) => j.source_url)))
+    type Idea = { id: number; source_url: string | null; target_store: string | null; priority: "high" | "medium" | "low" | null; priority_reason: string | null; evidence_score: number | null; commercial_score: number | null; competitor_count: number | null; category: string | null; gender: string | null; launch_by: string | null }
+    const byUrl = new Map<string, Idea[]>()
+    for (let i = 0; i < urls.length; i += 150) {
+      const { data: ops, error: e } = await db.from("opportunities")
+        .select("id,source_url,target_store,priority,priority_reason,evidence_score,commercial_score,competitor_count,category,gender,launch_by")
+        .in("source_url", urls.slice(i, i + 150))
+      if (e) throw e
+      for (const o of (ops || []) as Idea[]) byUrl.set(nu(o.source_url), [...(byUrl.get(nu(o.source_url)) || []), o])
+    }
+    for (const j of open) {
+      const list = byUrl.get(nu(j.source_url)) || []
+      const o = list.find((x) => x.target_store === j.store) || list[0]
+      if (o) {
+        const { source_url: _u, target_store: _s, ...idea } = o
+        void _u; void _s
+        ;(j as Job & { idea?: unknown }).idea = idea
+      }
+    }
+  } catch { /* no ranking data: Product Launch says so */ }
   return NextResponse.json({ jobs: data, publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr })
 }
 

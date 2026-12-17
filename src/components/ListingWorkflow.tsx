@@ -1,4 +1,5 @@
 "use client"
+import type { LaunchIdea } from "@/lib/launch-rank"
 import { useLiveReload } from "@/lib/live"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
@@ -23,6 +24,7 @@ export type Job = {
   // The price from its USAdrop quote (server, same rule as the draft step): 28-32% COGS, 4.95/9.95, max 70% off
   planned_live?: string // the day the planner set for it to go live (Product Ideas → Plan the next upload)
   launch_compare_at?: number | null // compare-at for the competitor-based price (server)
+  idea?: LaunchIdea | null // the Product Ideas record (Product Launch ranks with it)
   quote?: { status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; sale: number | null; compare_at: number | null; currency: string | null; cogs_pct: number | null }
 }
 
