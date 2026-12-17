@@ -299,7 +299,7 @@ export function channelPin(ch: PinChannel, s: Supplier): string {
     const parts = e.split("\n\n")
     const r = parts.findIndex((p) => p.startsWith("*Rules*"))
     const quotes = part("Quotations (new products without a price)", [...bodyOf(partOf(q, "When we post")), ...bodyOf(partOf(q, "What you do"))])
-    return [...parts.slice(0, r), quotes, withRules(parts[r], ["Quotations: within 2 working days, most urgent first. Only the dashboard counts for a quotation."])].join("\n\n")
+    return [...parts.slice(0, r), quotes, withRules(parts[r], ["Quotations: within 2 working days, most urgent first. Only the quotation sheet counts for a quotation."])].join("\n\n")
   }
   return casePin(ch as Topic, s)
 }
@@ -308,20 +308,19 @@ export function quotationsPin(): string {
   return [
     "*QUOTATIONS · USAdrop*\nNew Google store products that need your price before we sell them, and live products without a price.",
     part("When we post", [
-      "At most once a day, only when there is something new: \"20 products ready for quotation in the dashboard, check the list\".",
+      "At most once a day, only when there is something new: \"20 products ready for quotation, please quote them in the sheet\" with the link to our quotation sheet.",
       "Products that sold 5 times or more in 7 days without a price are listed first: those are the most urgent.",
     ]),
     part("What you do", [
-      "1. Open the link: Ready for quotation on your dashboard.",
-      "2. Per product: the price per item incl. shipping (USD). Different prices per variant = the highest.",
-      "3. Tick in stock yes / no. Not in stock = we don't list it.",
-      "4. Nothing to answer here. A product leaves the list once it has a price.",
+      "1. Open the link: the KEANO & USAdrop quotation sheet (product link and country per row).",
+      "2. Per product: one price per item incl. shipping (USD) in the price($) column, one fixed price for all variants.",
+      "3. Can't get it: write \"no stock\" in the note. Not in stock = we don't list it.",
+      "4. Nothing to answer here. We read the sheet every 2 hours.",
     ]),
     part("Rules", [
       "- Quote within 2 working days. Most urgent first.",
-      "- Only the dashboard counts. A price typed in Slack is not used.",
+      "- Only the sheet counts. A price typed in Slack is not used.",
       "- Your price is used for every invoice of that product.",
-      "- You can also see this on your dashboard.",
     ]),
   ].join("\n\n")
 }
