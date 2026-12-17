@@ -20,6 +20,13 @@ export function FeedLimitBar(props: { className?: string; force?: boolean }) {
 
 type LogRow = { product_id: string; title: string; at: string; outside: boolean; changes: { kind: string; old: string | null; new: string | null; by: string | null; at: string | null; reason: string | null }[] }
 const KIND: Record<string, string> = { publish: "Went live", price: "Price", title: "Title", draft: "Draft", image: "Photo", settings: "Settings" }
+// One short line per change: the price move with its rule, the new setting, why a product was drafted
+const detail = (c: LogRow["changes"][number]) => {
+  const why = (c.reason || "").split(": ").slice(1).join(": ").trim()
+  if (c.kind === "price") return `${c.old ?? "?"} → ${c.new ?? "?"}${why ? ` (${why})` : ""}`
+  if (c.kind === "publish" || c.kind === "draft") return why && !/^published$/i.test(why) ? why : ""
+  return c.new ? String(c.new).slice(0, 80) : ""
+}
 
 function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   const [rows, setRows] = useState<Usage[] | null>(null)
@@ -180,7 +187,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                       <span className="truncate block" style={{ color: "var(--text)" }} title={r.title}>{r.title || `Product ${r.product_id}`}</span>
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                         {r.changes.map((c, i) => (
-                          <span key={i}>{i ? " · " : ""}<b style={{ color: c.kind === "publish" ? "#30d158" : c.kind === "draft" ? "#ff9f0a" : "var(--text)" }}>{KIND[c.kind] || c.kind}</b>{c.old || c.new ? ` ${c.old ?? ""}${c.old && c.new ? " → " : ""}${c.new ?? ""}` : ""}</span>
+                          <span key={i}>{i ? " · " : ""}<b style={{ color: c.kind === "publish" ? "#30d158" : c.kind === "draft" ? "#ff9f0a" : "var(--text)" }}>{KIND[c.kind] || c.kind}</b>{detail(c) ? ` ${detail(c)}` : ""}</span>
                         ))}
                       </span>
                     </span>
