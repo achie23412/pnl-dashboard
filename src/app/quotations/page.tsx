@@ -9,6 +9,7 @@ import { PageShell } from "@/components/PageShell"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { downloadXlsx, type XlsxCell, type XlsxColumn } from "@/lib/xlsx-write"
+import { readSheetFile, type SheetRows } from "@/lib/xlsx-read"
 
 type Pricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
 type Item = {
@@ -158,11 +159,110 @@ function downloadLive(list: Live[], store: string) {
 }
 const DL_TIP = "Download these products as an Excel file (the filters you set): product link, ship-to country, store, variants, options, photo link and the quote so far"
 
+// Import the filled-in Excel (Becky-USAdrop, 17 Dec 2026: "include an import function? … fill in the prices in the
+// exported file and then import it directly back into the dashboard, eliminating the need for manual, line-by-line
+// entry"). The file is read here; the server checks every row with the same rules as USAdrop's sheet and shows what
+// would happen (nothing saved), then Save saves it. Columns are found by their header, so either tab's file works,
+// and a CSV or a sheet with only "Product link", "Store" and a price column works too.
+type ImportRow = { row: number; link: string; country: string; price: string; note: string; in_stock: string; size_chart: string }
+type ImportResult = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; problems: string[]; unchanged: number; empty: number; cogs?: number }
+const COUNTRY_CODE: Record<string, string> = { ireland: "IE", ie: "IE", "united kingdom": "UK", uk: "UK", gb: "UK", "great britain": "UK", "united states": "US", usa: "US", us: "US", australia: "AU", au: "AU" }
+function importRows(sheet: SheetRows): { rows: ImportRow[]; error?: string } {
+  const isLink = (c: string) => /^(product )?link$|product link/i.test(c)
+  const hi = sheet.findIndex((r) => r.cells.some(isLink))
+  if (hi < 0) return { rows: [], error: 'No "Product link" column in this file. Use Download Excel on this page, fill in the prices, and import that file.' }
+  const h = sheet[hi].cells.map((c) => c.toLowerCase())
+  const col = (...res: RegExp[]) => { for (const re of res) { const i = h.findIndex((c) => re.test(c)); if (i >= 0) return i } return -1 }
+  const cLink = h.findIndex(isLink), cStore = col(/^store$/), cCode = col(/country code/), cCountry = col(/ship to/, /^country$/)
+  const cPrice = col(/price per item/, /price/), cStock = col(/^in stock$/, /stock/), cNote = col(/^note/), cChart = col(/size chart/)
+  if (cPrice < 0) return { rows: [], error: 'No price column in this file ("Price per item incl. shipping (USD)").' }
+  if (cStore < 0 && cCode < 0 && cCountry < 0) return { rows: [], error: 'No "Store" or "Country code" column in this file, so the ship-to country is unknown.' }
+  const at = (cells: string[], i: number) => (i >= 0 ? (cells[i] || "").trim() : "")
+  const rows = sheet.slice(hi + 1).map((r): ImportRow => {
+    const store = at(r.cells, cStore), code = at(r.cells, cCode).toLowerCase(), country = at(r.cells, cCountry).toLowerCase()
+    return {
+      row: r.row, link: at(r.cells, cLink), country: SHIP_TO[store] || COUNTRY_CODE[code] || COUNTRY_CODE[country] || (code || country).toUpperCase(),
+      price: at(r.cells, cPrice), note: at(r.cells, cNote), in_stock: at(r.cells, cStock), size_chart: at(r.cells, cChart),
+    }
+  }).filter((r) => r.link)
+  return rows.length ? { rows } : { rows, error: "No product rows found under the header." }
+}
+function ExcelImport({ setMsg, onSaved }: { setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void; onSaved: () => void }) {
+  const [file, setFile] = useState<{ name: string; rows: ImportRow[] } | null>(null)
+  const [res, setRes] = useState<ImportResult | null>(null)
+  const [busy, setBusy] = useState<"" | "check" | "save">("")
+  const send = async (rows: ImportRow[], dry: boolean) => {
+    const r = await fetch("/api/quotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "file_import", rows, dry }) })
+    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }))
+    if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
+    return j as ImportResult
+  }
+  const pick = async (f: File) => {
+    setBusy("check"); setRes(null); setFile(null); setMsg(null)
+    try {
+      const { rows, error } = importRows(await readSheetFile(f))
+      if (error) throw new Error(error)
+      setFile({ name: f.name, rows })
+      setRes(await send(rows, true))
+    } catch (e) { setMsg({ tone: "error", text: `Import ${f.name}: ${e instanceof Error ? e.message : String(e)}` }) }
+    setBusy("")
+  }
+  const n = res ? res.quoted.length + res.no_stock.length + res.live.length : 0
+  const save = async () => {
+    if (!file) return
+    setBusy("save")
+    try {
+      const r = await send(file.rows, false)
+      const saved = r.quoted.length + r.no_stock.length + r.live.length
+      setMsg({ tone: r.problems.length ? "info" : "success", text: `Imported ${file.name}: ${saved} answer${saved === 1 ? "" : "s"} saved${r.quoted.length ? `, ${r.quoted.length} new listing quote${r.quoted.length === 1 ? "" : "s"}` : ""}${r.no_stock.length ? `, ${r.no_stock.length} not in stock` : ""}${r.live.length ? `, ${r.live.length} live product${r.live.length === 1 ? "" : "s"}` : ""}.${r.problems.length ? ` Not saved: ${r.problems.length} row${r.problems.length === 1 ? "" : "s"} (${r.problems.slice(0, 3).join(" · ")}${r.problems.length > 3 ? " …" : ""})` : ""}` })
+      setFile(null); setRes(null); onSaved()
+    } catch (e) { setMsg({ tone: "error", text: `Not saved: ${e instanceof Error ? e.message : String(e)}` }) }
+    setBusy("")
+  }
+  const List = ({ title, items, color, open }: { title: string; items: string[]; color: string; open?: boolean }) => !items.length ? null : (
+    <details open={open} className="text-[12.5px]">
+      <summary className="cursor-pointer" style={{ color }}>{title} ({items.length})</summary>
+      <ul className="mt-1 ml-4 space-y-0.5" style={{ color: "var(--text-muted)" }}>{items.slice(0, 300).map((t, i) => <li key={i} className="break-words">{t}</li>)}</ul>
+    </details>
+  )
+  return (
+    <>
+      <label className="inline-flex items-center px-3 py-1.5 rounded-full text-[12.5px] font-medium cursor-pointer" style={{ background: "rgba(100,181,255,0.15)", color: "#64b5ff", opacity: busy ? 0.6 : 1 }}
+        title="Download Excel, fill in the price per item incl. shipping (USD), In stock (Yes/No) and Note, then import the file here. You see what will be saved before anything is saved.">
+        {busy === "check" ? "Reading the file…" : "Import filled-in Excel"}
+        <input type="file" accept=".xlsx,.csv" className="hidden" disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) pick(f) }} />
+      </label>
+      {file && res && (
+        <div className="w-full">
+          <Panel title={`Import: ${file.name}`} sub={`${res.rows} product row${res.rows === 1 ? "" : "s"} read. Nothing is saved yet: check the list, then Save.`} className="mt-3">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] mb-2" style={{ color: "var(--text-muted)" }}>
+              <span style={{ color: n ? "#30d158" : undefined }}>{n} to save</span>
+              <span>{res.unchanged} unchanged</span>
+              <span>{res.empty} without a price yet</span>
+              {res.problems.length > 0 && <span style={{ color: "#ff9f0a" }}>{res.problems.length} not saved (see below)</span>}
+            </div>
+            <div className="space-y-1.5">
+              <List title="New listings: quote" items={res.quoted} color="#30d158" />
+              <List title="New listings: not in stock" items={res.no_stock} color="#ff6961" />
+              <List title="Live products" items={res.live} color="#30d158" />
+              <List title="Not saved" items={res.problems} color="#ff9f0a" open />
+            </div>
+            <div className="flex gap-2 mt-3">
+              <Button size="sm" variant="primary" disabled={!!busy || !n} onClick={save}>{busy === "save" ? "Saving…" : n ? `Save ${n} answer${n === 1 ? "" : "s"}` : "Nothing new to save"}</Button>
+              <Button size="sm" disabled={!!busy} onClick={() => { setFile(null); setRes(null) }}>Cancel</Button>
+            </div>
+          </Panel>
+        </div>
+      )}
+    </>
+  )
+}
+
 const LIVE_STATUS = { needs_quote: { label: "Needs quote", tone: "amber" as const }, has_price: { label: "Has USAdrop price", tone: "green" as const }, no_stock: { label: "Not in stock", tone: "red" as const } }
 const SOURCE = { quote: "quote", billed: "billed on an invoice", agreed: "agreed price" }
 
 // Every live (published) product of the USAdrop stores: the ones without a USAdrop price still need a quote
-function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void; onNeeds: (n: number) => void }) {
+function LiveTab({ role, setMsg, onNeeds, ver }: { role: string | null; setMsg: (m: { tone: "success" | "error" | "info"; text: string } | null) => void; onNeeds: (n: number) => void; ver: number }) {
   const [rows, setRows] = useState<Live[] | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [store, setStore] = useState("All")
@@ -189,7 +289,7 @@ function LiveTab({ role, setMsg, onNeeds }: { role: string | null; setMsg: (m: {
       setRows(rs); setErrors([...(j.errors || []), ...(j.price_error ? [j.price_error] : [])])
     }).catch((e) => retry(e instanceof Error ? e.message : String(e)))
   }, [setMsg, onNeeds])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load() }, [load, ver])
   const supplier = role === "supplier"
   const inStore = (rows || []).filter((r) => store === "All" || r.store === store)
   const list = inStore.filter((r) => (status === "All" || r.status === status) && (prio === "All" || r.priority === prio) && (!q || r.title.toLowerCase().includes(q.toLowerCase())))
@@ -287,6 +387,7 @@ export default function QuotationsPage() {
   const [busy, setBusy] = useState("")
   const [tab, setTab] = useState<"new" | "live">("live")
   const [liveNeeds, setLiveNeeds] = useState(0)
+  const [ver, setVer] = useState(0)
   const [sheetUrl, setSheetUrl] = useState<string | null>(null)
   const [usadropSync, setUsadropSync] = useState<{ login: boolean; last: { ran_at: string; ok: boolean; skipped?: string; error?: string } | null } | null>(null)
 
@@ -364,12 +465,15 @@ export default function QuotationsPage() {
       ) : undefined}
     >
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-      <div className="flex gap-1 mb-4 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-        {([["live", `Live products${liveNeeds ? ` (${liveNeeds} need a quote)` : ""}`], ["new", `New listings${waiting ? ` (${waiting})` : ""}`]] as const).map(([k, label]) => (
-          <button key={k} onClick={() => { setTab(k); setStatus("All"); setStore("All") }} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
-        ))}
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="flex gap-1 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+          {([["live", `Live products${liveNeeds ? ` (${liveNeeds} need a quote)` : ""}`], ["new", `New listings${waiting ? ` (${waiting})` : ""}`]] as const).map(([k, label]) => (
+            <button key={k} onClick={() => { setTab(k); setStatus("All"); setStore("All") }} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
+          ))}
+        </div>
+        {(owner || supplier) && <ExcelImport setMsg={setMsg} onSaved={() => { load(); setVer((v) => v + 1) }} />}
       </div>
-      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} onNeeds={setLiveNeeds} /> : <>
+      {tab === "live" ? <LiveTab role={role} setMsg={setMsg} onNeeds={setLiveNeeds} ver={ver} /> : <>
       {owner && rateError && <Notice tone="warning">Sale prices can&apos;t be worked out right now: {rateError}. No fallback rate is used.</Notice>}
 
       {owner && (

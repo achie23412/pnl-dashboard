@@ -11,7 +11,7 @@ import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFrom
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { casesNow } from "@/lib/case-run"
 import { quotationAlert, latestUrgent } from "@/lib/case-costs"
-import { importSheetQuotes, checkSheetAccess, QUOTE_SHEET_URL } from "@/lib/usadrop-quote-sheet"
+import { importSheetQuotes, applyQuoteAnswers, checkSheetAccess, QUOTE_SHEET_URL } from "@/lib/usadrop-quote-sheet"
 import { syncUsadropOrders, lastUsadropOrderSync, usadropLoginSet } from "@/lib/usadrop-api"
 import { googleProductMetrics } from "@/lib/google-product-metrics"
 
@@ -156,6 +156,30 @@ export async function POST(req: NextRequest) {
     const cogs = await quoteCogsForListings(items).catch(() => 0)
     if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions") }
     return NextResponse.json({ ok: true, cogs })
+  }
+
+  if (action === "file_import") {
+    // The downloaded Excel, filled in and imported (Becky-USAdrop, 17 Dec 2026: "fill in the prices in the exported file
+    // and then import it directly back into the dashboard, eliminating the need for manual, line-by-line entry").
+    // The page reads the file and sends its rows; the same rules as USAdrop's sheet. dry (default) = a preview only.
+    if (role !== "owner" && role !== "supplier") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
+    const str = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n)
+    const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 3000).map((r: Record<string, unknown>) => ({
+      row: Number(r.row) || 0, link: str(r.link, 1000), country: str(r.country, 10).toUpperCase(), price: str(r.price, 100),
+      note: str(r.note, 500), in_stock: str(r.in_stock, 40), size_chart: str(r.size_chart, 500),
+    })).filter((r: { link: string }) => r.link)
+    if (!rows.length) return NextResponse.json({ error: "No product links found in the file" }, { status: 400 })
+    const dry = body.dry !== false
+    try {
+      const r = await applyQuoteAnswers(rows, role === "supplier" ? "USAdrop (Excel import)" : "owner (Excel import)", dry)
+      if (!dry && (r.quoted.length || r.no_stock.length || r.live.length)) {
+        clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions")
+        await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch(() => null) // a quote above the agreed price goes on the weekly credits message
+      }
+      return NextResponse.json({ ok: true, dry, ...r })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
   }
 
   if (role !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })

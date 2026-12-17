@@ -204,18 +204,29 @@ export async function loadLiveAnswers(): Promise<LiveAnswer[]> {
 }
 
 export async function saveLiveAnswer(a: LiveAnswer): Promise<void> {
+  return saveLiveAnswers([a])
+}
+
+// Several answers in one read and one write (an imported Excel file can hold hundreds)
+export async function saveLiveAnswers(list: LiveAnswer[]): Promise<void> {
+  if (!list.length) return
   const db = getServiceClient()
-  const all = (await loadLiveAnswers()).filter((x) => !(x.store === a.store && x.id === a.id))
-  all.push(a)
-  const { error } = await db.from("sync_status").upsert({ key: LIVE_KV, ran_at: a.quoted_at, ok: true, result: { items: all } }, { onConflict: "key" })
+  const key = (x: { store: string; id: string }) => `${x.store}|${x.id}`
+  const mine = new Set(list.map(key))
+  const all = [...(await loadLiveAnswers()).filter((x) => !mine.has(key(x))), ...list]
+  const { error } = await db.from("sync_status").upsert({ key: LIVE_KV, ran_at: list[list.length - 1].quoted_at, ok: true, result: { items: all } }, { onConflict: "key" })
   if (error) throw new Error(error.message)
-  if (a.in_stock && a.unit_usd && a.unit_usd > 0) {
-    // First price = the quote, locked (owner, 13 Dec 2026): a product that already has a USAdrop price keeps it
-    const { data: had } = await db.from("usadrop_prices").select("product_id").eq("store", a.store).eq("product_id", a.id).maybeSingle()
-    if (had) return
-    const up = await db.from("usadrop_prices").upsert({ store: a.store, product_id: a.id, title: a.title, price_usd: a.unit_usd, updated_at: a.quoted_at, updated_by: "usadrop-quote" }, { onConflict: "store,product_id" })
-    if (up.error) throw new Error(up.error.message)
-  }
+  // First price = the quote, locked (owner, 13 Dec 2026): a product that already has a USAdrop price keeps it
+  const priced = list.filter((a) => a.in_stock && a.unit_usd && a.unit_usd > 0)
+  if (!priced.length) return
+  const { data: had, error: e1 } = await db.from("usadrop_prices").select("store,product_id").in("product_id", priced.map((a) => a.id))
+  if (e1) throw new Error(e1.message)
+  const has = new Set((had || []).map((h: { store: string; product_id: string }) => `${h.store}|${h.product_id}`))
+  const add = priced.filter((a) => !has.has(key(a)))
+    .map((a) => ({ store: a.store, product_id: a.id, title: a.title, price_usd: a.unit_usd, updated_at: a.quoted_at, updated_by: "usadrop-quote" }))
+  if (!add.length) return
+  const up = await db.from("usadrop_prices").upsert(add, { onConflict: "store,product_id" })
+  if (up.error) throw new Error(up.error.message)
 }
 
 // Listings put in Shopify before USAdrop quoted them (owner, 17 Dec 2026: "make me able to put them in draft and still

@@ -9,8 +9,9 @@
 // Never a guess: a price cell with more than one number, or a link/country we can't match, is listed as a problem.
 import { googleToken, serviceAccountEmail } from "@/lib/merchant-api"
 import {
-  loadQuotes, saveQuotes, quoteKey, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings,
+  loadQuotes, saveQuotes, quoteKey, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswers, quoteCogsForListings, type LiveAnswer,
 } from "@/lib/product-quotes"
+import { loadUsadropPrices } from "@/lib/usadrop-prices"
 
 export const QUOTE_SHEET_ID = (process.env.USADROP_QUOTE_SHEET_ID || "1MdbTjx5THCWmCJWjIsJ51ufnDGF1HGTcPLxaSdAiZL4").trim()
 export const QUOTE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${QUOTE_SHEET_ID}/edit?gid=0#gid=0`
@@ -100,34 +101,51 @@ export async function addToQuoteSheet(items: { link: string; country: string }[]
   }
 }
 
-export type SheetImport = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; cogs: number; problems: string[] }
+export type SheetImport = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; cogs: number; problems: string[]; unchanged: number; empty: number }
 
-// USAdrop's answers in the sheet → quotes. A new listing waiting for a quote gets it; a quote that is already in keeps it
-// (one fixed price per product, coach Kevin 17 Dec 2026) and a different sheet price is listed as a problem. A live product
-// (our own store link) gets USAdrop's answer, and its first USAdrop price stays (locked, owner 13 Dec 2026).
+// USAdrop's answers in the sheet → quotes (the 2-hourly run and the owner's "Read USAdrop's sheet")
 export async function importSheetQuotes(): Promise<SheetImport> {
-  const out: SheetImport = { rows: 0, quoted: [], no_stock: [], live: [], cogs: 0, problems: [] }
-  const sheet = await readQuoteSheet()
-  out.rows = sheet.length
-  const answered = sheet.filter((r) => r.price || NO_STOCK.test(r.note))
+  return applyQuoteAnswers(await readQuoteSheet(), "USAdrop (sheet)")
+}
+
+// One answer: a product link, the country (IE, UK, US, AU) and USAdrop's price/stock/note. From the sheet or from the
+// Ready for Quotation Excel file USAdrop filled in and imported (Becky-USAdrop, 17 Dec 2026: "include an import function?
+// … fill in the prices in the exported file and then import it directly back into the dashboard").
+export type QuoteAnswer = { row: number; link: string; country: string; price: string; note: string; in_stock?: string; size_chart?: string }
+const NOT_IN_STOCK_CELL = /^(no|n|false|0|not in stock|out of stock|sold out)$/i
+
+// The same rules for every source. A new listing waiting for a quote gets it; a quote that is already in keeps it (one
+// fixed price per product, coach Kevin 17 Dec 2026) and a different price is listed as a problem. A live product (our
+// own store link) gets USAdrop's answer, and its first USAdrop price stays (locked, owner 13 Dec 2026): a different price
+// for a product that already has one is listed, not saved. dry = only say what would happen, nothing is saved.
+export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = false): Promise<SheetImport> {
+  const out: SheetImport = { rows: sheet.length, quoted: [], no_stock: [], live: [], cogs: 0, problems: [], unchanged: 0, empty: 0 }
+  const isNoStock = (r: QuoteAnswer) => NO_STOCK.test(r.note) || NO_STOCK.test(r.price) || NOT_IN_STOCK_CELL.test((r.in_stock || "").trim())
+  const answered = sheet.filter((r) => r.price || isNoStock(r))
+  out.empty = sheet.length - answered.length
   if (!answered.length) return out
   const items = await loadQuotes()
   const byKey = new Map(items.map((q) => [q.id, q]))
   const ourHost = new Map(Object.entries(LIVE_STORES).map(([s, d]) => [d, s]))
   const liveByStore = new Map<string, Map<string, { id: string; title: string }>>()
   const answers = new Map((await loadLiveAnswers()).map((a) => [`${a.store}|${a.id}`, a]))
+  const prices = (await loadUsadropPrices()).map
   const now = new Date().toISOString()
+  const seen = new Set<string>()
+  const liveSave: LiveAnswer[] = []
   let changed = false
   for (const r of answered) {
     const where = `row ${r.row}`
     const store = COUNTRY_STORE[r.country]
     if (!store) { out.problems.push(`${where}: country "${r.country}" isn't one of our stores (IE, UK, US, AU)`); continue }
-    const noStock = NO_STOCK.test(r.note) || NO_STOCK.test(r.price)
+    const noStock = isNoStock(r)
     const p = noStock ? { usd: priceOf(r.price).usd } : priceOf(r.price)
     if (p.problem) { out.problems.push(`${where}: ${p.problem}`); continue }
-    if (!noStock && p.usd == null) continue // not answered yet
+    if (!noStock && p.usd == null) { out.empty++; continue } // not answered yet
     let host = ""
     try { host = new URL(r.link).hostname.replace(/^www\./, "").toLowerCase() } catch { out.problems.push(`${where}: "${r.link}" isn't a link`); continue }
+    const note = r.note.slice(0, 500)
+    const chart = (r.size_chart || "").trim().slice(0, 500)
     const ownStore = ourHost.get(host)
     if (ownStore) {
       // One of our live products
@@ -137,30 +155,46 @@ export async function importSheetQuotes(): Promise<SheetImport> {
       }
       const lp = liveByStore.get(ownStore)!.get(normLink(r.link))
       if (!lp) { out.problems.push(`${where}: not a live product of ${ownStore} any more`); continue }
-      const had = answers.get(`${ownStore}|${lp.id}`)
-      if (had && had.in_stock === !noStock && (noStock || had.unit_usd === p.usd)) continue
-      await saveLiveAnswer({ store: ownStore, id: lp.id, title: lp.title, unit_usd: p.usd, in_stock: !noStock, note: r.note.slice(0, 500), quoted_at: now, quoted_by: "USAdrop (sheet)" })
+      const k = `${ownStore}|${lp.id}`
+      if (seen.has(k)) { out.problems.push(`${where}: ${lp.title} is in the file twice (the first row counts)`); continue }
+      seen.add(k)
+      const had = answers.get(k)
+      const has = prices.get(k)
+      if (had && had.in_stock === !noStock && (noStock || had.unit_usd === p.usd) && (had.note || "") === note && (!chart || had.size_chart === chart)) { out.unchanged++; continue }
+      if (!noStock && has != null) {
+        if (Math.abs(has - p.usd!) < 0.005) { out.unchanged++; continue }
+        out.problems.push(`${where}: ${lp.title} (${ownStore}) already has a USAdrop price of $${has}; the new answer says $${p.usd} (the first price stays)`)
+        continue
+      }
+      liveSave.push({ ...(had || {}), store: ownStore, id: lp.id, title: lp.title, unit_usd: p.usd, in_stock: !noStock, note, ...(chart ? { size_chart: chart } : {}), quoted_at: now, quoted_by: by })
       out.live.push(`${ownStore} · ${lp.title}${noStock ? " (not in stock)" : ` $${p.usd}`}`)
       continue
     }
     const q = byKey.get(quoteKey(store, r.link))
-    if (!q) { out.problems.push(`${where}: ${r.link} (${r.country}) isn't on Ready for quotation`); continue }
+    if (!q) { out.problems.push(`${where}: ${r.link} (${r.country}) isn't on Ready for Quotation`); continue }
+    if (seen.has(q.id)) { out.problems.push(`${where}: ${q.title} is in the file twice (the first row counts)`); continue }
+    seen.add(q.id)
     if (q.status !== "waiting") {
       const same = noStock ? q.status === "no_stock" : q.status === "quoted" && q.unit_usd === p.usd
-      if (!same) out.problems.push(`${where}: ${q.title} already has ${q.status === "no_stock" ? "not in stock" : `$${q.unit_usd}`}; the sheet says ${noStock ? "not in stock" : `$${p.usd}`} (kept the first answer)`)
+      if (same) out.unchanged++
+      else out.problems.push(`${where}: ${q.title} already has ${q.status === "no_stock" ? "not in stock" : `$${q.unit_usd}`}; the new answer says ${noStock ? "not in stock" : `$${p.usd}`} (kept the first answer)`)
       continue
     }
-    q.status = noStock ? "no_stock" : "quoted"
-    q.in_stock = !noStock
-    q.unit_usd = p.usd
-    q.supplier_note = r.note.slice(0, 500)
-    q.quoted_at = now
-    q.quoted_by = "USAdrop (sheet)"
-    changed = true
+    if (!dry) {
+      q.status = noStock ? "no_stock" : "quoted"
+      q.in_stock = !noStock
+      q.unit_usd = p.usd
+      q.supplier_note = note
+      if (chart) q.size_chart = chart
+      q.quoted_at = now
+      q.quoted_by = by
+      changed = true
+    }
     ;(noStock ? out.no_stock : out.quoted).push(`${q.store} · ${q.title}${noStock ? "" : ` $${p.usd}`}`)
   }
   if (changed) await saveQuotes(items)
-  if (changed || out.live.length) out.cogs = await quoteCogsForListings(changed ? items : undefined).catch(() => 0)
+  if (!dry) await saveLiveAnswers(liveSave)
+  if (!dry && (changed || out.live.length)) out.cogs = await quoteCogsForListings(changed ? items : undefined).catch(() => 0)
   return out
 }
 
