@@ -4,8 +4,8 @@ import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FixBanner } from "@/components/FixBanner"
 import { BackcheckPanel } from "@/components/product-actions/BackcheckPanel"
-import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
+import { SelectionBar, More } from "@/components/Section"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
@@ -359,8 +359,6 @@ export function AlertsTab() {
   const visible = open.filter(matchesFilters)
   const visibleDone = done.filter(matchesFilters)
   const count = (s: Severity) => open.filter((a) => a.severity === s).length
-  const sevOnly = (s: Severity) => fSev.mode === "include" && fSev.values.length === 1 && fSev.values[0] === s
-  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
 
   return (
     <PageShell
@@ -368,12 +366,13 @@ export function AlertsTab() {
       breadcrumb="Front End → Product Alerts"
       description="Each alert shows the problem, why (the numbers) and how to fix it. First products Google (GMC) rejected, then the Ascend Drafting System rules (last 30 / 14 / 7 days)."
       stats={[
-        // Click a tile → the list below shows exactly those (click again = all)
-        { label: "Fixes to do", value: loading ? "—" : String(open.length), sub: "Click to see all open alerts", active: !fSev.values.length && !fStore.values.length && !showDone, onClick: () => { setFSevF(EMPTY_FILTER); setFStoreF(EMPTY_FILTER); setShowDone(false); jump("alert-list") } },
-        { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined, sub: sevOnly("critical") ? "Showing only critical · click again for all" : "Click to see only these", active: sevOnly("critical"), onClick: () => { if (sevOnly("critical")) setFSevF(EMPTY_FILTER); else { setFSev("critical"); setShowDone(false); jump("alert-list") } } },
-        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: `Fixes that fit today's 15% in all stores · click to see`, onClick: () => jump("todays-batch") },
-        { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify) · click to see` : "Click to see them", active: showDone, onClick: () => { const on = !showDone; setShowDone(on); if (on) jump("done-list") } },
-        { label: "Products with metrics", value: loading ? "—" : liveTotal ? `${monitored} of ${liveTotal.toLocaleString("en-GB")} live` : String(monitored), sub: "Sales or ad spend in the last 30 days · click to open the Numbers tab", onClick: () => { window.location.href = "/product-actions?tab=numbers" } },
+        // Numbers only (owner, 17 Dec 2026): severity and store are filtered in the filter row, Done opens at the
+        // bottom of the list, the Numbers tab is in the tab bar
+        { label: "Fixes to do", value: loading ? "—" : String(open.length) },
+        { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
+        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: "Fit in today's 15% in all stores" },
+        { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify)` : undefined },
+        { label: "Products with metrics", value: loading ? "—" : liveTotal ? `${monitored} of ${liveTotal.toLocaleString("en-GB")} live` : String(monitored), sub: "Sales or ad spend in the last 30 days" },
       ]}
     >
       <FixBanner onApply={(ctx) => {
@@ -397,26 +396,26 @@ export function AlertsTab() {
 
       <div id="alert-list" />
       {factsError && <Notice tone="warning">Shopify product check: {factsError}</Notice>}
-      <FeedLimitBar className="mb-3" />
+      {/* one place: the feed limit bar is shown once by the Product Actions page, above the tabs (owner, 17 Dec 2026) */}
 
       {!loading && open.length > 0 && (
         <div className="glass rounded-2xl card-pad mb-4" id="todays-batch">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="text-[14px] font-semibold" style={{ color: "var(--text)" }}>Today&apos;s batch per store</div>
-            {(() => {
-              const ticked = open.filter((a) => picked.has(a.id) && applyOf(a) && !runFor(a.store))
-              const nStores = new Set(ticked.map((a) => a.store)).size
-              return (
-                <span className="ml-auto flex items-center gap-2">
-                  {running.length > 0 && <span className="text-[11.5px]" style={{ color: "#64b5ff" }}>Applying now: {running.map((r) => `${r.store} ${r.ok + r.failed}/${r.total}`).join(" · ")}</span>}
-                  <Button size="sm" variant="primary" disabled={!ticked.length} onClick={() => approveAndApply(ticked)}>Approve and apply all ticked{ticked.length ? ` (${ticked.length} in ${nStores} store${nStores === 1 ? "" : "s"})` : ""}</Button>
-                </span>
-              )
-            })()}
+          <div className="text-[14px] font-semibold" style={{ color: "var(--text)" }} title="Order: Google rejections, urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first), as many as each store's 15% feed room allows. The rest moves up tomorrow.">Today&apos;s batch per store</div>
+          <div className="text-[11.5px] mb-2 mt-0.5" style={{ color: "var(--text-dim)" }}>
+            Tick fixes, then Approve and apply. It runs on the server: safe to refresh or close the page.
           </div>
-          <div className="text-[11.5px] mb-3 mt-0.5" style={{ color: "var(--text-dim)" }} title="Order: Google rejections, urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first), as many as each store's 15% feed room allows. The rest moves up tomorrow.">
-            Tick fixes in one or more stores and click Approve and apply. It runs on the server, so you can refresh or close the page.
-          </div>
+          {/* The ticked fixes of every store: one selection bar (owner, 17 Dec 2026). Each store card keeps its own
+              Select all and Approve and apply for that store only. */}
+          {(() => {
+            const ticked = open.filter((a) => picked.has(a.id) && applyOf(a) && !runFor(a.store))
+            const nStores = new Set(ticked.map((a) => a.store)).size
+            return (
+              <SelectionBar count={ticked.length}
+                left={running.length > 0 ? <span className="text-[11.5px]" style={{ color: "#64b5ff" }}>Applying now: {running.map((r) => `${r.store} ${r.ok + r.failed}/${r.total}`).join(" · ")}</span> : undefined}>
+                <Button size="sm" variant="primary" disabled={!ticked.length} onClick={() => approveAndApply(ticked)}>Approve and apply all ticked{ticked.length ? ` (${ticked.length} in ${nStores} store${nStores === 1 ? "" : "s"})` : ""}</Button>
+              </SelectionBar>
+            )
+          })()}
           <div className="grid gap-3 lg:grid-cols-2">
             {batchStores.map((store) => {
               const today = open.filter((a) => a.store === store && inBatch(a))
@@ -595,7 +594,7 @@ export function AlertsTab() {
 
       <BackcheckPanel />
 
-      {!loading && visible.length > 0 && <SectionLabel>All fixes, ranked (Google rejections, urgent drafts, ladder steps, drafts, prices; most euros first in each)</SectionLabel>}
+      {!loading && visible.length > 0 && <SectionLabel><span title="Google rejections, urgent drafts, ladder steps, drafts, prices; most euros first in each">All fixes, ranked</span></SectionLabel>}
       {loading ? (
         <Loading>Checking products against the drafting rules…</Loading>
       ) : visible.length === 0 ? (
@@ -698,10 +697,10 @@ export function AlertsTab() {
           )}
         </div>
       )}
-      <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
-        An alert closes by itself once Shopify shows the product as draft or archived (checked every hour and when this page opens). A done alert stays done. Drafting alerts show if they fit in today&apos;s 15% feed-change room; changes made directly in Shopify count too.
-        Product rules are for Google stores (spend per product from Google Shopping). Meta/TikTok stores get one alert per store. Not checked yet: single-variant rule, live-date rules 2–3 (need Shopify product data), sudden rise in refunds (refunds come in with the nightly update), competitor price changes.
-      </div>
+      <More className="mt-4">
+        <div>An alert closes by itself once Shopify shows the product as draft or archived (checked every hour and when this page opens). A done alert stays done. Drafting alerts show if they fit in today&apos;s 15% feed-change room; changes made directly in Shopify count too.</div>
+        <div>Product rules are for Google stores (spend per product from Google Shopping). Meta/TikTok stores get one alert per store. Not checked yet: single-variant rule, live-date rules 2–3 (need Shopify product data), sudden rise in refunds (refunds come in with the nightly update), competitor price changes.</div>
+      </More>
     </PageShell>
   )
 }

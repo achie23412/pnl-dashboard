@@ -1,10 +1,10 @@
 "use client"
 import { useEffect, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
-import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Button, Loading, EmptyState, Notice, TH, TD, ROW_BORDER } from "@/components/ui"
-import { RelatedPages } from "@/components/RelatedPages"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import type { ScalingData, StoreScaling, ProductRow, Level } from "@/lib/google-scaling"
 import { useLiveReload } from "@/lib/live"
 
@@ -135,7 +135,6 @@ function ProductTable({ rows, show14 = false }: { rows: ProductRow[]; show14?: b
 }
 
 function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresholds"]; today: string }) {
-  const [showHow, setShowHow] = useState(false)
   const trackingBad = s.actions.some((a) => a.level === "warn" && a.rule.startsWith("SOP 1:"))
   return (
     <div className="space-y-4">
@@ -173,7 +172,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
           })}
         </div>
         <div className="text-[11.5px] mt-3" style={{ color: "var(--text-dim)" }}>
-          Tracking check (last 3 full days): Google counted {s.tracking.googleConv} conversions, Shopify has {s.tracking.shopifyOrders} orders. Merchant Center: {s.gmc.error ? "last sync failed" : s.gmc.lastSync ? `synced ${new Date(s.gmc.lastSync).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "not synced"} · {s.gmc.disapproved} disapproved item(s) (<Link href="/gmc-health" className="underline">GMC Health</Link>).
+          Tracking check (last 3 full days): Google counted {s.tracking.googleConv} conversions, Shopify has {s.tracking.shopifyOrders} orders. Merchant Center: {s.gmc.error ? "last sync failed" : s.gmc.lastSync ? `synced ${new Date(s.gmc.lastSync).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "not synced"} · {s.gmc.disapproved} disapproved item(s) (see GMC Health).
         </div>
       </Panel>
 
@@ -251,16 +250,12 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
       <Panel
         title={`Exclude (${s.exclude.length})`}
         sub={`SOP 5 · €${th.excludeSpend.toFixed(2)} ($25) spent and ROAS below 1.8 · CPC above €${th.cpcMax.toFixed(2)} ($1.50) after €${th.cpcMinSpend.toFixed(2)} ($5), unless ROAS is 2.5 or more · 0 Shopify sales · last 30 full days · check every day, exclude every 2 days`}
-        right={
-          <>
-            <Button size="sm" onClick={() => setShowHow((v) => !v)}>{showHow ? "Hide how" : "How to exclude"}</Button>
-            {s.exclude.length > 0 && <CopyButton text={s.exclude.map((p) => p.itemId).join("\n")} label={`Copy ${s.exclude.length} Item IDs`} />}
-          </>
-        }
+        right={s.exclude.length > 0 ? <CopyButton text={s.exclude.map((p) => p.itemId).join("\n")} label={`Copy ${s.exclude.length} Item IDs`} /> : undefined}
         pad={false}
       >
-        {showHow && (
-          <ol className="px-4 pb-3 text-[12.5px] list-decimal list-inside space-y-1" style={{ color: "var(--text-muted)" }}>
+        {/* The steps: the same folded "How …" link as every other block (owner, 17 Dec 2026: one format) */}
+        <More label="How to exclude" className="px-4 pb-3">
+          <ol className="list-decimal list-inside space-y-1">
             <li>Go to Campaigns → Products → All campaigns. Date range: last 30 days. Also check the last 7 days.</li>
             <li>Filter: Cost $25 or more and ROAS below 2. Rows per page: 100.</li>
             <li>ROAS 1.8–2.2: improve the product first. ROAS under 1.8: exclude.</li>
@@ -268,7 +263,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
             <li>Many products: open the campaign in a new tab → Asset groups → View listing groups → subdivide by Item ID → Bulk add → paste the IDs (button above) → Save.</li>
             <li>Google adds them as Included. Select all → Exclude the pasted IDs → Include &quot;Everything else in All products&quot; → Save.</li>
           </ol>
-        )}
+        </More>
         {s.exclude.length ? <ProductTable rows={s.exclude} /> : <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing to exclude right now.</div>}
       </Panel>
 
@@ -358,22 +353,16 @@ export default function GoogleScalingPage() {
         { label: "Spend / day", value: `€${Math.round(s.avgSpend3)}`, sub: "3-day average" },
         { label: "CPC (3 days)", value: s.cpc3 != null ? `€${s.cpc3.toFixed(2)}` : "—", sub: data ? `limit €${data.thresholds.cpcMax.toFixed(2)} ($1.50)` : undefined, color: s.cpc3 != null && data && s.cpc3 > data.thresholds.cpcMax ? "var(--red)" : undefined },
       ] : undefined}
-      actions={
-        <>
-          {data?.stores.map((st) => (
-            <Button key={st.store} size="sm" variant={st.store === store ? "primary" : undefined} onClick={() => setStore(st.store)}>
-              {st.store}{todo(st) ? ` · ${todo(st)}` : ""}
-            </Button>
-          ))}
-          <Button size="sm" onClick={() => load()}>Refresh</Button>
-        </>
-      }
+      actions={<Button size="sm" onClick={() => load()}>Refresh</Button>}
     >
-      <RelatedPages links={[
-        { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers" },
-        { label: "Product Actions → Drafting rules", href: "/product-actions?tab=drafting" },
-        { label: "Daily Report", href: "/daily-report" },
-      ]} />
+      {/* one place: the plain links to Product Actions and Daily Report are in the sidebar (owner, 17 Dec 2026) */}
+      {/* The store picker is a filter, so it sits in the filter row (owner, 17 Dec 2026); the count = things to do today */}
+      {data && data.stores.length > 0 && (
+        <FilterBar>
+          <PillSelect label="Store" value={store} onChange={setStore} title="The number next to a store = things to do today"
+            options={data.stores.map((st) => ({ value: st.store, count: todo(st) || undefined }))} />
+        </FilterBar>
+      )}
       {loading && !data ? (
         <Loading>Loading Google Ads, Shopify and Merchant Center data…</Loading>
       ) : data?.error && !data.stores.length ? (
@@ -388,9 +377,10 @@ export default function GoogleScalingPage() {
             </Notice>
           )}
           <StoreView s={s} th={data!.thresholds} today={s.today} />
-          <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
+          {/* How the numbers are worked out: folded (owner, 17 Dec 2026: "to many text") */}
+          <More label="How the numbers work" className="mt-4">
             The Google Ads accounts run in EUR. So the SOP&apos;s dollar amounts are converted at today&apos;s ECB rate (1 EUR = {data!.usdPerEur.toFixed(4)} USD). Spend, revenue and ROAS are the same numbers as the Daily Report and Main Hub: Shopify revenue ÷ Google spend, each day on the store's own clock (UK, US, IE or AU time). Conversions are Google's own count. Today never counts as a full day. Google data can be a few hours behind and conversions come in late. So ROAS of the last 1–2 days can still go up.
-          </div>
+          </More>
         </>
       )}
     </PageShell>

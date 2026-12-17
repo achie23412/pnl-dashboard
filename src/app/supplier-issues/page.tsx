@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "rea
 import { PageShell } from "@/components/PageShell"
 import SlackThreadsPanel from "@/components/SlackThreadsPanel"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
 import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, hasSimilar, OOS_TEXT, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
@@ -125,18 +126,18 @@ export default function SupplierIssuesPage() {
     .filter((i) => { const hay = `${i.product_name} ${i.variant || ""} ${i.order_number || ""} ${i.problem} ${i.details || ""}`.toLowerCase(); return words.every((w) => hay.includes(w)) })
     // The side that has to act sees its issues first, then the newest activity
     .sort((a, b) => (a.status === mine ? 0 : 1) - (b.status === mine ? 0 : 1) || b.updated_at.localeCompare(a.updated_at))
-  const setFilter = (s: typeof show) => { setShow(show === s ? "open" : s) }
 
   return (
     <PageShell
       title="USAdrop Issues"
       breadcrumb="Supply Chain → USAdrop Issues"
       description="Order and supplier problems from USAdrop (colour difference, other style, size…), with their photos and the alternative they suggest. Keano approves or rejects; USAdrop ticks it as handled. Replaces the shared Google Sheet."
+      // one place: the tiles are numbers only, the "Show" filter in the filter row does the filtering (owner, 17 Dec 2026)
       stats={[
-        { label: "Waiting on Keano", value: loading ? "—" : String(count("waiting_owner")), color: count("waiting_owner") ? "#f0a35e" : undefined, sub: "USAdrop asked or suggested something · click to see", onClick: () => setFilter("waiting_owner"), active: show === "waiting_owner" },
-        { label: "Waiting on USAdrop", value: loading ? "—" : String(count("waiting_supplier")), sub: "Keano answered or decided · click to see", onClick: () => setFilter("waiting_supplier"), active: show === "waiting_supplier" },
-        { label: "Waiting on the customer", value: loading ? "—" : String(count("waiting_customer")), sub: "Out of stock: Keano asked the customer · click to see", onClick: () => setFilter("waiting_customer"), active: show === "waiting_customer" },
-        { label: "Resolved", value: loading ? "—" : String(count("resolved")), sub: "Closed issues · click to see", onClick: () => setFilter("resolved"), active: show === "resolved" },
+        { label: "Waiting on Keano", value: loading ? "—" : String(count("waiting_owner")), color: count("waiting_owner") ? "#f0a35e" : undefined, sub: "USAdrop asked or suggested something" },
+        { label: "Waiting on USAdrop", value: loading ? "—" : String(count("waiting_supplier")), sub: "Keano answered or decided" },
+        { label: "Waiting on the customer", value: loading ? "—" : String(count("waiting_customer")), sub: "Out of stock: Keano asked the customer" },
+        { label: "Resolved", value: loading ? "—" : String(count("resolved")), sub: "Closed issues" },
       ]}
       actions={canEdit ? <Button variant="primary" onClick={() => setAdding((v) => !v)}>{adding ? "Close" : "+ New issue"}</Button> : undefined}
     >
@@ -200,7 +201,7 @@ export default function SupplierIssuesPage() {
           </table>
         </div>
       )}
-      <div className="mt-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>Click a row to see the photos, the alternative and the messages. Orange rows wait on you.</div>
+      <More className="mt-2">Click a row to see the photos, the alternative and the messages. Orange rows wait on you.</More>
       <div className="mt-4" />
       <SlackThreadsPanel title="Our Slack posts to USAdrop (in sync with this dashboard)" />
     </PageShell>
@@ -297,7 +298,7 @@ function NewIssue({ onDone }: { onDone: (it: SupplierIssue) => void }) {
 
   const label = "text-[12px]"
   return (
-    <Panel title="New issue" sub="Pick the store and the product, the variant(s) and the order, then add photos of what came from the factory and of the alternative.">
+    <Panel title="New issue" sub="Store, product, variant(s) and order, then photos of the problem and of the alternative.">
       <div className="grid gap-3 md:grid-cols-2">
         <label className={label} style={{ color: "var(--text-dim)" }}>Store
           <div className="mt-1"><PillSelect fullWidth value={store} onChange={setStore} options={[...ISSUE_STORES]} /></div>
@@ -433,16 +434,14 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
               <Button size="sm" disabled={!!busy || !msg.trim()} onClick={async () => { if (await send({ message: msg })) setMsg("") }}>Send</Button>
             </div>
             <div className="flex flex-wrap gap-2 mt-1">
-              {isOwner && it.decision !== "approved" && <Button size="sm" variant="primary" disabled={!!busy} onClick={() => send({ decision: "approved" })}>Approve alternative</Button>}
-              {isOwner && it.decision !== "rejected" && <Button size="sm" variant="danger" disabled={!!busy} onClick={reject}>Reject</Button>}
-              {!isOwner && rejected && <Button size="sm" variant="primary" disabled={!!busy || (!alts.length && !it.alt_link && !msg.trim())} title={!alts.length && !it.alt_link ? "Add new alternative photos or a 1688 link first (or write a reply)" : ""} onClick={async () => { if (await send({ resend: true, ...(msg.trim() ? { message: msg } : {}) })) setMsg("") }}>Send new option to Keano</Button>}
-              {!isOwner && !rejected && <Button size="sm" variant={it.supplier_done ? "secondary" : "primary"} disabled={!!busy} onClick={() => send({ supplier_done: !it.supplier_done })}>{it.supplier_done ? "Undo handled" : "Mark handled"}</Button>}
+              {/* Less text (owner, 17 Dec 2026): the help line under these buttons now sits in each button's title (hover) */}
+              {isOwner && it.decision !== "approved" && <Button size="sm" variant="primary" disabled={!!busy} title="Tells USAdrop to go ahead with this alternative; they tick Handled when it's done (that closes it)" onClick={() => send({ decision: "approved" })}>Approve alternative</Button>}
+              {isOwner && it.decision !== "rejected" && <Button size="sm" variant="danger" disabled={!!busy} title="Sends it back to USAdrop for another option" onClick={reject}>Reject</Button>}
+              {!isOwner && rejected && <Button size="sm" variant="primary" disabled={!!busy || (!alts.length && !it.alt_link && !msg.trim())} title={!alts.length && !it.alt_link ? "Add new alternative photos or a 1688 link first (or write a reply)" : "Keano rejected the last option: send a new one, or reply if there is no other option"} onClick={async () => { if (await send({ resend: true, ...(msg.trim() ? { message: msg } : {}) })) setMsg("") }}>Send new option to Keano</Button>}
+              {!isOwner && !rejected && <Button size="sm" variant={it.supplier_done ? "secondary" : "primary"} disabled={!!busy} title="Tick Handled when you've ordered the approved alternative or fixed it. After an approval that closes the issue." onClick={() => send({ supplier_done: !it.supplier_done })}>{it.supplier_done ? "Undo handled" : "Mark handled"}</Button>}
               {isOwner && (it.status === "resolved"
                 ? <Button size="sm" disabled={!!busy} onClick={() => send({ status: "waiting_owner" })}>Reopen</Button>
                 : <Button size="sm" disabled={!!busy} onClick={() => send({ status: "resolved" })}>Mark resolved</Button>)}
-            </div>
-            <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>
-              {isOwner ? "Approve or Reject tells USAdrop what to do. Reject sends it back to USAdrop for another option; they tick Handled when an approved one is done (that closes it)." : rejected ? "Keano rejected the last option: send a new one, or reply if there is no other option." : "Tick Handled when you've ordered the approved alternative or fixed it. After an approval that closes the issue."}
             </div>
           </>
         )}
@@ -497,7 +496,7 @@ function OosBox({ it, isOwner, canEdit, send, busy }: { it: SupplierIssue; isOwn
             <Button size="sm" variant="danger" disabled={busy} onClick={() => { if (window.confirm(`Tell USAdrop to cancel order ${it.order_number} and not ship it?\n\nYou refund the customer in Shopify yourself, then send CS playbook T03-cancelled.`)) send({ oos: "refund" }) }}>Refund</Button>
           </div>
           {step === "refund" && <div className="mt-2 text-[11.5px]" style={{ color: "#ff9f0a" }}>Your part: refund the customer in Shopify and send T03-cancelled. If USAdrop already billed the order, the credit is asked on the weekly Supplier credits post once the order is cancelled in Shopify.</div>}
-          <div className="mt-2 text-[11px]" style={{ color: "var(--text-dim)" }}>What USAdrop gets: &ldquo;{OOS_TEXT.asked}&rdquo; then the customer&apos;s answer. Out of stock for longer? Use &ldquo;Take this product (or variant) offline&rdquo; below.</div>
+          <More label="What USAdrop gets" className="mt-2">What USAdrop gets: &ldquo;{OOS_TEXT.asked}&rdquo; then the customer&apos;s answer. Out of stock for longer? Use &ldquo;Take this product (or variant) offline&rdquo; below.</More>
         </>
       )}
     </div>
@@ -518,7 +517,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
   const notDone = rows.filter((r) => r.st?.status === "approved" && autoFix(r.f.key) && !r.st.applied).length
   return (
     <div className="mb-8">
-    <Panel title="Fixes for our products (found in these issues)" sub="Read from the problem, the variant and USAdrop's messages. Approve makes the change in Shopify right away and reads it back (offline, sold out size, size chart); photos, description and material are done by hand. Put back online undoes it. Only you see this.">
+    <Panel title="Fixes for our products (found in these issues)" sub="Only you see this.">
       <div className="flex flex-wrap items-center gap-1.5 mb-3">
         {(["todo", "approved", "rejected"] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)}>{t === "todo" ? "To decide" : t === "approved" ? "Approved" : "Disapproved"} ({n(t)})</Button>)}
         {notDone > 0 && <span className="text-[12px] ml-2" style={{ color: "#ff9f0a" }}>{notDone} approved but not in Shopify yet: see Approved</span>}
@@ -545,6 +544,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
           </tbody>
         </table>
       )}
+      <More className="mt-3">Read from the problem, the variant and USAdrop&apos;s messages. Approve makes the change in Shopify right away and reads it back (offline, sold out size, size chart); photos, description and material are done by hand. Put back online undoes it.</More>
     </Panel>
     </div>
   )

@@ -2,7 +2,6 @@
 // Main Hub: the one must-do to do first (from the To-do list), with Fix → and Done.
 // Ticking it here ticks it on the To-do list and updates the grey dots in the menu.
 import { useEffect, useState } from "react"
-import Link from "next/link"
 import type { AutoTodo } from "@/lib/todo-rules"
 import { readCache, writeCache } from "@/lib/cached-state"
 import { todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
@@ -100,9 +99,8 @@ export function NextBestAction() {
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2 shrink-0">
-        <Link href="/todos" className="text-[12.5px] px-2" style={{ color: "var(--text-dim)" }}>
-          {open.length} open · See all
-        </Link>
+        {/* one place: To-do is in the menu, so no "See all" link here (owner, 17 Dec 2026) */}
+        <span className="text-[12.5px] px-2" style={{ color: "var(--text-dim)" }}>{open.length} open</span>
         <Button variant="secondary" onClick={markDone} disabled={busy}>{busy ? "Saving…" : "Done"}</Button>
         {href && <Button variant="primary" href={href}>Fix →</Button>}
       </div>

@@ -17,7 +17,7 @@ const STATUS: Record<BilledOrder["status"], { label: string; tone: "red" | "ambe
 const usd = (n: number | null) => (n == null ? "—" : `$${n.toFixed(2)}`)
 const day = (d: string | null) => (d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—")
 
-// onLoaded: the page's tiles count these orders too. onlyOffOutside: the page's "Charged above quote" tile.
+// onLoaded: the page's tiles count these orders too. onlyOffOutside: the page's Show filter (above quote / not as quoted).
 export function UsadropBilledInvoices({ storeFilter, onLoaded, onlyOffOutside }: { storeFilter?: (store: string) => boolean; onLoaded?: (orders: BilledOrder[]) => void; onlyOffOutside?: boolean }) {
   const [orders, setOrders] = useState<BilledOrder[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -44,9 +44,7 @@ export function UsadropBilledInvoices({ storeFilter, onLoaded, onlyOffOutside }:
         <span className="flex items-center gap-2">
           {orders && <Badge tone={over ? "red" : "green"}>{over} above quote</Badge>}
           {orders && noQuote > 0 && <Badge tone="grey" title="The first billed price becomes the product's quote">{noQuote} without a full quote</Badge>}
-          <label className="flex items-center gap-1.5 text-[12px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
-            <input type="checkbox" checked={onlyOff} onChange={(e) => setOnlyOff(e.target.checked)} /> Only not as quoted
-          </label>
+          {/* one place: "Only not as quoted" is the page's Show filter in the filter row (owner, 17 Dec 2026) */}
         </span>
       }
       pad={false}

@@ -4,12 +4,12 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
-import { Panel, Badge, Notice, Loading, EmptyState, SectionLabel, TH, TD } from "@/components/ui"
+import { Badge, Notice, Loading, EmptyState, TH, TD } from "@/components/ui"
+import { More } from "@/components/Section"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
 import { buildAlerts, productStatuses, alertState, LIFE_FROM, type AlertInput, type ProductFacts } from "@/lib/product-alerts"
-import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 
@@ -227,13 +227,6 @@ export function RulesTab() {
   }, [products, fStore, fVerdict, sortKey, sortDir, rankOf])
 
   const count = (v: Verdict) => products.filter((p) => p.verdict === v).length
-  const jump = () => setTimeout(() => document.getElementById("rules-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const only = (v: Verdict) => fVerdict.mode === "include" && fVerdict.values.length === 1 && fVerdict.values[0] === v
-  const tile = (v: Verdict) => ({
-    sub: only(v) ? "Showing only these · click again for all" : "Click to see only these",
-    active: only(v),
-    onClick: () => { if (only(v)) setFVerdict("all"); else { setFVerdict(v); jump() } },
-  })
   // Revenue-weighted: total profit ÷ total revenue of the products with a known margin
   const avgMargin = useMemo(() => {
     const withMargin = products.filter((p) => p.margin != null && p.profit != null && p.sales_revenue > 0)
@@ -264,47 +257,22 @@ export function RulesTab() {
       breadcrumb="Front End → Product Rules"
       description="Each product gets a status from the Ascend Drafting SOP. Draft = take offline. Review = check it. Live = fine. Scale = winning."
       stats={[
-        // Click a tile → the table shows exactly those (click again = all)
-        { label: "Live products", value: loading ? "—" : String(count("live")), ...tile("live") },
-        { label: "To review", value: loading ? "—" : String(count("review")), color: !loading && count("review") > 0 ? "var(--orange)" : undefined, ...tile("review") },
-        { label: "To draft", value: loading ? "—" : String(count("draft")), color: !loading && count("draft") > 0 ? "var(--red)" : undefined, ...tile("draft") },
-        { label: "Raise price first", value: loading ? "—" : String(count("price")), color: !loading && count("price") > 0 ? "#fb923c" : undefined, ...tile("price"), sub: only("price") ? "Showing only these · click again for all" : "On review (ROAS 1.9–2.2) and selling" },
-        { label: "Avg margin", value: loading ? "—" : avgMargin != null ? `${avgMargin.toFixed(1)}%` : "—", sub: sortKey === "margin" && sortDir === "asc" ? "Sorted lowest margin first · click again to reset" : "Click to sort lowest margin first", active: sortKey === "margin" && sortDir === "asc", onClick: () => { if (sortKey === "margin" && sortDir === "asc") { setSortKey("verdict"); setSortDir("asc") } else { setSortKey("margin"); setSortDir("asc"); jump() } } },
+        // Numbers only (owner, 17 Dec 2026): status is filtered in the filter row, margin sorts from its column header
+        { label: "Live products", value: loading ? "—" : String(count("live")) },
+        { label: "To review", value: loading ? "—" : String(count("review")), color: !loading && count("review") > 0 ? "var(--orange)" : undefined },
+        { label: "To draft", value: loading ? "—" : String(count("draft")), color: !loading && count("draft") > 0 ? "var(--red)" : undefined },
+        { label: "Raise price first", value: loading ? "—" : String(count("price")), color: !loading && count("price") > 0 ? "#fb923c" : undefined, sub: "On review (ROAS 1.9–2.2) and selling" },
+        { label: "Avg margin", value: loading ? "—" : avgMargin != null ? `${avgMargin.toFixed(1)}%` : "—" },
       ]}
     >
-      <FeedLimitBar />
+      {/* one place: the feed limit bar is shown once by the Product Actions page, above the tabs (owner, 17 Dec 2026) */}
       <FixBanner onApply={(ctx) => {
         if (ctx.store) setFStore(ctx.store)
         setFVerdict("draft")
       }} />
 
-      {/* Verdict summary pills */}
-      {!loading && (
-        <div className="flex flex-wrap gap-2 mb-4">
-          {(["draft", "price", "review", "live", "scale", "new", "done"] as Verdict[]).map((v) => {
-            const c = count(v)
-            const meta = VERDICT_META[v]
-            const active = fVerdict.mode === "include" && fVerdict.values.length === 1 && fVerdict.values[0] === v
-            return (
-              <button
-                key={v}
-                onClick={() => setFVerdict(active ? "all" : v)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-all"
-                style={{
-                  background: active ? meta.bg : "rgba(255,255,255,0.03)",
-                  border: `1px solid ${active ? meta.color : "rgba(255,255,255,0.08)"}`,
-                  color: active ? meta.color : "var(--text-muted)",
-                }}
-              >
-                <span className="w-2 h-2 rounded-full" style={{ background: meta.color }} />
-                {meta.label}
-                <span className="ml-0.5 opacity-70">{c}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-
+      {/* one place: the status pills above the filter row did the same as the Status filter (with the same counts),
+          so status is picked only in the filter row (owner, 17 Dec 2026) */}
       {/* Filters */}
       <FilterBar
         right={
@@ -476,9 +444,8 @@ export function RulesTab() {
         </div>
       )}
 
-      {/* Legend */}
-      <Panel className="mt-4">
-        <SectionLabel>How each status is decided (Ascend Drafting SOP)</SectionLabel>
+      {/* Legend: folded (owner, 17 Dec 2026: "to many text") */}
+      <More label="How each status is decided (Ascend Drafting SOP)" className="mt-4">
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
           <div><span style={{ color: VERDICT_META.draft.color }} className="font-semibold">Draft</span>: €30+ spend with no sales (SOP 1), under 2 sales in 90 days or nothing in 60 days (SOP 2, 3), expensive clicks with no recent sale (SOP 5). A product that sells is never drafted for its ROAS, also under 1 (SOP 4): it gets a price change or duplicate (Kevin)</div>
           <div><span style={{ color: VERDICT_META.price.color }} className="font-semibold">Raise price</span>: on review (30-day ROAS 1.9–2.2, kept live) and it sells. Raise the price 10% once first for a better margin (Price Suggestions), then check again after 7 days</div>
@@ -490,7 +457,7 @@ export function RulesTab() {
           Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen, Helen Downey) have ad spend per product from Google Shopping. The Meta store (LUMEGLASSES) only gets a status based on the whole store and on margin. Click a row to see the rule.
           {" "}Margin = (revenue − COGS − ad spend − media buyer fee − transaction fee) ÷ revenue, same as the profit sheet. Google stores: 6% transaction fee. Media buyer fee counts from its start date in Store Settings. Meta stores show margin before ads (pre-ads). Revenue, spend and profit are shown in EUR (ECB rate of the period&apos;s days). The rules themselves work in each store&apos;s own currency (€30 threshold converted). Green = above the 20% net profit rule (Simo), orange = 0–20%, red = losing money.
         </div>
-      </Panel>
+      </More>
     </PageShell>
   )
 }

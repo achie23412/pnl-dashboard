@@ -3,12 +3,12 @@ import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { ProductLink } from "@/components/ProductLink"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
 import { useLiveReload } from "@/lib/live"
-import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 
@@ -86,7 +86,7 @@ export function PricesTab() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterRule, setFilterRule] = useState<FilterValue>(EMPTY_FILTER)
-  // Tile filter: all / increases / decreases / high priority (also from the URL: ?show=up|down|high)
+  // "Show" filter (filter row): all / increases / decreases / high priority (also from the URL: ?show=up|down|high)
   const [show, setShow] = useState<"all" | "up" | "down" | "high">("all")
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("show")
@@ -153,15 +153,6 @@ export function PricesTab() {
 
   const stores = Array.from(new Set(suggestions.map(s => s.store)))
   const rules = Array.from(new Set(suggestions.map(s => s.rule)))
-  const pick = (v: typeof show) => {
-    setShow(v)
-    if (v !== "all") setTimeout(() => document.getElementById("suggestions-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  }
-  const tile = (v: "up" | "down" | "high") => ({
-    sub: show === v ? "Showing only these · click again for all" : "Click to see only these",
-    active: show === v,
-    onClick: () => pick(show === v ? "all" : v),
-  })
   // Ranking: which price change to do first (facts: sales, spend, ROAS vs break-even, 7-day trend)
   const cf = useChangeFacts()
   const prio = new Map<Suggestion, Priority>()
@@ -202,33 +193,41 @@ export function PricesTab() {
       breadcrumb="Front End → Price Suggestions"
       description="Price changes the system suggests, based on ROAS, break-even, COGS% and margin. Check each one before you apply it."
       stats={[
-        // Click a tile → the table shows exactly those (click again = all)
-        { label: "Suggestions", value: summary ? String(summary.total) : "—", sub: "Click to see all", active: show === "all", onClick: () => pick("all") },
-        { label: "Price increases", value: summary ? String(summary.increases) : "—", ...tile("up") },
-        { label: "Price decreases", value: summary ? String(summary.decreases) : "—", ...tile("down") },
-        { label: "High priority", value: summary ? String(summary.high_priority) : "—", color: summary && summary.high_priority > 0 ? "var(--red)" : undefined, ...tile("high") },
+        // Numbers only (owner, 17 Dec 2026): increases / decreases / high priority are picked with "Show" in the filter row
+        { label: "Suggestions", value: summary ? String(summary.total) : "—" },
+        { label: "Price increases", value: summary ? String(summary.increases) : "—" },
+        { label: "Price decreases", value: summary ? String(summary.decreases) : "—" },
+        { label: "High priority", value: summary ? String(summary.high_priority) : "—", color: summary && summary.high_priority > 0 ? "var(--red)" : undefined },
       ]}
-      actions={
-        <Button onClick={() => fetchSuggestions()} disabled={loading}>
+    >
+      {/* one place: the feed limit bar is shown once by the Product Actions page, above the tabs (owner, 17 Dec 2026) */}
+      {/* Filters; Refresh for the whole list on the right of the filter row (owner, 17 Dec 2026) */}
+      <FilterBar right={
+        <Button size="sm" onClick={() => fetchSuggestions()} disabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
-      }
-    >
-      <FeedLimitBar />
-      {/* Filters */}
-      <FilterBar>
+      }>
         <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
         <FilterSelect label="Rule" options={rules} value={filterRule} onChange={setFilterRule} />
+        {/* one place: this filter used to be the stat tiles (owner, 17 Dec 2026) */}
+        <PillSelect label="Show" value={show} onChange={(v) => setShow(v === "up" || v === "down" || v === "high" ? v : "all")}
+          options={[
+            { value: "all", label: "All suggestions", count: summary?.total },
+            { value: "up", label: "Price increases", count: summary?.increases },
+            { value: "down", label: "Price decreases", count: summary?.decreases },
+            { value: "high", label: "High priority", count: summary?.high_priority },
+          ]} />
       </FilterBar>
 
       {error && <Notice tone="error">Couldn&apos;t load price suggestions: {error}.</Notice>}
 
       {loading && !suggestions.length && <Loading>Loading products and price suggestions…</Loading>}
 
-      {/* Rules legend */}
+      {/* Rules legend: folded (owner, 17 Dec 2026: "to many text") */}
       {!loading && suggestions.length > 0 && (
-        <Panel className="mb-4" title="Rules we use" sub="Only products with 1+ sale. Checked in this order; the first rule that matches decides. After a price change, a product waits 7 days. Max +10% per step (same as Price Ladder).">
-          <div className="flex flex-wrap gap-2">
+        <More label="Rules we use" className="mb-4">
+          <div>Only products with 1+ sale. Checked in this order; the first rule that matches decides. After a price change, a product waits 7 days. Max +10% per step (same as Price Ladder).</div>
+          <div className="flex flex-wrap gap-2 pt-1">
             <Badge tone="grey">Google stores: a product that sells under ROAS 1.9 gets a price change or duplicate, not a draft (Kevin)</Badge>
             <Badge tone="red">On Review (Google, €30+ ad spend in 30 days): ROAS 1.9–2.2 → +10% once</Badge>
             <Badge tone="red">COGS 70%+, Google stores (Kevin, 10 Dec): straight to 32% COGS in one change, no ladder</Badge>
@@ -237,7 +236,7 @@ export function PricesTab() {
             <Badge tone="blue">Over market price, Lumé (TSA): break-even ROAS under 1.3, $30+ spend, ROAS 2.2 or less → lower up to 10%, never so far that ROAS would drop under 1.4</Badge>
             <Badge tone="grey">Break-even ROAS = price ÷ (price − COGS − payment fees)</Badge>
           </div>
-        </Panel>
+        </More>
       )}
 
       {/* Suggestions table */}

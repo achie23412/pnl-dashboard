@@ -14,6 +14,7 @@ import { KPICards } from "@/components/KPICards"
 import { StoreComparison } from "@/components/StoreComparison"
 import { DailyTable } from "@/components/DailyTable"
 import { RoasAlertDetail } from "@/components/RoasAlertDetail"
+import { More } from "@/components/Section"
 import {
   SpendByChannelChart,
   RevenueByStoreChart,
@@ -594,7 +595,26 @@ export default function Dashboard() {
             <span style={{ color: "var(--text-dim)" }}>{lastRefresh ? ` · Last data refresh ${new Date(lastRefresh).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
           </div>
         </div>
+        {/* Page-wide controls in one place, right of the title (owner, 17 Dec 2026): the fees switch sat above the cards */}
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 mr-1">
+            <span className="text-[10.5px] uppercase tracking-wider font-medium" style={{ color: "var(--text-dim)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (the % of ad spend set per store in Store Settings, from its start date)">Fees (profit sheet)</span>
+            <button
+              onClick={() => setIncludeTxnFees(!includeTxnFees)}
+              className="relative w-7 h-4 rounded-full transition-all"
+              style={{ background: includeTxnFees ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)" }}
+              aria-pressed={includeTxnFees}
+              aria-label="Fees (profit sheet)"
+            >
+              <span
+                className="absolute top-[2px] left-[2px] w-3 h-3 rounded-full transition-transform"
+                style={{
+                  background: includeTxnFees ? "#cfe6ff" : "rgba(255,255,255,0.3)",
+                  transform: includeTxnFees ? "translateX(12px)" : "translateX(0)",
+                }}
+              />
+            </button>
+          </div>
           <RangeButtons preset={preset} onChange={setPreset} />
           <DatePicker
             preset={preset}
@@ -656,22 +676,6 @@ export default function Dashboard() {
           )}
 
           <div className="mb-4">
-            <div className="flex items-center justify-end gap-1.5 mb-2.5">
-              <span className="text-[10.5px] uppercase tracking-wider font-medium" style={{ color: "var(--text-dim)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (the % of ad spend set per store in Store Settings, from its start date)">Fees (profit sheet)</span>
-              <button
-                onClick={() => setIncludeTxnFees(!includeTxnFees)}
-                className="relative w-7 h-4 rounded-full transition-all"
-                style={{ background: includeTxnFees ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)" }}
-              >
-                <span
-                  className="absolute top-[2px] left-[2px] w-3 h-3 rounded-full transition-transform"
-                  style={{
-                    background: includeTxnFees ? "#cfe6ff" : "rgba(255,255,255,0.3)",
-                    transform: includeTxnFees ? "translateX(12px)" : "translateX(0)",
-                  }}
-                />
-              </button>
-            </div>
             <KPICards data={kpi} cmpData={cmpKpi} prevData={showComparison ? prevKpi : null} cmpLabel={cmpLabel} includeTxnFees={includeTxnFees} />
           </div>
 
@@ -797,17 +801,20 @@ export default function Dashboard() {
             )}
           </div>
 
-          <div
-            className="text-center text-[10.5px] py-3"
-            style={{ color: "var(--text-dim)" }}
-          >
-            All amounts in EUR · Lumé &amp; S&amp;A revenue is converted from USD, C&amp;C from GBP, Helen Downey from AUD, and COGS from USD, with the ECB rate of each day
-            {rates.fallback
-              ? " (could not get ECB rates, using €1 = $1.11 / £0.835 / A$1.70)"
-              : ` (latest €1 = $${rates.byDate[rates.dates[rates.dates.length - 1]].USD.toFixed(4)} / £${rates.byDate[rates.dates[rates.dates.length - 1]].GBP.toFixed(4)} / A$${(rates.byDate[rates.dates[rates.dates.length - 1]].AUD || 0).toFixed(4)})`}
-            {kpi.estCogs > 0 && (
-              <span style={{ color: "var(--orange)" }}> · Some COGS are missing (no real supplier cost yet)</span>
-            )}
+          {/* Less text (owner, 17 Dec 2026): one short line, the conversion details behind "How amounts are converted" */}
+          <div className="flex flex-col items-center gap-1 text-[10.5px] py-3" style={{ color: "var(--text-dim)" }}>
+            <div>
+              All amounts in EUR
+              {kpi.estCogs > 0 && (
+                <span style={{ color: "var(--orange)" }}> · Some COGS are missing (no real supplier cost yet)</span>
+              )}
+            </div>
+            <More label="How amounts are converted">
+              Lumé &amp; S&amp;A revenue is converted from USD, C&amp;C from GBP, Helen Downey from AUD, and COGS from USD, with the ECB rate of each day
+              {rates.fallback
+                ? " (could not get ECB rates, using €1 = $1.11 / £0.835 / A$1.70)"
+                : ` (latest €1 = $${rates.byDate[rates.dates[rates.dates.length - 1]].USD.toFixed(4)} / £${rates.byDate[rates.dates[rates.dates.length - 1]].GBP.toFixed(4)} / A$${(rates.byDate[rates.dates[rates.dates.length - 1]].AUD || 0).toFixed(4)})`}
+            </More>
           </div>
         </>
       )}

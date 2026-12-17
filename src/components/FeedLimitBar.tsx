@@ -99,7 +99,6 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
         </div>
         <span className="flex items-center gap-3">
           {at && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>Shopify checked {new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>}
-          <a href="/gmc-health" className="text-[11.5px] underline" style={{ color: "#64b5ff" }}>GMC Health →</a>
         </span>
       </div>
       <div className="grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>

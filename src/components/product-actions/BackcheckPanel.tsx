@@ -2,6 +2,7 @@
 // Back-check of today's applied fixes, read live from Shopify (owner, 15 Dec 2026). Read only.
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui"
+import { More } from "@/components/Section"
 import { STORE_COLORS } from "@/lib/constants"
 
 type Row = { store: string; product_id: string; title: string; kind: string; want: string; ok: boolean; problem: string | null; live: string }
@@ -30,8 +31,12 @@ export function BackcheckPanel() {
         <div>
           <div className="text-[13px] font-semibold">Back-check: did today&apos;s fixes really go through?</div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-            Every product changed today, read live from Shopify: price on every variant, one compare-at above the price (max 70% off), size names and order, size chart labels (S (UK 8/10) / S (US 4-6)), draft / live status (live = on the Online Store), a clean title and description. Approved fixes that failed or never ran count as problems too, and so does anything that couldn't be read. Read only.
+            Every product changed today, read live from Shopify. Read only.
           </div>
+          {/* What is checked: folded (owner, 17 Dec 2026: "to many text") */}
+          <More label="What is checked" className="mt-0.5">
+            Price on every variant, one compare-at above the price (max 70% off), size names and order, size chart labels (S (UK 8/10) / S (US 4-6)), draft / live status (live = on the Online Store), a clean title and description. Approved fixes that failed or never ran count as problems too, and so does anything that couldn&apos;t be read.
+          </More>
         </div>
         <Button size="sm" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check again"}</Button>
       </div>

@@ -18,7 +18,7 @@ import { getDateRange } from "@/lib/date-range"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { RelatedPages } from "@/components/RelatedPages"
+import { More } from "@/components/Section"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
@@ -345,7 +345,6 @@ export default function DailyReportPage() {
   const rangeLabel = oneDay ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)} (${nDays} days)`
   const hasData = !loading && storeRows.length > 0
   const adRows = adPerf.filter((r) => passes(fStore, r.store))
-  // Tiles are totals: a click jumps to the table with the numbers per store
   // COGS paid (owner, 12 Dec 2026): real money only. USAdrop = orders on an uploaded invoice; ShipGoods = what ShipGoods
   // billed. Not paid = USAdrop orders without an invoice. "With tracking" = fulfilled in Shopify; USAdrop ships only after payment.
   // From the fast USAdrop order list (owner, 12 Dec 2026: show how many orders aren't paid yet, so we know COGS isn't final)
@@ -376,8 +375,6 @@ export default function DailyReportPage() {
     }
     return Array.from(m.values())
   })()
-  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const toStores = () => jump("store-table")
   const storeOptions = Array.from(new Set([...STORES.filter((x) => x !== "Overall"), ...revenue.map((r) => r.store), ...spend.map((r) => r.store)]))
 
   return (
@@ -387,11 +384,13 @@ export default function DailyReportPage() {
       breadcrumb="Home → Daily Report"
       description={`Sales, ad spend, COGS (what we pay the supplier), refunds and profit per store for ${rangeLabel}. All amounts in EUR.${lastRefresh ? ` · Last data refresh: ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}`}
       stats={[
-        { label: "Revenue", value: hasData ? fmt(totals.revenue) : "—", color: "var(--green)", sub: hasData ? "Click to see per store" : undefined, onClick: hasData ? toStores : undefined },
-        { label: "Orders", value: hasData ? String(totals.orders) : "—", sub: hasData ? "Click to see per store" : undefined, onClick: hasData ? toStores : undefined },
-        { label: "AOV", value: hasData && totals.orders > 0 ? fmt(totals.revenue / totals.orders) : "—", sub: hasData ? "Average order value · click to see per store" : undefined, onClick: hasData ? toStores : undefined },
-        { label: "Ad spend", value: hasData ? fmt(totals.spend) : "—", sub: hasData ? (adRows.length > 0 ? "Click to see the ad results" : "Click to see per store") : undefined, onClick: hasData ? () => jump(adRows.length > 0 ? "ad-results" : "store-table") : undefined },
-        { label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x · click to see per store` : hasData ? "Click to see per store" : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
+        // Tiles are numbers only (owner, 17 Dec 2026): no click-to-scroll; the list of orders not quoted opens from the
+        // "See orders not quoted" button above the store table
+        { label: "Revenue", value: hasData ? fmt(totals.revenue) : "—", color: "var(--green)" },
+        { label: "Orders", value: hasData ? String(totals.orders) : "—" },
+        { label: "AOV", value: hasData && totals.orders > 0 ? fmt(totals.revenue / totals.orders) : "—", sub: hasData ? "Average order value" : undefined },
+        { label: "Ad spend", value: hasData ? fmt(totals.spend) : "—" },
+        { label: "ROAS", value: hasData ? `${totals.roas.toFixed(2)}x` : "—", sub: hasData && totalBe !== null ? `Break-even ${totalBe.toFixed(2)}x` : undefined, color: hasData && totalBe !== null ? (totals.roas >= totalBe ? "var(--green)" : "var(--red)") : undefined },
         {
           label: "Orders not quoted yet",
           value: udOrders === null ? "…" : cogsPaid.total === 0 ? "—" : String(cogsPaid.unpaid),
@@ -399,10 +398,9 @@ export default function DailyReportPage() {
           sub: udOrders === null ? "Loading USAdrop orders…"
             : cogsPaid.total === 0 ? "No USAdrop orders in this period"
             : cogsPaid.unpaid === 0 ? `All ${cogsPaid.total} USAdrop orders quoted or billed: COGS final`
-            : `of ${cogsPaid.total} USAdrop orders · waiting up to ${cogsPaid.oldest} ${cogsPaid.oldest === 1 ? "day" : "days"} · COGS not final · click to see them`,
-          onClick: udOrders ? () => setUnpaidOpen(true) : undefined,
+            : `of ${cogsPaid.total} USAdrop orders · waiting up to ${cogsPaid.oldest} ${cogsPaid.oldest === 1 ? "day" : "days"} · COGS not final`,
         },
-        { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue · click to see per store` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined, onClick: hasData ? toStores : undefined },
+        { label: "Profit", value: hasData ? fmt(totals.profit) : "—", sub: hasData ? `${profitPct(totals.profit, totals.revenue)} of revenue` : undefined, color: hasData ? (totals.profit >= 0 ? "var(--green)" : "var(--red)") : undefined },
       ]}
       actions={
         <>
@@ -413,11 +411,7 @@ export default function DailyReportPage() {
         </>
       }
     >
-      <RelatedPages links={[
-        { label: "Profit & Loss", href: "/profit-loss" },
-        { label: "Product Actions → Numbers", href: "/product-actions?tab=numbers" },
-        { label: "Google Ads Scaling", href: "/google-scaling" },
-      ]} />
+      {/* No related-pages row (owner, 17 Dec 2026): Profit & Loss, Product Actions and Google Ads Scaling are in the menu */}
       <FixBanner />
       <UnpaidCogsBanner rows={unpaidRows} />
       <UnpaidOrdersModal
@@ -428,7 +422,17 @@ export default function DailyReportPage() {
         storeFilter={(s) => passes(fStore, s)}
       />
 
-      <FilterBar right={fStore.values.length ? <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span> : undefined}>
+      <FilterBar
+        right={
+          <>
+            {fStore.values.length > 0 && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{fStore.mode === "include" ? "Only" : "Without"} {fStore.values.join(", ")}</span>}
+            {/* one place: the list of USAdrop orders not quoted yet (it opened from a click on the tile; owner, 17 Dec 2026) */}
+            <Button size="sm" onClick={() => setUnpaidOpen(true)} disabled={!udOrders} title="The USAdrop orders of these days with no quote and no invoice yet, and how many days each has waited">
+              See orders not quoted
+            </Button>
+          </>
+        }
+      >
         <FilterSelect label="Store" options={storeOptions} value={fStore} onChange={setFStore} />
       </FilterBar>
 
@@ -555,8 +559,12 @@ export default function DailyReportPage() {
                   </tbody>
                 </table>
               </div>
+              {/* Less text (owner, 17 Dec 2026): one short line; how profit is worked out sits behind "How it's worked out" */}
               <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                All amounts in EUR · Revenue is converted with the ECB rate of each day{rates.fallback ? " (backup rates)" : ""} · Times are in each store&apos;s own market time zone · Profit = revenue − refunds − ad spend − COGS ({nDays <= 31 ? "supplier cost of the orders placed on these days: ShipGoods bill for Lumé, USAdrop invoice or quote for the Google stores" : "saved daily COGS, because for more than 31 days we don't read the supplier per order"}) − transaction fee − media buyer fee (from its start date in Store Settings) · BE ROAS = break-even ROAS for this period, from its COGS % and fees{orderCogs == null ? " · Loading supplier costs…" : totals.cogsPending > 0 ? ` · ${totals.cogsPending} order(s) not billed by ShipGoods yet (Lumé ships via ShipGoods), counted at EUR 0 until the bill comes in (no estimates)` : ""}
+                All amounts in EUR{orderCogs == null ? " · Loading supplier costs…" : totals.cogsPending > 0 ? ` · ${totals.cogsPending} order(s) not billed by ShipGoods yet (Lumé ships via ShipGoods), counted at EUR 0 until the bill comes in (no estimates)` : ""}
+                <More label="How it's worked out" className="mt-1">
+                  Revenue is converted with the ECB rate of each day{rates.fallback ? " (backup rates)" : ""} · Times are in each store&apos;s own market time zone · Profit = revenue − refunds − ad spend − COGS ({nDays <= 31 ? "supplier cost of the orders placed on these days: ShipGoods bill for Lumé, USAdrop invoice or quote for the Google stores" : "saved daily COGS, because for more than 31 days we don't read the supplier per order"}) − transaction fee − media buyer fee (from its start date in Store Settings) · BE ROAS = break-even ROAS for this period, from its COGS % and fees
+                </More>
               </div>
             </Panel>
           )}
@@ -627,13 +635,16 @@ export default function DailyReportPage() {
                 </table>
               </div>
               <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                Spend, clicks, impressions (times the ad was shown), CTR (click rate) and CPC come straight from Google Ads, Meta and TikTok. TikTok comes through Windsor until it&apos;s connected · Days are each store's own market time zone, same as the store table above (TikTok ranges over 14 days use the ad account's days) · All ad spend in EUR · Updated with the hourly refresh{lastRefresh ? ` of ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}{nDays > 92 ? " · Ad results show only the last 92 days of this range" : ""}
+                {nDays > 92 && <div className="mb-1">Ad results show only the last 92 days of this range</div>}
+                <More label="Where these numbers come from">
+                  Spend, clicks, impressions (times the ad was shown), CTR (click rate) and CPC come straight from Google Ads, Meta and TikTok. TikTok comes through Windsor until it&apos;s connected · Days are each store's own market time zone, same as the store table above (TikTok ranges over 14 days use the ad account's days) · All ad spend in EUR · Updated with the hourly refresh{lastRefresh ? ` of ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}
+                </More>
               </div>
             </Panel>
             </div>
           )}
 
-          <Panel title="Notes">
+          <Panel title="Notes" sub={`Saved in this browser, per ${oneDay ? "day" : "date range"}. Other people and other browsers don't see it.`}>
             <textarea
               className="w-full bg-transparent border rounded-lg p-3 text-[12.5px] resize-none"
               style={{ borderColor: "rgba(255,255,255,0.08)", color: "var(--text)", minHeight: 80 }}
@@ -641,9 +652,6 @@ export default function DailyReportPage() {
               value={note}
               onChange={(e) => saveNote(e.target.value)}
             />
-            <div className="mt-1.5 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
-              Saved in this browser, per {oneDay ? "day" : "date range"}. Other people and other browsers don&apos;t see it.
-            </div>
           </Panel>
         </div>
       )}

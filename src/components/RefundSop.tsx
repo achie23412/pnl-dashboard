@@ -2,7 +2,7 @@
 // CS SOP: how to log a refund, shown folded on the Refunds page. Same text as docs/CS_REFUND_SOP.md.
 // Why (coach Kevin, Ascend): every refund needs the EXACT reason so the Refund Report can tie reasons to
 // products, and every refund must really be done in Shopify. CS logs; the Owner does every refund in Shopify.
-import { useEffect, useState } from "react"
+import { More } from "@/components/Section"
 
 // Written so anyone can follow it: one action per line, in order.
 const STEPS: { title: string; lines: string[] }[] = [
@@ -38,7 +38,7 @@ const STEPS: { title: string; lines: string[] }[] = [
   {
     title: "Owner: do the refunds (every day)",
     lines: [
-      "Click the red tile \"Not refunded in Shopify yet\". You see only the refunds you still have to do.",
+      "Click \"Still to refund\" above the list. You see only the refunds you still have to do.",
       "Open each one and refund it in Shopify.",
       "That's it. The dashboard sees it in Shopify by itself and puts a green ✓.",
       "Refunded somewhere else (for example Whop or PayPal)? Click \"✓ I refunded it\".",
@@ -58,33 +58,20 @@ const STEPS: { title: string; lines: string[] }[] = [
   },
 ]
 
+// Less text (owner, 17 Dec 2026): the steps sit behind the same small "ⓘ" link as every other explanation, not in a card
 export function RefundSop() {
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    try { setOpen(localStorage.getItem("refund-sop:open") === "1") } catch { /* private mode */ }
-  }, [])
-  const toggle = () => {
-    setOpen(!open)
-    try { localStorage.setItem("refund-sop:open", open ? "0" : "1") } catch { /* private mode */ }
-  }
   return (
-    <div className="glass rounded-2xl card-pad mb-4">
-      <button onClick={toggle} className="w-full flex items-center justify-between text-left">
-        <span className="text-[14px] font-semibold" style={{ color: "var(--text)" }}>How refunds work (step by step)</span>
-        <span className="text-[11.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Show the steps"}</span>
-      </button>
-      {open && (
-        <div className="grid md:grid-cols-2 gap-x-6 gap-y-3 mt-3">
-          {STEPS.map((s) => (
-            <div key={s.title}>
-              <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{s.title}</div>
-              <ol className={`${s.title.startsWith("CS") ? "list-decimal" : "list-disc"} pl-5 space-y-1 text-[12.5px] leading-snug`} style={{ color: "var(--text-muted)" }}>
-                {s.lines.map((l, i) => <li key={i}>{l}</li>)}
-              </ol>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <More label="How refunds work (step by step)" className="mb-4">
+      <div className="grid md:grid-cols-2 gap-x-6 gap-y-3 mt-1">
+        {STEPS.map((s) => (
+          <div key={s.title}>
+            <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{s.title}</div>
+            <ol className={`${s.title.startsWith("CS") ? "list-decimal" : "list-disc"} pl-5 space-y-1 text-[12.5px] leading-snug`} style={{ color: "var(--text-muted)" }}>
+              {s.lines.map((l, i) => <li key={i}>{l}</li>)}
+            </ol>
+          </div>
+        ))}
+      </div>
+    </More>
   )
 }

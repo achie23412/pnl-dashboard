@@ -285,15 +285,9 @@ export default function CompetitorsPage() {
     .filter((c) => !fastOnly || isFastGrower(c))
     .filter((c) => !search || c.domain.toLowerCase().includes(search.toLowerCase()) || (c.store_name || "").toLowerCase().includes(search.toLowerCase()) || (c.niche || "").toLowerCase().includes(search.toLowerCase()))
   const filtered = preBracket.filter((c) => passes(bracketFilter, bracketOf(visitsOf(c))))
-  // Stores per visit bracket, with the other filters applied
+  // Stores per visit bracket, with the other filters applied (shown in the Visits filter's options)
   const bracketCounts = new Map<string, number>()
   preBracket.forEach((c) => { const k = bracketOf(visitsOf(c)); bracketCounts.set(k, (bracketCounts.get(k) || 0) + 1) })
-  const bracketOn = (k: string) => bracketFilter.values.includes(k) && bracketFilter.mode !== "exclude"
-  const toggleBracket = (k: string) => {
-    const on = bracketOn(k)
-    const values = on ? bracketFilter.values.filter((v) => v !== k) : [...(bracketFilter.mode === "exclude" ? [] : bracketFilter.values), k]
-    setBracketFilter({ ...EMPTY_FILTER, values })
-  }
 
   const sorted = [...filtered].sort((a, b) => {
     let av: number, bv: number
@@ -323,14 +317,6 @@ export default function CompetitorsPage() {
   const prevLabel = `Last month visits (${shortMonth(lfmYm, 1)})`
   const lastErr = lastRun?.result?.errors?.find((e) => !/rate limit/i.test(e)) || (syncInfo && !syncInfo.hasKey ? "TRENDTRACK_API_KEY is not set in Vercel" : null)
   const watchingCount = competitors.filter((c) => c.status === "watching").length
-  const jump = () => setTimeout(() => document.getElementById("competitor-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const statusOn = (v: string) => statusFilter.mode === "include" && statusFilter.values.length === 1 && statusFilter.values[0] === v
-  const statusTile = (v: string) => ({
-    sub: statusOn(v) ? "Showing only these · click again for all" : "Click to see only these",
-    active: statusOn(v),
-    onClick: () => { if (statusOn(v)) setStatusFilter(EMPTY_FILTER); else { setStatusFilter({ mode: "include", values: [v] }); jump() } },
-  })
-  const adsSorted = sortBy === "active_ads" && sortDir === "desc"
   const lastSynced = competitors.reduce<string | null>((a, c) => (c.last_synced && (!a || c.last_synced > a) ? c.last_synced : a), null)
 
   // Check now the stores that are due (Owner). The same check also runs by itself every morning.
@@ -355,32 +341,16 @@ export default function CompetitorsPage() {
       title="Competitors"
       breadcrumb="Front End → Competitors"
       description={`All Google dropshipping competitors. Visits, ads, products and Trustpilot reviews come from TrendTrack. CSS = the Shopping partner on their Google ads ("By OAK", "Van MerchantFly"). We find it on the CSS sites' store lists. "Not known" = not on any CSS site we checked. Revenue is a TrendTrack guess in USD, shown in EUR at today's rate.${lastSynced ? ` Last TrendTrack update: ${new Date(lastSynced).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : ""} Updates by itself every morning: every store's active ads and monthly visits (free lookups; the new month comes in when TrendTrack's free number switches, usually days to weeks after the 1st). A store still on the old month from the 10th also gets TrendTrack's paid traffic data (1 credit, at most every 3 days) when credits are left. Visits = the last full month, Last month visits = the month before. When the next month comes in, Visits moves over to Last month visits (grey = the new month isn't in from TrendTrack yet for that store). MoM % = change between them.`}
+      // Tiles are numbers only (owner, 17 Dec 2026): Status, Show (fast growers) and Sort are in the filter row
       stats={[
-        { label: "Tracked", value: String(competitors.length), sub: "Click to see all", onClick: () => { setStatusFilter(EMPTY_FILTER); jump() } },
-        { label: "Scaling", value: String(scalingCount), color: "var(--green)", ...statusTile("scaling") },
-        { label: "Watching", value: String(watchingCount), color: "var(--accent)", ...statusTile("watching") },
-        {
-          label: "Fast growers", value: String(fastCount), color: "var(--green)", active: fastOnly,
-          sub: fastOnly ? "Showing only these · click again for all" : `${fmt(FAST_MIN)}+ visits, up from <${fmt(FAST_FROM)} or doubled`,
-          onClick: () => { if (fastOnly) setFastOnly(false); else { setFastOnly(true); setSortBy("mom_pct"); setSortDir("desc"); jump() } },
-        },
-        {
-          label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)",
-          sub: adsSorted ? "Sorted most ads first · click again to reset" : "Click to sort most ads first", active: adsSorted,
-          onClick: () => { if (adsSorted) { setSortBy("last_full_month_visits"); setSortDir("desc") } else { setSortBy("active_ads"); setSortDir("desc"); jump() } },
-        },
+        { label: "Tracked", value: String(competitors.length) },
+        { label: "Scaling", value: String(scalingCount), color: "var(--green)" },
+        { label: "Watching", value: String(watchingCount), color: "var(--accent)" },
+        { label: "Fast growers", value: String(fastCount), color: "var(--green)", sub: `${fmt(FAST_MIN)}+ visits, up from <${fmt(FAST_FROM)} or doubled` },
+        { label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)" },
       ]}
-      actions={
-        <>
-          {refreshMsg && <span className="text-[11.5px] self-center" style={{ color: "var(--text-muted)" }}>{refreshMsg}</span>}
-          <Button onClick={refreshNow} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh from TrendTrack"}</Button>
-          <Button href="/opportunities?fast=1" title="Products the fast growers sell that we don't">Products from fast growers</Button>
-          <Button href="/keyword-maker">Find new competitors</Button>
-          <Button variant="primary" onClick={() => setShowForm(!showForm)}>
-            Add competitor
-          </Button>
-        </>
-      }
+      // one place: Refresh and Add competitor sit right above the list; Find Competitors is in the step bar (owner, 17 Dec 2026)
+      actions={<Button href="/opportunities?fast=1" title="Products the fast growers sell that we don't">Products from fast growers</Button>}
     >
       <ResearchFlow />
       {syncInfo && wantMonth && (
@@ -397,27 +367,27 @@ export default function CompetitorsPage() {
         </div>
       )}
       <div id="competitor-list" />
-      {/* Visit brackets: click one or more to show only those stores (newest full month's visits) */}
-      <div className="mb-3 flex flex-wrap items-center gap-1.5">
-        <span className="text-[11.5px] mr-1" style={{ color: "var(--text-dim)" }}>Visits / month:</span>
-        {[...VISIT_BRACKETS.map((b) => ({ key: b.key as string, label: b.label as string })), { key: NO_VISITS, label: "No data" }].map((b) => {
-          const on = bracketOn(b.key)
-          return (
-            <button key={b.key} type="button" onClick={() => toggleBracket(b.key)}
-              className="px-2.5 py-1 rounded-full text-[11.5px] tabular-nums transition-colors"
-              style={{ background: on ? "rgba(10,132,255,0.22)" : "rgba(255,255,255,0.05)", color: on ? "#cfe6ff" : "var(--text-muted)", border: `1px solid ${on ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` }}>
-              {b.label} <span style={{ opacity: 0.65 }}>{bracketCounts.get(b.key) || 0}</span>
-            </button>
-          )
-        })}
-        {bracketFilter.values.length > 0 && <button type="button" onClick={() => setBracketFilter(EMPTY_FILTER)} className="text-[11.5px] underline ml-1" style={{ color: "var(--text-dim)" }}>Clear</button>}
-      </div>
-      <FilterBar right={<span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {competitors.length}</span>}>
+      {/* one place (owner, 17 Dec 2026): the visit-bracket chips were a second Visits filter; their counts are in the
+          Visits filter's options now. Refresh and Add competitor are the list's tools, on the right of this row. */}
+      <FilterBar right={<>
+        <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {competitors.length}</span>
+        {refreshMsg && <span className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>{refreshMsg}</span>}
+        <Button size="sm" onClick={refreshNow} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh from TrendTrack"}</Button>
+        <Button size="sm" variant="primary" onClick={() => setShowForm(!showForm)}>Add competitor</Button>
+      </>}>
         <input type="text" placeholder="Search domain, name, niche…" value={search} onChange={(e) => setSearch(e.target.value)}
           className="px-2.5 py-1 rounded-lg text-[11.5px] w-48 outline-none" style={inputStyle} />
         <FilterSelect label="Status" options={["new", "watching", "scaling", "dead"]} value={statusFilter} onChange={setStatusFilter} />
+        <PillSelect
+          label="Show"
+          value={fastOnly ? "fast" : "all"}
+          // Same as the old Fast growers tile: only fast growers, biggest month-on-month growth first
+          onChange={(v) => { if (v === "fast") { setFastOnly(true); setSortBy("mom_pct"); setSortDir("desc") } else setFastOnly(false) }}
+          options={[{ value: "all", label: "All stores" }, { value: "fast", label: `Fast growers (${fastCount})` }]}
+          title={`Fast grower = ${fmt(FAST_MIN)}+ visits, up from under ${fmt(FAST_FROM)} or doubled in a month`}
+        />
         <FilterSelect label="Country" options={allCountries} value={countryFilter} onChange={setCountryFilter} />
-        <FilterSelect label="Visits" options={[...VISIT_BRACKETS.map((b) => ({ value: b.key, label: b.label })), { value: NO_VISITS, label: "No visits data" }]} value={bracketFilter} onChange={setBracketFilter} />
+        <FilterSelect label="Visits" options={[...VISIT_BRACKETS.map((b) => ({ value: b.key as string, label: `${b.label} (${bracketCounts.get(b.key) || 0})` })), { value: NO_VISITS, label: `No visits data (${bracketCounts.get(NO_VISITS) || 0})` }]} value={bracketFilter} onChange={setBracketFilter} />
         <FilterSelect label="Niche" options={allNiches.map((n) => String(n))} value={nicheFilter} onChange={setNicheFilter} />
         <FilterSelect label="CSS" options={allCss} value={cssFilter} onChange={setCssFilter} />
         <PillSelect

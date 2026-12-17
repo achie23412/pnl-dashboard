@@ -4,7 +4,7 @@ import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { ProductLink } from "@/components/ProductLink"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
@@ -65,7 +65,7 @@ export default function CogsInvoicesPage() {
   const [expanded, setExpanded] = useState<number | null>(null)
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [showDiscrepancies, setShowDiscrepancies] = useState(false)
-  // tile filter: only invoices charged above the quote (same rule as the tile count)
+  // Show filter: only invoices charged above the quote (same rule as the tile count)
   const [onlyAbove, setOnlyAbove] = useState(false)
   // USAdrop invoice orders (Google stores), counted in the tiles next to ShipGoods
   const [udOrders, setUdOrders] = useState<BilledOrder[] | null>(null)
@@ -101,7 +101,8 @@ export default function CogsInvoicesPage() {
     fetchData()
   }, [fetchData])
 
-  const stores = Array.from(new Set(invoices.map((inv) => inv.store)))
+  // The Store filter sits above both lists now, so it lists the USAdrop stores too
+  const stores = Array.from(new Set([...invoices.map((inv) => inv.store), ...(udOrders || []).map((o) => o.store)]))
   const filtered = invoices.filter((inv) => {
     if (!passes(filterStore, inv.store)) return false
     if (showDiscrepancies && !inv.has_price_discrepancy && inv.quote_status !== "under") return false
@@ -126,8 +127,7 @@ export default function CogsInvoicesPage() {
         {
           label: "Invoices (30 days)",
           value: summary && udOrders ? String(summary.total_invoices_30d + ud30.length) : "—",
-          sub: summary && udOrders ? `USAdrop ${ud30.length} · ShipGoods ${summary.total_invoices_30d}` : "Click to see all",
-          onClick: () => { setOnlyAbove(false); setShowDiscrepancies(false) },
+          sub: summary && udOrders ? `USAdrop ${ud30.length} · ShipGoods ${summary.total_invoices_30d}` : undefined,
         },
         {
           label: "Total charged (30 days)",
@@ -137,9 +137,7 @@ export default function CogsInvoicesPage() {
         {
           label: "Charged above quote",
           value: summary && udOrders ? String(summary.discrepancies + udAbove) : "—",
-          sub: summary && udOrders ? `USAdrop ${udAbove} · ShipGoods ${summary.discrepancies}${onlyAbove ? " · click again for all" : ""}` : undefined,
-          active: onlyAbove,
-          onClick: () => { if (onlyAbove) setOnlyAbove(false); else { setShowDiscrepancies(false); setOnlyAbove(true); setSgOpen(true) } },
+          sub: summary && udOrders ? `USAdrop ${udAbove} · ShipGoods ${summary.discrepancies}` : undefined,
         },
         {
           label: "ShipGoods balance (USD)",
@@ -157,39 +155,37 @@ export default function CogsInvoicesPage() {
     >
       <FixBanner />
 
+      {/* One filter row for the whole page (owner, 17 Dec 2026): Store and Show filter the USAdrop and the ShipGoods
+          invoices. Show replaces the "Charged above quote" tile click, the ShipGoods "Only show not as quoted" tick and
+          the USAdrop "Only not as quoted" tick (same states as before). */}
+      <FilterBar>
+        <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
+        <PillSelect
+          label="Show"
+          value={onlyAbove ? "above" : showDiscrepancies ? "mismatch" : "all"}
+          onChange={(v) => { setOnlyAbove(v === "above"); setShowDiscrepancies(v === "mismatch"); if (v !== "all") setSgOpen(true) }}
+          options={[
+            { value: "all", label: "All invoices" },
+            { value: "above", label: "Charged above quote" },
+            { value: "mismatch", label: "Not as quoted (above or below)" },
+          ]}
+        />
+      </FilterBar>
+
       <div className="space-y-4 mb-6">
         <UsadropInvoiceUpload />
-        <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} onLoaded={setUdOrders} onlyOffOutside={onlyAbove} />
+        <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} onLoaded={setUdOrders} onlyOffOutside={onlyAbove || showDiscrepancies} />
         <CreditsBackcheck />
       </div>
 
       {/* ShipGoods: Lumé, and Google store orders from before the USAdrop switch. Folded away: USAdrop is the supplier now. */}
       <details open={sgOpen} onToggle={(e) => setSgOpen((e.target as HTMLDetailsElement).open)} className="glass rounded-2xl card-pad mb-4">
         <summary className="cursor-pointer text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
-          ShipGoods invoices <span className="font-normal" style={{ color: "var(--text-dim)" }}>(Lumé, and Google store orders from before USAdrop · {summary ? `${summary.discrepancies} above quote` : "…"})</span>
+          ShipGoods invoices <span className="font-normal" style={{ color: "var(--text-dim)" }}>(Lumé, and Google store orders from before USAdrop · {loading ? "…" : `${filtered.length} invoices`} · {summary ? `${summary.discrepancies} above quote` : "…"})</span>
         </summary>
         <div className="mt-4">
 
-      {/* Filters */}
       <div id="invoice-table" />
-      <FilterBar
-        right={
-          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            {filtered.length} invoices{onlyAbove ? " · only charged above quote" : ""}
-          </span>
-        }
-      >
-        <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
-        <label className="flex items-center gap-1.5 text-[12.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
-          <input
-            type="checkbox"
-            checked={showDiscrepancies}
-            onChange={(e) => setShowDiscrepancies(e.target.checked)}
-            className="rounded"
-          />
-          Only show &quot;not as quoted&quot;
-        </label>
-      </FilterBar>
 
       {error && <Notice tone="error">Couldn&apos;t load ShipGoods invoices: {error}.</Notice>}
 
@@ -425,7 +421,7 @@ export default function CogsInvoicesPage() {
       )}
 
       {!loading && invoices.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No invoices match these filters">Clear the store filter or untick &quot;Only show not as quoted&quot;{onlyAbove ? ", or click the Charged above quote tile again" : ""}.</EmptyState>
+        <EmptyState title="No invoices match these filters">Clear the Store filter or set Show to All invoices.</EmptyState>
       )}
 
       {!loading && invoices.length === 0 && !error && (

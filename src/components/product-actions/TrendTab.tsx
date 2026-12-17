@@ -115,9 +115,9 @@ export function TrendTab() {
         { label: "Rising", value: rows ? String(count("rising")) : "—", color: "var(--green)", sub: "ROAS going up" },
         { label: "Products", value: rows ? String(shown.length) : "—", sub: "With ad spend" },
       ]}
-      actions={<Button onClick={load}>Refresh</Button>}
     >
-      <FilterBar>
+      {/* Refresh for the whole list on the right of the filter row (owner, 17 Dec 2026: every button in one place) */}
+      <FilterBar right={<Button size="sm" onClick={load}>Refresh</Button>}>
         <FilterSelect label="Store" options={stores} value={fStore} onChange={setFStore} />
         <FilterSelect label="Trend" options={Object.values(TREND).map((t) => t.label)} value={fTrend} onChange={setFTrend} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product…" className="h-8 px-3 rounded-lg text-[12.5px] bg-transparent" style={{ border: "1px solid rgba(255,255,255,0.12)", color: "var(--text)" }} />

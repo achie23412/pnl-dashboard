@@ -21,7 +21,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/": {
     what: "The overview of all stores in one place: net profit, revenue, ad spend, ROAS, refunds and COGS, plus the one to-do to do first. Start every morning here.",
     steps: [
-      "Read the Next best action box at the top. It is the most urgent open to-do. Click Fix → to open the page where you fix it, or Done when it's handled. \"See all\" opens the full To-do list.",
+      "Read the Next best action box at the top. It is the most urgent open to-do. Click Fix → to open the page where you fix it, or Done when it's handled. The full list is To-do in the sidebar.",
       "Pick the period: Today, 7d, 30d (the default), 90d or 1Y. The date picker also has Yesterday, Last 14 days, This month, Last month, All time and your own dates.",
       "Pick one store in the store tabs, or leave it on Overall for all stores.",
       "Read the Net profit card first, then Revenue, Ad spend, AOV, ROAS, Refund rate, CVR and COGS. The small pill is the change against the same number of days before. Click a card to open the page behind it.",
@@ -132,7 +132,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "The page opens on Today. Use ← and → to step a day back or forward (a range moves by its own length), or pick dates in the date picker. Today jumps back to today.",
       "Use the Store filter to show only some stores, or to leave some out. The choice is remembered in this browser.",
       "Check the store clocks. Each store shows its market and local time. Green \"Today\" means the picked day is that store's today; amber \"Still …\" means that store hasn't reached the picked day yet.",
-      "Read the tiles: Revenue, Orders, AOV, Ad spend, ROAS (with break-even) and Profit. Click a tile to jump to the store table (Ad spend jumps to Ad results).",
+      "Read the tiles: Revenue, Orders, AOV, Ad spend, ROAS (with break-even) and Profit. The store table and Ad results are below them.",
       "Read each store row from left to right. Compare ROAS with BE ROAS: the small green or red line says how far above or below break-even the store is.",
       "Check the COGS colour: green means every order has its real supplier cost, orange means some orders aren't billed yet. Hover it to see how many.",
       "Scroll to Ad results for spend, clicks, impressions, CTR and CPC per store and platform (Google, Meta, TikTok).",
@@ -312,7 +312,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "Step 1 of 5 in product research: who we watch. Every Google dropshipping competitor we follow, with their visitors, growth, ads, Trustpilot reviews and best-sellers. Product Ideas scans these stores every morning, so the more good stores here, the better the ideas.",
     steps: [
       "Check the TrendTrack sync line at the top. Green: most stores have last month's numbers. Orange: TrendTrack is still updating, and the page checks again by itself.",
-      "Click a tile to see only those stores: Scaling, Watching or Fast growers (30K+ visits a month, up from under 10K or doubled). Click it again to see all.",
+      "To see only Scaling or Watching stores, use the Status filter. For Fast growers (30K+ visits a month, up from under 10K or doubled), set Show to Fast growers.",
       "Click the Visits / month pills to see only stores of one size. You can pick more than one.",
       "Search, or filter by Status, Country, Visits, Niche or CSS. Sort with Sort, or click a column header (click again to flip high → low / low → high).",
       "Read a row from left to right: visits last month and the month before, MoM % (green is growing), Ads, Products, Keywords, TP (stars · reviews) and Revenue.",
@@ -372,7 +372,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     steps: [
       "Pick the market at the top right, for example United States or United Kingdom.",
       "Start on Research first (the default). It puts the keywords we need most on top: our competitors sell it or something like it, but fewer stores than we want. \"Today #1\" and \"Today #2\" are today's picks.",
-      "Click a tile to change the list: Not covered yet, Rising now, We don't sell yet or Searched. Click it again to go back.",
+      "Use the Show filter to change the list: Not covered yet, Rising now, We don't sell yet or Searched.",
       "Filter by a word, or change Show and Sort. Click a column header to sort high → low; click again for low → high.",
       "Click Shopping, Shopify stores or Meta ads next to a keyword to search it. The keyword is marked as searched and its to-do ticks off.",
       "Copy the links of the stores you find. Paste them in box 2 (one per line) and click Check stores.",
@@ -437,7 +437,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Start with What to add this month. Each row is a clothing type whose searches are going up, with how many products each store should add (+15, +20, +10 or stop). Click a row to see why.",
       "Click Plan the next upload or Product Importer in that row to add the products.",
       "Check Keywords to list now. A red Missing badge means that store has no product for the search yet: add one before the season. Copy list plan copies the list as text.",
-      "Want the full list? Click Show all keywords, or one of the tiles: List now, Push budget or Phase out.",
+      "Want the full list? Click Show all keywords and pick a Status, for example List now, Push budget or Phase out.",
     ],
     parts: [
       {
@@ -548,8 +548,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Open New listings. Ideas you sent from Product Ideas show in the green box: click \"N for <store>\" to put them in the box (one store at a time). Or paste Shopify product links yourself (one per line) and pick the Store. Add notes if you know facts (for example the real fabric) and click Write listings. Keep the page open while it writes.",
       "Open the Check tab. Click a product to compare before and after: title (70 to 100 characters), description, key features, photos and the GMC check.",
       "Fix the red GMC items and set Your price. Click Save edits, or type what to change and click Rewrite.",
-      "Click Approve. Approve all approves every product that passes the GMC check and has a price.",
-      "On Approved, click Put in Shopify as draft (or Put all in Shopify as draft). The draft also gets the competitor's size chart (in our sizes, cm) and goes into the right collections (gender, category, New In). The line under the product says what was added.",
+      "Tick the products (or Select all) and click Approve in the bar above the list. Only products that pass the GMC check and have a price are approved.",
+      "On Approved, tick the products (or Select all) and click Put in Shopify as draft in the bar above the list. The draft also gets the competitor's size chart (in our sizes, cm) and goes into the right collections (gender, category, New In). The line under the product says what was added.",
       "Putting drafts live is on Product Launch (next in the sidebar): per store and go-live day, max 10 per store per day.",
     ],
     parts: [
@@ -559,7 +559,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
           "Quick import: load a single product, many links or a whole store or collection. Set the price rule and click Import ... as draft. The Import queue holds the products approved on Product Ideas.",
           "AI listing tool: paste product details, a competitor link or an image description, pick the target store and click Write listing. Copy the title, description, key features and file names into the draft.",
           "GMC check: paste a product link (or Type it in) to see what Google would flag before you list it.",
-          "The tiles Ready to check and Approved open the New listings list; Draft in Shopify and Published today open Product Launch.",
+          "The tabs Check, Approved and Rejected show how many are in each; drafts and what went live are on Product Launch (step bar).",
         ],
       },
     ],
@@ -594,12 +594,10 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/product-launch": {
     what: "Putting new products live in the Google stores. Per store: what can go live now, what is still on its way, the batches per go-live day, and which stores need a new batch. Writing and checking listings stays in the Product Importer.",
     steps: [
-      "Look at Stores at a glance: Ready, Live today (max 10), On the way and the next 7 days (products planned per day, out of 10).",
-      "A store with an empty day says Needed from <day> → Plan a batch: click it to plan that store's next batch on Product Ideas.",
-      "\"N dropped out\" means planned products failed or were rejected: Refill them in the Product Importer.",
-      "Under each store, the batches per go-live day. Make N Shopify drafts makes the drafts for approved listings. Put N live (or Put live on one product) puts quoted drafts live; a confirm lists the products first.",
-      "Drafts waiting for USAdrop's quote can't go live yet. Resync USAdrop quotes (top right) reads the quotes again and puts the quote price on the drafts.",
-      "Put live in the last 7 days (under each store) lists what went live, with a Shopify link.",
+      "Each store has a card: Needs products, Running low or Enough products, with how many products are coming (in days of 10 a day).",
+      "Under it, the to-do lines in the order of the steps. Each line links to the page that fixes it: plan a new batch (Product Ideas), write or check listings and make Shopify drafts (Product Importer), waiting for USAdrop's price (Ready for Quotation), or Quoted: update the sale price first (here).",
+      "Go live today: tick the products (or Tick the top N) and click Put N live in the bar. A confirm lists the products first. Put this one live today does one product.",
+      "The batches per go-live day for the next 7 days are folded at the bottom.",
     ],
     when: "Daily",
     who: "Owner",
@@ -622,7 +620,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Keep an eye on (folded): products that need no change now, so they take no feed room.",
       "For a fix you do by hand: do it in Shopify (click the product name) or on the Prices tab, then click Mark done. A product drafted in Shopify turns Done by itself.",
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
-      "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Click a tile or status pill to filter; click a row to read the rule.",
+      "All products: every product with its status (Draft, Raise price, Review, Live, Scale, New, Done). Use the Status filter; click a row to read the rule.",
       "Prices: the price suggestions (raise, lower, or start a price ladder for a big change). Rules: Review (Google, ROAS 1.9–2.2, €30+ spend) +10% once; Google stores: a product whose own break-even ROAS is above 1.9 (Kevin's keep-live line) is raised toward 1.9 in steps of max 10%, and Google prices are never cut by cost (Kevin prices from competitors); Lumé uses TSA's USA band (break-even 1.3–1.4): raise above 1.4, lower under 1.3 with $30+ spend and ROAS 2.2 or less, never so far that ROAS falls under 1.4.",
       "USAdrop prices (our COGS from now on): on the Numbers tab, click USAdrop $ in a product's Source column and type what USAdrop charges in USD. It becomes that product's COGS for every price rule (70% rule, raises, duplicates, Price Ladder) and for the USAdrop order costs in the P&L.",
       "Batches always fit today's feed room: changes already made today (here or in Shopify) come off the 15% first, and the batch is rebuilt with what is left, so you can still do it today without going over 15%.",
@@ -694,7 +692,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/google-scaling": {
     what: "What to do today in each Google store's ad account, following the OAK Media × Ascend scaling SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. The page only advises. You make every change in Google Ads yourself.",
     steps: [
-      "Pick the store with the buttons at the top right. The number after a store name is how many things to do there today.",
+      "Pick the store in the Store filter. The number after a store name is how many things to do there today.",
       "Read the tiles: Stage, Main budget (with the next step), On-target days, Spend / day and CPC (3 days). A red CPC is above the $1.50 limit.",
       "Read Do this today. DO means make this change. CHECK means something is wrong (for example tracking or CPC). WAIT means leave it alone. OK means nothing to do.",
       "Check Where you are in the SOP. The blue box is your current step. A red box at step 1 means tracking is not confirmed. Click Video ▶ to watch how a step is done.",
@@ -749,7 +747,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/price-ladder": {
     what: "Raise a product's price in small steps instead of one big jump. After 7 days on a price, if orders held, the next step goes to Shopify by itself (morning run, 07:45), until the target.",
     steps: [
-      "Click a tile to see only those: Active ladders, Ready for next step or Completed. Click it again to see all.",
+      "To see only Active or Completed ladders, use the Status filter; for Ready for next step, set Show.",
       "To start a ladder, click New ladder. Pick the Store and the Product, check the Current price and type the Target price. Click Create ladder and confirm twice.",
       "Read the row: Step (for example 2/5), Price now, Next price, Target, COGS% now and next, and Orders/day on this step and on the step before.",
       "Look at Orders change. Green means orders went up, orange means a small drop, red means a drop of 15% or more.",
@@ -893,12 +891,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/supplier-costs": {
     what: "What we pay the supplier per product (COGS), from ShipGoods, against the sale price. Goal: COGS is 28–32% of the sale price. Open it to find products that cost too much and fix them with our own price (no supplier price request for COGS since 13 Dec 2026).",
     steps: [
-      "Read the tiles: Products, Avg COGS per unit (USD), COGS% on target, COGS% alerts and Break-even ROAS (avg). Click a tile to see only those products.",
+      "Read the tiles: Products, Avg COGS per unit (USD), COGS% on target, COGS% alerts and Break-even ROAS (avg). To see only COGS% on target, set Show in the filter row; the Alerts filter shows the other groups.",
       "Open the box \"… products with COGS above 32%\". Each line shows Why (the variants and their COGS%) and Fix (raise our price to 30% COGS, or draft).",
       "Click Show to read the message for the supplier, or Copy message. Send it, then click Mark as sent.",
       "When the supplier answers about a product, tick its line. It leaves the message and is also ticked on the To-do list.",
       "Click Show in table next to a line to see that store's products with a COGS% alert.",
-      "In the box \"… products need action\", click a label to filter: above 32% / below 28%, prices not matching the quote, or volume discount.",
+      "The box \"… products need action\" counts them. To see only those (above 32% / below 28%, prices not matching the quote, volume discount), use the Alerts filter below.",
       "Filter with Store and Alerts, and Sort by Quantity, Total COGS, COGS% or Cost changes most.",
       "Click a row to see its orders, total COGS, lowest and highest cost, quoted price, last order and the next step.",
     ],
@@ -948,7 +946,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Drop today's USAdrop invoice (.xlsx) in the USAdrop invoices box. Every line is read; orders already on an earlier invoice are skipped, so nothing counts twice. Check what it found, then click Save.",
       "Read the tiles: Invoices (30 days), Total charged (30 days) and Charged above quote count USAdrop and ShipGoods together (the sub line splits them). ShipGoods balance is the money left at ShipGoods.",
       "In USAdrop invoices: billed vs quote, each order shows Billed, Quote and a Check pill. Click an order to see every item: billed price per unit next to the USAdrop quote.",
-      "Tick Only not as quoted to see only orders billed above or below the quote. Clicking the Charged above quote tile does the same.",
+      "In the filter row at the top, set Show to Not as quoted (above or below) or Charged above quote.",
       "No USAdrop quote yet: the first billed price becomes the product's quote (the first price is locked), so the next invoice is checked against it.",
       "Paste USAdrop's order list (quotes, not paid yet) under the upload box: those orders use USAdrop's quote as COGS until their invoice is in.",
       "Open ShipGoods invoices for Lumé and older Google store orders: same checks against the ShipGoods quotation sheet or launch sheet.",
@@ -989,7 +987,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/refund-report": {
     what: "How much money went back to customers per store, as a share of revenue (goal: under 5%). Also why they got it and which products cause it. Amounts come from Shopify, reasons from the CS refund log.",
     steps: [
-      "Pick the Period at the top right: 7 days, 30 days or 90 days.",
+      "Pick the Period in the filter row: 7 days, 30 days or 90 days.",
       "Read the tiles: Refund rate, Refunded, Logged by CS and Top reason. The refund rate turns red above 5%.",
       "Check Refund rate per store. A red pill means the store is above 5%. An orange Logged by CS number means some refunds have no reason yet.",
       "Read Why customers get refunded: each reason with the number of refunds, % of all, full refunds and value in EUR.",
@@ -1030,7 +1028,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "All CommsLayer tickets from every store in one list, most urgent first. Open it to see who is waiting on us, so every customer gets a first reply within 2 hours.",
     steps: [
       "The list opens on \"Waiting on us\": tickets where the customer wrote last and we did not reply yet. Waiting tickets come first, then P1 before P2 and P3, then the longest wait.",
-      "Click a tile to see only those tickets: Open tickets, Waiting on us, Too late (SLA) or P1 open. Click it again to see all.",
+      "To see only Open, Too late (SLA) or P1 open tickets, use Show in the filter row; Waiting on us is in the State filter.",
       "Filter by Store, Priority or State, or search a customer, order number or subject.",
       "Start at the top. Click the blue #number to open the ticket in CommsLayer and reply there.",
       "Click a row to open the ticket note. You see the customer's last message.",
@@ -1084,7 +1082,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Step 2, What exactly went wrong: pick the reason from the list. Then write which product (size and colour), what is wrong, the proof and what you agreed. At least 30 characters.",
       "Step 3, How much: pick the Refund type and the Percentage. The Refund amount is worked out for you. Tick the threat box only for a real chargeback, bank or lawyer threat.",
       "Step 4: paste the CommsLayer conversation link, write your name and click Log refund. Don't refund it yourself.",
-      "Owner, every day: click the red tile \"Not refunded in Shopify yet\". Refund each one in Shopify. The dashboard sees it and turns it green.",
+      "Owner, every day: click \"Still to refund\" above the list. Refund each one in Shopify. The dashboard sees it and turns it green.",
       "Every day: click \"Needs exact reason\" above the list and fix those rows (open the row, change the reason or note, Save changes).",
     ],
     parts: [
@@ -1168,9 +1166,9 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         title: "The tiles and the list",
         steps: [
-          "Logged (last 30 days) and Value given (last 30 days): click either to see only the credits from the last 30 days.",
-          "Not used yet: credits the customer still has, with their value. Click to see only those.",
-          "Used: credits the customer spent. Click to see only those.",
+          "Logged (last 30 days) and Value given (last 30 days): to see only those credits, set Period to Last 30 days.",
+          "Not used yet: credits the customer still has, with their value. To see only those, use the Status filter.",
+          "Used: credits the customer spent (Status filter: Used).",
           "Filter the list by Store or Status (Not used yet, Used, Expired). Change a credit's status with the pill in the Status column.",
         ],
       },
@@ -1201,10 +1199,10 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/cs-reports": {
     what: "What CS handled, built from the Refunds and Store Credit logs. One case is one refund or one store credit. Use it to see the reasons, the stores, the product types and the team members behind the cases, and how often we kept the sale.",
     steps: [
-      "Pick the Period at the top right (7, 30 or 90 days) and, if you want, one or more stores.",
+      "Pick the Period (7, 30 or 90 days) and, if you want, one or more stores in the filter row.",
       "Read the tiles: Cases, Kept the sale, Most common reason and Store credit used.",
       "Orange box about refunds with no reason? Those refunds were made in Shopify but never logged. Log them on the Refund Report with \"Log it\".",
-      "Click the Cases tile to see Cases per week. Green = sale kept, red = full refund, grey = no reason logged yet.",
+      "The Cases per week chart is further down. Green = sale kept, red = full refund, grey = no reason logged yet.",
       "Click Kept the sale or Most common reason to jump to the tables: By reason and By store.",
       "Below them: By product type (from the products ticked on each refund) and By team member (from the \"Logged by\" name).",
     ],
@@ -1251,7 +1249,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/quality-checks": {
     what: "Two quality checks in one page. 1. Every product that reaches 5 sales gets a supplier quality check in Slack. 2. Products refunded often for quality, against units sold in the last 90 days.",
     steps: [
-      "Read the tiles: Needs QC (5+ sales), QC in Slack, QC done, Flagged by complaints and Complaints: waiting on supplier. Click a tile to see only those.",
+      "Read the tiles: QC in Slack, QC done, Flagged by complaints and Complaints: waiting on supplier. Needs QC (5+ sales) is the first tab of the QC list. For flagged or waiting complaints, use Show in the filter row.",
       "In Quality check after 5 sales, use the tabs Needs QC, In Slack, Done and All.",
       "A Needs QC product goes to the supplier's Slack by itself within 2 hours (08:30–20:30). Click Send to Slack to post one now, or Send next 8 now.",
       "Follow the Status: In Slack: waiting, No reply after 48h, Reply incomplete (with what is still missing) or Done: OK. Click Open thread in Slack to read it.",
@@ -1303,7 +1301,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "The early warning for bad products. It lists products with 2 or more complaints in the last 7 days, and every product refunded too often. Tell the supplier the same day, before the product causes more refunds.",
     steps: [
       "Read the tiles: Risky now, Supplier told, Cleared (last 30 days) and the Warning limit (2+ in 7 days).",
-      "Click Risky now or Supplier told to see only those products. Click again to see all. Filter by Store if you want.",
+      "To see only Risky now or Supplier told, use Show in the filter row. Filter by Store if you want.",
       "Check the \"Refund rate per product\" table first: products where too many orders were refunded, sorted by money lost.",
       "In the warning list, start with the red \"Tell supplier\" rows. Click a row to see every complaint: date, reason, order, note and a link to the conversation.",
       "Click Copy supplier message and send it in the supplier WhatsApp group, with photos and order numbers.",
@@ -1348,7 +1346,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/price-deductions": {
     what: "Ask the supplier for a lower cost price when a product sells more. At 20 units in 30 days ask for a volume discount (tier 1), at 60 for a bigger one (tier 2). It keeps what you asked, the agreed price and the saving.",
     steps: [
-      "Read the tiles: Products (5+ units in 30 days), At tier 1 (20), At tier 2 (60), Close to next tier and Saving agreed. Click a tile to see only those.",
+      "Read the tiles: Products (5+ units in 30 days), At tier 1 (20), At tier 2 (60), Close to next tier and Saving agreed. Use the Tier filter for tier 1 or 2, and Show for Close to next tier.",
       "Filter by Store or by Tier: Tier 2, Tier 1, Close to tier 1 or Not close yet.",
       "Read the Progress bar and pill: \"… to tier 1\", \"Tier 1 · … to tier 2\" or \"Tier 2\". A red Ask supplier status means it reached a tier and nobody asked yet.",
       "Click a row. If it is not in Slack yet, click Send to Slack now (it also goes by itself every 2 hours, 5 at a time).",
@@ -1381,7 +1379,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/disputes": {
     what: "Bank disputes and chargebacks from Shopify Payments for every store, with the deadline to respond. Miss the deadline and the case is lost.",
     steps: [
-      "Read the tiles: Action needed, Waiting, Won (90 days) and Lost (90 days). Click Action needed to see only the cases we must answer.",
+      "Read the tiles: Action needed, Waiting, Won (90 days) and Lost (90 days). Set State to Action needed to see only the cases we must answer.",
       "Work by Deadline, nearest first. A red deadline means 3 days or less.",
       "Check the Type: Inquiry (blue) or Chargeback (red), then the Reason and the Amount.",
       "Click a row. Choose Fight (submit evidence), Accept, or for an inquiry Full refund (inquiry).",
@@ -1427,7 +1425,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     steps: [
       "Read the blue line at the top: which Google stores USAdrop ships now. Their newer orders are not on this page.",
       "Read the tiles: Open issues, Address errors, Stuck (over 48h) and Waiting for quote.",
-      "Click Address errors or Stuck (over 48h) to see only those. Click again, or click Open issues, to see all.",
+      "Address errors: use the Status filter. Stuck (over 48h) or Waiting for quote: use Show. Set Show to All to see everything.",
       "Filter by Store or Status if you want.",
       "Address error: fix the address in the ShipGoods dashboard.",
       "Stuck: contact ShipGoods support and ask why the order is not processed.",
@@ -1477,11 +1475,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "All supplier problems in one list, grouped per store: products charged above the quote, wrong addresses and stuck orders. Built from ShipGoods orders and invoices. Use it to know what to ask the supplier today.",
     steps: [
       "Read the tiles: Open cases, High priority, Medium priority and Overcharged products.",
-      "Click High priority first. Click again to see all.",
+      "Set Priority to High first. Set it to All to see everything.",
       "Filter by Store or Type if you want.",
       "Read each case: the Problem, how many orders it affects and What to do.",
       "Address: fix the address in the ShipGoods dashboard. Stuck: contact ShipGoods support.",
-      "Overcharged: click the Overcharged products tile to jump to the product list. Ask the supplier for the quoted price, or update the quote if the new price is right.",
+      "Overcharged: the product list is further down the page. Ask the supplier for the quoted price, or update the quote if the new price is right.",
       "Click Refresh after you fixed something.",
     ],
     parts: [
@@ -1534,7 +1532,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Find the order number in the list. It is sorted with the newest update first.",
       "Click the tracking number to open the carrier's tracking page. Send that link to the customer.",
       "Click a row to see when the order was created and any extra tracking numbers (an order can ship in more than one parcel).",
-      "Click the Carriers tile to see how many shipments each carrier has.",
+      "The carrier table further down shows how many shipments each carrier has.",
     ],
     watch: [
       "There is no search box. Use the Store filter and look for the order number, or use Ctrl+F in your browser.",
@@ -1563,7 +1561,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "Things that may cause shipping problems: products with low or no stock at ShipGoods, products not updated for a long time, and stores with many order issues. Use it to act before orders get stuck.",
     steps: [
       "Read the tiles: High risk products, Medium risk products, Issue rate (last 30 days) and ShipGoods balance.",
-      "Click High risk products to jump to the product list with only those. Click again to see all. The All, High and Medium buttons above the list do the same.",
+      "To see only high or medium risk products, use the Risk filter above the list.",
       "For each high risk product: ask the supplier for stock, or take the product offline in the store.",
       "Click Issue rate to jump to \"Shipping health per store\". Click a red Issues number to see the orders behind it.",
       "Fix those orders on Order Issues: addresses in the ShipGoods dashboard, stuck orders with ShipGoods support.",
@@ -1615,7 +1613,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Fill in the order number(s) (e.g. #1133, #1147), pick the problem and write in one sentence what is wrong.",
       "Add photos. Problem photos = what came from the factory. Alternative photos (plus the 1688 link) = what you suggest instead. Click +, paste (Cmd+V) or drag photos in.",
       "Click Add issue. It shows in the table as Waiting on Keano.",
-      "The three tiles show where every issue is: Waiting on Keano (Keano must decide or answer), Waiting on USAdrop (USAdrop must act), Resolved. Click a tile to see only those.",
+      "The tiles show where every issue is: Waiting on Keano (Keano must decide or answer), Waiting on USAdrop (USAdrop must act), Waiting on the customer (out of stock), Resolved. To see only one, use Show in the filter row.",
       "Click a row to open it: the photos big, the alternative and the messages. Orange status = waits on Keano.",
       "Messages: ask or answer in the box. Enter sends, Shift+Enter is a new line.",
       "Keano clicks Approve alternative or Reject (with a short reason). Both move the issue to Waiting on USAdrop. After a Reject, USAdrop sees a red note with the reason; the rejected option moves to Earlier options (rejected), so the Alternative box is empty. USAdrop adds new alternative photos or a new 1688 link (or replies), then clicks Send new option to Keano. The issue comes back to Keano to decide again.",
@@ -1650,7 +1648,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/product-confirmations": {
     what: "A to-do list of supplier questions about a product (ship it, which size, find the exact item) that need our answer. Open it when the supplier asks something, so no order waits.",
     steps: [
-      "Click a tile to see only those: Waiting for reply, Replied or Shipped. Click Total to see all. The buttons above the list do the same.",
+      "The tabs above the list show Waiting for reply, Replied and Shipped, with their counts.",
       "When the supplier asks something, click + Add question.",
       "Fill in the PID (product ID), Store, Product name, Variant (colour / size) and What the supplier asked. Click Add. It shows as Needs reply.",
       "Click Reply on the card, type your answer and click Save (or press Enter). It moves to Replied.",
@@ -1684,7 +1682,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/advisor": {
     what: "The dashboard checks its own data, refreshes and setup. Each card is something missing or broken right now, with what to do and why it matters.",
     steps: [
-      "Read the tiles: High priority, Medium priority and Low priority. Click one to see only those cards; click it again for all.",
+      "Read the tiles: High, Medium and Low priority. To see only one, use the Priority filter above the cards.",
       "Or use the Priority filter. The count on the right shows how many problems are listed.",
       "Start with the red High cards. Each card has a priority, a type (Data, Automation, Dashboard, Tracking or Security), the problem and Why it matters.",
       "Do what the blue What to do box says.",
@@ -1717,7 +1715,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/team-hub": {
     what: "Who is working, how many hours, how active they are and their tasks, from Hubstaff. Plus the OnlineJobs.ph Timeproof hours next to Hubstaff, to check the hours we pay for.",
     steps: [
-      "Read the tiles: Team members, Online now, Hours today and Hours this week. Click Online now to see only the people online; click it again for everyone.",
+      "Read the tiles: Online now, Hours today and Hours this week. To see only the people online, use the Status filter.",
       "In Members, filter by Role or Status (online or offline).",
       "Read a row: Status, Role, Today (hours), Activity %, This week, Tasks and Last active.",
       "Open Tasks to see the open Hubstaff tasks with project, who it's assigned to, status and due date. The projects are listed below them.",
@@ -1764,7 +1762,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Read the AI badges: Automatic (nothing to do), Draft ready (read, fix, send), AI escalates (urgent: read and send the draft), You write it (no AI) and No reply (close it).",
       "Use Slack channels to find the right channel. The Owner only channels are not for the team.",
       "Owner: check Automatic jobs. Each job shows when it runs, a status badge and the last result. Click the job name to open its page.",
-      "Click the tiles Data refreshes today or Failed (30 days) to see only those runs in Data refresh history. Click again for all.",
+      "To see only today's or failed runs in Data refresh history, use Show above it.",
     ],
     parts: [
       {

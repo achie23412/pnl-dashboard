@@ -8,6 +8,7 @@ import { Panel, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
+import { More } from "@/components/Section"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
 import { REFUND_REASONS, REFUND_TYPES, money, type CsRefund } from "@/lib/cs-log"
 import { dropStopped, STORE_COLORS } from "@/lib/constants"
@@ -189,8 +190,8 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
           </tbody>
         </table>
       </div>
-      <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        Refund rate = refunded amount ÷ revenue in the same days (in €), goal under {TARGET}% (the line on the bar). With a reason or type filter on, the rate is for those refunds only. Still to refund = every open refund, any date.
+      <div className="px-3 py-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+        <More>Refund rate = refunded amount ÷ revenue in the same days (in €), goal under {TARGET}% (the line on the bar). With a reason or type filter on, the rate is for those refunds only. Still to refund = every open refund, any date.</More>
       </div>
     </Panel>
   )

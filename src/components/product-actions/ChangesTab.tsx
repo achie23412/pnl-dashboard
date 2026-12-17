@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { ProductLink } from "@/components/ProductLink"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
@@ -66,13 +66,14 @@ export function ChangesTab() {
         { label: "Today", value: rows ? String(shown.filter((r) => day(r.at) === todayKey).length) : "—", color: "var(--green)", sub: "Applied today" },
         { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image")} listing fixes` },
       ]}
-      actions={<Button onClick={() => load()}>Refresh</Button>}
     >
-      <FilterBar>
+      {/* Refresh for the whole list on the right of the filter row (owner, 17 Dec 2026: every button in one place) */}
+      <FilterBar right={<Button size="sm" onClick={() => load()}>Refresh</Button>}>
         <FilterSelect label="Store" options={stores} value={fStore} onChange={setFStore} />
         <FilterSelect label="Change" options={kinds} value={fKind} onChange={setFKind} />
-        <FilterSelect label="Period" options={["7 days", "30 days", "90 days", "365 days"]} value={{ mode: "include", values: [`${days} days`] }}
-          onChange={(v: FilterValue) => { const n = parseInt(v.values[v.values.length - 1] || "30"); if (n) setDays(n) }} />
+        {/* A single choice: PillSelect (STYLE.md) */}
+        <PillSelect label="Period" value={String(days)} onChange={(v) => { const n = parseInt(v); if (n) setDays(n) }}
+          options={[7, 30, 90, 365].map((n) => ({ value: String(n), label: `${n} days` }))} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product…" className="h-8 px-3 rounded-lg text-[12.5px] bg-transparent" style={{ border: "1px solid rgba(255,255,255,0.12)", color: "var(--text)" }} />
       </FilterBar>
       {error && <Notice tone="error">{error}</Notice>}

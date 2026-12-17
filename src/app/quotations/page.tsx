@@ -338,22 +338,21 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
   return (
     <>
       {errors.map((e) => <Notice key={e} tone="warning">{e}</Notice>)}
+      {/* Numbers only (owner, 17 Dec 2026): the status filter is the second pick in the filter row below */}
       <div className="flex flex-wrap gap-2 mb-3">
         {(["needs_quote", "has_price", "no_stock"] as const).map((s) => (
-          <button key={s} onClick={() => { setStatus(status === s ? "All" : s); setShown(100) }} className="glass rounded-2xl px-4 py-2.5 text-left" style={status === s ? { boxShadow: "0 0 0 2px #64b5ff" } : undefined}>
+          <div key={s} className="glass rounded-2xl px-4 py-2.5 text-left">
             <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>{LIVE_STATUS[s].label}</div>
             <div className="text-[18px] font-semibold">{n(s)}</div>
-          </button>
+          </div>
         ))}
         <div className="glass rounded-2xl px-4 py-2.5">
           <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>Live products with a USAdrop price</div>
           <div className="text-[18px] font-semibold">{total ? Math.round((done / total) * 100) : 0}% <span className="text-[12px] font-normal" style={{ color: "var(--text-muted)" }}>{done} of {total}</span></div>
         </div>
       </div>
-      <FilterBar right={<div className="flex items-center gap-2">
+      <FilterBar right={<Button size="sm" disabled={!list.length} title={DL_TIP} onClick={() => downloadLive(list, store)}>Download Excel ({list.length})</Button>}>
         <input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-full text-[13px]" style={input} />
-        <Button size="sm" disabled={!list.length} title={DL_TIP} onClick={() => downloadLive(list, store)}>Download Excel ({list.length})</Button>
-      </div>}>
         <PillSelect value={store} onChange={(v) => { setStore(v); setShown(100) }} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={(v) => { setStatus(v); setShown(100) }} options={[{ value: "All", label: "All live products" }, { value: "needs_quote", label: "Needs quote" }, { value: "has_price", label: "Has USAdrop price" }, { value: "no_stock", label: "Not in stock" }]} />
         <PillSelect value={prio} onChange={(v) => { setPrio(v); setShown(100) }} options={[{ value: "All", label: "All priorities" }, { value: "high", label: "High: sold (30d)" }, { value: "medium", label: "Medium: ad spend, no sale" }, { value: "low", label: "Low: no sales, no spend" }]} />
@@ -483,15 +482,16 @@ export default function QuotationsPage() {
       description={supplier
         ? "New listings: products we want to list. Live products: products already on our stores without a price from you yet. Per product, please fill in the price per item including shipping (USD; different prices per variant = the highest) to the country shown, and if you can, the price to our other countries (US, UK, IE, AU), and tick whether it's in stock, then click Save quote."
         : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). A listing can go into Shopify as a draft before it's quoted, at the competitor's price; once quoted, the quote is its COGS and Resync USAdrop quotes (Product Importer) puts the quote price on the draft. It goes live only once quoted and in stock. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once. Since 17 Dec USAdrop quotes in their Google Sheet: Send to USAdrop puts the products there and posts the Slack alert with the sheet link, and their prices come back here every 2 hours (or Read USAdrop's sheet)."}
+      // Tiles are numbers only (owner, 17 Dec 2026): the status filter is in the filter row; "Waiting for quote" is left
+      // out because the New listings tab already shows that count
       stats={tab === "live" ? undefined : [
-        { label: "Waiting for quote", value: String(waiting), color: waiting ? "var(--amber)" : undefined, onClick: () => setStatus(status === "waiting" ? "All" : "waiting"), active: status === "waiting" },
-        { label: "Quoted · in stock", value: String(quoted), onClick: () => setStatus(status === "quoted" ? "All" : "quoted"), active: status === "quoted" },
-        { label: "Not in stock", value: String(noStock), onClick: () => setStatus(status === "no_stock" ? "All" : "no_stock"), active: status === "no_stock" },
+        { label: "Quoted · in stock", value: String(quoted) },
+        { label: "Not in stock", value: String(noStock) },
         { label: "Then: sold live products", value: liveAll ? String(sold.length) : "…", sub: "sold in 30 days, no USAdrop price yet" },
       ]}
+      // one place: Add from Listing Workflow fills the New listings list, so it sits right above that list (owner, 17 Dec 2026)
       actions={owner ? (
         <div className="flex gap-2">
-          <Button size="sm" disabled={!!busy} onClick={async () => added(await post({ action: "sync" }, "sync"))}>{busy === "sync" ? "Adding…" : "Add from Listing Workflow"}</Button>
           {sheetUrl && <a href={sheetUrl} target="_blank" rel="noreferrer" className="text-[12px] underline self-center" style={{ color: "#7dd3fc" }}>USAdrop&apos;s sheet ↗</a>}
           <Button size="sm" disabled={!!busy} onClick={async () => {
             // USAdrop quotes in their Google Sheet (17 Dec 2026): their answers become the quotes here
@@ -522,12 +522,14 @@ export default function QuotationsPage() {
     >
       <ResearchFlow />
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      {/* Row 1: tabs on the left, the tool for both lists (Import filled-in Excel) on the right */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <div className="flex gap-1 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
           {([["live", `Live products${liveNeeds ? ` (${liveNeeds} need a quote)` : ""}`], ["new", `New listings${waiting ? ` (${waiting})` : ""}`]] as const).map(([k, label]) => (
             <button key={k} onClick={() => { setTab(k); setStatus("All"); setStore("All") }} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
           ))}
         </div>
+        <span className="ml-auto" aria-hidden />
         {(owner || supplier) && <ExcelImport setMsg={setMsg} onSaved={() => { load(); setVer((v) => v + 1) }} />}
       </div>
       {tab === "live" ? <LiveTab role={role} setMsg={setMsg} onNeeds={setLiveNeeds} ver={ver} onRows={onLiveRows} /> : <>
@@ -543,7 +545,10 @@ export default function QuotationsPage() {
         </Panel>
       )}
 
-      <FilterBar right={<Button size="sm" disabled={!list.length && !soldShown.length} title={`${DL_TIP}${soldShown.length ? `. After the new listings: the ${soldShown.length} live products that sold in the last 30 days without a USAdrop price` : ""}`} onClick={() => downloadNew(list, store, soldShown)}>Download Excel ({list.length + soldShown.length})</Button>}>
+      <FilterBar right={<>
+        {owner && <Button size="sm" disabled={!!busy} onClick={async () => added(await post({ action: "sync" }, "sync"))}>{busy === "sync" ? "Adding…" : "Add from Listing Workflow"}</Button>}
+        <Button size="sm" disabled={!list.length && !soldShown.length} title={`${DL_TIP}${soldShown.length ? `. After the new listings: the ${soldShown.length} live products that sold in the last 30 days without a USAdrop price` : ""}`} onClick={() => downloadNew(list, store, soldShown)}>Download Excel ({list.length + soldShown.length})</Button>
+      </>}>
         <PillSelect value={store} onChange={setStore} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={setStatus} options={[{ value: "All", label: "All" }, { value: "waiting", label: "Waiting for quote" }, { value: "quoted", label: "Quoted · in stock" }, { value: "no_stock", label: "Not in stock" }]} />
       </FilterBar>

@@ -8,6 +8,7 @@ import { useLiveReload } from "@/lib/live"
 import { fetchEurRates, toEur, FALLBACK_RATES, type EurRates } from "@/lib/currency"
 import { SimpleBalance, type BalRow } from "@/components/cashflow/SimpleBalance"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
+import { More } from "@/components/Section"
 
 const eur = (n: number | null | undefined) =>
   n == null ? "—" : `${n < 0 ? "−" : ""}€${Math.abs(n).toLocaleString("en-IE", { maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0 })}`
@@ -482,13 +483,10 @@ export default function CashflowPage() {
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{share.toFixed(1)}%</td>
                       <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{p.stores.join(", ")}</td>
                       <td className={`${TD} text-[11.5px] max-w-[320px]`} style={{ color: st.connected ? "var(--green)" : "var(--orange)" }}>
-                        {st.how ? st.how : <ManualBalanceCell processor={p.processor} saved={manual[p.processor]} onSave={saveManual} />}
-                        {p.processor === "PayPal" && !data.paypal?.eur && data.paypal?.tracked && (
-                          <div className="text-[10.5px] mt-1 flex items-center gap-1.5" style={{ color: "var(--text-dim)" }}>
-                            <span>{data.paypal.tracked.anchor ? "Real PayPal balance:" : "To make this exact, type in today's PayPal balance once:"}</span>
-                            <ManualBalanceCell processor="PayPal" saved={manual.PayPal} onSave={saveManual} />
-                          </div>
-                        )}
+                        {/* one place: the PayPal balance is typed in on its line under Non-liquid funds (owner, 17 Dec 2026) */}
+                        {st.how ? st.how : p.processor === "PayPal" ? (
+                          <span>{manual.PayPal ? `€${manual.PayPal.balance.toLocaleString("en-IE", { maximumFractionDigits: 2 })} typed in (change it under Non-liquid funds)` : "Type it in under Non-liquid funds"}</span>
+                        ) : <ManualBalanceCell processor={p.processor} saved={manual[p.processor]} onSave={saveManual} />}
                         {p.processor === "PayPal" && data.paypal?.error && (
                           <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>PayPal API: {data.paypal.error.slice(0, 140)}</div>
                         )}
@@ -558,8 +556,9 @@ export default function CashflowPage() {
           </Panel>
 
           <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
-            {data.notes.map((n) => <div key={n}>• {n}</div>)}
             <div>Updated {new Date(data.generated_at).toLocaleString()}. Refreshes every 30 minutes.</div>
+            {/* Owner, 17 Dec 2026 ("to many text"): how the numbers are read opens on a click */}
+            <More>{data.notes.map((n) => <div key={n}>• {n}</div>)}</More>
           </div>
         </div>
         </details>

@@ -8,6 +8,8 @@ import SupplierCasesPanel from "@/components/SupplierCasesPanel"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
+import { More } from "@/components/Section"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
 
 type Run = { id: number; started_at: string; completed_at: string | null; status: string; revenue_rows: number | null; spend_rows: number | null; cogs_rows: number | null; error: string | null }
 type Data = {
@@ -482,7 +484,9 @@ const TEAM: { name: string; steps: string[]; when: string; slack: string; href?:
 ]
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—")
 
-// Owner: post (or update) the pinned "how this channel works" post in every Slack channel
+// Owner: post (or update) the pinned "how this channel works" post in every Slack channel.
+// It sits on the right of the "Slack channels" panel (owner, 17 Dec 2026: every button once, in the same place); what it
+// does is in its title (hover). What it sends is unchanged.
 function PinnedButton() {
   const [busy, setBusy] = useState(false)
   const [out, setOut] = useState<string | null>(null)
@@ -500,12 +504,17 @@ function PinnedButton() {
     } finally { setBusy(false) }
   }
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
-      <button onClick={run} disabled={busy} className="rounded-md px-3 py-1.5 font-semibold" style={{ border: "1px solid var(--border)", color: "var(--text)", opacity: busy ? 0.6 : 1 }}>
+    <div className="flex flex-wrap items-center justify-end gap-3 text-[12px] max-w-[560px]" style={{ color: "var(--text-muted)" }}>
+      {out && <span className="whitespace-normal" style={{ color: "var(--text)" }}>{out}</span>}
+      <button
+        onClick={run}
+        disabled={busy}
+        title={'Owner only. Posts the "how this channel works" explanation in all 17 channels and pins it, and unpins the old pinned posts; running it again edits the same post.'}
+        className="rounded-md px-3 py-1.5 font-semibold"
+        style={{ border: "1px solid var(--border)", color: "var(--text)", opacity: busy ? 0.6 : 1 }}
+      >
         {busy ? "Updating Slack…" : "Update the pinned posts in Slack"}
       </button>
-      <span>Owner only. Posts the &quot;how this channel works&quot; explanation in all 17 channels and pins it, and unpins the old pinned posts; running it again edits the same post.</span>
-      {out && <span style={{ color: "var(--text)" }}>{out}</span>}
     </div>
   )
 }
@@ -515,7 +524,7 @@ export default function WorkflowsPage() {
   const [todos, setTodos] = useState<number | null>(null)
   const [disputes, setDisputes] = useState<{ act: number; urgent: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Tile filter for the refresh history (also from the URL: ?show=today|failed)
+  // Filter for the refresh history: the "Show" filter above it (also from the URL: ?show=today|failed)
   const [show, setShow] = useState<"all" | "today" | "failed">("all")
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("show")
@@ -538,12 +547,6 @@ export default function WorkflowsPage() {
   const failed = runs.filter((r) => r.status === "error" || r.status === "partial")
   const last = runs[0]
   const historyRows = show === "today" ? runsToday : show === "failed" ? failed : runs.slice(0, 30)
-  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const tile = (v: "today" | "failed", sub?: string) => ({
-    sub: [sub, show === v ? "Showing only these · click again for all" : "Click to see only these"].filter(Boolean).join(" · "),
-    active: show === v,
-    onClick: () => { if (show === v) setShow("all"); else { setShow(v); jump("refresh-history") } },
-  })
   const lastTone: Tone = !last ? "grey" : last.status === "success" ? "green" : last.status === "running" ? "blue" : last.status === "partial" ? "amber" : "red"
 
   const rows: { name: string; what: string; when: string; status: [string, Tone]; result: string; href?: string }[] = data ? [
@@ -620,10 +623,11 @@ export default function WorkflowsPage() {
       breadcrumb="Workflows"
       description="Top: the tasks the team does by hand, what to do with each email, and who to tell. Bottom: the jobs the dashboard does by itself."
       stats={[
-        { label: "Automatic jobs", value: data ? String(rows.length) : "—", sub: `${TEAM.length} team tasks · Click to go to the list`, onClick: () => jump("automatic-jobs") },
-        { label: "Data refreshes today", value: data ? String(runsToday.length) : "—", ...tile("today") },
-        { label: "Failed (30 days)", value: data ? String(failed.length) : "—", color: failed.length ? "var(--red)" : undefined, ...tile("failed", "data refreshes") },
-        { label: "Last data refresh", value: last ? new Date(last.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—", sub: last ? `${when(last.started_at)} · Click to see the history` : "", onClick: () => { setShow("all"); jump("refresh-history") } },
+        // Tiles are numbers only (owner, 17 Dec 2026); "today" / "failed" moved to the Show filter above the refresh history
+        { label: "Automatic jobs", value: data ? String(rows.length) : "—", sub: `${TEAM.length} team tasks` },
+        { label: "Data refreshes today", value: data ? String(runsToday.length) : "—" },
+        { label: "Failed (30 days)", value: data ? String(failed.length) : "—", color: failed.length ? "var(--red)" : undefined, sub: "data refreshes" },
+        { label: "Last data refresh", value: last ? new Date(last.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—", sub: last ? when(last.started_at) : "" },
       ]}
     >
       {error && <Notice tone="error">Could not load the workflow data: {error}.</Notice>}
@@ -650,13 +654,18 @@ export default function WorkflowsPage() {
             </div>
           </Panel>
           <Panel title="Emails: what to do, step by step" sub="All 4 stores (S&A, C&C, W&F, Lumé) have the Commslayer AI agent. It writes a draft for every new email; nothing goes to a customer until you send it." pad={false} className="mb-4">
-            <div className="flex flex-wrap gap-x-5 gap-y-2" style={{ padding: "0 var(--space-card) 14px" }}>
-              {(Object.keys(AI_MODE) as AiMode[]).map((k) => (
-                <div key={k} className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-muted)" }}>
-                  <Badge tone={AI_MODE[k].tone}>{AI_MODE[k].label}</Badge>
-                  <span>{AI_MODE[k].what}</span>
+            {/* Legend folded (owner, 17 Dec 2026: "to many text"); each label in the table also says it on hover */}
+            <div style={{ padding: "0 var(--space-card) 14px" }}>
+              <More label="What the AI labels mean">
+                <div className="flex flex-wrap gap-x-5 gap-y-2">
+                  {(Object.keys(AI_MODE) as AiMode[]).map((k) => (
+                    <div key={k} className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-muted)" }}>
+                      <Badge tone={AI_MODE[k].tone}>{AI_MODE[k].label}</Badge>
+                      <span>{AI_MODE[k].what}</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </More>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -729,11 +738,10 @@ export default function WorkflowsPage() {
             </div>
           </Panel>
           <div id="slack-sop" />
-          <PinnedButton />
           <div id="supplier-cases" />
           <SupplierCasesPanel />
           <SlackThreadsPanel title="Old Slack threads (before the case system)" />
-          <Panel title="Slack channels: how each chat works (SOP)" sub="One message per order (or product), every reply in its thread. Angel posts customer problems herself: order number · store – problem, like on WhatsApp. The bot posts only its automatic checks (no tracking after 3 days, stuck tracking, address errors, high cost, best sellers) and updates its own message when tracking appears. USAdrop = #usadrop-… (Google stores), ShipGoods = same name without usadrop- (Lumé). 8 chats each, no others. No emojis." pad={false} className="mb-4">
+          <Panel title="Slack channels: how each chat works (SOP)" sub="One message per order (or product), every reply in its thread. Angel posts customer problems herself: order number · store – problem, like on WhatsApp. The bot posts only its automatic checks (no tracking after 3 days, stuck tracking, address errors, high cost, best sellers) and updates its own message when tracking appears. USAdrop = #usadrop-… (Google stores), ShipGoods = same name without usadrop- (Lumé). 8 chats each, no others. No emojis." right={<PinnedButton />} pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -799,6 +807,18 @@ export default function WorkflowsPage() {
             </div>
           </Panel>
           <div id="refresh-history" />
+          <FilterBar>
+            <PillSelect
+              label="Show"
+              value={show}
+              onChange={(v) => setShow(v as "all" | "today" | "failed")}
+              options={[
+                { value: "all", label: "Latest 30 runs" },
+                { value: "today", label: "Today", count: runsToday.length },
+                { value: "failed", label: "Failed or partly failed", count: failed.length },
+              ]}
+            />
+          </FilterBar>
           <Panel title={show === "today" ? "Data refresh history (today)" : show === "failed" ? "Data refresh history (failed or partly failed)" : "Data refresh history (latest 30 runs)"} pad={false} className="mb-4">
             <div className="overflow-x-auto">
               <table className="w-full whitespace-nowrap">

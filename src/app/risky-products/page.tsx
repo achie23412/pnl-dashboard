@@ -6,7 +6,8 @@ import { safeHref } from "@/lib/safe-href"
 import { useLiveReload } from "@/lib/live"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { ProductLink } from "@/components/ProductLink"
@@ -35,7 +36,7 @@ export default function RiskyProductsPage() {
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [open, setOpen] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
-  // Tile filter: all / risky now / supplier told (also from the URL: ?show=risky|told)
+  // "Show" filter (filter row): all / risky now / supplier told (also from the URL: ?show=risky|told)
   const [show, setShow] = useState<"all" | "risky" | "told">("all")
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("show")
@@ -81,16 +82,6 @@ export default function RiskyProductsPage() {
   const told = risky.filter(isTold).length
   const cleared30 = flags.filter((f) => f.status === "cleared" && f.updated_at >= daysAgo(30)).length
 
-  const pick = (v: typeof show) => {
-    setShow(v)
-    if (v !== "all") setTimeout(() => document.getElementById("risky-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  }
-  const tile = (v: "risky" | "told", sub?: string) => ({
-    sub: [sub, show === v ? "Showing only these · click again for all" : "Click to see only these"].filter(Boolean).join(" · "),
-    active: show === v,
-    onClick: () => pick(show === v ? "all" : v),
-  })
-
   const setStatus = async (r: (typeof risky)[number], status: string) => {
     await fetch("/api/product-flags", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "risky", store: r.store, product_title: r.product, status, data: { complaints: r.events.length } }) })
     loadFlags()
@@ -107,8 +98,9 @@ export default function RiskyProductsPage() {
       breadcrumb="Customer Service → Risky Products"
       description={`Products that get refunded too often (refund rate and net loss per product). Also a warning list: products with ${RISKY_COMPLAINTS}+ complaints in ${RISKY_DAYS} days (from refunds and Inbox Queue complaint tickets). Tell the supplier the same day.`}
       stats={[
-        { label: "Risky now", value: events ? String(riskyNow) : "—", color: riskyNow ? "var(--red)" : undefined, ...tile("risky") },
-        { label: "Supplier told", value: String(told), ...tile("told", `of ${riskyNow} risky now`) },
+        // Numbers only (owner, 17 Dec 2026): "Risky now" / "Supplier told" are picked with "Show" in the filter row
+        { label: "Risky now", value: events ? String(riskyNow) : "—", color: riskyNow ? "var(--red)" : undefined },
+        { label: "Supplier told", value: String(told), sub: `of ${riskyNow} risky now` },
         { label: "Cleared (last 30 days)", value: String(cleared30) },
         { label: "Warning limit", value: `${RISKY_COMPLAINTS}+ in ${RISKY_DAYS} days`, sub: "complaints per product" },
       ]}
@@ -117,6 +109,9 @@ export default function RiskyProductsPage() {
       {error && <Notice tone="error">Couldn&apos;t load complaints: {error}.</Notice>}
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{shown.length} products</span>}>
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: risky.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
+        {/* one place: this filter used to be the Risky now / Supplier told tiles (owner, 17 Dec 2026) */}
+        <PillSelect label="Show" value={show} onChange={(v) => setShow(v === "risky" || v === "told" ? v : "all")}
+          options={[{ value: "all", label: "All products" }, { value: "risky", label: "Risky now", count: riskyNow }, { value: "told", label: "Supplier told", count: told }]} />
       </FilterBar>
 
       <RefundRatePanel fStore={fStore} />
@@ -167,9 +162,11 @@ export default function RiskyProductsPage() {
           </div>
         </Panel>
       )}
-      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-        Complaint = a refund with reason defect, not as described, damaged, wrong item, missing item, size or wrong size received (counted per product on the order), or an Inbox Queue ticket marked &quot;product complaint&quot;. What to do: 1. Tell the supplier in the supplier WhatsApp group, with photos and order numbers. 2. Log it in the inbound sheet (CS playbook 9.5). &quot;Clear&quot; hides the product until a new complaint comes in. Products with a high quality refund rate also show on Quality Checks.
-      </div>
+      {/* Rules and steps: folded (owner, 17 Dec 2026: "to many text") */}
+      <More>
+        <div>Complaint = a refund with reason defect, not as described, damaged, wrong item, missing item, size or wrong size received (counted per product on the order), or an Inbox Queue ticket marked &quot;product complaint&quot;.</div>
+        <div>What to do: 1. Tell the supplier in the supplier WhatsApp group, with photos and order numbers. 2. Log it in the inbound sheet (CS playbook 9.5). &quot;Clear&quot; hides the product until a new complaint comes in. Products with a high quality refund rate also show on Quality Checks.</div>
+      </More>
     </PageShell>
   )
 }

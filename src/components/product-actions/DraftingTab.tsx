@@ -1,8 +1,8 @@
 "use client"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
-import { Panel, Badge, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { FeedLimitBar } from "@/components/FeedLimitBar"
+import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { More } from "@/components/Section"
 import { PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
 import type { Priority } from "@/lib/change-priority"
 
@@ -246,7 +246,6 @@ export function DraftingTab() {
     setChecklist((prev) => prev.map((v, j) => (j === i ? !v : v)))
 
   const done = checklist.filter(Boolean).length
-  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })
   const total = WEEKLY_STEPS.length
 
   return (
@@ -255,14 +254,96 @@ export function DraftingTab() {
       breadcrumb="Front End → Drafting System"
       description="When to set a product to draft (take it offline). Check the rules from top to bottom. The first rule that matches decides."
       stats={[
-        // Click a tile → jump to that part of the page
-        { label: "Hard rules", value: "5", sub: "Click to see them", onClick: () => jump("hard-rules") },
-        { label: "Review rules", value: "6", sub: "Click to see them", onClick: () => jump("review-rules") },
-        { label: "Spend threshold", value: "€30 / 70% AOV", sub: "Click to see the basics", onClick: () => jump("basics") },
-        { label: "Need action", value: data ? String(data.summary.actionable) : "—", color: data && data.summary.actionable > 0 ? "var(--red)" : undefined, sub: "Click to see the products to draft", onClick: () => jump("needs-action") },
+        // Numbers only (owner, 17 Dec 2026): the tiles that only jumped to the rules (5 hard, 6 review) are left
+        // out; the rules sit folded under the list
+        { label: "Spend threshold", value: "€30 / 70% AOV" },
+        { label: "Need action", value: data ? String(data.summary.actionable) : "—", color: data && data.summary.actionable > 0 ? "var(--red)" : undefined },
       ]}
     >
-      <FeedLimitBar />
+      {/* one place: the feed limit bar is shown once by the Product Actions page, above the tabs (owner, 17 Dec 2026) */}
+      <div id="needs-action" />
+      {/* Products needing action */}
+      <Panel
+        title={
+          data
+            ? `Products needing action (${data.summary.actionable})`
+            : "Products needing action"
+        }
+        // one place: Refresh for the whole list sits on the panel's right; the error's "Try again" did the same (owner, 17 Dec 2026)
+        right={<Button size="sm" onClick={fetchProducts} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>}
+        pad={false}
+      >
+        {loading && (
+          <div className="p-6"><Loading /></div>
+        )}
+        {error && (
+          <div className="p-3 text-[12.5px]" style={{ color: "var(--red)" }}>
+            Could not load: {error}. Click Refresh to try again.
+          </div>
+        )}
+        {data && data.summary.actionable === 0 && !loading && (
+          <div className="p-6"><EmptyState title="No products need drafting right now." /></div>
+        )}
+        {data && data.summary.actionable > 0 && (
+          <>
+            <div className="px-3 py-2 flex flex-wrap items-center gap-3 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+              <span>{data.period.from} — {data.period.to}</span>
+              <Badge tone="red">{data.summary.draft} draft</Badge>
+              {data.summary.raise_price > 0 && <Badge tone="amber">{data.summary.raise_price} price raise</Badge>}
+              <span>{data.summary.total_products} products checked</span>
+            </div>
+            {Object.entries(data.by_store).map(([store, candidates]) => (
+              <div key={store}>
+                <div className="px-3 py-1.5 text-[11.5px] font-medium flex flex-wrap gap-x-3" style={{ color: "var(--accent)", background: "rgba(255,255,255,0.02)" }}>
+                  <span>{store} ({candidates.length})</span>
+                  {data.feed_room?.[store]?.limit ? (
+                    <span style={{ color: "var(--text-dim)" }}>
+                      Feed changes left today: <b style={{ color: data.feed_room[store].left > 0 ? "var(--green)" : "var(--red)" }}>{data.feed_room[store].left}</b> of {data.feed_room[store].limit} ({data.feed_room[store].pct}% rule) · drafts left {data.feed_room[store].draftsLeft}
+                    </span>
+                  ) : null}
+                </div>
+                <table className="w-full text-[12.5px]">
+                  <thead>
+                    <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+                      <th className={`${TH} text-left`} style={{ color: "var(--text-dim)", width: 150 }} title={PRIORITY_HELP}>Do first</th>
+                      <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
+                      <th className={`${TH} text-center`} style={{ color: "var(--text-dim)", width: 90 }}>Action</th>
+                      <th className={`${TH} text-right`} style={{ color: "var(--text-dim)", width: 80 }}>Spend 30d</th>
+                      <th className={`${TH} text-right`} style={{ color: "var(--text-dim)", width: 65 }}>ROAS</th>
+                      <th className={TH} style={{ width: 30 }} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {candidates.map((c) => (
+                      <ProductRow key={`${c.product_id}-${c.rule_number}`} c={c} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+            {(data.already_done || []).length > 0 && (
+              <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.03)" }}>
+                <span style={{ color: "var(--green)" }}>✓ Already drafted in Shopify ({data.already_done!.length}), so not on the list:</span>{" "}
+                {data.already_done!.slice(0, 12).map((d) => `${d.product_title} (${d.store})`).join(", ")}{data.already_done!.length > 12 ? "…" : ""}
+              </div>
+            )}
+            {data.errors.length > 0 && (
+              <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+                {data.errors.map((e, i) => <div key={i}>⚠ {e}</div>)}
+              </div>
+            )}
+            {data.notes.length > 0 && (
+              <div className="px-3 py-2 text-[11.5px] space-y-0.5" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.03)" }}>
+                {data.notes.map((n, i) => <div key={i}>• {n}</div>)}
+              </div>
+            )}
+          </>
+        )}
+      </Panel>
+
+      {/* The Ascend Drafting SOP itself (rules, exceptions, weekly routine, Adgain): folded, opens on a click (owner, 17 Dec 2026) */}
+      <More label="The drafting rules (Ascend SOP)" className="mt-4">
+      <div className="space-y-3">
       {/* Basics */}
       <div id="basics" />
       <Panel title="The basics">
@@ -286,11 +367,8 @@ export function DraftingTab() {
           <div>
             <div className="font-medium mb-1" style={{ color: "var(--text)" }}>Numbers source</div>
             <div style={{ color: "var(--text-muted)" }}>
-              The numbers on this page come from Windsor (Google Ads spend per product) and Shopify (sales and revenue). The SOP checks them by hand in{" "}
-              <a href="https://app.adgain.io" target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:decoration-solid" style={{ color: "var(--accent)" }}>
-                Adgain
-              </a>
-              {" "}(see below). Code ASCEND50 for 50% off first month. Kevin&apos;s rule (9 Dec 2026): 30-day ROAS 1.9 or higher is never drafted.
+              {/* one place: Adgain opens from the "Open Adgain" button below (owner, 17 Dec 2026) */}
+              The numbers on this page come from Windsor (Google Ads spend per product) and Shopify (sales and revenue). The SOP checks them by hand in Adgain (see below). Code ASCEND50 for 50% off first month. Kevin&apos;s rule (9 Dec 2026): 30-day ROAS 1.9 or higher is never drafted.
             </div>
           </div>
           <div>
@@ -360,88 +438,6 @@ export function DraftingTab() {
             ))}
           </tbody>
         </table>
-      </Panel>
-
-      <div id="needs-action" />
-      {/* Products needing action */}
-      <Panel
-        title={
-          data
-            ? `Products needing action (${data.summary.actionable})`
-            : "Products needing action"
-        }
-        pad={false}
-      >
-        {loading && (
-          <div className="p-6"><Loading /></div>
-        )}
-        {error && (
-          <div className="p-3 text-[12.5px]" style={{ color: "var(--red)" }}>
-            Could not load: {error}{" "}
-            <button onClick={fetchProducts} className="underline" style={{ color: "var(--accent)" }}>Try again</button>
-          </div>
-        )}
-        {data && data.summary.actionable === 0 && !loading && (
-          <div className="p-6"><EmptyState title="No products need drafting right now." /></div>
-        )}
-        {data && data.summary.actionable > 0 && (
-          <>
-            <div className="px-3 py-2 flex flex-wrap items-center gap-3 text-[11.5px]" style={{ color: "var(--text-dim)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-              <span>{data.period.from} — {data.period.to}</span>
-              <Badge tone="red">{data.summary.draft} draft</Badge>
-              {data.summary.raise_price > 0 && <Badge tone="amber">{data.summary.raise_price} price raise</Badge>}
-              <span>{data.summary.total_products} products checked</span>
-              <button onClick={fetchProducts} className="ml-auto underline decoration-dotted hover:decoration-solid" style={{ color: "var(--accent)" }}>
-                Refresh
-              </button>
-            </div>
-            {Object.entries(data.by_store).map(([store, candidates]) => (
-              <div key={store}>
-                <div className="px-3 py-1.5 text-[11.5px] font-medium flex flex-wrap gap-x-3" style={{ color: "var(--accent)", background: "rgba(255,255,255,0.02)" }}>
-                  <span>{store} ({candidates.length})</span>
-                  {data.feed_room?.[store]?.limit ? (
-                    <span style={{ color: "var(--text-dim)" }}>
-                      Feed changes left today: <b style={{ color: data.feed_room[store].left > 0 ? "var(--green)" : "var(--red)" }}>{data.feed_room[store].left}</b> of {data.feed_room[store].limit} ({data.feed_room[store].pct}% rule) · drafts left {data.feed_room[store].draftsLeft}
-                    </span>
-                  ) : null}
-                </div>
-                <table className="w-full text-[12.5px]">
-                  <thead>
-                    <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                      <th className={`${TH} text-left`} style={{ color: "var(--text-dim)", width: 150 }} title={PRIORITY_HELP}>Do first</th>
-                      <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
-                      <th className={`${TH} text-center`} style={{ color: "var(--text-dim)", width: 90 }}>Action</th>
-                      <th className={`${TH} text-right`} style={{ color: "var(--text-dim)", width: 80 }}>Spend 30d</th>
-                      <th className={`${TH} text-right`} style={{ color: "var(--text-dim)", width: 65 }}>ROAS</th>
-                      <th className={TH} style={{ width: 30 }} />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {candidates.map((c) => (
-                      <ProductRow key={`${c.product_id}-${c.rule_number}`} c={c} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-            {(data.already_done || []).length > 0 && (
-              <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.03)" }}>
-                <span style={{ color: "var(--green)" }}>✓ Already drafted in Shopify ({data.already_done!.length}), so not on the list:</span>{" "}
-                {data.already_done!.slice(0, 12).map((d) => `${d.product_title} (${d.store})`).join(", ")}{data.already_done!.length > 12 ? "…" : ""}
-              </div>
-            )}
-            {data.errors.length > 0 && (
-              <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                {data.errors.map((e, i) => <div key={i}>⚠ {e}</div>)}
-              </div>
-            )}
-            {data.notes.length > 0 && (
-              <div className="px-3 py-2 text-[11.5px] space-y-0.5" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.03)" }}>
-                {data.notes.map((n, i) => <div key={i}>• {n}</div>)}
-              </div>
-            )}
-          </>
-        )}
       </Panel>
 
       {/* Single variants */}
@@ -561,6 +557,8 @@ export function DraftingTab() {
         <div>• Check rules top to bottom. The first rule that matches decides. Stop there.</div>
         <div>• Source: Ascend E-commerce, Drafting System SOP.</div>
       </div>
+      </div>
+      </More>
     </PageShell>
   )
 }

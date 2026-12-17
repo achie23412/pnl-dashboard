@@ -12,6 +12,7 @@ import { getDateRange } from "@/lib/date-range"
 import { ProductLink } from "@/components/ProductLink"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
 import { PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { SalesMixTable } from "@/components/SalesMixTable"
 import { salesMix } from "@/lib/sales-mix"
 
@@ -85,7 +86,7 @@ export function NumbersTab() {
   const [store, setStore] = useState<FilterValue>(EMPTY_FILTER)
   const [sortKey, setSortKey] = useState<SortKey>("revenue")
   const [sortDir, setSortDir] = useState<SortDir>("desc")
-  // tile filter: null = products with sales or ad spend (normal view)
+  // "Show" filter (filter row): null = products with sales or ad spend (normal view)
   const [show, setShow] = useState<"all" | "sales" | "cogs" | null>(null)
 
   // deep link: ?show=all, ?show=sales or ?show=cogs
@@ -233,14 +234,6 @@ export function NumbersTab() {
     })
   }, [products, store, sortKey, sortDir, show])
 
-  const jump = () => setTimeout(() => document.getElementById("products-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const showTile = (v: "all" | "sales" | "cogs") => ({
-    sub: show === v ? "Showing only these · click again for the normal list" : "Click to see only these",
-    active: show === v,
-    onClick: () => { if (show === v) setShow(null); else { setShow(v); jump() } },
-  })
-  const unitsSorted = sortKey === "units" && sortDir === "desc"
-
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir((d) => (d === "desc" ? "asc" : "desc"))
     else { setSortKey(key); setSortDir("desc") }
@@ -264,14 +257,12 @@ export function NumbersTab() {
       breadcrumb="Front End → Product Performance"
       description={`Each product's ROAS next to its breakeven ROAS (the ROAS where you make no profit and no loss). ${dateFrom} → ${dateTo}.`}
       stats={[
-        { label: "Products", value: loading ? "—" : summary.total.toString(), ...showTile("all"), sub: show === "all" ? "Showing all, also without sales · click again for the normal list" : "Click to see all, also without sales" },
-        { label: "With sales", value: loading ? "—" : summary.withSales.toString(), ...showTile("sales") },
-        { label: "With COGS", value: loading ? "—" : summary.withCogs.toString(), ...showTile("cogs") },
-        {
-          label: "Units sold", value: loading ? "—" : fmt(summary.totalUnits),
-          sub: unitsSorted ? "Sorted most units first · click again to reset" : "Click to sort most units first", active: unitsSorted,
-          onClick: () => { if (unitsSorted) { setSortKey("revenue"); setSortDir("desc") } else { setSortKey("units"); setSortDir("desc"); jump() } },
-        },
+        // Numbers only (owner, 17 Dec 2026): which products show is picked with "Show" in the filter row, units sort
+        // from the Units column header
+        { label: "Products", value: loading ? "—" : summary.total.toString() },
+        { label: "With sales", value: loading ? "—" : summary.withSales.toString() },
+        { label: "With COGS", value: loading ? "—" : summary.withCogs.toString() },
+        { label: "Units sold", value: loading ? "—" : fmt(summary.totalUnits) },
         { label: "Product revenue", value: loading ? "—" : eur(summary.totalRevenue), sub: "All stores, in EUR", color: "var(--green)" },
       ]}
       actions={
@@ -376,6 +367,14 @@ export function NumbersTab() {
           value={store}
           onChange={setStore}
         />
+        {/* one place: this filter used to be the Products / With sales / With COGS tiles (owner, 17 Dec 2026) */}
+        <PillSelect label="Show" value={show || "normal"} onChange={(v) => setShow(v === "all" || v === "sales" || v === "cogs" ? v : null)}
+          options={[
+            { value: "normal", label: "With sales or ad spend" },
+            { value: "all", label: "All products", count: loading ? undefined : summary.total },
+            { value: "sales", label: "With sales", count: loading ? undefined : summary.withSales },
+            { value: "cogs", label: "With COGS", count: loading ? undefined : summary.withCogs },
+          ]} />
       </FilterBar>
 
       {/* Table */}
@@ -455,10 +454,15 @@ export function NumbersTab() {
             </table>
           </div>
           <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-            {filtered.length} products · All amounts in EUR: revenue and refunds at the ECB rate of the period&apos;s days, COGS/unit (what we pay the supplier, billed in USD) at the same rate, ad spend is EUR already · Profit = revenue − COGS − refunds (before ads and fees) · ROAS per product uses Google Shopping spend only (Meta/TikTok stores show —, see the store table) · BE ROAS (breakeven ROAS) = 1 ÷ (1 − COGS% − transaction fee%) · Green = ROAS at or above breakeven · SG = real ShipGoods cost, Sheet = launch sheet
-            {Object.keys(salesSources).length > 0 && (
-              <> · Sales from: {Object.entries(salesSources).map(([s, src]) => `${s} ${src === "shopify" ? "Shopify" : src === "shipgoods" ? "ShipGoods (fulfilled orders)" : "none"}`).join(", ")}</>
-            )}
+            {filtered.length} products · all amounts in EUR
+            {/* How the numbers are worked out: folded (owner, 17 Dec 2026: "to many text") */}
+            <More label="How the numbers work" className="mt-1">
+              <div>All amounts in EUR: revenue and refunds at the ECB rate of the period&apos;s days, COGS/unit (what we pay the supplier, billed in USD) at the same rate, ad spend is EUR already.</div>
+              <div>Profit = revenue − COGS − refunds (before ads and fees). ROAS per product uses Google Shopping spend only (Meta/TikTok stores show —, see the store table). BE ROAS (breakeven ROAS) = 1 ÷ (1 − COGS% − transaction fee%). Green = ROAS at or above breakeven. SG = real ShipGoods cost, Sheet = launch sheet.</div>
+              {Object.keys(salesSources).length > 0 && (
+                <div>Sales from: {Object.entries(salesSources).map(([s, src]) => `${s} ${src === "shopify" ? "Shopify" : src === "shipgoods" ? "ShipGoods (fulfilled orders)" : "none"}`).join(", ")}</div>
+              )}
+            </More>
           </div>
         </Panel>
       )}

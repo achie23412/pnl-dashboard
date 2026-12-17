@@ -235,8 +235,9 @@ export function UsadropInvoiceUpload() {
 
         {/* Quotes for orders not paid yet */}
         <div className="mt-4 rounded-xl p-3" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
-          <button className="text-[13px] font-semibold" onClick={() => setQOpen((v) => !v)}>{qOpen ? "▾" : "▸"} Paste USAdrop&apos;s order list (quotes, not paid yet)</button>
-          <span className="text-[12px] ml-2" style={{ color: "var(--text-dim)" }}>Each order then uses USAdrop&apos;s exact quote as COGS until its invoice is in, and each product gets its USAdrop price.</span>
+          {/* The explanation sits in the button's title (hover), not on the page (owner, 17 Dec 2026: "to many text") */}
+          <button className="text-[13px] font-semibold" onClick={() => setQOpen((v) => !v)}
+            title="Each order then uses USAdrop's exact quote as COGS until its invoice is in, and each product gets its USAdrop price.">{qOpen ? "▾" : "▸"} Paste USAdrop&apos;s order list (quotes, not paid yet)</button>
           {qOpen && (
             <div className="mt-2">
               <textarea value={qText} onChange={(e) => { setQText(e.target.value); setQPreview(null) }} rows={6} placeholder="Select the orders on USAdrop's Orders page, copy and paste them here" className="w-full rounded-lg p-2 text-[12px]" style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.12)" }} />

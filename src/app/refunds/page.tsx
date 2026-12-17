@@ -11,7 +11,6 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
-import { RelatedPages } from "@/components/RelatedPages"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { db } from "@/lib/db-client"
@@ -155,7 +154,7 @@ export default function RefundsPage() {
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fReason, setFReason] = useState<FilterValue>(EMPTY_FILTER)
   const [openReason, setOpenReason] = useState<string | null>(null) // reason opened in the breakdown
-  const [showReasons, setShowReasons] = useState(false) // "Most common reason" tile → all reasons (30 days)
+  const [showReasons, setShowReasons] = useState(false) // "Show all reasons" on the reasons panel → all reasons (30 days)
   const [fType, setFType] = useState<FilterValue>(EMPTY_FILTER)
   // Revenue last 30 days in € (all stores), for the overall refund rate on the tile
   const [rev30Eur, setRev30Eur] = useState<number | null>(null)
@@ -436,7 +435,7 @@ export default function RefundsPage() {
   const filtered = rows.filter((r) => passes(fStore, r.store) && passes(fReason, r.reason) && passes(fType, r.refund_type) && passes(fStage, lifecycle(r).stage) && (!onlyVague || needsReason(r)) && (!onlyOpen || isOpen(r)) && inFocus(r))
   const vague = rows.filter(needsReason)
   const notDone = rows.filter(isOpen)
-  // Click a tile → filter the list to those rows and scroll to it
+  // A store's "to do" or a reason's "Show these" → filter the list to those rows and scroll to it
   const showList = () => setTimeout(() => document.getElementById("refund-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50)
   const since = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10) // today + 29 days before = 30 days (same as the Per store table)
   const last30 = rows.filter((r) => r.refund_date >= since)
@@ -465,10 +464,12 @@ export default function RefundsPage() {
       title="Refunds"
       breadcrumb="Customer Service → Refunds"
       description="CS logs every refund here with the exact reason. The Owner does the refund in Shopify. The dashboard checks Shopify that every logged refund really went out, and the Refund Report ties the reasons to products."
+      // one place (owner, 17 Dec 2026): the tiles are numbers only. "Still to refund" in the filter row filters the
+      // open refunds; "Show all reasons" on the reasons panel opens every reason.
       stats={[
-        { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: onlyOpen ? "Showing them in the list below · click again to show all" : notDone.length ? "Click to see the refunds you still have to do →" : "Nothing to refund right now", color: notDone.length ? "var(--red)" : undefined, active: onlyOpen, onClick: () => { const on = !onlyOpen; setOnlyOpen(on); if (on) { setOnlyVague(false); setFStage(EMPTY_FILTER); showList() } } },
-        { label: "Refunded (last 30 days)", value: loading ? "—" : last30Eur > 0 ? money(last30Eur, "EUR") : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds · refund rate ${rev30Eur && rev30Eur > 0 ? `${((last30Eur / rev30Eur) * 100).toFixed(1)}% of revenue (goal under 5%)` : "—"} · per store below`, color: rev30Eur && rev30Eur > 0 ? (last30Eur / rev30Eur) * 100 > 5 ? "var(--red)" : undefined : undefined },
-        { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: `${topReason ? `${topReason[1]} refunds · ` : ""}${showReasons ? "showing all reasons below · click to hide" : "click to see all reasons"}`, active: showReasons, onClick: () => { const on = !showReasons; setShowReasons(on); if (on) setTimeout(() => document.getElementById("reasons-30")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60) } },
+        { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: notDone.length ? undefined : "Nothing to refund right now", color: notDone.length ? "var(--red)" : undefined },
+        { label: "Refunded (last 30 days)", value: loading ? "—" : last30Eur > 0 ? money(last30Eur, "EUR") : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds · refund rate ${rev30Eur && rev30Eur > 0 ? `${((last30Eur / rev30Eur) * 100).toFixed(1)}% of revenue (goal under 5%)` : "—"}`, color: rev30Eur && rev30Eur > 0 ? (last30Eur / rev30Eur) * 100 > 5 ? "var(--red)" : undefined : undefined },
+        { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
       ]}
       actions={
         <span className="inline-flex items-center gap-2">
@@ -479,18 +480,15 @@ export default function RefundsPage() {
         </span>
       }
     >
-      <RelatedPages links={[
-        { label: "Refund Report", href: "/refund-report" },
-        { label: "Disputes", href: "/disputes" },
-        { label: "CS Reports", href: "/cs-reports" },
-      ]} />
+      {/* one place: Refund Report, Disputes and CS Reports are in the sidebar, no extra link row here (owner, 17 Dec 2026) */}
       <FixBanner />
       {!loading && (
         <>
-        {showReasons && (
-          <div id="reasons-30">
-            <Panel title="Why customers got refunded (last 30 days)" sub="Every reason, most first. Click a reason to see each refund: store, order, product, amount and what happened." pad={false} className="mb-4">
-              {reasons30.length === 0 ? (
+        {/* The reasons table opens with its own button (it was the "Most common reason" tile before; owner, 17 Dec 2026) */}
+        <div id="reasons-30">
+            <Panel title="Why customers got refunded (last 30 days)" sub={showReasons ? "Most first. Click a reason to see each refund." : undefined} pad={false} className="mb-4"
+              right={<Button size="sm" onClick={() => setShowReasons(!showReasons)}>{showReasons ? "Hide" : "Show all reasons"}</Button>}>
+              {!showReasons ? null : reasons30.length === 0 ? (
                 <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No refunds logged in the last 30 days.</div>
               ) : (
                 <table className="w-full">
@@ -575,8 +573,7 @@ export default function RefundsPage() {
                 </table>
               )}
             </Panel>
-          </div>
-        )}
+        </div>
         <RefundStoreTable rows={rows} stores={STORES} openByStore={Object.fromEntries(STORES.map((s) => [s, notDone.filter((r) => r.store === s).length]))} onShowStoreOpen={showStoreOpen} />
         </>
       )}
@@ -593,8 +590,8 @@ export default function RefundsPage() {
         ) : null
       })()}
 
-      <Panel title="Log a refund" sub="Four steps. Fill them in order. Don't refund it yourself: the Owner does that in Shopify." className="mb-4">
-        <Step n={1} title="Find the order" sub="Always click Find: then the products are linked and the dashboard can check the refund in Shopify.">
+      <Panel title="Log a refund" sub="Don't refund it yourself: the Owner does that in Shopify." className="mb-4">
+        <Step n={1} title="Find the order" sub="Always click Find.">
           <div className="grid md:grid-cols-3 gap-std">
             <Field label="Store">
               <PillSelect fullWidth value={store} onChange={(v) => { setStore(v); setOrder(null); setItems([]) }} options={STORES} placeholder="Pick store" />
@@ -602,7 +599,7 @@ export default function RefundsPage() {
             <Field label="Order number">
               <div className="flex gap-2">
                 <input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && findOrder()} className={inputCls} style={inputStyle} placeholder="#1042" />
-                <Button onClick={() => findOrder()} disabled={finding}>{finding ? "Finding…" : "Find"}</Button>
+                <Button onClick={() => findOrder()} disabled={finding} title="Links the products, so the dashboard can check the refund in Shopify">{finding ? "Finding…" : "Find"}</Button>
               </div>
             </Field>
             <Field label="Refund noted on">
@@ -663,7 +660,7 @@ export default function RefundsPage() {
           )}
         </Step>
 
-        <Step n={2} title="What exactly went wrong" sub="Pick the reason, then explain it. The Refund Report and Quality Checks use this. Goodwill is not a reason.">
+        <Step n={2} title="What exactly went wrong" sub="Pick the reason, then explain it. Goodwill is not a reason.">
           <div className="grid md:grid-cols-3 gap-std mb-3">
             <Field label="Reason (pick from the list)" hint={reason === "other" ? "Only if nothing in the list fits. Then explain fully in the box below." : undefined}>
               <PillSelect fullWidth value={reason} onChange={setReason} options={PICK_REASONS.map((r) => ({ value: r.value, label: r.label }))} placeholder="Pick the exact reason" />

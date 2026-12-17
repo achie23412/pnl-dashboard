@@ -10,6 +10,8 @@ import { scoreChange, factKey } from "@/lib/change-priority"
 import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { productHref } from "@/components/ProductLink"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { SelectionBar, More } from "@/components/Section"
 
 interface Stats { spend: number; units: number; revenue_eur: number }
 interface StoreRow {
@@ -386,8 +388,16 @@ export default function GmcHealthPage() {
               <Button key={k} size="sm" variant={tab === k ? "primary" : "secondary"} onClick={() => setTab(k)}>{label}</Button>
             ))}
           </div>
-          {/* Per store (owner, 11 Dec 2026: "able to sort per store like before"): one click per store, with its count */}
-          <div className="flex flex-wrap items-center gap-1.5 mb-3">
+          {/* Filter row (owner, 17 Dec 2026: filters in one row above the list). Per store (owner, 11 Dec 2026: "able
+              to sort per store like before"): one click per store, with its count */}
+          <FilterBar right={tab === "disapproved" ? (
+            <span className="flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+              Sort:
+              {(["fix", "store"] as const).map((k) => (
+                <button key={k} onClick={() => setSortBy(k)} className="px-2 py-0.5 rounded" style={{ background: sortBy === k ? "rgba(255,255,255,0.12)" : "transparent", color: sortBy === k ? "var(--text)" : "var(--text-muted)" }}>{k === "fix" ? "Fix first" : "Store"}</button>
+              ))}
+            </span>
+          ) : undefined}>
             {[{ store: "all" }, ...stores].map((s) => {
               const n = new Set((data.issues || []).filter((i) => s.store === "all" || i.store === s.store).map((i) => `${i.store}|${i.product_id || i.offer_id}`)).size
               const on = storeFilter === s.store
@@ -399,13 +409,12 @@ export default function GmcHealthPage() {
                 </button>
               )
             })}
-            <span className="ml-auto flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-              Sort:
-              {(["fix", "store"] as const).map((k) => (
-                <button key={k} onClick={() => setSortBy(k)} className="px-2 py-0.5 rounded" style={{ background: sortBy === k ? "rgba(255,255,255,0.12)" : "transparent", color: sortBy === k ? "var(--text)" : "var(--text-muted)" }}>{k === "fix" ? "Fix first" : "Store"}</button>
-              ))}
-            </span>
-          </div>
+            {/* one place: the price status filter was a native select on the panel; it is a filter, so it sits here (owner, 17 Dec 2026) */}
+            {tab === "price" && (
+              <PillSelect label="Status" value={priceFilter} onChange={(v) => setPriceFilter(v as typeof priceFilter)}
+                options={[{ value: "all", label: "All" }, { value: "ok", label: "OK to apply" }, { value: "blocked", label: "Blocked" }, { value: "no_cogs", label: "No COGS" }]} />
+            )}
+          </FilterBar>
           {stores.some((s) => (s.pending_review || 0) > 0) && (
             <div className="mb-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
               Waiting for Google&apos;s first review (not rejected, nothing to do): {stores.filter((s) => (s.pending_review || 0) > 0).map((s) => `${s.store} ${s.pending_review} product${s.pending_review === 1 ? "" : "s"}`).join(" · ")}. Google takes up to 3 business days.
@@ -414,9 +423,11 @@ export default function GmcHealthPage() {
 
           {tab === "disapproved" && (
             <>
-              <div className="text-[11.5px] mb-2" style={{ color: "var(--text-dim)" }}>
-                Only disapprovals that block Shopping ads or free listings (same count as Merchant Center). Updated every hour. <b>New this week</b> = first seen since Monday {dayLabel(data.monday)}. Spend and sales are for the last 30 days (spend from Google Ads, revenue in EUR).
-              </div>
+              {/* How the list is made: folded (owner, 17 Dec 2026: "to many text") */}
+              <More className="mb-2">
+                <div>Only disapprovals that block Shopping ads or free listings (same count as Merchant Center). Updated every hour. <b>New this week</b> = first seen since Monday {dayLabel(data.monday)}. Spend and sales are for the last 30 days (spend from Google Ads, revenue in EUR).</div>
+                <div>Rule (coach Kevin): disapproved and 0 sales → draft it, never delete · has sales → fix the photo.</div>
+              </More>
               {productFilter && (
                 <div className="mb-2"><Notice tone="info">Showing one product. <button className="underline" onClick={() => { setProductFilter(null); window.history.replaceState(null, "", "/gmc-health") }}>Show all disapproved products</button></Notice></div>
               )}
@@ -426,10 +437,9 @@ export default function GmcHealthPage() {
                 if (!data.stats_error && !zero && !withSales) return null
                 return (
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                    <span><b style={{ color: "var(--text)" }}>Rule (coach Kevin):</b> disapproved and 0 sales → draft it, never delete · has sales → fix the photo.</span>
                     {data.stats_error ? <Badge tone="amber">Sales did not load, so nothing is marked 0 sales</Badge> : <>
-                      <Badge tone="red">{zero} to draft</Badge><Badge tone="blue">{withSales} to fix</Badge>
-                      {owner && zero > 0 && <Button size="sm" onClick={() => draftZero(issues.filter((r) => !r.counterfeit))} disabled={!!busy}>{busy === "draft0" ? "Drafting…" : `Draft all ${zero} with 0 sales`}</Button>}
+                      <Badge tone="red" title="Coach Kevin: disapproved and 0 sales → draft it, never delete">{zero} to draft (0 sales)</Badge><Badge tone="blue" title="Coach Kevin: has sales → fix the photo">{withSales} to fix (has sales)</Badge>
+                      {owner && zero > 0 && <span className="ml-auto"><Button size="sm" onClick={() => draftZero(issues.filter((r) => !r.counterfeit))} disabled={!!busy}>{busy === "draft0" ? "Drafting…" : `Draft all ${zero} with 0 sales`}</Button></span>}
                     </>}
                   </div>
                 )
@@ -556,6 +566,22 @@ export default function GmcHealthPage() {
               {data.status_error && <div className="px-4 pb-2"><Notice tone="warning">Shopify status couldn&apos;t be read: {data.status_error}</Notice></div>}
               {counterfeit.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>No products are disapproved for counterfeit.</div> : (
                 <>
+                  {/* One selection bar above the list (owner, 17 Dec 2026: every button in the same place) */}
+                  {owner && (
+                    <div className="px-4">
+                      <SelectionBar count={Object.values(selDraft).filter(Boolean).length}
+                        left={<>
+                          <Button size="sm" variant="ghost" onClick={() => setSelDraft(Object.fromEntries(counterfeit.filter(draftable).map((c) => [`${c.store}|${c.product_id}`, true])))}>Select all live</Button>
+                          {Object.values(selDraft).some(Boolean) && <Button size="sm" variant="ghost" onClick={() => setSelDraft({})}>Clear</Button>}
+                        </>}>
+                        <Button size="sm" variant="primary" disabled={!!busy || !Object.values(selDraft).some(Boolean)} onClick={() => {
+                          const items = counterfeit.filter((c) => selDraft[`${c.store}|${c.product_id}`]).map((c) => ({ store: c.store, product_id: c.product_id, title: c.title }))
+                          if (!confirm(`Set ${items.length} product${items.length > 1 ? "s" : ""} to draft in Shopify? They go offline in the store and in Google.`)) return
+                          post("draft", { action: "draft", items }, summarize).then(() => setSelDraft({}))
+                        }}>{busy === "draft" ? "Drafting…" : `Draft selected (${Object.values(selDraft).filter(Boolean).length})`}</Button>
+                      </SelectionBar>
+                    </div>
+                  )}
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead><tr style={{ color: "var(--text-dim)" }}>
@@ -582,29 +608,31 @@ export default function GmcHealthPage() {
                     </table>
                     {counterfeit.length > shown("counterfeit") && <div className="px-4 py-3"><button onClick={() => showMore("counterfeit")} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, counterfeit.length - shown("counterfeit"))} more ({counterfeit.length - shown("counterfeit")} left)</button></div>}
                   </div>
-                  {owner && (
-                    <div className="flex items-center gap-2 px-4 py-3">
-                      <Button size="sm" variant="ghost" onClick={() => setSelDraft(Object.fromEntries(counterfeit.filter(draftable).map((c) => [`${c.store}|${c.product_id}`, true])))}>Select all live</Button>
-                      <Button size="sm" variant="primary" disabled={!!busy || !Object.values(selDraft).some(Boolean)} onClick={() => {
-                        const items = counterfeit.filter((c) => selDraft[`${c.store}|${c.product_id}`]).map((c) => ({ store: c.store, product_id: c.product_id, title: c.title }))
-                        if (!confirm(`Set ${items.length} product${items.length > 1 ? "s" : ""} to draft in Shopify? They go offline in the store and in Google.`)) return
-                        post("draft", { action: "draft", items }, summarize).then(() => setSelDraft({}))
-                      }}>{busy === "draft" ? "Drafting…" : `Draft selected (${Object.values(selDraft).filter(Boolean).length})`}</Button>
-                    </div>
-                  )}
                 </>
               )}
             </Panel>
           )}
 
           {tab === "price" && (
-            <Panel title="Google's lower-price suggestions" sub={`Only OK to apply when COG% (supplier cost as % of price) stays at or below the store's max with the new price (${stores.map((s) => `${short(s.store)} ${s.max_cog_pct}%`).join(", ")}). COGS come from the 90-day product catalog, converted to the price's currency at today's ECB rate. Prices include VAT, like the other pages.`} pad={false}
-              right={<select value={priceFilter} onChange={(e) => setPriceFilter(e.target.value as typeof priceFilter)} className="px-2 py-1 rounded-md text-[11.5px]" style={box}>
-                <option value="all">All</option><option value="ok">OK to apply</option><option value="blocked">Blocked</option><option value="no_cogs">No COGS</option>
-              </select>}>
+            <Panel title="Google's lower-price suggestions" sub={`Only OK to apply when COG% (supplier cost as % of price) stays at or below the store's max with the new price (${stores.map((s) => `${short(s.store)} ${s.max_cog_pct}%`).join(", ")}). COGS come from the 90-day product catalog, converted to the price's currency at today's ECB rate. Prices include VAT, like the other pages.`} pad={false}>
               {data.price_error && <div className="px-4 pb-2"><Notice tone="warning">{data.price_error}</Notice></div>}
               {prices.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>No lower-price suggestions{priceFilter !== "all" ? " in this filter" : ""}. Google only gives them for products with enough clicks.</div> : (
                 <>
+                  {/* One selection bar above the list (owner, 17 Dec 2026: every button in the same place) */}
+                  {owner && (
+                    <div className="px-4">
+                      <SelectionBar count={Object.values(selPrice).filter(Boolean).length}
+                        left={Object.values(selPrice).some(Boolean) ? <Button size="sm" variant="ghost" onClick={() => setSelPrice({})}>Clear</Button> : undefined}>
+                        <Button size="sm" variant="primary" disabled={!!busy || !Object.values(selPrice).some(Boolean)}
+                          title="Changes the variant's price in Shopify (today, or the next day when today's 15% feed limit is full) and saves it in Price Suggestions. Then wait 7 days before the next change."
+                          onClick={() => {
+                            const items = prices.filter((p) => selPrice[`${p.store}|${p.offer_id}`]).map((p) => ({ store: p.store, offer_id: p.offer_id }))
+                            if (!confirm(`Change ${items.length} price${items.length > 1 ? "s" : ""} in Shopify to Google's suggestion?`)) return
+                            post("price", { action: "price", items }, summarize).then(() => setSelPrice({}))
+                          }}>{busy === "price" ? "Applying…" : `Apply selected (${Object.values(selPrice).filter(Boolean).length})`}</Button>
+                      </SelectionBar>
+                    </div>
+                  )}
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead><tr style={{ color: "var(--text-dim)" }}>
@@ -638,16 +666,6 @@ export default function GmcHealthPage() {
                     </table>
                     {prices.length > shown("prices") && <div className="px-4 py-3"><button onClick={() => showMore("prices")} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, prices.length - shown("prices"))} more ({prices.length - shown("prices")} left)</button></div>}
                   </div>
-                  {owner && (
-                    <div className="flex items-center gap-2 px-4 py-3">
-                      <Button size="sm" variant="primary" disabled={!!busy || !Object.values(selPrice).some(Boolean)} onClick={() => {
-                        const items = prices.filter((p) => selPrice[`${p.store}|${p.offer_id}`]).map((p) => ({ store: p.store, offer_id: p.offer_id }))
-                        if (!confirm(`Change ${items.length} price${items.length > 1 ? "s" : ""} in Shopify to Google's suggestion?`)) return
-                        post("price", { action: "price", items }, summarize).then(() => setSelPrice({}))
-                      }}>{busy === "price" ? "Applying…" : `Apply selected (${Object.values(selPrice).filter(Boolean).length})`}</Button>
-                      <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Changes the variant&apos;s price in Shopify (today, or the next day when today&apos;s 15% feed limit is full) and saves it in Price Suggestions. Then wait 7 days before the next change.</span>
-                    </div>
-                  )}
                 </>
               )}
             </Panel>

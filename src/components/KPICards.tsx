@@ -1,6 +1,6 @@
 "use client"
 import type { KPIData } from "@/lib/types"
-import { BigNumber, CardArrow, DeltaPill, StatTile } from "@/components/ui"
+import { BigNumber, DeltaPill, StatTile } from "@/components/ui"
 
 function fmt(n: number, decimals = 0): string {
   return n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
@@ -65,7 +65,6 @@ function KPICard({
   sub,
   valueColor,
   delta,
-  href,
 }: {
   title: string
   icon: React.ReactNode
@@ -74,9 +73,9 @@ function KPICard({
   valueColor: string
   accentColor?: string
   delta?: React.ReactNode
-  href?: string
 }) {
-  return <StatTile title={title} icon={icon} value={value} valueColor={valueColor} subHtml={sub} delta={delta} href={href} />
+  // Numbers only: no link to another page (owner, 17 Dec 2026: "all same buttons but different places"; the menu has them)
+  return <StatTile title={title} icon={icon} value={value} valueColor={valueColor} subHtml={sub} delta={delta} />
 }
 
 // The bright hero card (net profit), like a "total balance" card
@@ -84,11 +83,11 @@ function HeroCard({ data, cmp, prevData, txnLabel, cmpLabel }: { data: KPIData; 
   const margin = data.revenue > 0 ? (data.profit / data.revenue) * 100 : 0
   const chip = "text-[12px] font-medium px-2.5 py-[3px] rounded-full whitespace-nowrap"
   return (
-    <a href="/profit-loss" className="hero-card card-pad group col-span-2 flex flex-col h-full" style={{ textDecoration: "none" }}>
+    // one place: Profit & Loss is in the menu, so this card is numbers only (owner, 17 Dec 2026)
+    <div className="hero-card card-pad col-span-2 flex flex-col h-full">
       {/* Same title row as every other card */}
       <div className="relative z-[1] flex items-center justify-between gap-3 h-8">
         <span className="text-[15px] font-medium tracking-[-0.01em]">Net profit</span>
-        <CardArrow />
       </div>
       <div className="relative z-[1] pt-5">
         <BigNumber value={`${data.profit < 0 ? "−" : ""}€${fmt(Math.abs(data.profit), 2)}`} className="block text-[clamp(40px,4vw,60px)]" />
@@ -100,7 +99,7 @@ function HeroCard({ data, cmp, prevData, txnLabel, cmpLabel }: { data: KPIData; 
           {txnLabel && <span className="text-[12px] opacity-60 ml-auto" dangerouslySetInnerHTML={{ __html: txnLabel.replace(/^ · /, "") }} />}
         </div>
       </div>
-    </a>
+    </div>
   )
 }
 
@@ -146,7 +145,6 @@ export function KPICards({
         valueColor="var(--text)"
         accentColor="#4E6AA7"
         delta={<Delta current={c.revenue} previous={prevData?.revenue ?? null} label={cmpLabel} />}
-        href="/daily-report"
       />
       <KPICard
         title="Ad spend"
@@ -156,7 +154,6 @@ export function KPICards({
         valueColor="var(--text)"
         accentColor="#E8456B"
         delta={<Delta current={c.spend} previous={prevData?.spend ?? null} label={cmpLabel} invert />}
-        href="/profit-loss"
       />
       <KPICard
         title="AOV"
@@ -166,7 +163,6 @@ export function KPICards({
         valueColor="var(--text)"
         accentColor="#4E6AA7"
         delta={c.orders > 0 && prevData && prevData.orders > 0 ? <Delta current={c.revenue / c.orders} previous={prevData.revenue / prevData.orders} label={cmpLabel} /> : undefined}
-        href="/daily-report"
       />
       <KPICard
         title="ROAS"
@@ -178,7 +174,6 @@ export function KPICards({
         valueColor={roasColor}
         accentColor={roasColor === "var(--green)" ? "#30d158" : roasColor === "var(--orange)" ? "#D4903A" : "#ff453a"}
         delta={<Delta current={c.roas} previous={prevData?.roas ?? null} label={cmpLabel} />}
-        href="/google-scaling"
       />
       <KPICard
         title="Refund rate"
@@ -188,7 +183,6 @@ export function KPICards({
         valueColor={refundColor}
         accentColor={refundColor === "var(--green)" ? "#30d158" : "#ff453a"}
         delta={<Delta current={c.refundRate} previous={prevData?.refundRate ?? null} label={cmpLabel} invert />}
-        href="/refunds"
       />
       <KPICard
         title="CVR"
@@ -209,7 +203,6 @@ export function KPICards({
         valueColor="var(--orange)"
         accentColor="#D4903A"
         delta={prevData && c.revenue > 0 && prevData.revenue > 0 ? <Delta current={c.cogsPercent} previous={prevData.cogsPercent} label={cmpLabel ? `COGS % of revenue ${cmpLabel}` : undefined} invert /> : undefined}
-        href="/supplier-costs"
       />
     </div>
   )

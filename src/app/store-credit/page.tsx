@@ -56,7 +56,7 @@ export default function StoreCreditPage() {
 
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fStatus, setFStatus] = useState<FilterValue>(EMPTY_FILTER)
-  // tile filter: only credits logged in the last 30 days
+  // "Period" filter: only credits logged in the last 30 days
   const [onlyRecent, setOnlyRecent] = useState(false)
 
   // deep link: ?show=open, ?show=used or ?show=recent
@@ -183,18 +183,8 @@ export default function StoreCreditPage() {
       .map(([c, v]) => money(v, c))
       .join(" · ") || "—"
   const open = rows.filter((r) => r.status === "issued")
-
-  const jump = () => setTimeout(() => document.getElementById("credits-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
-  const statusOn = (v: string) => fStatus.mode === "include" && fStatus.values.length === 1 && fStatus.values[0] === v
-  const statusTile = (v: string) => ({
-    active: statusOn(v),
-    onClick: () => { if (statusOn(v)) setFStatus(EMPTY_FILTER); else { setOnlyRecent(false); setFStatus({ mode: "include", values: [v] }); jump() } },
-  })
-  const recentTile = {
-    active: onlyRecent,
-    onClick: () => { if (onlyRecent) setOnlyRecent(false); else { setFStatus(EMPTY_FILTER); setOnlyRecent(true); jump() } },
-  }
+  // one place: tiles are numbers only; "last 30 days" is the Period filter and Not used / Used the Status filter
+  // in the filter row (owner, 17 Dec 2026)
 
   return (
     <PageShell
@@ -202,10 +192,10 @@ export default function StoreCreditPage() {
       breadcrumb="Customer Service → Store Credit"
       description="Store credit we gave instead of a refund. 1. Make the credit (gift card or code) in Shopify. 2. Log it here."
       stats={[
-        { label: "Logged (last 30 days)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length), sub: hint(onlyRecent), ...recentTile },
-        { label: "Value given (last 30 days)", value: loading ? "—" : sumBy(rows.filter((r) => r.issue_date >= since)), sub: hint(onlyRecent), ...recentTile },
-        { label: "Not used yet", value: loading ? "—" : String(open.length), sub: loading ? undefined : `${sumBy(open)} · ${hint(statusOn("issued"))}`, ...statusTile("issued") },
-        { label: "Used", value: loading ? "—" : String(rows.filter((r) => r.status === "used").length), sub: hint(statusOn("used")), ...statusTile("used") },
+        { label: "Logged (last 30 days)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length) },
+        { label: "Value given (last 30 days)", value: loading ? "—" : sumBy(rows.filter((r) => r.issue_date >= since)) },
+        { label: "Not used yet", value: loading ? "—" : String(open.length), sub: loading ? undefined : sumBy(open) },
+        { label: "Used", value: loading ? "—" : String(rows.filter((r) => r.status === "used").length) },
       ]}
     >
       {loadError && <Notice tone="error">Couldn&apos;t load the store credit log: {loadError}</Notice>}
@@ -280,10 +270,10 @@ export default function StoreCreditPage() {
         </div>
       </Panel>
 
-      <div id="credits-list" />
       <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{filtered.length} credits{onlyRecent ? " · last 30 days" : ""}</span>}>
         <FilterSelect label="Store" options={STORES} value={fStore} onChange={setFStore} />
         <FilterSelect label="Status" options={[{ value: "issued", label: "Not used yet" }, { value: "used", label: "Used" }, { value: "expired", label: "Expired" }]} value={fStatus} onChange={setFStatus} />
+        <PillSelect label="Period" value={onlyRecent ? "30" : "all"} onChange={(v) => setOnlyRecent(v === "30")} options={[{ value: "all", label: "All time" }, { value: "30", label: "Last 30 days" }]} />
       </FilterBar>
 
       {loading && rows.length === 0 ? (

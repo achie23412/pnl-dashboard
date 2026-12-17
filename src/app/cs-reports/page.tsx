@@ -3,11 +3,11 @@
 // A "case" is one logged refund or store credit. "Kept the sale" = the customer took
 // store credit or a partial refund instead of a full refund (the funnel worked).
 import { useEffect, useMemo, useRef, useState } from "react"
-import Link from "next/link"
 import { db } from "@/lib/db-client"
 import { useLiveReload } from "@/lib/live"
 import { PageShell } from "@/components/PageShell"
-import { PillSelect } from "@/components/PillSelect"
+import { PillSelect, FilterBar } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { SHOPIFY_STORES } from "@/lib/constants"
@@ -227,9 +227,7 @@ export default function CSReportsPage() {
     }).reverse()
   }, [cases, days])
   const maxWeek = Math.max(1, ...weeks.map((w) => w.n))
-  // Tiles are totals, so a click jumps to the section that breaks them down
-  const jumpTo = (id: string) => () => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })
-  const canJump = !loading && cases.length > 0
+  // one place (owner, 17 Dec 2026): tiles are numbers only (no click to jump), and Store / Period sit in the filter row
 
   return (
     <PageShell
@@ -237,37 +235,32 @@ export default function CSReportsPage() {
       breadcrumb="Customer Service → Reports"
       description="What CS handled. One case = one refund or store credit. See cases per reason, store, product type and team member. “Kept the sale” = the customer took store credit or a partial refund, not a full refund."
       stats={[
-        { label: `Cases (last ${days} days)`, value: loading ? "—" : String(cases.length), sub: `${unloggedN ? `${unloggedN} without a reason yet` : "all logged by CS"}${canJump ? " · Click to see per week" : ""}`, onClick: canJump ? jumpTo("cs-weeks") : undefined },
-        { label: "Kept the sale", value: loading ? "—" : loggedCases ? pct(kept, loggedCases) : "—", sub: `${loggedCases ? `${kept} of ${loggedCases} logged cases` : "needs logged cases"}${canJump ? " · Click to see per reason and store" : ""}`, color: loggedCases ? (kept / loggedCases >= 0.5 ? "var(--green)" : "var(--orange)") : undefined, onClick: canJump ? jumpTo("cs-breakdowns") : undefined },
-        { label: "Most common reason", value: loading ? "—" : topLogged ? reasonLabel(topLogged.key) : "—", sub: `${topLogged ? `${topLogged.cases} cases` : "needs logged cases"}${canJump ? " · Click to see all reasons" : ""}`, onClick: canJump ? jumpTo("cs-breakdowns") : undefined },
+        { label: `Cases (last ${days} days)`, value: loading ? "—" : String(cases.length), sub: unloggedN ? `${unloggedN} without a reason yet` : "all logged by CS" },
+        { label: "Kept the sale", value: loading ? "—" : loggedCases ? pct(kept, loggedCases) : "—", sub: loggedCases ? `${kept} of ${loggedCases} logged cases` : "needs logged cases", color: loggedCases ? (kept / loggedCases >= 0.5 ? "var(--green)" : "var(--orange)") : undefined },
+        { label: "Most common reason", value: loading ? "—" : topLogged ? reasonLabel(topLogged.key) : "—", sub: topLogged ? `${topLogged.cases} cases` : "needs logged cases" },
         { label: "Store credit used", value: loading ? "—" : creditsInPeriod.length ? `${used} / ${creditsInPeriod.length}` : "—", sub: "of the credits given in this period" },
       ]}
-      actions={
-        <>
-          <FilterSelect label="Store" options={Object.keys(SHOPIFY_STORES)} value={stores} onChange={setStores} />
-          <PillSelect label="Period" value={days} onChange={setDays} options={[{ value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]} align="right" />
-        </>
-      }
     >
+      <FilterBar>
+        <FilterSelect label="Store" options={Object.keys(SHOPIFY_STORES)} value={stores} onChange={setStores} />
+        <PillSelect label="Period" value={days} onChange={setDays} options={[{ value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]} />
+      </FilterBar>
       {error && <Notice tone="error">Couldn&apos;t load the CS log: {error}</Notice>}
       {loading ? (
         <Loading>Loading CS cases…</Loading>
       ) : cases.length === 0 ? (
         <EmptyState title="No cases logged in this period">
-          No refunds in Shopify and nothing logged in this period. This report fills up when CS logs refunds on <Link href="/refunds" className="underline">Refunds</Link> and credits on{" "}
-          <Link href="/store-credit" className="underline">Store Credit</Link>. Refunds as a % of revenue are on the{" "}
-          <Link href="/refund-report" className="underline">Refund Report</Link>.
+          {/* one place: Refunds, Store Credit and Refund Report are in the sidebar, so no plain links here (owner, 17 Dec 2026) */}
+          No refunds in Shopify and nothing logged in this period. This report fills up when CS logs refunds on Refunds and credits on Store Credit. Refunds as a % of revenue are on the Refund Report.
         </EmptyState>
       ) : (
         <>
           {unloggedN > 0 && (
             <Notice tone="warning">
-              {unloggedN} refund{unloggedN !== 1 ? "s" : ""} in Shopify {unloggedN !== 1 ? "have" : "has"} no reason logged yet. Log them on the{" "}
-              <Link href="/refund-report" className="underline">Refund Report</Link> (button &quot;Log it&quot;). Then this report can show why.
+              {unloggedN} refund{unloggedN !== 1 ? "s" : ""} in Shopify {unloggedN !== 1 ? "have" : "has"} no reason logged yet. Log them on the Refund Report (button &quot;Log it&quot;). Then this report can show why.
             </Notice>
           )}
-          <div id="cs-weeks" />
-          <Panel title="Cases per week" sub="Green = sale kept (credit or partial refund). Red = full refund. Grey = no reason logged yet." className="mb-4">
+          <Panel title="Cases per week" className="mb-4">
             <div className="flex items-end gap-2 h-[110px]">
               {weeks.map((w) => (
                 <div key={w.label} className="flex-1 flex flex-col items-center gap-1">
@@ -281,8 +274,9 @@ export default function CSReportsPage() {
                 </div>
               ))}
             </div>
+            <More label="Colours" className="mt-2">Green = sale kept (credit or partial refund). Red = full refund. Grey = no reason logged yet.</More>
           </Panel>
-          <div id="cs-breakdowns" className="grid lg:grid-cols-2 mb-4 gap-std">
+          <div className="grid lg:grid-cols-2 mb-4 gap-std">
             <Breakdown title="By reason" rows={byReason} label={reasonName} />
             <Breakdown title="By store" sub="Refunds as a % of revenue: see the Refund Report." rows={byStore} label={(k) => k} />
           </div>

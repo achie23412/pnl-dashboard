@@ -3,7 +3,8 @@ import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { confirmTwice } from "@/lib/feed-confirm"
@@ -211,15 +212,6 @@ export default function PriceLadderPage() {
     return true
   })
 
-  const jump = () => setTimeout(() => document.getElementById("ladders-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
-  const statusOn = (v: string) => filterStatus.mode === "include" && filterStatus.values.length === 1 && filterStatus.values[0] === v
-  const statusTile = (v: string) => ({
-    sub: hint(statusOn(v)),
-    active: statusOn(v),
-    onClick: () => { if (statusOn(v)) setFilterStatus(EMPTY_FILTER); else { setOnlyReady(false); setFilterStatus({ mode: "include", values: [v] }); jump() } },
-  })
-
   const money = (n: number, store: string) =>
     `${CURRENCY_SIGN[STORE_CURRENCY[store] || "EUR"] || "€"}${n.toFixed(2)}`
 
@@ -256,20 +248,11 @@ export default function PriceLadderPage() {
       breadcrumb="Front End → Price Ladder"
       description="Raise a price in small steps, not one big jump. After 7 full days on a price the orders are checked each morning (coach Kevin: wait, not too fast). Orders held (drop under 15%, or up) → the next step goes to Shopify by itself in the 07:45 run, first in the day and within the 15% feed target. Bigger drop → it stays. Pause a ladder to stop it."
       stats={[
-        { label: "Active ladders", value: summary ? String(summary.active) : "—", ...statusTile("active") },
-        {
-          label: "Ready for next step", value: summary ? String(summary.ready) : "—", color: summary && summary.ready > 0 ? "var(--green)" : undefined,
-          sub: hint(onlyReady), active: onlyReady,
-          onClick: () => { if (onlyReady) setOnlyReady(false); else { setFilterStatus(EMPTY_FILTER); setOnlyReady(true); jump() } },
-        },
-        { label: "Completed", value: summary ? String(summary.completed) : "—", ...statusTile("completed") },
+        // Numbers only (owner, 17 Dec 2026): status is filtered in the filter row, "Ready for next step" with "Show"
+        { label: "Active ladders", value: summary ? String(summary.active) : "—" },
+        { label: "Ready for next step", value: summary ? String(summary.ready) : "—", color: summary && summary.ready > 0 ? "var(--green)" : undefined },
+        { label: "Completed", value: summary ? String(summary.completed) : "—" },
       ]}
-      actions={
-        <div className="flex gap-2">
-          <Button onClick={handleShowForm}>{showForm ? "Cancel" : "New ladder"}</Button>
-          <Button onClick={() => fetchLadders()} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>
-        </div>
-      }
     >
       <FeedLimitBar />
       {setupNeeded && (
@@ -280,9 +263,24 @@ export default function PriceLadderPage() {
 
       {error && <Notice tone="error">{error}</Notice>}
 
+      <div id="ladders-table" />
+      {/* Filter row; New ladder and Refresh are tools for the whole list, so they sit on its right (owner, 17 Dec 2026) */}
+      <FilterBar right={
+        <>
+          <Button size="sm" onClick={handleShowForm}>{showForm ? "Cancel" : "New ladder"}</Button>
+          <Button size="sm" onClick={() => fetchLadders()} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>
+        </>
+      }>
+        <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
+        <FilterSelect label="Status" options={statuses} value={filterStatus} onChange={setFilterStatus} />
+        {/* one place: this filter used to be the "Ready for next step" tile (owner, 17 Dec 2026) */}
+        <PillSelect label="Show" value={onlyReady ? "ready" : "all"} onChange={(v) => setOnlyReady(v === "ready")}
+          options={[{ value: "all", label: "All ladders" }, { value: "ready", label: "Ready for next step", count: summary?.ready }]} />
+      </FilterBar>
+
       {/* New Ladder form */}
       {showForm && (
-        <Panel title="New price ladder" sub="1. Pick a store and product. 2. Type the target price. The steps are made for you, with .95 endings.">
+        <Panel title="New price ladder" sub="Pick a store and product, then type the target price. The steps are made for you, with .95 endings." className="mb-4">
           <div className="flex flex-wrap gap-3 items-end">
             <div>
               <label className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Store</label>
@@ -350,24 +348,17 @@ export default function PriceLadderPage() {
         </Panel>
       )}
 
-      <div id="ladders-table" />
-      <FilterBar>
-        <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
-        <FilterSelect label="Status" options={statuses} value={filterStatus} onChange={setFilterStatus} />
-      </FilterBar>
-
       {loading && !ladders.length && <Loading>Loading price ladders…</Loading>}
 
-      {/* How it works */}
+      {/* How it works: folded (owner, 17 Dec 2026: "to many text") */}
       {!loading && ladders.length > 0 && (
-        <Panel className="mb-4" title="How it works" sub="Steps go to Shopify by themselves, but only after 7 days on a price and only if orders held. Pause or Cancel a ladder to stop it.">
-          <div className="flex flex-wrap gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-            <Badge tone="green">1. Create a ladder: start price → target price</Badge>
-            <Badge tone="blue">2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency)</Badge>
-            <Badge tone="amber">3. After 7 full days on a price, each morning at 07:45: orders per day on this step vs the step before. Drop under 15% (or up) = the next step goes to Shopify by itself, within the 15% target. Bigger drop = it stays on this price</Badge>
-            <Badge tone="grey">4. Next step here moves it now instead (same as the morning run). Every variant gets the new price; compare-at moves with the price (same % off, max 70% off)</Badge>
-          </div>
-        </Panel>
+        <More className="mb-3">
+          <div>Steps go to Shopify by themselves, but only after 7 days on a price and only if orders held. Pause or Cancel a ladder to stop it.</div>
+          <div>1. Create a ladder: start price → target price.</div>
+          <div>2. Steps are made for you (.95 endings, at most 6 prices from start to target, in the store&apos;s own currency).</div>
+          <div>3. After 7 full days on a price, each morning at 07:45: orders per day on this step vs the step before. Drop under 15% (or up) = the next step goes to Shopify by itself, within the 15% target. Bigger drop = it stays on this price.</div>
+          <div>4. Next step here moves it now instead (same as the morning run). Every variant gets the new price; compare-at moves with the price (same % off, max 70% off).</div>
+        </More>
       )}
 
       {/* Ladders table */}
@@ -549,7 +540,7 @@ export default function PriceLadderPage() {
       )}
 
       {!loading && ladders.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No ladders match these filters">Remove the store or status filter{onlyReady ? ", or click the Ready tile again" : ""}.</EmptyState>
+        <EmptyState title="No ladders match these filters">Remove the store or status filter{onlyReady ? ", or set Show to All ladders" : ""}.</EmptyState>
       )}
 
       {!loading && ladders.length === 0 && !error && !setupNeeded && (

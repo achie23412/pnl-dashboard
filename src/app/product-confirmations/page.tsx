@@ -104,19 +104,6 @@ export default function ProductConfirmationsPage() {
     shipped: items.filter(i => i.status === "shipped").length,
   }
 
-  // Click a tile → the list shows exactly those (click again = all)
-  const tile = (v: "pending" | "replied" | "shipped") => ({
-    sub: filter === v ? "Showing only these · click again for all" : "Click to see only these",
-    active: filter === v,
-    onClick: () => {
-      if (filter === v) setFilter("all")
-      else {
-        setFilter(v)
-        setTimeout(() => document.getElementById("confirmations-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-      }
-    },
-  })
-
   const INPUT = "w-full px-2.5 py-1.5 rounded-md text-[12.5px] bg-[rgba(255,255,255,0.06)] border border-[rgba(255,255,255,0.1)] focus:border-[rgba(10,132,255,0.5)] outline-none"
 
   return (
@@ -124,18 +111,31 @@ export default function ProductConfirmationsPage() {
       title="Product Confirmations"
       breadcrumb="Supply Chain / Product Confirmations"
       description="To-do list: supplier questions (ShipGoods or USAdrop) about a product that need our reply. 1. Add the question. 2. Write down your reply here (it is not sent to the supplier: send it yourself in Slack or email). 3. Mark it shipped."
-      stats={[
-        { label: "Total", value: String(counts.all), sub: filter === "all" ? undefined : "Click to see all", active: filter === "all", onClick: () => setFilter("all") },
-        { label: "Waiting for reply", value: String(counts.pending), color: counts.pending > 0 ? "var(--red)" : "var(--green)", ...tile("pending") },
-        { label: "Replied", value: String(counts.replied), color: "var(--green)", ...tile("replied") },
-        { label: "Shipped", value: String(counts.shipped), ...tile("shipped") },
-      ]}
-      actions={
-        <Button onClick={() => setShowForm(!showForm)}>
-          {showForm ? "Cancel" : "+ Add question"}
-        </Button>
-      }
     >
+      {/* one place (owner, 17 Dec 2026): the Total / Waiting / Replied / Shipped tiles only repeated the tab counts below,
+          so they are left out; the tabs filter the list. "Add question" is a tool for the whole list: right of the tabs. */}
+      <div id="confirmations-list" className="flex gap-2 mb-4 flex-wrap items-center">
+        {(["all", "pending", "replied", "shipped"] as const).map(f => (
+          <button
+            key={f}
+            onClick={() => setFilter(f)}
+            className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors"
+            style={{
+              background: filter === f ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.05)",
+              color: filter === f ? "#cfe6ff" : f === "pending" && counts.pending > 0 ? "var(--red)" : "var(--text-muted)",
+              border: `1px solid ${filter === f ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.08)"}`,
+            }}
+          >
+            {f.charAt(0).toUpperCase() + f.slice(1)} ({counts[f]})
+          </button>
+        ))}
+        <span className="ml-auto">
+          <Button size="sm" onClick={() => setShowForm(!showForm)}>
+            {showForm ? "Cancel" : "+ Add question"}
+          </Button>
+        </span>
+      </div>
+
       {/* Add form */}
       {showForm && (
         <Panel title="Add a supplier question" className="mb-4">
@@ -172,24 +172,6 @@ export default function ProductConfirmationsPage() {
           </form>
         </Panel>
       )}
-
-      {/* Filter tabs */}
-      <div id="confirmations-list" className="flex gap-2 mb-4 flex-wrap">
-        {(["all", "pending", "replied", "shipped"] as const).map(f => (
-          <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors"
-            style={{
-              background: filter === f ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.05)",
-              color: filter === f ? "#cfe6ff" : "var(--text-muted)",
-              border: `1px solid ${filter === f ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.08)"}`,
-            }}
-          >
-            {f.charAt(0).toUpperCase() + f.slice(1)} ({counts[f]})
-          </button>
-        ))}
-      </div>
 
       {/* Items list */}
       {loading ? (

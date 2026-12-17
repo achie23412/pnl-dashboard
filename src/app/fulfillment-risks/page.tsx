@@ -2,7 +2,8 @@
 import { Fragment, useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
@@ -89,12 +90,7 @@ export default function FulfillmentRisksPage() {
     const v = new URLSearchParams(window.location.search).get("show")
     if (v === "high" || v === "medium") setRiskFilter(v)
   }, [])
-  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const tile = (v: "high" | "medium") => ({
-    sub: riskFilter === v ? "Showing only these · click again for all" : "Click to see only these",
-    active: riskFilter === v,
-    onClick: () => { if (riskFilter === v) setRiskFilter("all"); else { setRiskFilter(v); jump("risk-products") } },
-  })
+  // one place: tiles are numbers only; the risk level is the Risk filter above the product list (owner, 17 Dec 2026)
 
   const filtered = products.filter((p) => {
     if (riskFilter === "all") return true
@@ -117,9 +113,9 @@ export default function FulfillmentRisksPage() {
       breadcrumb="Supply Chain → Fulfillment Risks"
       description="Products and stores that may cause shipping problems: low stock, wrong addresses, stuck orders, products not updated for a long time. Data from ShipGoods."
       stats={[
-        { label: "High risk products", value: loading ? "—" : String(highCount), ...tile("high") },
-        { label: "Medium risk products", value: loading ? "—" : String(medCount), ...tile("medium") },
-        { label: "Issue rate (last 30 days)", value: loading ? "—" : `${issueRate}%`, sub: "Click to see it per store", onClick: () => jump("store-health") },
+        { label: "High risk products", value: loading ? "—" : String(highCount) },
+        { label: "Medium risk products", value: loading ? "—" : String(medCount) },
+        { label: "Issue rate (last 30 days)", value: loading ? "—" : `${issueRate}%` },
         { label: "ShipGoods balance", value: summary ? `$${summary.balance_usd.toFixed(2)}` : "—" },
       ]}
       actions={
@@ -177,7 +173,6 @@ export default function FulfillmentRisksPage() {
       )}
 
       {/* Store risk summary */}
-      <div id="store-health" />
       {summary && Object.keys(summary.stores).length > 0 && (
         <Panel title="Shipping health per store" pad={false}>
           <table className="w-full text-[12.5px]">
@@ -286,7 +281,6 @@ export default function FulfillmentRisksPage() {
       )}
 
       {/* Product risk table */}
-      <div id="risk-products" />
       {!loading && products.length > 0 && (
         <>
           <FilterBar
@@ -296,21 +290,16 @@ export default function FulfillmentRisksPage() {
               </span>
             }
           >
-            <div className="flex gap-1">
-              {(["all", "high", "medium"] as const).map((r) => (
-                <button
-                  key={r}
-                  onClick={() => setRiskFilter(r)}
-                  className="px-2 py-0.5 rounded text-[11.5px] transition-colors"
-                  style={{
-                    background: riskFilter === r ? "rgba(255,255,255,0.1)" : "transparent",
-                    color: riskFilter === r ? "var(--text)" : "var(--text-muted)",
-                  }}
-                >
-                  {r === "all" ? "All" : r.charAt(0).toUpperCase() + r.slice(1)}
-                </button>
-              ))}
-            </div>
+            <PillSelect
+              label="Risk"
+              value={riskFilter}
+              onChange={(v) => setRiskFilter(v === "high" || v === "medium" ? v : "all")}
+              options={[
+                { value: "all", label: "All" },
+                { value: "high", label: "High", count: highCount },
+                { value: "medium", label: "Medium", count: medCount },
+              ]}
+            />
           </FilterBar>
 
           <Panel title="Products at risk" pad={false}>
@@ -385,11 +374,11 @@ export default function FulfillmentRisksPage() {
         </Notice>
       )}
 
-      <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
+      <More label="How risk is worked out">
         <div>• Risk is based on stock and on when ShipGoods last updated the product.</div>
         <div>• High risk: out of stock, or 5 units or less. Medium risk: 20 units or less, or not updated for 30+ days.</div>
         <div>• Issue rate = (wrong addresses + orders waiting to be processed) ÷ all orders in the last 30 days.</div>
-      </div>
+      </More>
     </PageShell>
   )
 }

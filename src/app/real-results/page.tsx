@@ -8,6 +8,7 @@ import { STOPPED_STORES } from "@/lib/constants"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, Button, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
+import { More } from "@/components/Section"
 import {
   DEPARTMENTS, DEPT_LABEL, AUTO_LABEL, STORE_LABEL, INCOME_STORES, compute, sortBill, lineAmount, parseAmounts, amountsText, scopedDash, notForScope, offForScope, emptyMonth, november2026, newId,
   type MonthData, type AutoNumbers, type CostLine, type DeptKey, type GoalLast, type GoalNext,
@@ -123,7 +124,11 @@ export default function RealResultsPage() {
       </FilterBar>
       {scope && c && (
         <Notice tone="info">
-          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Bills that are €0 for these stores (for example Meta and TikTok ads when only Google stores are picked) are hidden. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Every other bill counts at its full price, never split over the stores. A bill named for one store (for example &quot;Shopify hold plan (Susan &amp; Allen, Carter &amp; Collins)&quot;) is switched off when none of its stores is picked; switch it on to count it anyway. Clear the store filter to change amounts.
+          Showing {scope.map((st) => STORE_LABEL[st] || st).join(", ")} only. Clear the store filter to change amounts.
+          {/* Owner, 17 Dec 2026 ("to many text"): the rules for a store filter open on a click */}
+          <More className="mt-1">
+            Bills that are €0 for these stores (for example Meta and TikTok ads when only Google stores are picked) are hidden. Ad spend, cost of goods, refunds, payment and media buyer fees follow each store&apos;s own dashboard numbers. Every other bill counts at its full price, never split over the stores. A bill named for one store (for example &quot;Shopify hold plan (Susan &amp; Allen, Carter &amp; Collins)&quot;) is switched off when none of its stores is picked; switch it on to count it anyway.
+          </More>
         </Notice>
       )}
 

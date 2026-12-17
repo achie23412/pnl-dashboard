@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS, STOPPED_STORES } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
@@ -65,7 +65,7 @@ export default function OrderIssuesPage() {
   const [error, setError] = useState("")
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterStatus, setFilterStatus] = useState<FilterValue>(EMPTY_FILTER)
-  // tile filters: only stuck orders (waiting over 48h), only orders waiting for a price quote
+  // "Show" filter: only stuck orders (waiting over 48h), only orders waiting for a price quote
   const [onlyStuck, setOnlyStuck] = useState(false)
   const [onlyQuote, setOnlyQuote] = useState(false)
 
@@ -119,10 +119,10 @@ export default function OrderIssuesPage() {
   const quoteCount = orders.filter((o) => o.quote_pending).length
   const addressCount = orders.filter((o) => o.status === "address_error").length
 
-  const onlyAddress = filterStatus.mode === "include" && filterStatus.values.length === 1 && filterStatus.values[0] === "address_error"
-  const jump = () => setTimeout(() => document.getElementById("issues-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
-  const clearTiles = () => { setOnlyStuck(false); setOnlyQuote(false); if (onlyAddress) setFilterStatus(EMPTY_FILTER) }
+  // one place: the tiles are numbers only; Stuck / Waiting for quote are picked in the "Show" filter, address errors in
+  // the Status filter (owner, 17 Dec 2026)
+  const show = onlyStuck ? "stuck" : onlyQuote ? "quote" : "all"
+  const setShow = (v: string) => { setOnlyStuck(v === "stuck"); setOnlyQuote(v === "quote") }
 
   return (
     <PageShell
@@ -131,19 +131,10 @@ export default function OrderIssuesPage() {
       breadcrumb="Supply Chain → Order Issues"
       description="ShipGoods orders with a problem: wrong address, stuck in processing, or waiting for a price quote. Only LUMEGLASSES ships through ShipGoods now (Blinky stopped on 26 Nov 2026)."
       stats={[
-        { label: "Open issues", value: summary ? String(orders.length) : "—", sub: "Click to see all", onClick: () => { clearTiles(); jump() } },
-        {
-          label: "Address errors", value: summary ? String(addressCount) : "—", sub: hint(onlyAddress), active: onlyAddress,
-          onClick: () => { if (onlyAddress) setFilterStatus(EMPTY_FILTER); else { setOnlyStuck(false); setOnlyQuote(false); setFilterStatus({ mode: "include", values: ["address_error"] }); jump() } },
-        },
-        {
-          label: "Stuck (over 48h)", value: summary ? String(stuck) : "—", sub: hint(onlyStuck), active: onlyStuck,
-          onClick: () => { if (onlyStuck) setOnlyStuck(false); else { if (onlyAddress) setFilterStatus(EMPTY_FILTER); setOnlyQuote(false); setOnlyStuck(true); jump() } },
-        },
-        {
-          label: "Waiting for quote", value: summary ? String(quoteCount) : "—", sub: hint(onlyQuote), active: onlyQuote,
-          onClick: () => { if (onlyQuote) setOnlyQuote(false); else { if (onlyAddress) setFilterStatus(EMPTY_FILTER); setOnlyStuck(false); setOnlyQuote(true); jump() } },
-        },
+        { label: "Open issues", value: summary ? String(orders.length) : "—" },
+        { label: "Address errors", value: summary ? String(addressCount) : "—" },
+        { label: "Stuck (over 48h)", value: summary ? String(stuck) : "—" },
+        { label: "Waiting for quote", value: summary ? String(quoteCount) : "—" },
       ]}
       actions={
         <Button onClick={() => fetchData(false, true)} disabled={loading}>
@@ -167,6 +158,7 @@ export default function OrderIssuesPage() {
       >
         <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
         <FilterSelect label="Status" options={statuses} value={filterStatus} onChange={setFilterStatus} />
+        <PillSelect label="Show" value={show} onChange={setShow} options={[{ value: "all", label: "All" }, { value: "stuck", label: "Stuck (over 48h)", count: stuck }, { value: "quote", label: "Waiting for quote", count: quoteCount }]} />
       </FilterBar>
 
       {error && <Notice tone="error">Couldn&apos;t load order issues: {error}.</Notice>}
@@ -228,7 +220,7 @@ export default function OrderIssuesPage() {
       )}
 
       {!loading && orders.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No issues match these filters">Remove the store or status filter{onlyStuck ? ", or click the Stuck tile again" : onlyQuote ? ", or click the Waiting for quote tile again" : ""}.</EmptyState>
+        <EmptyState title="No issues match these filters">Remove the store or status filter{onlyStuck || onlyQuote ? ", or set Show to All" : ""}.</EmptyState>
       )}
 
       {!loading && orders.length === 0 && !error && (

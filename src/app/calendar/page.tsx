@@ -8,6 +8,7 @@ import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
 import { readCache, writeCache } from "@/lib/cached-state"
 import { Panel, Badge, Button } from "@/components/ui"
+import { More } from "@/components/Section"
 
 type CalendarEvent = {
   id?: string
@@ -214,21 +215,12 @@ export default function CalendarPage() {
               />
             </div>
           </div>
+          {/* "Save event", not a second "Add event": the button at the top opens this form (owner, 17 Dec 2026) */}
           <Button variant="primary" onClick={handleAdd} disabled={saving || !addForm.date || !addForm.label}>
-            {saving ? "Saving…" : "Add event"}
+            {saving ? "Saving…" : "Save event"}
           </Button>
         </Panel>
       )}
-
-      {/* Legend */}
-      <div className="flex flex-wrap gap-2 mb-4">
-        {Object.entries(TYPE_COLORS).map(([key, val]) => (
-          <div key={key} className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11.5px]" style={{ background: val.bg, color: val.text }}>
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: val.text }} />
-            {val.label}
-          </div>
-        ))}
-      </div>
 
       <TodoPanel events={allEvents} onCustomChange={setCustomTodos} />
 
@@ -283,6 +275,17 @@ export default function CalendarPage() {
             )
           })}
         </div>
+        {/* Legend folded under the month (owner, 17 Dec 2026: "to many text") */}
+        <More label="What the colours mean" className="mt-3">
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(TYPE_COLORS).map(([key, val]) => (
+              <div key={key} className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11.5px]" style={{ background: val.bg, color: val.text }}>
+                <span className="w-1.5 h-1.5 rounded-full" style={{ background: val.text }} />
+                {val.label}
+              </div>
+            ))}
+          </div>
+        </More>
       </div>
 
       {/* Detail panel */}

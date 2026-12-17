@@ -3,6 +3,8 @@
 // so the hours come from the worker's Timeproof calendar, copied and pasted here.
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
+import { More } from "@/components/Section"
+import { PillSelect } from "@/components/PillSelect"
 import { fmtMinutes } from "@/lib/timeproof"
 import { useLiveReload } from "@/lib/live"
 
@@ -112,7 +114,8 @@ export function TimeproofPanel() {
   )
 
   return (
-    <Panel title="OnlineJobs.ph Timeproof" sub="Hours from OnlineJobs.ph next to Hubstaff. A Claude task in your Chrome syncs them every day at 08:00 (stay signed in to OnlineJobs.ph). Pasting still works as a backup." right={right}>
+    // Less text (owner, 17 Dec 2026): one short line under the title; how the sync and the paste work sit behind "How it works"
+    <Panel title="OnlineJobs.ph Timeproof" sub="Hours from OnlineJobs.ph next to Hubstaff." right={right}>
       {/* The extension reads this to connect itself (Owner only, never shown) */}
       {syncKey && <span hidden data-timeproof-sync-key={syncKey} />}
       {syncKey && (
@@ -120,18 +123,17 @@ export function TimeproofPanel() {
           <Badge tone={syncAgeH != null && syncAgeH < 30 ? "green" : "amber"}>
             {syncAgeH == null ? "Auto-sync: no hours yet" : syncAgeH < 30 ? `Auto-sync OK · last ${Math.round(syncAgeH)} hours ago` : `Last sync ${Math.round(syncAgeH / 24)} days ago`}
           </Badge>
-          <span>
-            Daily sync at 08:00: a Claude task opens each worker&apos;s Timeproof in your Chrome. It needs: Mac on, Claude app open, signed in to OnlineJobs.ph. Other option: the <b>Timeproof sync</b> extension (<a className="underline" href="/timeproof-sync-extension.zip" download>download</a>).
-          </span>
         </div>
       )}
       {showImport && (
         <div className="mb-3 rounded-lg p-3" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
-          <ol className="text-[11.5px] mb-2 list-decimal pl-4 space-y-0.5" style={{ color: "var(--text-muted)" }}>
-            <li>On OnlineJobs.ph, open <b>My Account → Your Workers → Show Timeproof</b> for the worker and pick the month.</li>
-            <li>Press <b>Cmd+A</b>, then <b>Cmd+C</b>, and paste the whole page below. Lines like <code>2026-11-01 08:55</code> work too.</li>
-            <li>Click <b>Read paste</b>, check the days, then <b>Save</b>. Saving again replaces the same days.</li>
-          </ol>
+          <More label="How to copy the hours" className="mb-2">
+            <ol className="list-decimal pl-4 space-y-0.5">
+              <li>On OnlineJobs.ph, open <b>My Account → Your Workers → Show Timeproof</b> for the worker and pick the month.</li>
+              <li>Press <b>Cmd+A</b>, then <b>Cmd+C</b>, and paste the whole page below. Lines like <code>2026-11-01 08:55</code> work too.</li>
+              <li>Click <b>Read paste</b>, check the days, then <b>Save</b>. Saving again replaces the same days.</li>
+            </ol>
+          </More>
           <textarea value={text} onChange={(e) => { setText(e.target.value); setPreview(null) }} rows={6} placeholder="Paste the Timeproof calendar here" className="w-full px-2 py-1.5 rounded-md text-[12.5px] font-mono" style={box} />
           <div className="flex flex-wrap items-center gap-2 mt-2">
             <Button size="sm" onClick={read} disabled={busy || !text.trim()}>{busy && !preview ? "Reading…" : "Read paste"}</Button>
@@ -164,17 +166,20 @@ export function TimeproofPanel() {
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 mb-2 text-[11.5px]">
+            {/* PillSelect, not a native select (STYLE.md: one look for every control) */}
             {workerNames.length > 1 && (
-              <select value={activeWorker} onChange={(e) => { setWorker(e.target.value); setHsUser("") }} className="px-2 py-1 rounded-md" style={box}>
-                {workerNames.map((w) => <option key={w} value={w}>{w}</option>)}
-              </select>
+              <PillSelect label="Worker" value={activeWorker} onChange={(v) => { setWorker(v); setHsUser("") }} options={workerNames} />
             )}
             {workerNames.length === 1 && <span style={{ color: "var(--text)" }}>{activeWorker}</span>}
             <span style={{ color: "var(--text-dim)" }}>compared with Hubstaff:</span>
-            <select value={hsUser} onChange={(e) => setHsUser(e.target.value ? Number(e.target.value) : "")} className="px-2 py-1 rounded-md" style={box}>
-              <option value="">{matched ? matched.name : "No match"}</option>
-              {data.hubstaff.filter((h) => h.user_id !== matched?.user_id).map((h) => <option key={h.user_id} value={h.user_id}>{h.name}</option>)}
-            </select>
+            <PillSelect
+              value={hsUser === "" ? "" : String(hsUser)}
+              onChange={(v) => setHsUser(v ? Number(v) : "")}
+              options={[
+                { value: "", label: matched ? matched.name : "No match" },
+                ...data.hubstaff.filter((h) => h.user_id !== matched?.user_id).map((h) => ({ value: String(h.user_id), label: h.name })),
+              ]}
+            />
             <span style={{ color: "var(--text-dim)" }}>Last import {new Date(data.workers[activeWorker].imported_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
             {missingDays > 0 && <Badge tone="amber">{missingDays} day{missingDays > 1 ? "s" : ""} not imported</Badge>}
           </div>
@@ -209,11 +214,17 @@ export function TimeproofPanel() {
               </tbody>
             </table>
           </div>
-          <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
-            OnlineJobs.ph shows days in your timezone; Hubstaff uses the worker&apos;s, so hours can shift to the day before or after. Compare the totals. Differences over 30 minutes are amber.
-          </div>
         </>
       )}
+      <More className="mt-2">
+        <div>A Claude task in your Chrome syncs the hours every day at 08:00 (stay signed in to OnlineJobs.ph). Pasting still works as a backup.</div>
+        {syncKey && (
+          <div>
+            Daily sync at 08:00: a Claude task opens each worker&apos;s Timeproof in your Chrome. It needs: Mac on, Claude app open, signed in to OnlineJobs.ph. Other option: the <b>Timeproof sync</b> extension (<a className="underline" href="/timeproof-sync-extension.zip" download>download</a>).
+          </div>
+        )}
+        <div>OnlineJobs.ph shows days in your timezone; Hubstaff uses the worker&apos;s, so hours can shift to the day before or after. Compare the totals. Differences over 30 minutes are amber.</div>
+      </More>
     </Panel>
   )
 }

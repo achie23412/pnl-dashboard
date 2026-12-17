@@ -8,6 +8,7 @@ import Link from "next/link"
 import { fetchSourceProduct, listCollectionProducts } from "@/lib/competitor-scan"
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
 import { PillSelect } from "@/components/PillSelect"
+import { SelectionBar } from "@/components/Section"
 
 // Google stores only (Kopy-style relisting from Google Shopping competitors; Lumé is a Meta store)
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -157,9 +158,9 @@ export function KopyImporter() {
             <label className="text-[11.5px] font-medium block mb-1" style={{ color: "var(--text-muted)" }}>Into store</label>
             <PillSelect fullWidth value={store} onChange={setStore} options={STORES} />
             {room && room.limit > 0 && (
-              <div className="text-[11.5px] mt-1" style={{ color: room.changed >= room.limit ? "var(--red)" : "var(--text-dim)" }}>
-                Google feed today: {room.changed}/{room.limit} products changed (15% target, max 20% per day). Drafts do not count.
-                Publishing does. So publish at most {Math.max(0, room.limit - room.changed)} more today.
+              <div className="text-[11.5px] mt-1" style={{ color: room.changed >= room.limit ? "var(--red)" : "var(--text-dim)" }}
+                title="Google feed: 15% target, max 20% of the feed changed per day. Drafts do not count. Publishing does.">
+                Google feed today: {room.changed}/{room.limit} changed · publish at most {Math.max(0, room.limit - room.changed)} more today
               </div>
             )}
           </div>
@@ -183,13 +184,16 @@ export function KopyImporter() {
                 ]}
               />
               {rule !== "keep" && <input className={`${field} w-20`} style={border} value={ruleValue} onChange={(e) => setRuleValue(e.target.value)} />}
-              {mode === "collection" && (
+            </div>
+            {/* The one selection bar for the ticked products (owner, 17 Dec 2026: "all same buttons but different places") */}
+            <SelectionBar count={selectedCount} className="mb-2"
+              left={mode === "collection" ? (
                 <button className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }} onClick={() => setRows((rs) => rs.map((r) => ({ ...r, selected: !rs.every((x) => x.selected) })))}>select all / none</button>
-              )}
+              ) : undefined}>
               <button disabled={busy || selectedCount === 0} onClick={importSelected} className={btn} style={{ background: "var(--accent)", color: "#fff", opacity: busy || selectedCount === 0 ? 0.5 : 1 }}>
                 {busy ? "Importing…" : `Import ${selectedCount} as draft into ${store}`}
               </button>
-            </div>
+            </SelectionBar>
             <div className="max-h-[360px] overflow-y-auto space-y-1">
               {rows.map((r, i) => (
                 <label key={r.url} className="flex items-center gap-2 text-[11.5px] py-1" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
@@ -223,7 +227,8 @@ export function KopyImporter() {
         </div>
         {queued.length === 0 ? (
           <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>
-            Nothing waiting. Approve products on <Link href="/opportunities" className="underline">Product Ideas</Link> and send them here.
+            {/* one place: Product Ideas is in the step bar (owner, 17 Dec 2026) */}
+            Nothing waiting. Approve products on Product Ideas and send them here.
           </div>
         ) : (
           <div className="space-y-3">
@@ -232,7 +237,8 @@ export function KopyImporter() {
                 <div className="text-[11.5px] mb-1" style={{ color: "var(--text-muted)" }}>
                   <b style={{ color: "var(--text)" }}>{j.store}</b> ·{" "}
                   <a href={safeHref(j.source_url)} target="_blank" rel="noreferrer" className="underline">{j.source_url}</a>
-                  {j.opportunity_id && <> · <Link href="/opportunities" className="underline">opportunity #{j.opportunity_id}</Link></>}
+                  {/* plain text: the link only opened Product Ideas (in the step bar), not this opportunity */}
+                  {j.opportunity_id && <> · opportunity #{j.opportunity_id}</>}
                   {" · "}{j.status}
                 </div>
                 <ImportJobActions job={j} onDone={() => loadJobs()} />

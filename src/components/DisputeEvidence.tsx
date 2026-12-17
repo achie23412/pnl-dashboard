@@ -69,8 +69,8 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
 
   if (!pack || !fields) return (
     <div className="mb-2">
-      <Button size="sm" variant="primary" onClick={build} disabled={busy}>{busy ? "Collecting evidence…" : "Build evidence pack"}</Button>
-      <span className="ml-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>Gets payment checks, addresses, tracking, delivery scans and customer history from Shopify. Then it writes the reply to the dispute.</span>
+      {/* help text on hover, not on the page (owner, 17 Dec 2026: "to many text") */}
+      <Button size="sm" variant="primary" onClick={build} disabled={busy} title="Gets payment checks, addresses, tracking, delivery scans and customer history from Shopify. Then it writes the reply to the dispute.">{busy ? "Collecting evidence…" : "Build evidence pack"}</Button>
       {msg && <div className="mt-2"><Notice tone={msg.tone}>{msg.text}</Notice></div>}
     </div>
   )
@@ -111,8 +111,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
       ) : pack.comms.note ? <div className="text-[11.5px] mb-2" style={{ color: "var(--text-dim)" }}>Customer emails: {pack.comms.note}</div> : null}
 
       <div className="flex flex-wrap items-center gap-2 mb-2">
-        <Button size="sm" variant="primary" onClick={writeWithClaude} disabled={busy || writing}>{writing ? "Claude is writing…" : "Write response with Claude"}</Button>
-        <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Uses only the facts above. Anything missing stays as a [CS: …] line.</span>
+        <Button size="sm" variant="primary" onClick={writeWithClaude} disabled={busy || writing} title="Uses only the facts above. Anything missing stays as a [CS: …] line.">{writing ? "Claude is writing…" : "Write response with Claude"}</Button>
       </div>
 
       {FIELD_LABELS.map((f) => (
@@ -136,7 +135,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
         {pack.canSave && <Button size="sm" variant="primary" onClick={save} disabled={busy || placeholders > 0}>{busy ? "Saving…" : "Save to Shopify (does not submit)"}</Button>}
         <Button size="sm" onClick={copyAll}>Copy texts</Button>
         <Button size="sm" variant="ghost" onClick={build} disabled={busy}>Build again</Button>
-        {pack.adminDisputeUrl && <a href={pack.adminDisputeUrl} target="_blank" rel="noreferrer" className="underline text-[11.5px]" style={{ color: "#64b5ff" }}>Open order in Shopify to submit</a>}
+        {/* one place: the order number on the dispute's row opens this order in Shopify (same link; owner, 17 Dec 2026) */}
         {pack.open && !pack.shopifyEvidence && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Could not read Shopify&apos;s evidence form for this dispute (see the note above). Copy the texts into Shopify yourself.</span>}
       </div>
       {msg && <div className="mt-2"><Notice tone={msg.tone}>{msg.text}</Notice></div>}

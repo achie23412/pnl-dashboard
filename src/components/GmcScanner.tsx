@@ -4,7 +4,7 @@
 // supplier's or a competitor's) or type the listing in by hand.
 import { useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
-import Link from "next/link"
+import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, EmptyState } from "@/components/ui"
 import { checkLiveProduct, type LiveIssue, type LiveProductInput } from "@/lib/gmc-check"
 
@@ -107,10 +107,10 @@ export function GmcScanner() {
             {tab("link", "Paste a product link")}
             {tab("manual", "Type it in")}
           </div>
-          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            Making a listing in &quot;New listings&quot;? That page runs this check for you. Product already live? See{" "}
-            <Link href="/product-actions" className="underline">Product Actions</Link> (shows as Fix listing).
-          </div>
+          {/* Less text, and no plain link to a sidebar page (owner, 17 Dec 2026) */}
+          <More label="When to use this">
+            Making a listing in &quot;New listings&quot;? That tab runs this check for you. Product already live? It shows as Fix listing on Product Actions.
+          </More>
         </div>
 
         {mode === "link" ? (

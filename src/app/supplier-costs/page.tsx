@@ -9,7 +9,6 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue, passesAny } from "@/components/FilterSelect"
 import { ProductLink } from "@/components/ProductLink"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { RelatedPages } from "@/components/RelatedPages"
 import { TRANSACTION_FEE_RATE, breakEvenRoas } from "@/lib/constants"
 import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
@@ -212,12 +211,7 @@ export default function SupplierCostsPage() {
   }
 
   const isOnTarget = (p: SupplierProduct) => p.cogs_pct !== null && p.cogs_pct >= 28 && p.cogs_pct <= 32
-  const jump = () => setTimeout(() => document.getElementById("supplier-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const noStore = !filterStore.values.length
-  const onlyCogs = noStore && !onTarget && filterAlerts.mode === "include" && filterAlerts.values.length === 1 && filterAlerts.values[0] === "cogs"
-  const onlyTarget = noStore && onTarget && !filterAlerts.values.length
-  const showAll = () => { setFilterStore(EMPTY_FILTER); setFilterAlerts(EMPTY_FILTER); setOnTarget(false) }
-  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
+  // Tiles are numbers only (owner, 17 Dec 2026): their filters live in the filter row (Store, Show, Alerts, Sort)
 
   const stores = Array.from(new Set(products.map((p) => p.store)))
   const filtered = products
@@ -253,11 +247,11 @@ export default function SupplierCostsPage() {
       breadcrumb="Finance → Supplier Costs"
       description="COGS (what we pay the supplier) per product. Google stores: the USAdrop price against today's live price (the same as Product Actions); Lumé: ShipGoods. Goal: COGS is 28–32% of the price. Check the alerts below and act on them."
       stats={[
-        { label: "Products", value: summary ? String(summary.products_tracked) : "—", sub: "Click to see all", onClick: () => { showAll(); jump() } },
+        { label: "Products", value: summary ? String(summary.products_tracked) : "—" },
         { label: "Avg COGS per unit (USD)", value: summary ? usd(summary.avg_cogs_unit) : "—" },
-        { label: "COGS% on target", value: loading ? "—" : `${inRange}/${products.filter((p) => p.cogs_pct !== null).length}`, sub: hint(onlyTarget), active: onlyTarget, onClick: () => { showAll(); if (!onlyTarget) { setOnTarget(true); jump() } } },
-        { label: "COGS% alerts", value: loading ? "—" : String(cogsAlerts), color: cogsAlerts > 0 ? "var(--red)" : undefined, sub: hint(onlyCogs), active: onlyCogs, onClick: () => { showAll(); if (!onlyCogs) { setFilterAlerts({ mode: "include", values: ["cogs"] }); jump() } } },
-        { label: "Break-even ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: sortBy === "cogs_pct" ? "products that sell more count more · Sorted by highest COGS% · click again to reset" : "products that sell more count more · Click to sort by highest COGS% (highest break-even)", active: sortBy === "cogs_pct", onClick: () => { if (sortBy === "cogs_pct") setSortBy("qty"); else { setSortBy("cogs_pct"); jump() } } },
+        { label: "COGS% on target", value: loading ? "—" : `${inRange}/${products.filter((p) => p.cogs_pct !== null).length}` },
+        { label: "COGS% alerts", value: loading ? "—" : String(cogsAlerts), color: cogsAlerts > 0 ? "var(--red)" : undefined },
+        { label: "Break-even ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: "products that sell more count more" },
       ]}
       actions={
         <Button onClick={() => fetchData()} disabled={loading}>
@@ -265,29 +259,20 @@ export default function SupplierCostsPage() {
         </Button>
       }
     >
-      <RelatedPages links={[
-        { label: "COGS Invoices", href: "/cogs-invoices" },
-        { label: "Profit & Loss", href: "/profit-loss" },
-        { label: "Quality Checks", href: "/quality-checks" },
-      ]} />
+      {/* one place: COGS Invoices, Profit & Loss and Quality Checks are in the sidebar (owner, 17 Dec 2026) */}
       <FixBanner />
       {/* Every product above 32% COGS as its own issue (Blinky left out: stopped 26 Nov) */}
       {!loading && (issues.length > 0 || unquoted.length > 0) && (
         <Panel
           title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
           sub="One line per product. Tick it here and it is also ticked in the to-do list (and the other way round). It comes back if a new variant goes above 32%."
-          right={
-            <Link href="/calendar" className="text-[11.5px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(10,132,255,0.15)", color: "#64b5ff" }}>
-              To-do list →
-            </Link>
-          }
           className="mb-4"
         >
+          {/* one place: the To-do list (Calendar) and Ready for Quotation are in the sidebar (owner, 17 Dec 2026) */}
           {unquoted.length > 0 && (
             <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.25)", color: "var(--text-muted)" }}>
               <b style={{ color: "var(--text)" }}>{unquoted.length} Google {unquoted.length === 1 ? "product has" : "products have"} no USAdrop price</b>, so no COGS% and no raise (Google COGS is the USAdrop price only):{" "}
-              {unquoted.slice(0, 6).map((p) => `${p.title.trim()} (${p.store})`).join(", ")}{unquoted.length > 6 ? ` and ${unquoted.length - 6} more` : ""}.{" "}
-              <Link href="/quotations" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>Get them quoted →</Link>
+              {unquoted.slice(0, 6).map((p) => `${p.title.trim()} (${p.store})`).join(", ")}{unquoted.length > 6 ? ` and ${unquoted.length - 6} more` : ""}.
             </div>
           )}
           <div className="space-y-1.5">
@@ -347,7 +332,7 @@ export default function SupplierCostsPage() {
                               )
                               : google ? (ud
                                 ? `no raise: at the USAdrop price ($${ud.toFixed(2)}) Product Actions suggests no raise at today's live price.`
-                                : <>no raise yet: no USAdrop price for this product. <Link href="/quotations" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>Get it quoted →</Link></>)
+                                : "no raise yet: no USAdrop price for this product.")
                               : "no COGS price rule for this store (Product Actions only raises Google-store prices on COGS)."}
                           </div>
                         )
@@ -372,28 +357,23 @@ export default function SupplierCostsPage() {
       )}
       {/* Alerts banner */}
       {!loading && alertCount > 0 && (
-        <Panel title={`${alertCount} ${alertCount !== 1 ? "products need" : "product needs"} action`} sub="Click a label to see only those products." className="mb-4">
+        // one place: these labels no longer filter; the Alerts filter in the filter row does (owner, 17 Dec 2026)
+        <Panel title={`${alertCount} ${alertCount !== 1 ? "products need" : "product needs"} action`} sub="Use the Alerts filter below to see only these." className="mb-4">
           <div className="flex flex-wrap gap-2">
             {cogsAlerts > 0 && (
-              <button type="button" onClick={() => setFilterAlerts({ mode: "include", values: ["cogs"] })}>
-                <Badge tone="red">
-                  {summary?.cogs_above_32 ?? 0} above 32% · {summary?.cogs_below_28 ?? 0} below 28%: check the price
-                </Badge>
-              </button>
+              <Badge tone="red">
+                {summary?.cogs_above_32 ?? 0} above 32% · {summary?.cogs_below_28 ?? 0} below 28%: check the price
+              </Badge>
             )}
             {priceAlerts > 0 && (
-              <button type="button" onClick={() => setFilterAlerts({ mode: "include", values: ["price"] })}>
-                <Badge tone="amber">
-                  {priceAlerts} price{priceAlerts !== 1 ? "s" : ""} not matching the quote: ask the supplier
-                </Badge>
-              </button>
+              <Badge tone="amber">
+                {priceAlerts} price{priceAlerts !== 1 ? "s" : ""} not matching the quote: ask the supplier
+              </Badge>
             )}
             {negotiateAlerts > 0 && (
-              <button type="button" onClick={() => setFilterAlerts({ mode: "include", values: ["negotiate"] })}>
-                <Badge tone="blue">
-                  {negotiateAlerts} product{negotiateAlerts !== 1 ? "s" : ""}: ask for a volume discount
-                </Badge>
-              </button>
+              <Badge tone="blue">
+                {negotiateAlerts} product{negotiateAlerts !== 1 ? "s" : ""}: ask for a volume discount
+              </Badge>
             )}
           </div>
         </Panel>
@@ -409,7 +389,16 @@ export default function SupplierCostsPage() {
         }
       >
         <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
-        {onTarget && <button type="button" onClick={() => setOnTarget(false)} className="text-[11.5px] underline" style={{ color: "var(--text-dim)" }}>Only COGS% on target · show all</button>}
+        {/* one place: "COGS% on target" was a tile click; now this filter (owner, 17 Dec 2026) */}
+        <PillSelect
+          label="Show"
+          value={onTarget ? "ontarget" : "all"}
+          onChange={(v) => setOnTarget(v === "ontarget")}
+          options={[
+            { value: "all", label: "All products" },
+            { value: "ontarget", label: "COGS% on target (28–32%)" },
+          ]}
+        />
         <FilterSelect
           label="Alerts"
           options={[

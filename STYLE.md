@@ -22,7 +22,12 @@ One look, one way of working, one voice on every page.
 - No second copy of an action anywhere: no "Approve all" in a banner, a tab row or a tile next to the selection bar.
   Select all + the bar does it.
 - Links to the next page: the step bar only (no extra "Product Launch →" buttons or link tiles).
-- Stat tiles show numbers. A tile that only repeats a tab's count is left out.
+- Filters live only in the filter row (`FilterBar`) above the list. Stat tiles are numbers only: no click-to-filter,
+  no links to other pages. A filter that a tile used to do moves into the filter row (once). A tile that only repeats a
+  tab's count is left out.
+- Page-wide actions sit right of the title (PageShell `actions`). Actions on one row sit on that row, on the right.
+- Contextual deep links (open this order in Shopify, open this product's issue, ?store=… links) stay; a plain link to
+  another page that the sidebar or step bar already shows goes.
 
 ## Controls
 - Filters on a list: `FilterSelect` (pick several, Only show / Hide). Single choices: `PillSelect`. Never a native `<select>`.

@@ -7,7 +7,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
 import { FixBanner } from "@/components/FixBanner"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { ProductLink } from "@/components/ProductLink"
@@ -130,16 +131,7 @@ export default function PriceDeductionsPage() {
   const stores = Array.from(new Set(rows.map((r) => r.store)))
   const savings = rows.reduce((a, r) => a + r.saving, 0)
 
-  // Click a tile → the table shows exactly those (click again = all)
-  const jump = () => setTimeout(() => document.getElementById("deductions-table")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const onlyTier = (v: "tier1" | "tier2") => !nearOnly && fTier.mode === "include" && fTier.values.length === 1 && fTier.values[0] === v
-  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
-  const tierTile = (v: "tier1" | "tier2") => ({
-    sub: hint(onlyTier(v)),
-    active: onlyTier(v),
-    onClick: () => { setNearOnly(false); if (onlyTier(v)) setFTier(EMPTY_FILTER); else { setFTier({ mode: "include", values: [v] }); jump() } },
-  })
-  const showAll = !nearOnly && !fTier.values.length
+  // Tiles are numbers only (owner, 17 Dec 2026): their filters live in the filter row (Tier, Show)
 
   const save = async (r: (typeof rows)[number], status: string) => {
     const agreed = status === "agreed" ? Number(price.replace(",", ".")) : undefined
@@ -154,10 +146,10 @@ export default function PriceDeductionsPage() {
       breadcrumb="Customer Service → Price Deductions"
       description={`Ask the supplier for a lower price when we sell more. Units come from ShipGoods and, for the Google stores, from USAdrop orders (last 30 days). At ${TIERS[0]} units, ask for a volume discount. At ${TIERS[1]} units, ask for a bigger one. Save what you asked and the agreed price. Then you see the saving.`}
       stats={[
-        { label: "Products", value: products ? String(rows.length) : "—", sub: showAll ? "5+ units in 30 days" : "5+ units in 30 days · click to see all", active: showAll, onClick: () => { setNearOnly(false); setFTier(EMPTY_FILTER) } },
-        { label: `At tier 1 (${TIERS[0]})`, value: String(rows.filter((r) => r.tier === 1).length), ...tierTile("tier1") },
-        { label: `At tier 2 (${TIERS[1]})`, value: String(rows.filter((r) => r.tier === 2).length), ...tierTile("tier2") },
-        { label: "Close to next tier", value: String(rows.filter((r) => r.near).length), sub: `${NEAR * 100}%+ of the way there · ${hint(nearOnly)}`, active: nearOnly, onClick: () => { if (nearOnly) setNearOnly(false); else { setFTier(EMPTY_FILTER); setNearOnly(true); jump() } } },
+        { label: "Products", value: products ? String(rows.length) : "—", sub: "5+ units in 30 days" },
+        { label: `At tier 1 (${TIERS[0]})`, value: String(rows.filter((r) => r.tier === 1).length) },
+        { label: `At tier 2 (${TIERS[1]})`, value: String(rows.filter((r) => r.tier === 2).length) },
+        { label: "Close to next tier", value: String(rows.filter((r) => r.near).length), sub: `${NEAR * 100}%+ of the way there` },
         { label: "Saving agreed", value: `$${Math.round(savings)}`, sub: "per 30 days at today's volume, USD" },
       ]}
     >
@@ -173,6 +165,16 @@ export default function PriceDeductionsPage() {
           { value: "near", label: "Close to tier 1", count: rows.filter((r) => r.tier === 0 && r.near).length },
           { value: "below", label: "Not close yet", count: rows.filter((r) => r.tier === 0 && !r.near).length },
         ]} value={fTier} onChange={setFTier} />
+        {/* one place: "Close to next tier" (tier 1 or tier 2) was a tile click; now this filter (owner, 17 Dec 2026) */}
+        <PillSelect
+          label="Show"
+          value={nearOnly ? "near" : "all"}
+          onChange={(v) => setNearOnly(v === "near")}
+          options={[
+            { value: "all", label: "All products" },
+            { value: "near", label: "Close to next tier" },
+          ]}
+        />
       </FilterBar>
 
       <div id="deductions-table" />
@@ -244,9 +246,10 @@ export default function PriceDeductionsPage() {
           </div>
         </Panel>
       )}
-      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+      {/* Owner, 17 Dec 2026 ("to many text"): how it's worked out opens on a click */}
+      <More>
         Units and costs come from ShipGoods order costs (USD), last 30 days (same data as Supplier Costs), plus the Google stores&apos; USAdrop orders from Shopify: cost = USAdrop quote × quantity, or the store average until the product has a quote (marked &quot;estimate&quot;). Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days. Products at {TIERS[0]}+ and {TIERS[1]}+ units are posted in the supplier&apos;s #price-deductions Slack channel by themselves; a reply in the thread as &quot;Old price | New price | Supplier | Valid from&quot; sets the status to Agreed with the new price.
-      </div>
+      </More>
     </PageShell>
   )
 }

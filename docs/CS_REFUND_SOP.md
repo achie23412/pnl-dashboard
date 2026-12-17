@@ -30,7 +30,7 @@ Page: Dashboard → Customer Service → Refunds. Same steps as the "How refunds
 - Sends it back within 30 days of delivery: full refund. We don't do exchanges: send it back and order again.
 
 ## Owner: do the refunds (every day)
-- Click the red tile "Not refunded in Shopify yet". You see only the refunds you still have to do.
+- Click "Still to refund" above the list. You see only the refunds you still have to do.
 - Open each one and refund it in Shopify.
 - That's it. The dashboard sees it in Shopify by itself and puts a green ✓.
 - Refunded somewhere else (for example Whop or PayPal)? Click "✓ I refunded it".

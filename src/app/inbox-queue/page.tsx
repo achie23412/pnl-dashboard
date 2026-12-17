@@ -11,6 +11,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { withDetails, sortInbox, type InboxRow, type ConvDetails } from "@/lib/commslayer"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
+import { More } from "@/components/Section"
 
 type Data = { configured: boolean; rows?: InboxRow[]; resolvedToday?: number; slaHours?: number; errors?: string[]; fetchedAt?: string; pending?: number; contactsPending?: number; retryAfter?: number | null; rateLimited?: boolean; error?: string }
 type Contact = { name: string | null; email: string | null }
@@ -51,7 +52,7 @@ export default function InboxQueuePage() {
   const [saving, setSaving] = useState(false)
   const [nextAt, setNextAt] = useState<number | null>(null)
   const [, tick] = useState(0)
-  // Tile filter: open / too late / P1 (Waiting on us uses the State filter). Deep link: ?show=open|waiting|late|p1
+  // "Show" filter: open / too late / P1 (Waiting on us uses the State filter). Deep link: ?show=open|waiting|late|p1
   const [show, setShow] = useState<"open" | "late" | "p1" | null>(null)
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("show")
@@ -123,22 +124,14 @@ export default function InboxQueuePage() {
   const waits = waiting.map((r) => Date.now() - Date.parse(r.waiting_since!)).sort((a, b) => a - b)
   const medianWait = waits.length ? waits[Math.floor(waits.length / 2)] : null
 
-  // Click a tile → the list shows exactly those (click again = all)
-  const jump = () => setTimeout(() => document.getElementById("inbox-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const hint = (on: boolean) => (on ? "Showing only these · click again for all" : "Click to see only these")
-  const withHint = (sub: string, on: boolean) => [sub, hint(on)].filter(Boolean).join(" · ")
-  const pick = (v: "open" | "late" | "p1") => {
-    setFPrio(EMPTY_FILTER)
-    setFState(EMPTY_FILTER)
-    if (show === v) setShow(null)
-    else { setShow(v); jump() }
-  }
-  const waitingOnly = !show && !fPrio.values.length && fState.mode === "include" && fState.values.length === 1 && fState.values[0] === "waiting"
-  const pickWaiting = () => {
-    setShow(null)
-    setFPrio(EMPTY_FILTER)
-    if (waitingOnly) setFState(EMPTY_FILTER)
-    else { setFState({ mode: "include", values: ["waiting"] }); jump() }
+  // one place: the open / too late / P1 filter is the "Show" pill in the filter row, not a click on a tile
+  // (owner, 17 Dec 2026). Picking one clears Priority and State, like the tile did, so the list shows exactly those.
+  const pickShow = (v: string) => {
+    if (v === "open" || v === "late" || v === "p1") {
+      setFPrio(EMPTY_FILTER)
+      setFState(EMPTY_FILTER)
+      setShow(v)
+    } else setShow(null)
   }
 
   useEffect(() => {
@@ -186,10 +179,10 @@ export default function InboxQueuePage() {
       description={`All CommsLayer tickets from every store. "Waiting" = the customer wrote last and we did not reply yet. Goal: first reply within ${data?.slaHours ?? 2} hours (our own CS playbook rule; the websites promise 24 hours). P1/P2/P3 = how urgent, from the playbook.`}
       actions={<Button onClick={() => load(true)} disabled={loading}>{loading ? "Refreshing…" : "Refresh"}</Button>}
       stats={[
-        { label: "Open tickets", value: data ? String(rows.filter(isOpen).length) : "—", sub: withHint(`${rows.filter((r) => r.status !== "open").length} pending`, show === "open"), active: show === "open", onClick: () => pick("open") },
-        { label: "Waiting on us", value: data ? String(waiting.length) : "—", sub: withHint(medianWait != null ? `median wait ${ago(new Date(Date.now() - medianWait).toISOString())}` : "", waitingOnly), active: waitingOnly, onClick: pickWaiting },
-        { label: "Too late (SLA)", value: data ? String(breached.length) : "—", sub: withHint(`no reply for over ${data?.slaHours ?? 2}h`, show === "late"), color: breached.length ? "var(--red)" : undefined, active: show === "late", onClick: () => pick("late") },
-        { label: "P1 open", value: data ? String(p1.length) : "—", sub: withHint("dispute, lawyer, AMEX", show === "p1"), color: p1.length ? "var(--red)" : undefined, active: show === "p1", onClick: () => pick("p1") },
+        { label: "Open tickets", value: data ? String(rows.filter(isOpen).length) : "—", sub: `${rows.filter((r) => r.status !== "open").length} pending` },
+        { label: "Waiting on us", value: data ? String(waiting.length) : "—", sub: medianWait != null ? `median wait ${ago(new Date(Date.now() - medianWait).toISOString())}` : undefined },
+        { label: "Too late (SLA)", value: data ? String(breached.length) : "—", sub: `no reply for over ${data?.slaHours ?? 2}h`, color: breached.length ? "var(--red)" : undefined },
+        { label: "P1 open", value: data ? String(p1.length) : "—", sub: "dispute, lawyer, AMEX", color: p1.length ? "var(--red)" : undefined },
         { label: "Resolved today", value: data ? String(data.resolvedToday ?? 0) : "—" },
       ]}
     >
@@ -197,7 +190,8 @@ export default function InboxQueuePage() {
       {data?.errors?.length ? <Notice tone="warning">Some data is missing: {data.errors.join(" · ")}</Notice> : null}
       {data?.configured && (data.pending || data.contactsPending) ? (
         <Notice tone="info">
-          Still loading: {data.pending ? `${data.pending} of ${rows.length} tickets not checked yet` : "all tickets checked"}{data.contactsPending ? `, ${data.contactsPending} customer names to load` : ""}. CommsLayer allows 60 calls a minute, so the rest comes in batches{nextAt ? `. Next batch in ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))}s` : ""}. Until then, &quot;Waiting on us&quot; only counts checked tickets. This browser remembers them, so next time it only reads tickets that changed.
+          Still loading: {data.pending ? `${data.pending} of ${rows.length} tickets not checked yet` : "all tickets checked"}{data.contactsPending ? `, ${data.contactsPending} customer names to load` : ""}{nextAt ? `. Next batch in ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))}s` : ""}.
+          <More label="Why it loads in batches" className="mt-1">CommsLayer allows 60 calls a minute, so the rest comes in batches. Until then, &quot;Waiting on us&quot; only counts checked tickets. This browser remembers them, so next time it only reads tickets that changed.</More>
         </Notice>
       ) : null}
 
@@ -210,9 +204,14 @@ export default function InboxQueuePage() {
           { value: "pending", label: "Pending / snoozed", count: rows.filter((r) => stateOf(r) === "pending").length },
           ...(rows.some((r) => stateOf(r) === "unchecked") ? [{ value: "unchecked", label: "Not checked yet", count: rows.filter((r) => stateOf(r) === "unchecked").length }] : []),
         ]} value={fState} onChange={setFState} />
+        <PillSelect label="Show" value={show || ""} onChange={pickShow} options={[
+          { value: "", label: "All" },
+          { value: "open", label: "Open tickets", count: rows.filter(isOpen).length },
+          { value: "late", label: "Too late (SLA)", count: breached.length },
+          { value: "p1", label: "P1 open", count: p1.length },
+        ]} />
       </FilterBar>
 
-      <div id="inbox-list" />
       {!data && !error && <Loading>Loading CommsLayer tickets…</Loading>}
       {data && shown.length === 0 && <EmptyState title={rows.length ? "No tickets match these filters" : "No tickets: all done"}>{rows.length ? "Change the filters to see other tickets." : "There are no open or pending tickets in CommsLayer."}</EmptyState>}
       {data && shown.length > 0 && (
@@ -270,7 +269,12 @@ export default function InboxQueuePage() {
           </div>
         </Panel>
       )}
-      {data?.fetchedAt && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Loaded from CommsLayer at {new Date(data.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Priority rules (CS playbook section 2): P1 = chargeback, dispute, bank, lawyer or AMEX. P2 = cancel, address change, not received, wrong, missing or defective item. P3 = everything else. If the rule is wrong, set the priority by hand on the ticket.</div>}
+      {data?.fetchedAt && (
+        <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+          Loaded from CommsLayer at {new Date(data.fetchedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.
+          <More label="Priority rules" className="mt-1">Priority rules (CS playbook section 2): P1 = chargeback, dispute, bank, lawyer or AMEX. P2 = cancel, address change, not received, wrong, missing or defective item. P3 = everything else. If the rule is wrong, set the priority by hand on the ticket.</More>
+        </div>
+      )}
     </PageShell>
   )
 }

@@ -97,7 +97,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
     <div className="rounded-xl mb-4" style={{ border: "1px solid var(--border)", background: "var(--card, transparent)" }}>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2">
         <div className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>Supplier chats (Slack ⇄ dashboard)</div>
-        <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Order problems are lines in one daily list per chat; product questions are one message each. Use the buttons here; the supplier answers in Slack with short words (shipped + tracking, will resend, lost, done).</div>
+        <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="Order problems are lines in one daily list per chat; product questions are one message each. Use the buttons here; the supplier answers in Slack with short words (shipped + tracking, will resend, lost, done).">One case per order or product question</div>
         {r && !cs && (
           <span className="ml-auto inline-flex items-center gap-2">
             <Badge tone={r.paused ? "amber" : "green"}>{r.paused ? "Slack posting paused" : "Slack posting on"}</Badge>
@@ -110,7 +110,7 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
       {r && (
         <>
           {r.holidays.filter((h) => h.to >= new Date().toISOString().slice(0, 10)).map((h, i) => (
-            <div key={i} className="mx-4 mb-2 rounded-md px-3 py-1.5 text-[12px]" style={{ background: "rgba(255,193,7,0.1)", color: "var(--text)" }}>🏖 {SUP[h.supplier] || h.supplier} holiday {h.from} – {h.to}{h.note ? `: ${h.note}` : ""}. Deadlines are paused these days.</div>
+            <div key={i} className="mx-4 mb-2 rounded-md px-3 py-1.5 text-[12px]" style={{ background: "rgba(255,193,7,0.1)", color: "var(--text)" }}>{SUP[h.supplier] || h.supplier} holiday {h.from} – {h.to}{h.note ? `: ${h.note}` : ""}. Deadlines are paused these days.</div>
           ))}
           <div className="flex gap-1 px-4 pb-2 text-[11.5px]">
             {([["us", `Needs us (${lists.us.length})`], ["overdue", `Overdue at supplier (${lists.overdue.length})`], ["supplier", `Waiting on supplier (${lists.supplier.length})`], ["closed", `Closed, 7 days (${lists.closed.length})`]] as const).map(([k, label]) => (

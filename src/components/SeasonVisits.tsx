@@ -3,7 +3,6 @@
 // Used on the Season Board (chart + alerts) and the Main Hub (alerts only).
 import { useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
-import Link from "next/link"
 import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import type { SeasonLine, PeakAlert } from "@/lib/competitor-visits"
 
@@ -54,7 +53,6 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
     <div className="glass rounded-2xl p-3 mb-4" style={{ border: "1px solid rgba(251,191,36,0.35)", background: "rgba(251,191,36,0.06)" }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
         <span className="text-[13.5px] font-semibold" style={{ color: "var(--orange)" }}>Peak starting · {list.length}</span>
-        {compact && <Link href="/season-board" className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Open Seasons</Link>}
       </div>
       {list.slice(0, compact ? 4 : 20).map((a) => {
         const key = `${a.market}|${a.category}`
@@ -87,7 +85,6 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
                   ) : (
                     <div>No best-sellers found yet. Product Ideas scans competitors every day.</div>
                   )}
-                  <Link href="/opportunities" className="underline" style={{ color: "var(--accent)" }}>All opportunities</Link>
                 </div>
               </div>
             )}

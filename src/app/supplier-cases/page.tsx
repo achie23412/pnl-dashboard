@@ -2,7 +2,8 @@
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
@@ -79,7 +80,7 @@ export default function SupplierCasesPage() {
   const [error, setError] = useState("")
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterType, setFilterType] = useState<FilterValue>(EMPTY_FILTER)
-  // tile filter: only high or only medium priority
+  // Priority filter: only high or only medium priority
   const [sev, setSev] = useState<"high" | "medium" | null>(null)
 
   // deep link: ?show=high or ?show=medium
@@ -205,24 +206,18 @@ export default function SupplierCasesPage() {
   const highCount = cases.filter((c) => c.severity === "high").length
   const medCount = cases.filter((c) => c.severity === "medium").length
 
-  const jump = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const sevTile = (v: "high" | "medium") => ({
-    sub: sev === v ? "Showing only these · click again for all" : "Click to see only these",
-    active: sev === v,
-    onClick: () => { if (sev === v) setSev(null); else { setSev(v); jump("cases-table") } },
-  })
-
   return (
     <PageShell
       supplierNote="shipgoods-only"
       title="Supplier Cases"
       breadcrumb="Supply Chain → Supplier Cases"
       description="Supplier problems in one list: COGS (what we pay the supplier) above the quote or above 32% of the sale price, wrong addresses and stuck orders. Built from ShipGoods orders and invoices."
+      // one place: the tiles are numbers only, the priority is picked in the "Priority" filter (owner, 17 Dec 2026)
       stats={[
-        { label: "Open cases", value: loading ? "—" : String(cases.length), sub: "Click to see all", onClick: () => { setSev(null); jump("cases-table") } },
-        { label: "High priority", value: loading ? "—" : String(highCount), ...sevTile("high") },
-        { label: "Medium priority", value: loading ? "—" : String(medCount), ...sevTile("medium") },
-        { label: "Overcharged products", value: loading ? "—" : String(overchargedProducts.length), sub: "Click to jump to the list", onClick: () => jump("overcharged-products") },
+        { label: "Open cases", value: loading ? "—" : String(cases.length) },
+        { label: "High priority", value: loading ? "—" : String(highCount) },
+        { label: "Medium priority", value: loading ? "—" : String(medCount) },
+        { label: "Overcharged products", value: loading ? "—" : String(overchargedProducts.length) },
       ]}
       actions={
         <Button onClick={() => fetchData(false, true)} disabled={loading}>
@@ -240,6 +235,7 @@ export default function SupplierCasesPage() {
       >
         <FilterSelect label="Store" options={stores} value={filterStore} onChange={setFilterStore} />
         <FilterSelect label="Type" options={types} value={filterType} onChange={setFilterType} />
+        <PillSelect label="Priority" value={sev || "all"} onChange={(v) => setSev(v === "high" || v === "medium" ? v : null)} options={[{ value: "all", label: "All" }, { value: "high", label: "High", count: highCount }, { value: "medium", label: "Medium", count: medCount }]} />
       </FilterBar>
 
       {error && <Notice tone="error">Couldn&apos;t load supplier cases: {error}.</Notice>}
@@ -288,7 +284,7 @@ export default function SupplierCasesPage() {
       )}
 
       {!loading && cases.length > 0 && filtered.length === 0 && (
-        <EmptyState title="No cases match these filters">Remove the store or type filter{sev ? ", or click the priority tile again" : ""}.</EmptyState>
+        <EmptyState title="No cases match these filters">Remove the store or type filter{sev ? ", or set Priority to All" : ""}.</EmptyState>
       )}
 
       {!loading && cases.length === 0 && !error && (
@@ -339,12 +335,12 @@ export default function SupplierCasesPage() {
         </Panel>
       )}
 
-      <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
+      <More>
         <div>• Cases are made automatically from ShipGoods orders and by comparing COGS invoices.</div>
         <div>• ShipGoods has no ticket API, so cases you open by hand are not shown here yet.</div>
         <div>• &quot;Overcharged&quot; = ShipGoods charged more than the COG $ in the launch sheet for that product, or COGS is above 32% of the sale price.</div>
         <div>• For overcharged cases, &quot;Affected&quot; counts units bought in the last 30 days, not orders.</div>
-      </div>
+      </More>
     </PageShell>
   )
 }

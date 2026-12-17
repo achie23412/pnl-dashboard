@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
+import { More } from "@/components/Section"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passesAny, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -229,36 +230,20 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
   const searchedN = data ? data.keywords.filter((k) => searched.has(k.keyword)).length : searched.size
   const m = MARKETS.find((x) => x.code === market)!
 
-  // Click a tile → the keyword list shows exactly those (click again = all). Clears the text and source filters so the count matches.
-  const pick = (v: string) => {
-    setQ("")
-    setSources(EMPTY_FILTER)
-    setLimit(60)
-    if (show === v && v !== "all") setShow("all")
-    else {
-      setShow(v)
-      setTimeout(() => document.getElementById("keyword-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-    }
-  }
-  const noExtra = !q && !sources.values.length
-  const tile = (v: string, sub: string) => {
-    const on = show === v && noExtra
-    return { sub: `${sub} · ${on ? "Showing only these · click again for all" : "Click to see only these"}`, active: on, onClick: () => pick(v) }
-  }
-
   return (
     <PageShell
       title="Find Competitors"
       breadcrumb="Front End → Find Competitors → Find stores"
       description="Find stores we don't track yet. 1. Pick a keyword with many searches but few tracked competitors. 2. Search it. 3. Paste the stores you find, check them and add them."
+      // Tiles are numbers only (owner, 17 Dec 2026): the same lists are in the Show filter above the keyword list
       stats={[
-        { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: show === "all" && noExtra ? m.label : `${m.label} · Click to see all`, active: show === "all" && noExtra, onClick: () => pick("all") },
-        { label: "Research first", value: data ? String(researchN) : "—", ...tile("research", "keywords that need more competitors, most needed on top") },
-        { label: "Not covered yet", value: data ? String(gaps) : "—", ...tile("none", "no tracked competitor sells it") },
-        { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", ...tile("covered", `in ${market} · they sell ${covered} of ${data ? data.keywords.length : "—"} keywords · ${improve} need more stores`) },
-        { label: "Rising now", value: data ? String(risingN) : "—", ...tile("rising", "season starting or searches trending up") },
-        { label: "We don't sell yet", value: data ? String(notOurs) : "—", ...tile("notours", `competitors sell it, ${(data?.ourStores || []).join(", ") || "our store"} doesn't`) },
-        { label: "Searched", value: String(searchedN), ...tile("searched", "keywords you already opened") },
+        { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: m.label },
+        { label: "Research first", value: data ? String(researchN) : "—", sub: "keywords that need more competitors, most needed on top" },
+        { label: "Not covered yet", value: data ? String(gaps) : "—", sub: "no tracked competitor sells it" },
+        { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", sub: `in ${market} · they sell ${covered} of ${data ? data.keywords.length : "—"} keywords · ${improve} need more stores` },
+        { label: "Rising now", value: data ? String(risingN) : "—", sub: "season starting or searches trending up" },
+        { label: "We don't sell yet", value: data ? String(notOurs) : "—", sub: `competitors sell it, ${(data?.ourStores || []).join(", ") || "our store"} doesn't` },
+        { label: "Searched", value: String(searchedN), sub: "keywords you already opened" },
       ]}
       actions={<>{switcher}<PillSelect label="Market" value={market} onChange={(v) => { setMarket(v); setLimit(60) }} options={MARKETS.map((x) => ({ value: x.code, label: x.label }))} align="right" /></>}
     >
@@ -266,13 +251,22 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
       {error && <Notice tone="error">Could not load keywords: {error}</Notice>}
       {data && data.plannerCount === 0 && (
         <Notice tone="info">
-          No Keyword Planner data for {market} yet. The search numbers now come from the general keyword list. For real {market} numbers, upload a Keyword Planner file on the{" "}
-          <Link href="/season-board" className="underline">Seasons</Link>.
+          {/* one place: Seasons is in the step bar (owner, 17 Dec 2026) */}
+          No Keyword Planner data for {market} yet. The search numbers now come from the general keyword list. For real {market} numbers, upload a Keyword Planner file on Seasons.
         </Notice>
       )}
 
       <div id="keyword-list" />
-      <Panel title="1. Pick a keyword and search it" sub="Research first = proven in our niche first: our competitors already sell it (or something like it) but fewer stores than we want, then many searches, rising now, and we don't sell it yet. Keywords no tracked competitor sells anything like are left out (marked 'not our niche?' under All). Today #1–2 = the best 2 to search today in this market (the To-do list takes the best 5 over all 4 markets). Keywords you already searched move down." pad={false} className="mb-4">
+      <Panel title="1. Pick a keyword and search it"
+        sub={<>
+          Research first = most needed on top. Keywords you already searched move down.
+          <More>
+            <div>Research first = proven in our niche first: our competitors already sell it (or something like it) but fewer stores than we want, then many searches, rising now, and we don&apos;t sell it yet.</div>
+            <div>Keywords no tracked competitor sells anything like are left out (marked &quot;not our niche?&quot; under All).</div>
+            <div>Today #1–2 = the best 2 to search today in this market (the To-do list takes the best 5 over all 4 markets).</div>
+          </More>
+        </>}
+        pad={false} className="mb-4">
         <div className="px-4 pb-3">
           <FilterBar right={<span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{list.length} keywords</span>}>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter keywords, e.g. coat" className={`${inputCls} w-[200px]`} style={inputStyle} />
@@ -396,8 +390,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
       >
         <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} className={`${inputCls} w-full mb-2`} style={inputStyle} placeholder={"storename.com\nhttps://another-store.co.uk/products/wool-coat"} />
         <div className="flex items-center gap-2">
-          <Button variant="primary" onClick={check} disabled={checking}>{checking ? "Checking…" : "Check stores"}</Button>
-          <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>We check: already tracked? Shopify? Country, currency and number of products. Max 30 at a time.</span>
+          <Button variant="primary" onClick={check} disabled={checking} title="We check: already tracked? Shopify? Country, currency and number of products. Max 30 at a time.">{checking ? "Checking…" : "Check stores"}</Button>
         </div>
         {checkError && <div className="mt-2"><Notice tone="warning">{checkError}</Notice></div>}
       </Panel>
@@ -405,7 +398,13 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
       {stores.length > 0 && (
         <Panel
           title="3. Check and add"
-          sub="Add every Shopify fashion store for this market. There is no minimum for visits or reviews. Leave out big marketplaces, affiliate brands (like Miinto), eBay sellers and non-fashion stores. 1. Fill in the visits and Trustpilot reviews you find. 2. Click Add to tracker."
+          sub={<>
+            Add every Shopify fashion store for this market.
+            <More>
+              <div>There is no minimum for visits or reviews. Leave out big marketplaces, affiliate brands (like Miinto), eBay sellers and non-fashion stores.</div>
+              <div>1. Fill in the visits and Trustpilot reviews you find. 2. Click Add to tracker.</div>
+            </More>
+          </>}
           pad={false}
         >
           <table className="w-full">
@@ -452,13 +451,12 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                       {!s.tracked && f && <PillSelect value={f.niche} onChange={(v) => setForms((x) => ({ ...x, [s.domain]: { ...f, niche: v } }))} options={NICHES} />}
                     </td>
                     <td className={`${TD} text-right whitespace-nowrap`}>
+                      {/* one place: Competitors (the tracker) is in the step bar, so no "Open tracker" link here (owner, 17 Dec 2026) */}
                       {f?.done ? (
                         <span className="text-[11.5px]" style={{ color: f.done.startsWith("Couldn") ? "var(--red)" : "var(--green)" }}>{f.done}</span>
                       ) : !s.tracked ? (
                         <Button size="sm" variant="primary" disabled={f?.busy || !s.shopify} onClick={() => add(s)}>Add to tracker</Button>
-                      ) : (
-                        <Link href="/competitors" className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Open tracker</Link>
-                      )}
+                      ) : null}
                     </td>
                   </tr>
                 )

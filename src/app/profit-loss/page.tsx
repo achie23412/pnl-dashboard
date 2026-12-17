@@ -11,7 +11,7 @@ import { RangeButtons } from "@/components/RangeButtons"
 import { getDateRange } from "@/lib/date-range"
 import { FilterSelect, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
-import { RelatedPages } from "@/components/RelatedPages"
+import { More } from "@/components/Section"
 import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_COLORS, dropStopped } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
@@ -292,12 +292,7 @@ export default function ProfitLossPage() {
       breadcrumb="Finance → Profit & Loss"
       description="Profit per store, per day and per month. Same columns and fees as the Ascend profit sheet. Google stores pay a 6% transaction fee on gross revenue. The media buyer fee starts on the date set in Store Settings. The numbers fill in by themselves from Shopify, Windsor (ad spend), refunds and COGS. All amounts are in EUR."
     >
-      <RelatedPages links={[
-        { label: "Daily Report", href: "/daily-report" },
-        { label: "Cashflow", href: "/cashflow" },
-        { label: "Supplier Costs", href: "/supplier-costs" },
-        { label: "Refund Report", href: "/refund-report" },
-      ]} />
+      {/* one place: links to Daily Report, Cashflow, Supplier Costs and Refund Report are in the sidebar (owner, 17 Dec 2026) */}
       <FilterBar>
         <FilterSelect
           label="Stores"
@@ -448,9 +443,10 @@ export default function ProfitLossPage() {
                     </tbody>
                   </table>
                 </div>
-                <div className="text-[11.5px] mt-4" style={{ color: "var(--text-dim)" }}>
+                {/* Owner, 17 Dec 2026 ("to many text"): the legend opens on a click */}
+                <More label="What * and ! mean" className="mt-4">
                   Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · * includes an estimated COGS · ! COGS not final (USAdrop orders without a quote count $0)
-                </div>
+                </More>
               </div>
             )
           })()}
@@ -501,13 +497,14 @@ export default function ProfitLossPage() {
             )}
           </Panel>
 
-          <div className="text-[11.5px] space-y-1" style={{ color: "var(--text-dim)" }}>
+          {/* Owner, 17 Dec 2026 ("to many text"): how it's worked out opens on a click */}
+          <More label="How we calculate">
             <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = net ÷ ad spend · gross ROAS = gross ÷ ad spend.</div>
             <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. LUMEGLASSES (and Blinky until it stopped on 26 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
             <div>Refunds &quot;(€… pending)&quot;: part of the refunds is still &quot;Refund pending&quot; in Shopify (e.g. a Whop refund that is processing). It counts on the day the refund was made and loses the &quot;pending&quot; by itself once Shopify finishes it.</div>
             <div>* A star on cost of goods means part of it is an estimate. Cost of goods comes from the supplier: what ShipGoods billed, or for USAdrop stores (from their switch order in Store Settings) the USAdrop quote × quantity (the store&apos;s average COGS per order while there is no quote sheet). Days without any supplier COGS yet use the store&apos;s average COGS per order. The sheet uses a flat 30% for now.</div>
             <div>Differences with the sheet: 1. We use the ECB exchange rate of each day. The sheet uses one rate per month. 2. Ad spend is the full Google Ads day from Windsor. In the sheet the daily split is typed by hand. 3. Dashboard data starts {firstData ? new Date(firstData + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "late Oct 2026"}, so September only exists in the sheet.</div>
-          </div>
+          </More>
         </>
       )}
     </PageShell>

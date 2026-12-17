@@ -153,27 +153,48 @@ export default function MetaBrandsPage() {
   })
   const anyFilter = q || [statusFilter, nicheFilter, storeFilter, inspoFilter, marketFilter].some((f) => f.values.length > 0)
   const count = (s: Status) => brands.filter((b) => b.status === s).length
-  const statusOn = (s: Status) => statusFilter.mode === "include" && statusFilter.values.length === 1 && statusFilter.values[0] === s
-  const tile = (s: Status) => ({
-    active: statusOn(s),
-    sub: statusOn(s) ? "Showing only these · click again for all" : "Click to see only these",
-    onClick: () => setStatusFilter(statusOn(s) ? EMPTY_FILTER : { mode: "include", values: [s] }),
-  })
 
   return (
     <PageShell
       title="Meta Brands"
       breadcrumb="Front End"
       description="Branded dropship stores running Meta ads that we take ideas from for our own stores: creatives, offers, product pages and branding. The Google Shopping stores are on the Competitors page."
+      // Tiles are numbers only (owner, 17 Dec 2026): the Status filter is in the filter row
       stats={[
         { label: "Brands", value: String(brands.length), sub: "On this list" },
-        { label: "Scaling", value: String(count("scaling")), color: "var(--green)", ...tile("scaling") },
-        { label: "Watching", value: String(count("watching")), ...tile("watching") },
-        { label: "Dead", value: String(count("dead")), ...tile("dead") },
+        { label: "Scaling", value: String(count("scaling")), color: "var(--green)" },
+        { label: "Watching", value: String(count("watching")) },
+        { label: "Dead", value: String(count("dead")) },
       ]}
-      actions={<Button variant="primary" onClick={() => setShowForm((v) => !v)}>{showForm ? "Close" : "Add brand"}</Button>}
     >
       {error && <div className="mb-3"><Notice tone="error">{error}</Notice></div>}
+
+      {/* one place (owner, 17 Dec 2026): Add brand is the list's tool, on the right of the row above the list */}
+      <FilterBar right={<>
+        <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {brands.length}</span>
+        <Button size="sm" variant="primary" onClick={() => setShowForm((v) => !v)}>{showForm ? "Close" : "Add brand"}</Button>
+      </>}>
+        <input type="text" placeholder="Search domain, name, notes…" value={search} onChange={(e) => setSearch(e.target.value)}
+          className="px-2.5 py-1 rounded-lg text-[11.5px] w-48 outline-none" style={inputStyle} />
+        <FilterSelect label="Status" options={STATUSES} value={statusFilter} onChange={setStatusFilter} />
+        <FilterSelect label="For" options={storeOptions} value={storeFilter} onChange={setStoreFilter} />
+        <FilterSelect label="Take from it" options={inspoOptions} value={inspoFilter} onChange={setInspoFilter} />
+        <FilterSelect label="Niche" options={niches} value={nicheFilter} onChange={setNicheFilter} />
+        <FilterSelect label="Market" options={markets} value={marketFilter} onChange={setMarketFilter} />
+        <PillSelect label="Sort" value={sort} onChange={setSort} options={[
+          { value: "active_ads:desc", label: "Active ads: most → least" },
+          { value: "active_ads:asc", label: "Active ads: least → most" },
+          { value: "monthly_visits:desc", label: "Visits: high → low" },
+          { value: "tp_reviews:desc", label: "TP reviews: most → least" },
+          { value: "created_at:desc", label: "Newest first" },
+          { value: "domain:asc", label: "Domain A → Z" },
+        ]} />
+        {anyFilter && (
+          <Button variant="ghost" size="sm" onClick={() => { setSearch(""); [setStatusFilter, setNicheFilter, setStoreFilter, setInspoFilter, setMarketFilter].forEach((f) => f(EMPTY_FILTER)) }}>
+            Clear filters
+          </Button>
+        )}
+      </FilterBar>
 
       {showForm && (
         <Panel title="Add brand" className="mb-4">
@@ -206,29 +227,6 @@ export default function MetaBrandsPage() {
           </form>
         </Panel>
       )}
-
-      <FilterBar right={<span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{filtered.length} of {brands.length}</span>}>
-        <input type="text" placeholder="Search domain, name, notes…" value={search} onChange={(e) => setSearch(e.target.value)}
-          className="px-2.5 py-1 rounded-lg text-[11.5px] w-48 outline-none" style={inputStyle} />
-        <FilterSelect label="Status" options={STATUSES} value={statusFilter} onChange={setStatusFilter} />
-        <FilterSelect label="For" options={storeOptions} value={storeFilter} onChange={setStoreFilter} />
-        <FilterSelect label="Take from it" options={inspoOptions} value={inspoFilter} onChange={setInspoFilter} />
-        <FilterSelect label="Niche" options={niches} value={nicheFilter} onChange={setNicheFilter} />
-        <FilterSelect label="Market" options={markets} value={marketFilter} onChange={setMarketFilter} />
-        <PillSelect label="Sort" value={sort} onChange={setSort} options={[
-          { value: "active_ads:desc", label: "Active ads: most → least" },
-          { value: "active_ads:asc", label: "Active ads: least → most" },
-          { value: "monthly_visits:desc", label: "Visits: high → low" },
-          { value: "tp_reviews:desc", label: "TP reviews: most → least" },
-          { value: "created_at:desc", label: "Newest first" },
-          { value: "domain:asc", label: "Domain A → Z" },
-        ]} />
-        {anyFilter && (
-          <Button variant="ghost" size="sm" onClick={() => { setSearch(""); [setStatusFilter, setNicheFilter, setStoreFilter, setInspoFilter, setMarketFilter].forEach((f) => f(EMPTY_FILTER)) }}>
-            Clear filters
-          </Button>
-        )}
-      </FilterBar>
 
       {loading ? (
         <Loading>Loading Meta brands…</Loading>

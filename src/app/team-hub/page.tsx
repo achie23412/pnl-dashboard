@@ -5,6 +5,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { TimeproofPanel } from "@/components/TimeproofPanel"
+import { More } from "@/components/Section"
 import { useLiveReload } from "@/lib/live"
 
 interface Member {
@@ -152,13 +153,7 @@ export default function TeamHubPage() {
     return true
   })
 
-  const onlyOnline = filterStatus.mode === "include" && filterStatus.values.length === 1 && filterStatus.values[0] === "online" && !filterRole.values.length
-  const jump = () => setTimeout(() => document.getElementById("team-members")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-  const showMembers = (online: boolean) => {
-    setTab("members"); setFilterRole(EMPTY_FILTER)
-    setFilterStatus(online ? { mode: "include", values: ["online"] } : EMPTY_FILTER)
-    jump()
-  }
+  // one place: "only online" is the Status filter above the members list; the tiles are numbers only (owner, 17 Dec 2026)
 
   const projectMap = new Map(projects.map((p) => [p.id, p.name]))
 
@@ -172,18 +167,11 @@ export default function TeamHubPage() {
           : "Who is working, how many hours, and their tasks (from Hubstaff)."
       }
       stats={[
-        {
-          label: "Team members",
-          value: teamData ? String(teamData.stats.total_members) : "—",
-          sub: "Click to see everyone",
-          onClick: () => showMembers(false),
-        },
+        // No "Team members" tile: the Members tab shows that count (owner, 17 Dec 2026)
         {
           label: "Online now",
           value: teamData ? String(teamData.stats.online_now) : "—",
-          sub: onlyOnline ? "Showing only these · click again for all" : "Click to see only these",
-          active: onlyOnline,
-          onClick: () => showMembers(!onlyOnline),
+          sub: teamData ? `of ${teamData.stats.total_members} team members` : undefined,
         },
         {
           label: "Hours today",
@@ -347,23 +335,12 @@ export default function TeamHubPage() {
               {/* Activity summary */}
               {members.length > 0 && (
                 <Panel title="Activity overview">
+                  {/* Online / total and hours today are in the tiles at the top, so not repeated here (owner, 17 Dec 2026) */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
                     <div>
                       <div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>Average activity today</div>
                       <div className="text-lg font-semibold tabular-nums" style={{ color: activityColor(teamData.stats.avg_activity_today) }}>
                         {teamData.stats.avg_activity_today}%
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>Online / Total</div>
-                      <div className="text-lg font-semibold tabular-nums" style={{ color: "var(--text)" }}>
-                        {teamData.stats.online_now} / {teamData.stats.total_members}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>Total hours today</div>
-                      <div className="text-lg font-semibold tabular-nums" style={{ color: "var(--text)" }}>
-                        {teamData.stats.total_hours_today}
                       </div>
                     </div>
                     <div>
@@ -466,9 +443,7 @@ export default function TeamHubPage() {
           {/* OnlineJobs.ph Timeproof */}
           <TimeproofPanel />
 
-          <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
-            Data comes from Hubstaff and updates every 5 minutes. Activity % = time with mouse or keyboard use ÷ tracked time.
-          </div>
+          <More>Data comes from Hubstaff and updates every 5 minutes. Activity % = time with mouse or keyboard use ÷ tracked time.</More>
         </>
       )}
     </PageShell>

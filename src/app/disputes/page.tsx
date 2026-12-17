@@ -6,7 +6,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
 import { FixBanner } from "@/components/FixBanner"
-import { FilterBar } from "@/components/PillSelect"
+import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { More } from "@/components/Section"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import type { Dispute } from "@/app/api/disputes/route"
@@ -35,12 +36,16 @@ export default function DisputesPage() {
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fState, setFState] = useState<FilterValue>(EMPTY_FILTER)
   const [open, setOpen] = useState<string | null>(null)
-  // Tile filter (also from the URL: ?show=act|waiting|won|lost)
-  const [show, setShow] = useState<"all" | "act" | "waiting" | "won90" | "lost90">("all")
+  // one place: the tiles no longer filter; the same groups are the State filter plus the Period filter
+  // (owner, 17 Dec 2026). The URL still works: ?show=act|waiting|won|lost
+  const [last90, setLast90] = useState(false)
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("show")
-    const m: Record<string, typeof show> = { act: "act", waiting: "waiting", won: "won90", lost: "lost90" }
-    if (v && m[v]) setShow(m[v])
+    const m: Record<string, string[]> = { act: ["act"], waiting: ["submitted", "review"], won: ["won"], lost: ["lost"] }
+    if (v && m[v]) {
+      setFState({ mode: "include", values: m[v] })
+      if (v === "won" || v === "lost") setLast90(true)
+    }
   }, [])
   const [draft, setDraft] = useState<{ decision: string | null; evidence: Record<string, boolean>; note: string }>({ decision: null, evidence: {}, note: "" })
 
@@ -60,14 +65,14 @@ export default function DisputesPage() {
   const stateOf = (d: Dispute) => (OPEN.includes(d.status) ? (d.submitted_at ? "submitted" : "act") : REVIEW.includes(d.status) ? "review" : ["WON", "won"].includes(d.status) ? "won" : ["LOST", "lost"].includes(d.status) ? "lost" : "closed")
   const list = useMemo(() => disputes || [], [disputes])
   const since90 = new Date(Date.now() - 90 * 86400000).toISOString()
-  // Tile filters: the same test is used for the tile's count and for the list after a click
-  const TILE: Record<"act" | "waiting" | "won90" | "lost90", (d: Dispute) => boolean> = {
-    act: (d) => stateOf(d) === "act",
+  // The same 90-day test for the Won / Lost tiles and for the Period filter
+  const in90 = (d: Dispute) => (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10)
+  const TILE: Record<"waiting" | "won90" | "lost90", (d: Dispute) => boolean> = {
     waiting: (d) => ["review", "submitted"].includes(stateOf(d)),
-    won90: (d) => stateOf(d) === "won" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10),
-    lost90: (d) => stateOf(d) === "lost" && (d.finalized_on || d.initiated_at || "") >= since90.slice(0, 10),
+    won90: (d) => stateOf(d) === "won" && in90(d),
+    lost90: (d) => stateOf(d) === "lost" && in90(d),
   }
-  const shown = list.filter((d) => passes(fStore, d.store) && passes(fState, stateOf(d)) && (show === "all" || TILE[show](d)))
+  const shown = list.filter((d) => passes(fStore, d.store) && passes(fState, stateOf(d)) && (!last90 || in90(d)))
   const toAct = list.filter((d) => stateOf(d) === "act")
   const urgent = toAct.filter((d) => (daysLeft(d.evidence_due_by) ?? 99) <= 3)
 
@@ -75,19 +80,6 @@ export default function DisputesPage() {
     await fetch("/api/disputes", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: d.store, dispute_id: d.id, order_number: d.order_name, decision: draft.decision, evidence: draft.evidence, note: draft.note, submitted }) })
     load()
   }
-  const pick = (v: typeof show) => {
-    setShow(v)
-    if (v !== "all") {
-      // the tile counts every store and state, so clear the other filters to show exactly that group
-      setFStore(EMPTY_FILTER); setFState(EMPTY_FILTER)
-      setTimeout(() => document.getElementById("disputes-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60)
-    }
-  }
-  const tile = (v: Exclude<typeof show, "all">, sub?: string) => ({
-    sub: [sub, show === v ? "Showing only these · click again for all" : "Click to see only these"].filter(Boolean).join(" · "),
-    active: show === v,
-    onClick: () => pick(show === v ? "all" : v),
-  })
   const needsScope = stores.some((s) => /access|scope|permission|denied/i.test(s.error || ""))
 
   return (
@@ -96,10 +88,10 @@ export default function DisputesPage() {
       breadcrumb="Disputes & Chargebacks → Disputes / Chargebacks"
       description="Bank disputes from Shopify Payments for every store, with the deadline to respond. Chargeback: do not refund. Send evidence before the deadline. Inquiry: a full refund closes it. The CS Manager decides (CS playbook E5)."
       stats={[
-        { label: "Action needed", value: disputes ? String(toAct.length) : "—", color: toAct.length ? "var(--red)" : undefined, ...tile("act", urgent.length ? `${urgent.length} due within 3 days` : "need an answer from us") },
-        { label: "Waiting", value: disputes ? String(list.filter(TILE.waiting).length) : "—", ...tile("waiting", "evidence sent / under review") },
-        { label: "Won (90 days)", value: disputes ? String(list.filter(TILE.won90).length) : "—", color: "var(--green)", ...tile("won90") },
-        { label: "Lost (90 days)", value: disputes ? String(list.filter(TILE.lost90).length) : "—", ...tile("lost90") },
+        { label: "Action needed", value: disputes ? String(toAct.length) : "—", color: toAct.length ? "var(--red)" : undefined, sub: urgent.length ? `${urgent.length} due within 3 days` : "need an answer from us" },
+        { label: "Waiting", value: disputes ? String(list.filter(TILE.waiting).length) : "—", sub: "evidence sent / under review" },
+        { label: "Won (90 days)", value: disputes ? String(list.filter(TILE.won90).length) : "—", color: "var(--green)" },
+        { label: "Lost (90 days)", value: disputes ? String(list.filter(TILE.lost90).length) : "—" },
       ]}
     >
       <FixBanner />
@@ -130,9 +122,8 @@ export default function DisputesPage() {
 
       <WhopRiskPanel />
 
-      <div id="disputes-list" />
       <FilterBar>
-        <FilterSelect label="Store" options={Array.from(new Set(list.map((d) => d.store))).map((s) => ({ value: s, count: list.filter((d) => d.store === s).length }))} value={fStore} onChange={(v) => { setFStore(v); setShow("all") }} />
+        <FilterSelect label="Store" options={Array.from(new Set(list.map((d) => d.store))).map((s) => ({ value: s, count: list.filter((d) => d.store === s).length }))} value={fStore} onChange={setFStore} />
         <FilterSelect label="State" options={[
           { value: "act", label: "Action needed", count: toAct.length },
           { value: "submitted", label: "Evidence sent", count: list.filter((d) => stateOf(d) === "submitted").length },
@@ -140,7 +131,8 @@ export default function DisputesPage() {
           { value: "won", label: "Won", count: list.filter((d) => stateOf(d) === "won").length },
           { value: "lost", label: "Lost", count: list.filter((d) => stateOf(d) === "lost").length },
           { value: "closed", label: "Other closed", count: list.filter((d) => stateOf(d) === "closed").length },
-        ]} value={fState} onChange={(v) => { setFState(v); setShow("all") }} />
+        ]} value={fState} onChange={setFState} />
+        <PillSelect label="Period" value={last90 ? "90" : "all"} onChange={(v) => setLast90(v === "90")} options={[{ value: "all", label: "All" }, { value: "90", label: "Last 90 days" }]} />
       </FilterBar>
 
       {!disputes && !error && <Loading>Loading disputes from Shopify…</Loading>}
@@ -192,7 +184,7 @@ export default function DisputesPage() {
                             <Button size="sm" onClick={() => save(d)}>Save</Button>
                             {st === "act" && <Button size="sm" variant="primary" onClick={() => save(d, true)}>Evidence sent</Button>}
                             {d.submitted_at && <span className="text-[11.5px]">Sent {d.submitted_at.slice(0, 10)}</span>}
-                            {d.admin_url && <a href={d.admin_url} target="_blank" rel="noreferrer" className="underline text-[11.5px]">Open order in Shopify</a>}
+                            {/* one place: the order number on the row opens the order in Shopify (owner, 17 Dec 2026) */}
                           </div>
                         </td></tr>
                       )}
@@ -204,9 +196,9 @@ export default function DisputesPage() {
           </div>
         </Panel>
       )}
-      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+      <More label="Where this data comes from">
         Data from Shopify Payments (every store with a Shopify app). Lumé&apos;s Whop payments and PayPal disputes are not in this list. After a customer threatens a chargeback, watch for a dispute for 120 days (playbook E4).
-      </div>
+      </More>
     </PageShell>
   )
 }
@@ -259,10 +251,10 @@ function WhopRiskPanel() {
           </tbody>
         </table>
       </div>
-      <div className="px-4 py-3 text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-        <b style={{ color: "var(--text)" }}>What brings the reserve down (Whop&apos;s guide):</b> 1. fewer disputes and dispute alerts: refund before a complaint becomes a dispute, answer emails fast, keep alert auto-refunds on. 2. Tracking on every order, with realistic delivery times. 3. Steady, clean sales over time. Also watched: refund rate, how fast you withdraw, sudden sales spikes, payout method changes. Asking Whop to lower it doesn&apos;t work; only the numbers do.
-        <span style={{ color: "var(--text-dim)" }}> Colours: dispute rate red at 0.7% (Whop&apos;s line), orange from 0.5%; all signals red at 1%, orange from 0.7% (dashboard&apos;s own early warning, not a Whop number).</span>
-      </div>
+      <More label="What brings the reserve down" className="px-4 py-3">
+        <div><b style={{ color: "var(--text)" }}>What brings the reserve down (Whop&apos;s guide):</b> 1. fewer disputes and dispute alerts: refund before a complaint becomes a dispute, answer emails fast, keep alert auto-refunds on. 2. Tracking on every order, with realistic delivery times. 3. Steady, clean sales over time. Also watched: refund rate, how fast you withdraw, sudden sales spikes, payout method changes. Asking Whop to lower it doesn&apos;t work; only the numbers do.</div>
+        <div>Colours: dispute rate red at 0.7% (Whop&apos;s line), orange from 0.5%; all signals red at 1%, orange from 0.7% (dashboard&apos;s own early warning, not a Whop number).</div>
+      </More>
     </Panel>
   )
 }

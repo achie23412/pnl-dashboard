@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
+import { SelectionBar } from "@/components/Section"
 import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from "@/components/FilterSelect"
 import { useCoverage, coverageOf, SellersCell, OursCell } from "@/components/KeywordCoverage"
@@ -223,10 +224,10 @@ export function KeywordResearchView({ switcher }: { switcher: React.ReactNode })
         />
       </FilterBar>
 
-      {/* Selected comparison bar */}
+      {/* Ticked keywords: the one selection bar (owner, 17 Dec 2026: "all same buttons but different places") */}
       {selected.size > 0 && (
-        <Panel className="mb-4">
-          <div className="flex flex-wrap items-center gap-2">
+        <SelectionBar count={selected.size} className="mb-4"
+          left={<>
             <span className="text-[12.5px] font-medium" style={{ color: "var(--text-muted)" }}>Compare (max 5):</span>
             {Array.from(selected).map((kw) => (
               <span
@@ -238,17 +239,17 @@ export function KeywordResearchView({ switcher }: { switcher: React.ReactNode })
                 <button onClick={() => removeSelected(kw)} className="opacity-80 hover:opacity-100 ml-0.5" aria-label={`Remove ${kw}`}>×</button>
               </span>
             ))}
-            <a
-              href={compareUrl(Array.from(selected), activeGeo, linkMode)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ml-auto inline-flex items-center px-3 py-1.5 rounded-lg text-[12.5px] font-medium hover:opacity-90"
-              style={{ background: "var(--accent)", color: "#fff" }}
-            >
-              {linkMode === "trends" ? "Compare in Google Trends" : linkMode === "shopping" ? "Search Google Shopping" : "Search Ads Library"}
-            </a>
-          </div>
-        </Panel>
+          </>}>
+          <a
+            href={compareUrl(Array.from(selected), activeGeo, linkMode)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center px-3 py-1 rounded-lg text-[12.5px] font-medium hover:opacity-90"
+            style={{ background: "var(--accent)", color: "#fff" }}
+          >
+            {linkMode === "trends" ? "Compare in Google Trends" : linkMode === "shopping" ? "Search Google Shopping" : "Search Ads Library"}
+          </a>
+        </SelectionBar>
       )}
 
       {/* Table */}

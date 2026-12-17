@@ -24,6 +24,8 @@ import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
 import { Panel, Button, Notice } from "@/components/ui"
+import { PillSelect, FilterBar } from "@/components/PillSelect"
+import { SelectionBar } from "@/components/Section"
 import { type Job } from "@/components/ListingWorkflow"
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY } from "@/lib/currency"
@@ -248,13 +250,10 @@ export default function ProductLaunchPage() {
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
       {!loaded && <Notice tone="info">Loading the stores…</Notice>}
 
-      <div className="flex flex-wrap items-center gap-2 mb-3 text-[12.5px]">
-        {["all", ...STORES].map((st) => (
-          <button key={st} onClick={() => setStoreF(st)} className="px-3 py-1 rounded-full" style={{ background: storeF === st ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.05)", color: "var(--text)" }}>
-            {st === "all" ? "All stores" : st}
-          </button>
-        ))}
-      </div>
+      {/* Filters only in the filter row (owner, 17 Dec 2026): one Store pick instead of a row of buttons */}
+      <FilterBar>
+        <PillSelect label="Store" value={storeF} onChange={setStoreF} options={[{ value: "all", label: "All stores" }, ...STORES.map((st) => ({ value: st, label: st }))]} />
+      </FilterBar>
 
       {/* One card per store: how much is coming, what each product still needs (with the page that fixes it), go live */}
       {loaded && shown.map((s) => {
@@ -310,17 +309,18 @@ export default function ProductLaunchPage() {
                 <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold" style={{ background: "rgba(48,209,88,0.2)", color: "#30d158" }}>7</span>
                 <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
                 <span className="text-[12px]" style={{ color: "var(--text-muted)" }} title="Best first: Product Ideas score × what sells in that store × season. Hover a tag for the numbers.">
-                  {!s.left ? `Today's ${limit} are live. The next ones can go tomorrow.` : `best first · ${picked.length} ticked · max ${s.left} today`}
+                  {!s.left ? `Today's ${limit} are live. The next ones can go tomorrow.` : `best first · max ${s.left} today`}
                 </span>
-                {s.left > 0 && (
-                  <span className="ml-auto flex items-center gap-3">
-                    {picks[s.store] && <button onClick={() => resetPicks(s.store)} disabled={!!busy} className="text-[11.5px] disabled:opacity-40" style={link}>Tick the top {top}</button>}
-                    <Button size="sm" variant="primary" onClick={() => publish(`${s.store}|publish`, s.store, pub)} disabled={!!busy || !pub.length} title={!pub.length ? "Tick the products to put live" : ""}>
-                      {busy === `${s.store}|publish` ? "Putting live…" : `Put ${pub.length} live`}
-                    </Button>
-                  </span>
-                )}
               </div>
+              {/* The one selection bar for the ticked products (owner, 17 Dec 2026: "all same buttons but different places") */}
+              {s.left > 0 && (
+                <SelectionBar count={picked.length} className="mt-2"
+                  left={picks[s.store] ? <button onClick={() => resetPicks(s.store)} disabled={!!busy} className="text-[11.5px] disabled:opacity-40" style={link}>Tick the top {top}</button> : undefined}>
+                  <Button size="sm" variant="primary" onClick={() => publish(`${s.store}|publish`, s.store, pub)} disabled={!!busy || !pub.length} title={!pub.length ? "Tick the products to put live" : ""}>
+                    {busy === `${s.store}|publish` ? "Putting live…" : `Put ${pub.length} live`}
+                  </Button>
+                </SelectionBar>
+              )}
               <div className="mt-1.5">
                 {s.ready.map((j, i) => {
                   const on = picked.includes(j.id)
@@ -407,7 +407,6 @@ export default function ProductLaunchPage() {
                 <tr style={{ color: "var(--text-dim)" }}>
                   <th className="text-left py-1.5 pr-3 font-medium">Store</th>
                   {week.map((d) => <th key={d} className="text-center py-1.5 px-1 font-medium">{dayLabel(d).replace(/ \w+$/, "")}</th>)}
-                  <th className="text-left py-1.5 pl-3 font-medium">Plan</th>
                 </tr>
               </thead>
               <tbody>
@@ -418,7 +417,7 @@ export default function ProductLaunchPage() {
                       const n = s.plannedOn(d)
                       return <td key={d} className="text-center py-2 px-1 tabular-nums" style={{ color: n >= limit ? "#30d158" : n > 0 ? "#facc15" : "var(--text-dim)" }}>{n}/{limit}</td>
                     })}
-                    <td className="py-2 pl-3"><Link href={`/opportunities?plan=${encodeURIComponent(s.store)}`} style={{ color: "#64b5ff" }}>Plan a batch →</Link></td>
+                    {/* one place: "Plan a new batch → Product Ideas" is the store card's to-do line (same link) (owner, 17 Dec 2026) */}
                   </tr>
                 ))}
               </tbody>
