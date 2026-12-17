@@ -15,7 +15,7 @@ import { syncUsadropOrders } from "./usadrop-api"
 import { syncPriceSlack } from "./price-slack"
 import { syncQcSlack } from "./qc-trigger"
 import { syncLists, readListThread } from "./slack-lists"
-import { readSupplierChannels } from "./slack-channel-read"
+import { readSupplierChannels, restoreCutLines } from "./slack-channel-read"
 import { addProductIds } from "./case-product-id"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -32,6 +32,7 @@ export async function runCasesQuick(origin: string, newPosts = false): Promise<R
   const announcements = paused ? { skipped: "paused" } : await readSupplierAnnouncements().catch(err)
   // Messages about an order outside its case thread (owner, 17 Dec 2026: "read slack back"): reading only, never posts
   const channelMessages = await readSupplierChannels().catch(err)
+  const cutLines = await restoreCutLines().catch(err) // once per case: lines cut at 300 characters get their whole text back
   const stockReread = await rereadStockAnswers().catch(err)
   // 1) Read the threads (least recently read first)
   let read = 0
@@ -58,7 +59,7 @@ export async function runCasesQuick(origin: string, newPosts = false): Promise<R
   const qc = await syncQcSlack().catch(err)
   // 4) Slack in line with the table (nothing while paused: the table is the queue)
   const slack = await pushAll({ newPosts })
-  return { paused, read, ticked, sizeCharts, issues, announcements, channelMessages, stockReread, price, qc, productIds, slack, errors }
+  return { paused, read, ticked, sizeCharts, issues, announcements, channelMessages, cutLines, stockReread, price, qc, productIds, slack, errors }
 }
 
 // Every case whose Slack message differs from the table, has thread lines waiting, or isn't posted yet

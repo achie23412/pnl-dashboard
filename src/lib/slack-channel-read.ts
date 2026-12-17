@@ -15,7 +15,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { patchCase, openCase, applyReplyTo, parseWords, parseReply, isInternal, knowPeople, SUPPLIER_NAME, channelNameFor, type Case, type Topic } from "./slack-cases"
+import { patchCase, openCase, openCases, applyReplyTo, parseWords, parseReply, isInternal, knowPeople, SUPPLIER_NAME, channelNameFor, type Case, type Topic } from "./slack-cases"
 import { markSupplierCancelled } from "./supplier-cancels"
 import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind } from "./slack-words"
 import { loadUsadropSwitch } from "./usadrop-switch"
@@ -34,6 +34,7 @@ type State = { since: string; done: Record<string, string[]>; wrong?: string[] }
 const KV = "slack-channel-read"
 const TOPICS: Topic[] = ["order-status", "order-updates", "address-errors"] // order changes share #open-orders
 const WINDOW_DAYS = 4
+const NOT_IN_THREAD = " in Slack (not in the thread): "
 const ORDER_KINDS = ["not_shipped", "order_quote", "stuck", "address", "change"]
 const db = () => getServiceClient()
 const digits = (s: string | null | undefined) => String(s || "").replace(/\D/g, "")
@@ -133,7 +134,8 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
   const at = new Date(Number(m.ts) * 1000).toISOString()
   const day = dayOf(at)
   const both = `${text} ${rootText || ""}`
-  const log = `${fromSupplier ? S : "team"} in Slack (not in the thread): ${text.replace(/\s+/g, " ").slice(0, 300)}`
+  // Whole message (up to 1000): a long product link used to eat the 300 and cut the words off (#51097, 17 Dec 2026)
+  const log = `${fromSupplier ? S : "team"}${NOT_IN_THREAD}${text.replace(/\s+/g, " ").slice(0, 1000)}`
   let n = 0
   let asked = 0
   for (const num of nums) {
@@ -245,6 +247,62 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
   }
   await db().from("sync_status").upsert({ key: KV, ran_at: new Date().toISOString(), ok: !errors.length, result: state }, { onConflict: "key" })
   return { read, applied, errors: errors.slice(0, 20) }
+}
+
+// Supplier lines saved before 17 Dec 2026 were cut at 300 characters, and a long product link could use all of them
+// (#51097: "this is the closest similar style we could find, please confirm" was cut off after "Hi", so the case kept
+// waiting for USAdrop). Once per open case with such a line: find the whole message in the chat again (last 4 days),
+// put the full text in the case history and let the out-of-stock reread (rereadStockAnswers, right after) read it.
+// Reading only: never posts.
+const OLD_CUT = 300
+export async function restoreCutLines(): Promise<{ fixed: number; checked: number; errors: string[] }> {
+  const errors: string[] = []
+  const cutOf = (t: string) => { const i = t.indexOf(NOT_IN_THREAD); return i < 0 ? null : t.slice(i + NOT_IN_THREAD.length) }
+  const cases = (await openCases(["not_shipped", "order_quote"])).filter((c) => !c.data.cut_fixed && !c.fields.some((f) => f.k === "Problem") &&
+    (c.history || []).some((h) => (cutOf(h.text) || "").length === OLD_CUT))
+  if (!cases.length) return { fixed: 0, checked: 0, errors }
+  const full = new Map<string, string>() // first 300 (as saved) → whole message
+  const chans = new Set<string>()
+  for (const sup of Array.from(new Set(cases.map((c) => c.supplier)))) for (const t of TOPICS) {
+    const id = await channelId(channelNameFor(t, sup)).catch(() => null)
+    if (!id || chans.has(id)) continue
+    chans.add(id)
+    try {
+      const oldest = String(Math.floor(Date.now() / 1000 - WINDOW_DAYS * 86400))
+      const hist: Msg[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < 5; page++) {
+        const r = await slackApi("conversations.history", { channel: id, oldest, limit: 200, ...(cursor ? { cursor } : {}) }, false)
+        hist.push(...((r.messages || []) as Msg[]))
+        cursor = (r.response_metadata as { next_cursor?: string } | undefined)?.next_cursor || undefined
+        if (!cursor) break
+      }
+      const all: Msg[] = [...hist]
+      for (const m of hist) if ((m.reply_count || 0) > 0 && isPersonMsg(m)) {
+        all.push(...(((await slackApi("conversations.replies", { channel: id, ts: m.ts, oldest, limit: 200 }, false)).messages || []) as Msg[]).filter((r) => r.ts !== m.ts))
+      }
+      for (const m of all) {
+        const flat = (m.text || "").replace(/\s+/g, " ")
+        if (flat.length > OLD_CUT) full.set(flat.slice(0, OLD_CUT), flat.slice(0, 1000))
+      }
+    } catch (e) { errors.push(`${sup} ${id}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  let fixed = 0
+  for (const c of cases) {
+    let hit = false
+    const history = (c.history || []).map((h) => {
+      const cut = cutOf(h.text)
+      const whole = cut && cut.length === OLD_CUT ? full.get(cut) : undefined
+      if (!whole) return h
+      hit = true
+      return { ...h, text: h.text.slice(0, h.text.indexOf(NOT_IN_THREAD) + NOT_IN_THREAD.length) + whole }
+    })
+    const data = { ...c.data, cut_fixed: true } as Case["data"]
+    if (hit) { delete (data as Record<string, unknown>).stock_reread; fixed++ } // read again with the whole text
+    const { error } = await db().from("slack_cases").update(hit ? { history, data } : { data }).eq("id", c.id)
+    if (error) errors.push(`case ${c.id}: ${error.message}`)
+  }
+  return { fixed, checked: cases.length, errors }
 }
 
 // Slack event: is this one of the supplier order chats?
