@@ -20,6 +20,8 @@ import { stopOrder } from "./slack-lists"
 import { usadropOrderCosts } from "./usadrop-cogs"
 import { billedWithQuotes } from "./usadrop-invoice-prices"
 import { readInvoiceCredits, readInvoiceOrders } from "./usadrop-invoices"
+import { loadOrderQuotes } from "./usadrop-order-quotes"
+import { loadUsadropPrices } from "./usadrop-prices"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -390,6 +392,28 @@ export async function syncCreditCases(origin: string, headers: Record<string, st
       items.usadrop.push({ key: `usd-over:${o.store}:${o.order_key}`, paid: true, amount: r2(e), text: `${o.order_name} (${brand(o.store)}, ${day(o.paid_date || o.order_date)}): billed ${usd(billed)}, your quote ${usd(quote)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
     }
   } catch (e) { errors.push(`USAdrop invoices vs quote: ${e instanceof Error ? e.message : String(e)}`) }
+  // USAdrop: a PAID order (paid in USAdrop's order list, or marked paid) whose items cost more than the products' saved
+  // USAdrop price, before its invoice is uploaded. Owner, 17 Dec 2026: "if we pay more always always sent it in slack"
+  // (#1243 and #1244 were paid above their product price and nothing was posted: only invoices were checked). Same rule
+  // and key as the invoice check above (whole order, priced items only, over $0.50), so an order is posted once: its
+  // invoice later finds the line already listed.
+  try {
+    const [oq, prices, inv] = await Promise.all([loadOrderQuotes(), loadUsadropPrices(), readInvoiceOrders()])
+    const invoiced = new Set(inv.orders.map((o) => `${o.store}|${digits(o.order_key)}`))
+    for (const q of Array.from(oq.values())) {
+      if (!q.paid_at || STOPPED_STORES[q.store] || (q.date || "") < FROM || invoiced.has(`${q.store}|${digits(q.order_key)}`)) continue
+      const priced = q.lines.flatMap((l) => {
+        const p = l.product_id ? prices.map.get(`${q.store}|${l.product_id}`) : undefined
+        return p != null && p > 0 ? [{ l, p }] : []
+      })
+      const paid = priced.reduce((s, x) => s + x.l.unit_usd * x.l.qty, 0)
+      const price = priced.reduce((s, x) => s + x.p * x.l.qty, 0)
+      const e = paid - price
+      if (!(e > 0.5)) continue
+      const over = priced.filter((x) => x.l.unit_usd - x.p > 0.005).map((x) => `${x.l.title.slice(0, 50)} ${usd(x.l.unit_usd)} vs ${usd(x.p)}${x.l.qty > 1 ? ` x${x.l.qty}` : ""}`)
+      items.usadrop.push({ key: `usd-over:${q.store}:${q.order_key}`, paid: true, amount: r2(e), text: `${q.order} (${brand(q.store)}, ${day(q.date)}): paid ${usd(paid)}, your price ${usd(price)} (+${usd(e)})${over.length ? `: ${over.join("; ")}` : ""}` })
+    }
+  } catch (e) { errors.push(`USAdrop paid orders vs price: ${e instanceof Error ? e.message : String(e)}`) }
   // Cancelled after USAdrop billed it (owner, 16 Dec 2026: "when an order is cancelled we should get COGS back and
   // confirm in Slack"). An order on a USAdrop invoice that is cancelled in Shopify and never shipped: we paid for goods
   // that didn't go out, so the whole billed amount is asked back on this week's credits message. checkCredits() below
