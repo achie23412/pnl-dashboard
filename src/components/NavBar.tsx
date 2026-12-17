@@ -531,6 +531,8 @@ export function NavBar() {
   const [laneAt, setLaneAt] = useState<Record<string, string>>({})
   // Automations (scheduled jobs): last run and OK / failed / late, read every 5 minutes (owner, 17 Dec 2026)
   const [autos, setAutos] = useState<CronState[] | null>(null)
+  // Product Launch: stores whose new listings aren't all live yet today (from 12:00 Amsterdam), a red count in the menu
+  const [launchDue, setLaunchDue] = useState(0)
   const live = pathname !== "/login" && role !== undefined && role !== null
   const canSync = role === "owner" || role === "coach"
 
@@ -615,9 +617,16 @@ export function NavBar() {
     const id = setInterval(loop, 15_000)
     const first = setTimeout(loop, 3_000) // start the fast lanes soon after opening, not after 15 s
     document.addEventListener("visibilitychange", onVisible)
-    const readAutos = () => { if (canSync) fetch("/api/automations").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.jobs) setAutos(j.jobs) }).catch(() => {}) }
+    const readLaunch = () => { if (canSync) fetch("/api/launch-reminder").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.stores) setLaunchDue((j.stores as { due: boolean }[]).filter((x) => x.due).length) }).catch(() => {}) }
+    const readAutos = () => {
+      if (!canSync) return
+      fetch("/api/automations").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.jobs) setAutos(j.jobs) }).catch(() => {})
+      readLaunch()
+    }
     readAutos()
     const autosId = setInterval(readAutos, 5 * 60_000)
+    // Product Launch says when products went live, so the red count drops at once
+    window.addEventListener("pnl-launch-changed", readLaunch)
     if (canSync) fetch("/api/live-sync").then((r) => r.json()).then((j) => {
       const m: Record<string, string> = {}
       for (const s of (j.status || []) as { key: string; ran_at: string }[]) m[s.key.replace("live-", "")] = s.ran_at
@@ -626,6 +635,7 @@ export function NavBar() {
     return () => {
       clearInterval(id)
       clearInterval(autosId)
+      window.removeEventListener("pnl-launch-changed", readLaunch)
       clearTimeout(first)
       document.removeEventListener("visibilitychange", onVisible)
     }
@@ -765,6 +775,7 @@ export function NavBar() {
   if (supplierBadge > 0) badgeMap["/supplier-costs"] = supplierBadge
   if (issueBadge > 0) badgeMap["/supplier-issues"] = issueBadge
   if (quoteBadge > 0) badgeMap["/quotations"] = quoteBadge
+  if (launchDue > 0) badgeMap["/product-launch"] = launchDue
   // Customer service only sees its own pages (middleware blocks the rest anyway); nothing until the role is known
   const csPages: readonly string[] = CS_PAGES
   const supplierPages: readonly string[] = SUPPLIER_PAGES

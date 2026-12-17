@@ -11,6 +11,7 @@ import { complaintEvents, riskyProducts, daysAgo } from "@/lib/product-complaint
 import { dropStopped } from "@/lib/constants"
 import { coachParts, readLog } from "@/lib/coach-report-send"
 import { cronHealth } from "@/lib/cron-health"
+import { launchStatus } from "@/lib/launch-reminder"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -45,6 +46,7 @@ export async function GET() {
   const coachPartsList = coachParts()
   const coachLogP = coachPartsList.length ? readLog(today).catch(() => null) : Promise.resolve(null)
   const automationsP = cronHealth().catch(() => undefined)
+  const launchP = launchStatus().catch(() => undefined)
   const [rev, sp, cg, ses, log, todos] = await Promise.all([
     db.from("daily_revenue").select("date,store,revenue,orders").gte("date", from),
     db.from("daily_spend").select("date,channel,account,store,spend").gte("date", from),
@@ -125,6 +127,7 @@ export async function GET() {
     finderTop,
     usadrop,
     automations: await automationsP,
+    launch: await launchP,
     finderSearchedToday: (todos.data || []).filter((t) => String(t.auto_key || "").startsWith(`finder-search:${today}:`)).length,
     feeSettings: await feeP,
     coachReport,

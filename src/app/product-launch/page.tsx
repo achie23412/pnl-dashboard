@@ -167,11 +167,14 @@ export default function ProductLaunchPage() {
     const weekAgo = Date.now() - 7 * 86400000
     const recent = jobs.filter((j) => j.store === store && j.status === "published" && j.published_at && Date.parse(j.published_at) >= weekAgo)
       .sort((a, b) => String(b.published_at).localeCompare(String(a.published_at)))
+    // New listings live (owner, 17 Dec 2026: "add a counter how many new product listings we did per store live"):
+    // listings from the Product Importer that are live now, all time
+    const liveTotal = jobs.filter((j) => j.store === store && j.status === "published").length
     // Going live is a feed change: the day's places are also capped by the feed's 20% max (GMC Health counter)
     const room = feed[store] || null
     const left = Math.max(0, Math.min(limit - liveToday, room ? room.hardLeft : Infinity))
     return {
-      store, open, count, ranks, ready, coming, recent, plannedOn, lastPlanned, emptyDays, liveToday, left, room,
+      store, open, count, ranks, ready, coming, recent, liveTotal, plannedOn, lastPlanned, emptyDays, liveToday, left, room,
       feedCapped: !!room && room.hardLeft < limit - liveToday, unquoted: ready.filter(noQuote).length,
       waiting: (waiting[store] || []).length, gaps: short[store]?.items || [], currency: STORE_CURRENCY[store] || "USD",
     }
@@ -183,8 +186,64 @@ export default function ProductLaunchPage() {
     unquoted: stores.reduce((n, s) => n + s.unquoted, 0),
     coming: stores.reduce((n, s) => n + s.count.draft + s.count.check + s.count.writing + s.waiting, 0),
     live: stores.reduce((n, s) => n + s.liveToday, 0),
+    live7: stores.reduce((n, s) => n + s.recent.length, 0),
+    liveAll: stores.reduce((n, s) => n + s.liveTotal, 0),
     needBatch: stores.filter((s) => s.emptyDays.length > 0).length,
   }), [stores])
+
+  // Put live (owner, 17 Dec 2026: "make putting live flawless"). The confirm is on the page (the browser's own box cut
+  // the list off); the server does the store's products in one job (4 at a time, each read back from Shopify), in two
+  // rounds of 5 so the list shows progress; every product shows its own result. While it runs, leaving or reloading the
+  // page asks first, and a new dashboard version waits.
+  type LiveItem = { id: number; title: string; img?: string; price: number | null; state: "waiting" | "going" | "live" | "failed"; detail?: string }
+  const [confirmFor, setConfirmFor] = useState<string | null>(null)
+  const [liveRun, setLiveRun] = useState<{ store: string; currency: string; items: LiveItem[]; done: boolean } | null>(null)
+  const running = !!liveRun && !liveRun.done
+  useEffect(() => {
+    if (!running) return
+    const w = window as unknown as { __applyRunning?: boolean }
+    w.__applyRunning = true
+    const stay = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = "" }
+    window.addEventListener("beforeunload", stay)
+    return () => { w.__applyRunning = false; window.removeEventListener("beforeunload", stay) }
+  }, [running])
+  const runLive = async (store: string, list: Job[]) => {
+    setConfirmFor(null)
+    setMsg(null)
+    const cur = STORE_CURRENCY[store] || "USD"
+    setLiveRun({ store, currency: cur, done: false, items: list.map((j) => ({ id: j.id, title: titleOf(j), img: j.before?.images?.[0], price: priceNow(j) ?? null, state: "waiting" })) })
+    const set = (ids: number[], f: (it: LiveItem) => Partial<LiveItem>) =>
+      setLiveRun((r) => (r ? { ...r, items: r.items.map((it) => (ids.includes(it.id) ? { ...it, ...f(it) } : it)) } : r))
+    type Res = { id: number; ok: boolean; error?: string; status?: string; on?: string[]; missing?: string[]; price?: { min: number; max: number } | null; expected?: number | null }
+    for (let i = 0; i < list.length; i += 5) {
+      const ids = list.slice(i, i + 5).map((j) => j.id)
+      set(ids, () => ({ state: "going" }))
+      const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "publish_batch", ids }) })
+        .then((x) => x.json()).catch((e) => ({ error: `no answer from the server (${String(e).slice(0, 80)}). The list below is read again to show what went live.` }))
+      if (!r || r.error || !Array.isArray(r.results)) {
+        set(ids, () => ({ state: "failed", detail: String(r?.error || "no answer from the server") }))
+        continue
+      }
+      for (const x of r.results as Res[]) {
+        if (!x.ok) { set([x.id], () => ({ state: "failed", detail: x.error })); continue }
+        if (x.error === "was already live") { set([x.id], () => ({ state: "live", detail: "was already live" })); continue }
+        const p = x.price
+        const off = p && x.expected != null && (Math.abs(p.min - x.expected) >= 0.005 || Math.abs(p.max - x.expected) >= 0.005)
+        set([x.id], () => ({
+          state: "live",
+          detail: [
+            `Active in Shopify, on ${x.on?.length ? x.on.length : "its"} channel${x.on?.length === 1 ? "" : "s"}`,
+            x.missing?.length ? `NOT on: ${x.missing.join(", ")}` : "",
+            p ? (off ? `price in Shopify ${money(p.min, cur)}${p.max !== p.min ? `-${money(p.max, cur)}` : ""} (expected ${money(x.expected, cur)})` : `price ${money(p.min, cur)}`) : "",
+          ].filter(Boolean).join(" · "),
+        }))
+      }
+    }
+    setLiveRun((r) => (r ? { ...r, done: true } : r))
+    resetPicks(store)
+    window.dispatchEvent(new Event("pnl-launch-changed"))
+    load()
+  }
 
   // One product at a time with the Product Importer's own steps (same rules, same limits)
   const runSteps = async (key: string, list: Job[], action: "draft" | "publish") => {
@@ -204,13 +263,10 @@ export default function ProductLaunchPage() {
     setBusy(null)
     load()
   }
-  const publish = (key: string, store: string, list: Job[]) => {
-    if (!list.length) return
-    const names = list.map((j, i) => `${i + 1}. ${titleOf(j).slice(0, 70)}${noQuote(j) ? " (no USAdrop quote yet)" : ""}`).join("\n")
-    const unq = list.filter(noQuote).length
-    const room = feed[store]
-    if (!window.confirm(`Put ${list.length === 1 ? "this product" : `these ${list.length} products`} live in ${store} now?\n\n${names}\n\n${unq ? `${unq} not quoted by USAdrop yet: they go live at the price they have now. Once USAdrop answers, Check all quotes sets the quote price (a price change, counted toward the feed %).\n\n` : ""}Each one counts toward today's feed changes${room ? ` (now ${room.used} of ${room.limit}, max ${room.hard})` : ""}. Max ${limit} per store per day.`)) return
-    runSteps(key, list, "publish").then(() => resetPicks(store))
+  const publish = (store: string, list: Job[]) => {
+    if (!list.length || running) return
+    setLiveRun((r) => (r && r.done ? null : r))
+    setConfirmFor(store)
   }
 
   // Resync sale price: the quote price on these drafts, with the server's own checks (still DRAFT in Shopify, read back;
@@ -338,7 +394,8 @@ export default function ProductLaunchPage() {
       description="Per store: does it have enough products coming, what is each product still waiting for, and where you fix that. Every line links to the page that does it."
       actions={<Button size="sm" onClick={checkQuotes} disabled={!!busy} title="Reads USAdrop's quote sheet now, then lists every draft (and every product put live before its quote) whose price must change to the quote. Nothing changes until you set them.">{busy === "check" ? "Checking quotes…" : "Check all quotes"}</Button>}
       stats={[
-        { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: `${totals.live} put live today (max ${limit} per store)`, color: "#30d158" },
+        { label: "New listings live", value: loaded ? String(totals.live) : "…", sub: `today (max ${limit} per store) · ${totals.live7} in 7 days · ${totals.liveAll} live in all`, color: "#30d158" },
+        { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: "Shopify drafts with the right price", color: "#30d158" },
         { label: "Ready, not quoted yet", value: loaded ? String(totals.unquoted) : "…", sub: "can go live; Check all quotes sets USAdrop's price later", color: "#facc15" },
         { label: "Stores needing products", value: loaded ? String(needProducts) : "…", sub: `fewer than ${2 * limit} coming (2 days of ${limit})`, color: needProducts ? "#ff9f0a" : undefined },
       ]}
@@ -468,7 +525,7 @@ export default function ProductLaunchPage() {
 
         return (
         <Panel key={s.store} title={s.store}
-          sub={<span>Live today: {s.liveToday}/{limit}{s.room && <> · <span title={`Feed changes today in ${s.store} (going live, price, title, draft, image and size-setting changes on live products). Target ${s.room.pct}% = ${s.room.limit} products, never over ${s.room.hardPct}% = ${s.room.hard}.`} style={{ color: s.room.used >= s.room.hard ? "#ff6961" : s.room.used >= s.room.limit ? "#ff9f0a" : undefined }}>Feed today: {s.room.used} of {s.room.limit} ({s.room.pct}%), max {s.room.hard} ({s.room.hardPct}%)</span></>}</span>}
+          sub={<span><span title="New listings from the Product Importer put live in this store: today, the last 7 days, and all that are live now" style={{ color: s.liveToday >= limit ? "#30d158" : undefined }}>New live today: {s.liveToday}/{limit} · 7 days: {s.recent.length} · live in all: {s.liveTotal}</span>{s.room && <> · <span title={`Feed changes today in ${s.store} (going live, price, title, draft, image and size-setting changes on live products). Target ${s.room.pct}% = ${s.room.limit} products, never over ${s.room.hardPct}% = ${s.room.hard}.`} style={{ color: s.room.used >= s.room.hard ? "#ff6961" : s.room.used >= s.room.limit ? "#ff9f0a" : undefined }}>Feed today: {s.room.used} of {s.room.limit} ({s.room.pct}%), max {s.room.hard} ({s.room.hardPct}%)</span></>}</span>}
           right={<span className="text-[12.5px] font-semibold px-2.5 py-1 rounded-full" style={{ background: `${TONE[sup.tone]}1f`, color: TONE[sup.tone] }}>
             {sup.tone === "red" ? "Needs products" : sup.tone === "amber" ? "Running low" : "Enough products"} · {sup.n} coming{sup.days ? ` (${sup.days} day${sup.days === 1 ? "" : "s"} of ${limit})` : ""}
           </span>}>
@@ -489,6 +546,35 @@ export default function ProductLaunchPage() {
             <div className="text-[12.5px] mb-2" style={{ color: "var(--text-dim)" }}>Nothing to fix.</div>
           ) : null}
 
+          {/* Live progress, per product: waiting → going live → live (read back) or not done, with the reason */}
+          {liveRun && liveRun.store === s.store && (() => {
+            const ok = liveRun.items.filter((x) => x.state === "live").length
+            const bad = liveRun.items.filter((x) => x.state === "failed").length
+            const C = { waiting: "var(--text-dim)", going: "#64b5ff", live: "#30d158", failed: "#ff6961" } as const
+            const L = { waiting: "Waiting", going: "Going live…", live: "Live", failed: "Not done" } as const
+            return (
+              <div className="mb-3 rounded-lg px-3 py-2.5" style={{ background: "rgba(255,255,255,0.03)", border: `1px solid ${liveRun.done ? (bad ? "rgba(255,105,97,0.35)" : "rgba(48,209,88,0.35)") : "rgba(100,181,255,0.35)"}` }}>
+                <div className="flex items-center gap-3 mb-1">
+                  <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
+                    {liveRun.done ? `${ok} of ${liveRun.items.length} live${bad ? ` · ${bad} not done` : ""}` : `Putting live: ${ok + bad} of ${liveRun.items.length} done…`}
+                  </span>
+                  {!liveRun.done && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Keep this page open; leaving asks first.</span>}
+                  <span className="flex-1" />
+                  {liveRun.done && <button onClick={() => setLiveRun(null)} className="text-[11.5px]" style={link}>Close</button>}
+                </div>
+                {liveRun.items.map((x) => (
+                  <div key={x.id} className="flex items-start gap-2 py-1 text-[12px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                    {x.img ? <img src={x.img} alt="" className="w-7 h-7 rounded object-cover flex-shrink-0" /> : <div className="w-7 h-7 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate" style={{ color: "var(--text)" }} title={x.title}>{x.title}</div>
+                      {x.detail && <div className="text-[11px]" style={{ color: x.state === "failed" ? "#ff6961" : "var(--text-muted)" }}>{x.detail}</div>}
+                    </div>
+                    <span className="px-1.5 py-px rounded text-[10.5px] font-medium flex-shrink-0" style={{ background: `${x.state === "waiting" ? "rgba(255,255,255,0.06)" : `${C[x.state]}1f`}`, color: C[x.state] }}>{L[x.state]}</span>
+                  </div>
+                ))}
+              </div>
+            )
+          })()}
           {/* Go live today */}
           {s.ready.length > 0 && (
             <div className="rounded-xl px-3 py-2.5" style={{ background: "rgba(48,209,88,0.04)", border: "1px solid rgba(48,209,88,0.15)" }}>
@@ -503,11 +589,39 @@ export default function ProductLaunchPage() {
               {s.left > 0 && (
                 <SelectionBar count={picked.length} className="mt-2"
                   left={picks[s.store] ? <button onClick={() => resetPicks(s.store)} disabled={!!busy} className="text-[11.5px] disabled:opacity-40" style={link}>Tick the top {top}</button> : undefined}>
-                  <Button size="sm" variant="primary" onClick={() => publish(`${s.store}|publish`, s.store, pub)} disabled={!!busy || !pub.length} title={!pub.length ? "Tick the products to put live" : ""}>
-                    {busy === `${s.store}|publish` ? "Putting live…" : `Put ${pub.length} live`}
+                  <Button size="sm" variant="primary" onClick={() => publish(s.store, pub)} disabled={running || !pub.length || confirmFor === s.store}
+                    title={running ? `${liveRun?.store} is going live: one store at a time` : !pub.length ? "Tick the products to put live" : ""}>
+                    {running && liveRun?.store === s.store ? `Putting live: ${liveRun.items.filter((x) => x.state === "live" || x.state === "failed").length}/${liveRun.items.length}…` : `Put ${pub.length} live`}
                   </Button>
                 </SelectionBar>
               )}
+              {/* The confirm, on the page: every product, its price and quote, the day's limits (owner, 17 Dec 2026:
+                  the browser's own box cut the list off) */}
+              {confirmFor === s.store && pub.length > 0 && (() => {
+                const unq = pub.filter(noQuote).length
+                const room = s.room
+                return (
+                  <div className="mt-2 rounded-lg px-3 py-2.5" style={{ background: "rgba(48,209,88,0.06)", border: "1px solid rgba(48,209,88,0.3)" }}>
+                    <div className="text-[13px] font-semibold mb-1" style={{ color: "var(--text)" }}>Put {pub.length === 1 ? "this product" : `these ${pub.length} products`} live in {s.store}?</div>
+                    {pub.map((j, i) => (
+                      <div key={j.id} className="flex items-center gap-2 py-0.5 text-[12px]">
+                        <span className="w-5 text-right tabular-nums flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
+                        <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
+                        {noQuote(j) && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}>No quote yet</span>}
+                        <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
+                      </div>
+                    ))}
+                    <div className="mt-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                      {unq ? `${unq} not quoted by USAdrop yet: they go live at the price above; Check all quotes sets the quote price once USAdrop answers (a price change, counted in the feed %). ` : ""}
+                      Going live counts toward today&apos;s feed changes{room ? ` (now ${room.used} of ${room.limit}, max ${room.hard})` : ""}. Max {limit} per store per day. Each one is read back from Shopify: it only counts as live when Shopify says active.
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <Button size="sm" variant="primary" onClick={() => runLive(s.store, pub)} disabled={running}>Yes, put {pub.length} live</Button>
+                      <button onClick={() => setConfirmFor(null)} className="text-[12px]" style={link}>Cancel</button>
+                    </div>
+                  </div>
+                )
+              })()}
               <div className="mt-1.5">
                 {s.ready.map((j, i) => {
                   const on = picked.includes(j.id)
@@ -515,7 +629,7 @@ export default function ProductLaunchPage() {
                   const img = j.before?.images?.[0]
                   return (
                     <div key={j.id} className="flex items-center gap-3 py-1.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
-                      <input type="checkbox" className="flex-shrink-0" checked={on} disabled={!!busy || full} onChange={() => toggle(s, j.id)}
+                      <input type="checkbox" className="flex-shrink-0" checked={on} disabled={!!busy || full || (running && liveRun?.store === s.store)} onChange={() => toggle(s, j.id)}
                         title={full ? (s.left ? `${s.left} ticked: that's today's ${limit}. Untick one to pick this.` : `${limit} live today already`) : "Put this one live today"} />
                       <span className="w-5 text-right tabular-nums text-[11px] flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}</span>
                       {img ? <img src={img} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" /> : <div className="w-8 h-8 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}

@@ -6,6 +6,7 @@ import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, toEur, type EurRates } from "@/lib/currency"
 import type { RevenueRow, SpendRow, CogsRow } from "@/lib/types"
 import type { CronState } from "@/lib/cron-health"
+import type { LaunchStatus } from "@/lib/launch-reminder"
 
 export type AutoTodo = {
   key: string // stable per day/period, used to remember "done"
@@ -58,6 +59,8 @@ export type TodoInput = {
   coachReport?: { configured: boolean; missing: string[]; failed: { part: string; error: string | null }[]; afterWindow: boolean }
   // Scheduled jobs (lib/cron-health): last run, failed / late. Undefined = not checked (no to-do).
   automations?: CronState[]
+  // Product Launch (lib/launch-reminder): stores whose new listings aren't all live yet today, from 12:00
+  launch?: LaunchStatus[]
 }
 
 export function buildAutoTodos(input: TodoInput): AutoTodo[] {
@@ -239,6 +242,24 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         ? "Ask Claude to look at this automation's error. Until it runs again, what it does (see the sidebar list) doesn't happen by itself."
         : "Ask Claude to check why it didn't run (Vercel cron, a deploy, or a time-out).",
       href: a.href,
+    })
+  }
+
+  // Put today's new listings live (owner, 17 Dec 2026: "a reminder that links to dashboard if we haven't done yet")
+  for (const l of input.launch || []) {
+    if (!l.due) continue
+    const can = Math.min(10 - l.liveToday, l.drafts, l.feedLeft ?? Infinity)
+    todos.push({
+      key: `launch:${today}:${l.store}`,
+      priority: "high",
+      store: l.store,
+      title: `Put today's new listings live: ${l.store}`,
+      why: `${l.liveToday} of 10 live today · ${l.drafts} Shopify draft${l.drafts === 1 ? "" : "s"} waiting${l.feedLeft != null ? ` · feed room for ${l.feedLeft} more` : ""}. ${can} can still go live today.`,
+      source: "Product Launch (10 new listings per store per day, Drafting SOP)",
+      fix: "Open Product Launch, tick the top products of this store and press Put live. It disappears by itself once the store's 10 are live.",
+      href: "/product-launch",
+      hrefLabel: "Product Launch",
+      group: "Put new listings live (#)",
     })
   }
 
