@@ -180,6 +180,19 @@ export async function openCases(kinds?: Kind[]): Promise<Case[]> {
   return (data || []) as Case[]
 }
 
+// The Shopify product ID (the number) right under the product link (Cici, ShipGoods, 17 Dec 2026: "can the robot
+// extract the product ID for me"; owner: "go fix")
+export const isProductId = (id: unknown): id is string => typeof id === "string" && /^\d{6,}$/.test(id)
+export function withProductId(fields: Field[], id: string | number | null | undefined): Field[] {
+  const v = id == null ? "" : String(id).split("/").pop() || ""
+  if (!isProductId(v) || fields.some((f) => f.k === "Product ID")) return fields
+  const out = fields.map((f) => ({ ...f }))
+  const link = out.findIndex((f) => f.k === "Product" || f.k === "Link")
+  const action = out.findIndex((f) => f.k === "Action required")
+  out.splice(link >= 0 ? link + 1 : action >= 0 ? action : out.length, 0, { k: "Product ID", v })
+  return out
+}
+
 // ---- Writing (the table first; Slack follows in sync()) ----
 export type Open = { kind: CaseKind; key: string; supplier: Supplier; store?: string | null; order_number?: string | null; product?: string | null; title: string; fields: Field[]; status?: Status; data?: CaseData; firstLines?: string[]; by?: string }
 
@@ -192,7 +205,11 @@ export async function openCase(o: Open): Promise<{ case: Case; created: boolean 
       const merged = prev.fields.map((f) => ({ ...f }))
       for (const f of o.fields) {
         const m = merged.find((x) => x.k === f.k)
-        if (!m) { const i = merged.findIndex((x) => x.k === "Action required"); merged.splice(i < 0 ? merged.length : i, 0, { ...f }) }
+        if (!m) {
+          const link = f.k === "Product ID" ? merged.findIndex((x) => x.k === "Product" || x.k === "Link") : -1
+          const i = link >= 0 ? link + 1 : merged.findIndex((x) => x.k === "Action required")
+          merged.splice(i < 0 ? merged.length : i, 0, { ...f })
+        }
         else if (f.v !== "-" && m.v !== f.v) m.v = f.v
       }
       if (JSON.stringify(prev.fields) !== JSON.stringify(merged)) return { case: await patchCase(prev, { fields: merged }), created: false }

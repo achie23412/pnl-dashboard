@@ -13,7 +13,7 @@ import { usadropProductUnits } from "./usadrop-cogs"
 import { productInfo, NOT_A_PRODUCT } from "./qc-trigger"
 import { slackThreadUrl } from "./qc-constants"
 import { storeName } from "./slack-format"
-import { openCase, patchCase, getCase, openCases, syncToSlack, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
+import { openCase, patchCase, getCase, openCases, syncToSlack, withProductId, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
 import { PRICE_TIERS, tierOf, type PriceData } from "./price-deductions"
 import { saveAgreed, handleFromLink } from "./usadrop-agreed"
 
@@ -77,13 +77,13 @@ async function postOne(u: Unit, prev: FlagRow | null): Promise<string> {
   const supplier: CaseSupplier = hasSwitched(sw, u.store) ? "usadrop" : "shipgoods"
   const info = u.product_id ? await productInfo(u.store, u.product_id).catch(() => ({ url: null, image: null })) : { url: null, image: null }
   const key = `${u.store}|${u.title.slice(0, 300)}`
-  const fields = [
+  const fields = withProductId([
     { k: "Sold last 30 days", v: String(u.qty) }, { k: "We pay now", v: `${usd(avg)} per unit (product + shipping)` },
     ...(info.url ? [{ k: "Product", v: info.url }] : []),
     { k: "New price", v: "-" },
     { k: "Action required", v: `${SUPPLIER_NAME[supplier]}, we sold ${u.qty} in 30 days: send your best price per item` },
-  ]
-  const r = await openCase({ kind: "price", key, supplier, store: u.store, product: u.title, title: `${u.title.slice(0, 150)} (${storeName(u.store)}) — Price request`, fields, firstLines: [HOW], data: { tier } })
+  ], u.product_id)
+  const r = await openCase({ kind: "price", key, supplier, store: u.store, product: u.title, title: `${u.title.slice(0, 150)} (${storeName(u.store)}) — Price request`, fields, firstLines: [HOW], data: { tier, ...(u.product_id ? { product_id: u.product_id } : {}) } })
   // A higher tier for a product asked before: a line in its own thread, never a second message
   if (!r.created && (r.case.data.tier as number || 0) < tier) {
     await patchCase(r.case, { set: { "Sold last 30 days": String(u.qty), "We pay now": `${usd(avg)} per unit (product + shipping)` }, status: "waiting_supplier", note: null, line: `Now ${u.qty} sold in 30 days. Can you go lower?`, data: { tier } })

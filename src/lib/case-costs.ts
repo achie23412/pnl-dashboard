@@ -87,7 +87,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
       const target = Math.floor(((lp.price * TARGET) / rate) * 100) / 100
       want.set(`${store}|${lp.title}`, { key: `${store}|${lp.title}`, supplier: "usadrop", store, title: lp.title, mode: "high", pct, fields: [
         { k: "Mode", v: "high" }, { k: "We pay", v: `$${unit.toFixed(2)}` }, { k: "Sells for", v: `${sym(cur)}${lp.price.toFixed(2)}` }, { k: "Cost share", v: `${pct}%` },
-        { k: "Needs", v: `$${target.toFixed(2)} or less` }, { k: "Sold", v: `${s.qty} in the last 30 days` }, { k: "Link", v: lp.url },
+        { k: "Needs", v: `$${target.toFixed(2)} or less` }, { k: "Sold", v: `${s.qty} in the last 30 days` }, { k: "Link", v: lp.url }, { k: "Product ID", v: String(lp.id) },
       ] })
     }
   }
@@ -120,7 +120,7 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
         if (have) { have.fields.splice(have.fields.length - 1, 0, ...sgFields); continue }
         want.set(key, { key, supplier: "usadrop", store, title: lp.title, mode: "shipgoods", pct: 0, fields: [
           { k: "Mode", v: "shipgoods" }, { k: "We pay", v: `$${unit.toFixed(2)}` }, ...sgFields,
-          { k: "Needs", v: `$${total.toFixed(2)} or less` }, { k: "Link", v: lp.url },
+          { k: "Needs", v: `$${total.toFixed(2)} or less` }, { k: "Link", v: lp.url }, { k: "Product ID", v: String(lp.id) },
         ] })
       }
     }

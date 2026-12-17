@@ -6,7 +6,7 @@ import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
 import { storeName } from "./slack-format"
-import { openCase, patchCase, getCase, getCaseById, syncToSlack, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
+import { openCase, patchCase, getCase, getCaseById, syncToSlack, withProductId, SUPPLIER_NAME, type Case, type Supplier as CaseSupplier } from "./slack-cases"
 
 import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 import { fetchUsadropQuotes, usadropQuoteForHandle } from "./usadrop-cogs"
@@ -181,12 +181,12 @@ async function postRow(r: FlagRow, sup: CaseSupplier): Promise<Case> {
   const res = await openCase({
     kind: "qc", key: `${r.store}|${r.product_title}`, supplier: sup, store: r.store, product: r.product_title,
     title: `${r.product_title.slice(0, 150)} (${storeName(r.store)}) — Best seller`,
-    fields: [
+    fields: withProductId([
       { k: "Sold", v: o7 ? `${o7} times in the last 7 days` : `${d.orders || 5} times` }, ...(info.url ? [{ k: "Link", v: info.url }] : []),
       ...(await priceLines(r.store, info.url, sup)),
       { k: "Photos", v: "0" }, { k: "Video", v: "0" }, { k: sup === "shipgoods" ? "Fit" : "True to size", v: "-" }, { k: "Material", v: "-" }, { k: "Matches our image", v: "-" }, { k: "Better price", v: "-" }, { k: "Returns", v: "-" },
       { k: "Action required", v: `${S}, send what's in the thread and answer the 5 lines` },
-    ],
+    ], d.product_id != null ? String(d.product_id) : null),
     firstLines: [checklistLine(sup)],
   })
   await syncToSlack(res.case).catch(() => null)
