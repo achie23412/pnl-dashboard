@@ -7,6 +7,7 @@
 // A listing can go into Shopify as a draft before it's quoted, at the competitor-based price (owner, 17 Dec 2026); the
 // quote then becomes its COGS (quoteCogsForListings) and Resync USAdrop quotes sets the quote price on the draft. It goes
 // live only once quoted and in stock (listing-workflow "publish"); not in stock = no draft.
+import { QUOTE_COUNTRIES, STORE_MARKET, type QuoteCountry, type CountryPrices } from "@/lib/quote-countries"
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { launchCompareAt, cogsPrice, end495 } from "@/lib/sale-cap"
@@ -27,7 +28,8 @@ export type ProductQuote = {
   listing_job_id?: number | null
   added_at: string
   status: "waiting" | "quoted" | "no_stock"
-  unit_usd?: number | null // USAdrop: price per item incl. shipping, USD
+  unit_usd?: number | null // USAdrop: price per item incl. shipping to this store's country, USD (the quote)
+  prices?: CountryPrices // USAdrop's price per item incl. shipping per country (owner, 17 Dec 2026: "make it so they can quote the price for US/UK/IRLAND/AUS")
   in_stock?: boolean | null
   supplier_note?: string
   // Owner, 14 Dec 2026: the ShipGoods quotation sheet's extra columns (Size chart, Image of product)
@@ -40,6 +42,48 @@ export type ProductQuote = {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
+
+// The four markets USAdrop ships to for us. A quote has a price per country; the store's own country is the quote that
+// sets COGS and the sale price, the others are kept for listing the same product in another store (one fixed price per
+// product and country).
+export { QUOTE_COUNTRIES, STORE_MARKET, type QuoteCountry, type CountryPrices }
+export function cleanPrices(v: unknown): CountryPrices {
+  const out: CountryPrices = {}
+  if (!v || typeof v !== "object") return out
+  for (const c of QUOTE_COUNTRIES) {
+    const raw = (v as Record<string, unknown>)[c]
+    const n = raw === "" || raw == null ? NaN : Number(raw)
+    if (n > 0 && n < 1000) out[c] = r2(n)
+  }
+  return out
+}
+// Same product = same source link, whatever the store
+export const linkKey = (url: string) => quoteKey("", url).slice(1).replace(/^https?:\/\/(www\.)?/, "")
+
+// Before every save: a quoted product's own country price is in its prices, and a product waiting for a quote takes the
+// price another store's quote of the same link has for its country (USAdrop quoted it once, e.g. "UK $18" on a W&F row).
+export function shareCountryPrices(items: ProductQuote[]): string[] {
+  const out: string[] = []
+  for (const q of items) {
+    const own = STORE_MARKET[q.store]
+    if (own && q.status === "quoted" && q.unit_usd && q.unit_usd > 0 && q.prices?.[own] !== q.unit_usd) q.prices = { ...(q.prices || {}), [own]: q.unit_usd }
+  }
+  const byLink = new Map<string, ProductQuote[]>()
+  for (const q of items) byLink.set(linkKey(q.source_url), [...(byLink.get(linkKey(q.source_url)) || []), q])
+  const now = new Date().toISOString()
+  for (const q of items) {
+    const own = STORE_MARKET[q.store]
+    if (q.status !== "waiting" || !own) continue
+    const donor = (byLink.get(linkKey(q.source_url)) || []).find((d) => d !== q && d.in_stock !== false && (d.prices?.[own] || 0) > 0)
+    if (!donor) continue
+    const price = donor.prices![own]!
+    q.status = "quoted"; q.in_stock = true; q.unit_usd = price
+    q.prices = { ...(donor.prices || {}), ...(q.prices || {}), [own]: price }
+    q.quoted_at = now; q.quoted_by = `${donor.quoted_by || "USAdrop"} (${own} price given on ${donor.store})`
+    out.push(`${q.store} · ${q.title} $${price} (from ${donor.store}'s quote)`)
+  }
+  return out
+}
 
 export function quoteKey(store: string, url: string): string {
   try {
@@ -59,6 +103,7 @@ export async function loadQuotes(): Promise<ProductQuote[]> {
 }
 
 export async function saveQuotes(items: ProductQuote[]): Promise<void> {
+  shareCountryPrices(items)
   const { error } = await getServiceClient().from("sync_status")
     .upsert({ key: KV, ran_at: new Date().toISOString(), ok: true, result: { items } }, { onConflict: "key" })
   if (error) throw new Error(error.message)
@@ -167,7 +212,7 @@ export const LIVE_STORES: Record<string, string> = {
 const LIVE_KV = "live-quotations"
 
 export type LiveProduct = { store: string; id: string; title: string; url: string; image: string | null; variants: string[]; price: number; compare_at: number | null }
-export type LiveAnswer = { store: string; id: string; title: string; unit_usd: number | null; in_stock: boolean; note: string; quoted_at: string; quoted_by: string; size_chart?: string; photos?: string[]; chart_images?: string[] }
+export type LiveAnswer = { store: string; id: string; title: string; unit_usd: number | null; in_stock: boolean; note: string; quoted_at: string; quoted_by: string; size_chart?: string; photos?: string[]; chart_images?: string[]; prices?: CountryPrices }
 
 export async function fetchLiveProducts(store: string): Promise<{ products: LiveProduct[]; error?: string }> {
   const domain = LIVE_STORES[store]

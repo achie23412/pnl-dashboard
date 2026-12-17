@@ -10,13 +10,14 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { downloadXlsx, type XlsxCell, type XlsxColumn } from "@/lib/xlsx-write"
 import { readSheetFile, type SheetRows } from "@/lib/xlsx-read"
+import { QUOTE_COUNTRIES, COUNTRY_NAME, countryColumns, type QuoteCountry } from "@/lib/quote-countries"
 
 type Pricing = { currency: string; cogs: number; sale: number; compare_at: number | null; off_pct: number | null; cogs_pct: number; rate_date: string }
 type Item = {
   id: string; store: string; source_url: string; title: string; image: string | null; variants: string[]
   src_price?: number | null; src_compare_at?: number | null; added_at: string
   status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; in_stock: boolean | null; supplier_note: string
-  size_chart?: string; photos?: string[]; chart_images?: string[]
+  size_chart?: string; photos?: string[]; chart_images?: string[]; prices?: Partial<Record<QuoteCountry, number>>
   quoted_at: string | null; quoted_by?: string; alerted_at?: string; listing_job_id?: number | null; pricing?: Pricing | null
 }
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -70,7 +71,12 @@ function ImageDrop({ label, kind, paths, onChange, onError }: { label: string; k
 // The inputs start from the saved quote. Each use passes a key made of the saved quote, so after a save, an Excel import
 // or a reload with a new quote the cell starts again from the new values (Becky-USAdrop, 17 Dec 2026: "I upload one,
 // but no price": the import had saved $20.90 but the box still showed the empty value it had before).
-function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, onSaved }: { title: string; unit0: number | null; stock0: boolean | null; note0: string; extra0?: Extra; open: boolean; payload: Record<string, unknown>; onSaved: (msg: string, err?: boolean) => void }) {
+// Prices per country (owner, 17 Dec 2026: "make it so they can quote the price for US/UK/IRLAND/AUS"): the first box is
+// the ship-to country's price (the quote), the other three are optional and kept for listing it in another store.
+function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, onSaved, country, prices0 = {} }: { title: string; unit0: number | null; stock0: boolean | null; note0: string; extra0?: Extra; open: boolean; payload: Record<string, unknown>; onSaved: (msg: string, err?: boolean) => void; country?: string; prices0?: Partial<Record<QuoteCountry, number>> }) {
+  const others = QUOTE_COUNTRIES.filter((c) => c !== country)
+  const px0 = Object.fromEntries(others.map((c) => [c, prices0[c] != null ? String(prices0[c]) : ""])) as Record<string, string>
+  const [px, setPx] = useState<Record<string, string>>(px0)
   const [unit, setUnit] = useState(unit0 != null ? String(unit0) : "")
   const [stock, setStock] = useState(stock0 !== false)
   const [note, setNote] = useState(note0 || "")
@@ -79,11 +85,11 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
   const [charts, setCharts] = useState<string[]>(extra0.chart_images || [])
   const [busy, setBusy] = useState(false)
   const same = (a: string[], b?: string[]) => a.join("|") === (b || []).join("|")
-  const changed = unit !== (unit0 != null ? String(unit0) : "") || stock !== (stock0 !== false) || note !== (note0 || "") || chart !== (extra0.size_chart || "") || !same(photos, extra0.photos) || !same(charts, extra0.chart_images) || open
+  const changed = unit !== (unit0 != null ? String(unit0) : "") || stock !== (stock0 !== false) || note !== (note0 || "") || chart !== (extra0.size_chart || "") || !same(photos, extra0.photos) || !same(charts, extra0.chart_images) || others.some((c) => px[c] !== px0[c]) || open
   const save = async () => {
     setBusy(true)
     try {
-      const r = await fetch("/api/quotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, unit_usd: unit, in_stock: stock, note, size_chart: chart, photos, chart_images: charts }) })
+      const r = await fetch("/api/quotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, unit_usd: unit, in_stock: stock, note, size_chart: chart, photos, chart_images: charts, prices: px }) })
       const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }))
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
       onSaved(`Saved: ${title}`)
@@ -94,12 +100,24 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
     <div className="flex flex-wrap items-center gap-2">
       <div className="flex items-center gap-1">
         <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>$</span>
-        <input value={unit} onChange={(e) => setUnit(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="per item" inputMode="decimal" className="w-[78px] px-2 py-1 rounded-lg text-[13px]" style={input} />
+        <input value={unit} onChange={(e) => setUnit(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="per item" inputMode="decimal" className="w-[78px] px-2 py-1 rounded-lg text-[13px]" style={input} title={country ? `Price per item incl. shipping to ${COUNTRY_NAME[country as QuoteCountry] || country} (USD)` : undefined} />
+        {country && <span className="text-[11.5px] font-semibold">to {country}</span>}
       </div>
       <label className="flex items-center gap-1 text-[12px] cursor-pointer">
         <input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} /> In stock
       </label>
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="w-[140px] px-2 py-1 rounded-lg text-[12px]" style={input} />
+      {country && (
+        <div className="flex flex-wrap items-center gap-2 w-full" title="Optional: the price per item incl. shipping (USD) to our other markets, so this product can be listed there too">
+          <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>Other countries (optional):</span>
+          {others.map((c) => (
+            <label key={c} className="flex items-center gap-1 text-[11.5px]">
+              <span style={{ color: "var(--text-muted)" }}>{c} $</span>
+              <input value={px[c] || ""} onChange={(e) => setPx({ ...px, [c]: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="–" className="w-[58px] px-2 py-0.5 rounded-lg text-[12px]" style={input} title={`Price per item incl. shipping to ${COUNTRY_NAME[c]} (USD)`} />
+            </label>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 w-full">
         <input value={chart} onChange={(e) => setChart(e.target.value)} placeholder="Size chart link (optional)" title="Link to your size chart, or the sizes as text" className="w-[170px] px-2 py-1 rounded-lg text-[12px]" style={input} />
       </div>
@@ -116,6 +134,7 @@ type Live = {
   store: string; id: string; title: string; url: string; image: string | null; variants: string[]
   status: "needs_quote" | "has_price" | "no_stock"; usadrop_usd: number | null; usadrop_source: "quote" | "billed" | "agreed" | null; usadrop_at: string | null
   in_stock: boolean | null; note: string; quoted_at: string | null; quoted_by: string | null; size_chart?: string; photos?: string[]; chart_images?: string[]; price?: number; compare_at?: number | null; cogs_pct?: number | null
+  prices?: Partial<Record<QuoteCountry, number>>
   priority: "high" | "medium" | "low"; rank: number; sales_30d: number; spend_30d?: number; revenue_30d?: number
 }
 const PRIO = { high: { label: "High", tone: "red" as const, tip: "Sold in the last 30 days" }, medium: { label: "Medium", tone: "amber" as const, tip: "Google ad spend in the last 30 days, no sale yet" }, low: { label: "Low", tone: "grey" as const, tip: "No sales and no ad spend in the last 30 days" } }
@@ -145,21 +164,26 @@ const SPEC_COLS: XlsxColumn[] = [
 const specCells = (url: string, store: string, title: string, image: string | null, variants: string[]): XlsxCell[] => [
   link(url), COUNTRY[SHIP_TO[store]] || "", SHIP_TO[store] || "", store, title, variants.length || 1, variants.join("; "), optionValues(variants), link(image),
 ]
+// Prices to our other markets (optional), one column per country after the main price; the ship-to country's own
+// column says to use the main price column
+const COUNTRY_COLS: XlsxColumn[] = QUOTE_COUNTRIES.map((c) => ({ header: `Price to ${c === "US" || c === "UK" ? c : COUNTRY_NAME[c]} (USD, optional)`, width: 12 }))
+const countryCells = (store: string, prices?: Partial<Record<QuoteCountry, number>>): XlsxCell[] =>
+  QUOTE_COUNTRIES.map((c) => (c === SHIP_TO[store] ? "same as Price per item" : prices?.[c] ?? ""))
 function downloadNew(list: Item[], store: string, sold: Live[] = []) {
   const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, ...SPEC_COLS, { header: "Added", width: 11 }, { header: "Status", width: 18 },
-    { header: "Price per item incl. shipping (USD)", width: 14 }, { header: "In stock", width: 9 }, { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
+    { header: "Price per item incl. shipping (USD)", width: 14 }, ...COUNTRY_COLS, { header: "In stock", width: 9 }, { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
   const rows = list.map((it, i): XlsxCell[] => [i + 1, ...specCells(it.source_url, it.store, it.title, it.image, it.variants), ymd(it.added_at), STATUS[it.status].label,
-    it.unit_usd ?? "", stockCell(it.status !== "waiting", it.in_stock), it.supplier_note || "", it.size_chart || "", ymd(it.quoted_at)])
+    it.unit_usd ?? "", ...countryCells(it.store, it.prices), stockCell(it.status !== "waiting", it.in_stock), it.supplier_note || "", it.size_chart || "", ymd(it.quoted_at)])
   const more = sold.map((r, i): XlsxCell[] => [list.length + i + 1, ...specCells(r.url, r.store, r.title, r.image, r.variants), "", `Live product, sold ${r.sales_30d} in 30 days`,
-    "", "", r.note || "", r.size_chart || "", ""])
+    "", ...countryCells(r.store, r.prices), "", r.note || "", r.size_chart || "", ""])
   downloadXlsx(fileName(sold.length ? "to-quote" : "new-listings", store), cols, [...rows, ...more], "To quote")
 }
 function downloadLive(list: Live[], store: string) {
   const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, { header: "Priority", width: 9 }, { header: "Rank", width: 7 }, ...SPEC_COLS, { header: "Sales (30 days)", width: 9 },
-    { header: "Status", width: 18 }, { header: "USAdrop price per item incl. shipping (USD)", width: 14 }, { header: "Price from", width: 18 }, { header: "In stock", width: 9 },
+    { header: "Status", width: 18 }, { header: "USAdrop price per item incl. shipping (USD)", width: 14 }, ...COUNTRY_COLS, { header: "Price from", width: 18 }, { header: "In stock", width: 9 },
     { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
   const rows = list.map((r, i): XlsxCell[] => [i + 1, PRIO[r.priority].label, r.rank, ...specCells(r.url, r.store, r.title, r.image, r.variants), r.sales_30d,
-    LIVE_STATUS[r.status].label, r.usadrop_usd ?? "", r.usadrop_source ? SOURCE[r.usadrop_source] : "", stockCell(!!r.quoted_at, r.in_stock), r.note || "", r.size_chart || "", ymd(r.quoted_at)])
+    LIVE_STATUS[r.status].label, r.usadrop_usd ?? "", ...countryCells(r.store, r.prices), r.usadrop_source ? SOURCE[r.usadrop_source] : "", stockCell(!!r.quoted_at, r.in_stock), r.note || "", r.size_chart || "", ymd(r.quoted_at)])
   downloadXlsx(fileName("live-products", store), cols, rows, "Live products")
 }
 const DL_TIP = "Download these products as an Excel file (the filters you set): product link, ship-to country, store, variants, options, photo link and the quote so far"
@@ -169,8 +193,8 @@ const DL_TIP = "Download these products as an Excel file (the filters you set): 
 // entry"). The file is read here; the server checks every row with the same rules as USAdrop's sheet and shows what
 // would happen (nothing saved), then Save saves it. Columns are found by their header, so either tab's file works,
 // and a CSV or a sheet with only "Product link", "Store" and a price column works too.
-type ImportRow = { row: number; link: string; country: string; price: string; note: string; in_stock: string; size_chart: string }
-type ImportResult = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; problems: string[]; unchanged: number; empty: number; cogs?: number }
+type ImportRow = { row: number; link: string; country: string; price: string; note: string; in_stock: string; size_chart: string; prices?: Partial<Record<QuoteCountry, string>> }
+type ImportResult = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; countries?: string[]; problems: string[]; unchanged: number; empty: number; cogs?: number }
 const COUNTRY_CODE: Record<string, string> = { ireland: "IE", ie: "IE", "united kingdom": "UK", uk: "UK", gb: "UK", "great britain": "UK", "united states": "US", usa: "US", us: "US", australia: "AU", au: "AU" }
 function importRows(sheet: SheetRows): { rows: ImportRow[]; error?: string } {
   const isLink = (c: string) => /^(product )?link$|product link/i.test(c)
@@ -179,8 +203,12 @@ function importRows(sheet: SheetRows): { rows: ImportRow[]; error?: string } {
   const h = sheet[hi].cells.map((c) => c.toLowerCase())
   const col = (...res: RegExp[]) => { for (const re of res) { const i = h.findIndex((c) => re.test(c)); if (i >= 0) return i } return -1 }
   const cLink = h.findIndex(isLink), cStore = col(/^store$/), cCode = col(/country code/), cCountry = col(/ship to/, /^country$/)
-  const cPrice = col(/price per item/, /price/), cStock = col(/^in stock$/, /stock/), cNote = col(/^note/), cChart = col(/size chart/)
-  if (cPrice < 0) return { rows: [], error: 'No price column in this file ("Price per item incl. shipping (USD)").' }
+  // Prices to the four markets (optional columns, "Price to US (USD, optional)" …); the main price column is the other one
+  const cCountries = countryColumns(sheet[hi].cells, [cLink, cStore, cCode, cCountry].filter((i) => i >= 0))
+  const isCountryCol = (i: number) => Object.values(cCountries).includes(i)
+  const cPrice = (() => { for (const re of [/price per item/, /price/]) { const i = h.findIndex((c, k) => re.test(c) && !isCountryCol(k)); if (i >= 0) return i } return -1 })()
+  const cStock = col(/^in stock$/, /stock/), cNote = col(/^note/), cChart = col(/size chart/)
+  if (cPrice < 0 && !Object.keys(cCountries).length) return { rows: [], error: 'No price column in this file ("Price per item incl. shipping (USD)").' }
   if (cStore < 0 && cCode < 0 && cCountry < 0) return { rows: [], error: 'No "Store" or "Country code" column in this file, so the ship-to country is unknown.' }
   const at = (cells: string[], i: number) => (i >= 0 ? (cells[i] || "").trim() : "")
   const rows = sheet.slice(hi + 1).map((r): ImportRow => {
@@ -188,6 +216,7 @@ function importRows(sheet: SheetRows): { rows: ImportRow[]; error?: string } {
     return {
       row: r.row, link: at(r.cells, cLink), country: SHIP_TO[store] || COUNTRY_CODE[code] || COUNTRY_CODE[country] || (code || country).toUpperCase(),
       price: at(r.cells, cPrice), note: at(r.cells, cNote), in_stock: at(r.cells, cStock), size_chart: at(r.cells, cChart),
+      prices: Object.fromEntries(QUOTE_COUNTRIES.map((c) => [c, at(r.cells, cCountries[c] ?? -1)]).filter(([, v]) => v && /\d/.test(v))),
     }
   }).filter((r) => r.link)
   return rows.length ? { rows } : { rows, error: "No product rows found under the header." }
@@ -212,13 +241,13 @@ function ExcelImport({ setMsg, onSaved }: { setMsg: (m: { tone: "success" | "err
     } catch (e) { setMsg({ tone: "error", text: `Import ${f.name}: ${e instanceof Error ? e.message : String(e)}` }) }
     setBusy("")
   }
-  const n = res ? res.quoted.length + res.no_stock.length + res.live.length : 0
+  const n = res ? res.quoted.length + res.no_stock.length + res.live.length + (res.countries?.length || 0) : 0
   const save = async () => {
     if (!file) return
     setBusy("save")
     try {
       const r = await send(file.rows, false)
-      const saved = r.quoted.length + r.no_stock.length + r.live.length
+      const saved = r.quoted.length + r.no_stock.length + r.live.length + (r.countries?.length || 0)
       setMsg({ tone: r.problems.length ? "info" : "success", text: `Imported ${file.name}: ${saved} answer${saved === 1 ? "" : "s"} saved${r.quoted.length ? `, ${r.quoted.length} new listing quote${r.quoted.length === 1 ? "" : "s"}` : ""}${r.no_stock.length ? `, ${r.no_stock.length} not in stock` : ""}${r.live.length ? `, ${r.live.length} live product${r.live.length === 1 ? "" : "s"}` : ""}.${r.problems.length ? ` Not saved: ${r.problems.length} row${r.problems.length === 1 ? "" : "s"} (${r.problems.slice(0, 3).join(" · ")}${r.problems.length > 3 ? " …" : ""})` : ""}` })
       setFile(null); setRes(null); onSaved()
     } catch (e) { setMsg({ tone: "error", text: `Not saved: ${e instanceof Error ? e.message : String(e)}` }) }
@@ -250,6 +279,7 @@ function ExcelImport({ setMsg, onSaved }: { setMsg: (m: { tone: "success" | "err
               <List title="New listings: quote" items={res.quoted} color="#30d158" />
               <List title="New listings: not in stock" items={res.no_stock} color="#ff6961" />
               <List title="Live products" items={res.live} color="#30d158" />
+              <List title="Prices to other countries (US, UK, IE, AU)" items={res.countries || []} color="#64b5ff" />
               <List title="Not saved" items={res.problems} color="#ff9f0a" open />
             </div>
             <div className="flex gap-2 mt-3">
@@ -365,7 +395,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
                       {r.usadrop_usd != null && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>${r.usadrop_usd.toFixed(2)} · {SOURCE[r.usadrop_source || "quote"]}{r.usadrop_at ? `, ${day(r.usadrop_at)}` : ""}</div>}
                     </td>
                     <td className={TD}>
-                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}`} title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open={r.status === "needs_quote"} payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}|${JSON.stringify(r.prices || {})}`} country={SHIP_TO[r.store]} prices0={r.prices} title={r.title} unit0={r.quoted_at ? r.usadrop_usd : null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open={r.status === "needs_quote"} payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
                     </td>
                     {!supplier && <td className={TD + " text-right whitespace-nowrap"}>{r.price ? money(r.price, CUR[r.store]) : "–"}{r.compare_at ? <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>was {money(r.compare_at, CUR[r.store])}</div> : null}</td>}
                     {!supplier && <td className={TD + " text-right"} style={{ color: r.cogs_pct == null ? "var(--text-muted)" : r.cogs_pct > 32 ? "var(--red)" : r.cogs_pct >= 28 ? "var(--green)" : "var(--text)" }}>{r.cogs_pct != null ? `${r.cogs_pct}%` : "–"}</td>}
@@ -442,7 +472,7 @@ export default function QuotationsPage() {
       title="Ready for Quotation"
       breadcrumb="Supply Chain → Ready for Quotation"
       description={supplier
-        ? "New listings: products we want to list. Live products: products already on our stores without a price from you yet. Per product, please fill in the price per item including shipping (USD; different prices per variant = the highest) and tick whether it's in stock, then click Save quote."
+        ? "New listings: products we want to list. Live products: products already on our stores without a price from you yet. Per product, please fill in the price per item including shipping (USD; different prices per variant = the highest) to the country shown, and if you can, the price to our other countries (US, UK, IE, AU), and tick whether it's in stock, then click Save quote."
         : "Products for the next listing batches, quoted by USAdrop before they're listed (coach Kevin). The quote sets the sale price at 30% COGS and the compare-at (the source's % off, max 70%). A listing can go into Shopify as a draft before it's quoted, at the competitor's price; once quoted, the quote is its COGS and Resync USAdrop quotes (Product Importer) puts the quote price on the draft. It goes live only once quoted and in stock. Live products: every published product of the USAdrop stores, so all of them get a quote over time; a quote there becomes the product's USAdrop price at once. Since 17 Dec USAdrop quotes in their Google Sheet: Send to USAdrop puts the products there and posts the Slack alert with the sheet link, and their prices come back here every 2 hours (or Read USAdrop's sheet)."}
       stats={tab === "live" ? undefined : [
         { label: "Waiting for quote", value: String(waiting), color: waiting ? "var(--amber)" : undefined, onClick: () => setStatus(status === "waiting" ? "All" : "waiting"), active: status === "waiting" },
@@ -458,8 +488,8 @@ export default function QuotationsPage() {
             // USAdrop quotes in their Google Sheet (17 Dec 2026): their answers become the quotes here
             const j = await post({ action: "sheet_import" }, "sheet")
             if (j) {
-              const n = (j.quoted?.length || 0) + (j.no_stock?.length || 0) + (j.live?.length || 0)
-              setMsg({ tone: j.problems?.length ? "info" : "success", text: `USAdrop's sheet: ${j.rows} rows read, ${n} new answer${n === 1 ? "" : "s"}${j.quoted?.length ? ` · quoted: ${j.quoted.join(", ")}` : ""}${j.no_stock?.length ? ` · not in stock: ${j.no_stock.join(", ")}` : ""}${j.live?.length ? ` · live products: ${j.live.join(", ")}` : ""}${j.cogs ? ` · ${j.cogs} product${j.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS` : ""}.${j.problems?.length ? ` Not read: ${j.problems.join(" · ")}` : ""}` })
+              const n = (j.quoted?.length || 0) + (j.no_stock?.length || 0) + (j.live?.length || 0) + (j.countries?.length || 0)
+              setMsg({ tone: j.problems?.length ? "info" : "success", text: `USAdrop's sheet: ${j.rows} rows read, ${n} new answer${n === 1 ? "" : "s"}${j.quoted?.length ? ` · quoted: ${j.quoted.join(", ")}` : ""}${j.countries?.length ? ` · prices to other countries: ${j.countries.join(", ")}` : ""}${j.no_stock?.length ? ` · not in stock: ${j.no_stock.join(", ")}` : ""}${j.live?.length ? ` · live products: ${j.live.join(", ")}` : ""}${j.cogs ? ` · ${j.cogs} product${j.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS` : ""}.${j.problems?.length ? ` Not read: ${j.problems.join(" · ")}` : ""}` })
               load()
             }
           }}>{busy === "sheet" ? "Reading…" : "Read USAdrop's sheet"}</Button>
@@ -552,7 +582,7 @@ export default function QuotationsPage() {
                       {owner && it.status === "waiting" && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{it.alerted_at ? `Sent to USAdrop ${day(it.alerted_at)}` : "Not sent to USAdrop yet"}</div>}
                     </td>
                     <td className={TD}>
-                      <QuoteCell key={`${it.id}|${it.quoted_at || ""}|${it.unit_usd ?? ""}|${it.status}`} title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, photos: it.photos, chart_images: it.chart_images }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
+                      <QuoteCell key={`${it.id}|${it.quoted_at || ""}|${it.unit_usd ?? ""}|${it.status}|${JSON.stringify(it.prices || {})}`} country={SHIP_TO[it.store]} prices0={it.prices} title={it.title} unit0={it.unit_usd} stock0={it.in_stock} note0={it.supplier_note} extra0={{ size_chart: it.size_chart, photos: it.photos, chart_images: it.chart_images }} open={it.status === "waiting"} payload={{ action: "quote", id: it.id }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) load() }} />
                     </td>
                     {!supplier && (
                       <td className={TD + " text-right whitespace-nowrap"}>
@@ -617,7 +647,7 @@ export default function QuotationsPage() {
                     <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{r.store}</div></td>
                     <td className={TD + " whitespace-nowrap"}>{r.sales_30d}</td>
                     <td className={TD}>
-                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}`} title={r.title} unit0={null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) setVer((v) => v + 1) }} />
+                      <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}|${JSON.stringify(r.prices || {})}`} country={SHIP_TO[r.store]} prices0={r.prices} title={r.title} unit0={null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) setVer((v) => v + 1) }} />
                     </td>
                   </tr>
                 ))}

@@ -9,9 +9,11 @@
 // Never a guess: a price cell with more than one number, or a link/country we can't match, is listed as a problem.
 import { googleToken, serviceAccountEmail } from "@/lib/merchant-api"
 import {
-  loadQuotes, saveQuotes, quoteKey, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswers, quoteCogsForListings, type LiveAnswer,
+  loadQuotes, saveQuotes, quoteKey, linkKey, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswers, quoteCogsForListings, type LiveAnswer,
+  QUOTE_COUNTRIES, shareCountryPrices, type QuoteCountry, type CountryPrices,
 } from "@/lib/product-quotes"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
+import { countryColumns } from "@/lib/quote-countries"
 
 export const QUOTE_SHEET_ID = (process.env.USADROP_QUOTE_SHEET_ID || "1MdbTjx5THCWmCJWjIsJ51ufnDGF1HGTcPLxaSdAiZL4").trim()
 export const QUOTE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${QUOTE_SHEET_ID}/edit?gid=0#gid=0`
@@ -20,7 +22,10 @@ export const STORE_COUNTRY: Record<string, string> = { "Walsh & Farley": "IE", "
 const COUNTRY_STORE: Record<string, string> = { IE: "Walsh & Farley", UK: "Carter & Collins", GB: "Carter & Collins", US: "Susan & Allen", AU: "Helen Downey" }
 const NO_STOCK = /no stock|out of stock|not in stock|sold out|unavailable|can'?t (?:find|source|get)|cannot (?:find|source|get)|无货|缺货|没货|找不到/i
 
-export type SheetRow = { row: number; date: string; link: string; country: string; price: string; note: string }
+export type SheetRow = { row: number; date: string; link: string; country: string; price: string; note: string; prices?: Partial<Record<QuoteCountry, string>> }
+
+// Optional price columns per country next to the sheet's own columns (owner, 17 Dec 2026: "make it so they can quote
+// the price for US/UK/IRLAND/AUS"), found by their header (countryColumns)
 
 // CSV with quoted cells that may hold commas, quotes and line breaks
 function parseCsv(text: string): string[][] {
@@ -51,10 +56,15 @@ export async function readQuoteSheet(): Promise<SheetRow[]> {
   const text = await res.text()
   if (/^\s*<!doctype html|<html/i.test(text)) throw new Error(`USAdrop's sheet isn't readable by link: share it as "anyone with the link can view"`)
   const rows = parseCsv(text)
-  return rows.slice(1).map((r, i) => ({
-    row: i + 2, date: (r[0] || "").trim(), link: (r[1] || "").trim(), country: (r[2] || "").trim().toUpperCase(),
-    price: (r[3] || "").trim(), note: (r[4] || "").trim(),
-  })).filter((r) => r.link)
+  const extra = countryColumns(rows[0] || [], [0, 1, 2, 3, 4])
+  return rows.slice(1).map((r, i) => {
+    const prices: Partial<Record<QuoteCountry, string>> = {}
+    for (const c of QUOTE_COUNTRIES) { const v = extra[c] != null ? (r[extra[c]!] || "").trim() : ""; if (v) prices[c] = v }
+    return {
+      row: i + 2, date: (r[0] || "").trim(), link: (r[1] || "").trim(), country: (r[2] || "").trim().toUpperCase(),
+      price: (r[3] || "").trim(), note: (r[4] || "").trim(), ...(Object.keys(prices).length ? { prices } : {}),
+    }
+  }).filter((r) => r.link)
 }
 
 // The one price in a cell ("12.5", "$12.50", "12,50"); more than one number = not read (never a guess)
@@ -101,7 +111,7 @@ export async function addToQuoteSheet(items: { link: string; country: string }[]
   }
 }
 
-export type SheetImport = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; cogs: number; problems: string[]; unchanged: number; empty: number }
+export type SheetImport = { rows: number; quoted: string[]; no_stock: string[]; live: string[]; countries: string[]; cogs: number; problems: string[]; unchanged: number; empty: number }
 
 // USAdrop's answers in the sheet → quotes (the 2-hourly run and the owner's "Read USAdrop's sheet")
 export async function importSheetQuotes(): Promise<SheetImport> {
@@ -111,7 +121,7 @@ export async function importSheetQuotes(): Promise<SheetImport> {
 // One answer: a product link, the country (IE, UK, US, AU) and USAdrop's price/stock/note. From the sheet or from the
 // Ready for Quotation Excel file USAdrop filled in and imported (Becky-USAdrop, 17 Dec 2026: "include an import function?
 // … fill in the prices in the exported file and then import it directly back into the dashboard").
-export type QuoteAnswer = { row: number; link: string; country: string; price: string; note: string; in_stock?: string; size_chart?: string }
+export type QuoteAnswer = { row: number; link: string; country: string; price: string; note: string; in_stock?: string; size_chart?: string; prices?: Partial<Record<QuoteCountry, string>> }
 const NOT_IN_STOCK_CELL = /^(no|n|false|0|not in stock|out of stock|sold out)$/i
 
 // The same rules for every source. A new listing waiting for a quote gets it; a quote that is already in keeps it (one
@@ -119,9 +129,10 @@ const NOT_IN_STOCK_CELL = /^(no|n|false|0|not in stock|out of stock|sold out)$/i
 // own store link) gets USAdrop's answer, and its first USAdrop price stays (locked, owner 13 Dec 2026): a different price
 // for a product that already has one is listed, not saved. dry = only say what would happen, nothing is saved.
 export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = false): Promise<SheetImport> {
-  const out: SheetImport = { rows: sheet.length, quoted: [], no_stock: [], live: [], cogs: 0, problems: [], unchanged: 0, empty: 0 }
+  const out: SheetImport = { rows: sheet.length, quoted: [], no_stock: [], live: [], countries: [], cogs: 0, problems: [], unchanged: 0, empty: 0 }
   const isNoStock = (r: QuoteAnswer) => NO_STOCK.test(r.note) || NO_STOCK.test(r.price) || NOT_IN_STOCK_CELL.test((r.in_stock || "").trim())
-  const answered = sheet.filter((r) => r.price || isNoStock(r))
+  const hasExtra = (r: QuoteAnswer) => Object.values(r.prices || {}).some((v) => (v || "").trim())
+  const answered = sheet.filter((r) => r.price || isNoStock(r) || hasExtra(r))
   out.empty = sheet.length - answered.length
   if (!answered.length) return out
   const items = await loadQuotes()
@@ -134,14 +145,55 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
   const seen = new Set<string>()
   const liveSave: LiveAnswer[] = []
   let changed = false
-  for (const r of answered) {
+  // A price for one country into a product's prices: one fixed price per product and country (a price already in stays,
+  // a different one is listed). Returns what was added, or null when nothing changed.
+  const addPrices = (have: CountryPrices | undefined, add: CountryPrices, what: string, where: string): CountryPrices | null => {
+    const next: CountryPrices = { ...(have || {}) }
+    let added = false
+    for (const c of QUOTE_COUNTRIES) {
+      const v = add[c]
+      if (v == null) continue
+      const old = next[c]
+      if (old != null) { if (Math.abs(old - v) >= 0.005) out.problems.push(`${where}: ${what} already has $${old} to ${c}; the new answer says $${v} (the first price stays)`); continue }
+      next[c] = v; added = true
+      out.countries.push(`${what}: ${c} $${v}`)
+    }
+    return added ? next : null
+  }
+  for (let r of answered) {
     const where = `row ${r.row}`
+    const country = (r.country === "GB" ? "UK" : r.country) as QuoteCountry
     const store = COUNTRY_STORE[r.country]
     if (!store) { out.problems.push(`${where}: country "${r.country}" isn't one of our stores (IE, UK, US, AU)`); continue }
+    // Prices to the other countries (optional columns): read each cell like the price cell
+    const extra: CountryPrices = {}
+    let bad = false
+    for (const c of QUOTE_COUNTRIES) {
+      const cell = (r.prices?.[c] || "").trim()
+      if (!cell) continue
+      const x = priceOf(cell)
+      if (x.problem) { out.problems.push(`${where}: ${c} ${x.problem}`); bad = true } else if (x.usd != null) extra[c] = x.usd
+    }
+    if (bad) continue
+    if (!r.price.trim() && extra[country] != null) r = { ...r, price: String(extra[country]) } // the ship-to country's price only in its country column
     const noStock = isNoStock(r)
     const p = noStock ? { usd: priceOf(r.price).usd } : priceOf(r.price)
     if (p.problem) { out.problems.push(`${where}: ${p.problem}`); continue }
-    if (!noStock && p.usd == null) { out.empty++; continue } // not answered yet
+    if (!noStock && p.usd != null && extra[country] != null && Math.abs(extra[country]! - p.usd) >= 0.005) {
+      out.problems.push(`${where}: two different prices to ${country} ($${p.usd} and $${extra[country]}); fill in one`); continue
+    }
+    if (!noStock && p.usd != null) extra[country] = p.usd
+    if (!noStock && p.usd == null) {
+      // No price for the ship-to country: only the other countries' prices, for a product that is on Ready for Quotation
+      const q0 = Object.keys(extra).length ? byKey.get(quoteKey(store, r.link)) || items.find((x) => linkKey(x.source_url) === linkKey(r.link)) : null
+      if (!q0) { out.empty++; continue } // not answered yet
+      if (seen.has(`${q0.id}|countries`)) continue
+      seen.add(`${q0.id}|countries`)
+      const next = addPrices(q0.prices, extra, `${q0.store} · ${q0.title}`, where)
+      if (next) { q0.prices = next; changed = true }
+      if (!next) out.unchanged++
+      continue
+    }
     let host = ""
     try { host = new URL(r.link).hostname.replace(/^www\./, "").toLowerCase() } catch { out.problems.push(`${where}: "${r.link}" isn't a link`); continue }
     const note = r.note.slice(0, 500)
@@ -160,27 +212,43 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
       seen.add(k)
       const had = answers.get(k)
       const has = prices.get(k)
-      if (had && had.in_stock === !noStock && (noStock || had.unit_usd === p.usd) && (had.note || "") === note && (!chart || had.size_chart === chart)) { out.unchanged++; continue }
+      const morePrices = noStock ? null : addPrices(had?.prices, extra, `${ownStore} · ${lp.title}`, where)
+      if (had && had.in_stock === !noStock && (noStock || had.unit_usd === p.usd) && (had.note || "") === note && (!chart || had.size_chart === chart) && !morePrices) { out.unchanged++; continue }
       if (!noStock && has != null) {
-        if (Math.abs(has - p.usd!) < 0.005) { out.unchanged++; continue }
-        out.problems.push(`${where}: ${lp.title} (${ownStore}) already has a USAdrop price of $${has}; the new answer says $${p.usd} (the first price stays)`)
-        continue
+        if (Math.abs(has - p.usd!) >= 0.005) {
+          out.problems.push(`${where}: ${lp.title} (${ownStore}) already has a USAdrop price of $${has}; the new answer says $${p.usd} (the first price stays)`)
+          continue
+        }
+        if (!morePrices) { out.unchanged++; continue }
+        if (had) { liveSave.push({ ...had, prices: morePrices }); continue } // only the other countries' prices are new
       }
-      liveSave.push({ ...(had || {}), store: ownStore, id: lp.id, title: lp.title, unit_usd: p.usd, in_stock: !noStock, note, ...(chart ? { size_chart: chart } : {}), quoted_at: now, quoted_by: by })
+      liveSave.push({ ...(had || {}), store: ownStore, id: lp.id, title: lp.title, unit_usd: p.usd, in_stock: !noStock, note, ...(chart ? { size_chart: chart } : {}), ...(morePrices ? { prices: morePrices } : {}), quoted_at: now, quoted_by: by })
       out.live.push(`${ownStore} · ${lp.title}${noStock ? " (not in stock)" : ` $${p.usd}`}`)
       continue
     }
     const q = byKey.get(quoteKey(store, r.link))
-    if (!q) { out.problems.push(`${where}: ${r.link} (${r.country}) isn't on Ready for Quotation`); continue }
+    if (!q) {
+      // The same product listed for another store: this row's country price goes on it (and on a listing for that
+      // country later, which then gets it as its quote at once)
+      const other = noStock ? null : items.find((x) => linkKey(x.source_url) === linkKey(r.link))
+      if (!other) { out.problems.push(`${where}: ${r.link} (${r.country}) isn't on Ready for Quotation`); continue }
+      const next = addPrices(other.prices, extra, `${other.store} · ${other.title}`, where)
+      if (next) { other.prices = next; changed = true }
+      if (!next) out.unchanged++
+      continue
+    }
     if (seen.has(q.id)) { out.problems.push(`${where}: ${q.title} is in the file twice (the first row counts)`); continue }
     seen.add(q.id)
     if (q.status !== "waiting") {
       const same = noStock ? q.status === "no_stock" : q.status === "quoted" && q.unit_usd === p.usd
-      if (same) out.unchanged++
-      else out.problems.push(`${where}: ${q.title} already has ${q.status === "no_stock" ? "not in stock" : `$${q.unit_usd}`}; the new answer says ${noStock ? "not in stock" : `$${p.usd}`} (kept the first answer)`)
+      if (!same) { out.problems.push(`${where}: ${q.title} already has ${q.status === "no_stock" ? "not in stock" : `$${q.unit_usd}`}; the new answer says ${noStock ? "not in stock" : `$${p.usd}`} (kept the first answer)`); continue }
+      const next = noStock ? null : addPrices(q.prices, extra, `${q.store} · ${q.title}`, where)
+      if (next) { q.prices = next; changed = true }
+      if (!next) out.unchanged++
       continue
     }
-    if (!dry) {
+    {
+      // (dry: these are a fresh copy of the list that is never saved)
       q.status = noStock ? "no_stock" : "quoted"
       q.in_stock = !noStock
       q.unit_usd = p.usd
@@ -190,9 +258,17 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
       q.quoted_by = by
       changed = true
     }
+    if (!noStock) {
+      const more = Object.fromEntries(Object.entries(extra).filter(([c]) => c !== country)) as CountryPrices
+      const next = Object.keys(more).length ? addPrices(q.prices, more, `${q.store} · ${q.title}`, where) : null
+      if (next) q.prices = { ...next, [country]: p.usd! }
+    }
     ;(noStock ? out.no_stock : out.quoted).push(`${q.store} · ${q.title}${noStock ? "" : ` $${p.usd}`}`)
   }
-  if (changed) await saveQuotes(items)
+  // A listing for another store waiting for a quote gets the price USAdrop gave for its country
+  const shared = shareCountryPrices(items)
+  if (shared.length) { changed = true; out.quoted.push(...shared) }
+  if (changed && !dry) await saveQuotes(items)
   if (!dry) await saveLiveAnswers(liveSave)
   if (!dry && (changed || out.live.length)) out.cogs = await quoteCogsForListings(changed ? items : undefined).catch(() => 0)
   return out

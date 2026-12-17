@@ -7,7 +7,7 @@ import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { revalidateTag } from "next/cache"
-import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
+import { cleanPrices, STORE_MARKET, loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { casesNow } from "@/lib/case-run"
 import { quotationAlert, latestUrgent } from "@/lib/case-costs"
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
   const rows = items
     .sort((a, b) => (a.status === "waiting" ? 0 : 1) - (b.status === "waiting" ? 0 : 1) || b.added_at.localeCompare(a.added_at))
     .map((q) => (role === "supplier"
-      ? { id: q.id, store: q.store, source_url: q.source_url, title: q.title, image: q.image, variants: q.variants, added_at: q.added_at, status: q.status, unit_usd: q.unit_usd ?? null, in_stock: q.in_stock ?? null, supplier_note: q.supplier_note || "", quoted_at: q.quoted_at || null, size_chart: q.size_chart || "", photos: q.photos || [], chart_images: q.chart_images || [] }
+      ? { id: q.id, store: q.store, source_url: q.source_url, title: q.title, image: q.image, variants: q.variants, added_at: q.added_at, status: q.status, unit_usd: q.unit_usd ?? null, prices: q.prices || {}, in_stock: q.in_stock ?? null, supplier_note: q.supplier_note || "", quoted_at: q.quoted_at || null, size_chart: q.size_chart || "", photos: q.photos || [], chart_images: q.chart_images || [] }
       : { ...q, pricing: rates ? priceFromQuote(q, rates) : null }))
   const usadropSync = role === "owner" ? { login: usadropLoginSet(), last: await lastUsadropOrderSync().catch(() => null) } : null
   return NextResponse.json({ role, items: rows, rate_error: rateError, waiting: items.filter((q) => q.status === "waiting").length, sheet_url: QUOTE_SHEET_URL, usadrop_sync: usadropSync })
@@ -84,6 +84,7 @@ export async function POST(req: NextRequest) {
       await saveLiveAnswer({
         store, id: String(body.id), title: String(body.title || "").slice(0, 300),
         unit_usd: unit && unit > 0 ? Math.round(unit * 100) / 100 : null, in_stock: inStock, note: String(body.note || "").slice(0, 500),
+        prices: { ...cleanPrices(body.prices), ...(unit && unit > 0 && STORE_MARKET[store] ? { [STORE_MARKET[store]]: Math.round(unit * 100) / 100 } : {}) },
         quoted_at: new Date().toISOString(), quoted_by: role === "supplier" ? "USAdrop" : "owner", ...extras(body),
       })
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
@@ -104,6 +105,8 @@ export async function POST(req: NextRequest) {
     q.in_stock = inStock
     q.status = inStock ? "quoted" : "no_stock"
     q.supplier_note = String(body.note || "").slice(0, 500)
+    // Prices to the other countries (US, UK, IE, AU); the store's own country is the quote above
+    q.prices = { ...cleanPrices(body.prices), ...(q.unit_usd && STORE_MARKET[q.store] ? { [STORE_MARKET[q.store]]: q.unit_usd } : {}) }
     Object.assign(q, extras(body))
     q.quoted_at = new Date().toISOString()
     q.quoted_by = role === "supplier" ? "USAdrop" : "owner"
@@ -123,12 +126,13 @@ export async function POST(req: NextRequest) {
     const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 3000).map((r: Record<string, unknown>) => ({
       row: Number(r.row) || 0, link: str(r.link, 1000), country: str(r.country, 10).toUpperCase(), price: str(r.price, 100),
       note: str(r.note, 500), in_stock: str(r.in_stock, 40), size_chart: str(r.size_chart, 500),
+      prices: Object.fromEntries(["US", "UK", "IE", "AU"].map((c) => [c, str((r.prices as Record<string, unknown> | undefined)?.[c], 100)]).filter(([, v]) => v)),
     })).filter((r: { link: string }) => r.link)
     if (!rows.length) return NextResponse.json({ error: "No product links found in the file" }, { status: 400 })
     const dry = body.dry !== false
     try {
       const r = await applyQuoteAnswers(rows, role === "supplier" ? "USAdrop (Excel import)" : "owner (Excel import)", dry)
-      if (!dry && (r.quoted.length || r.no_stock.length || r.live.length)) {
+      if (!dry && (r.quoted.length || r.no_stock.length || r.live.length || r.countries.length)) {
         clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions")
         await casesNow("credits", req.nextUrl.origin, { cookie: req.headers.get("cookie") || "" }).catch(() => null) // a quote above the agreed price goes on the weekly credits message
       }

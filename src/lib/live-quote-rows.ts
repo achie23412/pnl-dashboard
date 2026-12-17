@@ -35,7 +35,7 @@ export async function liveQuoteRows(role: string | null) {
       priority, sales_30d: sales, ...(role === "supplier" ? {} : { spend_30d: spend, revenue_30d: m ? Math.round(m.revenue_30d * 100) / 100 : 0 }),
       usadrop_usd: up ? up.price_usd : null, usadrop_source: source, usadrop_at: up?.updated_at || null,
       in_stock: a ? a.in_stock : null, note: a?.note || "", quoted_at: a?.quoted_at || null, quoted_by: a?.quoted_by || null,
-      size_chart: a?.size_chart || "", photos: a?.photos || [], chart_images: a?.chart_images || [],
+      size_chart: a?.size_chart || "", photos: a?.photos || [], chart_images: a?.chart_images || [], prices: a?.prices || {},
       ...(role === "supplier" ? {} : {
         price: p.price, compare_at: p.compare_at,
         cogs_pct: up && rates && p.price > 0 ? Math.round(((up.price_usd * rates[CUR[p.store]]) / p.price) * 1000) / 10 : null,
