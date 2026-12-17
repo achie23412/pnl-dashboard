@@ -19,6 +19,7 @@ export const QUOTE_SHEET_ID = (process.env.USADROP_QUOTE_SHEET_ID || "1MdbTjx5TH
 export const QUOTE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${QUOTE_SHEET_ID}/edit?gid=0#gid=0`
 
 export const STORE_COUNTRY: Record<string, string> = { "Walsh & Farley": "IE", "Carter & Collins": "UK", "Susan & Allen": "US", "Helen Downey": "AU" }
+const COUNTRY_OF = STORE_COUNTRY as Record<string, QuoteCountry>
 const COUNTRY_STORE: Record<string, string> = { IE: "Walsh & Farley", UK: "Carter & Collins", GB: "Carter & Collins", US: "Susan & Allen", AU: "Helen Downey" }
 const NO_STOCK = /no stock|out of stock|not in stock|sold out|unavailable|can'?t (?:find|source|get)|cannot (?:find|source|get)|无货|缺货|没货|找不到/i
 
@@ -147,6 +148,11 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
   let changed = false
   // A price for one country into a product's prices: one fixed price per product and country (a price already in stays,
   // a different one is listed). Returns what was added, or null when nothing changed.
+  // (a product's own quote counts as its country's price already in)
+  const own = (x: { store: string; unit_usd?: number | null; prices?: CountryPrices }): CountryPrices => {
+    const c = COUNTRY_OF[x.store]
+    return { ...(x.prices || {}), ...(c && x.unit_usd && x.unit_usd > 0 && x.prices?.[c] == null ? { [c]: x.unit_usd } : {}) }
+  }
   const addPrices = (have: CountryPrices | undefined, add: CountryPrices, what: string, where: string): CountryPrices | null => {
     const next: CountryPrices = { ...(have || {}) }
     let added = false
@@ -172,7 +178,7 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
       const cell = (r.prices?.[c] || "").trim()
       if (!cell) continue
       const x = priceOf(cell)
-      if (x.problem) { out.problems.push(`${where}: ${c} ${x.problem}`); bad = true } else if (x.usd != null) extra[c] = x.usd
+      if (x.problem) { out.problems.push(`${where}: price to ${c} "${cell}" isn't one price per item`); bad = true } else if (x.usd != null) extra[c] = x.usd
     }
     if (bad) continue
     if (!r.price.trim() && extra[country] != null) r = { ...r, price: String(extra[country]) } // the ship-to country's price only in its country column
@@ -189,7 +195,7 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
       if (!q0) { out.empty++; continue } // not answered yet
       if (seen.has(`${q0.id}|countries`)) continue
       seen.add(`${q0.id}|countries`)
-      const next = addPrices(q0.prices, extra, `${q0.store} · ${q0.title}`, where)
+      const next = addPrices(own(q0), extra, `${q0.store} · ${q0.title}`, where)
       if (next) { q0.prices = next; changed = true }
       if (!next) out.unchanged++
       continue
@@ -212,7 +218,7 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
       seen.add(k)
       const had = answers.get(k)
       const has = prices.get(k)
-      const morePrices = noStock ? null : addPrices(had?.prices, extra, `${ownStore} · ${lp.title}`, where)
+      const morePrices = noStock ? null : addPrices({ ...(has != null && COUNTRY_OF[ownStore] ? { [COUNTRY_OF[ownStore]]: has } : {}), ...(had ? own({ ...had, store: ownStore }) : {}) }, extra, `${ownStore} · ${lp.title}`, where)
       if (had && had.in_stock === !noStock && (noStock || had.unit_usd === p.usd) && (had.note || "") === note && (!chart || had.size_chart === chart) && !morePrices) { out.unchanged++; continue }
       if (!noStock && has != null) {
         if (Math.abs(has - p.usd!) >= 0.005) {
@@ -232,7 +238,7 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
       // country later, which then gets it as its quote at once)
       const other = noStock ? null : items.find((x) => linkKey(x.source_url) === linkKey(r.link))
       if (!other) { out.problems.push(`${where}: ${r.link} (${r.country}) isn't on Ready for Quotation`); continue }
-      const next = addPrices(other.prices, extra, `${other.store} · ${other.title}`, where)
+      const next = addPrices(own(other), extra, `${other.store} · ${other.title}`, where)
       if (next) { other.prices = next; changed = true }
       if (!next) out.unchanged++
       continue
@@ -242,7 +248,7 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
     if (q.status !== "waiting") {
       const same = noStock ? q.status === "no_stock" : q.status === "quoted" && q.unit_usd === p.usd
       if (!same) { out.problems.push(`${where}: ${q.title} already has ${q.status === "no_stock" ? "not in stock" : `$${q.unit_usd}`}; the new answer says ${noStock ? "not in stock" : `$${p.usd}`} (kept the first answer)`); continue }
-      const next = noStock ? null : addPrices(q.prices, extra, `${q.store} · ${q.title}`, where)
+      const next = noStock ? null : addPrices(own(q), extra, `${q.store} · ${q.title}`, where)
       if (next) { q.prices = next; changed = true }
       if (!next) out.unchanged++
       continue
