@@ -46,17 +46,21 @@ const money = (n: number | null | undefined, cur: string) => (n == null ? "no pr
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "") } catch { return "" } }
 const titleOf = (j: Job) => j.after?.title || j.before?.title || j.source_url
 
-// A draft made before USAdrop quoted it has the competitor-based price. Once quoted, its sale price must be the quote
-// price (28-32% COGS) before it goes live (owner, 17 Dec 2026: "add a resync saleprice if we got the usadrop quote but
-// only if they're still in draft"). Within 28-32% at today's rate = fine (no change for a small currency move).
+// The price the Shopify draft really has (read from Shopify on every load); the dashboard's own copy only when Shopify
+// couldn't be read
+const priceNow = (j: Job) => j.shop_price?.min ?? j.price
+// A draft made before USAdrop quoted it has the competitor-based price. Once quoted, the draft must have exactly the
+// quote price (28-32% COGS, nearest 4.95/9.95) before it goes live (owner, 17 Dec 2026: "add a resync saleprice if we
+// got the usadrop quote but only if they're still in draft" + "how can i see if they have price already corrected
+// based on usadrop quote"). Any other price (also the old rounded-up quote price, or variants with different prices)
+// = Resync sale price first, so "Ready to go live" means: the Shopify draft has the quote price.
 function needsPrice(j: Job): boolean {
   const q = j.quote
   if (j.status !== "in_shopify" || q?.status !== "quoted") return false
-  if (q.sale == null || j.price == null) return true
-  if (Math.abs(j.price - q.sale) < 0.005) return false
-  if (q.cogs_pct == null) return true
-  const pct = ((q.sale * q.cogs_pct) / 100 / j.price) * 100
-  return pct < 28 || pct > 32
+  const now = priceNow(j)
+  if (q.sale == null || now == null) return true
+  if (j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005) return true
+  return Math.abs(now - q.sale) >= 0.005
 }
 
 // Where a product is on its way to live
@@ -191,7 +195,7 @@ export default function ProductLaunchPage() {
   // live products are never touched). A confirm lists every change first.
   const resyncPrices = async (key: string, store: string, list: Job[], currency: string) => {
     if (!list.length) return
-    const lines = list.map((j, i) => `${i + 1}. ${titleOf(j).slice(0, 60)}: ${money(j.price, currency)} → ${money(j.quote?.sale, currency)}`).join("\n")
+    const lines = list.map((j, i) => `${i + 1}. ${titleOf(j).slice(0, 60)}: ${money(priceNow(j), currency)} → ${money(j.quote?.sale, currency)}`).join("\n")
     if (!window.confirm(`Set USAdrop's quote price (28-32% COGS) on ${list.length === 1 ? "this draft" : `these ${list.length} drafts`} in ${store}?\n\n${lines}\n\nOnly products that are still a draft in Shopify change; each price is read back from Shopify.`)) return
     setBusy(key)
     setMsg({ text: `Setting ${list.length} sale price${list.length === 1 ? "" : "s"} in Shopify…` })
@@ -341,7 +345,12 @@ export default function ProductLaunchPage() {
                           ))}
                         </div>
                       </div>
-                      <span className="text-[12px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }}>{money(j.price, s.currency)}</span>
+                      {/* Ready = the Shopify draft has USAdrop's quote price (read from Shopify on this load) */}
+                      <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={j.shop_price ? { background: "rgba(48,209,88,0.12)", color: "#30d158" } : { background: "rgba(255,255,255,0.06)", color: "var(--text-dim)" }}
+                        title={`USAdrop quote $${j.quote?.unit_usd ?? "?"} → sale price ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).\n${j.shop_price ? `The Shopify draft has ${money(j.shop_price.min, s.currency)} (read from Shopify on this load).` : "Shopify couldn't be read just now: this is the price the dashboard last set."}`}>
+                        {j.shop_price ? "USAdrop price" : "USAdrop price (not read from Shopify)"}
+                      </span>
+                      <span className="text-[12px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
                       {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                     </div>
                   )
@@ -366,7 +375,7 @@ export default function ProductLaunchPage() {
                         {img ? <img src={img} alt="" className="w-7 h-7 rounded object-cover flex-shrink-0" /> : <div className="w-7 h-7 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
                         <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>
-                          {g.step === "price" ? <>{money(j.price, s.currency)} → <span style={{ color: "#64b5ff" }}>{money(j.quote?.sale, s.currency)}</span></> : money(j.price, s.currency)}
+                          {g.step === "price" ? <span title={`In Shopify now: ${money(priceNow(j), s.currency)}${j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005 ? ` to ${money(j.shop_price.max, s.currency)} (variants differ)` : ""}. USAdrop quote $${j.quote?.unit_usd ?? "?"} → ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).`}>{money(priceNow(j), s.currency)} → <span style={{ color: "#64b5ff" }}>{money(j.quote?.sale, s.currency)}</span></span> : money(priceNow(j), s.currency)}
                         </span>
                         {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                       </div>

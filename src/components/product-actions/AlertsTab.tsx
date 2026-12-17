@@ -53,7 +53,11 @@ export function AlertsTab() {
   useEffect(() => {
     fetch("/api/store-summary").then((r) => (r.ok ? r.json() : null)).then((j) => { const n = Number(j?.total?.live ?? j?.live); if (n > 0) setLiveTotal(n) }).catch(() => {})
   }, [])
-  const [loading, setLoading] = useState(true)
+  const [alertsLoading, setLoading] = useState(true)
+  // The list waits for each product's Shopify status: before that, products drafted days ago showed as "to draft" and
+  // vanished a moment later as "closed by itself" (owner, 17 Dec 2026: "fix this bug should it be drafted or not")
+  const [factsReady, setFactsReady] = useState(false)
+  const loading = alertsLoading || !factsReady
   const [error, setError] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const [doneKeys, setDoneKeys] = useState<Set<string>>(new Set())
@@ -143,11 +147,19 @@ export function AlertsTab() {
     return `${head}. Counts as 1 feed change.${ladder}`
   }
   // Facts from Shopify: product status + today's room under the 15% feed rule (re-checked if > 10 min old)
+  const applyFacts = (j: { statuses?: ProductFacts; room?: Record<string, Room>; error?: string }) => { setFacts(j.statuses || {}); setRoom(j.room || {}); setFactsError(j.error || null); setFactsReady(true) }
   const loadFacts = () =>
     fetch("/api/feed-watch?sync=1", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => { setFacts(j.statuses || {}); setRoom(j.room || {}); setFactsError(j.error || null) })
+      .then(applyFacts)
+      .catch(() => setFactsReady(true))
+  // First open: the last Shopify check straight from the database (seconds), then the re-check of Shopify itself
+  const loadFactsFirst = () =>
+    fetch("/api/feed-watch", { cache: "no-store" })
+      .then((r) => r.json())
+      .then(applyFacts)
       .catch(() => {})
+      .then(loadFacts)
 
   // Done marks live in the same store as the calendar to-dos (todos table).
   const loadDone = () =>
@@ -157,7 +169,7 @@ export function AlertsTab() {
       .catch(() => {})
   useEffect(() => {
     loadDone()
-    loadFacts()
+    loadFactsFirst()
   }, [])
 
   const setDone = async (a: Alert, done: boolean) => {
@@ -596,7 +608,7 @@ export function AlertsTab() {
 
       {!loading && visible.length > 0 && <SectionLabel><span title="Google rejections, urgent drafts, ladder steps, drafts, prices; most euros first in each">All fixes, ranked</span></SectionLabel>}
       {loading ? (
-        <Loading>Checking products against the drafting rules…</Loading>
+        <Loading>{alertsLoading ? "Checking products against the drafting rules…" : "Reading each product's status from Shopify…"}</Loading>
       ) : visible.length === 0 ? (
         done.length ? (
           <EmptyState title="All alerts done">Nothing left to do.</EmptyState>

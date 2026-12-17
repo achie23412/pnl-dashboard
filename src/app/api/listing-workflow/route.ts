@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { addSizeChart } from "@/lib/size-chart"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, addToCollections, checkPhotos,
+  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, shopifyPrices, addToCollections, checkPhotos,
   PRODUCT_GONE, STORE_CLOSED, type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { linksOf, normLink } from "@/lib/opportunity-links"
@@ -73,6 +73,17 @@ async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Jo
       else if (s === "DRAFT" && j.status === "published") changed.push({ id: j.id, patch: { status: "in_shopify", notes: "Back to draft in Shopify." } })
       else if (s === "ARCHIVED" && j.status !== "rejected") changed.push({ id: j.id, patch: { status: "rejected", error: "Archived in Shopify." } })
       else if (s === null && j.status !== "rejected") changed.push({ id: j.id, patch: { status: "rejected", error: "Deleted in Shopify." } })
+    }
+    // Drafts: their real price in Shopify (Product Launch compares it with USAdrop's quote price)
+    const drafts = list.filter((j) => st[j.shopify_product_id!.startsWith("gid://") ? j.shopify_product_id! : `gid://shopify/Product/${j.shopify_product_id}`] === "DRAFT")
+    if (drafts.length) {
+      try {
+        const pr = await shopifyPrices(store, drafts.map((j) => j.shopify_product_id!))
+        for (const j of drafts) {
+          const gid = j.shopify_product_id!.startsWith("gid://") ? j.shopify_product_id! : `gid://shopify/Product/${j.shopify_product_id}`
+          ;(j as Job & { shop_price?: { min: number; max: number } | null }).shop_price = pr[gid] ?? null
+        }
+      } catch (e) { errors.push(`${store} prices: ${e instanceof Error ? e.message : String(e)}`) }
     }
   }
   const now = new Date().toISOString()

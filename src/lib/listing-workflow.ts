@@ -347,6 +347,25 @@ export async function shopifyStatuses(store: string, productGids: string[]): Pro
   return out
 }
 
+// The real price of each Shopify draft (lowest and highest variant price), so Product Launch shows what the draft
+// really has and not only what the dashboard last wrote (owner, 17 Dec 2026: "how can i see if they have price
+// already corrected based on usadrop quote"). The price range is one cheap field per product.
+export async function shopifyPrices(store: string, productGids: string[]): Promise<Record<string, { min: number; max: number } | null>> {
+  const out: Record<string, { min: number; max: number } | null> = {}
+  const ids = productGids.map((g) => (g.startsWith("gid://") ? g : `gid://shopify/Product/${g}`))
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100)
+    const data = await shopify(store, `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id priceRangeV2 { minVariantPrice { amount } maxVariantPrice { amount } } } } }`, { ids: chunk })
+    const nodes = (data.nodes || []) as ({ id: string; priceRangeV2?: { minVariantPrice: { amount: string }; maxVariantPrice: { amount: string } } } | null)[]
+    chunk.forEach((id, k) => {
+      const r = nodes[k]?.priceRangeV2
+      const min = Number(r?.minVariantPrice?.amount), max = Number(r?.maxVariantPrice?.amount)
+      out[id] = r && Number.isFinite(min) && Number.isFinite(max) ? { min, max } : null
+    })
+  }
+  return out
+}
+
 // ── 6. Collections: put a new draft in the store's matching hand-picked collections (gender + category, and
 // "New In" when the store has one). Rule-based (smart) collections pick products up by their own rules.
 // Home page, sale, price, gift and holiday collections are never chosen. Never throws.

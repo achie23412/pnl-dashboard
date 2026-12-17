@@ -27,6 +27,7 @@ export type Job = {
   launch_compare_at?: number | null // compare-at for the competitor-based price (server)
   idea?: LaunchIdea | null // the Product Ideas record (Product Launch ranks with it)
   quote?: { status: "waiting" | "quoted" | "no_stock"; unit_usd: number | null; sale: number | null; compare_at: number | null; currency: string | null; cogs_pct: number | null }
+  shop_price?: { min: number; max: number } | null // Shopify drafts: the real variant prices, read on every load
 }
 
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -797,7 +798,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
                     <span className={field} style={{ color: "var(--text-dim)", marginBottom: 0 }}>Your price</span>
                     <input value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} inputMode="decimal" className="w-24 rounded-md px-2 py-1" style={input} />
                     <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
-                      The competitor's price of this product in our currency (today's ECB rate), rounded up to 4.95 / 9.95. Quoted by USAdrop: the draft gets the quote price (28-32% COGS) instead. Drafted before the quote: Resync USAdrop quotes puts the quote price on the draft later.
+                      The competitor's price of this product in our currency (today's ECB rate), rounded to the nearest 4.95 / 9.95. Quoted by USAdrop: the draft gets the quote price (28-32% COGS) instead. Drafted before the quote: Resync USAdrop quotes puts the quote price on the draft later.
                     </span>
                   </div>
                   <CompareAt job={job} />
