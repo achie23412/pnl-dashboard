@@ -332,6 +332,7 @@ export default function RefundsPage() {
   const purchase = useMemo(() => round2(items.filter((i) => i.picked).reduce((a, i) => a + i.price * i.refundQty, 0)), [items])
   const base = isFull(type) && order ? order.total : purchase
   const suggested = round2((base * (parseFloat(pct) || 0)) / 100)
+  const share = (n: number) => String(Math.round((n / base) * 1000) / 10) // the amount as a % of the ticked products / order total
   useEffect(() => {
     if (!amountTouched) setAmount(base > 0 ? String(suggested) : "")
   }, [suggested, base, amountTouched])
@@ -380,7 +381,9 @@ export default function RefundsPage() {
           refund_type: type,
           reason,
           reason_note: note,
-          percentage: pct,
+          // The saved % always matches the amount (owner, 17 Dec 2026: #1047 was saved as 30% with €54.95 typed, and a
+          // later edit turned that into €14.01): a typed amount saves its own share of the ticked products / order total
+          percentage: base > 0 && (parseFloat(amount) || 0) > 0 ? share(parseFloat(amount) || 0) : isFull(type) ? "100" : "",
           amount,
           currency,
           order_total: order?.total ?? null,
@@ -703,13 +706,15 @@ export default function RefundsPage() {
               </div>
             </Field>
             <Field label={`Refund amount (${currency})`} hint={[
-              base > 0 ? `${pct || 0}% of ${money(base, currency)} ${isFull(type) ? "order total" : "price of the ticked products"}` : "Find the order to work this out, or type the amount.",
+              base > 0 && (parseFloat(amount) || 0) > 0
+                ? `${share(parseFloat(amount) || 0)}% of ${money(base, currency)} ${isFull(type) ? "order total" : "paid for the ticked products"}${(parseFloat(amount) || 0) > base + 0.009 ? ": MORE than the customer paid for them" : ""}`
+                : base > 0 ? `The ticked products cost ${money(base, currency)}.` : "Find the order to work this out, or type the amount.",
               // Customer paid in another currency: Shopify's refund screen shows THEIR currency, the log uses the shop's
               order && order.customer_currency && order.customer_currency !== order.currency && order.customer_total && order.total
                 ? `Customer paid in ${order.customer_currency}. Enter ${currency} here; ${money(Number(amount) || 0, currency)} = ${money(Math.round((Number(amount) || 0) * (order.customer_total / order.total) * 100) / 100, order.customer_currency)} on Shopify's refund screen.`
                 : "",
             ].filter(Boolean).join(" ")}>
-              <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true) }} className={inputCls} style={inputStyle} inputMode="decimal" />
+              <input value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true); if (base > 0 && (parseFloat(e.target.value) || 0) > 0) setPct(share(parseFloat(e.target.value) || 0)) }} className={inputCls} style={inputStyle} inputMode="decimal" />
             </Field>
           </div>
           <label className="flex items-start gap-2 mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
@@ -817,7 +822,7 @@ export default function RefundsPage() {
                         return <RiskyBadge risk={risk} />
                       })()}
                     </td>
-                    <td className={TD}><Badge tone={isFull(r.refund_type) ? "red" : "amber"}>{typeLabel(r.refund_type)}</Badge>{r.percentage != null && r.refund_type === "partial" && <span className="block text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{r.percentage}%</span>}</td>
+                    <td className={TD}><Badge tone={isFull(r.refund_type) ? "red" : "amber"}>{typeLabel(r.refund_type)}</Badge>{r.percentage != null && r.percentage > 0 && r.percentage < 100 && r.refund_type === "partial" && <span className="block text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{r.percentage}%</span>}</td>
                     <td className={`${TD} max-w-[320px] whitespace-normal`} style={{ color: "var(--text)" }}>
                       {reasonLabel(r.reason)}
                       {needsReason(r) && <span className="block mt-0.5"><Badge tone="amber" title="Open the row and pick the exact reason + write the problem">Needs exact reason</Badge></span>}

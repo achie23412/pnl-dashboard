@@ -30,9 +30,12 @@ const itemsText = (v: unknown) => (Array.isArray(v) ? (v as OrderItem[]).map((i)
 const show = (k: string, v: unknown) => (v == null || v === "" ? "—" : k === "reason" ? reasonLabel(String(v)) : k === "items" ? itemsText(v) || "—" : String(v))
 const round2 = (n: number) => Math.round(n * 100) / 100
 type Picked = OrderItem & { picked: boolean; refundQty: number }
-const same = (a: OrderItem, b: OrderItem) =>
-  a.line_item_id && b.line_item_id ? a.line_item_id === b.line_item_id
-    : a.title.trim().toLowerCase() === b.title.trim().toLowerCase() && String(a.variant || "").toLowerCase() === String(b.variant || "").toLowerCase()
+// A product typed by hand ("… - 1 pc", "2x …", no size) still finds its order line: same title once the count is taken
+// off, and the same variant when one was logged
+const normTitle = (t: string) => t.toLowerCase().replace(/\s*[-–(]?\s*\d+\s*(pcs?|pieces?|x)\)?\s*$/i, "").replace(/^\s*\d+\s*[x×]\s*/i, "").replace(/\s+/g, " ").trim()
+const same = (logged: OrderItem, line: OrderItem) =>
+  logged.line_item_id && line.line_item_id ? logged.line_item_id === line.line_item_id
+    : normTitle(logged.title) === normTitle(line.title) && (!logged.variant || String(logged.variant).toLowerCase() === String(line.variant || "").toLowerCase())
 
 // The note always shows in full (owner, 17 Dec 2026: "make it full readable always"): a box that grows with the text
 function GrowText({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
@@ -62,13 +65,14 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
   })
   // The order and the products this refund is for (owner, 17 Dec 2026: "select the actual order and what product or
   // refund should be done and link that"). Opening the refund reads the order from Shopify; the ticked lines are saved
-  // with their Shopify line ids, and the amount follows from them (picked products × %, or the order total for Full).
+  // with their Shopify line ids. The amount NEVER changes by itself (owner, 17 Dec 2026: "it was done automatic dont do
+  // that 30% thing": ticking a product multiplied it by the % logged earlier, €46.71 × 30% = €14.01): the ticked
+  // products' price is shown with a "Use" button, and only that click (or typing) changes the amount.
   const [orderNo, setOrderNo] = useState(row.order_number || "")
   const [order, setOrder] = useState<OrderLookup | null>(null)
   const [picks, setPicks] = useState<Picked[]>([])
   const [finding, setFinding] = useState(false)
   const [findErr, setFindErr] = useState<string | null>(null)
-  const [touched, setTouched] = useState(false) // the amount follows the picks only after a change here
   const findOrder = async (no = orderNo) => {
     setFinding(true)
     setFindErr(null)
@@ -80,11 +84,14 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
       const sameOrder = o.order_number.replace(/\D/g, "") === String(row.order_number || "").replace(/\D/g, "")
       setOrder(o)
       setOrderNo(o.order_number)
-      setPicks(o.items.map((it) => {
-        const was = sameOrder ? (row.items || []).find((x) => same(x, it)) : undefined
-        return { ...it, picked: !!was || o.items.length === 1, refundQty: was ? Math.max(1, Math.min(it.qty, was.qty)) : it.qty }
-      }))
-      if (!sameOrder) setTouched(true)
+      // Each logged product ticks its one order line; when it fits several equal lines (the same product bought twice at
+      // different prices) none is ticked, so the right one is picked by hand
+      const lines = o.items.map((it) => ({ ...it, picked: o.items.length === 1, refundQty: it.qty }))
+      if (sameOrder) for (const was of row.items || []) {
+        const fits = lines.map((l, k) => (same(was, l) ? k : -1)).filter((k) => k >= 0)
+        if (fits.length === 1) { const l = lines[fits[0]]; l.picked = true; l.refundQty = Math.max(1, Math.min(l.qty, was.qty)) }
+      }
+      setPicks(lines)
     } catch (e) {
       setFindErr(e instanceof Error ? e.message : String(e))
       setOrder(null)
@@ -101,13 +108,10 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
   const base = useMemo(() => (form.refund_type !== "partial" && order ? order.total : round2(picked.reduce((a, p) => a + p.price * p.refundQty, 0))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [picks, order, form.refund_type])
-  const pctNum = form.refund_type !== "partial" ? 100 : parseFloat(form.percentage) || 0
-  const suggested = round2((base * pctNum) / 100)
-  useEffect(() => {
-    if (touched && base > 0) setForm((f) => ({ ...f, amount: String(suggested), ...(f.refund_type !== "partial" ? { percentage: "100" } : {}) }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [touched, suggested])
-  const setPick = (i: number, ch: Partial<Picked>) => { setPicks((xs) => xs.map((x, j) => (j === i ? { ...x, ...ch } : x))); setTouched(true) }
+  const setPick = (i: number, ch: Partial<Picked>) => setPicks((xs) => xs.map((x, j) => (j === i ? { ...x, ...ch } : x)))
+  // The % that is saved always matches the amount: amount ÷ the ticked products (or the order total for Full)
+  const pctFor = (amount: number) => (base > 0 ? String(Math.round((amount / base) * 1000) / 10) : form.percentage)
+  const useAmount = (n: number) => setForm((f) => ({ ...f, amount: String(n), percentage: base > 0 ? String(Math.round((n / base) * 1000) / 10) : f.percentage }))
 
   const [history, setHistory] = useState<RefundHistory[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -132,6 +136,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "edit", by, ...form,
+        percentage: base > 0 && order ? pctFor(parseFloat(form.amount) || 0) : form.percentage,
         // Only when the order was read from Shopify: the order number and the ticked lines (with their Shopify line ids)
         ...(order ? {
           order_number: order.order_number,
@@ -144,7 +149,6 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
     setBusy(false)
     if (!r.ok) return setMsg({ ok: false, text: j.error || "Could not save." })
     onChange(j.row)
-    setTouched(false)
     setMsg({ ok: true, text: "Saved." })
     loadHistory()
   }
@@ -238,12 +242,12 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
                 {form.refund_type !== "partial"
                   ? <span>Full refund = the order total {money(order.total, order.currency)}</span>
                   : picked.length
-                    ? <span>{`${picked.map((p) => `${p.refundQty}× ${money(p.price, order.currency)}`).join(" + ")} = ${money(base, order.currency)} × ${pctNum}% = `}<b style={{ color: "var(--text)" }}>{money(suggested, order.currency)}</b></span>
+                    ? <span>Ticked: {`${picked.map((p) => `${p.refundQty}× ${money(p.price, order.currency)}`).join(" + ")} = `}<b style={{ color: "var(--text)" }}>{money(base, order.currency)}</b> (price paid)</span>
                     : <span style={{ color: "#ff9f0a" }}>No product ticked yet{(row.items || []).length ? ` (logged as: ${itemsText(row.items)})` : ""}: tick the one(s) this refund is for.</span>}
-                {base > 0 && Math.abs((parseFloat(form.amount) || 0) - suggested) > 0.009 && (
+                {base > 0 && Math.abs((parseFloat(form.amount) || 0) - base) > 0.009 && (
                   <>
-                    <span style={{ color: "#ff9f0a" }}>· the amount below is {money(parseFloat(form.amount) || 0, order.currency)}</span>
-                    <button type="button" onClick={() => setForm({ ...form, amount: String(suggested) })} className="underline text-[11.5px]" style={{ color: "var(--accent)" }}>Use {money(suggested, order.currency)}</button>
+                    <span style={{ color: (parseFloat(form.amount) || 0) > base ? "#ff9f0a" : "var(--text-dim)" }}>· the refund amount is {money(parseFloat(form.amount) || 0, order.currency)} ({pctFor(parseFloat(form.amount) || 0)}% of that{(parseFloat(form.amount) || 0) > base ? ": more than the customer paid for it" : ""})</span>
+                    <button type="button" onClick={() => useAmount(base)} className="underline text-[11.5px]" style={{ color: "var(--accent)" }}>Use {money(base, order.currency)}</button>
                   </>
                 )}
               </div>
@@ -253,10 +257,11 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
         <SectionLabel>Edit</SectionLabel>
         <div className="grid gap-2 md:grid-cols-4">
           <input type="date" value={form.refund_date} onChange={(e) => setForm({ ...form, refund_date: e.target.value })} className={inputCls} style={inputStyle} />
-          <PillSelect fullWidth value={form.refund_type} onChange={(v) => { setForm({ ...form, refund_type: v as CsRefund["refund_type"] }); setTouched(true) }} options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} />
+          <PillSelect fullWidth value={form.refund_type} onChange={(v) => setForm({ ...form, refund_type: v as CsRefund["refund_type"] })} options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} />
           <PillSelect fullWidth value={form.reason} onChange={(v) => setForm({ ...form, reason: v })} options={(PICK_REASONS.some((r) => r.value === form.reason) ? PICK_REASONS : REFUND_REASONS.filter((r) => r.value === form.reason || PICK_REASONS.includes(r as never))).map((r) => ({ value: r.value, label: r.label }))} />
           <div className="flex gap-1.5">
-            <input value={form.percentage} onChange={(e) => { setForm({ ...form, percentage: e.target.value }); setTouched(true) }} className={inputCls} style={inputStyle} placeholder="%" inputMode="decimal" title="Percentage of the ticked products" />
+            <input value={base > 0 && order ? pctFor(parseFloat(form.amount) || 0) : form.percentage} readOnly={base > 0 && !!order} onChange={(e) => setForm({ ...form, percentage: e.target.value })} className={inputCls} style={{ ...inputStyle, ...(base > 0 && order ? { opacity: 0.7 } : {}) }} placeholder="%" inputMode="decimal"
+              title={base > 0 && order ? "The amount as a % of the ticked products (or the order total for Full). It follows the amount; it never changes the amount." : "Percentage"} />
             <input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={inputCls} style={inputStyle} placeholder={row.currency} inputMode="decimal" />
           </div>
           <div className="md:col-span-4">

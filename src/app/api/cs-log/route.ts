@@ -182,7 +182,8 @@ export async function PATCH(req: Request) {
 
   const cur = await db.from("cs_refunds").select("*").eq("id", id).single()
   if (cur.error || !cur.data) return NextResponse.json({ error: setupHint(cur.error?.message || "Refund not found") }, { status: 404 })
-  const by = str(b.by)
+  // No name typed on the page = the login's role, never "someone" in the history
+  const by = str(b.by) || (await getRole().then((r) => (r ? ({ owner: "Owner", coach: "Coach", cs: "CS", supplier: "Supplier" } as Record<string, string>)[r] || r : ""), () => ""))
 
   if (b.action === "approve" || b.action === "reject") {
     const role = await getRole()
