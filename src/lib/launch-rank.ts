@@ -19,7 +19,8 @@ export type LaunchIdea = {
   evidence_score: number | null; commercial_score: number | null; competitor_count: number | null
   category: string | null; gender: string | null; launch_by: string | null
 }
-export type LaunchRank = { idea: number | null; mult: number; score: number; why: { text: string; tone: "up" | "down" | "flat"; tip?: string }[] }
+// tag = the short word shown on Product Launch; text + tip = the numbers on hover
+export type LaunchRank = { idea: number | null; mult: number; score: number; why: { tag: string; text: string; tone: "up" | "down" | "flat"; tip?: string }[] }
 
 const TARGET_ROAS = 2.5
 const x = (n: number) => `×${n.toFixed(1).replace(/\.0$/, "")}`
@@ -45,25 +46,25 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
     let idea: number | null = null
     if (o && o.commercial_score != null && o.evidence_score != null) {
       idea = (o.commercial_score / 100) * (o.evidence_score / 100) * (o.priority === "high" ? 1.5 : 1)
-      why.push({ text: `Idea ${o.priority || "-"} · ${o.competitor_count ?? 0} competitor${o.competitor_count === 1 ? "" : "s"}`, tone: o.priority === "high" ? "up" : o.priority === "low" ? "down" : "flat", tip: o.priority_reason || `Evidence ${o.evidence_score}/100, potential ${o.commercial_score}/100` })
-    } else why.push({ text: "No Product Ideas data", tone: "flat", tip: "Not found on Product Ideas, so no idea score: ranked after the products that have one" })
+      why.push({ tag: o.priority === "high" ? "Strong idea" : o.priority === "low" ? "Weak idea" : "Medium idea", text: `Idea ${o.priority || "-"} · ${o.competitor_count ?? 0} competitor${o.competitor_count === 1 ? "" : "s"}`, tone: o.priority === "high" ? "up" : o.priority === "low" ? "down" : "flat", tip: o.priority_reason || `Evidence ${o.evidence_score}/100, potential ${o.commercial_score}/100` })
+    } else why.push({ tag: "No idea data", text: "No Product Ideas data", tone: "flat", tip: "Not found on Product Ideas, so no idea score: ranked after the products that have one" })
     const category = o?.category || productCategory(it.title)
     const g: MixGender = o?.gender === "men" || o?.gender === "women" ? o.gender : productGender(it.title)
     let mult = 1
     const ow = own.get(category)
     if (ow && ow.spend >= 20) {
       const roas = ow.spend > 0 ? ow.revenue / ow.spend : null
-      if (roas != null && roas >= TARGET_ROAS) { mult *= 1.4; why.push({ text: `${category}: ROAS ${roas.toFixed(1)} here ${x(1.4)}`, tone: "up", tip: `Your Google results for ${category.toLowerCase()} in ${a.store}, last 30 days: ROAS ${roas.toFixed(2)} (target ${TARGET_ROAS})` }) }
-      else if (ow.revenue === 0) { mult *= 0.5; why.push({ text: `${category}: €${Math.round(ow.spend)} spent, no sales ${x(0.5)}`, tone: "down", tip: `Last 30 days in ${a.store}` }) }
-      else if (roas != null && roas < 1.8) { mult *= 0.8; why.push({ text: `${category}: ROAS ${roas.toFixed(1)} here ${x(0.8)}`, tone: "down", tip: `Last 30 days in ${a.store}: under 1.8` }) }
+      if (roas != null && roas >= TARGET_ROAS) { mult *= 1.4; why.push({ tag: "Good ROAS here", text: `${category}: ROAS ${roas.toFixed(1)} here ${x(1.4)}`, tone: "up", tip: `Your Google results for ${category.toLowerCase()} in ${a.store}, last 30 days: ROAS ${roas.toFixed(2)} (target ${TARGET_ROAS})` }) }
+      else if (ow.revenue === 0) { mult *= 0.5; why.push({ tag: "No sales here", text: `${category}: €${Math.round(ow.spend)} spent, no sales ${x(0.5)}`, tone: "down", tip: `Last 30 days in ${a.store}` }) }
+      else if (roas != null && roas < 1.8) { mult *= 0.8; why.push({ tag: "Low ROAS here", text: `${category}: ROAS ${roas.toFixed(1)} here ${x(0.8)}`, tone: "down", tip: `Last 30 days in ${a.store}: under 1.8` }) }
     }
     const sold = mixRow.get(`${g}|${category}`)
     const boost = sellsBoost(sold)
-    if (boost > 1 && sold) { mult *= boost; why.push({ text: `Sells: ${sold.units} ${GENDER_LABEL[g].toLowerCase()} ${category.toLowerCase()} ${x(boost)}`, tone: "up", tip: `${Math.round(sold.share * 100)}% of the units ${a.store} sold in the last 30 days` }) }
+    if (boost > 1 && sold) { mult *= boost; why.push({ tag: "Sells well here", text: `Sells: ${sold.units} ${GENDER_LABEL[g].toLowerCase()} ${category.toLowerCase()} ${x(boost)}`, tone: "up", tip: `${Math.round(sold.share * 100)}% of the units ${a.store} sold in the last 30 days` }) }
     if (a.seasons?.length) {
       const sw = seasonWeight(seasonOf.get(category))
       mult *= sw.mult
-      if (sw.mult !== 1) why.push({ text: `Season: ${sw.why} ${x(sw.mult)}`, tone: sw.mult > 1 ? "up" : "down", tip: `${category} in ${a.store}'s market (Seasons page)` })
+      if (sw.mult !== 1) why.push({ tag: sw.mult >= 1.6 ? "Season starts soon" : sw.mult > 1 ? "In season" : sw.mult >= 0.7 ? "Season at peak" : sw.mult >= 0.4 ? "Off-season" : "Season ending", text: `Season: ${sw.why} ${x(sw.mult)}`, tone: sw.mult > 1 ? "up" : "down", tip: `${category} in ${a.store}'s market (Seasons page)` })
     }
     out.set(it.id, { idea, mult, score: (idea ?? 0) * mult, why })
   }
