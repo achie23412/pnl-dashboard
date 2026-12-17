@@ -214,3 +214,33 @@ export async function collectionsReport(store: string): Promise<{ collections: C
   }
   return { collections: cols, products }
 }
+
+// Exact tags the owner approved on a list (17 Dec 2026: "Yes, add all 51"), so the product joins its tag collections;
+// no new pick. Then the collections are read back from Shopify (tag collections can take a moment). Max 20 per call.
+export async function addApprovedTags(store: string, items: { id: string; tags: string[]; want: string[] }[]): Promise<{ id: string; title: string; status: string; added: string[]; in: string[]; missing: string[]; error?: string }[]> {
+  const out: { id: string; title: string; status: string; added: string[]; in: string[]; missing: string[]; error?: string }[] = []
+  const readCols = async (gid: string) => (await shopifyGql<{ product: { title: string; status: string; tags: string[]; collections: { nodes: { title: string }[] } } | null }>(store,
+    `query($id: ID!) { product(id: $id) { title status tags collections(first: 30) { nodes { title } } } }`, { id: gid })).product
+  for (const it of items.slice(0, 20)) {
+    const gid = gidOf(it.id)
+    try {
+      const p = await readCols(gid)
+      if (!p) { out.push({ id: it.id, title: "", status: "", added: [], in: [], missing: it.want, error: "not in Shopify" }); continue }
+      const add = it.tags.filter((t) => !p.tags.includes(t))
+      if (add.length) {
+        const r = await shopifyGql<{ tagsAdd: { userErrors: { message: string }[] } }>(store,
+          `mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }`, { id: gid, tags: add })
+        if (r.tagsAdd.userErrors?.length) throw new Error(r.tagsAdd.userErrors.map((e) => e.message).join("; "))
+      }
+      let now = p
+      for (let i = 0; i < 4; i++) {
+        now = (await readCols(gid)) || now
+        if (it.want.every((w) => now.collections.nodes.some((c) => c.title === w))) break
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+      const inNow = now.collections.nodes.map((c) => c.title)
+      out.push({ id: it.id, title: p.title, status: now.status, added: add, in: inNow, missing: it.want.filter((w) => !inNow.includes(w)) })
+    } catch (e) { out.push({ id: it.id, title: "", status: "", added: [], in: [], missing: it.want, error: e instanceof Error ? e.message : String(e) }) }
+  }
+  return out
+}
