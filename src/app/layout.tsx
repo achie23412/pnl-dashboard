@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import "./globals.css"
+import { SmoothNav } from "@/components/SmoothNav"
 import { NavBar } from "@/components/NavBar"
 import { UpdateWatcher } from "@/components/UpdateWatcher"
 
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
+        <SmoothNav />
         <NavBar />
         <UpdateWatcher />
         <div className="main-offset">{children}</div>

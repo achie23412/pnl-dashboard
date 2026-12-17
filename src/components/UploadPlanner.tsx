@@ -298,9 +298,9 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   const { opps, store, days } = a
   const step = a.onStep || (() => {})
   const to = new Date().toISOString().slice(0, 10)
-  const from = addDays(to, -30)
+  // Last 30 days: the catalog's default window, kept warm by the hourly job (was 31 days, a separate ~30 s build)
   const [catRes, liveRes, seasonRes] = await Promise.all([
-    fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`).then((r) => r.json()).catch(() => null),
+    fetch(`/api/product-catalog?store=all`).then((r) => r.json()).catch(() => null),
     fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
     fetch(`/api/season?country=${STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
   ])

@@ -2,6 +2,7 @@
 import { SelectionBar } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { safeHref } from "@/lib/safe-href"
 import { isFastGrower } from "@/lib/competitor-rules"
 import { useLiveReload } from "@/lib/live"
@@ -117,6 +118,7 @@ function money(price: number | null, cur: string | null, assumed: boolean) {
 }
 
 export default function OpportunitiesPage() {
+  const router = useRouter()
   const [opps, setOpps] = useState<Opportunity[]>([])
   const [jobs, setJobs] = useState<ImportJob[]>([])
   const [patterns, setPatterns] = useState<{ label: string; detail: string }[]>([])
@@ -438,7 +440,7 @@ export default function OpportunitiesPage() {
       return
     }
     if (failed.length) alert(`${failed.length} not sent: ${failed[0].error}`)
-    window.location.href = "/product-importer?from=ideas"
+    router.push("/product-importer?from=ideas")
   }
 
   // ---------- filters
@@ -733,6 +735,7 @@ function OpportunityCard(props: {
   importer?: { jobId: number; status: string; label: string }
 }) {
   const { o, job, patch } = props
+  const router = useRouter()
   const [notes, setNotes] = useState(o.notes || "")
   const [history, setHistory] = useState<HistoryRow[] | null>(null)
   const [detail, setDetail] = useState<Opportunity | null>(null)
@@ -815,7 +818,7 @@ function OpportunityCard(props: {
               <Button variant="primary" size="sm" onClick={() => props.queue([o.id])}>Send to Product Importer</Button>
             )}
             {o.status === "imported" && (
-              <Button variant="primary" size="sm" onClick={async () => { if (await go("adapting")) window.location.href = `/product-importer?opportunity=${o.id}` }}>Adapt listing</Button>
+              <Button variant="primary" size="sm" onClick={async () => { if (await go("adapting")) router.push(`/product-importer?opportunity=${o.id}`) }}>Adapt listing</Button>
             )}
             {o.status === "adapting" && (
               <Button size="sm" href={`/product-importer?opportunity=${o.id}`}>Open AI listing tool</Button>

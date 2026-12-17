@@ -1,4 +1,5 @@
 "use client"
+import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { PageShell } from "@/components/PageShell"
@@ -381,7 +382,7 @@ export function RulesTab() {
                           <span className="text-[10.5px] mt-0.5 whitespace-normal max-w-[420px]" style={{ color: vm.color }}>
                             {p.rule}
                             {p.verdict === "price" && (
-                              <> <a href="/product-actions?tab=prices&show=high" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>Open Price Suggestions →</a></>
+                              <> <Link href="/product-actions?tab=prices&show=high" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>Open Price Suggestions →</Link></>
                             )}
                           </span>
                         )}

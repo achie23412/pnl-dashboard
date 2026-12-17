@@ -1095,8 +1095,13 @@ async function catalogResponse(req: Request): Promise<NextResponse> {
   const sp = new URL(req.url).searchParams
   const store = sp.get("store")
   if (!store || sp.get("fresh")) return buildResponse(req)
+  // One saved copy per real window: no dates = the last 30 days, the same copy as those 30 days written out
+  // (owner, 17 Dec 2026: pages asking the same window in two ways each waited ~30 s for their own build)
+  const qFrom = sp.get("from") || "", qTo = sp.get("to") || ""
+  const from = ISO_DATE.test(qFrom) ? qFrom : new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10)
+  const to = ISO_DATE.test(qTo) ? qTo : new Date().toISOString().slice(0, 10)
   try {
-    return NextResponse.json(await cachedCatalog(store, sp.get("from") || "", sp.get("to") || ""))
+    return NextResponse.json(await cachedCatalog(store, from, to))
   } catch (e) {
     if (e instanceof NotCached) return NextResponse.json(e.body, { status: e.status })
     throw e

@@ -1,4 +1,5 @@
 "use client"
+import Link from "next/link"
 import { More } from "@/components/Section"
 import type { LaunchIdea } from "@/lib/launch-rank"
 import { useLiveReload } from "@/lib/live"
@@ -379,7 +380,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         </div>
         <More className="mt-2">
           <div>Steps: 1. Paste product links. 2. Write the new listing (GMC SEO prompt). 3. GMC check and auto-fix. 4. You compare before and after. 5. Shopify draft. 6. Publish (max {limit} a day per store).</div>
-          <div>Nothing goes to Shopify until you approve it. Approved products go in as a draft first. Putting drafts live is on <a href="/product-launch" className="underline">Product Launch</a>, max {limit} per store per day.</div>
+          <div>Nothing goes to Shopify until you approve it. Approved products go in as a draft first. Putting drafts live is on <Link href="/product-launch" className="underline">Product Launch</Link>, max {limit} per store per day.</div>
         </More>
       </div>
 

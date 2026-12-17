@@ -198,16 +198,39 @@ input[type="checkbox"], input[type="radio"] {
   accent-color: var(--accent);
 }
 
-/* Gentle page entrance */
+/* Gentle page entrance: quick and soft, so a page switch feels instant (owner, 17 Dec 2026: "more smooth") */
 @keyframes rise {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
 .page-enter {
-  animation: rise 0.45s cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  animation: rise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* Thin bar at the top while a page opens (SmoothNav) */
+.nav-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 9999;
+  pointer-events: none;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #0a84ff, #64d2ff);
+  box-shadow: 0 0 10px rgba(10, 132, 255, 0.55);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+}
+
+/* Every click target answers smoothly: no grey tap flash, a soft focus ring for the keyboard */
+button, a, [role="button"], summary, select { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.6); outline-offset: 2px; }
+button:focus:not(:focus-visible) { outline: none; }
+tbody tr { transition: background-color 0.15s ease; }
+
 @media (prefers-reduced-motion: reduce) {
   .page-enter, .stat-card { animation: none; transition: none; }
+  .nav-progress { transition: none; }
 }
 
 /* Smooth link transitions everywhere */

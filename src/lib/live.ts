@@ -9,7 +9,8 @@ import { useEffect, useRef } from "react"
 
 export const LIVE_EVENT = "pnl-live"
 // change = something was just saved in the dashboard (this tab or another open tab)
-export type LiveReason = "tick" | "focus" | "sync" | "change"
+// fresh = the page opened with its last answers (fetch-cache.ts) and newer ones just came in
+export type LiveReason = "tick" | "focus" | "sync" | "change" | "fresh"
 
 // How many mounted components listen, so "Refresh all data now" only does a full page reload
 // on pages that can't reload themselves.

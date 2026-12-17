@@ -136,9 +136,9 @@ export default function ProductLaunchPage() {
 
   const [rankData, setRankData] = useState<{ catalog: MixProduct[] | null; seasons: Record<string, CategorySeason[] | null> } | null>(null)
   useEffect(() => {
-    const to = ams()
+    // Last 30 days (the catalog's own default, kept warm by the hourly job, so this answers at once instead of ~30 s)
     const json = (u: string) => fetch(u).then((r) => r.json()).catch(() => null)
-    Promise.all([json(`/api/product-catalog?store=all&from=${addDays(to, -30)}&to=${to}`), ...STORES.map((st) => json(`/api/season?country=${MARKET[st]}&view=categories`))])
+    Promise.all([json(`/api/product-catalog?store=all`), ...STORES.map((st) => json(`/api/season?country=${MARKET[st]}&view=categories`))])
       .then(([cat, ...sea]) => setRankData({
         catalog: Array.isArray(cat?.products) ? cat.products : null,
         seasons: Object.fromEntries(STORES.map((st, i) => [st, sea[i]?.categories?.length ? sea[i].categories : null])),

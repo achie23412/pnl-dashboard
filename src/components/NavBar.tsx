@@ -416,14 +416,18 @@ type StoreSummary = {
   perStore: { store: string; products: number | null; live: number | null; disapproved: number; gmc: number | null; error: string | null }[]
 }
 
+const STORE_SUMMARY_CACHE = "pnl:store-summary"
 function StoreSelector({ enabled }: { enabled: boolean }) {
   const [s, setS] = useState<StoreSummary | null>(null)
   useEffect(() => {
     if (!enabled) return
+    // The last numbers show at once (no "Loading…" after a reload), then the fresh ones replace them
+    const last = readCache<StoreSummary>(STORE_SUMMARY_CACHE)
+    if (last) setS((cur) => cur || last)
     const load = () =>
       fetch("/api/store-summary")
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => j && setS(j))
+        .then((j) => { if (j) { setS(j); writeCache(STORE_SUMMARY_CACHE, j) } })
         .catch(() => {})
     load()
     window.addEventListener("pnl-refreshed", load)
@@ -457,9 +461,9 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
           {s && s.disapproved > 0 && (
             <>
               {" · "}
-              <a href="/gmc-health" className="underline" style={{ color: "var(--red)" }} title="Open GMC Health to fix these products">
+              <Link href="/gmc-health" className="underline" style={{ color: "var(--red)" }} title="Open GMC Health to fix these products">
                 {n(s.disapproved)} disapproved product{s.disapproved === 1 ? "" : "s"}
-              </a>
+              </Link>
             </>
           )}
         </div>
