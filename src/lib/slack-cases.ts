@@ -676,8 +676,20 @@ export function applyReplyTo(c: Case, r: Record<string, string>, fromSupplier: b
 // have an S size", "maximum size is 44", …) are read again from the case's history, so #51037/#51066/#51071/#51097 stop
 // waiting for USAdrop and go to customer service.
 export async function rereadStockAnswers(): Promise<number> {
-  const open = (await openCases(["not_shipped", "order_quote"])).filter((c) => !c.data.stock_reread && !c.fields.some((f) => f.k === "Problem"))
+  const all = await openCases(["not_shipped", "order_quote"])
   let n = 0
+  // A product link's number taken as the tracking code (same day): the case said "tracking sent" while nothing shipped.
+  // Numbers that appear inside a link in any open case's history are not tracking codes.
+  const linkNums = new Set<string>()
+  for (const c of all) for (const h of c.history || []) for (const u of Array.from(h.text.matchAll(/https?:\/\/[^\s>|]+/g))) for (const d of Array.from(u[0].matchAll(/\d{8,}/g))) linkNums.add(d[0])
+  for (const c of all.filter((x) => x.kind === "not_shipped" && x.status === "checking" && !x.data.link_track_fixed)) {
+    const tr = c.fields.find((f) => f.k === "Tracking")?.v || ""
+    if (!tr || !linkNums.has(tr.replace(/\D/g, "")) || tr.replace(/\D/g, "") !== tr) continue
+    const stock = /stock|size not available/i.test(c.fields.find((f) => f.k === "Problem")?.v || "")
+    await patchCase(c, { set: { Tracking: "-" }, status: stock ? "waiting_cs" : "waiting_supplier", note: stock ? "out of stock: customer is choosing" : null, data: { link_track_fixed: true }, log: `"${tr}" was the number of a product link, not a tracking code` })
+    n++
+  }
+  const open = (await openCases(["not_shipped", "order_quote"])).filter((c) => !c.data.stock_reread && !c.fields.some((f) => f.k === "Problem"))
   for (const c of open) {
     const S = SUPPLIER_NAME[c.supplier]
     const said = (c.history || []).filter((h) => h.by === S).map((h) => h.text.replace(/^[^:]*:\s*/, ""))

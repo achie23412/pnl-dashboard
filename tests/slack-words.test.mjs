@@ -33,6 +33,14 @@ test("not our order (USAdrop about orders from before the switch)", () => {
   assert.equal(parseWords("shipped today").not_ours, undefined)
 })
 
+test("a product link's number is not a tracking code (#51037: 1688 offer 1067773481076 read as tracking)", () => {
+  const r = parseWords("It's out of stock. This is the closest similar style we could find, please confirm.\n<https://detail.1688.com/offer/1067773481076.html>")
+  assert.equal(r.problem, "out of stock")
+  assert.equal(r.tracking, undefined)
+  assert.equal(parseWords("similar one https://detail.1688.com/offer/966710118363.html").tracking, undefined)
+  assert.equal(parseWords("shipped YT2512345678901234 <https://t.17track.net/en>").tracking, "YT2512345678901234")
+})
+
 test("tracking and ship dates still read", () => {
   assert.equal(parseWords("shipped UL756843338YP").tracking, "UL756843338YP")
   assert.equal(parseWords("ship 16 Dec").ship_date, "16 dec")

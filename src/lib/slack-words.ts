@@ -24,9 +24,12 @@ export const SIZE_GONE = new RegExp([
 export const NOT_OURS = /not\s*ours|not\s*(?:shipped|fulfill?ed|sent|handled|processed)\s*by\s*us|other\s*supplier|(?:might|may)\s*not\s*(?:be\s*)?(?:fulfill?ed|shipped|sent)\s*by\s*us|not\s*(?:within|in)\s*our\s*scope|(?:can'?t|cannot|couldn'?t|could\s*not|unable\s*to)\s*find\s*(?:this|the|that|your)\s*order|no\s*(?:such|this)\s*order|not\s*(?:in|on)\s*our\s*(?:system|list|dashboard|order\s*list)/
 export function parseWords(text: string): Record<string, string> {
   const t = text.replace(/[*_`]/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
-  const low = t.toLowerCase()
+  // Links are not words: a 1688 product link's number was read as a tracking code (#51037/#51066/#51071/#51097,
+  // 14-17 Dec 2026: "out of stock, closest similar style <https://detail.1688.com/offer/1067773481076.html>")
+  const bare = t.replace(/<https?:[^>]*>/gi, " ").replace(/https?:\/\/\S+/gi, " ").replace(/\s+/g, " ").trim()
+  const low = bare.toLowerCase()
   const out: Record<string, string> = { raw: t }
-  const tr = t.match(TRACK)?.[0]
+  const tr = bare.match(TRACK)?.[0]
   if (/already\s*(been\s*)?(shipped|sent)/.test(low)) out.supplier_confirmed = `No, shipped${tr ? ` ${tr}` : ""}`
   else if (/can\s*(still\s*)?(be\s*)?intercept/.test(low)) out.supplier_confirmed = "intercept"
   else if (/^(done|ok done|cancelled|canceled|changed|stopped)\b|\b(is|has been|have)\s+(cancelled|canceled|changed|stopped)\b/.test(low)) out.supplier_confirmed = "Yes"
