@@ -13,7 +13,7 @@ import SlackThreadsPanel from "@/components/SlackThreadsPanel"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
-import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
+import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
 
 type Product = { id: string; title: string; handle?: string; image: string | null; variants: string[] }
 type Tone = "red" | "amber" | "green" | "grey" | "blue"
@@ -146,7 +146,7 @@ export default function SupplierIssuesPage() {
         <PillSelect label="Store" value={fStore || "all"} onChange={(v) => setFStore(v === "all" ? "" : v)} options={[{ value: "all", label: "All stores" }, ...ISSUE_STORES.map((s) => ({ value: s, count: issues.filter((i) => i.store === s && i.status !== "resolved").length }))]} />
       </FilterBar>
 
-      {isOwner && !loading && <FixesPanel issues={issues.filter((i) => i.status !== "resolved" && (!fStore || i.store === fStore))} links={links} patch={patch} open={(id) => setOpenId(id)} />}
+      {isOwner && !loading && <FixesPanel issues={issues.filter((i) => !fStore || i.store === fStore)} links={links} patch={patch} open={(id) => setOpenId(id)} />}
 
       {loading ? <Loading /> : !visible.length ? (
         <EmptyState title={q ? "Nothing matches the search" : show === "resolved" ? "No resolved issues yet" : "No open issues"}>{show === "open" && !q ? "New problems from USAdrop show up here." : null}</EmptyState>
@@ -443,36 +443,41 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
   )
 }
 
-// Product fixes found in the open issues (owner only): what to change on our own product page. Approve = it goes on
-// the to-do list (done by hand in Shopify; nothing is changed from here), Disapprove = not needed. Undo puts it back.
+// Product fixes found in the issues (owner only): what to change on our own product page. Approve applies the fixes
+// the dashboard can do (offline, size, size chart) in Shopify at once and reads them back; Put back online / Undo
+// reverses it. Photos, description and material stay a to-do done by hand. Disapprove = not needed.
+// Rows: every fix of an open issue, plus approved fixes of closed issues that aren't done in Shopify yet.
 function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; links: Links; patch: (id: number, b: Record<string, unknown>) => Promise<boolean>; open: (id: number) => void }) {
   const [tab, setTab] = useState<"todo" | "approved" | "rejected">("todo")
-  const rows = issues.flatMap((it) => productFixes(it).map((f) => ({ it, f, d: it.product_fixes?.[f.key]?.status })))
-  const pick = rows.filter((r) => (tab === "todo" ? !r.d : r.d === tab))
+  const rows = issues.flatMap((it) => productFixes(it).map((f) => ({ it, f, st: it.product_fixes?.[f.key] })))
+    .filter((r) => r.it.status !== "resolved" || (r.st?.status === "approved" && autoFix(r.f.key) && !r.st.applied))
+  const pick = rows.filter((r) => (tab === "todo" ? !r.st : r.st?.status === tab))
   if (!rows.length) return null
-  const n = (t: typeof tab) => rows.filter((r) => (t === "todo" ? !r.d : r.d === t)).length
+  const n = (t: typeof tab) => rows.filter((r) => (t === "todo" ? !r.st : r.st?.status === t)).length
+  const notDone = rows.filter((r) => r.st?.status === "approved" && autoFix(r.f.key) && !r.st.applied).length
   return (
     <div className="mb-8">
-    <Panel title="Fixes for our products (found in these issues)" sub="Read from the problem, the variant and USAdrop's messages. Approve puts it on the to-do list for Shopify (done by hand); Disapprove means it isn't needed. Only you see this.">
-      <div className="flex gap-1.5 mb-3">
-        {(["todo", "approved", "rejected"] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)}>{t === "todo" ? "To decide" : t === "approved" ? "Approved: to do in Shopify" : "Disapproved"} ({n(t)})</Button>)}
+    <Panel title="Fixes for our products (found in these issues)" sub="Read from the problem, the variant and USAdrop's messages. Approve makes the change in Shopify right away and reads it back (offline, sold out size, size chart); photos, description and material are done by hand. Put back online undoes it. Only you see this.">
+      <div className="flex flex-wrap items-center gap-1.5 mb-3">
+        {(["todo", "approved", "rejected"] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)}>{t === "todo" ? "To decide" : t === "approved" ? "Approved" : "Disapproved"} ({n(t)})</Button>)}
+        {notDone > 0 && <span className="text-[12px] ml-2" style={{ color: "#ff9f0a" }}>{notDone} approved but not in Shopify yet: see Approved</span>}
       </div>
       {!pick.length ? <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing here.</div> : (
         <table className="w-full text-left">
           <thead><tr>{["Store", "Product", "Fix", "Why", ""].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
           <tbody>
-            {pick.map(({ it, f, d }) => {
+            {pick.map(({ it, f, st }) => {
               const u = storeUrl(it, links)
               return (
                 <tr key={`${it.id}-${f.key}`} style={ROW_BORDER}>
                   <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{it.store}</td>
                   <td className={TD} style={{ minWidth: 220 }}>
                     {u ? <a href={u} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: "var(--text)" }}>{it.product_name} <span style={{ color: "#64b5ff" }}>↗</span></a> : it.product_name}
-                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{it.order_number ? ` · ${it.order_number}` : ""} · <button className="underline" onClick={() => open(it.id)}>open issue</button></div>
+                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{it.order_number ? ` · ${it.order_number}` : ""} · <button className="underline" onClick={() => open(it.id)}>open issue</button>{it.status === "resolved" ? " (closed)" : ""}</div>
                   </td>
                   <td className={TD} style={{ color: "var(--text)" }}>{f.title}</td>
-                  <td className={`${TD} text-[12px]`} style={{ color: "var(--text-dim)", maxWidth: 420 }}>{f.why}</td>
-                  <td className={`${TD} whitespace-nowrap`}><FixButtons it={it} f={f} d={d} patch={patch} /></td>
+                  <td className={`${TD} text-[12px]`} style={{ color: "var(--text-dim)", maxWidth: 380 }}>{f.why}</td>
+                  <td className={TD} style={{ minWidth: 250 }}><FixButtons it={it} f={f} st={st} patch={patch} /></td>
                 </tr>
               )
             })}
@@ -484,13 +489,78 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
   )
 }
 
-function FixButtons({ it, f, d, patch }: { it: SupplierIssue; f: ProductFix; d?: "approved" | "rejected"; patch: (id: number, b: Record<string, unknown>) => Promise<boolean> }) {
+// The buttons of one fix. Every button that changes Shopify says exactly what and asks first.
+function FixButtons({ it, f, st, patch }: { it: SupplierIssue; f: ProductFix; st?: FixState; patch: (id: number, b: Record<string, unknown>) => Promise<boolean> }) {
   const [busy, setBusy] = useState(false)
-  const go = async (v: "approved" | "rejected" | null) => { setBusy(true); await patch(it.id, { fix_key: f.key, fix_decision: v }); setBusy(false) }
-  return d ? (
-    <span className="flex items-center gap-2"><Badge tone={d === "approved" ? "green" : "grey"}>{d === "approved" ? "Approved" : "Disapproved"}</Badge><Button size="sm" disabled={busy} onClick={() => go(null)}>Undo</Button></span>
-  ) : (
-    <span className="flex gap-1.5"><Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved")}>Approve</Button><Button size="sm" variant="danger" disabled={busy} onClick={() => go("rejected")}>Disapprove</Button></span>
+  const [map, setMap] = useState<Record<string, string>>(st?.mapping || {})
+  const where = `${it.store} · ${it.product_name}`
+  const go = async (v: "approved" | "rejected" | null, extra: Record<string, unknown> = {}, ask?: string) => {
+    if (ask && !window.confirm(ask)) return
+    setBusy(true); await patch(it.id, { fix_key: f.key, fix_decision: v, ...extra }); setBusy(false)
+  }
+  const small = "text-[11.5px] leading-snug"
+  const vars = issueVariants(it)
+  const size = f.key.startsWith("remove-size:") ? f.key.slice("remove-size:".length) : null
+  const sizes = f.key === "size-chart" ? chartSizes(it) : null
+  const picked = sizes ? sizes.ours.filter((o) => map[o]).length : 0
+  const auto = autoFix(f.key)
+
+  // What Approve does (for a fix the dashboard can do)
+  const applyControls = (
+    f.key === "pause" ? (
+      <span className="flex flex-wrap gap-1.5">
+        {vars.length > 0 && <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved", { fix_scope: "variants" }, `Mark as sold out in Shopify now?\n\n${where}\n${vars.map((v) => `- ${v}`).join("\n")}\n\nThe rest of the product stays on sale. "Put back online" undoes it.`)}>{busy ? "Working…" : `Offline: only ${vars.join(", ")}`}</Button>}
+        <Button size="sm" variant={vars.length ? "secondary" : "primary"} disabled={busy} onClick={() => go("approved", { fix_scope: "product" }, `Set the whole product to draft in Shopify now?\n\n${where}\n\nIt leaves the store and the feed until you click "Put back online".`)}>{busy ? "Working…" : "Offline: whole product"}</Button>
+      </span>
+    ) : size ? (
+      <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved", {}, `Mark size ${size} (every colour) as sold out in Shopify now?\n\n${where}\n\n"Put back online" undoes it.`)}>{busy ? "Working…" : `Approve: size ${size} sold out`}</Button>
+    ) : sizes ? (
+      <div className="flex flex-col gap-1.5">
+        <div className={small} style={{ color: "var(--text-dim)" }}>Which supplier size is each of ours? Leave empty when there is none.</div>
+        <div className="flex flex-wrap gap-x-2.5 gap-y-1">
+          {sizes.ours.map((o) => (
+            <label key={o} className="inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text)" }}>{o}
+              <select value={map[o] || ""} onChange={(e) => setMap((m) => ({ ...m, [o]: e.target.value }))} className="rounded px-1 py-0.5 text-[11.5px]" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}>
+                <option value="">—</option>
+                {sizes.sup.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+        <Button size="sm" variant="primary" disabled={busy || picked < 2} title={picked < 2 ? "Pick at least 2 sizes" : ""}
+          onClick={() => go("approved", { fix_mapping: map }, `Put the supplier's size chart on this product now?\n\n${where}\n\n${sizes.ours.map((o) => `${o} = ${map[o] || "no supplier size"}`).join("\n")}\n\nThe chart is read again from USAdrop's photo (numbers copied, never estimated). USAdrop gets this size mapping on the issue.`)}>
+          {busy ? "Reading the chart…" : "Approve: put this chart on the store"}
+        </Button>
+      </div>
+    ) : null
+  )
+
+  if (!st) return (
+    <div className="flex flex-col gap-1.5 items-start">
+      {auto ? applyControls : <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved")}>Approve (done by hand)</Button>}
+      <Button size="sm" variant="danger" disabled={busy} onClick={() => go("rejected")}>Disapprove</Button>
+    </div>
+  )
+  if (st.status === "rejected") return <span className="flex items-center gap-2"><Badge tone="grey">Disapproved</Badge><Button size="sm" disabled={busy} onClick={() => go(null)}>Undo</Button></span>
+  if (st.applied) {
+    const back = !!(st.applied.undo?.product || st.applied.undo?.variants?.length)
+    return (
+      <div className="flex flex-col gap-1 items-start">
+        <Badge tone="green">Done in Shopify</Badge>
+        <div className={small} style={{ color: "var(--text-dim)" }}>{st.applied.what} · {new Date(st.applied.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}</div>
+        <Button size="sm" disabled={busy} onClick={() => go(null, {}, back ? `Put it back online in Shopify?\n\n${where}\n${st.applied!.what}` : f.key === "size-chart" ? "Take the approval back? The chart on the store stays as it is." : "Take the approval back?")}>{busy ? "Working…" : back ? "Put back online" : "Undo"}</Button>
+      </div>
+    )
+  }
+  if (!auto) return <span className="flex items-center gap-2"><Badge tone="amber">Approved: do by hand</Badge><Button size="sm" disabled={busy} onClick={() => go(null)}>Undo</Button></span>
+  return (
+    <div className="flex flex-col gap-1.5 items-start">
+      <Badge tone="amber">Approved, not in Shopify yet</Badge>
+      {st.error && <div className={small} style={{ color: "#ff6961" }}>Not done: {st.error}</div>}
+      {!st.error && <div className={small} style={{ color: "var(--text-dim)" }}>Approved before this was automatic. Pick below to do it now.</div>}
+      {applyControls}
+      <Button size="sm" disabled={busy} onClick={() => go(null)}>Undo approval</Button>
+    </div>
   )
 }
 
@@ -501,7 +571,7 @@ function FixRows({ it, fixes, patch }: { it: SupplierIssue; fixes: ProductFix[];
       {fixes.map((f) => (
         <div key={f.key} className="flex items-start justify-between gap-3 py-1.5" style={ROW_BORDER}>
           <div className="text-[12.5px]"><div style={{ color: "var(--text)" }}>{f.title}</div><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{f.why}</div></div>
-          <FixButtons it={it} f={f} d={it.product_fixes?.[f.key]?.status} patch={patch} />
+          <FixButtons it={it} f={f} st={it.product_fixes?.[f.key]} patch={patch} />
         </div>
       ))}
     </div>

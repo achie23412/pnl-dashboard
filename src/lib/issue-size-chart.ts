@@ -32,9 +32,9 @@ Rules:
 - Columns: short English names (Shoulder, Chest, Waist, Hips, Length, Sleeve, Inseam, Thigh). "Bust" on a garment chart = "Chest". Leave out the size column itself and weight/height advice.
 - Every row has exactly one value per column.`
 
-type Read = { columns: string[]; rows: string[][] }
+export type Read = { columns: string[]; rows: string[][] }
 
-async function readChart(client: Anthropic, url: string): Promise<Read | null> {
+export async function readChart(client: Anthropic, url: string): Promise<Read | null> {
   const res = await client.messages.create({
     model: SIZE_CHART_MODEL,
     max_tokens: 1500,
@@ -62,7 +62,7 @@ export function mapSizes(sup: string[], ours: string[]): (string | null)[] | nul
   return ours.every((o) => byLabel.includes(o)) ? byLabel : null
 }
 
-async function addMessage(it: SupplierIssue, text: string, toOwner = false) {
+export async function addMessage(it: SupplierIssue, text: string, toOwner = false) {
   const msgs: IssueMessage[] = [...(it.messages || []), { by: BY, text, at: new Date().toISOString() }]
   const patch: Record<string, unknown> = { messages: msgs, updated_at: new Date().toISOString() }
   if (toOwner) patch.status = "waiting_owner"

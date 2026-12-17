@@ -8,9 +8,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { casesNow } from "@/lib/case-run"
-import { ISSUE_STORES, PROBLEMS, SETUP_HINT, type IssueMessage, type SupplierIssue } from "@/lib/supplier-issues"
+import { ISSUE_STORES, PROBLEMS, SETUP_HINT, autoFix, type FixState, type IssueMessage, type SupplierIssue } from "@/lib/supplier-issues"
+import { applyFix, undoFix } from "@/lib/issue-fix-apply"
 
 export const dynamic = "force-dynamic"
+export const maxDuration = 60 // an approved fix is applied in Shopify (and a size chart read) in the same call
 
 const who = (role: string | null) => (role === "supplier" ? "USAdrop" : "Keano")
 const clean = (v: unknown, max = 2000) => (typeof v === "string" ? v.trim().slice(0, max) : "")
@@ -100,12 +102,33 @@ export async function PATCH(req: NextRequest) {
     if (b.supplier_done) patch.status = issue.decision === "approved" ? "resolved" : "waiting_owner"
     else if (issue.status === "resolved") patch.status = "waiting_supplier"
   }
-  // Keano's yes / no on a product fix (owner only; not a message, so nothing goes to USAdrop or Slack)
+  // Keano's yes / no on a product fix (owner only; not a message, so nothing goes to USAdrop or Slack). Since 17 Dec
+  // 2026 (owner: "are these pushed? do it automatic") Approve applies the fixes the dashboard can do in Shopify at once
+  // and reads them back (issue-fix-apply.ts); sending Approve again retries one that failed. Undo / Disapprove of an
+  // applied fix first puts Shopify back; if that fails, nothing changes here.
   if (typeof b.fix_key === "string") {
     if (role !== "owner") return NextResponse.json({ error: "Only Keano decides product fixes" }, { status: 403 })
-    const key = clean(b.fix_key, 80), fixes = { ...(issue.product_fixes || {}) }
-    if (b.fix_decision === "approved" || b.fix_decision === "rejected") fixes[key] = { status: b.fix_decision, at: now }
-    else delete fixes[key]
+    const key = clean(b.fix_key, 80), fixes: Record<string, FixState> = { ...(issue.product_fixes || {}) }
+    const was = fixes[key]
+    if (was?.applied && b.fix_decision !== "approved") {
+      const u = await undoFix(issue, was)
+      if (!u.ok) return NextResponse.json({ error: `Not put back in Shopify, so the fix stays: ${u.error}` }, { status: 400 })
+    }
+    if (b.fix_decision === "approved" || b.fix_decision === "rejected") {
+      const st: FixState = { ...(was || {}), status: b.fix_decision, at: now }
+      if (b.fix_decision === "rejected") { st.applied = null; st.error = null }
+      if (b.fix_scope === "variants" || b.fix_scope === "product") st.scope = b.fix_scope
+      if (b.fix_mapping && typeof b.fix_mapping === "object") {
+        st.mapping = Object.fromEntries(Object.entries(b.fix_mapping as Record<string, unknown>).slice(0, 20).map(([k, v]) => [clean(k, 20), clean(v, 20)]).filter(([k]) => k))
+      }
+      if (st.status === "approved" && autoFix(key) && !st.applied) {
+        const r = await applyFix(issue, key, st)
+        st.applied = r.applied || null
+        st.error = r.error || null
+      }
+      fixes[key] = st
+    } else delete fixes[key]
+    // The chart fix adds a message to the issue: keep it (only product_fixes is written here)
     const { data, error } = await db.from("supplier_issues").update({ product_fixes: fixes }).eq("id", id).select("*").single()
     if (error) return err(/product_fixes/.test(error.message) ? { message: "Run supabase/supplier-issues.sql again in Supabase (adds product_fixes)" } : error)
     return NextResponse.json({ issue: data })

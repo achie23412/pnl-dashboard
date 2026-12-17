@@ -35,13 +35,38 @@ export interface SupplierIssue {
   created_by: string | null
   // Keano's yes / no on the product fixes found in this issue (key from productFixes below). Owner only, never sent
   // to USAdrop or Slack. supabase/supplier-issues.sql adds the column.
-  product_fixes?: Record<string, { status: "approved" | "rejected"; at: string }> | null
+  product_fixes?: Record<string, FixState> | null
 }
+
+// A fix's state. Since 17 Dec 2026 (owner: "are these pushed? do it automatic") an approved fix that can be done from
+// here is applied in Shopify at once and read back: applied = what was changed and how to put it back (undo);
+// error = why it couldn't (the decision stays approved, so it can be tried again).
+//   scope: for "pause", what goes offline (the variants named in the issue, or the whole product)
+//   mapping: for "size-chart" when the sizes don't line up, Keano's pick: our size → the supplier's size ("" = none)
+export type FixUndo = { product?: { from: string }; variants?: { id: string; title: string; policy: string; tracked: boolean }[] }
+export type FixState = {
+  status: "approved" | "rejected"; at: string
+  scope?: "variants" | "product"; mapping?: Record<string, string>
+  applied?: { at: string; what: string; undo?: FixUndo } | null
+  error?: string | null
+}
+// Which fixes the dashboard does itself; the rest stay a to-do done by hand (photos, description, material)
+export const autoFix = (key: string) => key === "pause" || key.startsWith("remove-size:") || key === "size-chart"
+// The sizes in the dashboard's "Size chart not changed" message: the supplier's and ours (for the size match picker)
+export function chartSizes(it: SupplierIssue): { sup: string[]; ours: string[] } | null {
+  const m = (it.messages || []).filter((x) => x.by === "Dashboard" && /^Size chart not changed/i.test(x.text)).pop()
+  const r = m?.text.match(/supplier's sizes \(([^)]*)\) don't line up with ours \(([^)]*)\)/)
+  if (!r) return null
+  const list = (t: string) => t.split(",").map((x) => x.trim()).filter(Boolean)
+  return { sup: list(r[1]), ours: list(r[2]) }
+}
+// The variants named on the issue ("Teal / XL", or several: "White / UK 6, White / UK 6.5")
+export const issueVariants = (it: SupplierIssue) => (it.variant || "").split(/\s*[,，;]\s*/).map((x) => x.trim()).filter((x) => x.includes("/"))
 
 // Owner, 15 Dec 2026: "auto find issues in our usadrop issues we need to fix for our products, that i can manually
 // approve and disapprove". What an issue tells us to change on OUR product page, read only from what is in the issue
-// (problem, variant, USAdrop's and the dashboard's messages). No guessing: no match = no fix. Approving records the
-// decision as a to-do; nothing is changed in Shopify from here.
+// (problem, variant, USAdrop's and the dashboard's messages). No guessing: no match = no fix. Approving applies the
+// fixes the dashboard can do (autoFix: offline, size, chart) in Shopify at once (issue-fix-apply.ts); the rest are a to-do.
 export type ProductFix = { key: string; title: string; why: string }
 const SIZE = /\b(XXS|XS|S|M|L|XL|XXL|XXXL|[2-6]XL)\b/
 const NOT_THERE = /(doesn'?t|does not|don'?t|do not|can'?t|cannot|no longer|not) (have|has|available|make|produce|stock|supply)|not available|out of stock|sold out/i
@@ -57,7 +82,7 @@ export function productFixes(it: SupplierIssue): ProductFix[] {
     // The size from our variant when USAdrop names it ("Navy / XS" + "doesn't have XS"), else the first size named
     const ours = (it.variant || "").split(/[\/,]/).map((x) => x.trim()).filter((x) => SIZE.test(x) && x.match(SIZE)![0] === x)
     const size = ours.find((x) => new RegExp(`\\b${x}\\b`).test(m.text)) || (m.text.match(SIZE) || [])[1]
-    if (size) add({ key: `remove-size:${size}`, title: `Remove size ${size} from this product`, why: `USAdrop (${day(m.at)}): "${m.text.slice(0, 160)}"` })
+    if (size) add({ key: `remove-size:${size}`, title: `Take size ${size} offline on this product (all colours)`, why: `USAdrop (${day(m.at)}): "${m.text.slice(0, 160)}"` })
   }
   // 2. The dashboard could not copy the supplier's size chart over ours → our chart needs a manual update
   const chart = (it.messages || []).filter((m) => m.by === "Dashboard" && /^Size chart not changed/i.test(m.text)).pop()
