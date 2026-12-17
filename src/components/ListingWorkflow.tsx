@@ -5,6 +5,7 @@ import { safeHref } from "@/lib/safe-href"
 import { checkListing, isReady, type GmcIssue } from "@/lib/gmc-check"
 import type { SourceProduct, GeneratedListing } from "@/lib/listing-workflow"
 import { PillSelect } from "@/components/PillSelect"
+import { pickChecked, type PlannerOpp } from "@/components/UploadPlanner"
 
 export type Job = {
   id: number
@@ -138,8 +139,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
 
   const replace = (j: Job) => setJobs((xs) => xs.map((x) => (x.id === j.id ? j : x)))
 
-  const run = async () => {
-    const list = urls.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u))
+  const run = async (over?: { list: string[]; store: string }) => {
+    const list = over ? over.list : urls.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u))
+    const forStore = over ? over.store : store
     if (!list.length) return
     setRunning({ done: 0, total: list.length })
     setStage("review")
@@ -149,7 +151,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         const res = await fetch("/api/listing-workflow", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: list[i], store, notes: notes || undefined }),
+          body: JSON.stringify({ url: list[i], store: forStore, notes: notes || undefined }),
         })
         const job = await res.json()
         if (res.ok && job?.id) setJobs((xs) => uniqJobs([job, ...xs.filter((x) => String(x.id) !== String(job.id))]))
@@ -160,6 +162,58 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
     setUrls("")
     load()
     loadWaiting()
+  }
+
+  // Refill (owner, 17 Dec 2026: "2 products failed so add a refill button that adds the rest till we have enough for
+  // the batches we wanted"): the planned batch (Product Ideas → Plan the next upload → saved days) lost products that
+  // failed or were rejected. Refill picks that many new ones with the planner's own rules (the store's sales mix, season,
+  // every product link checked live at the competitor), approves them, sends them here, gives them the go-live days of
+  // the ones they replace and writes their listings. Nothing goes to Shopify until you approve it.
+  type Gap = { opp_id: number; title: string; date: string; why: string }
+  const [short, setShort] = useState<Record<string, { wanted: number; items: Gap[] }>>({})
+  const loadShort = useCallback(async () => {
+    try { const j = await fetch("/api/upload-schedule", { cache: "no-store" }).then((r) => r.json()); setShort(j?.short || {}) } catch { /* no banner */ }
+  }, [])
+  useEffect(() => { loadShort() }, [loadShort])
+  const [refilling, setRefilling] = useState<string | null>(null)
+  const [refillMsg, setRefillMsg] = useState<{ store: string; text: string; error?: boolean } | null>(null)
+  const refill = async (st: string) => {
+    const gaps = (short[st]?.items || []).slice().sort((a, b) => a.date.localeCompare(b.date))
+    if (!gaps.length || refilling) return
+    setRefilling(st)
+    setRefillMsg({ store: st, text: "Reading Product Ideas…" })
+    try {
+      const text = await fetch("/api/opportunities", { cache: "no-store" }).then((r) => r.text())
+      let ideas: { opportunities?: PlannerOpp[]; error?: string } = {}
+      try { ideas = JSON.parse(text) } catch { throw new Error("Product Ideas didn't load (the database may be busy). Nothing was changed; try again in a minute.") }
+      if (!Array.isArray(ideas.opportunities)) throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
+      const days = Array.from(new Set(gaps.map((g) => g.date)))
+      const plan = await pickChecked({ opps: ideas.opportunities, store: st, days: days.length, windowEnd: days[days.length - 1], amount: gaps.length, onStep: (t) => setRefillMsg({ store: st, text: t }) })
+      if (!plan.picks.length) throw new Error(`No strong candidates left for ${st}. Run a new competitor scan on Product Ideas, then Refill again.`)
+      setRefillMsg({ store: st, text: `Approving ${plan.picks.length}…` })
+      const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ error: String(e) }))
+      const ap = await post("/api/opportunities/bulk", { ids: plan.picks.map((p) => p.id), to: "approved", target_store: st })
+      const approved = ((ap.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
+      if (!approved.length) throw new Error(`Not approved: ${(ap.results || [])[0]?.error || ap.error || "no answer"}. Nothing was changed.`)
+      setRefillMsg({ store: st, text: `Sending ${approved.length} to the Product Importer…` })
+      const sent = await post("/api/opportunities/to-importer", { ids: approved })
+      const links = ((sent.byStore || {})[st] || []) as { id: number; url: string }[]
+      if (!links.length) throw new Error(`Not sent: ${((sent.results || []) as { ok: boolean; error?: string }[]).find((r) => !r.ok)?.error || sent.error || "no answer"}`)
+      // The new products take the go-live days of the ones they replace; those leave the batch
+      const replaced = gaps.slice(0, links.length)
+      const title = new Map(plan.picks.map((p) => [p.id, p.title]))
+      const saved = await post("/api/upload-schedule", { store: st, items: links.map((l, i) => ({ opp_id: l.id, title: title.get(l.id) || "", date: replaced[i].date })), remove: replaced.map((g) => g.opp_id) })
+      const left = gaps.length - links.length
+      setRefillMsg({ store: st, text: `Added ${links.length} to the ${st} batch: ${links.map((l) => (title.get(l.id) || "").slice(0, 45)).join(" · ")}.${saved.error ? ` Their go-live days weren't saved: ${saved.error}.` : ""}${left ? ` Still ${left} short: no more strong candidates (run a new scan).` : ""} Writing their listings now; they appear under Check.` })
+      setRefilling(null)
+      await run({ list: links.map((l) => l.url), store: st })
+      loadShort()
+      return
+    } catch (e) {
+      setRefillMsg({ store: st, text: e instanceof Error ? e.message : String(e), error: true })
+    }
+    setRefilling(null)
+    loadShort()
   }
 
   const approvable = useMemo(() => jobs.filter((j) => j.status === "review" && gmcReady(j)), [jobs])
@@ -305,6 +359,21 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
           ))}
         </div>
         <div className="text-[13.5px] font-semibold mb-2" style={{ color: "var(--text)" }}>New products</div>
+        {Object.entries(short).filter(([, x]) => x.items.length).map(([st, x]) => (
+          <div key={st} className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.35)", color: "var(--text-muted)" }}>
+            <span><b style={{ color: "var(--text)" }}>{st} batch: {x.items.length} of {x.wanted} dropped out</b> ({x.items.map((g) => `${g.title.slice(0, 40)}: ${g.why}`).join(" · ")})</span>
+            <button onClick={() => refill(st)} disabled={!!refilling || !!running}
+              className="px-3 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "#ff9f0a", color: "#111" }}>
+              {refilling === st ? "Refilling…" : `Refill ${x.items.length}`}
+            </button>
+            <span style={{ color: "var(--text-dim)" }}>Picks {x.items.length} new product{x.items.length === 1 ? "" : "s"} for {st} with the batch planner&apos;s rules (links checked live), on the same go-live days, and writes the listings.</span>
+          </div>
+        ))}
+        {refillMsg && (
+          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px]" style={{ background: refillMsg.error ? "rgba(255,69,58,0.08)" : "rgba(48,209,88,0.08)", border: `1px solid ${refillMsg.error ? "rgba(255,69,58,0.35)" : "rgba(48,209,88,0.3)"}`, color: refillMsg.error ? "#ff6961" : "var(--text-muted)" }}>
+            {refillMsg.store}: {refillMsg.text}
+          </div>
+        )}
         {Object.keys(waiting).length > 0 && (
           <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(48,209,88,0.08)", border: "1px solid rgba(48,209,88,0.3)", color: "var(--text-muted)" }}>
             <span>From Product Ideas, waiting for a listing:</span>
@@ -335,7 +404,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             style={input}
           />
           <button
-            onClick={run}
+            onClick={() => run()}
             disabled={!!running || !urls.trim()}
             className="px-4 py-2 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
             style={{ background: "linear-gradient(135deg, #0a84ff, #8b5cf6)", color: "#fff" }}

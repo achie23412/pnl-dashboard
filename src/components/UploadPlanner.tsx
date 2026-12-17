@@ -135,39 +135,8 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
     setBusyText("Reading your data… (~20s)")
     setErr(null)
     try {
-      const to = new Date().toISOString().slice(0, 10)
-      const from = addDays(to, -30)
-      const [catRes, liveRes, seasonRes] = await Promise.all([
-        fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`).then((r) => r.json()).catch(() => null),
-        fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
-        fetch(`/api/season?country=${STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
-      ])
       const dates = publishDates(start, days, weekdays)
-      const base = { store, days, today: to, windowEnd: dates[dates.length - 1] || to, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }
-      // Every pick's product page is checked live before the batch is shown (owner, 17 Dec 2026: "why did you choose
-      // these two if they're unavailable"). A product no competitor sells any more is set to Rejected on the server
-      // and the next best candidate takes its place; repeated until every pick is checked.
-      const gone = new Map<number, string>()
-      const ok = new Set<number>()
-      let unclear = 0
-      let p = makePlan({ opps, ...base })
-      for (let round = 0; round < 6; round++) {
-        const ids = p.picks.filter((o) => !ok.has(o.id)).map((o) => o.id)
-        if (!ids.length) break
-        setBusyText(`Checking ${ids.length} product link${ids.length === 1 ? "" : "s"} at the competitors…`)
-        const r = await fetch("/api/opportunities/check-links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
-        if (!Array.isArray(r.results)) throw new Error(`The product links couldn't be checked: ${r.error || "no answer"}. Nothing was picked; try again.`)
-        let dead = 0
-        for (const c of r.results as { id: number; title: string; state: string }[]) {
-          if (c.state === "gone") { gone.set(c.id, c.title); dead++ } else { ok.add(c.id); if (c.state === "unknown") unclear++ }
-        }
-        if (!dead) break
-        p = makePlan({ opps: opps.filter((o) => !gone.has(o.id)), ...base })
-      }
-      const unchecked = p.picks.filter((o) => !ok.has(o.id)).length
-      if (unchecked) throw new Error(`${unchecked} picked products couldn't be checked at the competitor. Nothing was picked; try again.`)
-      if (gone.size) p.notes.unshift(`Left out ${gone.size} product${gone.size === 1 ? "" : "s"} no competitor sells any more (every product link is offline, checked just now; set to Rejected): ${Array.from(gone.values()).map((t) => t.slice(0, 40)).join(" · ")}`)
-      p.notes.unshift(`Every product below was checked at the competitor just now: the page is there.${unclear ? ` ${unclear} store${unclear === 1 ? "" : "s"} didn't answer clearly; the Product Importer checks those again and reads the product from another competitor if it's gone.` : ""}`)
+      const p = await pickChecked({ opps, store, days, windowEnd: dates[dates.length - 1], onStep: setBusyText })
       setPlan(p)
       setSaved(null)
     } catch (e) {
@@ -334,7 +303,46 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
 type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number; units_sold: number; eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null }
 type LiveRow = { store: string; title: string; productType: string }
 
-function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[] }): Plan {
+// The planner's picks for one store, every pick's product page checked live (owner, 17 Dec 2026: "why did you choose
+// these two if they're unavailable"). A product no competitor sells any more is set to Rejected on the server and the
+// next best candidate takes its place; repeated until every pick is checked. amount: exactly this many (Refill in the
+// Product Importer: "add the rest till we have enough for the batches we wanted"), else the days' capacity.
+export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: number; windowEnd?: string; amount?: number; onStep?: (t: string) => void }): Promise<Plan> {
+  const { opps, store, days } = a
+  const step = a.onStep || (() => {})
+  const to = new Date().toISOString().slice(0, 10)
+  const from = addDays(to, -30)
+  const [catRes, liveRes, seasonRes] = await Promise.all([
+    fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`).then((r) => r.json()).catch(() => null),
+    fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
+    fetch(`/api/season?country=${STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
+  ])
+  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }
+  const gone = new Map<number, string>()
+  const ok = new Set<number>()
+  let unclear = 0
+  let p = makePlan({ opps, ...base })
+  for (let round = 0; round < 6; round++) {
+    const ids = p.picks.filter((o) => !ok.has(o.id)).map((o) => o.id)
+    if (!ids.length) break
+    step(`Checking ${ids.length} product link${ids.length === 1 ? "" : "s"} at the competitors…`)
+    const r = await fetch("/api/opportunities/check-links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
+    if (!Array.isArray(r.results)) throw new Error(`The product links couldn't be checked: ${r.error || "no answer"}. Nothing was picked; try again.`)
+    let dead = 0
+    for (const c of r.results as { id: number; title: string; state: string }[]) {
+      if (c.state === "gone") { gone.set(c.id, c.title); dead++ } else { ok.add(c.id); if (c.state === "unknown") unclear++ }
+    }
+    if (!dead) break
+    p = makePlan({ opps: opps.filter((o) => !gone.has(o.id)), ...base })
+  }
+  const unchecked = p.picks.filter((o) => !ok.has(o.id)).length
+  if (unchecked) throw new Error(`${unchecked} picked products couldn't be checked at the competitor. Nothing was picked; try again.`)
+  if (gone.size) p.notes.unshift(`Left out ${gone.size} product${gone.size === 1 ? "" : "s"} no competitor sells any more (every product link is offline, checked just now; set to Rejected): ${Array.from(gone.values()).map((t) => t.slice(0, 40)).join(" · ")}.`)
+  p.notes.unshift(`Every product below was checked at the competitor just now: the page is there.${unclear ? ` ${unclear} store${unclear === 1 ? "" : "s"} didn't answer clearly; the Product Importer checks those again and reads the product from another competitor if needed.` : ""}`)
+  return p
+}
+
+function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[] }): Plan {
   const seasonOf = new Map(a.seasons.map((x) => [x.category, x]))
   const notes0: string[] = []
   if (!a.seasons.length) notes0.push("No season data for this market (upload a Keyword Planner file on Seasons). Season timing is not used this time.")
@@ -357,9 +365,10 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     (o.priority === "high" || o.priority === "medium"),
   )
   const available = cands.length
-  const amount = Math.max(0, Math.min(capacity - pipeline, available))
-  if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day(s) at ${PUBLISH_PER_DAY}/day. Finish those first.`)
-  if (available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Low-priority ones are left out on purpose. Run a new competitor scan to find more.`)
+  const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
+  if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Run a new competitor scan to find more.`) }
+  else if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day(s) at ${PUBLISH_PER_DAY}/day. Finish those first.`)
+  if (a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Low-priority ones are left out on purpose. Run a new competitor scan to find more.`)
 
   // Your own results per category (last 30 days)
   const own = new Map<string, { spend: number; revenue: number }>()
