@@ -147,20 +147,24 @@ export async function publishLiveEverywhere(store: string, productIds: string[],
 }
 
 // Charge taxes off + continue selling on, for the given products of one store (max `limit` per call), read back.
-// Variants the issue fixes made sold out are left alone. No price, title, status or photo change.
-export async function applySettings(store: string, productIds: string[], limit = 40): Promise<{ done: { id: string; title: string; variants: number }[]; failed: { id: string; error: string }[]; left: number }> {
-  const keep = await soldOutByIssue()
-  const done: { id: string; title: string; variants: number }[] = []
+// Variants the issue fixes made sold out are left alone, and so is any size that counts stock and is at 0 now (sold out
+// on purpose: owner 17 Dec 2026, "keep those sold-out sizes sold out"); those only get charge taxes off.
+// No price, title, status or photo change.
+export async function applySettings(store: string, productIds: string[], limit = 40): Promise<{ done: { id: string; title: string; variants: number; kept_sold_out: number }[]; failed: { id: string; error: string }[]; left: number }> {
+  const issueKeep = await soldOutByIssue()
+  const done: { id: string; title: string; variants: number; kept_sold_out: number }[] = []
   const failed: { id: string; error: string }[] = []
   const todo = productIds.slice(0, limit)
-  type GV = { id: string; taxable: boolean; inventoryPolicy: string }
+  type GV = { id: string; taxable: boolean; inventoryPolicy: string; inventoryQuantity: number | null; inventoryItem: { tracked: boolean } | null }
   const read = async (gid: string) => (await shopifyGql<{ product: { title: string; variants: { nodes: GV[] } } | null }>(store,
-    `query($id: ID!) { product(id: $id) { title variants(first: 250) { nodes { id taxable inventoryPolicy } } } }`, { id: gid })).product
+    `query($id: ID!) { product(id: $id) { title variants(first: 250) { nodes { id taxable inventoryPolicy inventoryQuantity inventoryItem { tracked } } } } }`, { id: gid })).product
   for (const id of todo) {
     const gid = gidOf(id)
     try {
       const p = await read(gid)
       if (!p) throw new Error("not in Shopify any more")
+      // Sizes that stay sold out: set sold out by an issue fix, or counting stock and at 0 now (decided on this first read)
+      const keep = new Set(p.variants.nodes.filter((v) => v.inventoryPolicy !== "CONTINUE" && (issueKeep.has(num(v.id)) || (v.inventoryItem?.tracked && (v.inventoryQuantity ?? 0) <= 0))).map((v) => num(v.id)))
       const bad = p.variants.nodes.filter((v) => v.taxable || (v.inventoryPolicy !== "CONTINUE" && !keep.has(num(v.id))))
       if (bad.length) {
         const r = await shopifyGql<{ productVariantsBulkUpdate: { userErrors: { message: string }[] } }>(store,
@@ -171,8 +175,35 @@ export async function applySettings(store: string, productIds: string[], limit =
         const still = (after?.variants.nodes || []).filter((v) => v.taxable || (v.inventoryPolicy !== "CONTINUE" && !keep.has(num(v.id))))
         if (still.length) throw new Error(`read back: ${still.length} variant(s) still not right`)
       }
-      done.push({ id, title: p.title, variants: bad.length })
+      done.push({ id, title: p.title, variants: bad.length, kept_sold_out: keep.size })
     } catch (e) { failed.push({ id, error: e instanceof Error ? e.message : String(e) }) }
   }
   return { done, failed, left: Math.max(0, productIds.length - todo.length) }
+}
+
+// ---- Collections (owner, 17 Dec 2026: "for the new products it also goes to the right collections immediately") ----
+// Read-only: every collection with its rules, and the collections each product is in.
+export type CollectionInfo = { id: string; title: string; smart: boolean; any: boolean; rules: string[]; count: number }
+export async function collectionsReport(store: string): Promise<{ collections: CollectionInfo[]; products: { id: string; title: string; status: string; created: string; type: string; tags: string[]; in: string[] }[] }> {
+  type GC = { id: string; title: string; productsCount?: { count: number } | null; ruleSet: { appliedDisjunctively: boolean; rules: { column: string; relation: string; condition: string }[] } | null }
+  const cols: CollectionInfo[] = []
+  let after: string | null = null
+  for (let i = 0; i < 10; i++) {
+    const d: { collections: { nodes: GC[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await shopifyGql(store,
+      `query($a: String) { collections(first: 100, after: $a) { nodes { id title productsCount { count } ruleSet { appliedDisjunctively rules { column relation condition } } } pageInfo { hasNextPage endCursor } } }`, { a: after })
+    for (const c of d.collections.nodes) cols.push({ id: c.id, title: c.title, smart: !!c.ruleSet, any: !!c.ruleSet?.appliedDisjunctively, rules: (c.ruleSet?.rules || []).map((r) => `${r.column} ${r.relation} ${r.condition}`), count: c.productsCount?.count ?? 0 })
+    if (!d.collections.pageInfo.hasNextPage) break
+    after = d.collections.pageInfo.endCursor
+  }
+  type GP = { id: string; title: string; status: string; createdAt: string; productType: string; tags: string[]; collections: { nodes: { title: string }[] } }
+  const products: { id: string; title: string; status: string; created: string; type: string; tags: string[]; in: string[] }[] = []
+  after = null
+  for (let i = 0; i < 40; i++) {
+    const d: { products: { nodes: GP[]; pageInfo: { hasNextPage: boolean; endCursor: string } } } = await shopifyGql(store,
+      `query($a: String) { products(first: 40, after: $a, sortKey: CREATED_AT, reverse: true) { nodes { id title status createdAt productType tags collections(first: 20) { nodes { title } } } pageInfo { hasNextPage endCursor } } }`, { a: after })
+    for (const p of d.products.nodes) products.push({ id: num(p.id), title: p.title, status: p.status, created: p.createdAt.slice(0, 10), type: p.productType, tags: p.tags, in: p.collections.nodes.map((c) => c.title) })
+    if (!d.products.pageInfo.hasNextPage) break
+    after = d.products.pageInfo.endCursor
+  }
+  return { collections: cols, products }
 }

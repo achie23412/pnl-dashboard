@@ -6,7 +6,7 @@
 // POST { store, ids, channels: true }: those live products onto every sales channel and catalog (max 40), read back.
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
-import { scanStore, scanSettings, applySettings, publishLiveEverywhere } from "@/lib/product-settings"
+import { scanStore, scanSettings, applySettings, publishLiveEverywhere, collectionsReport } from "@/lib/product-settings"
 import { SHOPIFY_STORES } from "@/lib/constants"
 
 export const dynamic = "force-dynamic"
@@ -19,6 +19,8 @@ export async function GET(req: NextRequest) {
   try {
     if (store) {
       if (!SHOPIFY_STORES[store]) return NextResponse.json({ error: `Unknown store ${store}` }, { status: 400 })
+      // ?collections=1: every collection with its rules + which collections each product is in (read-only)
+      if (req.nextUrl.searchParams.get("collections") === "1") return NextResponse.json(await collectionsReport(store))
       return NextResponse.json({ stores: [await scanStore(store, channels)] })
     }
     return NextResponse.json({ stores: await scanSettings(channels) })
