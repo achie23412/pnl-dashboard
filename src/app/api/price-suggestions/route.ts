@@ -258,11 +258,11 @@ function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP
 // from the store, COGS outside 28-32% now, no sale in the catalog period (30 days, about since these stores launched), and
 // ad spend under the Drafting System threshold (EUR 30+ spend and 0 sales = draft it, not a raise).
 const NO_SALE_COGS_PCT = 30
-async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): Promise<PriceSuggestion[]> {
+type LiveMap = Awaited<ReturnType<typeof liveCompareAt>>
+async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }, live: LiveMap): Promise<PriceSuggestion[]> {
   const { rows } = await loadUsadropPrices()
   const quoted = rows.filter((r) => GOOGLE_STORES.includes(r.store) && r.price_usd > 0 && r.title)
   if (!quoted.length) return []
-  const live = await liveCompareAt(Array.from(new Set(quoted.map((r) => r.store)))).catch(() => new Map())
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
   const out: PriceSuggestion[] = []
   for (const r of quoted) {
@@ -356,7 +356,7 @@ function onePerProduct(list: PriceSuggestion[]): PriceSuggestion[] {
   return Array.from(best.values())
 }
 
-function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[], fx: { USD: number; GBP: number; AUD: number }, newQuoted: Set<string>): PriceSuggestion[] {
+function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[], fx: { USD: number; GBP: number; AUD: number }, newQuoted: Set<string>, live: LiveMap): PriceSuggestion[] {
   const suggestions: PriceSuggestion[] = []
   // COGS are USD, prices are in the store currency: convert before comparing
   const perEur = (cur: string) => (cur === "EUR" ? 1 : fx[cur as "USD" | "GBP" | "AUD"] || 1)
@@ -394,14 +394,18 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 
     // Rule K: Coach Kevin (Slack, 10 Dec 2026): "products with 70% COGS, just put them straight to 32%.
     // You only lose money on those" (even if it costs momentum). Google stores, one change, no ladder.
-    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && price > 0 && cogs / price >= 0.70) {
+    // Google COGS rules (70%+ and 28-32%) on the LIVE price (owner, 18 Dec 2026: "if a cog % is not between 28-32% make
+    // it automatically get pushed to product actions"; W&F Cable Knit Jumper Dress sold at €64.45 on average = 29.3%,
+    // but live at €88.95 = 21.2%, so it never got a card). The sold price only when the live price can't be read.
+    const nowPrice = isGoogle ? live.get(p.store)?.get(normTitle(p.product_name))?.price || price : price
+    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && nowPrice > 0 && cogs / nowPrice >= 0.70) {
       const newPrice = end495(cogs / 0.32) // straight to 32% COGS, ending in 4.95 / 9.95 (owner): COGS at most 32%
       suggestions.push({
-        product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
+        product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: nowPrice,
         suggested_price: Math.round(newPrice * 100) / 100,
-        change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
+        change_pct: Math.round(((newPrice - nowPrice) / nowPrice) * 1000) / 10,
         rule: "COGS 70%+: straight to 32%", rule_id: "cogs_70",
-        reason: `COGS is ${Math.round((cogs / price) * 100)}% (${cogs.toFixed(2)} of ${price.toFixed(2)}): every sale loses money. Kevin: one change to 32% COGS, no ladder.`,
+        reason: `COGS is ${Math.round((cogs / nowPrice) * 100)}% (${cogs.toFixed(2)} of ${nowPrice.toFixed(2)}): every sale loses money. Kevin: one change to 32% COGS, no ladder.`,
         priority: "high", metrics, cooldown_until: null,
         target_price: null, steps_info: "", all_steps: [],
       })
@@ -414,10 +418,10 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Every quote date, both ways (owner, 18 Dec 2026 late: "Yes, cut them too"); a COGS over 32% on a quote from before
     // 18 Dec also goes to USAdrop as a lower-price request (daily PRICES list).
     const newQuote = (p.product_ids || []).some((id) => newQuoted.has(`${p.store}|${id}`)) || newQuoted.has(`${p.store}|${normTitle(p.product_name)}`)
-    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && !inCogsBand(cogs, price)) {
-      const fix = bandFixAllowed(newQuote, cogs, price) ? bandFix(cogs, price, true) : null
+    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && !inCogsBand(cogs, nowPrice)) {
+      const fix = bandFixAllowed(newQuote, cogs, nowPrice) ? bandFix(cogs, nowPrice, true) : null
       if (fix) suggestions.push({
-        product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
+        product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: nowPrice,
         ...fix, priority: "high", metrics, cooldown_until: null,
       })
       continue // outside 28-32%: no other price rule either (the review +10% never reached these)
@@ -510,14 +514,16 @@ const cachedSuggestions = unstable_cache(
     const products: CatalogProduct[] = catalog.products || []
     const stores: StoreSummary[] = catalog.stores || []
     const fx = await fetchLatestEurRates()
-    const noSale = await noSaleRaises(products, fx).catch(() => [] as PriceSuggestion[])
+    // Live prices of the Google stores, read once: the COGS rules work on today's live price (not the sold average)
+    const live: LiveMap = await liveCompareAt(GOOGLE_STORES).catch(() => new Map())
+    const noSale = await noSaleRaises(products, fx, live).catch(() => [] as PriceSuggestion[])
     // Products whose first USAdrop price came in from 18 Dec 2026 on (since "cut them too" the fix no longer depends on it)
     const { rows: quotedRows } = await loadUsadropPrices()
     const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
-    return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
+    return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v18"], // v18: cuts under 28% for every quote date (owner, 18 Dec 2026 late)
+  ["price-suggestions-v19"], // v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
