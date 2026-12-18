@@ -122,8 +122,14 @@ export function AlertsTab() {
   // today never counts as done for it: it closes by itself once the store really has one price
   // A draft duplicate's "put it live" only counts as done when it was really put live (made-as-draft today doesn't count)
   // "Back live" only counts as done today when the product was put live today: the draft that made it (also today) doesn't count
+  // A price fix is only done by a price change (or a draft) of that product today. A size rename or "put live" on the
+  // same product today left its price fix open under "Applied today" (owner, 18 Dec 2026: "why are the fixes not being
+  // showed": C&C Crew Neck Knit Sweater, S&A Mock Neck Blouse, C&C Lace Up Ankle Boots). A second change to a product
+  // already changed today uses no extra feed room (the 15% counts products).
+  const priceChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => (c.kind === "price" || c.kind === "draft") &&
+    (c.product_id === (a.product_ids[0] || "") || (!!a.product && !!c.title && c.title.toLowerCase() === a.product.toLowerCase())))
   const publishedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && c.kind === "publish")
-  const changedOf = (a: Alert) => actionOf(a) === "variants" ? undefined : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (a.product ? changedToday.get(`${a.store}|${a.product.toLowerCase()}`) : undefined)
+  const changedOf = (a: Alert) => actionOf(a) === "variants" ? undefined : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (a.product ? changedToday.get(`${a.store}|${a.product.toLowerCase()}`) : undefined)
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Price Ladder steps that are ready (7+ days, orders held): they go to Shopify by themselves in the next morning run, first
   const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
@@ -528,7 +534,8 @@ export function AlertsTab() {
                     const autoA = today.filter((a) => !resOf(a)?.ok && applyOf(a))
                     const handA = today.filter((a) => !resOf(a)?.ok && !applyOf(a))
                     // Changed today but no longer in the batch (its alert closed by itself): still listed as done
-                    const inBatch = new Set(today.flatMap((a) => [`${a.product_ids[0] || ""}`, (a.product || "").toLowerCase()]))
+                    // Only products whose batch row is already green: a product with an open price fix still lists its other change (e.g. a size rename) here
+                    const inBatch = new Set(doneA.flatMap((a) => [`${a.product_ids[0] || ""}`, (a.product || "").toLowerCase()]))
                     const seen = new Set<string>()
                     const extra = (shared.changed[store] || []).filter((c) => {
                       if (inBatch.has(c.product_id) || (c.title && inBatch.has(c.title.toLowerCase())) || seen.has(c.product_id)) return false
