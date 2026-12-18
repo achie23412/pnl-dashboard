@@ -77,6 +77,44 @@ export async function cl<T>(token: string, path: string, params: Record<string, 
   return res.json() as Promise<T>
 }
 
+// Writes (POST JSON or multipart with files). Same rate budget as reads. The error keeps CommsLayer's own code
+// (insufficient_scope, usage_billing_required, …) so the page can say what to fix.
+export async function clSend<T>(token: string, path: string, body: Record<string, unknown> | FormData): Promise<T> {
+  take(token)
+  const form = typeof FormData !== "undefined" && body instanceof FormData
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(form ? {} : { "Content-Type": "application/json" }) },
+    body: form ? (body as FormData) : JSON.stringify(body),
+    cache: "no-store",
+  })
+  if (res.status === 429) throw new RateLimited(Number(res.headers.get("retry-after")) || 60)
+  if (!res.ok) {
+    const text = await res.text().catch(() => "")
+    let code = ""
+    try { const j = JSON.parse(text); code = j?.error?.code || j?.code || "" } catch { /* not JSON */ }
+    throw new Error(`CommsLayer ${path}: HTTP ${res.status}${code ? ` (${code})` : ""} ${text.slice(0, 160)}`)
+  }
+  return res.json() as Promise<T>
+}
+
+// Inbox names: /reports/inboxes returns per-inbox metrics; find {id, name} pairs anywhere in it
+export function inboxNames(report: unknown): Map<number, string> {
+  const m = new Map<number, string>()
+  const walk = (x: unknown) => {
+    if (Array.isArray(x)) return x.forEach(walk)
+    if (x && typeof x === "object") {
+      const o = x as Record<string, unknown>
+      const id = o.id ?? o.inbox_id
+      const name = o.name ?? o.inbox_name
+      if (typeof id === "number" && typeof name === "string") m.set(id, name)
+      Object.values(o).forEach(walk)
+    }
+  }
+  walk(report)
+  return m
+}
+
 // All pages of a cursor-paginated list (stops at maxPages)
 export async function clAll<T>(token: string, path: string, params: Record<string, string | number | undefined> = {}, maxPages = 10): Promise<T[]> {
   const out: T[] = []

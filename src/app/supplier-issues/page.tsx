@@ -14,7 +14,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
-import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, hasSimilar, OOS_TEXT, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
+import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, oosTemplate, hasSimilar, OOS_TEXT, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
 
 type Product = { id: string; title: string; handle?: string; image: string | null; variants: string[] }
 type Tone = "red" | "amber" | "green" | "grey" | "blue"
@@ -391,7 +391,7 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
           : <>Please find another option: add new <b>Alternative photos</b> and/or a new 1688 link, or reply below, then click <b>Send new option to Keano</b>.</>}
       </div>
     )}
-    {isOrderOos(it) && it.status !== "resolved" && <OosBox it={it} isOwner={isOwner} canEdit={canEdit} send={send} busy={!!busy} />}
+    {isOrderOos(it) && it.status !== "resolved" && <OosBox it={it} isOwner={isOwner} canEdit={canEdit} send={send} busy={!!busy} onIssue={replace} />}
     <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
       <div className="flex flex-col gap-3">
         <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>
@@ -454,11 +454,45 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
 // Out of stock on an order (agreed 17 Dec 2026 with coach Kevin and USAdrop; lib/supplier-issues.ts OOS_TEXT).
 // Keano: 1) email the customer (CS playbook C8 / C9, USAdrop's similar item as option 1), 2) "Asked the customer" tells
 // USAdrop to hold the order, 3) one click sends the customer's answer to USAdrop. USAdrop sees what to do now.
-function OosBox({ it, isOwner, canEdit, send, busy }: { it: SupplierIssue; isOwner: boolean; canEdit: boolean; send: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
+// Since 18 Dec 2026 (owner: "can we automate the sent email to customer and put a note for angel ... in slack"): step 1
+// sends the email itself, filled in from the Shopify order (api/supplier-issues/oos-email): from the store's CommsLayer
+// inbox, assigned to Angel, then USAdrop holds the order and Angel's note goes in the order's USAdrop thread.
+type OosPreview = { subject: string; body: string; missing: string[]; inbox: string | null; inbox_error: string | null; needs: string[]; slack_note: string }
+type OosSentInfo = { at: string; url: string; inbox: string; slack_error?: string | null; slack: { posted: boolean; replies: { at: string; text: string }[] } }
+const oosWhen = (at: string) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })
+function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIssue; isOwner: boolean; canEdit: boolean; send: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean; onIssue: (it: SupplierIssue) => void }) {
   const step = oosStep(it)
   const similar = hasSimilar(it)
   const [copied, setCopied] = useState(false)
   const email = oosEmail(it)
+  const [pv, setPv] = useState<OosPreview | null>(null)
+  const [sent, setSent] = useState<OosSentInfo | null>(null)
+  const [subj, setSubj] = useState("")
+  const [text, setText] = useState("")
+  const [mailErr, setMailErr] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  useEffect(() => {
+    if (!isOwner || !canEdit) return
+    let on = true
+    fetch(`/api/supplier-issues/oos-email?id=${it.id}`, { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (!on) return
+      if (j.sent) setSent(j.sent)
+      else if (j.error) setMailErr(j.error)
+      else { setPv(j); setSubj(j.subject || ""); setText(j.body || ""); setMailErr(null) }
+    }).catch((e) => { if (on) setMailErr(String(e)) })
+    return () => { on = false }
+  }, [it.id, it.updated_at, isOwner, canEdit])
+  const blocked = !pv ? mailErr || "Loading the email…" : pv.missing.length ? `Can't send: ${pv.missing.join("; ")}` : pv.inbox_error || (pv.needs.length ? `The CommsLayer key in Vercel needs ${pv.needs.join(" and ")} before the dashboard can send` : null)
+  const sendMail = async () => {
+    if (!pv || !window.confirm(`Send this email to the customer of order ${it.order_number} from the ${pv.inbox} inbox in CommsLayer?\n\nIt's assigned to Angel, USAdrop is told to hold the order, and Angel's note goes in the order's thread in #usadrop-open-orders.`)) return
+    setSending(true); setMailErr(null)
+    const r = await fetch("/api/supplier-issues/oos-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id, subject: subj, body: text }) }).catch(() => null)
+    const j = r ? await r.json().catch(() => ({})) : {}
+    setSending(false)
+    if (!r?.ok) { setMailErr(j.error || `Not sent (HTTP ${r?.status ?? "no answer"})`); return }
+    if (j.sent) setSent(j.sent)
+    if (j.issue) onIssue(j.issue)
+  }
   const box = { background: "rgba(255,159,10,0.06)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text)" }
   const now = step === "asked" ? "Keano is asking the customer. Hold the order."
     : step === "similar" ? "The customer took the similar item: USAdrop ships it."
@@ -478,10 +512,29 @@ function OosBox({ it, isOwner, canEdit, send, busy }: { it: SupplierIssue; isOwn
       <div><b>Out of stock on order {it.order_number}</b>{it.variant ? ` (${it.variant})` : ""}: {now}</div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span className="font-semibold">1.</span>
-        <Button size="sm" disabled={busy} onClick={async () => { await navigator.clipboard.writeText(email).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000) }}>{copied ? "Copied" : "Copy the email to the customer"}</Button>
-        <span style={{ color: "var(--text-dim)" }}>CS playbook {it.variant && !/^all$/i.test(it.variant.trim()) ? "C9" : "C8"}{similar ? ", with the similar item as option 1: attach USAdrop's photo, never the 1688 link" : ""}.</span>
+        {sent ? (
+          <span>Emailed the customer {oosWhen(sent.at)} from {sent.inbox} (<a href={sent.url} target="_blank" rel="noreferrer" className="underline">open in CommsLayer</a>). Angel&apos;s note {sent.slack.posted ? "is in the order's thread in #usadrop-open-orders" : sent.slack_error ? `isn't in Slack yet: ${sent.slack_error}` : "goes in the order's thread in #usadrop-open-orders"}.</span>
+        ) : (
+          <>
+            {canEdit && <Button size="sm" variant="primary" disabled={busy || sending || !!blocked} title={blocked || ""} onClick={sendMail}>{sending ? "Sending…" : "Send the email to the customer"}</Button>}
+            {(!canEdit || (blocked && pv)) && <Button size="sm" disabled={busy} onClick={async () => { await navigator.clipboard.writeText(pv && !pv.missing.length ? `Subject: ${subj}\n\n${text}` : email).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000) }}>{copied ? "Copied" : "Copy the email"}</Button>}
+            <span style={{ color: "var(--text-dim)" }}>CS playbook {oosTemplate(it)}{similar ? ", USAdrop's similar-item photo attached" : ""}. {pv?.inbox ? `From the ${pv.inbox} inbox, assigned to Angel.` : ""}</span>
+          </>
+        )}
       </div>
-      <details className="mt-1"><summary className="cursor-pointer text-[11.5px]" style={{ color: "var(--text-dim)" }}>See the email</summary><pre className="mt-1 whitespace-pre-wrap text-[11.5px] rounded p-2" style={{ background: "rgba(0,0,0,0.25)" }}>{email}</pre></details>
+      {!sent && pv && (blocked || mailErr) && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>{mailErr || blocked}</div>}
+      {!sent && (
+        <details className="mt-1"><summary className="cursor-pointer text-[11.5px]" style={{ color: "var(--text-dim)" }}>{pv && !pv.missing.length ? "See or edit the email" : "See the email"}</summary>
+          {pv && !pv.missing.length ? (
+            <div className="mt-1 space-y-1">
+              <input className="w-full rounded px-2 py-1 text-[12px]" style={{ background: "rgba(0,0,0,0.25)", color: "var(--text)" }} value={subj} onChange={(e) => setSubj(e.target.value)} />
+              <textarea className="w-full rounded px-2 py-1 text-[12px]" rows={11} style={{ background: "rgba(0,0,0,0.25)", color: "var(--text)" }} value={text} onChange={(e) => setText(e.target.value)} />
+              <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>The store&apos;s inbox adds its own sign-off. Slack note in the order&apos;s thread in #usadrop-open-orders: @Angel {pv.slack_note}</div>
+            </div>
+          ) : <pre className="mt-1 whitespace-pre-wrap text-[11.5px] rounded p-2" style={{ background: "rgba(0,0,0,0.25)" }}>{email}</pre>}
+        </details>
+      )}
+      {sent && sent.slack.replies.length > 0 && <div className="mt-1 text-[11.5px]">{sent.slack.replies.map((r) => <div key={r.at}><b>Angel in Slack</b> {oosWhen(r.at)}: {r.text}</div>)}</div>}
       {canEdit && (
         <>
           <div className="mt-2 flex flex-wrap items-center gap-2">

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  cl, clAll, pool, commslayerTokens, conversationUrl, storeFromName, priorityOf, detailsFromMessages, withDetails, sortInbox, RateLimited, SLA_HOURS,
+  cl, clAll, pool, commslayerTokens, inboxNames, conversationUrl, storeFromName, priorityOf, detailsFromMessages, withDetails, sortInbox, RateLimited, SLA_HOURS,
   type ClConversation, type ClMessage, type ClContact, type ConvDetails, type InboxRow,
 } from "@/lib/commslayer"
 export type { InboxRow } from "@/lib/commslayer"
@@ -12,23 +12,6 @@ export const maxDuration = 60
 type Ticket = {
   account_id: number; conversation_id: number; store: string | null; order_number: string | null; scenario: string | null
   priority: "P1" | "P2" | "P3" | null; owner: string | null; product_title: string | null; complaint: boolean; note: string | null
-}
-
-// Inbox names: /reports/inboxes returns per-inbox metrics; find {id, name} pairs anywhere in it
-function inboxNames(report: unknown): Map<number, string> {
-  const m = new Map<number, string>()
-  const walk = (x: unknown) => {
-    if (Array.isArray(x)) return x.forEach(walk)
-    if (x && typeof x === "object") {
-      const o = x as Record<string, unknown>
-      const id = o.id ?? o.inbox_id
-      const name = o.name ?? o.inbox_name
-      if (typeof id === "number" && typeof name === "string") m.set(id, name)
-      Object.values(o).forEach(walk)
-    }
-  }
-  walk(report)
-  return m
 }
 
 // Per server instance: the conversation list for 45s, message details until a conversation changes,

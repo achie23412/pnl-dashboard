@@ -136,6 +136,16 @@ export function oosStep(it: SupplierIssue): OosStep | null {
   return null
 }
 export const hasSimilar = (it: SupplierIssue) => !!it.alt_link || (it.photos || []).some((p) => p.kind === "alternative")
+// USAdrop's own words say the whole style is gone (18 Dec 2026, #51123: variant "Dark Purple / 18", USAdrop: "The entire
+// style is out of stock"): then it's C8, never "another size or colour".
+export function wholeStyleOut(it: Pick<SupplierIssue, "details" | "messages">): boolean {
+  const said = [it.details || "", ...(it.messages || []).filter((m) => m.by !== "Keano").map((m) => m.text)].join("\n")
+  return /\b(entire|whole|complete)\s+(style|product|item|design)\b|\ball\s+(the\s+)?(sizes|colou?rs|variants)\b[^.\n]{0,30}\b(out of stock|sold out|unavailable)|\bdiscontinued\b/i.test(said)
+}
+// The size / colour that is out of stock, or "" when it's the whole product ("all", empty, or USAdrop says so)
+export const oosVariant = (it: Pick<SupplierIssue, "variant" | "details" | "messages">) =>
+  /^(all|whole( product)?|-|none|n\/a)?$/i.test((it.variant || "").trim()) || wholeStyleOut(it) ? "" : (it.variant || "").trim()
+export const oosTemplate = (it: Pick<SupplierIssue, "variant" | "details" | "messages">) => (oosVariant(it) ? "C9" : "C8")
 // The email to the customer: CS playbook C8 (product out of stock) or C9 (size / colour out of stock), with USAdrop's
 // similar item as option 1 when there is one. Name, amount and signature stay placeholders (the issue has no customer
 // data). The similar item goes to the customer as a photo, never as the 1688 link.
@@ -143,7 +153,7 @@ export function oosEmail(it: SupplierIssue): string {
   const order = (it.order_number || "").split(/[,\s]+/).find((x) => /\d/.test(x))?.replace(/^#?/, "#") || "[ORDER NUMBER]"
   const item = it.product_name.split(/\s+[–—-]\s+/)[0].trim()
   // "all" / empty = the whole product is out of stock (C8); a colour or size named = C9
-  const variant = /^(all|whole( product)?|-|none|n\/a)?$/i.test((it.variant || "").trim()) ? "" : (it.variant || "").trim()
+  const variant = oosVariant(it)
   const store = ISSUE_DOMAINS[it.store] ? `https://${ISSUE_DOMAINS[it.store]}` : "[STORE LINK]"
   const similar = hasSimilar(it)
   const opts = variant
@@ -171,3 +181,53 @@ export function oosEmail(it: SupplierIssue): string {
     "[SIGNATURE]",
   ].join("\n")
 }
+
+// The same email filled in from the Shopify order, sent from the dashboard (owner, 18 Dec 2026: "can we automate the
+// sent email to customer"). Only real data: the first name, what the customer paid for that item, whether the order
+// has other items. Anything missing is named and the email isn't sent. No sign-off: the store's CommsLayer inbox adds
+// "Kind regards, <Store> Customer Care" and the support address to every email. In stock sizes aren't known (USAdrop's
+// stock isn't in Shopify), so the customer names the size and we check it.
+export type OosOrderFacts = {
+  firstName: string | null
+  email: string | null
+  currency: string
+  item: { title: string; variant: string | null; qty: number; paid: number } | null // the out-of-stock line
+  otherItems: number // other items in the order (they still ship)
+  cancelled: boolean
+  fulfilled: boolean
+}
+const SIGN: Record<string, string> = { USD: "$", GBP: "£", EUR: "€" }
+export const oosMoney = (n: number, cur: string) => (SIGN[cur] ? `${SIGN[cur]}${n.toFixed(2)}` : `${n.toFixed(2)} ${cur}`)
+export function oosEmailFor(it: SupplierIssue, f: OosOrderFacts): { subject: string; body: string; missing: string[] } {
+  const missing: string[] = []
+  if (!f.email) missing.push("the customer's email (not on the Shopify order)")
+  if (!f.item) missing.push("this product in the Shopify order (no order line matches it)")
+  if (f.cancelled) missing.push("nothing to ask: the order is cancelled in Shopify")
+  if (f.fulfilled) missing.push("nothing to ask: the order is already fulfilled in Shopify")
+  const order = (it.order_number || "").split(/[,\s]+/).find((x) => /\d/.test(x))?.replace(/^#?/, "#") || ""
+  if (!order) missing.push("the order number")
+  const item = it.product_name.split(/\s+[–—-]\s+/)[0].trim()
+  const variant = oosVariant(it)
+  const store = ISSUE_DOMAINS[it.store] ? `https://${ISSUE_DOMAINS[it.store]}` : ""
+  if (!store) missing.push("the store's web address")
+  const amount = f.item ? oosMoney(f.item.paid, f.currency) : "[AMOUNT]"
+  const opts = [
+    ...(hasSimilar(it) ? ["A very similar item instead, at no extra cost (photo attached)."] : []),
+    ...(variant ? ["The same item in another size or colour: tell me which one and I'll check that it's in stock."] : []),
+    `Another item of a similar price (up to ${amount}) from ${store}, at no extra cost.`,
+    `A refund of ${amount} for ${f.item && f.item.qty > 1 ? "those items" : "that item"}.`,
+  ]
+  const body = [
+    `Hi ${f.firstName || "there"},`,
+    "",
+    `I'm sorry: ${item}${variant ? ` in ${variant}` : " from your order"} is out of stock${variant ? "" : " and we can't send it"}. You can choose:`,
+    ...opts.map((o, i) => `${i + 1}. ${o}`),
+    "",
+    `${f.otherItems > 0 ? "Your other item(s) will ship as normal. " : ""}Reply with your choice and I'll take care of it.`,
+  ].join("\n")
+  return { subject: `Order ${order} – ${variant ? "your size or colour is" : "an item is"} out of stock`, body, missing }
+}
+// Angel's line in the order's thread in the USAdrop chat (owner, 18 Dec 2026: "put a note for angel that we emailed
+// customer and she should let us know what customer wants in slack", "in slack channels with usadrop"). Shown on the
+// page before Send, so the owner reads the Slack text before it goes out.
+export const OOS_SLACK_NOTE = "We emailed the customer about the out-of-stock item (in CommsLayer, assigned to you). When the customer answers, reply here with what they want: the similar item, another product (paste its link) or a refund. USAdrop: please hold this order until then."
