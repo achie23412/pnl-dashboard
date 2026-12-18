@@ -114,3 +114,11 @@ test("red only when clearly below the old rate, and not when every product dropp
   const r = storeReasons({ ...base, dayOpen: null, changes: both })
   assert.equal(r.reasons.find((x) => x.text.startsWith("The 5 products with a new price")).tone, "info") // every product dropped: the day
 })
+
+test("products we didn't change with no conversions at all: said in words", () => {
+  const c = { store: "S&A", during: null, earlier: null, drafted: null, live: null,
+    priced: { products: 3, before: { spend: 0, clicks: 100, conversions: 5 }, now: { spend: 0, clicks: 20, conversions: 1 } },
+    unchanged: { products: 80, before: { spend: 0, clicks: 300, conversions: 0 }, now: { spend: 0, clicks: 22, conversions: 0 } } }
+  const p = storeReasons({ ...base, changes: c }).reasons.find((x) => x.text.startsWith("The 3 products"))
+  assert.match(p.text, /Products we didn't change: no conversions, now or in the 7 days before\.$/)
+})

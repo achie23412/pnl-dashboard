@@ -119,7 +119,7 @@ function changeReasons(c: StoreChanges, i: ReasonInput): Reason[] {
     // The products we didn't change, same store: was it the day, or the changed products?
     const u = c.unchanged
     const un = u ? per100(u.now) : null, ub = u ? per100(u.before) : null
-    if (u && un !== null && ub !== null) text += ` Products we didn't change: ${rate(un)} vs ${rate(ub)} in ${i.baseLabel}.`
+    if (u && un !== null && ub !== null) text += un === 0 && ub === 0 ? ` Products we didn't change: no conversions, now or in ${i.baseLabel}.` : ` Products we didn't change: ${rate(un)} vs ${rate(ub)} in ${i.baseLabel}.`
     // Red / green only when the changed products clearly fell / rose against their own rate before (under a 5% chance
     // by luck) and the products we didn't change didn't move the same way (then it was the day, not our change)
     const shift = convShift(p.before, p.now)
