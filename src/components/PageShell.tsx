@@ -2,7 +2,6 @@
 import { SafeBoundary } from "@/components/SafeBoundary"
 import { PageGuide } from "@/components/PageGuide"
 import { StatTile, DeltaPill } from "@/components/ui"
-import { UsadropNote } from "@/components/UsadropNote"
 import { More } from "@/components/Section"
 import { createContext, useContext } from "react"
 
@@ -29,17 +28,15 @@ interface PageShellProps {
   filters?: boolean // unused: pages put their own filters in a FilterBar
   actions?: React.ReactNode // buttons/pickers on the right of the title
   children?: React.ReactNode
-  supplierNote?: "shipgoods-only" | "cogs" | "usadrop-included" // USAdrop switch line under the header (supplier / COGS pages)
 }
 
-export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children, supplierNote }: PageShellProps) {
+export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children }: PageShellProps) {
   const embedded = useContext(EmbeddedShell)
   if (embedded) {
     return (
       <div>
         {actions && <div className="flex flex-wrap items-center justify-end gap-2 mb-3">{actions}</div>}
         {description && <More label="More detail" className="mb-3">{description}</More>}
-        {supplierNote && <UsadropNote kind={supplierNote} />}
         {stats && stats.length > 0 && (
           <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
             {stats.map((s) => (
@@ -75,8 +72,6 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
 
       {/* Owner, 17 Dec 2026 ("to many text"): the page's explanation opens with "How to use this page", not on the page */}
       <PageGuide description={description} />
-
-      {supplierNote && <UsadropNote kind={supplierNote} />}
 
       {/* Stats row — 2 cols on phone, 3 on tablet, full row on desktop */}
       {stats && stats.length > 0 && (

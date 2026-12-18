@@ -269,7 +269,6 @@ export default function SupplierCostsPage() {
 
   return (
     <PageShell
-      supplierNote="shipgoods-only"
       title="Supplier Costs"
       breadcrumb="Finance → Supplier Costs"
       description="COGS (what we pay the supplier) per product. Google stores: the USAdrop price against today's live price (the same as Product Actions); Lumé: ShipGoods. Goal: COGS is 28–32% of the price. Check the alerts below and act on them."
