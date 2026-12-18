@@ -5,11 +5,36 @@
 // Google also flags a compare-at that isn't higher than the price (gmc-check.ts).
 import { followCompareAt } from "@/lib/sale-cap"
 import { SHOPIFY_STORES } from "@/lib/constants"
+import { shopify } from "@/lib/gmc-health"
 
 export const normTitle = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
 type Live = { price: number; compareAt: number | null }
 
+const liveOf = (v: { price: string; compare_at_price: string | null }[]): Live => {
+  const prices = v.map((x) => Number(x.price)).filter((n) => n > 0)
+  const cmps = v.map((x) => Number(x.compare_at_price)).filter((n) => n > 0)
+  return { price: prices.length ? Math.min(...prices) : 0, compareAt: cmps.length ? Math.max(...cmps) : null }
+}
+
+// Live products from the store's Admin API (status active), paged by product id. Owner, 18 Dec 2026: the public
+// products.json pages don't hold the same products on every read, so a third of W&F's price suggestions had no live
+// price or compare-at (Relaxed Fit Cargo Trousers showed €36, the price it sold at, while it was live at €38.45).
+async function adminProducts(store: string): Promise<Map<string, Live>> {
+  const out = new Map<string, Live>()
+  let since = 0
+  for (let i = 0; i < 40; i++) {
+    const j = await shopify<{ products?: { id: number; title: string; variants?: { price: string; compare_at_price: string | null }[] }[] }>(
+      store, `products.json?limit=250&status=active&since_id=${since}&fields=id,title,variants`)
+    const list = j.products || []
+    for (const p of list) out.set(normTitle(p.title), liveOf(p.variants || []))
+    if (list.length < 250) break
+    since = list[list.length - 1].id
+  }
+  return out
+}
+
+// Public feed: only for a store without Admin access
 async function storeProducts(domain: string): Promise<Map<string, Live>> {
   const out = new Map<string, Live>()
   try {
@@ -21,12 +46,7 @@ async function storeProducts(domain: string): Promise<Map<string, Live>> {
       })
       if (!res.ok) break
       const batch: { title: string; variants?: { price: string; compare_at_price: string | null }[] }[] = (await res.json()).products || []
-      for (const p of batch) {
-        const v = p.variants || []
-        const prices = v.map((x) => Number(x.price)).filter((n) => n > 0)
-        const cmps = v.map((x) => Number(x.compare_at_price)).filter((n) => n > 0)
-        out.set(normTitle(p.title), { price: prices.length ? Math.min(...prices) : 0, compareAt: cmps.length ? Math.max(...cmps) : null })
-      }
+      for (const p of batch) out.set(normTitle(p.title), liveOf(p.variants || []))
       if (batch.length < 250) break
     }
   } catch { /* store unreachable: no compare-at info */ }
@@ -36,7 +56,7 @@ async function storeProducts(domain: string): Promise<Map<string, Live>> {
 // store -> (normalised title -> live price and compare-at)
 export async function liveCompareAt(stores: string[]): Promise<Map<string, Map<string, Live>>> {
   const uniq = Array.from(new Set(stores)).filter((s) => SHOPIFY_STORES[s])
-  const maps = await Promise.all(uniq.map((s) => storeProducts(SHOPIFY_STORES[s].domain)))
+  const maps = await Promise.all(uniq.map((s) => adminProducts(s).catch(() => storeProducts(SHOPIFY_STORES[s].domain))))
   return new Map(uniq.map((s, i) => [s, maps[i]]))
 }
 

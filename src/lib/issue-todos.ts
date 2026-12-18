@@ -142,9 +142,11 @@ export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
         priority: pct > 40 ? "high" : "normal",
         store: top.store,
         // Owner, 13 Dec 2026: no more COGS price requests to the supplier; a high COGS is fixed with our own price
-        fix: "Fix it with our own price: raise it to 30% COGS in one change (compare-at moves with it, the price ends in 4.95 or 9.95), or draft the product. We don't ask the supplier for a lower price because of COGS any more; paying more than the quote or the agreed price is posted in Slack by itself.",
-        href: "/supplier-costs",
-        hrefLabel: "Supplier Costs",
+        fix: "Nothing to do by hand: Product Actions makes the 30% COGS raise for it by itself (one price for every variant, the compare-at moves with it, the price ends in 4.95 or 9.95). Approve it there in today's batch. A product whose price changed in the last 7 days waits until its 7 days are over, then shows up. Paying more than the quote or the agreed price is posted in Slack by itself.",
+        // Owner, 18 Dec 2026: "these products get pushed to Product Actions to get the pricing fixed right?" → yes, so
+        // the to-do points there and says it's automatic
+        href: "/product-actions",
+        hrefLabel: "Product Actions",
       } as AutoTodo
     })
 }

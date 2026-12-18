@@ -117,3 +117,16 @@ test("back live uses the 30% COGS price when there is one (not while it waits 7 
   const [w] = backLiveAlerts(changes, d30, [{ ...sug, cooldown_until: "2026-12-20T00:00:00Z" }], sign, { now: "2026-12-18T10:00:00Z" })
   assert.equal(w.apply.new_price, undefined)
 })
+
+test("a Done mark on a price change covers that price only: the next raise shows again (W&F, 18 Dec 2026)", async () => {
+  const { alertDoneKey, markedDone } = await import("../src/lib/product-alerts.ts")
+  const raise = (p) => ({ id: "price-up|Walsh & Farley|Men's Slim Cargo Trousers", store: "Walsh & Farley", product_ids: ["1"], apply: { kind: "price", new_price: p } })
+  const old = new Set([alertDoneKey(raise(43.95))])
+  assert.equal(markedDone(raise(43.95), old), true)
+  assert.equal(markedDone(raise(59.95), old), false)
+  // marks from before 18 Dec had no price in them: they no longer hide a price change
+  assert.equal(markedDone(raise(59.95), new Set(["alert:price-up|Walsh & Farley|Men's Slim Cargo Trousers:done"])), false)
+  // other alerts keep their old key
+  const draft = { id: "r1|Walsh & Farley|1|r1", store: "Walsh & Farley", product_ids: ["1"], apply: { kind: "draft" } }
+  assert.equal(alertDoneKey(draft), "alert:r1|Walsh & Farley|1|r1:done")
+})

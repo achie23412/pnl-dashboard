@@ -894,7 +894,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "What we pay the supplier per product (COGS), from ShipGoods, against the sale price. Goal: COGS is 28–32% of the sale price. Open it to find products that cost too much and fix them with our own price (no supplier price request for COGS since 13 Dec 2026).",
     steps: [
       "Read the tiles: Products, Avg COGS per unit (USD), COGS% on target, COGS% alerts and Break-even ROAS (avg). To see only COGS% on target, set Show in the filter row; the Alerts filter shows the other groups.",
-      "Open the box \"… products with COGS above 32%\". Each line shows Why (the variants and their COGS%) and Fix (raise our price to 30% COGS, or draft).",
+      "Open the box \"… products with COGS above 32%\". Each line shows Why (the variants and their COGS%). Nothing to do by hand: the 30% COGS raise shows up on Product Actions by itself (after the 7-day wait when its price changed recently).",
       "Click Show to read the message for the supplier, or Copy message. Send it, then click Mark as sent.",
       "When the supplier answers about a product, tick its line. It leaves the message and is also ticked on the To-do list.",
       "Click Show in table next to a line to see that store's products with a COGS% alert.",

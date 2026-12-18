@@ -527,8 +527,13 @@ export function buildAlerts(input: AlertInput): Alert[] {
 // The "done" mark of an alert (saved in the todos table). Stable per alert (store + product + rule):
 // once done it stays done, even when the numbers move. Older marks had a hash of the numbers at the
 // end; they still count (matched on everything before the last ":").
+// A price change marked done covers that price only: the next raise for the same product (a new suggestion, the
+// next ladder step) is a new to-do. Owner, 18 Dec 2026 ("these products get pushed to Product Actions to get the
+// pricing fixed right?"): 5 W&F 30% COGS raises stayed hidden behind "Done" marks on their 11 Dec raises.
+const donePrice = (a: Alert) =>
+  (a.apply?.kind === "price" || a.apply?.kind === "ladder") && a.apply.new_price != null ? `|${a.apply.new_price}` : ""
 export function alertDoneKey(a: Alert): string {
-  return `alert:${a.id.slice(0, 120)}:done`
+  return `alert:${a.id.slice(0, 120)}${donePrice(a)}:done`
 }
 const doneBase = (k: string) => k.replace(/:[^:]*$/, "")
 export function markedDone(a: Alert, doneKeys: Set<string>): boolean {
