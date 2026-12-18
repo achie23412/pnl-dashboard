@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { revalidateTag, unstable_cache } from "next/cache"
 import { fetchOrders, fetchProducts, fetchSummary, resolveStore } from "@/lib/shipgoods"
 import type { SGOrder, SGProduct } from "@/lib/shipgoods"
+import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
 
 const day = (offset: number) =>
   new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
@@ -87,11 +88,18 @@ function riskLevel(p: SGProduct): { risk: "high" | "medium" | "low"; reasons: st
 
 async function buildSupplyChain(): Promise<SupplyChainData> {
   const from = day(29)
-  const [orders, products, sgSummary] = await Promise.all([
+  const [allOrders, products, sgSummary, sw] = await Promise.all([
     fetchOrders(from),
     fetchProducts(),
     fetchSummary(),
+    loadUsadropSwitch().catch(() => ({})),
   ])
+  // ShipGoods still imports every Shopify order of the Google stores but USAdrop fulfils them from the switch order on
+  // (W&F #1133, C&C #1064, S&A #51037, Helen Downey all), so ShipGoods leaves them "waiting to be processed" for ever.
+  // Those aren't ShipGoods orders waiting: leave them out (owner, 18 Dec 2026: 184 "stuck 48h+ at ShipGoods" orders were
+  // all USAdrop orders, 176 of them shipped). A USAdrop order with a ShipGoods address error stays in: that check still
+  // feeds #usadrop-address-errors. Whether USAdrop ships is checked in Shopify (#usadrop-open-orders, no tracking 48h+).
+  const orders = allOrders.filter((o) => !(o.status === "waiting_process" && isUsadropOrderNo(sw, resolveStore(o.shop_admin_id), o.external_order_no)))
 
   const carriers: Record<string, number> = {}
   const storeStats: Record<string, { total: number; issues: number; shipped: number }> = {}
