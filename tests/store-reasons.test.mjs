@@ -73,7 +73,7 @@ test("a day that isn't over: no per-day totals, a note first", () => {
 
 test("Google spend on products without a conversion", () => {
   const r = storeReasons({ ...base, products: { spend: 300, count: 10, zeroSpend: 210, zeroCount: 8, top: [{ title: "Wool Coat", spend: 60, clicks: 40, conversions: 0 }, { title: "Loafers", spend: 30, clicks: 20, conversions: 1 }] } })
-  const p = r.reasons.find((x) => x.text.startsWith("€210 of €300 Google spend"))
+  const p = r.reasons.find((x) => x.text.startsWith("€210 of €300 Google Shopping spend"))
   assert.ok(p, texts(r))
   assert.equal(p.tone, "bad")
   assert.match(p.text, /8 of 10 products .* Most spend: Wool Coat €60 \(0 conv\.\) · Loafers €30 \(1 conv\.\)/)

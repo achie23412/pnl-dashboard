@@ -310,25 +310,26 @@ export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: st
   return out
 }
 
-// Per Shopping product (offer id) per STORE day (hourly rows moved to the store's own timezone)
+// Per Shopping product (offer id) per day. Google has no hourly split for Shopping products ("Cannot select or filter
+// on segments.hour … SHOPPING_PERFORMANCE_VIEW", 18 Dec 2026: this query failed every time, so Google Ads Scaling
+// used Windsor), so these are the ad account's own days; ad_tz says the account's time zone when it isn't the store's.
 export async function fetchGoogleProductRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = []
   for (const acc of googleAccounts()) {
     const store = WINDSOR_ACCOUNT_MAP[acc.name].store
     const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
     const tzRow = (await search(acc.id, "SELECT customer.time_zone FROM customer LIMIT 1")) as unknown as AnyResult[]
-    const adTz = String(tzRow[0]?.customer?.timeZone || "Europe/Amsterdam")
+    const adTz = String(tzRow[0]?.customer?.timeZone || "")
     const rows = (await search(
       acc.id,
-      `SELECT segments.date, segments.hour, segments.product_item_id, segments.product_title, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM shopping_performance_view WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
+      `SELECT segments.date, segments.product_item_id, segments.product_title, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM shopping_performance_view WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,
     )) as unknown as AnyResult[]
     for (const r of rows) {
       if (!r.segments?.date) continue
-      const day = storeDay(String(r.segments.date), Number(r.segments.hour) || 0, adTz, storeTz)
-      if (day < dateFrom || day > dateTo) continue
       out.push({
-        date: day,
+        date: String(r.segments.date),
         account_name: acc.name,
+        ad_tz: adTz && adTz !== storeTz ? adTz : null,
         product_item_id: r.segments?.productItemId,
         product_title: r.segments?.productTitle,
         spend: n(r.metrics?.costMicros) / 1e6,

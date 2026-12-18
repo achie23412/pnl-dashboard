@@ -64,14 +64,16 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
 
 // Daily Report "Why each store did this": where each store's Google Shopping spend went on these days, per product
 // (variants added up), with Google's own conversion count. Google Ads API only; nothing when it isn't connected.
-interface ProductSpend { store: string; spend: number; count: number; zeroSpend: number; zeroCount: number; top: { title: string; spend: number; clicks: number; conversions: number }[] }
+interface ProductSpend { store: string; adTz: string | null; spend: number; count: number; zeroSpend: number; zeroCount: number; top: { title: string; spend: number; clicks: number; conversions: number }[] }
 async function buildProductSpend(from: string, to: string): Promise<ProductSpend[]> {
   if (!(await googleAdsDirectConfigured().catch(() => false))) return []
   const rows = await fetchGoogleProductRowsDirect(from, to)
   const byProduct = new Map<string, { store: string; title: string; spend: number; clicks: number; conversions: number }>()
+  const adTz = new Map<string, string>() // Google's days are the ad account's; named when that isn't the store's time zone
   for (const r of rows) {
     const store = WINDSOR_ACCOUNT_MAP[String(r.account_name)]?.store
     if (!store) continue
+    if (r.ad_tz) adTz.set(store, String(r.ad_tz))
     const raw = String(r.product_item_id || "")
     const pid = raw.match(/^shopify_[a-z]+_(\d+)_/i)?.[1] || raw
     const key = `${store}|${pid}`
@@ -84,7 +86,7 @@ async function buildProductSpend(from: string, to: string): Promise<ProductSpend
   const byStore = new Map<string, ProductSpend>()
   for (const p of Array.from(byProduct.values())) {
     if (p.spend <= 0) continue
-    const s = byStore.get(p.store) || { store: p.store, spend: 0, count: 0, zeroSpend: 0, zeroCount: 0, top: [] }
+    const s = byStore.get(p.store) || { store: p.store, adTz: adTz.get(p.store) || null, spend: 0, count: 0, zeroSpend: 0, zeroCount: 0, top: [] }
     s.spend += p.spend
     s.count++
     if (p.conversions <= 0) { s.zeroSpend += p.spend; s.zeroCount++ }
@@ -106,7 +108,7 @@ export async function GET(req: Request) {
     // ad table changes together with the rest of the Daily Report and shows that refresh's time.
     const refreshKey = searchParams.get("r") || "none"
     if (searchParams.get("view") === "products") {
-      const products = await unstable_cache(() => buildProductSpend(from, to), [`ad-products-v1-${from}-${to}-${refreshKey}`], { revalidate: 3600 })()
+      const products = await unstable_cache(() => buildProductSpend(from, to), [`ad-products-v2-${from}-${to}-${refreshKey}`], { revalidate: 3600 })()
       return NextResponse.json({ from, to, products })
     }
     const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v4-${from}-${to}-${refreshKey}`], { revalidate: 3600 })

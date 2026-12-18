@@ -22,6 +22,7 @@ export interface ReasonPeriod {
 }
 
 export interface ProductSpend {
+  adTz?: string | null // the Google Ads account's time zone when it isn't the store's (Google has no hourly product split)
   spend: number // Google Shopping spend on these days
   count: number // products with spend
   zeroSpend: number // spend on products Google counted no conversion for
@@ -137,11 +138,12 @@ export function storeReasons(i: ReasonInput): StoreReasons {
   // 4. Where the Google spend went (Google's own conversion count)
   const p = i.products
   if (p && p.spend > 0) {
+    const days = p.adTz ? ` (Google Ads days, ${p.adTz} time)` : ""
     const top = p.top.slice(0, 3).map((t) => `${t.title} ${eur(t.spend)} (${t.conversions > 0 ? `${+t.conversions.toFixed(1)} conv.` : "0 conv."})`).join(" · ")
     if (p.zeroSpend > 0) {
-      reasons.push({ tone: p.zeroSpend / p.spend >= 0.5 ? "bad" : "info", text: `${eur(p.zeroSpend)} of ${eur(p.spend)} Google spend (${Math.round((p.zeroSpend / p.spend) * 100)}%) went to ${p.zeroCount} of ${p.count} products with no conversion in Google. Most spend: ${top}.` })
+      reasons.push({ tone: p.zeroSpend / p.spend >= 0.5 ? "bad" : "info", text: `${eur(p.zeroSpend)} of ${eur(p.spend)} Google Shopping spend${days} (${Math.round((p.zeroSpend / p.spend) * 100)}%) went to ${p.zeroCount} of ${p.count} products with no conversion in Google. Most spend: ${top}.` })
     } else {
-      reasons.push({ tone: "good", text: `Every product with Google spend had a conversion in Google. Most spend: ${top}.` })
+      reasons.push({ tone: "good", text: `Every product with Google Shopping spend${days} had a conversion in Google. Most spend: ${top}.` })
     }
   }
 
