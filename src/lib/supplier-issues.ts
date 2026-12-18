@@ -238,4 +238,11 @@ export function oosEmailFor(it: SupplierIssue, f: OosOrderFacts): { subject: str
 // Angel's line in the order's thread in the USAdrop chat (owner, 18 Dec 2026: "put a note for angel that we emailed
 // customer and she should let us know what customer wants in slack", "in slack channels with usadrop"). Shown on the
 // page before Send, so the owner reads the Slack text before it goes out.
+// Ask Angel in Slack to email the customer herself (owner, 18 Dec 2026: "add a button that sent a message in the slack
+// channel that says product out of stock ask customer if he wants different item or refund"). Goes in the order's thread
+// in #usadrop-open-orders with Angel tagged; USAdrop reads the same thread, so the hold is in it too.
+export function oosAskText(it: Pick<SupplierIssue, "product_name" | "variant" | "details" | "messages">, order: string, brandName: string): string {
+  const item = `${it.product_name}${it.variant ? ` (${it.variant})` : ""}`
+  return `Order #${order} (${brandName}): ${item} is out of stock. Please email the customer and ask if they want a different item or a refund (CS playbook ${oosTemplate(it)}). Reply here with what they choose. USAdrop: please hold this order until then.`
+}
 export const OOS_SLACK_NOTE = "We emailed the customer about the out-of-stock item (in CommsLayer, assigned to you). When the customer answers, reply here with what they want: the similar item, another product (paste its link) or a refund. USAdrop: please hold this order until then."

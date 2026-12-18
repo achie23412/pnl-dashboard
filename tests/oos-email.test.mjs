@@ -53,3 +53,9 @@ test("step 2 taken back: #51123 ('nvm not yet. wrong sent ^') and the Undo text"
   assert.equal(oosStep({ messages: [k(OOS_TEXT.asked), k(OOS_UNDO), k(OOS_TEXT.asked)] }), "asked")
   assert.equal(oosStep({ messages: [k(OOS_TEXT.asked), k("Not yet shipped? Please check")] }), "asked")
 })
+
+test("Ask Angel in Slack: the order, the item, different item or refund, and the hold", async () => {
+  const { oosAskText } = await import("../src/lib/supplier-issues.ts")
+  const it = { product_name: "Women's Velvet Midi Dress", variant: "Dark Purple / 18", details: "", messages: [{ by: "USAdrop", text: "The entire style is out of stock, and the similar styles are a bit more expensive.", at: "" }] }
+  assert.equal(oosAskText(it, "51123", "Susan & Allen"), "Order #51123 (Susan & Allen): Women's Velvet Midi Dress (Dark Purple / 18) is out of stock. Please email the customer and ask if they want a different item or a refund (CS playbook C8). Reply here with what they choose. USAdrop: please hold this order until then.")
+})
