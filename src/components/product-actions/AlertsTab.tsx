@@ -134,6 +134,7 @@ export function AlertsTab() {
   const changeText = (a: Alert): string => {
     const ap = applyOf(a)
     const c = signOf(a.store)
+    if (a.change) return a.change
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
     if (ap.kind === "duplicate") return `A NEW product is made and put LIVE (every sales channel) at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield (or by ChatGPT when Higgsfield has no credits). The original is not changed. Takes 1 place in today's 15% batch.`
     if (ap.kind === "variants") return `Every variant to ${c}${ap.new_price} (one price for the whole product); compare-at moves with the price (same % off), max 70% off. Counts as 1 feed change.`
@@ -560,9 +561,16 @@ export function AlertsTab() {
                           </div>
                           {openRow.has(a.id) && (
                             <div className="ml-[52px] mt-1 mb-2 p-2.5 rounded-lg text-[11.5px] leading-relaxed space-y-1" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>
-                              <div><b style={{ color: "var(--text)" }}>What changes:</b> {changeText(a)}</div>
-                              <div><b style={{ color: "var(--text)" }}>Why:</b> {a.rule}: {a.issue}.</div>
-                              {a.why.length > 0 && <ul className="list-disc pl-4">{a.why.map((w, k) => <li key={k}>{w}</li>)}</ul>}
+                              <div><b style={{ color: "var(--text)" }}>{a.change ? "Change" : "What changes"}:</b> {changeText(a)}</div>
+                              {a.change
+                                ? <>
+                                    {a.why[0] && <div><b style={{ color: "var(--text)" }}>Why:</b> {a.why[0]}</div>}
+                                    {a.why.length > 1 && <div><b style={{ color: "var(--text)" }}>Numbers:</b> {a.why.slice(1).join(" · ")}</div>}
+                                  </>
+                                : <>
+                                    <div><b style={{ color: "var(--text)" }}>Why:</b> {a.rule}: {a.issue}.</div>
+                                    {a.why.length > 0 && <ul className="list-disc pl-4">{a.why.map((w, k) => <li key={k}>{w}</li>)}</ul>}
+                                  </>}
                               {(prio.get(a.id)?.reasons || []).length > 0 && <div><b style={{ color: "var(--text)" }}>At stake:</b> {prio.get(a.id)!.reasons.join(" · ")}{(prio.get(a.id)?.eur || 0) > 0 ? ` (~€${prio.get(a.id)!.eur}/month)` : ""}</div>}
                               <div><b style={{ color: "var(--text)" }}>How:</b> {a.fix}</div>
                               {a.caveat && <div style={{ color: "var(--text-dim)" }}>{a.caveat}</div>}

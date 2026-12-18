@@ -15,6 +15,7 @@ import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
+import { isNewQuote } from "@/lib/sale-cap"
 import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
@@ -175,6 +176,13 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     const { data: onLadder } = await getServiceClient().from("price_ladders").select("id").eq("store", it.store).eq("product_name", it.product || "").eq("status", "active").limit(1)
     if (onLadder?.length) return { id: it.id, ok: false, status: "failed", msg: "Not changed: it's on a Price Ladder, its next step goes to Shopify by itself (07:45, after 7 days if orders held). Reload Product Actions." }
     if (Math.abs(newP / oldP - 1) > 0.105) return { id: it.id, ok: false, status: "failed", msg: "Not changed: this is an old one-change raise. It sold, so it now goes in steps of max 10%. Reload Product Actions for step 1." }
+  }
+  // Owner, 18 Dec 2026 ("Only new quotes get repriced"): the 28-32% fix is only for a first USAdrop price from 18 Dec on.
+  // A card from a page opened before that (e.g. C&C Slim Fit Everyday Jeans, quoted 13 Dec) is refused here.
+  if (google && (it.rule_id === "cogs_target" || it.rule_id === "no_sales")) {
+    const { data: q } = await getServiceClient().from("usadrop_prices").select("product_id, updated_at, updated_by").eq("store", it.store).in("product_id", ids.length ? ids : ["-"])
+    const row = (q || []).find((r) => r.product_id === ids[0]) || (q || [])[0]
+    if (row && !isNewQuote(row)) return { id: it.id, ok: false, status: "failed", msg: "Not changed: quoted before 18 Dec, so the price stays (only new quotes get repriced). Reload Product Actions." }
   }
   const pid = ids[0]
   if (google) {

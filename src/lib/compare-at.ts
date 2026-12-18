@@ -67,10 +67,10 @@ const r2 = (n: number) => Math.round(n * 100) / 100
 // Owner (11 Dec 2026): the compare-at moves with the price so the "% off" stays the same, max 70% off.
 export function compareAtPlan(now: number | null | undefined, newPrice: number, sign = "", oldPrice?: number): CompareAtPlan {
   if (now === undefined) return { compare_at_now: null, compare_at_new: null, compare_at_note: "Compare-at not found (product not in the live store feed): check it in Shopify." }
-  if (!now || !oldPrice || now <= oldPrice) return { compare_at_now: now || null, compare_at_new: null, compare_at_note: "No sale now: the compare-at stays empty." }
+  if (!now || !oldPrice || now <= oldPrice) return { compare_at_now: now || null, compare_at_new: null, compare_at_note: "No compare-at." }
   const next = followCompareAt(oldPrice, now, newPrice)
   const off = Math.round((1 - oldPrice / now) * 100)
   if (next === null) return { compare_at_now: now, compare_at_new: null, compare_at_note: `Compare-at ${sign}${r2(now)} is cleared.` }
   const offNew = Math.round((1 - newPrice / next) * 100)
-  return { compare_at_now: now, compare_at_new: next, compare_at_note: `Compare-at moves with the price: ${sign}${r2(now)} → ${sign}${r2(next)} (${offNew}% off${offNew < off - 1 ? `, capped at 70%; was ${off}%` : ", same as now"}).` }
+  return { compare_at_now: now, compare_at_new: next, compare_at_note: `Compare-at ${sign}${r2(now)} → ${sign}${r2(next)} (${offNew}% off${offNew < off - 1 ? `, capped at 70%; was ${off}%` : ", same as now"}).` }
 }

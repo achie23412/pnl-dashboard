@@ -95,6 +95,9 @@ export interface Alert {
   action?: { href: string; label: string } // button to where it gets fixed
   numbers?: { spend30: number; revenue30: number; units30: number; beRoas: number | null } // for ranking when no product facts are found
   apply?: ApplyPayload // set when "Approve and apply" can make this change in Shopify by itself
+  // Short card (owner, 18 Dec 2026: "simplify these clear and simple"): when set, the open card shows Change = this,
+  // Why = why[0], Numbers = the rest of why, How = fix (price and ladder cards)
+  change?: string
 }
 
 // What /api/product-actions/apply needs to make a change in Shopify
@@ -644,6 +647,15 @@ export interface PriceSuggestionInput {
 export const losesMoney = (p: PriceSuggestionInput) =>
   p.change_pct > 0 && p.metrics.units_sold > 0 && p.metrics.margin_pct != null && p.metrics.margin_pct < 15 &&
   p.metrics.be_roas != null && p.metrics.roas < p.metrics.be_roas
+// "£54.95 → £50.74 (-7.7%) on every variant. Then £46.85 → £43.26 → £39.95, one step every 7 days by itself if orders
+// hold. Compare-at £109.95 → £101.95 (50% off, same as now)."
+const money2 = (c: string, n: number) => `${c}${Number(n).toFixed(2)}`
+function priceChange(c: string, from: number, to: number, steps: { price: number }[] | undefined, ladder: boolean, compareNote?: string) {
+  const pct = Math.round(((to - from) / from) * 1000) / 10
+  const rest = ladder && steps && steps.length > 1 ? steps.slice(1) : []
+  const then = rest.length ? ` Then ${rest.map((x) => money2(c, x.price)).join(" → ")}, one step every 7 days by itself if orders hold.` : ""
+  return `${money2(c, from)} → ${money2(c, to)} (${pct > 0 ? "+" : ""}${pct}%) on every variant.${then}${compareNote ? ` ${compareNote}` : ""}`
+}
 export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) => string): Alert[] {
   const now = new Date().toISOString()
   return list.filter((p) => (losesMoney(p) || !(p.cooldown_until && p.cooldown_until > now)) && p.change_pct !== 0).map((p) => {
@@ -658,12 +670,12 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       product_ids: p.product_ids || [],
       rule: "Losing money on every sale",
       issue: `Raise price ${c}${p.current_price} → ${c}${p.suggested_price} (+${p.change_pct}%): it loses money on every sale`,
+      change: priceChange(c, p.current_price, p.suggested_price, p.all_steps, false, p.compare_at_note),
       why: [
-        `Only ${(p.metrics.margin_pct ?? 0).toFixed(0)}% left after COGS and fees: breakeven ROAS ${(p.metrics.be_roas ?? 0).toFixed(1)}x, ads bring ${p.metrics.roas.toFixed(2)}x`,
-        `${p.metrics.units_sold} sold · ${c}${(p.metrics.cogs_local ?? 0).toFixed(2)} COGS${p.metrics.cogs_usd ? ` (USAdrop $${p.metrics.cogs_usd.toFixed(2)})` : ""}`,
-        ...(waiting ? [`Skips the 7-day wait (until ${(p.cooldown_until || "").slice(0, 10)}) and replaces a running Price Ladder: every order costs money`] : []),
+        `Only ${(p.metrics.margin_pct ?? 0).toFixed(0)}% left after COGS and fees: ROAS ${p.metrics.roas.toFixed(2)}x is under break-even ${(p.metrics.be_roas ?? 0).toFixed(1)}x.${waiting ? " Skips the 7-day wait and any Price Ladder." : ""}`,
+        `${p.metrics.units_sold} sold · COGS ${c}${(p.metrics.cogs_local ?? 0).toFixed(2)}${p.metrics.cogs_usd ? ` (USAdrop $${p.metrics.cogs_usd.toFixed(2)})` : ""}`,
       ],
-      fix: `Check the competitor price, then tick it and click the store's Approve and apply (all variants; compare-at moves with it). If it can't sell at this price, pause its ads or draft it instead.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Counts toward today's 15%.`,
+      fix: "Check the competitor price, then tick it and click Approve and apply. Can't sell at this price? Pause its ads or draft it. Uses 1 of today's 15%.",
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
       apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [], urgent: true },
@@ -677,8 +689,9 @@ export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) 
       product_ids: p.product_ids || [],
       rule: `Price Suggestions: ${p.rule}`,
       issue: `${up ? "Raise" : "Lower"} price ${c}${p.current_price} → ${c}${p.suggested_price} (${up ? "+" : ""}${p.change_pct}%)`,
-      why: [p.reason, `ROAS ${p.metrics.roas.toFixed(2)}x${p.metrics.be_roas ? ` · breakeven ${p.metrics.be_roas.toFixed(2)}x` : ""}${p.metrics.margin_pct != null ? ` · margin ${p.metrics.margin_pct.toFixed(0)}%` : ""} · ${p.metrics.units_sold} sold`],
-      fix: `Tick it and click the store's Approve and apply: the new price goes to Shopify on every variant${(p.all_steps?.length || 0) > 1 && p.target_price ? ", and a Price Ladder starts (each next step goes by itself after 7 days, if orders held)" : ""}.${p.compare_at_note ? ` Compare-at: ${p.compare_at_note}` : ""} Counts toward today's 15%.`,
+      change: priceChange(c, p.current_price, p.suggested_price, p.all_steps, (p.all_steps?.length || 0) > 1 && !!p.target_price, p.compare_at_note),
+      why: [p.reason, `ROAS ${p.metrics.roas.toFixed(2)}x${p.metrics.be_roas ? ` · break-even ${p.metrics.be_roas.toFixed(2)}x` : ""}${p.metrics.margin_pct != null ? ` · margin ${p.metrics.margin_pct.toFixed(0)}%` : ""} · ${p.metrics.units_sold} sold`],
+      fix: "Tick it, then click Approve and apply. Uses 1 of today's 15%.",
       caveat: null,
       action: { href: "/product-actions?tab=prices", label: "Open in Prices" },
       apply: { kind: "price", old_price: p.current_price, new_price: p.suggested_price, rule_id: p.rule_id, rule: p.rule, target_price: p.target_price ?? null, all_steps: p.all_steps || [], ...(!((p.metrics?.units_sold || 0) > 0) ? { no_sales: true } : {}) },
@@ -698,8 +711,9 @@ export function ladderAlerts(list: LadderInput[], sign: (store: string) => strin
     product_ids: [],
     rule: "Price Ladder",
     issue: `Next ladder step ${sign(l.store)}${l.current_price} → ${sign(l.store)}${l.next_price}`,
+    change: `${priceChange(sign(l.store), l.current_price, Number(l.next_price), undefined, false, l.compare_at_note)} Next Price Ladder step.`,
     why: [l.advance_reason],
-    fix: `Goes to Shopify by itself in the morning run (07:45). To do it now: tick it and click the store's Approve and apply, or Next step on Price Ladder.${l.compare_at_note ? ` Compare-at: ${l.compare_at_note}` : ""} Counts toward today's 15%.`,
+    fix: "Nothing to do: it goes to Shopify by itself at 07:45. To do it now: tick it, then Approve and apply. Uses 1 of today's 15%.",
     caveat: null,
     action: { href: "/price-ladder", label: "Open Price Ladder" },
     apply: { kind: "ladder" as const, ladder_id: l.id, old_price: l.current_price, new_price: l.next_price ?? undefined },

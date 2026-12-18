@@ -482,7 +482,7 @@ export default function PriceLadderPage() {
                         {l.next_price ? money(l.next_price, l.store) : "—"}
                         {l.compare_at_note && l.status === "active" && !l.is_last && (
                           <div className="text-[9.5px] font-normal max-w-[180px] ml-auto" style={{ color: "var(--text-dim)" }} title={l.compare_at_note}>
-                            {l.compare_at_now ? `was ${money(l.compare_at_now, l.store)}: ` : ""}{l.compare_at_note.split(":")[0].split(" (")[0]}
+                            {l.compare_at_note.split(" (")[0]}
                           </div>
                         )}
                       </td>

@@ -203,11 +203,10 @@ function bandFix(cogs: number, price: number, sold: boolean) {
     change_pct: Math.round(((steps[0] - price) / price) * 1000) / 10,
     rule: sold ? `COGS ${up ? "above 32%" : "under 28%"}: steps to 28-32%` : `No sales yet: straight to 28-32%`,
     rule_id: sold ? "cogs_target" : "no_sales",
-    reason: `USAdrop price ${cogs.toFixed(2)} is ${now.toFixed(1)}% of the live price (${price.toFixed(2)}); the target is 28-32% COGS: ${target.toFixed(2)} (${end.toFixed(1)}%, nearest 4.95/9.95). ${
-      !sold ? "No sale in the last 30 days, so one change straight to it." : many
-        ? `It sold, so it goes in ${steps.length} steps of up to 10%: ${steps.map((x) => x.toFixed(2)).join(" → ")}. This is step 1; each next step goes to Shopify by itself after 7 days if orders held.`
-        : "It's within 10%, so one change."
-    } The compare-at moves with it (same % off, max 70%).`,
+    // Short on purpose (owner, 18 Dec 2026: "simplify these clear and simple"): the steps and the compare-at are on the
+    // card's Change line, so the why only says why.
+    reason: `COGS is ${now.toFixed(1)}% (USAdrop ${cogs.toFixed(2)} of ${price.toFixed(2)}). 28-32% COGS = ${target.toFixed(2)} (${end.toFixed(1)}%). ${
+      !sold ? "No sales in 30 days, so one change." : many ? `It sold, so in ${steps.length} steps of max 10%.` : "Within 10%, so one change."}`,
     target_price: many ? target : null,
     steps_info: many ? `Step 1 of ${steps.length}` : "",
     all_steps: many ? steps.map((x, i) => ({
@@ -332,7 +331,7 @@ async function competitorRaises(products: CatalogProduct[]): Promise<PriceSugges
       product_name: r.title, store: r.store, product_ids: r.product_id ? [String(r.product_id)] : [], current_price: price, suggested_price: next,
       change_pct: Math.round(((next - price) / price) * 1000) / 10,
       rule: "Match competitor price", rule_id: "competitor_price",
-      reason: `Same item (same product photo) at ${m.map((x) => `${x.domain} ${x.currency} ${Number(x.price).toFixed(2)}`).join(", ")}: median of all these stores ${Number(r.competitor_median).toFixed(2)} ${cur} (other currencies converted at the ECB rate). Target ${target.toFixed(2)}, ending in 4.95 / 9.95. ${stepped ? `It has sales (${units} sold), so it goes up in small steps like the COGS ladder: ${step!.stepsInfo}, max +10% a step, 7 days on each price.` : units > 0 ? `It has sales (${units} sold); the gap is within one +10% step.` : "No sales yet, so one raise."} No USAdrop price yet, so this is a stand-in until USAdrop quotes it (then the 30% COGS rule takes over). Checked ${String(r.checked_at).slice(0, 10)}.`,
+      reason: `Same item (same photo) sells for ${Number(r.competitor_median).toFixed(2)} ${cur} (median of ${m.length === 1 ? "1 store" : `${m.length} stores`}: ${m.slice(0, 3).map((x) => `${x.domain} ${x.currency} ${Number(x.price).toFixed(2)}`).join(", ")}${m.length > 3 ? ` +${m.length - 3} more` : ""}; checked ${String(r.checked_at).slice(0, 10)}). ${stepped ? "It sold, so in steps of max 10%." : units > 0 ? "It sold; within 10%, so one change." : "No sales yet, so one change."} No USAdrop price yet: the 28-32% rule takes over once they quote it.`,
       priority: "normal",
       metrics: { roas, be_roas: null, units_sold: units, ad_spend: spend, cogs_usd: null, cogs_local: null, margin_pct: null },
       cooldown_until: null, target_price: stepped ? target : null, steps_info: step?.stepsInfo || "", all_steps: stepped ? generateAllSteps(price, target, null) : [],
@@ -401,7 +400,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
         suggested_price: Math.round(newPrice * 100) / 100,
         change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
         rule: "COGS 70%+: straight to 32%", rule_id: "cogs_70",
-        reason: `COGS is ${Math.round((cogs / price) * 100)}% of the price (${cogs.toFixed(2)} vs ${price.toFixed(2)}). Kevin: put it straight to 32% COGS in one change, no ladder: you only lose money at this price.`,
+        reason: `COGS is ${Math.round((cogs / price) * 100)}% (${cogs.toFixed(2)} of ${price.toFixed(2)}): every sale loses money. Kevin: one change to 32% COGS, no ladder.`,
         priority: "high", metrics, cooldown_until: null,
         target_price: null, steps_info: "", all_steps: [],
       })
@@ -435,7 +434,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
         product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
         suggested_price: newPrice, change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
         rule: "Review: raise price first", rule_id: "before_draft",
-        reason: `${p.units_sold} sale${p.units_sold === 1 ? "" : "s"} at ROAS ${roas.toFixed(2)}x (1.9–2.2 = review, kept live). Raise the price up to 10% once for a better margin (with a USAdrop price: COGS stays 28%+); re-check after 7 days.`,
+        reason: `ROAS ${roas.toFixed(2)}x is in review (1.9-2.2, stays live): one raise of max 10% for more margin (COGS stays 28%+). Check again after 7 days.`,
         priority: "high", metrics, cooldown_until: null,
         target_price: null, steps_info: "", all_steps: [],
       })
@@ -458,7 +457,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
           product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
           suggested_price: step.price, change_pct: step.pct,
           rule: "Under market price", rule_id: "under_market",
-          reason: `Break-even ROAS is ${productBe.toFixed(2)}x at this price (COGS ${cogs.toFixed(2)} + ${(txnRate * 100).toFixed(1)}% fees); ${isGoogle ? "a Google product kept live at ROAS 1.9 loses money above 1.9 (Kevin's line)" : `${band.market} target is ${band.low}–${band.high}x`}. Target price ${Math.ceil(targetPrice * 100) / 100} = BE-ROAS ${band.target}x.${step.stepsInfo ? ` ${step.stepsInfo}.` : ""}${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
+          reason: `Break-even ROAS is ${productBe.toFixed(2)}x at this price (COGS ${cogs.toFixed(2)} + ${(txnRate * 100).toFixed(1)}% fees); the ${band.market} target is ${band.low}-${band.high}x, so the goal is ${(Math.ceil(targetPrice * 100) / 100).toFixed(2)}.${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
           priority: losing ? "high" : "normal", metrics, cooldown_until: null,
           target_price: step.stepsInfo ? Math.ceil(targetPrice * 100) / 100 : null,
           steps_info: step.stepsInfo, all_steps: allSteps,
@@ -483,7 +482,7 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
           product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
           suggested_price: newPrice, change_pct: pct,
           rule: "Over market price", rule_id: "over_market",
-          reason: `Break-even ROAS is only ${productBe.toFixed(2)}x at this price: above the ${band.market} multiplier (target ${band.low}–${band.high}x). ${p.units_sold} sold at ROAS ${roas.toFixed(2)}x on ${spend.toFixed(0)} spend (not a winner). Lower toward break-even ${band.low}x to sell more, but not so far that ROAS would drop under ${isGoogle ? "1.9 (Kevin)" : band.high + "x"} at the same sales; re-check after 7 days.`,
+          reason: `Break-even ROAS is only ${productBe.toFixed(2)}x: the price is high for the ${band.market} market (target ${band.low}-${band.high}x) and it's not a winner (ROAS ${roas.toFixed(2)}x). Lower it to sell more, never so far that ROAS drops under ${isGoogle ? "1.9" : band.high + "x"}. Check again after 7 days.`,
           priority: "normal", metrics, cooldown_until: null,
           target_price: null, steps_info: "", all_steps: [],
         })
