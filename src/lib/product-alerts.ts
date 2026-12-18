@@ -292,14 +292,14 @@ function index(list: WindowProduct[]) {
 }
 
 // Coach Kevin: a product that sells is never drafted for its ROAS (1.9+ since 9 Dec; under 1.9 since 14 Dec = price
-// change or duplicate instead). Only SOP rules 1, 2, 3 and 5 draft.
+// change or duplicate instead). Only SOP rules 1–5 draft (rule 4 too, owner 18 Dec 2026).
 export const KEVIN_ROAS = 1.9
 // A product SELLS (Kevin's rule: price change or duplicate, never a draft) with 1+ sale in the last 30 days. Owner,
 // 18 Dec 2026: "i think we should remove the 3 sales thing ... we may should have changed pricing for these that got
 // sales but roas to low" (replaces the owner's 14 Dec "3+ sales"). Kevin (Slack, 14 Dec 2026, on products with sales
 // under ROAS 1.9): "Ik zou die op beginnende stores niet draften / En je kan duplicaten / En of prijs aanpassen mits
-// mogelijk". A product that sold before but not in the last 30 days, with ROAS since live under 1 on €50+, is still
-// drafted (SOP rule 4, rule id r12).
+// mogelijk". SOP rule 4 (has sold, ROAS since live under 1 on €50+) always drafts, also a product that sold in the
+// last 30 days (owner, 18 Dec 2026; rule id r12).
 export const SELLS_MIN_UNITS = 1
 
 const SINCE_LIVE_CAVEAT =
@@ -394,14 +394,21 @@ export function buildAlerts(input: AlertInput): Alert[] {
       })
       continue
     }
-    // Rule 4: has sold, spend since live >= €50, ROAS since live < 1. Kevin (Slack, 14 Dec 2026): a product that sells
-    // is not drafted on a beginning store: price change and/or duplicate instead (owner: this covers rule 4 too).
-    if (lifeUnits > 0 && lifeSpend >= 50 * eur && lifeRoas != null && lifeRoas < 1 && p.units_sold < SELLS_MIN_UNITS) {
+    // Rule 4 (SOP, hard rule): has sold, spend since live >= €50, ROAS since live < 1 = draft, also when it sold in the
+    // last 30 days. Owner, 18 Dec 2026 ("why this not" → "fix"): Kevin's "don't draft a seller" (14 Dec) was about
+    // products under ROAS 1.9, not about ROAS since live under 1 (every sale has cost more in ads than it brought in).
+    // From 14 to 18 Dec a selling rule-4 product got a price change / duplicate instead; that is undone.
+    if (lifeUnits > 0 && lifeSpend >= 50 * eur && lifeRoas != null && lifeRoas < 1) {
+      const sells = p.units_sold >= SELLS_MIN_UNITS
       alerts.push({
-        ...base, id: id("r12"), severity: "critical", rule: "Drafting SOP rule 4", issue: "Loses money on ads, no sale in 30 days",
+        ...base, id: id("r12"), severity: "critical", rule: "Drafting SOP rule 4",
+        issue: sells ? "Loses money on ads since live (ROAS under 1)" : "Loses money on ads, no sale in 30 days",
         why: [
           `${money(lifeSpend, cur)} spend since live, ${money(lifeRev, cur)} revenue, ROAS since live ${x(lifeRoas)} (below 1.00x)`,
-          "No sale in the last 30 days, so it doesn't count as selling (Kevin's price-or-duplicate rule is for products that sell)",
+          sells
+            ? `${p.units_sold} sold in 30 days · ROAS 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${roas30 != null ? x(roas30) : "—"}`
+            : "No sale in the last 30 days",
+          "SOP hard rule 4: has sold, €50+ spend since live, ROAS since live under 1 = draft",
         ],
         fix: "Draft the product.",
         caveat: lifeCaveat,
@@ -409,7 +416,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
       continue
     }
     // Kevin (Slack, 14 Dec 2026): a selling product under ROAS 1.9 is better drafted when its season is over or
-    // its searches fall. Checked where rule 4 and the coach rule below would say "price / duplicate".
+    // its searches fall. Checked where the coach rule below would say "price / duplicate".
     const seasonWhy = seasonOver(input.season?.(p.store, p.product_name))
     const seasonDraft = (roasLine: string) => {
       if (changedAt) { holdDraft("Season over", [roasLine, `${p.units_sold} sold in 30 days`, seasonWhy as string]); return }
@@ -419,22 +426,6 @@ export function buildAlerts(input: AlertInput): Alert[] {
         fix: "Draft the product (Kevin: a seller that's no longer seasonal or loses searches is better drafted than repriced).",
         caveat: lifeCaveat,
       })
-    }
-    if (lifeUnits > 0 && lifeSpend >= 50 * eur && lifeRoas != null && lifeRoas < 1 && seasonWhy) {
-      seasonDraft(`ROAS since live ${x(lifeRoas)} · 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${roas30 != null ? x(roas30) : "—"}`)
-      continue
-    }
-    if (lifeUnits > 0 && lifeSpend >= 50 * eur && lifeRoas != null && lifeRoas < 1) {
-      alerts.push({
-        ...base, id: id("r4"), severity: "warning", rule: "Drafting SOP rule 4", issue: "Sells, but loses money on ads",
-        why: [
-          `${money(lifeSpend, cur)} spend since live, ${money(lifeRev, cur)} revenue, ROAS since live ${x(lifeRoas)} (below 1.00x)`,
-          `ROAS 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${roas30 != null ? x(roas30) : "—"}`,
-        ],
-        fix: "Don't draft it (Kevin: a product that sells isn't drafted on a beginning store). Change the price if possible (Prices tab) and/or duplicate it. Every sale now costs more in ads than it brings in, so act on it.",
-        caveat: lifeCaveat,
-      })
-      continue
     }
     // Rule 5: has sold before; last 30 days spend >= €10, ROAS < 1, CPC > €1.05, no sale in the last 14 days.
     // Not when CPC is above €1 across the whole store for 7 days (SOP: domain switch advised instead).
@@ -453,7 +444,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
 
     // Coach Kevin (Slack, 14 Dec 2026, replaces his 9 Dec "draft under 1.9"): a product that SELLS but runs under
     // ROAS 1.9 is not drafted on a beginning store. Change the price where possible, and/or duplicate it, and read the
-    // 7 / 14 / 30-day and all-time ROAS to decide (ROAS trend tab). SOP rules 1, 2, 3 and 5 still draft.
+    // 7 / 14 / 30-day and all-time ROAS to decide (ROAS trend tab). SOP rules 1–5 still draft.
     if (p.units_sold >= SELLS_MIN_UNITS && spend >= th && roas30 != null && roas30 < KEVIN_ROAS && seasonWhy) {
       seasonDraft(`ROAS 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${x(roas30)} · all-time ${lifeRoas != null ? x(lifeRoas) : "—"}`)
       continue
@@ -923,7 +914,7 @@ export type ProductVerdict = "scale" | "live" | "review" | "draft" | "new"
 export type ProductStatus = { verdict: ProductVerdict; rule: string; alert: Alert | null }
 
 // Status per product (key "store|product"), from the same alerts as Product Alerts:
-// SOP rules 1, 2, 3, 5 = Draft · rule 4 (sells, ROAS < 1) and Kevin's rule (sells, €30+ spend, 30-day ROAS under 1.9: price change or duplicate) and rules 6, 7, 9, 10 = Review
+// SOP rules 1, 2, 3, 4, 5 = Draft · Kevin's rule (sells, €30+ spend, 30-day ROAS under 1.9: price change or duplicate) and rules 6, 7, 9, 10 = Review
 // (Kevin keeps 30-day ROAS 1.9+ live) · no alert = rule 11 / Live / Scale / New.
 export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string, ProductStatus> {
   const byProduct = new Map<string, Alert>()

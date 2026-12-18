@@ -218,7 +218,7 @@ export function analyseRoasDrop(p: Props) {
         source: "OAK SOP step 3 + Ascend Drafting SOP (store-wide CPC exception)",
       })
       fixes.push({
-        action: "Run drafting hard rules 1, 2, 3 and 5 on the store's products with the Adgain numbers (max 50 drafts per day).",
+        action: "Run drafting hard rules 1–5 on the store's products with the Adgain numbers (max 50 drafts per day).",
         because: "Products that never sell keep using ad money in the Shopping feed, even after exclusions.",
         source: "Ascend Drafting SOP, rules 1–5",
       })

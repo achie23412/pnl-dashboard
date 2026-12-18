@@ -42,15 +42,15 @@ function evaluateRules(
 
   // --- Hard rules (rules 1-3 need published_at, skipped) ---
 
-  // Rule 4: Has sold + spend >= €50 + ROAS < 1 (approximated with 30d data). Kevin (14 Dec 2026): a product that sells
-  // is not drafted on a beginning store, so this is a price change or duplicate, not a draft.
+  // Rule 4: Has sold + spend >= €50 + ROAS < 1 (approximated with 30d data) = draft, a hard rule (owner, 18 Dec 2026:
+  // back to the SOP; Kevin's "don't draft a seller" is for products under ROAS 1.9, not ROAS under 1)
   if (m.sales_30d > 0 && m.spend_30d >= 50 && m.roas_30d < 1 && m.roas_30d > 0) {
     results.push({
       ...base,
       rule_number: 4,
-      rule_type: "review",
-      action: "raise_price",
-      reason: `Has ${m.sales_30d} sales but ROAS ${m.roas_30d.toFixed(2)} on €${round2(m.spend_30d)} spend (30d): change the price or duplicate, don't draft (Kevin)`,
+      rule_type: "hard",
+      action: "draft",
+      reason: `Has ${m.sales_30d} sales but ROAS ${m.roas_30d.toFixed(2)} on €${round2(m.spend_30d)} spend (30d)`,
     })
   }
 

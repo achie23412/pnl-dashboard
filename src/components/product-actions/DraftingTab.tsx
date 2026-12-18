@@ -115,7 +115,7 @@ const REVIEW_RULES = [
 
 const WEEKLY_STEPS = [
   "Open Adgain and write down the store’s spend threshold.",
-  "Apply hard rules 1, 2, 3 and 5 to all live products (rule 4, a product that sells: price change or duplicate, Kevin).",
+  "Apply hard rules 1–5 to all live products.",
   "Make the review list (30d spend at or above the threshold, 30d ROAS 2.2 or lower). Apply rules 6–11.",
   "Check last week’s price raises and 7-day extensions again. No second extension.",
   "Draft in bulk (max 50 per store per day). Write down product, date and rule number.",

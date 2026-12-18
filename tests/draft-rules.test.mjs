@@ -62,6 +62,18 @@ test("sold before but not in 30 days, ROAS since live under 1 on €50+: SOP rul
   assert.equal(actionOf(a[0]), "draft")
 })
 
+test("sells in the 30 days but ROAS since live under 1 on €50+: SOP rule 4 drafts too (owner, 18 Dec 2026)", () => {
+  const now30 = wp("Women's Long Hooded Puffer Coat", "9", 1, 85, 100)
+  const life = [wp("Women's Long Hooded Puffer Coat", "9", 1, 85, 120)]
+  const a = run([now30], {}, life)
+  assert.deepEqual(codes(a), ["r12"])
+  assert.equal(a[0].issue, "Loses money on ads since live (ROAS under 1)")
+  assert.equal(actionOf(a[0]), "draft")
+  // ROAS since live 1+ but 30-day under 1.9: the coach rule (price / duplicate), not a draft
+  const b = run([wp("Women's Long Hooded Puffer Coat", "9", 1, 85, 60)], {}, [wp("Women's Long Hooded Puffer Coat", "9", 2, 130, 110)])
+  assert.deepEqual(codes(b), ["r8"])
+})
+
 // "Back live" for products the old ROAS 1.9 rules drafted while they still sell (owner, 18 Dec 2026)
 import { backLiveAlerts } from "../src/lib/product-alerts.ts"
 const sign = () => "£"
