@@ -172,22 +172,22 @@ const specCells = (url: string, store: string, title: string, image: string | nu
 const COUNTRY_COLS: XlsxColumn[] = QUOTE_COUNTRIES.map((c) => ({ header: `Price to ${c === "US" || c === "UK" ? c : COUNTRY_NAME[c]} (USD, optional)`, width: 12 }))
 const countryCells = (store: string, prices?: Partial<Record<QuoteCountry, number>>): XlsxCell[] =>
   QUOTE_COUNTRIES.map((c) => (c === SHIP_TO[store] ? "same as Price per item" : prices?.[c] ?? ""))
-function downloadNew(list: Item[], store: string, sold: Live[] = []) {
+// Only the new listings on screen (Celine-USAdrop, 18 Dec 2026: "77 newly added products waiting for quotes, could you
+// set it up so that we only export that portion?"). The live products that sold have their own download.
+function downloadNew(list: Item[], store: string) {
   const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, ...SPEC_COLS, { header: "Added", width: 11 }, { header: "Status", width: 18 },
     { header: "Price per item incl. shipping (USD)", width: 14 }, ...COUNTRY_COLS, { header: "In stock", width: 9 }, { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
   const rows = list.map((it, i): XlsxCell[] => [i + 1, ...specCells(it.source_url, it.store, it.title, it.image, it.variants), ymd(it.added_at), STATUS[it.status].label,
     it.unit_usd ?? "", ...countryCells(it.store, it.prices), stockCell(it.status !== "waiting", it.in_stock), it.supplier_note || "", it.size_chart || "", ymd(it.quoted_at)])
-  const more = sold.map((r, i): XlsxCell[] => [list.length + i + 1, ...specCells(r.url, r.store, r.title, r.image, r.variants), "", `Live product, sold ${r.sales_30d} in 30 days`,
-    "", ...countryCells(r.store, r.prices), "", r.note || "", r.size_chart || "", ""])
-  downloadXlsx(fileName(sold.length ? "to-quote" : "new-listings", store), cols, [...rows, ...more], "To quote")
+  downloadXlsx(fileName("new-listings", store), cols, rows, "To quote")
 }
-function downloadLive(list: Live[], store: string) {
+function downloadLive(list: Live[], store: string, tab = "live-products") {
   const cols: XlsxColumn[] = [{ header: "No.", width: 6 }, { header: "Priority", width: 9 }, { header: "Rank", width: 7 }, ...SPEC_COLS, { header: "Sales (30 days)", width: 9 },
     { header: "Status", width: 18 }, { header: "USAdrop price per item incl. shipping (USD)", width: 14 }, ...COUNTRY_COLS, { header: "Price from", width: 18 }, { header: "In stock", width: 9 },
     { header: "Note", width: 30 }, { header: "Size chart link", width: 40 }, { header: "Quoted on", width: 11 }]
   const rows = list.map((r, i): XlsxCell[] => [i + 1, PRIO[r.priority].label, r.rank, ...specCells(r.url, r.store, r.title, r.image, r.variants), r.sales_30d,
     LIVE_STATUS[r.status].label, r.usadrop_usd ?? "", ...countryCells(r.store, r.prices), r.usadrop_source ? SOURCE[r.usadrop_source] : "", stockCell(!!r.quoted_at, r.in_stock), r.note || "", r.size_chart || "", ymd(r.quoted_at)])
-  downloadXlsx(fileName("live-products", store), cols, rows, "Live products")
+  downloadXlsx(fileName(tab, store), cols, rows, "Live products")
 }
 const DL_TIP = "Download these products as an Excel file (the filters you set): product link, ship-to country, store, variants, options, photo link and the quote so far"
 
@@ -475,6 +475,8 @@ export default function QuotationsPage() {
   const quoted = (items || []).filter((i) => i.status === "quoted").length
   const noStock = (items || []).filter((i) => i.status === "no_stock").length
   const soldShown = status === "All" || status === "waiting" ? sold.filter((r) => store === "All" || r.store === store) : []
+  // USAdrop sees New listings on "Waiting for quote" first (Celine, 18 Dec 2026: the 77 waiting were the part they quote)
+  useEffect(() => { if (supplier && tab === "new") setStatus("waiting") }, [supplier, tab])
 
   return (
     <PageShell
@@ -488,7 +490,7 @@ export default function QuotationsPage() {
       stats={tab === "live" ? undefined : [
         { label: "Quoted · in stock", value: String(quoted) },
         { label: "Not in stock", value: String(noStock) },
-        { label: "Then: sold live products", value: liveAll ? String(sold.length) : "…", sub: "sold in 30 days, no USAdrop price yet" },
+        { label: "Already live, sold, no price", value: liveAll ? String(sold.length) : "…", sub: "for sale on our stores, sold in 30 days, no USAdrop price here yet" },
       ]}
       // one place: Add from Listing Workflow fills the New listings list, so it sits right above that list (owner, 17 Dec 2026)
       actions={owner ? (
@@ -548,7 +550,7 @@ export default function QuotationsPage() {
 
       <FilterBar right={<>
         {owner && <Button size="sm" disabled={!!busy} onClick={async () => added(await post({ action: "sync" }, "sync"))}>{busy === "sync" ? "Adding…" : "Add from Listing Workflow"}</Button>}
-        <Button size="sm" disabled={!list.length && !soldShown.length} title={`${DL_TIP}${soldShown.length ? `. After the new listings: the ${soldShown.length} live products that sold in the last 30 days without a USAdrop price` : ""}`} onClick={() => downloadNew(list, store, soldShown)}>Download Excel ({list.length + soldShown.length})</Button>
+        <Button size="sm" disabled={!list.length} title={`${DL_TIP}. Only the new listings in the list below${soldShown.length ? `; the ${soldShown.length} live products that sold have their own Download Excel` : ""}`} onClick={() => downloadNew(list, store)}>Download Excel ({list.length})</Button>
       </>}>
         <PillSelect value={store} onChange={setStore} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={setStatus} options={[{ value: "All", label: "All" }, { value: "waiting", label: "Waiting for quote" }, { value: "quoted", label: "Quoted · in stock" }, { value: "no_stock", label: "Not in stock" }]} />
@@ -637,7 +639,8 @@ export default function QuotationsPage() {
       )}
 
       {soldShown.length > 0 && (
-        <Panel title={`Then: live products that sold in the last 30 days (${soldShown.length})`} sub="Already on our stores and selling, but no price from USAdrop yet. Quote these after the new listings above; most sales first." pad={false} className="mt-4">
+        <Panel title={`Then: products already live that sold in the last 30 days (${soldShown.length})`} sub="Already for sale on our stores and sold, but no USAdrop price here yet. Quote these after the new listings above, most sales first. A price you set on an order in USAdrop comes in with our daily order sync." pad={false} className="mt-4"
+          right={<Button size="sm" title={`${DL_TIP}. Only these ${soldShown.length} live products`} onClick={() => downloadLive(soldShown, store, "live-sold")}>Download Excel ({soldShown.length})</Button>}>
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead><tr>
