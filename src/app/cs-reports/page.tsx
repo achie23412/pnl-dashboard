@@ -144,11 +144,16 @@ export default function CSReportsPage() {
   useLiveReload(() => load(true))
   useEffect(() => {
     const keyOf = (r: CsRefund) => `${r.store}|${digits(r.order_number)}`
+    // Orders Shopify says don't exist (18 Dec 2026: 11 Lumé refund-sheet orders from October, older than the 60 days of
+    // orders Shopify returns) are remembered in this browser, so they aren't asked again on every open
+    const NOT_FOUND = "cs-reports-orders-not-found"
+    let notFound = new Set<string>()
+    try { notFound = new Set(JSON.parse(localStorage.getItem(NOT_FOUND) || "[]") as string[]) } catch { /* empty */ }
     const todo = Array.from(new Set(
       refunds
         .filter((r) => !digits(r.shopify_order_id) && digits(r.order_number) && r.refund_date >= day(120))
         .map(keyOf)
-        .filter((k) => !asked.current.has(k)),
+        .filter((k) => !asked.current.has(k) && !notFound.has(k)),
     )).slice(0, 40) // the Refunds page links these for good in the background; this only fixes the count now
     if (!todo.length) return
     todo.forEach((k) => asked.current.add(k))
@@ -161,12 +166,14 @@ export default function CSReportsPage() {
             const res = await fetch(`/api/shopify-order?store=${encodeURIComponent(store)}&order=${encodeURIComponent(num)}`)
             const j = await res.json()
             out[k] = res.ok && j.shopify_order_id ? String(j.shopify_order_id) : ""
+            if (res.status === 404) notFound.add(k)
           } catch {
             out[k] = ""
           }
         }))
       }
       setFoundIds((x) => ({ ...x, ...out }))
+      try { localStorage.setItem(NOT_FOUND, JSON.stringify(Array.from(notFound).slice(-500))) } catch { /* full or blocked */ }
     })()
   }, [refunds])
 

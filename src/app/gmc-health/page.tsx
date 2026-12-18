@@ -433,12 +433,18 @@ export default function GmcHealthPage() {
               )}
               {(() => {
                 const zero = new Set(issues.filter((r) => r.counterfeit === false && zeroSales(r) && !draftLog(r)).map((r) => `${r.store}|${r.product_id}`)).size
-                const withSales = new Set(issues.filter((r) => !zeroSales(r)).map((r) => `${r.store}|${r.product_id}`)).size
-                if (!data.stats_error && !zero && !withSales) return null
+                // Account problems (e.g. Helen Downey Misrepresentation, 300 products, 18 Dec 2026) are no product's sales:
+                // they counted as "has sales", so the badge said 312 to fix where 12 had sales
+                const withSales = new Set(issues.filter((r) => !r.account && !zeroSales(r)).map((r) => `${r.store}|${r.product_id}`)).size
+                const acc = issues.filter((r) => r.account)
+                const accProducts = new Set(acc.map((r) => `${r.store}|${r.product_id}`)).size
+                const accStores = Array.from(new Set(acc.map((r) => r.store))).join(", ")
+                if (!data.stats_error && !zero && !withSales && !accProducts) return null
                 return (
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                     {data.stats_error ? <Badge tone="amber">Sales did not load, so nothing is marked 0 sales</Badge> : <>
                       <Badge tone="red" title="Coach Kevin: disapproved and 0 sales → draft it, never delete">{zero} to draft (0 sales)</Badge><Badge tone="blue" title="Coach Kevin: has sales → fix the photo">{withSales} to fix (has sales)</Badge>
+                      {accProducts > 0 && <Badge tone="amber" title="Google rejected the store itself, not single products: fixed at account level (see the account problem notice below), not by drafting">{accProducts} in {accStores}: account problem</Badge>}
                       {owner && zero > 0 && <span className="ml-auto"><Button size="sm" onClick={() => draftZero(issues.filter((r) => !r.counterfeit))} disabled={!!busy}>{busy === "draft0" ? "Drafting…" : `Draft all ${zero} with 0 sales`}</Button></span>}
                     </>}
                   </div>
