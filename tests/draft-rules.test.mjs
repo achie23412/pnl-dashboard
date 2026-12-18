@@ -61,3 +61,47 @@ test("sold before but not in 30 days, ROAS since live under 1 on €50+: SOP rul
   assert.equal(a[0].rule, "Drafting SOP rule 4")
   assert.equal(actionOf(a[0]), "draft")
 })
+
+// "Back live" for products the old ROAS 1.9 rules drafted while they still sell (owner, 18 Dec 2026)
+import { backLiveAlerts } from "../src/lib/product-alerts.ts"
+const sign = () => "£"
+const ch = (pid, at, kind, reason, by = "Product Actions (approved)", product = "P") => ({ at, store: STORE, product, product_id: pid, kind, reason, by })
+
+test("back live: sellers drafted by the old 1.9 rules, not hand drafts, SOP drafts or still-season-over", () => {
+  const d30 = [
+    wp("Women's Zip-Up Jacket", "1", 2, 110, 71.3),          // owner's under-3-sales rule
+    wp("Women's Fair Isle Sweater", "2", 1, 40, 28),        // Kevin's 9 Dec coach rule
+    wp("Men's Stand Collar Coat", "3", 6, 360, 195.2),      // season over, Seasons page no longer backs it
+    wp("Men's Fisherman Sweater", "4", 0, 0, 26.6),         // SOP rule 1
+    wp("Women's Velvet Dress", "5", 1, 45, 44.1),           // drafted by hand in Shopify
+    wp("Men's Waffle Tracksuit", "6", 1, 55, 29.1),         // drafted, then live again
+    wp("Men's Cargo Jeans", "7", 0, 0, 30),                 // under-3 draft, but no sale in 30 days now
+  ]
+  const changes = [
+    ch("1", "2026-12-14T15:32:00Z", "draft", "Product Actions: Owner: under 3 sales in 30 days, ROAS under 1.9"),
+    ch("2", "2026-12-13T21:17:00Z", "draft", "Product Actions: Coach rule"),
+    ch("3", "2026-12-15T08:20:00Z", "draft", "Product Actions: Season over (Kevin)"),
+    ch("4", "2026-12-11T16:07:00Z", "draft", "Product Actions: Drafting SOP rule 1"),
+    ch("5", "2026-12-14T10:00:00Z", "draft", "Changed in Shopify (found by the hourly check)", "Shopify (outside dashboard)"),
+    ch("6", "2026-12-18T09:46:00Z", "draft", "Product Actions: Under 3 sales, ROAS too low"),
+    ch("6", "2026-12-18T12:00:00Z", "publish", "Product Actions: back live (drafted while selling)"),
+    ch("7", "2026-12-16T09:00:00Z", "draft", "Product Actions: Under 3 sales, ROAS too low"),
+  ]
+  const season = () => ({ category: "Coats & Jackets", status: "phase_out", growth: -0.2 })
+  const a = backLiveAlerts(changes, d30, [], sign, { season })
+  assert.deepEqual(a.map((x) => x.product_ids[0]).sort(), ["1", "2", "3"])
+  assert.ok(a.every((x) => actionOf(x) === "republish" && x.apply.kind === "republish"))
+  // still season over (-35%): the coat stays a draft; today's rules would draft #1: no back live for it
+  const b = backLiveAlerts(changes, d30, [], sign, { season: () => ({ category: "Coats & Jackets", status: "phase_out", growth: -0.35 }), draftNow: new Set([`${STORE}|1`]) })
+  assert.deepEqual(b.map((x) => x.product_ids[0]), ["2"])
+})
+
+test("back live uses the 30% COGS price when there is one (not while it waits 7 days)", () => {
+  const d30 = [wp("Women's Zip-Up Jacket", "1", 2, 110, 71.3)]
+  const changes = [ch("1", "2026-12-14T15:32:00Z", "draft", "Product Actions: Owner: under 3 sales in 30 days, ROAS under 1.9")]
+  const sug = { product_name: "Women's Zip-Up Jacket", store: STORE, current_price: 54.95, suggested_price: 64.95, change_pct: 18, rule: "COGS 30%", rule_id: "cogs_target", reason: "", priority: "normal", cooldown_until: null, metrics: { roas: 1.5, be_roas: null, units_sold: 2, ad_spend: 71, margin_pct: null } }
+  const [a] = backLiveAlerts(changes, d30, [sug], sign, { now: "2026-12-18T10:00:00Z" })
+  assert.deepEqual([a.apply.old_price, a.apply.new_price], [54.95, 64.95])
+  const [w] = backLiveAlerts(changes, d30, [{ ...sug, cooldown_until: "2026-12-20T00:00:00Z" }], sign, { now: "2026-12-18T10:00:00Z" })
+  assert.equal(w.apply.new_price, undefined)
+})
