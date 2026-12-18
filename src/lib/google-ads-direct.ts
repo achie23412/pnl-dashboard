@@ -124,7 +124,9 @@ async function search(customerId: string, query: string): Promise<Result[]> {
         console.warn(`Google Ads ${customerId} (still being set up) skipped: ${res.status} ${e?.message || ""}`)
         return []
       }
-      throw new Error(`Google Ads API ${res.status}: ${e?.message || "no response"}`)
+      // The top message is often only "Request contains an invalid argument"; Google's own reason sits in details
+      const why = (e?.details || []).flatMap((d: { errors?: { message?: string; location?: { fieldPathElements?: { fieldName?: string }[] } }[] }) => d?.errors || []).map((x: { message?: string; location?: { fieldPathElements?: { fieldName?: string }[] } }) => `${x.message || ""}${x.location?.fieldPathElements?.length ? ` (${x.location.fieldPathElements.map((f) => f.fieldName).join(".")})` : ""}`).filter(Boolean).join("; ")
+      throw new Error(`Google Ads API ${res.status}: ${e?.message || "no response"}${why ? ` ${why}` : ""}`)
     }
     workingVersion = v
     return (Array.isArray(json) ? json : [json]).flatMap((b: { results?: Result[] }) => b?.results || [])

@@ -78,3 +78,12 @@ test("Google spend on products without a conversion", () => {
   assert.equal(p.tone, "bad")
   assert.match(p.text, /8 of 10 products .* Most spend: Wool Coat €60 \(0 conv\.\) · Loafers €30 \(1 conv\.\)/)
 })
+
+test("no sales: no €0 transaction fee in the fees line; one day says little", () => {
+  const r = storeReasons({ ...base, now: { ...day, revenue: 0, orders: 0, spend: 77 }, txnFee: 0, mbFee: 7.7, profit: -85, refunds: 0, refundCount: 0 })
+  const t = texts(r)
+  assert.match(t, /€77 on ads and no sales/)
+  assert.match(t, /Fees €8: media buyer fee €8 \(10% of ad spend\)\./)
+  assert.doesNotMatch(t, /transaction fee €0/)
+  assert.match(texts(storeReasons(base)), /one day says little on its own/)
+})

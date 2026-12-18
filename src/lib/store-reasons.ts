@@ -131,7 +131,7 @@ export function storeReasons(i: ReasonInput): StoreReasons {
 
   // 3. Few orders: one order more or less moves ROAS a lot
   if (n.orders > 0 && n.orders <= 3 && n.spend > 0 && aov !== null) {
-    reasons.push({ tone: "info", text: `Only ${n.orders} order${n.orders === 1 ? "" : "s"}: one order more or less moves ROAS by ${x2(aov / n.spend)}, so ${n.days === 1 ? "one day" : "these days"} say little on their own.` })
+    reasons.push({ tone: "info", text: `Only ${n.orders} order${n.orders === 1 ? "" : "s"}: one order more or less moves ROAS by ${x2(aov / n.spend)}, so ${n.days === 1 ? "one day says little on its own" : "these days say little on their own"}.` })
   }
 
   // 4. Where the Google spend went (Google's own conversion count)
@@ -163,7 +163,8 @@ export function storeReasons(i: ReasonInput): StoreReasons {
 
   // 7. Fees
   if (i.txnFee + i.mbFee > 0) {
-    const parts = [`transaction fee ${eur(i.txnFee)} (${Math.round(i.txnRate * 1000) / 10}% of revenue)`]
+    const parts: string[] = []
+    if (i.txnFee > 0) parts.push(`transaction fee ${eur(i.txnFee)} (${Math.round(i.txnRate * 1000) / 10}% of revenue)`)
     if (i.mbFee > 0) parts.push(`media buyer fee ${eur(i.mbFee)} (${Math.round(i.mbRate * 1000) / 10}% of ad spend)`)
     reasons.push({ tone: "info", text: `Fees ${eur(i.txnFee + i.mbFee)}: ${parts.join(" + ")}.` })
   }
