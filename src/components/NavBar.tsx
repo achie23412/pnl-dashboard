@@ -16,7 +16,7 @@ const TICK_MS = 3 * 60_000
 const SYNC_MS = 10 * 60_000 // a full data sync every 10 minutes while the dashboard is open
 const SYNC_LOCK = "pnl-live-sync-at" // shared by all open tabs, so only one of them syncs
 // Fast sync per source while the dashboard is open (see /api/live-sync)
-const FAST_MS = { shopify: 3 * 60_000, google: 5 * 60_000, gmc: 10 * 60_000 }
+const FAST_MS = { shopify: 3 * 60_000, google: 10 * 60_000, gmc: 10 * 60_000 }
 
 const ago = (ms: number) => (ms < 60_000 ? `${Math.max(0, Math.round(ms / 1000))}s ago` : `${Math.round(ms / 60_000)} min ago`)
 const lockAt = () => {

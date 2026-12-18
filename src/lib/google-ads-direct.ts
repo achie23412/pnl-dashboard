@@ -98,10 +98,18 @@ async function accessToken(): Promise<string> {
 const VERSIONS = () => [env("GOOGLE_ADS_API_VERSION"), "v26", "v25", "v24", "v23"].filter(Boolean)
 let workingVersion: string | null = null
 
+// Google's daily limit on API reads (18 Dec 2026: used up by the evening, "429 Resource has been exhausted ... Retry in 41372
+// seconds", so Daily Report, Product Actions and the live spend sync failed until it reset). After a 429 that says when
+// to retry, no more calls until then: each would fail anyway. Callers fall back to Windsor where they can.
+let quotaUntil = 0
+const amsTime = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" })
+const quotaError = () => new Error(`Google Ads API: Google's daily limit is used up, it answers again at ${amsTime(quotaUntil)} (Amsterdam). Google spend comes in through Windsor until then`)
+
 type Result = { customer?: { timeZone?: string }; segments?: { date?: string; hour?: number }; metrics?: { costMicros?: string; clicks?: string; impressions?: string } }
 
 // One read-only GAQL query for one ad account (searchStream returns every row in one answer)
 async function search(customerId: string, query: string): Promise<Result[]> {
+  if (Date.now() < quotaUntil) throw quotaError()
   const token = await accessToken()
   const headers: Record<string, string> = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
   if (env("GOOGLE_ADS_DEVELOPER_TOKEN")) headers["developer-token"] = env("GOOGLE_ADS_DEVELOPER_TOKEN")
@@ -120,6 +128,11 @@ async function search(customerId: string, query: string): Promise<Result[]> {
     const json = await res.json().catch(() => null)
     if (!res.ok) {
       const e = Array.isArray(json) ? json[0]?.error : json?.error
+      const retry = res.status === 429 ? JSON.stringify(e || "").match(/Retry in (\d+) seconds/) : null
+      if (retry) {
+        quotaUntil = Date.now() + Number(retry[1]) * 1000
+        throw quotaError()
+      }
       if (NEW_ACCOUNTS.has(customerId)) {
         console.warn(`Google Ads ${customerId} (still being set up) skipped: ${res.status} ${e?.message || ""}`)
         return []
@@ -239,6 +252,18 @@ function budgetOnDay(changes: BudgetChange[], current: number | null, day: strin
   return next.old ?? current
 }
 
+// An ad account's time zone, asked once per account (it was one extra API call per account on every campaign and
+// product read, against Google's daily limit)
+const tzCache = new Map<string, string>()
+async function accountTz(customerId: string): Promise<string> {
+  const known = tzCache.get(customerId)
+  if (known !== undefined) return known
+  const tzRow = (await search(customerId, "SELECT customer.time_zone FROM customer LIMIT 1")) as unknown as AnyResult[]
+  const tz = String(tzRow[0]?.customer?.timeZone || "")
+  if (tz) tzCache.set(customerId, tz)
+  return tz
+}
+
 // Per campaign per STORE day (the store's own timezone, same days as daily_spend and the Daily Report):
 // name, type, status, daily budget, spend, clicks, conversions, value. Hourly rows are moved from the
 // ad account's timezone (Europe/Amsterdam) to the store's day.
@@ -247,8 +272,7 @@ export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: st
   for (const acc of googleAccounts()) {
     const store = WINDSOR_ACCOUNT_MAP[acc.name].store
     const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
-    const tzRow = (await search(acc.id, "SELECT customer.time_zone FROM customer LIMIT 1")) as unknown as AnyResult[]
-    const adTz = String(tzRow[0]?.customer?.timeZone || "Europe/Amsterdam")
+    const adTz = (await accountTz(acc.id)) || "Europe/Amsterdam"
     const [rows, changes] = await Promise.all([
       search(
         acc.id,
@@ -318,8 +342,7 @@ export async function fetchGoogleProductRowsDirect(dateFrom: string, dateTo: str
   for (const acc of googleAccounts()) {
     const store = WINDSOR_ACCOUNT_MAP[acc.name].store
     const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
-    const tzRow = (await search(acc.id, "SELECT customer.time_zone FROM customer LIMIT 1")) as unknown as AnyResult[]
-    const adTz = String(tzRow[0]?.customer?.timeZone || "")
+    const adTz = await accountTz(acc.id)
     const rows = (await search(
       acc.id,
       `SELECT segments.date, segments.product_item_id, segments.product_title, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM shopping_performance_view WHERE segments.date BETWEEN '${dateFrom}' AND '${dateTo}'`,

@@ -17,26 +17,50 @@ const liveOf = (v: { price: string; compare_at_price: string | null }[]): Live =
   return { price: prices.length ? Math.min(...prices) : 0, compareAt: cmps.length ? Math.max(...cmps) : null }
 }
 
+// Renamed with the GMC SEO title (18 Dec 2026: three W&F Price Ladders held as "Compare-at not found" and never stepped):
+// "Men's Slim Fit Stretch Shirt" is live as "Men's Slim Fit Stretch Shirt – Long Sleeve, Wrinkle Resistant". The short
+// name finds it too, when exactly one live product has that name before " – " and no product is called just that (same
+// rule as findProductIds, which already finds it for the Shopify write).
+function addShortNames(out: Map<string, Live>, list: { title: string; live: Live }[]) {
+  const short = (t: string) => normTitle(t.split(/\s[–—-]\s/)[0])
+  const count = new Map<string, number>()
+  for (const p of list) {
+    const k = short(p.title)
+    if (k && k !== normTitle(p.title)) count.set(k, (count.get(k) || 0) + 1)
+  }
+  for (const p of list) {
+    const k = short(p.title)
+    if (count.get(k) === 1 && !out.has(k)) out.set(k, p.live)
+  }
+}
+
 // Live products from the store's Admin API (status active), paged by product id. Owner, 18 Dec 2026: the public
 // products.json pages don't hold the same products on every read, so a third of W&F's price suggestions had no live
 // price or compare-at (Relaxed Fit Cargo Trousers showed €36, the price it sold at, while it was live at €38.45).
 async function adminProducts(store: string): Promise<Map<string, Live>> {
   const out = new Map<string, Live>()
+  const all: { title: string; live: Live }[] = []
   let since = 0
   for (let i = 0; i < 40; i++) {
     const j = await shopify<{ products?: { id: number; title: string; variants?: { price: string; compare_at_price: string | null }[] }[] }>(
       store, `products.json?limit=250&status=active&since_id=${since}&fields=id,title,variants`)
     const list = j.products || []
-    for (const p of list) out.set(normTitle(p.title), { ...liveOf(p.variants || []), id: String(p.id) })
+    for (const p of list) {
+      const live = { ...liveOf(p.variants || []), id: String(p.id) }
+      out.set(normTitle(p.title), live)
+      all.push({ title: p.title, live })
+    }
     if (list.length < 250) break
     since = list[list.length - 1].id
   }
+  addShortNames(out, all)
   return out
 }
 
 // Public feed: only for a store without Admin access
 async function storeProducts(domain: string): Promise<Map<string, Live>> {
   const out = new Map<string, Live>()
+  const all: { title: string; live: Live }[] = []
   try {
     for (let page = 1; page <= 40; page++) {
       const res = await fetch(`https://${domain}/products.json?limit=250&page=${page}`, {
@@ -46,10 +70,15 @@ async function storeProducts(domain: string): Promise<Map<string, Live>> {
       })
       if (!res.ok) break
       const batch: { id: number; title: string; variants?: { price: string; compare_at_price: string | null }[] }[] = (await res.json()).products || []
-      for (const p of batch) out.set(normTitle(p.title), { ...liveOf(p.variants || []), id: String(p.id) })
+      for (const p of batch) {
+        const live = { ...liveOf(p.variants || []), id: String(p.id) }
+        out.set(normTitle(p.title), live)
+        all.push({ title: p.title, live })
+      }
       if (batch.length < 250) break
     }
   } catch { /* store unreachable: no compare-at info */ }
+  addShortNames(out, all)
   return out
 }
 

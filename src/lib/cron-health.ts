@@ -32,6 +32,13 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
     fix: "Make a new key at console.anthropic.com (Settings, API keys; no expiry date if it offers one). In Vercel open the pnl-dashboard project, Settings, Environment Variables, edit ANTHROPIC_API_KEY, paste the new key, save, and redeploy. Until then new listings, size charts, dispute letters and text fixes don't work.",
     lateFix: "The hourly warm-up didn't check the key (it checks every hour with the data warm-up). Nothing to do unless this stays.",
   },
+  // The live Google spend sync (/api/live-sync, every 10 min) on the Google Ads API: Google's daily limit on reads ran out
+  // on 18 Dec 2026 and nothing showed it ("Automations OK" while Google numbers failed on three pages)
+  {
+    key: "google-ads-api", label: "Google Ads live spend (Google Ads API)", when: "every 10 minutes", href: "/daily-report", maxGapH: 12, todo: false,
+    fix: "Google's daily limit on API reads is used up or the Google Ads connection failed (the error says which). A used-up limit comes back by itself at the time the error gives; Google spend comes in through Windsor until then. If the connection failed, reconnect Google Ads on Store Settings.",
+    lateFix: "The live Google spend sync hasn't run for 12 hours (it runs while the dashboard is open and on Supabase's schedule). Nothing to do unless this stays.",
+  },
   // (The Mac task "USAdrop paid orders to COGS" was removed on 18 Dec 2026, owner: "REMOVE THIS AUTOMATION IT DOESNT
   // WORK". USAdrop logged it out; COGS for USAdrop orders comes from the daily invoice upload and the quotes.)
 ]

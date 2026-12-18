@@ -13,13 +13,15 @@ import { fetchShopifyDirect } from "@/lib/shopify-direct"
 import { googleAdsDirectConfigured, fetchGoogleAdsSpendDirect } from "@/lib/google-ads-direct"
 import { merchantConfigured } from "@/lib/merchant-api"
 import { getSettings, syncStore, markSyncError } from "@/lib/gmc-health"
+import { recordRun } from "@/lib/cron-health"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 type What = "shopify" | "google" | "gmc"
 // Slightly under the sidebar's 3 / 5 / 10 minutes, so a run a few seconds early isn't refused
-const LIVE_INTERVAL_MS: Record<What, number> = { shopify: 170_000, google: 290_000, gmc: 590_000 }
+// Google every 10 minutes (was 5; 18 Dec 2026: with the other Google pages that used up Google's daily API limit)
+const LIVE_INTERVAL_MS: Record<What, number> = { shopify: 170_000, google: 590_000, gmc: 590_000 }
 
 const day = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
 
@@ -108,10 +110,12 @@ export async function POST(req: NextRequest) {
   try {
     const result = what === "shopify" ? await syncShopify() : what === "google" ? await syncGoogle() : await syncGmc()
     await db.from("sync_status").upsert({ key, ran_at: startedAt, ok: result.ok, result }, { onConflict: "key" })
+    if (what === "google") await recordRun("google-ads-api", result.ok, result.notes.join("; ") || null).catch(() => null)
     return NextResponse.json({ ...result, ran_at: startedAt })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     await db.from("sync_status").upsert({ key, ran_at: startedAt, ok: false, result: { error: msg } }, { onConflict: "key" })
+    if (what === "google") await recordRun("google-ads-api", false, msg).catch(() => null)
     return NextResponse.json({ error: msg }, { status: 502 })
   }
 }
