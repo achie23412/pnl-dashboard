@@ -65,6 +65,23 @@ const BIG = 15 // a change counts from 15% up or down
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const conv = (n: number) => `${+n.toFixed(1)} conv.`
 const per100 = (t: Totals) => (t.clicks > 0 ? (t.conversions / t.clicks) * 100 : null)
+// Chance of k or fewer events when lam are expected (Poisson)
+export function poissonAtMost(k: number, lam: number): number {
+  if (k < 0) return 0
+  let term = Math.exp(-lam), sum = term
+  for (let i = 1; i <= k; i++) { term *= lam / i; sum += term }
+  return Math.min(1, sum)
+}
+// Did these clicks bring clearly fewer (-1) or more (+1) conversions than the rate before gives, or neither (0)?
+// "Clearly" = less than a 5% chance by luck.
+export function convShift(before: Totals, now: Totals): -1 | 0 | 1 {
+  if (before.clicks <= 0 || now.clicks <= 0) return 0
+  const expected = (now.clicks * before.conversions) / before.clicks
+  const got = Math.round(now.conversions)
+  if (expected > 0 && poissonAtMost(got, expected) < 0.05) return -1
+  if (got > 0 && 1 - poissonAtMost(got - 1, expected) < 0.05) return 1
+  return 0
+}
 
 function groupText(g: ChangeGroup): string {
   const avg = g.avgPct !== null ? ` (avg ${pct(g.avgPct)})` : ""
@@ -102,16 +119,12 @@ function changeReasons(c: StoreChanges, i: ReasonInput): Reason[] {
     // The products we didn't change, same store: was it the day, or the changed products?
     const u = c.unchanged
     const un = u ? per100(u.now) : null, ub = u ? per100(u.before) : null
-    const uEnough = !!u && un !== null && ub !== null && ub > 0 && u.before.conversions >= 2 && u.now.clicks >= 30
     if (u && un !== null && ub !== null) text += ` Products we didn't change: ${rate(un)} vs ${rate(ub)} in ${i.baseLabel}.`
-    // Judged only with enough data: 2+ conversions before and 30+ clicks since; against the unchanged products when
-    // they have enough data too (a fall of 30% more than theirs is red)
-    let tone: Tone = "info"
-    if (rn !== null && rb !== null && rb > 0 && p.before.conversions >= 2 && p.now.clicks >= 30) {
-      const pr = rn / rb
-      const ur = uEnough ? un! / ub! : 1
-      tone = pr < ur * 0.7 ? "bad" : pr > ur * 1.3 ? "good" : "info"
-    }
+    // Red / green only when the changed products clearly fell / rose against their own rate before (under a 5% chance
+    // by luck) and the products we didn't change didn't move the same way (then it was the day, not our change)
+    const shift = convShift(p.before, p.now)
+    const dayShift = u ? convShift(u.before, u.now) : 0
+    const tone: Tone = shift !== 0 && shift !== dayShift ? (shift < 0 ? "bad" : "good") : "info"
     out.push({ tone, text })
   }
   const d = c.drafted

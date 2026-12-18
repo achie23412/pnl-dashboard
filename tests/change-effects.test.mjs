@@ -3,7 +3,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { summarizeChanges, kindOf } from "../src/lib/change-effects.ts"
-import { storeReasons, COGS_TARGET } from "../src/lib/store-reasons.ts"
+import { storeReasons, COGS_TARGET, convShift } from "../src/lib/store-reasons.ts"
 
 const tz = { "Walsh & Farley": "Europe/Dublin", "Susan & Allen": "America/New_York" }
 const ch = (at, store, pid, kind, o, n, reason = "") => ({ at, store, product_id: pid, kind, old_value: o, new_value: n, reason })
@@ -81,14 +81,14 @@ test("reason lines: today's changes, earlier changes and the raised products", (
   assert.ok(t.includes("Our changes in the 7 days before: 30 price raises (avg +9%), 10 put live (40 products)."), t.join("\n"))
   const p = r.reasons.find((x) => x.text.startsWith("The 30 products with a new price"))
   assert.equal(p.text, "The 30 products with a new price: 0 conv. from 80 clicks today so far (0.0 per 100 clicks) vs 12 conv. from 600 clicks in the 7 days before the change (2.0 per 100 clicks).")
-  assert.equal(p.tone, "bad") // 0 vs 2 per 100 clicks, 12 conversions before, 80 clicks since
+  assert.equal(p.tone, "info") // 0 from 80 clicks where 1.6 were expected: too few clicks to call it
   assert.ok(t.includes("The 10 products put live: €8 Google spend and 0 conv. today so far."))
 })
 
 test("products we didn't change: the same day for them, and the red line only when the changed products fell more", () => {
   const changes = [ch("2026-12-14T10:00:00Z", "Walsh & Farley", "1", "price", "40", "50")]
   const rows = [
-    day("2026-12-13", "1", 20, 100, 4), day("2026-12-17", "1", 15, 50, 0),
+    day("2026-12-13", "1", 20, 500, 20), day("2026-12-17", "1", 15, 150, 0), // 6 expected, 0 came
     day("2026-12-12", "9", 50, 200, 6), day("2026-12-17", "9", 10, 40, 1), // product 9: no change of ours
   ]
   const [s] = summarizeChanges({ from: "2026-12-17", to: "2026-12-17", baseDays: 7, changes, rows, tz })
@@ -96,5 +96,21 @@ test("products we didn't change: the same day for them, and the red line only wh
   const r = storeReasons({ ...base, dayOpen: null, changes: s })
   const p = r.reasons.find((x) => x.text.startsWith("The 1 product with a new price"))
   assert.match(p.text, /Products we didn't change: 2\.5 per 100 clicks vs 3\.0 per 100 clicks in the 7 days before\.$/)
-  assert.equal(p.tone, "bad") // 0 vs 4 per 100 for the changed one, the others held up (2.5 vs 3.0)
+  assert.equal(p.tone, "bad") // 0 from 150 clicks where 6 were expected, and the others held up (2.5 vs 3.0)
+})
+
+test("red only when clearly below the old rate, and not when every product dropped (live numbers, 17 Dec)", () => {
+  // W&F: 2 conv. from 204 clicks vs 75.6 from 2054 before (7.5 expected) → clearly fewer
+  assert.equal(convShift({ spend: 0, clicks: 2054, conversions: 75.59 }, { spend: 0, clicks: 204, conversions: 2 }), -1)
+  // W&F unchanged: 0 from 129 clicks vs 6.5 from 1300 before (0.6 expected) → says nothing
+  assert.equal(convShift({ spend: 0, clicks: 1300, conversions: 6.5 }, { spend: 0, clicks: 129, conversions: 0 }), 0)
+  // S&A: 8 from 278 vs 52 from 1063 (13.6 expected): about a 6% chance by luck → not called
+  assert.equal(convShift({ spend: 0, clicks: 1063, conversions: 52.05 }, { spend: 0, clicks: 278, conversions: 7.96 }), 0)
+  // today so far: 0 from 61 clicks at 3.7 per 100 (2.3 expected) → too few clicks to say
+  assert.equal(convShift({ spend: 0, clicks: 2063, conversions: 76.6 }, { spend: 0, clicks: 61, conversions: 0 }), 0)
+  const both = { store: "W&F", during: null, earlier: null, drafted: null, live: null,
+    priced: { products: 5, before: { spend: 0, clicks: 1000, conversions: 40 }, now: { spend: 0, clicks: 200, conversions: 1 } },
+    unchanged: { products: 50, before: { spend: 0, clicks: 1000, conversions: 40 }, now: { spend: 0, clicks: 200, conversions: 1 } } }
+  const r = storeReasons({ ...base, dayOpen: null, changes: both })
+  assert.equal(r.reasons.find((x) => x.text.startsWith("The 5 products with a new price")).tone, "info") // every product dropped: the day
 })
