@@ -9,6 +9,7 @@ import { getServiceClient } from "./supabase"
 import { listProducts, listPriceInsights, shopifyIds, productTitle } from "./merchant-api"
 import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
+import { READ_BACK } from "./backcheck-rules"
 
 export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 // A disapproval only counts when it blocks Shopping ads or free listings, the same as GMC's own
@@ -506,32 +507,40 @@ async function publishedToday(store: string, day: string): Promise<string[]> {
 // What changed today per Google store, one row per product (the same products the counter counts), newest first
 // (owner, 17 Dec 2026: "make it clickable to see what has been done that day and the new product imports live are
 // counted right?"). Going live comes from Shopify itself, so products put live anywhere are in it.
-export type FeedLogRow = { product_id: string; title: string; at: string; outside: boolean; changes: { kind: string; old: string | null; new: string | null; by: string | null; at: string | null; reason: string | null }[] }
+// counted false = the read-back right after the change found it missing in Shopify; problem = what the read-back found
+export type FeedLogRow = { product_id: string; title: string; at: string; outside: boolean; counted: boolean; changes: { kind: string; old: string | null; new: string | null; by: string | null; at: string | null; reason: string | null; counted: boolean; problem: string | null }[] }
 export async function feedLogToday(): Promise<Record<string, FeedLogRow[]>> {
   const day = amsterdamDay()
   const settings = await getSettings()
   const out: Record<string, FeedLogRow[]> = {}
   await Promise.all(settings.map(async (s) => {
-    const [{ data, error }, pub] = await Promise.all([
-      getServiceClient().from("feed_changes").select("product_id,title,kind,old_value,new_value,reason,created_by,applied_at,created_at").eq("store", s.store).eq("planned_for", day).eq("status", "applied"),
+    const cols = "product_id,title,kind,old_value,new_value,reason,created_by,applied_at,created_at,status,error"
+    const [{ data: applied, error }, { data: missing }, pub] = await Promise.all([
+      getServiceClient().from("feed_changes").select(cols).eq("store", s.store).eq("planned_for", day).eq("status", "applied"),
+      // Not counted: the read-back right after the change didn't find it in Shopify
+      getServiceClient().from("feed_changes").select(cols).eq("store", s.store).eq("planned_for", day).eq("status", "failed").like("error", `${READ_BACK_PREFIX}%`),
       publishedTodayFull(s.store, day),
     ])
     if (error) throw new Error(error.message)
+    const data = [...(applied || []), ...(missing || [])]
     const by = new Map<string, FeedLogRow>()
-    type FC = { product_id: string; title: string | null; kind: string; old_value: string | null; new_value: string | null; reason: string | null; created_by: string | null; applied_at: string | null; created_at: string }
+    type FC = { product_id: string; title: string | null; kind: string; old_value: string | null; new_value: string | null; reason: string | null; created_by: string | null; applied_at: string | null; created_at: string; status: string; error: string | null }
     for (const r of (data || []) as FC[]) {
       const at = r.applied_at || r.created_at
-      const row = by.get(r.product_id) || { product_id: r.product_id, title: r.title || "", at, outside: r.created_by === OUTSIDE_BY, changes: [] }
+      const counted = r.status === "applied"
+      const row = by.get(r.product_id) || { product_id: r.product_id, title: r.title || "", at, outside: r.created_by === OUTSIDE_BY, counted: false, changes: [] }
       if (!row.title && r.title) row.title = r.title
       if (at > row.at) row.at = at
       row.outside = row.outside && r.created_by === OUTSIDE_BY
-      row.changes.push({ kind: r.kind, old: r.old_value, new: r.new_value, by: r.created_by, at, reason: r.reason })
+      row.counted = row.counted || counted
+      const problem = r.error && r.error.startsWith(READ_BACK_PREFIX) ? r.error.slice(READ_BACK_PREFIX.length) : null
+      row.changes.push({ kind: r.kind, old: r.old_value, new: r.new_value, by: r.created_by, at, reason: r.reason, counted, problem })
       by.set(r.product_id, row)
     }
     for (const p of pub) {
       const row = by.get(p.id)
-      if (row) { if (!row.changes.some((c) => c.kind === "publish")) row.changes.push({ kind: "publish", old: null, new: null, by: "Shopify", at: p.at, reason: "went live" }); if (!row.title) row.title = p.title; continue }
-      by.set(p.id, { product_id: p.id, title: p.title, at: p.at, outside: true, changes: [{ kind: "publish", old: null, new: null, by: "Shopify", at: p.at, reason: "went live" }] })
+      if (row) { if (!row.changes.some((c) => c.kind === "publish" && c.counted)) row.changes.push({ kind: "publish", old: null, new: null, by: "Shopify", at: p.at, reason: "went live", counted: true, problem: null }); row.counted = true; if (!row.title) row.title = p.title; continue }
+      by.set(p.id, { product_id: p.id, title: p.title, at: p.at, outside: true, counted: true, changes: [{ kind: "publish", old: null, new: null, by: "Shopify", at: p.at, reason: "went live", counted: true, problem: null }] })
     }
     out[s.store] = Array.from(by.values()).sort((a, b) => String(b.at).localeCompare(String(a.at)))
   }))
@@ -555,6 +564,7 @@ async function usageFor(store: string, day: string): Promise<Usage> {
 }
 // Who made a change that the hourly Shopify check found (made in Shopify admin, Kopy, an app…)
 export const OUTSIDE_BY = "Shopify (outside dashboard)"
+const READ_BACK_PREFIX = READ_BACK
 
 // Room left today per Google store: products that can still change (15% rule) and drafts left
 // limit/left = the 15% target (what the batch plans); hard/hardLeft = the 20% stop
@@ -620,11 +630,24 @@ export async function feedRoom(store: string, productId: string, kind: ChangeKin
 
 export async function logFeedChange(c: { store: string; product_id: string; variant_id?: string | null; title?: string | null; kind: ChangeKind; old_value?: string | null; new_value?: string | null; reason: string }, by = "dashboard") {
   if (!isGoogleStore(c.store)) return
-  await getServiceClient().from("feed_changes").insert({
-    store: c.store, product_id: c.product_id, variant_id: c.variant_id || null, title: c.title || null, kind: c.kind,
-    old_value: c.old_value ?? null, new_value: c.new_value ?? null, reason: c.reason, status: "applied",
-    planned_for: amsterdamDay(), applied_at: new Date().toISOString(), created_by: by,
-  }).then(() => undefined, () => undefined)
+  let rowId: number | null = null
+  try {
+    const { data } = await getServiceClient().from("feed_changes").insert({
+      store: c.store, product_id: c.product_id, variant_id: c.variant_id || null, title: c.title || null, kind: c.kind,
+      old_value: c.old_value ?? null, new_value: c.new_value ?? null, reason: c.reason, status: "applied",
+      planned_for: amsterdamDay(), applied_at: new Date().toISOString(), created_by: by,
+    }).select("id").single()
+    rowId = (data as { id: number } | null)?.id ?? null
+  } catch { /* logging never stops the change itself */ }
+  await readBack(rowId, { store: c.store, product_id: c.product_id, title: c.title ?? null, kind: c.kind, new_value: c.new_value ?? null, reason: c.reason })
+}
+
+// Every change is read back from the live store the moment it's made (owner, 18 Dec 2026: "when we change something
+// back check it for all things we changed it should be accurate immediate"): a change Shopify doesn't show stops
+// counting, and the product's status is up to date on every page at once. Returns the problem when it isn't there.
+async function readBack(rowId: number | null, c: { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null }): Promise<string | null> {
+  const v = await import("./backcheck").then((m) => m.readBackChange(rowId, { ...c, applied_at: null })).catch(() => null)
+  return v && v.notThere ? v.problem : null
 }
 
 export interface ChangeResult { product_id: string; status: "applied" | "queued" | "failed" | "skipped"; planned_for?: string; error?: string }
@@ -653,11 +676,12 @@ export async function requestChanges(reqs: ChangeRequest[], by: string): Promise
     }
     try {
       const r = await applyChange(c)
-      await db.from("feed_changes").insert({ ...base, ...r, status: "applied", planned_for: today, applied_at: new Date().toISOString() })
+      const { data: row } = await db.from("feed_changes").insert({ ...base, ...r, status: "applied", planned_for: today, applied_at: new Date().toISOString() }).select("id").single()
       if (c.kind === "price") await logPriceChange(c, r.old_value, r.new_value)
       u.products[c.product_id] = 1
       if (c.kind === "draft") u.drafts++
-      out.push({ product_id: c.product_id, status: "applied", planned_for: today })
+      const missing = await readBack((row as { id: number } | null)?.id ?? null, { store: c.store, product_id: c.product_id, title: c.title || null, kind: c.kind, new_value: r.new_value, reason: c.reason })
+      out.push(missing ? { product_id: c.product_id, status: "failed", error: `Shopify doesn't show it: ${missing}` } : { product_id: c.product_id, status: "applied", planned_for: today })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       await db.from("feed_changes").insert({ ...base, new_value: c.new_value || null, status: "failed", planned_for: today, error: msg })
@@ -691,7 +715,8 @@ export async function processQueue() {
       if (c.kind === "price") await logPriceChange(c, r.old_value, r.new_value)
       u.products[row.product_id] = 1
       if (row.kind === "draft") u.drafts++
-      applied++
+      if (await readBack(row.id, { store: c.store, product_id: c.product_id, title: c.title || null, kind: c.kind, new_value: r.new_value, reason: c.reason })) failed++
+      else applied++
     } catch (e) {
       await db.from("feed_changes").update({ status: "failed", planned_for: today, error: e instanceof Error ? e.message : String(e) }).eq("id", row.id)
       failed++

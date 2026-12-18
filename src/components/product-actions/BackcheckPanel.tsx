@@ -1,6 +1,9 @@
 "use client"
 // Back-check of today's applied fixes, read live from Shopify (owner, 15 Dec 2026). Read only.
-import { useEffect, useState } from "react"
+// Runs by itself after every change (owner, 18 Dec 2026: "make this automatic when we change something back check it
+// for all things we changed"): the feed bar sees a change within 3 seconds and tells this panel ("feed-stamp"); it
+// waits until changes stop for 8 seconds (a batch makes many), then checks everything again.
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui"
 import { More } from "@/components/Section"
 import { STORE_COLORS } from "@/lib/constants"
@@ -14,14 +17,26 @@ export function BackcheckPanel() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [showOk, setShowOk] = useState(false)
+  const running = useRef(false)
+  const again = useRef(false)
   const run = () => {
+    if (running.current) { again.current = true; return }
+    running.current = true; again.current = false
     setBusy(true); setErr(null)
     fetch("/api/product-actions/backcheck", { cache: "no-store" })
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); setRes(j) })
       .catch((e) => setErr(String(e.message || e)))
-      .finally(() => setBusy(false))
+      .finally(() => { setBusy(false); running.current = false; if (again.current) run() })
   }
   useEffect(run, [])
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const soon = () => { clearTimeout(t); t = setTimeout(run, 8000) }
+    window.addEventListener("feed-stamp", soon)
+    window.addEventListener("feed-applied", soon)
+    return () => { clearTimeout(t); window.removeEventListener("feed-stamp", soon); window.removeEventListener("feed-applied", soon) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const problems = res?.rows.filter((r) => !r.ok) || []
   const total = res?.rows.length || 0
   const allGood = res && !problems.length && !res.errors.length
@@ -31,7 +46,7 @@ export function BackcheckPanel() {
         <div>
           <div className="text-[13px] font-semibold">Back-check: did today&apos;s fixes really go through?</div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-            Every product changed today, read live from Shopify. Read only.
+            Every product changed today, read live from Shopify. Checks again by itself after every change. Read only.
           </div>
           {/* What is checked: folded (owner, 17 Dec 2026: "to many text") */}
           <More label="What is checked" className="mt-0.5">

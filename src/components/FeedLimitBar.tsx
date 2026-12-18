@@ -18,7 +18,7 @@ export function FeedLimitBar(props: { className?: string; force?: boolean }) {
   return <FeedLimitBarInner className={props.className} />
 }
 
-type LogRow = { product_id: string; title: string; at: string; outside: boolean; changes: { kind: string; old: string | null; new: string | null; by: string | null; at: string | null; reason: string | null }[] }
+type LogRow = { product_id: string; title: string; at: string; outside: boolean; counted?: boolean; changes: { kind: string; old: string | null; new: string | null; by: string | null; at: string | null; reason: string | null; counted?: boolean; problem?: string | null }[] }
 const KIND: Record<string, string> = { publish: "Went live", price: "Price", title: "Title", draft: "Draft", image: "Photo", settings: "Settings" }
 // One short line per change: the price move with its rule, the new setting, why a product was drafted
 const detail = (c: LogRow["changes"][number]) => {
@@ -38,22 +38,25 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
   useEffect(() => { if (openStore) loadLog() }, [openStore, loadLog])
   useEffect(() => { openStoreRef.current = openStore; loadLogRef.current = loadLog }, [openStore, loadLog])
   const [at, setAt] = useState<string | null>(null)
+  const [readAt, setReadAt] = useState<string | null>(null)
   const openStoreRef = useRef<string | null>(null)
   const loadLogRef = useRef<(() => unknown) | null>(null)
   // Same numbers on every page: /api/feed-watch re-reads Shopify first when the last check is over
-  // 10 minutes old, so changes made in Shopify (by hand, Kopy, an app) are counted too
-  const load = useCallback((fast = false) => fetch(`/api/feed-watch?sync=${fast ? "fast" : "1"}`, { cache: "no-store" }).then((r) => r.json()).then((j) => {
+  // 10 minutes old, so changes made in Shopify (by hand, Kopy, an app) are counted too.
+  // "now" = no full Shopify scan first: a dashboard change was already read back from Shopify the moment it was made
+  const load = useCallback((mode: "1" | "fast" | "now" = "1") => fetch(mode === "now" ? "/api/feed-watch" : `/api/feed-watch?sync=${mode}`, { cache: "no-store" }).then((r) => r.json()).then((j) => {
     const room = (j.room || {}) as Record<string, Room>
     const list = Object.keys(room).map((store) => ({ store, limit: room[store].limit, hard: room[store].hard || room[store].limit, changed: room[store].used, drafts: room[store].drafts, max_drafts: room[store].drafts + room[store].draftsLeft, outside: room[store].outside }))
     list.sort((a, b) => (ORDER.indexOf(a.store) + 99) % 99 - (ORDER.indexOf(b.store) + 99) % 99)
     if (list.length) setRows(list)
     setAt(j.checked_at || null)
+    setReadAt(j.read_back_at || null)
     if (openStoreRef.current) loadLogRef.current?.()
   }).catch(() => {}), [])
   useEffect(() => {
     load()
     // Shopify itself (changes made outside the dashboard): re-read every 2 minutes while the page is open
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(true) }, 2 * 60 * 1000)
+    const t = setInterval(() => { if (document.visibilityState === "visible") load("fast") }, 2 * 60 * 1000)
     return () => clearInterval(t)
   }, [load])
   // Direct: every 3 seconds ask whether anything changed (any tab, device, the morning run, a Shopify re-check);
@@ -63,7 +66,8 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
     const check = () => {
       if (document.visibilityState !== "visible") return
       fetch("/api/feed-watch?v=1", { cache: "no-store" }).then((r) => r.json()).then((j) => {
-        if (stamp.current !== null && j.v !== stamp.current) load()
+        // Something changed (a change and its read-back): new numbers at once, and the back-check panel re-checks
+        if (stamp.current !== null && j.v !== stamp.current) { load("now"); window.dispatchEvent(new Event("feed-stamp")) }
         stamp.current = j.v
       }).catch(() => {})
     }
@@ -81,7 +85,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
     if (!j) return
     const next: Record<string, { total: number; ok: number; failed: number }> = {}
     for (const r of (j.runs || []) as { store: string; total: number; ok: number; failed: number; stale?: boolean; finished?: boolean }[]) if (!r.stale && !r.finished) next[r.store] = { total: r.total, ok: r.ok, failed: r.failed }
-    setRuns((prev) => { if (Object.keys(prev).length && !Object.keys(next).length) load(); return next })
+    setRuns((prev) => { if (Object.keys(prev).length && !Object.keys(next).length) load("now"); return next })
   }).catch(() => {}), [load])
   useEffect(() => {
     loadRuns()
@@ -93,7 +97,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
     const h = (e: Event) => {
       const d = (e as CustomEvent<{ store: string; total: number; ok: number; failed: number; finished?: boolean }>).detail
       setRuns((p) => { const n = { ...p }; if (d.finished) delete n[d.store]; else n[d.store] = { total: d.total, ok: d.ok, failed: d.failed }; return n })
-      if (d.finished) setTimeout(load, 1500)
+      if (d.finished) setTimeout(() => load("now"), 1500)
     }
     window.addEventListener("apply-run", h)
     return () => window.removeEventListener("apply-run", h)
@@ -104,7 +108,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
     const h = (e: Event) => {
       const d = (e as CustomEvent<{ store: string; n: number }>).detail
       setRows((rs) => rs && rs.map((r) => (r.store === d.store ? { ...r, changed: r.changed + d.n } : r)))
-      clearTimeout(t); t = setTimeout(load, 4000)
+      clearTimeout(t); t = setTimeout(() => load("now"), 1500)
     }
     window.addEventListener("feed-applied", h)
     return () => { window.removeEventListener("feed-applied", h); clearTimeout(t) }
@@ -114,11 +118,16 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
     <div className={`glass rounded-2xl px-4 py-3 ${className}`}>
       <div className="flex items-center justify-between mb-2">
         <div className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}
-          title="Target 15% of each store's feed per day, never over 20%. Green = changed, confirmed by Shopify. Grey = applied, not confirmed yet. The white mark = the 15% target.">
+          title="Target 15% of each store's feed per day, never over 20%. Green = changed, read back from Shopify. Grey = applied, not confirmed yet. The white mark = the 15% target. Every dashboard change is read back from Shopify the moment it's made; a change Shopify doesn't show isn't counted.">
           Google feed changes today <span className="font-normal" style={{ color: "var(--text-dim)" }}>· max 20% a day</span>
         </div>
         <span className="flex items-center gap-3">
-          {at && <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>Shopify checked {new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>}
+          {(at || readAt) && (() => {
+            // The newest of the full Shopify check and the read-back of the last change
+            const t = [at, readAt].filter(Boolean).sort().pop() as string
+            const hm = (x: string) => new Date(x).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+            return <span className="text-[11px]" style={{ color: "var(--text-dim)" }} title={`Full Shopify check ${at ? hm(at) : "—"}${readAt ? ` · last change read back ${hm(readAt)}` : ""}`}>Shopify checked {hm(t)}</span>
+          })()}
         </span>
       </div>
       <div className="grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
@@ -168,12 +177,14 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
       {openStore && (() => {
         const list = log?.[openStore] || null
         const fmt = (t: string | null) => (t ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "")
-        const live = list ? list.filter((r) => r.changes.some((c) => c.kind === "publish")).length : 0
+        const live = list ? list.filter((r) => r.changes.some((c) => c.kind === "publish" && c.counted !== false)).length : 0
+        const counted = list ? list.filter((r) => r.counted !== false).length : 0
+        const missing = list ? list.length - counted : 0
         return (
           <div className="mt-3 rounded-xl px-3 py-2.5" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
             <div className="flex items-center gap-2 text-[12px] mb-1.5">
               <b style={{ color: "var(--text)" }}>{openStore} today</b>
-              <span style={{ color: "var(--text-dim)" }}>{list ? `${list.length} product${list.length === 1 ? "" : "s"} changed${live ? ` · ${live} went live (new products count too)` : ""}` : logErr ? `couldn't load: ${logErr}` : "loading…"}</span>
+              <span style={{ color: "var(--text-dim)" }}>{list ? `${counted} product${counted === 1 ? "" : "s"} changed${live ? ` · ${live} went live (new products count too)` : ""}${missing ? ` · ${missing} not in Shopify (not counted)` : ""}` : logErr ? `couldn't load: ${logErr}` : "loading…"}</span>
               <span className="flex-1" />
               <button onClick={(e) => { e.stopPropagation(); setOpenStore(null) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>
             </div>
@@ -187,7 +198,8 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                       <span className="truncate block" style={{ color: "var(--text)" }} title={r.title}>{r.title || `Product ${r.product_id}`}</span>
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                         {r.changes.map((c, i) => (
-                          <span key={i}>{i ? " · " : ""}<b style={{ color: c.kind === "publish" ? "#30d158" : c.kind === "draft" ? "#ff9f0a" : "var(--text)" }}>{KIND[c.kind] || c.kind}</b>{detail(c) ? ` ${detail(c)}` : ""}</span>
+                          <span key={i}>{i ? " · " : ""}<span style={c.counted === false ? { textDecoration: "line-through" } : undefined}><b style={{ color: c.kind === "publish" ? "#30d158" : c.kind === "draft" ? "#ff9f0a" : "var(--text)" }}>{KIND[c.kind] || c.kind}</b>{detail(c) ? ` ${detail(c)}` : ""}</span>
+                            {c.problem && <span style={{ color: c.counted === false ? "var(--red)" : "#fb923c" }}> ({c.counted === false ? "not in Shopify, not counted: " : "Shopify: "}{c.problem})</span>}</span>
                         ))}
                       </span>
                     </span>

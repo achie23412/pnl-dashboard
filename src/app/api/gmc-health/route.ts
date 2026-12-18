@@ -336,7 +336,9 @@ export async function POST(req: NextRequest) {
       if (GMC_STORES.indexOf(b.store) < 0) return NextResponse.json({ ok: true, skipped: "not a Google store" })
       const kind = ["price", "title", "draft", "publish"].indexOf(b.kind) >= 0 ? b.kind : "price"
       const pid = String(b.product_id || "").slice(0, 200)
-      if (!pid) return NextResponse.json({ error: "product_id required" }, { status: 400 })
+      // Only a real Shopify product id can be read back; a name (Price Suggestions only logs the price, it doesn't
+      // change Shopify) isn't counted: the Shopify check counts it once the price really changes there (18 Dec 2026)
+      if (!/^\d+$/.test(pid)) return NextResponse.json({ ok: true, skipped: "no Shopify product id: counted once Shopify shows the change" })
       const room = await feedRoom(b.store, pid, kind)
       if (!room.ok) return NextResponse.json({ error: room.error }, { status: 429 })
       await logFeedChange({ store: b.store, product_id: pid, title: b.title ? String(b.title).slice(0, 300) : null, kind, old_value: b.old_value ?? null, new_value: b.new_value ?? null, reason: String(b.reason || "Logged from another page").slice(0, 200) }, "owner")

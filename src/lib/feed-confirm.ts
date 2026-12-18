@@ -26,13 +26,3 @@ export async function confirmTwice(store: string, what: string): Promise<boolean
   }
   return window.confirm(`Second check: ${what}${feed}\n\nConfirm again to go ahead.`)
 }
-
-// Count a confirmed price change of a Google store in the daily feed counter (GMC Health)
-export async function logGoogleFeedChange(c: { store: string; product: string; oldValue?: string | number | null; newValue?: string | number | null; reason: string }) {
-  if (GOOGLE_STORES.indexOf(c.store) < 0) return
-  await fetch("/api/gmc-health", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "log", store: c.store, product_id: c.product, title: c.product, kind: "price", old_value: c.oldValue != null ? String(c.oldValue) : null, new_value: c.newValue != null ? String(c.newValue) : null, reason: c.reason }),
-  }).catch(() => undefined)
-}

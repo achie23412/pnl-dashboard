@@ -7,18 +7,25 @@ import { feedRoomToday, amsterdamDay, feedLogToday } from "@/lib/gmc-health"
 import { getServiceClient } from "@/lib/supabase"
 
 export const dynamic = "force-dynamic"
+
+// When the last change was read back from Shopify (every dashboard change is, right after it's made)
+const lastReadBack = () => getServiceClient().from("sync_status").select("ran_at").eq("key", "feed-readback").maybeSingle()
+  .then((r) => (r.data?.ran_at ? String(r.data.ran_at) : null), () => null)
 export const maxDuration = 60
 
 export async function GET(req: NextRequest) {
   // ?v=1 → a tiny "did anything change?" stamp (today's feed changes + last Shopify check). The feed bar asks this
   // every few seconds and only reloads the full numbers when it changes (owner, 11 Dec 2026: "always sync, direct").
   if (req.nextUrl.searchParams.get("v")) {
+    // Also moves when a read-back right after a change finds it missing (the row stops counting)
     const db = getServiceClient()
-    const [c, last] = await Promise.all([
+    const [c, f, last, rb] = await Promise.all([
       db.from("feed_changes").select("id", { count: "exact", head: true }).eq("planned_for", amsterdamDay()),
+      db.from("feed_changes").select("id", { count: "exact", head: true }).eq("planned_for", amsterdamDay()).eq("status", "failed"),
       lastWatch().catch(() => null),
+      lastReadBack(),
     ])
-    return NextResponse.json({ v: `${c.count ?? 0}|${last || ""}` })
+    return NextResponse.json({ v: `${c.count ?? 0}|${f.count ?? 0}|${last || ""}|${rb || ""}` })
   }
   // ?log=1 → what changed today per store, one row per product (the feed bar's day list)
   if (req.nextUrl.searchParams.get("log")) {
@@ -35,8 +42,8 @@ export async function GET(req: NextRequest) {
       const last = await lastWatch().catch(() => null)
       if (!last || Date.now() - Date.parse(last) > maxAge) synced = await watchAllStores()
     }
-    const [statuses, room, last] = await Promise.all([productStatusMap(), feedRoomToday().catch(() => ({})), lastWatch()])
-    return NextResponse.json({ statuses, room, checked_at: last, synced })
+    const [statuses, room, last, rb] = await Promise.all([productStatusMap(), feedRoomToday().catch(() => ({})), lastWatch(), lastReadBack()])
+    return NextResponse.json({ statuses, room, checked_at: last, read_back_at: rb, synced })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     const missing = /feed_snapshot/.test(msg) && /not find|does not exist|schema cache/i.test(msg)

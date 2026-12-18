@@ -13,7 +13,7 @@ import { shopify, isGoogleStore, amsterdamDay, OUTSIDE_BY, type ChangeKind } fro
 type Snap = { store: string; product_id: string; status: string; title: string | null; price_sig: string | null; image: string | null; status_changed_at: string | null }
 // Off the feed = draft or archived. Active and unlisted products can still be in Google Shopping.
 export const isOff = (status: string) => status === "draft" || status === "archived"
-type ShopProduct = { id: number; status: string; title: string; updated_at?: string; variants?: { price: string }[]; image?: { src: string } | null }
+export type ShopProduct = { id: number; status: string; title: string; updated_at?: string; variants?: { price: string }[]; image?: { src: string } | null }
 
 const priceSig = (p: ShopProduct) => (p.variants || []).map((v) => Number(v.price).toFixed(2)).sort().join(",")
 
@@ -40,6 +40,61 @@ const amsterdamMidnightUtc = (day: string) => {
   return new Date(Date.parse(`${day}T00:00:00Z`) - offH * 3600000).toISOString()
 }
 
+type Found = { product_id: string; title: string; kind: ChangeKind; old_value: string | null; new_value: string | null }
+
+// One product against its last known state: the new snapshot row and the feed changes it shows
+function diffProduct(store: string, o: Snap | undefined, p: ShopProduct, now: string, seeded: boolean): { cur: Snap; found: Found[] } {
+  const id = String(p.id)
+  const found: Found[] = []
+  const cur: Snap = { store, product_id: id, status: p.status, title: p.title, price_sig: priceSig(p), image: p.image?.src || null, status_changed_at: o?.status_changed_at || null }
+  if (o && o.status !== cur.status) cur.status_changed_at = now
+  if (!o || seeded) {
+    // A product new since the last check that is live = published into the feed
+    if (!seeded && !o && !isOff(p.status)) found.push({ product_id: id, title: p.title, kind: "publish", old_value: null, new_value: "active" })
+    return { cur, found }
+  }
+  const live = !isOff(o.status) || !isOff(cur.status) // only changes to live products touch the feed
+  if (isOff(o.status) !== isOff(cur.status)) found.push({ product_id: id, title: p.title, kind: isOff(cur.status) ? "draft" : "publish", old_value: o.status, new_value: cur.status })
+  if (!live) return { cur, found }
+  if ((o.title || "") !== (cur.title || "")) found.push({ product_id: id, title: p.title, kind: "title", old_value: o.title, new_value: cur.title })
+  if ((o.price_sig || "") !== (cur.price_sig || "")) found.push({ product_id: id, title: p.title, kind: "price", old_value: o.price_sig, new_value: cur.price_sig })
+  if ((o.image || "") !== (cur.image || "")) found.push({ product_id: id, title: p.title, kind: "image", old_value: o.image, new_value: cur.image })
+  return { cur, found }
+}
+
+// Log the changes the dashboard didn't log itself (its own applied changes from the last 36 hours are skipped; one
+// the read-back found was never in Shopify doesn't hide a real change made there later)
+async function logOutside(store: string, found: Found[], now: string): Promise<number> {
+  if (!found.length) return 0
+  const db = getServiceClient()
+  const since = new Date(Date.now() - 36 * 3600000).toISOString()
+  const { data: logged } = await db.from("feed_changes").select("product_id,kind").eq("store", store).in("product_id", Array.from(new Set(found.map((f) => f.product_id)))).eq("status", "applied").gte("created_at", since)
+  const has = new Set((logged || []).map((r: { product_id: string; kind: string }) => `${r.product_id}|${r.kind}`))
+  const day = amsterdamDay()
+  const ins = found.filter((f) => !has.has(`${f.product_id}|${f.kind}`)).map((f) => ({
+    store, product_id: f.product_id, title: f.title?.slice(0, 300) || null, kind: f.kind,
+    old_value: f.old_value?.slice(0, 500) ?? null, new_value: f.new_value?.slice(0, 500) ?? null,
+    reason: "Changed in Shopify (found by the hourly check)", status: "applied", planned_for: day, applied_at: now, created_by: OUTSIDE_BY,
+  }))
+  if (!ins.length) return 0
+  const { error } = await db.from("feed_changes").insert(ins)
+  if (error) throw new Error(`feed_changes: ${error.message}`)
+  return ins.length
+}
+
+// One product read back right after a dashboard change (owner, 18 Dec 2026): its snapshot is updated at once, so
+// every page sees the new status without waiting for the next full check. Anything else that changed on it since the
+// last check (and that the dashboard didn't log) is counted the same way the full check would count it.
+export async function snapshotProduct(store: string, p: ShopProduct): Promise<void> {
+  const db = getServiceClient()
+  const now = new Date().toISOString()
+  const { data } = await db.from("feed_snapshot").select("store,product_id,status,title,price_sig,image,status_changed_at").eq("store", store).eq("product_id", String(p.id)).maybeSingle()
+  const d = diffProduct(store, (data as Snap | null) || undefined, p, now, false)
+  if (isGoogleStore(store)) await logOutside(store, d.found, now)
+  const { error } = await db.from("feed_snapshot").upsert({ ...d.cur, checked_at: now }, { onConflict: "store,product_id" })
+  if (error) throw new Error(`feed_snapshot: ${error.message}`)
+}
+
 export async function watchStore(store: string): Promise<{ store: string; products: number; changes: number; seeded?: boolean }> {
   const db = getServiceClient()
   const [products, before] = await Promise.all([
@@ -54,28 +109,15 @@ export async function watchStore(store: string): Promise<{ store: string; produc
   const prev = new Map(before.map((r) => [r.product_id, r]))
   const now = new Date().toISOString()
   const seeded = before.length === 0 // first run: only remember, nothing to compare with
-  const found: { product_id: string; title: string; kind: ChangeKind; old_value: string | null; new_value: string | null }[] = []
+  const found: Found[] = []
   const rows: Snap[] = []
   const seen = new Set<string>()
 
   for (const p of products) {
-    const id = String(p.id)
-    seen.add(id)
-    const o = prev.get(id)
-    const cur: Snap = { store, product_id: id, status: p.status, title: p.title, price_sig: priceSig(p), image: p.image?.src || null, status_changed_at: o?.status_changed_at || null }
-    if (o && o.status !== cur.status) cur.status_changed_at = now
-    rows.push(cur)
-    if (!o || seeded) {
-      // A product new since the last check that is live = published into the feed
-      if (!seeded && !o && !isOff(p.status)) found.push({ product_id: id, title: p.title, kind: "publish", old_value: null, new_value: "active" })
-      continue
-    }
-    const live = !isOff(o.status) || !isOff(cur.status) // only changes to live products touch the feed
-    if (isOff(o.status) !== isOff(cur.status)) found.push({ product_id: id, title: p.title, kind: isOff(cur.status) ? "draft" : "publish", old_value: o.status, new_value: cur.status })
-    if (!live) continue
-    if ((o.title || "") !== (cur.title || "")) found.push({ product_id: id, title: p.title, kind: "title", old_value: o.title, new_value: cur.title })
-    if ((o.price_sig || "") !== (cur.price_sig || "")) found.push({ product_id: id, title: p.title, kind: "price", old_value: o.price_sig, new_value: cur.price_sig })
-    if ((o.image || "") !== (cur.image || "")) found.push({ product_id: id, title: p.title, kind: "image", old_value: o.image, new_value: cur.image })
+    seen.add(String(p.id))
+    const d = diffProduct(store, prev.get(String(p.id)), p, now, seeded)
+    rows.push(d.cur)
+    found.push(...d.found)
   }
   // Deleted products that were live left the feed too
   const gone = before.filter((r) => !seen.has(r.product_id))
@@ -100,23 +142,7 @@ export async function watchStore(store: string): Promise<{ store: string; produc
   }
 
   // Log what the dashboard didn't already log (its own changes from the last 36 hours are skipped)
-  let changes = 0
-  if (found.length && isGoogleStore(store)) {
-    const since = new Date(Date.now() - 36 * 3600000).toISOString()
-    const { data: logged } = await db.from("feed_changes").select("product_id,kind").eq("store", store).in("product_id", Array.from(new Set(found.map((f) => f.product_id)))).gte("created_at", since)
-    const has = new Set((logged || []).map((r: { product_id: string; kind: string }) => `${r.product_id}|${r.kind}`))
-    const day = amsterdamDay()
-    const ins = found.filter((f) => !has.has(`${f.product_id}|${f.kind}`)).map((f) => ({
-      store, product_id: f.product_id, title: f.title?.slice(0, 300) || null, kind: f.kind,
-      old_value: f.old_value?.slice(0, 500) ?? null, new_value: f.new_value?.slice(0, 500) ?? null,
-      reason: "Changed in Shopify (found by the hourly check)", status: "applied", planned_for: day, applied_at: now, created_by: OUTSIDE_BY,
-    }))
-    if (ins.length) {
-      const { error } = await db.from("feed_changes").insert(ins)
-      if (error) throw new Error(`feed_changes: ${error.message}`)
-      changes = ins.length
-    }
-  }
+  const changes = isGoogleStore(store) ? await logOutside(store, found, now) : 0
 
   // Only new or changed products are written (Supabase disk IO, 11 Dec 2026: rewriting every product every
   // check was ~700k writes). The check time itself goes in sync_status ("feed-watch").

@@ -22,71 +22,26 @@ import { SIZE_OPTION, sizeFixFor } from "@/lib/size-format"
 import { MAX_OFF } from "@/lib/sale-cap"
 import { relabelChart } from "@/lib/size-chart"
 import { fixDraftSizes } from "@/lib/apply-items"
+import { checkChange, listingProblem, money, READ_BACK, type Change, type Live } from "@/lib/backcheck"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-type Change = { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null; applied_at: string | null; created_by?: string | null }
-type Live = { id: string; title: string; status: string; onlineStoreUrl: string | null; descriptionHtml: string | null; options: { name: string; values: string[] }[]; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }
 export type BackcheckRow = { store: string; product_id: string; title: string; kind: string; want: string; ok: boolean; problem: string | null; live: string }
-
 const num = (v: unknown) => Number(v) || 0
-const money = (n: number) => n.toFixed(2)
-
-function check(c: Change, p: Live | null): { ok: boolean; problem: string | null; live: string } {
-  if (!p) return { ok: false, problem: "product not found in Shopify", live: "-" }
-  const vs = p.variants.nodes
-  const prices = Array.from(new Set(vs.map((v) => money(num(v.price)))))
-  const cmps = Array.from(new Set(vs.map((v) => (num(v.compareAtPrice) > 0 ? money(num(v.compareAtPrice)) : "none"))))
-  const status = p.status.toLowerCase()
-  if (c.kind === "price") {
-    const want = money(num(c.new_value))
-    const live = `${prices.join(" / ")}${cmps[0] !== "none" || cmps.length > 1 ? ` (compare-at ${cmps.join(" / ")})` : ""} · ${status}`
-    if (prices.length > 1) return { ok: false, problem: `variants have different prices: ${prices.join(", ")}`, live }
-    if (prices[0] !== want) return { ok: false, problem: `live price ${prices[0]}, expected ${want}`, live }
-    if (cmps.length > 1) return { ok: false, problem: `variants have different compare-ats: ${cmps.join(", ")}`, live }
-    const c0 = num(cmps[0])
-    if (c0 > 0 && c0 <= num(want) + 0.005) return { ok: false, problem: `compare-at ${money(c0)} is not above the price ${want}`, live }
-    if (c0 > 0 && 1 - num(want) / c0 > MAX_OFF + 0.005) return { ok: false, problem: `${Math.round((1 - num(want) / c0) * 100)}% off, more than 70%`, live }
-    return { ok: true, problem: null, live }
-  }
-  if (c.kind === "title") {
-    const o = p.options.find((x) => SIZE_OPTION.test(x.name))
-    const want = (c.new_value || "").split(",").map((x) => x.trim()).filter(Boolean)
-    const live = o ? o.values.join(", ") : "no size option"
-    if (!o) return { ok: false, problem: "no size option", live }
-    if (o.values.join("|") !== want.join("|")) return { ok: false, problem: `sizes are ${live}, expected ${want.join(", ")}`, live }
-    return { ok: true, problem: null, live }
-  }
-  if (c.kind === "draft") return status === "draft" ? { ok: true, problem: null, live: status } : { ok: false, problem: `status is ${status}, expected draft`, live: status }
-  if (c.kind === "publish") {
-    // Old duplicates (before 16 Dec 2026) were made as drafts on purpose; from now on an approved duplicate must be live
-    if (/duplicate made \(draft\)$/i.test(c.reason || "")) return { ok: true, problem: null, live: `${status} (duplicate, made as draft)` }
-    if (status !== "active") return { ok: false, problem: `status is ${status}, expected live`, live: status }
-    if (!p.onlineStoreUrl) return { ok: false, problem: "active but not on the Online Store sales channel", live: status }
-    return { ok: true, problem: null, live: status }
-  }
-  return { ok: true, problem: null, live: status }
-}
-
-// A clean title and description (AI listing text that was not read right shows up as "**", "Title:", "File Names")
-function listingProblem(p: Live): string | null {
-  const t = p.title || ""
-  const d = (p.descriptionHtml || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
-  if (!/[a-z]{3}/i.test(t)) return `title is "${t}"`
-  if (/\*\*|^title:/i.test(t)) return `title has leftover AI text: "${t}"`
-  if (!d) return "description is empty"
-  if (/\*\*/.test(d)) return "description has ** (leftover AI formatting)"
-  if (/file names:|^title:|^description:/i.test(d)) return "description has leftover AI text (Title / Description / File Names)"
-  return null
-}
+const check = checkChange
 
 export async function GET(_req: NextRequest) {
   const role = await getRole()
   if (role !== "owner" && role !== "coach") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
-  const { data, error } = await getServiceClient().from("feed_changes")
-    .select("store,product_id,title,kind,new_value,reason,applied_at,created_by")
-    .eq("status", "applied").eq("planned_for", amsterdamDay()).order("applied_at", { ascending: true }).limit(2000)
+  const [{ data, error }, { data: notThere }] = await Promise.all([
+    getServiceClient().from("feed_changes")
+      .select("store,product_id,title,kind,new_value,reason,applied_at,created_by")
+      .eq("status", "applied").eq("planned_for", amsterdamDay()).order("applied_at", { ascending: true }).limit(2000),
+    // Changes the read-back right after them found missing in Shopify (not counted in the feed bar)
+    getServiceClient().from("feed_changes").select("store,product_id,title,kind,new_value,error,applied_at,created_at")
+      .eq("status", "failed").eq("planned_for", amsterdamDay()).like("error", `${READ_BACK}%`).limit(500),
+  ])
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   // The last change of each kind per product is the one that must be live now
   const last = new Map<string, Change>()
@@ -99,6 +54,12 @@ export async function GET(_req: NextRequest) {
       continue
     }
     last.set(`${c.store}|${c.product_id}|${c.kind}`, c)
+  }
+  // A missing change shows until the same change is made again and goes through
+  for (const f of (notThere || []) as { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; error: string; applied_at: string | null; created_at: string }[]) {
+    const again = last.get(`${f.store}|${f.product_id}|${f.kind}`)
+    if (again && String(again.applied_at || "") > String(f.applied_at || f.created_at)) continue
+    rows.push({ store: f.store, product_id: f.product_id, title: f.title || f.product_id, kind: f.kind, want: f.kind === "price" ? money(num(f.new_value)) : f.new_value || f.kind, ok: false, problem: `${f.error.slice(READ_BACK.length)}: not in Shopify, so not counted in the feed bar`, live: "-" })
   }
   const byStore: Record<string, Change[]> = {}
   for (const c of Array.from(last.values())) (byStore[c.store] ||= []).push(c)

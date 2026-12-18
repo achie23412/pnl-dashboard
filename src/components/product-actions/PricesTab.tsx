@@ -7,7 +7,7 @@ import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { confirmTwice, logGoogleFeedChange } from "@/lib/feed-confirm"
+import { confirmTwice } from "@/lib/feed-confirm"
 import { useLiveReload } from "@/lib/live"
 import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
@@ -141,7 +141,6 @@ export function PricesTab() {
       if (!res.ok) {
         setApplyResult(prev => ({ ...prev, [key]: { ok: false, msg: data.error || "Failed" } }))
       } else {
-        await logGoogleFeedChange({ store: s.store, product: s.product_name, oldValue: s.current_price, newValue: s.suggested_price, reason: `Price Suggestions: ${s.rule}` })
         setApplyResult(prev => ({ ...prev, [key]: { ok: true, msg: data.message || "Saved. Sending to Shopify will work once the tokens are set up." } }))
       }
     } catch (e) {
