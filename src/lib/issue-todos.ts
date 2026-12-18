@@ -16,6 +16,7 @@ export type IssueInput = {
   slackMissing?: string[] | null // supplier/team channels the bot isn't in (src/lib/slack-channels.ts)
   slackCheckError?: string | null // the channel check itself failed (e.g. missing scope)
   addressSent?: string[] | null // "<store>:<order>" already posted in #address-errors / #usadrop-address-errors (todos "slack:address:…") // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
+  addressCases?: { store: string; order: string }[] | null // every address case (slack_cases kind "address"), posted by the case job
   priceFlags?: { store: string; product_title: string }[] // price-deduction flags already logged
   supplyChain?: {
     orders: { order_number: string; store: string; status: string; age_hours: number }[]
@@ -317,25 +318,28 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
 
   // ---- Supply chain (ShipGoods) ----
   if (input.supplyChain) {
-    // Address errors are posted for Angel in #address-errors / #usadrop-address-errors (by order number) automatically (src/lib/address-slack.ts, every 2 hours); only orders
-    // not sent yet are a to-do, plus ones Angel has had for over 2 days without the address being fixed.
-    const sent = new Set((input.addressSent || []).map(String))
-    const addrAll = ours(input.supplyChain.orders).filter((o) => o.status === "address_error")
-    const addr = addrAll.filter((o) => !sent.has(`${o.store}:${o.order_number}`) || o.age_hours > 48 + 24)
+    // Address errors become cases by themselves (case-sources.ts syncAddressCases): one post per order in
+    // #address-errors or #usadrop-address-errors (by order number), then the day cycle, and a case waiting on the
+    // customer for 2+ days is its own to-do ("stuck 2+ days waiting for the customer"). Owner, 18 Dec 2026 ("should
+    // also be automatic sent in right slack channel"): this to-do only read the old bot's marker, so orders already in
+    // Slack as a case showed as "not posted". Now an order with an address case (open or closed) is left out; only an
+    // address error the case job hasn't posted yet is a to-do. Order numbers match on the last 4 digits (S&A #51086 =
+    // ShipGoods 1086).
+    const last4 = (store: string, n: string) => `${store}:${Number(String(n).replace(/\D/g, "")) % 10000}`
+    const posted = new Set([
+      ...(input.addressSent || []).map((k) => { const at = String(k).lastIndexOf(":"); return last4(String(k).slice(0, at), String(k).slice(at + 1)) }),
+      ...(input.addressCases || []).map((c) => last4(c.store, c.order)),
+    ])
+    const addr = ours(input.supplyChain.orders).filter((o) => o.status === "address_error" && !posted.has(last4(o.store, o.order_number)))
     for (const [store, xs] of Array.from(byStore(addr))) {
-      const waiting = xs.filter((o) => sent.has(`${o.store}:${o.order_number}`))
       out.push({
         key: keyOf("address-error", store, xs.map((o) => o.order_number)),
-        title: waiting.length === xs.length
-          ? `Address still wrong on ${plural(xs.length, "order")} after Angel's email`
-          : `Fix the address on ${plural(xs.length, "order")} (not posted in Slack yet)`,
-        why: `Can't ship until the address is fixed: ${list(xs.map((o) => o.order_number))}.${waiting.length ? ` Posted for Angel in #address-errors${waiting.length === xs.length ? "" : ` (${waiting.length})`}; no new address yet.` : ""}`,
-        source: "Order Issues: address errors · Slack #address-errors",
+        title: `Address error on ${plural(xs.length, "order")} not in Slack yet`,
+        why: `Can't ship until the address is fixed: ${list(xs.map((o) => o.order_number))}.`,
+        source: "Order Issues: address errors · Slack #address-errors / #usadrop-address-errors",
         priority: "high",
         store,
-        fix: waiting.length === xs.length
-          ? "Check the order's thread in #address-errors: did the customer answer? No answer after 3 days: cancel and refund the order."
-          : "The bot posts these every 2 hours in #address-errors (ShipGoods orders) or #usadrop-address-errors (from the USAdrop switch order on), with a ready email for Angel. Still here after that? The bot isn't in that channel: add the PnL Coach Report app.",
+        fix: "Nothing to do by hand: the case job posts it in the right channel by itself on its next run (#address-errors for ShipGoods orders, #usadrop-address-errors from the USAdrop switch order on), and customer service emails the customer from there. Still here after a few hours? The bot can't post in that channel: add the PnL Coach Report app to it.",
         href: "/order-issues",
         hrefLabel: "Order Issues",
       })

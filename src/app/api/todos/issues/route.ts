@@ -85,7 +85,11 @@ export async function GET(req: NextRequest) {
   const loggedIds = new Set((logged.data || []).map((r) => digits(r.shopify_order_id)).filter(Boolean))
   const unlogged = (shopRefunds.data || []).filter((r) => digits(r.order_id) && !loggedIds.has(digits(r.order_id)))
 
+  // Address cases the case job posted in Slack (ts) or that are closed (shipped, refunded): those orders are handled
+  const addressCases = await db.from("slack_cases").select("store,order_number,ts,closed_at").eq("kind", "address").not("store", "is", null).not("order_number", "is", null).limit(5000)
+
   const auto = buildIssueTodos({
+    addressCases: addressCases.error ? null : ((addressCases.data || []) as { store: string; order_number: string; ts: string | null; closed_at: string | null }[]).filter((c) => c.ts || c.closed_at).map((c) => ({ store: c.store, order: c.order_number })),
     refunds: refunds.data || [],
     unloggedShopifyRefunds: unlogged,
     supplier,
