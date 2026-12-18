@@ -12,6 +12,11 @@ export async function GET(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
   const store = req.nextUrl.searchParams.get("store") || ""
   try {
+    // ?def=1: the size_chart metaobject definition's fields (read-only), e.g. which are required
+    if (req.nextUrl.searchParams.get("def")) {
+      const d = await gql(store, `{ metaobjectDefinitionByType(type: "size_chart") { id name displayNameKey fieldDefinitions { key name required type { name } } } }`, {})
+      return NextResponse.json({ store, definition: d.metaobjectDefinitionByType })
+    }
     const scopes = await gql(store, `{ currentAppInstallation { accessScopes { handle } } }`, {})
       .then((d) => (d.currentAppInstallation.accessScopes as { handle: string }[]).map((s) => s.handle))
     if (!scopes.includes("read_themes")) return NextResponse.json({ store, scopes, error: "no read_themes scope" })

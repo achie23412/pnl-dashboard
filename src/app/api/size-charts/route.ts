@@ -4,13 +4,14 @@
 // description text or its size-chart photo) by Claude; nothing is estimated or invented, and a
 // product whose source has no readable chart gets no chart.
 //   GET  ?store=Helen%20Downey&offset=0&limit=3    → preview: the charts it would create, nothing written
+//        &ids=123,456                              → only these products (e.g. drafts the Product Importer gave no chart)
 //   POST { store, confirm: true, offset, limit }    → creates the definition if missing, then the charts
 // Products that already have a chart are skipped. Batches keep each call under the 60 s limit.
 import { NextRequest, NextResponse } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { fetchSourceJson, gql, importedProducts } from "@/lib/variant-images"
-import { type Chart, type Item, SIZE, chartType, useMetafield, validate, extract, ensureDefinition, writeChart } from "@/lib/size-chart"
+import { type Chart, type Item, SIZE, chartType, useMetafield, validate, readChart, ensureDefinition, writeChart } from "@/lib/size-chart"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -48,8 +49,7 @@ async function one(store: string, p: { id: string; url: string }, client: Anthro
   const has = await gql(store, `query($h: MetaobjectHandleInput!) { metaobjectByHandle(handle: $h) { id } }`, { h: { type: chartType(store), handle: prod.handle } }).catch(() => ({ metaobjectByHandle: null }))
   if (has.metaobjectByHandle?.id) return { productId: gid, handle: prod.handle, title: prod.title, status: "already has a chart" }
 
-  const src = await fetchSourceJson(p.url)
-  const chart = await extract(client, src, sizeOpt.values)
+  const chart = await readChart(client, p.url, sizeOpt.values)
   const base = { productId: gid, source: p.url, handle: prod.handle, title: prod.title, sizes: sizeOpt.values }
   if (!chart) return { ...base, status: "no readable chart in source" }
   if (!write) return { ...base, chart, status: "would create" }
@@ -58,10 +58,10 @@ async function one(store: string, p: { id: string; url: string }, client: Anthro
   return { ...base, chart, status: "created" }
 }
 
-async function run(store: string, offset: number, limit: number, write: boolean) {
+async function run(store: string, offset: number, limit: number, write: boolean, ids?: Set<string>) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set")
   const definition = write && !useMetafield(store) ? await ensureDefinition(store) : undefined
-  const all = await importedProducts(store)
+  const all = (await importedProducts(store)).filter((p) => !ids || ids.has(String(p.id)))
   const batch = all.slice(offset, offset + limit)
   const client = new Anthropic()
   const results = await Promise.all(batch.map((p) =>
@@ -89,7 +89,8 @@ export async function GET(req: NextRequest) {
     const p = params(q.get("store"), q.get("offset"), q.get("limit"))
     // list=1: every imported product with its source link (no AI, no Shopify calls)
     if (q.get("list") === "1") return NextResponse.json({ products: await importedProducts(p.store) })
-    return NextResponse.json(await run(p.store, p.offset, p.limit, false))
+    const ids = q.get("ids") ? new Set(String(q.get("ids")).split(",").map((x) => x.trim().split("/").pop() || "").filter(Boolean)) : undefined
+    return NextResponse.json(await run(p.store, p.offset, p.limit, false, ids))
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 })
   }

@@ -1,11 +1,14 @@
 // Size charts the way the Google stores have them: one `size_chart` metaobject per product (handle = product
 // handle), read by the theme's "Size chart" block; Helen Downey uses the product metafield custom.hd_size_chart.
-// Measurements are copied from the source product page (description or size-chart photo) by Claude, in cm,
-// mapped onto our own size labels; nothing is estimated. Used by /api/size-charts and the Product Importer.
+// Measurements are copied exactly from the competitor's product page by Claude, in cm, mapped onto our own size labels;
+// nothing is estimated. Sources (chart-sources.ts, 18 Dec 2026): the chart of a size-chart app (Kiwi Sizing,
+// ScaleChart), tables and chart pictures in the product page, the description and the photos. Used by
+// /api/size-charts and the Product Importer.
 import Anthropic from "@anthropic-ai/sdk"
 import { fetchSourceJson, gql } from "@/lib/variant-images"
 import { chartLabel } from "@/lib/size-format"
 import { neutralNote, dropRepeatedColumns } from "@/lib/chart-clean"
+import { pageTables, chartImages, kiwiParams, kiwiTables, scaleChartParams, scaleChartTables, tablesText, type SourceTable } from "@/lib/chart-sources"
 
 export const SIZE_CHART_MODEL = "claude-sonnet-5-5"
 export const chartType = (_store: string) => "size_chart"
@@ -17,22 +20,28 @@ export const useMetafield = (store: string) => store === "Helen Downey"
 export const SIZE = /(size|maat|taille|größe|grösse|grootte|talla|taglia)/i
 const NUM = /^\d+(\.\d+)?(\s*[-–]\s*\d+(\.\d+)?)?$/
 
-export type Chart = { unit: "cm"; columns: string[]; rows: string[][] }
+export type Chart = { unit: "cm"; columns: string[]; rows: string[][]; source?: string }
 export type Item = { productId: string; source?: string; handle?: string; title?: string; sizes?: string[]; chart?: Chart; status: string; error?: string }
 
-const PROMPT = `You copy a garment's size chart from a product page so it can be shown as a table.
-You get the product's description (HTML) and its photos. Size charts are usually a table in the description or one of the last photos.
+const PROMPT = `You copy a competitor's size chart for one garment, exactly as the competitor shows it, so we can show the same chart on our listing.
+You get: the charts found on the competitor's product page (the chart of a size-chart app such as Kiwi Sizing or ScaleChart, and tables in the page), the product's description (HTML) and photos (pictures of a size chart may be among them, often the last ones).
 
 Return JSON only, no prose:
-{"found": true, "unit": "cm", "columns": ["Bust", "Length"], "rows": [["S", "88", "64"], ["M", "92", "65"]]}
+{"found": true, "source": "Chart 1", "unit": "cm", "columns": ["Bust", "Length"], "rows": [["S", "88", "64"], ["M", "92", "65"]]}
 or {"found": false}
+"source": which one you copied: "Chart N", "description" or "photo".
 
-Rules:
-- Copy only numbers you can actually read in the description or a photo. Never estimate, average or invent a measurement. If no chart is readable, return {"found": false}.
+Which chart:
+- A size-chart app's chart is this product's own chart: use it first.
+- Then a chart in the description or a photo of this product.
+- A table on the page can be the store's general chart for other products (e.g. a women's chart or a shoe chart on a men's jacket). Use it only when it is for this kind of garment and this gender; otherwise return {"found": false}.
+
+How to copy:
+- Copy only numbers you can actually read. Never estimate, average or invent a measurement. If no chart for this product is readable, return {"found": false}.
+- Keep every measurement column the chart has (e.g. Bust, Chest, Waist, Hips, Length, Shoulder, Sleeve, Hem width, Inseam, Thigh, Foot length), in the chart's order, with the chart's own values. Keep ranges as written, e.g. "88-92".
 - Output centimetres. If the chart is in inches, convert (× 2.54, one decimal). If it shows both, use the cm values.
-- Keep ranges as written, e.g. "88-92".
-- Columns: short English measurement names (Bust, Chest, Waist, Hips, Length, Shoulder, Sleeve, Inseam, Thigh, Foot length). Leave out the size column itself, weight/height recommendations and age.
-- The first cell of each row is the size label. Use the labels from "Our sizes" exactly. Map the source's sizes to ours only when they clearly match (same letters, or the same order of the same sizes). Leave out sizes we do not sell. Do not add a row for a size the source chart does not have.
+- Columns: short English names without the unit. Leave out the size column itself, size-number columns (US / UK / EU / AU size), weight, height and age.
+- The first cell of each row is the size label. Use the labels from "Our sizes" exactly. Map the chart's sizes to ours only when they clearly match (same letters, e.g. "S US 4-6" is S, or the same order of the same sizes). Leave out sizes we do not sell. Do not add a row for a size the chart does not have.
 - Every row has exactly one value per column.`
 
 export function validate(raw: unknown, ours: string[]): Chart | null {
@@ -54,16 +63,55 @@ export function validate(raw: unknown, ours: string[]): Chart | null {
   return rows.length >= 2 ? { unit: "cm", columns, rows } : null
 }
 
-export async function extract(client: Anthropic, src: Awaited<ReturnType<typeof fetchSourceJson>>, ours: string[]) {
+// Everything on the competitor's product page that can hold its size chart, besides the description and photos:
+// the page's own HTML (tables, chart pictures), Kiwi Sizing and ScaleChart (public APIs the apps' scripts call).
+// Never throws: a source that doesn't answer is left out.
+export async function chartSources(url: string): Promise<{ tables: SourceTable[]; images: string[] }> {
+  const get = async (u: string, ms: number) => {
+    const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", Accept: "text/html,application/json", "Accept-Language": "en-US,en;q=0.9" }, cache: "no-store", signal: AbortSignal.timeout(ms) })
+    if (!r.ok) throw new Error(String(r.status))
+    return r.text()
+  }
+  try {
+    const u = new URL(url)
+    const parts = u.pathname.split("/")
+    const handle = parts[parts.indexOf("products") + 1]?.replace(/\.(json|js)$/, "")
+    if (!handle || parts.indexOf("products") < 0) return { tables: [], images: [] }
+    const html = (await get(`${u.origin}/products/${handle}`, 15000)).slice(0, 4_000_000)
+    const kp = kiwiParams(html)
+    const sp = scaleChartParams(html)
+    const json = (t: string) => { try { return JSON.parse(t) } catch { return null } }
+    const [kiwi, scale] = await Promise.all([
+      kp ? get(`https://app.kiwisizing.com/api/getSizingChart?${new URLSearchParams(kp)}`, 10000).then((t) => kiwiTables(json(t))).catch(() => [] as SourceTable[]) : Promise.resolve([] as SourceTable[]),
+      sp ? get(`https://tryscalechart.com/api/chart?${new URLSearchParams({ shop: sp.shop, lang: "en", unit: "auto", productId: sp.productId })}`, 10000)
+        .catch(() => get(`${u.origin}/apps/scalechart/chart?${new URLSearchParams({ shop: sp.shop, lang: "en", unit: "auto", productId: sp.productId })}`, 10000))
+        .then((t) => scaleChartTables(json(t))).catch(() => [] as SourceTable[]) : Promise.resolve([] as SourceTable[]),
+    ])
+    return { tables: [...kiwi, ...scale, ...pageTables(html)].slice(0, 8), images: chartImages(html, u.origin) }
+  } catch {
+    return { tables: [], images: [] }
+  }
+}
+
+// The competitor's chart for this product, from every source above (one Claude call). null = no chart found.
+export async function readChart(client: Anthropic, url: string, ours: string[]): Promise<Chart | null> {
+  const [src, more] = await Promise.all([fetchSourceJson(url), chartSources(url)])
+  return extract(client, src, ours, more)
+}
+
+export async function extract(client: Anthropic, src: Awaited<ReturnType<typeof fetchSourceJson>>, ours: string[], more: { tables: SourceTable[]; images: string[] } = { tables: [], images: [] }) {
   const imgs = (src.images || []).map((i) => i.src).filter(Boolean) as string[]
-  // Charts are usually among the last photos: send the first 2 and the last 6
-  const pick = imgs.length <= 8 ? imgs : [...imgs.slice(0, 2), ...imgs.slice(-6)]
+  // Charts are usually among the last photos: send the first 2 and the last 6, after any chart picture from the page
+  const photos = imgs.length <= 8 ? imgs : [...imgs.slice(0, 2), ...imgs.slice(-6)]
+  const pick = [...more.images, ...photos.filter((p) => !more.images.includes(p))].slice(0, 10)
   const text = [
     `Our sizes: ${ours.join(", ")}`,
     `Source title: ${src.title || ""}`,
+    more.tables.length ? `Charts found on the competitor's product page:\n${tablesText(more.tables)}` : "Charts found on the competitor's product page: none",
+    more.images.length ? `The first ${more.images.length} picture(s) are from the page's size chart / size guide.` : "",
     `Source description (HTML):`,
     String(src.body_html || "").slice(0, 12000),
-  ].join("\n")
+  ].filter(Boolean).join("\n")
   const params = {
     model: SIZE_CHART_MODEL,
     max_tokens: 1500,
@@ -77,7 +125,14 @@ export async function extract(client: Anthropic, src: Awaited<ReturnType<typeof 
   const json = out.match(/\{[\s\S]*\}/)?.[0]
   if (!json) return null
   try {
-    return validate(JSON.parse(json), ours)
+    const raw = JSON.parse(json)
+    const chart = validate(raw, ours)
+    if (!chart) return null
+    // Where it came from, for the listing's note
+    const n = Number(String(raw.source || "").match(/Chart (\d+)/i)?.[1])
+    const t = n ? more.tables[n - 1] : undefined
+    chart.source = t ? t.from.replace(/ \(.*\)$/, "") : /photo/i.test(String(raw.source)) ? "a photo" : /description/i.test(String(raw.source)) ? "the description" : undefined
+    return chart
   } catch {
     return null
   }
@@ -128,8 +183,12 @@ export async function writeChart(store: string, gid: string, handle: string, tit
     if (e?.length) throw new Error(e.map((x: { message: string }) => x.message).join("; "))
     return
   }
-  const def = await gql(store, `query($t: String!) { metaobjectDefinitionByType(type: $t) { fieldDefinitions { key } } }`, { t: chartType(store) })
-  const keys = new Set<string>(((def.metaobjectDefinitionByType?.fieldDefinitions || []) as { key: string }[]).map((f) => f.key))
+  const def = await gql(store, `query($t: String!) { metaobjectDefinitionByType(type: $t) { fieldDefinitions { key name required } } }`, { t: chartType(store) })
+  const fieldDefs = (def.metaobjectDefinitionByType?.fieldDefinitions || []) as { key: string; name: string; required: boolean }[]
+  const keys = new Set<string>(fieldDefs.map((f) => f.key))
+  // A required name field of the store's own definition gets the product title (Carter & Collins: "Name can't be
+  // blank" on 2 imports, 17 Dec 2026)
+  const nameKeys = fieldDefs.filter((f) => f.required && f.key !== "title" && (f.key === "name" || /^(name|title)$/i.test(f.name.trim()))).map((f) => f.key)
   const fields = [
     { key: "title", value: title },
     { key: "unit", value: chart.unit },
@@ -137,6 +196,7 @@ export async function writeChart(store: string, gid: string, handle: string, tit
     { key: "rows", value: chart.rows.map((row) => row.join("|")).join("\n") },
     { key: "products", value: JSON.stringify([gid]) },
     ...(advice ? [{ key: "advice", value: JSON.stringify({ type: "root", children: [{ type: "paragraph", children: [{ type: "text", value: advice }] }] }) }] : []),
+    ...nameKeys.map((key) => ({ key, value: title })),
   ].filter((f) => !keys.size || keys.has(f.key))
   const r = await gql(store, `mutation($h: MetaobjectHandleInput!, $m: MetaobjectUpsertInput!) {
       metaobjectUpsert(handle: $h, metaobject: $m) { metaobject { id } userErrors { field message } }
@@ -158,11 +218,11 @@ export async function addSizeChart(store: string, productGid: string, sourceUrl:
     const sizeOpt = prod && (prod.options as { name: string; values: string[] }[]).find((o) => SIZE.test(o.name.trim()))
     if (!prod) return "no size chart: product not found"
     if (!sizeOpt) return "no size chart: no size option"
-    const chart = await extract(new Anthropic(), await fetchSourceJson(sourceUrl), sizeOpt.values)
-    if (!chart) return "no size chart: the competitor page has no readable chart"
+    const chart = await readChart(new Anthropic(), sourceUrl, sizeOpt.values)
+    if (!chart) return "no size chart: the competitor shows no readable chart for this product (checked size-chart apps, page tables, description and photos)"
     if (!useMetafield(store)) await ensureDefinition(store)
     await writeChart(store, productGid, prod.handle, prod.title, chart)
-    return `size chart added (${chart.rows.length} sizes: ${chart.columns.join(", ")}, cm)`
+    return `size chart added (${chart.rows.length} sizes: ${chart.columns.join(", ")}, cm${chart.source ? `; copied from ${chart.source}` : ""})`
   } catch (e) {
     return `no size chart: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
   }
