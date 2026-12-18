@@ -4,6 +4,7 @@ import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FixBanner } from "@/components/FixBanner"
 import { BackcheckPanel } from "@/components/product-actions/BackcheckPanel"
+import { DraftedSpendPanel } from "@/components/product-actions/DraftedSpendPanel"
 import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
 import { SelectionBar, More } from "@/components/Section"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
@@ -608,6 +609,7 @@ export function AlertsTab() {
         </div>
       )}
 
+      <DraftedSpendPanel />
       <BackcheckPanel />
 
       {!loading && visible.length > 0 && <SectionLabel><span title="Google rejections, urgent drafts, ladder steps, drafts, prices; most euros first in each">All fixes, ranked</span></SectionLabel>}
