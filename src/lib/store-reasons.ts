@@ -163,6 +163,8 @@ export function storeReasons(i: ReasonInput): StoreReasons {
   // Short lines in order of weight: [ads result, biggest causes, wasted spend, COGS / not quoted, refunds, few orders]
   const short: { tone: Tone; text: string; rank: number }[] = []
   const brief = (tone: Tone, text: string, rank: number) => short.push({ tone, text, rank })
+  // "(was 2.60x)": the store's own days before, so the causes under it read as what changed since then
+  const was = i.base && i.base.days > 0 && i.base.spend > 0 ? ` (was ${x2(i.base.revenue / i.base.spend)})` : ""
 
   if (i.dayOpen) reasons.push({ tone: "info", text: `Day not over here yet (${i.dayOpen}): orders keep coming in, so the rates below say more than the totals.` })
   if (i.dayOpen) brief("info", `Day not over yet (${i.dayOpen})`, 0)
@@ -174,10 +176,10 @@ export function storeReasons(i: ReasonInput): StoreReasons {
     if (roas < i.be) {
       const needed = i.be * n.spend
       reasons.push({ tone: "bad", text: `Ads didn't pay back: ROAS ${x2(roas)}, break-even ${x2(i.be)}. ${eur(n.spend)} on ads brought ${eur(n.revenue)}; break-even needed ${eur(needed)} (${eur(needed - n.revenue)} short).` })
-      brief("bad", `ROAS ${x2(roas)}, needs ${x2(i.be)} to break even`, 1)
+      brief("bad", `ROAS ${x2(roas)}${was}, needs ${x2(i.be)} to break even`, 1)
     } else {
       reasons.push({ tone: "good", text: `Ads paid back: ROAS ${x2(roas)}, break-even ${x2(i.be)} (${pct((roas / i.be - 1) * 100)}).` })
-      brief("good", `ROAS ${x2(roas)}, above break-even ${x2(i.be)}`, 1)
+      brief("good", `ROAS ${x2(roas)}${was}, above break-even ${x2(i.be)}`, 1)
     }
   }
 
@@ -288,7 +290,8 @@ export function storeReasons(i: ReasonInput): StoreReasons {
   return {
     headline: i.profit >= 0 ? `Made ${eur(i.profit)}${margin}` : `Lost ${eur(-i.profit)}`,
     tone: i.profit >= 0 ? "good" : "bad",
-    main: short.sort((a, b) => a.rank - b.rank).slice(0, MAIN_MAX).map(({ tone, text }) => ({ tone, text })),
+    // "Day not over yet" comes on top of the 4
+    main: short.sort((a, b) => a.rank - b.rank).slice(0, MAIN_MAX + (i.dayOpen ? 1 : 0)).map(({ tone, text }) => ({ tone, text })),
     reasons,
   }
 }

@@ -143,7 +143,7 @@ test("main lines: at most 4 short ones, the result first, then the biggest cause
   })
   const t = r.main.map((x) => x.text)
   assert.ok(t.length <= 4, t.join("\n"))
-  assert.equal(t[0], "ROAS 0.56x, needs 1.87x to break even")
+  assert.equal(t[0], "ROAS 0.56x (was 2.60x), needs 1.87x to break even")
   assert.ok(t.some((x) => x.startsWith("Fewer visitors bought: 0.78% vs 3.09%")), t.join("\n"))
   assert.ok(t.some((x) => x.startsWith("Clicks cost more: €0.88 vs €0.58")), t.join("\n"))
   assert.ok(t.includes("95% of Google spend on products with no sale"), t.join("\n"))
