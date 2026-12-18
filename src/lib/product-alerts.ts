@@ -769,7 +769,9 @@ export const BATCH_OVERRIDE: { day: string; perStore: number } = { day: "2026-12
 export const batchOverrideToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) === BATCH_OVERRIDE.day
 
-export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
+// chartsDoneToday: size chart fixes already applied today per store (they aren't in the feed changes, so the room
+// doesn't count them; they still used a place of today's batch)
+export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0, chartsDoneToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
@@ -778,10 +780,12 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
   for (const a of open) {
     const kind = actionOf(a)
     if (kind === "watch") continue
-    // Size chart labels sit on the product page (metaobject / metafield), not in the Google feed, so they don't use the
-    // store's 15% and all go today (owner, 18 Dec 2026: "size charts can be pushed but not the size format thats
-    // variant"). Size format renames the variants, which Google reads, so it stays inside the 15%.
-    if (kind === "chart") { out.set(a.id, "today"); continue }
+    // Size chart labels sit on the product page (metaobject / metafield), not in the Google feed (owner, 18 Dec 2026:
+    // "size charts can be pushed but not the size format thats variant"). They are planned after the walk: they fill
+    // the places the feed changes leave (owner, 18 Dec 2026: "always between how many we have left for feed %
+    // change"), so a store's batch never has more than its room left. Size format renames the variants, which
+    // Google reads, so it is a feed change like the others.
+    if (kind === "chart") continue
     // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
     const r = room[a.store]
@@ -798,6 +802,20 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     // Owner, 16 Dec 2026 ("put them in Product Actions for today ... do this direct"): a bestseller duplicate that is
     // still a draft goes into TODAY's batch, using the room up to the 20% maximum when the 15% is full
     else if ((kind === "variants" || (kind === "raise" && a.apply?.rule_id === "competitor_price") || a.id.startsWith("dup-live|")) && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
+    else out.set(a.id, "tomorrow")
+  }
+  // Size chart fixes, in the list's order, in the places left: the room the feed changes didn't use, minus the chart
+  // fixes already applied today
+  const places: Record<string, number> = {}
+  for (const a of open) {
+    if (actionOf(a) !== "chart") continue
+    const r = room[a.store]
+    if (!r || !r.limit) { out.set(a.id, "tomorrow"); continue } // room not known (yet): no chart fills a batch blind
+    if (places[a.store] === undefined) {
+      const feedLeft = left[a.store] ?? Math.max(0, batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left)
+      places[a.store] = Math.max(0, feedLeft - chartsDoneToday(a.store))
+    }
+    if (places[a.store] > 0) { out.set(a.id, "today"); places[a.store]-- }
     else out.set(a.id, "tomorrow")
   }
   return out
