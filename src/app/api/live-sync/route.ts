@@ -120,7 +120,11 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     await db.from("sync_status").upsert({ key, ran_at: startedAt, ok: false, result: { error: msg } }, { onConflict: "key" })
-    if (what === "google") await recordRun("google-ads-api", false, msg).catch(() => null)
+    if (what === "google") {
+      // The reads used today also on a failed run (the sidebar line shows it either way)
+      const used = await googleReadsToday().catch(() => null)
+      await recordRun("google-ads-api", false, msg, used == null ? null : `${used} of ${GOOGLE_DAILY_READS} Google Ads reads used today`).catch(() => null)
+    }
     return NextResponse.json({ error: msg }, { status: 502 })
   }
 }

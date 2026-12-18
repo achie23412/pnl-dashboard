@@ -118,7 +118,9 @@ export function poissonAtMost(k: number, lam: number): number {
 // "Clearly" = less than a 5% chance by luck.
 export function convShift(before: Totals, now: Totals): -1 | 0 | 1 {
   if (before.clicks <= 0 || now.clicks <= 0) return 0
-  const expected = (now.clicks * before.conversions) / before.clicks
+  // No conversions before: a rate of 0.5 per (clicks + 1) instead of 0, so one sale on a few clicks isn't "clearly more"
+  // (review, 18 Dec 2026: 0 from 15 clicks, then 1 from 3 read as "our new prices worked")
+  const expected = now.clicks * (before.conversions > 0 ? before.conversions / before.clicks : 0.5 / (before.clicks + 1))
   const got = Math.round(now.conversions)
   if (expected > 0 && poissonAtMost(got, expected) < 0.05) return -1
   if (got > 0 && 1 - poissonAtMost(got - 1, expected) < 0.05) return 1
@@ -194,19 +196,26 @@ function changeReasons(c: StoreChanges, i: ReasonInput): Reason[] {
 
 type Shifts = { cpc: number | null; ctr: number | null; cvr: number | null; aov: number | null }
 
-// Our new prices judged on Google's conversions per product: -1 clearly fewer, +1 clearly more, 0 no clear change, with
-// the rates; null without Google clicks on both sides
+// Our new prices judged on Google's conversions per product: shift -1 clearly fewer, +1 clearly more, 0 no clear
+// change; held = the products we didn't change are known and didn't move (null = no data on them); null without
+// Google clicks on both sides
 function priceVerdict(c: StoreChanges | null | undefined) {
   const p = c?.priced
   if (!p || p.before.clicks <= 0 || p.now.clicks <= 0) return null
   const shift = convShift(p.before, p.now)
-  const day = c!.unchanged ? convShift(c!.unchanged.before, c!.unchanged.now) : 0
-  return { shift: shift !== day ? shift : 0, now: per100(p.now) ?? 0, before: per100(p.before) ?? 0, products: p.products }
+  const u = c!.unchanged
+  const day = u ? convShift(u.before, u.now) : null
+  // the products we didn't change moved the same way: it was the day, not our prices
+  const same = day !== null && day !== 0 && shift === day
+  return { shift: same ? 0 : shift, same, held: day === null ? null : day === 0, now: per100(p.now) ?? 0, before: per100(p.before) ?? 0, products: p.products }
 }
 
 // "Our take" (owner, 18 Dec 2026: "anything that may cause bad roas good roas give your take on it based on all data we
 // have and things we changed or fixed"): one line, from the facts on this card only. Our own changes are named as the
-// cause only when Google's numbers per product show the changed products moved and the products we didn't change didn't.
+// cause only when Google's numbers per product show the changed products moved (and, when known, the products we
+// didn't change didn't). Review of 18 Dec 2026: every kind of change counts (cuts too), "missing" only when Google's
+// per-product numbers really are missing, the last full day when today is too thin, and the result's direction decides
+// the wording.
 function takeOf(i: ReasonInput, roas: number | null, s: Shifts): Reason | null {
   const n = i.now
   const bRoas = i.base && i.base.spend > 0 ? i.base.revenue / i.base.spend : null
@@ -222,30 +231,49 @@ function takeOf(i: ReasonInput, roas: number | null, s: Shifts): Reason | null {
   if (s.aov !== null && Math.abs(s.aov) >= BIG && (s.aov < 0) === down) moves.push({ w: Math.abs(s.aov), text: `${s.aov < 0 ? "smaller" : "bigger"} orders (AOV ${pct(s.aov)})` })
   moves.sort((a, b) => b.w - a.w)
   const top = moves[0]?.text || null
+  const Top = top ? `${top.charAt(0).toUpperCase()}${top.slice(1)}` : null
 
+  // Everything we changed in the days before and today: raises and cuts (latest per product), drafted, put live, and
+  // the other kinds (other price changes, size formats, titles, settings)
   const c = i.changes
-  const raises = (c?.prices || []).filter((p) => p.new > p.old)
-  const avgUp = raises.length ? pct(raises.reduce((a, p) => a + p.pct, 0) / raises.length) : ""
-  const ours = [raises.length ? `${plural(raises.length, "price raise")} (avg ${avgUp})` : "", c?.drafted ? `${c.drafted.products} drafted` : "", c?.live ? `${c.live.products} put live` : ""].filter(Boolean).join(", ")
-  const v = priceVerdict(c) ?? priceVerdict(i.prevDay?.changes)
+  const prices = c?.prices || []
+  const raises = prices.filter((p) => p.new > p.old), cuts = prices.filter((p) => p.new < p.old)
+  const avg = (l: PriceItem[]) => pct(l.reduce((a, p) => a + p.pct, 0) / l.length)
+  const groups = [...(c?.earlier?.groups || []), ...(c?.during?.groups || [])]
+  const count = (k: string[]) => groups.filter((g) => k.includes(g.kind)).reduce((a, g) => a + g.products, 0)
+  const drafted = count(["draft"]), live = count(["live"]), other = count(["price", "sizes", "title", "settings", "other"])
+  const ours = [
+    raises.length ? `${plural(raises.length, "price raise")} (avg ${avg(raises)})` : "",
+    cuts.length ? `${plural(cuts.length, "price cut")} (avg ${avg(cuts)})` : "",
+    drafted ? `${drafted} drafted` : "", live ? `${live} put live` : "", other ? plural(other, "other change") : "",
+  ].filter(Boolean).join(", ")
+
+  // The repriced products: this period's verdict, or the last full day's when this one shows no clear change
+  const vNow = priceVerdict(c), vPrev = priceVerdict(i.prevDay?.changes)
+  const v = vNow && vNow.shift !== 0 ? vNow : vPrev && vPrev.shift !== 0 ? vPrev : vNow ?? vPrev
+  const when = v && v === vPrev && v !== vNow ? `${i.prevDay!.label}: ` : ""
+  const rates = v ? `${v.now.toFixed(1)} vs ${v.before.toFixed(1)} per 100 clicks before` : ""
+  const repriced = v ? `the ${plural(v.products, "repriced product")}` : ""
   let text: string
   let tone: Tone = down ? "bad" : "good"
   if (v && v.shift < 0) {
-    text = `Likely our new prices: the ${plural(v.products, "repriced product")} converted ${v.now.toFixed(1)} vs ${v.before.toFixed(1)} per 100 clicks before, the products we didn't change held`
+    text = `${when}${down ? "Likely our new prices" : "ROAS held up, but our new prices cost sales"}: ${repriced} converted ${rates}${v.held ? ", the products we didn't change held" : ""}`
     tone = "bad"
   } else if (v && v.shift > 0) {
-    text = `Our new prices worked: the ${plural(v.products, "repriced product")} converted ${v.now.toFixed(1)} vs ${v.before.toFixed(1)} per 100 clicks before`
-    tone = "good"
+    text = `${when}${down ? `${Top || "ROAS fell"}, not our new prices` : "Our new prices helped"}: ${repriced} converted ${rates}`
+    tone = down ? "bad" : "good"
+  } else if (v?.same) {
+    text = `${when}Not our new prices: the products we didn't change moved the same way (${repriced} converted ${rates})${top ? `; ${top}` : ""}`
   } else if (v) {
-    text = `Not our new prices: the ${plural(v.products, "repriced product")} converted about as before (${v.now.toFixed(1)} vs ${v.before.toFixed(1)} per 100 clicks)${top ? `; ${top}` : ""}`
+    text = `${when}No clear sign it was our new prices: ${repriced} converted ${rates}${top ? `; ${top}` : ""}`
   } else if (ours) {
-    // The raises count the days before and today; drafted / put live only the days before
     const span = `${i.baseLabel} and ${i.dayOpen ? "today" : n.days === 1 ? "this day" : "this period"}`
-    text = `${top ? `${top.charAt(0).toUpperCase()}${top.slice(1)}` : down ? "ROAS fell" : "ROAS rose"} after our ${ours} in ${span}; Google's numbers per product are missing, so it can't be shown yet whether those products did it`
+    const why = !i.products ? "Google's numbers per product are missing" : "the changed products have too few Google clicks yet"
+    text = `${Top || (down ? "ROAS fell" : "ROAS rose")} after our ${ours} in ${span}; ${why}, so it can't be shown whether those products did it`
   } else if (i.changesKnown) {
     text = `Not from a product change of ours (none in ${i.baseLabel})${top ? `: ${top}` : ""}`
-  } else if (top) {
-    text = `${top.charAt(0).toUpperCase()}${top.slice(1)}`
+  } else if (Top) {
+    text = Top
   } else return null
   // Spend that still leaks to drafted products, and new products that took spend without a sale
   if (c?.drafted && c.drafted.after.spend >= 5) text += `; Google still spent ${eur(c.drafted.after.spend)} on drafted products`

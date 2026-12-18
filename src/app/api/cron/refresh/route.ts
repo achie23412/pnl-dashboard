@@ -11,8 +11,12 @@ import { addUsadropCogs, saveDailyCogs } from "@/lib/pnl-refresh"
 import { cronLogged } from "@/lib/cron-health"
 
 async function liveGoogleFresh(): Promise<boolean> {
-  const { data } = await getServiceClient().from("sync_status").select("ran_at,ok").eq("key", "live-google").maybeSingle()
-  return !!data?.ok && !!data.ran_at && Date.now() - Date.parse(data.ran_at) < 30 * 60_000
+  const { data } = await getServiceClient().from("sync_status").select("ran_at,ok,result").eq("key", "live-google").maybeSingle()
+  if (!data?.ok || !data.ran_at) return false
+  const age = Date.now() - Date.parse(data.ran_at)
+  // A run that claimed the slot but never finished (killed at its 60 s limit) is not fresh (review, 18 Dec 2026)
+  if ((data.result as { running?: boolean } | null)?.running) return age < 2 * 60_000
+  return age < 30 * 60_000
 }
 
 export const maxDuration = 60

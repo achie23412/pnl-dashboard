@@ -256,7 +256,8 @@ export default function DailyReportPage() {
     // Google spend per product on these days (Google Ads API), up to 31 days
     const prodLoad = nDays <= 31
       ? fetch(`/api/ad-performance?view=products&from=${from}&to=${to}&base=${bDays}&r=${encodeURIComponent(lastRefresh || "")}`)
-          .then((r) => (r.ok ? r.json() : silent ? null : { products: [], changes: [] }))
+          // A failed load is no change log: "no change of ours" is only said when the log really came back (review, 18 Dec 2026)
+          .then((r) => (r.ok ? r.json() : silent ? null : { products: [], changes: null }))
           .then((d) => { if (d && !stale()) { setProducts(d.products || []); setChanges(d.changes || []); setChangesRead(Array.isArray(d.changes)) } })
           .catch(() => { if (!silent && !stale()) { setProducts([]); setChanges([]); setChangesRead(false) } })
       : Promise.resolve((setProducts([]), setChanges([]), setChangesRead(false)))

@@ -18,11 +18,21 @@ interface AdPerfRow {
   cpc: number
 }
 
+// Google's rows once an hour (18 Dec 2026: Google's daily limit on reads); Meta and TikTok with every refresh as before
+// (review, 18 Dec 2026: the hourly key had frozen their numbers for up to an hour too)
+const googlePerf = (from: string, to: string) =>
+  unstable_cache(
+    async () =>
+      (await googleAdsDirectConfigured().catch(() => false))
+        ? fetchGooglePerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("google_ads", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []))
+        : fetchWindsor("google_ads", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []),
+    [`ad-perf-google-v1-${from}-${to}-${Math.floor(Date.now() / 3_600_000)}`],
+    { revalidate: 3600 },
+  )()
+
 async function buildAdPerformance(from: string, to: string = from): Promise<AdPerfRow[]> {
   const [google, meta, tiktok] = await Promise.all([
-    (await googleAdsDirectConfigured().catch(() => false))
-      ? fetchGooglePerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("google_ads", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []))
-      : fetchWindsor("google_ads", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []),
+    googlePerf(from, to),
     // Meta from the Marketing API when configured (Windsor if that fails)
     (metaDirectConfigured()
       ? fetchMetaPerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("facebook", ["date", "account_name", "spend", "clicks", "impressions"], from, to))
@@ -155,7 +165,8 @@ export async function GET(req: Request) {
         return NextResponse.json({ from, to, ...view, google_error: e instanceof Error ? e.message : String(e) })
       }
     }
-    const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v4-${from}-${to}-${refreshKey}`], { revalidate: 3600 })
+    // The ad table follows the page's refreshes again (?r=, its Google rows stay hourly through googlePerf)
+    const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v5-${from}-${to}-${searchParams.get("r") || refreshKey}`], { revalidate: 3600 })
     const rows = await cached()
     return NextResponse.json({ date, rows })
   } catch (e) {

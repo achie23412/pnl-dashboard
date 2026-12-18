@@ -249,7 +249,11 @@ test("our take: names our new prices only when the repriced products clearly fel
   assert.match(r.take.text, /^Likely our new prices: the 5 repriced products converted 0\.0 vs 10\.0 per 100 clicks before/)
   // the rest fell the same way: the day, not our prices
   r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: changes({ products: 5, before: T(70, 100, 10), now: T(40, 60, 0) }, { products: 40, before: T(300, 400, 40), now: T(60, 80, 0) }) })
-  assert.match(r.take.text, /^Not our new prices/)
+  assert.match(r.take.text, /^Not our new prices: the products we didn't change moved the same way/)
+  // nothing known about the products we didn't change: no "the rest held" claim
+  r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: changes({ products: 5, before: T(70, 100, 10), now: T(40, 60, 0) }, null) })
+  assert.match(r.take.text, /^Likely our new prices/)
+  assert.doesNotMatch(r.take.text, /held/)
   // no change of ours at all (log read): the biggest move in the result's direction
   r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: null, changesKnown: true })
   assert.match(r.take.text, /^Not from a product change of ours \(none in the 7 days before\): fewer visitors bought \(CVR -67%\)/)
@@ -262,4 +266,22 @@ test("our take: names our new prices only when the repriced products clearly fel
 test("reasons keep their capitals (COGS, not cOGS)", () => {
   assert.equal(whyShort("Price Suggestions: COGS under 28%: steps to 28-32%"), "COGS under 28%: steps to 28-32%")
   assert.equal(whyShort("Product Actions: No sales yet: straight to 28-32%"), "no sales yet: straight to 28-32%")
+})
+
+test("our take (review 18 Dec): cuts count, one sale from nothing isn't 'clearly more', the last full day when today is thin", () => {
+  const T = (spend, clicks, conversions) => ({ spend, clicks, conversions })
+  const now = { days: 1, revenue: 54, orders: 1, spend: 103, sessions: 114, adSpend: 103, clicks: 96, impressions: 6700 }
+  const prev = { days: 7, revenue: 1260, orders: 30, spend: 773, sessions: 1130, adSpend: 773, clicks: 1000, impressions: 85000 }
+  const P = (old, nw) => ({ pid: String(old) + nw, name: "x", old, new: nw, pct: ((nw - old) / old) * 100, at: "2026-12-17T10:00:00Z", reason: null })
+  const empty = { store: "Carter & Collins", during: null, earlier: null, drafted: null, live: null, priced: null, unchanged: null }
+  // only cuts, no Google numbers per product: the cuts are named, not "none"
+  let r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: { ...empty, prices: [P(50, 45), P(80, 72)] }, changesKnown: true })
+  assert.match(r.take.text, /after our 2 price cuts \(avg -10%\)/)
+  assert.match(r.take.text, /Google's numbers per product are missing/)
+  // 0 from 15 clicks, then 1 from 3: no "worked"
+  assert.equal(convShift(T(10, 15, 0), T(2, 3, 1)), 0)
+  // today: 12 clicks, 0 sales (no clear change); the last full day: clearly fewer, and that day is named
+  const priced = (before, nw) => ({ ...empty, prices: [P(40, 48)], priced: { products: 5, before, now: nw }, unchanged: { products: 40, before: T(300, 400, 8), now: T(60, 80, 2) } })
+  r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: priced(T(70, 100, 2), T(10, 12, 0)), prevDay: { label: "17 Dec", changes: priced(T(70, 100, 10), T(40, 60, 0)) } })
+  assert.match(r.take.text, /^17 Dec: Likely our new prices: the 5 repriced products converted 0\.0 vs 10\.0/)
 })

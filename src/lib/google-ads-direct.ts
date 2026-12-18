@@ -117,12 +117,26 @@ const googleDayEnds = () => {
   return amsTime(Date.now() + (((24 - (h % 24)) * 3600 - m * 60 - s) * 1000))
 }
 export async function googleReadsToday(): Promise<number> {
-  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", READS_KEY).maybeSingle()
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", READS_KEY).maybeSingle()
+  if (error) throw new Error(`Google Ads read counter: ${error.message}`)
   const r = (data?.result || {}) as { day?: string; count?: number }
   return r.day === googleDay() ? Number(r.count) || 0 : 0
 }
-async function countRead(spend: boolean) {
-  const used = await googleReadsToday()
+// One count at a time per server (review, 18 Dec 2026: reads in parallel each wrote the same "used + 1", so the counter
+// fell behind); a counter that can't be read is left alone instead of being reset to 1
+let countChain: Promise<unknown> = Promise.resolve()
+function countRead(spend: boolean): Promise<void> {
+  const run = countChain.then(() => countReadNow(spend))
+  countChain = run.catch(() => null)
+  return run
+}
+async function countReadNow(spend: boolean) {
+  let used: number
+  try {
+    used = await googleReadsToday()
+  } catch {
+    return
+  }
   if (used >= HARD_CAP || (!spend && used >= PAGE_CAP)) {
     throw new Error(`Google Ads API: ${used} of ${GOOGLE_DAILY_READS} reads used today${spend ? "" : ", the rest is kept for the live spend sync"}. Back at ${googleDayEnds()} (Amsterdam)`)
   }
