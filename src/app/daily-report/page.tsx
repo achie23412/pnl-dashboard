@@ -20,6 +20,7 @@ import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
 import { storeReasons, COGS_TARGET, COGS_TARGET_STORES, type ProductSpend, type ReasonPeriod, type StoreReasons } from "@/lib/store-reasons"
+import type { StoreChanges } from "@/lib/change-effects"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
@@ -96,6 +97,7 @@ export default function DailyReportPage() {
   // "Why each store did this": the same store's days before (at least 7) and where the Google spend went
   const [base, setBase] = useState<{ rev: RevenueRow[]; sp: SpendRow[]; ses: { store: string; sessions: number; date: string }[]; ad: AdPerfRow[]; rates: EurRates; days: number } | null>(null)
   const [products, setProducts] = useState<(ProductSpend & { store: string })[] | null>(null)
+  const [changes, setChanges] = useState<StoreChanges[]>([])
   // Include or exclude stores: the table, the totals and Ad Performance only count these
   const [fStore, setFStoreState] = useState<FilterValue>(EMPTY_FILTER)
   // remembered in this browser
@@ -249,11 +251,11 @@ export default function DailyReportPage() {
     }).catch(() => {})
     // Google spend per product on these days (Google Ads API), up to 31 days
     const prodLoad = nDays <= 31
-      ? fetch(`/api/ad-performance?view=products&from=${from}&to=${to}&r=${encodeURIComponent(lastRefresh || "")}`)
-          .then((r) => (r.ok ? r.json() : silent ? null : { products: [] }))
-          .then((d) => { if (d && !stale()) setProducts(d.products || []) })
-          .catch(() => { if (!silent && !stale()) setProducts([]) })
-      : Promise.resolve(setProducts([]))
+      ? fetch(`/api/ad-performance?view=products&from=${from}&to=${to}&base=${bDays}&r=${encodeURIComponent(lastRefresh || "")}`)
+          .then((r) => (r.ok ? r.json() : silent ? null : { products: [], changes: [] }))
+          .then((d) => { if (d && !stale()) { setProducts(d.products || []); setChanges(d.changes || []) } })
+          .catch(() => { if (!silent && !stale()) { setProducts([]); setChanges([]) } })
+      : Promise.resolve((setProducts([]), setChanges([])))
     if (!silent) setLoading(false)
     await Promise.all([cogsLoad, adLoad, udLoad, baseLoad, prodLoad])
   }
@@ -449,6 +451,7 @@ export default function DailyReportPage() {
       notBilled: notQuoted ? 0 : s.cogsPending,
       dayOpen: localDate >= from && localDate <= to ? getLocalTime(tz) : null,
       products: products?.find((p) => p.store === s.store) || null,
+      changes: changes.find((c) => c.store === s.store) || null,
     })
   }
   const storeOptions = Array.from(new Set([...STORES.filter((x) => x !== "Overall"), ...revenue.map((r) => r.store), ...spend.map((r) => r.store)]))
@@ -672,7 +675,7 @@ export default function DailyReportPage() {
                 })}
               </div>
               <More label="How this is worked out" className="mt-2 text-[10.5px]">
-                Red = cost us money, green = helped, grey = to know · &quot;The days before&quot; = the same number of days right before this period (at least 7), same store, per day where it&apos;s a total · A change shows from 15% up or down · CPC and CTR come from the ad results below, CVR = orders ÷ visits by real people, AOV = revenue ÷ orders · Products: Google Shopping spend per product with Google&apos;s own conversion count (Google can still add conversions for recent clicks) · Nothing is estimated: orders not quoted or billed yet are named, not filled in
+                Red = cost us money, green = helped, grey = to know · &quot;The days before&quot; = the same number of days right before this period (at least 7), same store, per day where it&apos;s a total · A change shows from 15% up or down · CPC and CTR come from the ad results below, CVR = orders ÷ visits by real people, AOV = revenue ÷ orders · Products: Google Shopping spend per product with Google&apos;s own conversion count (Google can still add conversions for recent clicks) · Our changes: the applied changes from the changes log, on the store&apos;s own day; products with a new price are compared on Google&apos;s clicks and conversions in the 7 days before their change vs this period (products drafted later are left out), drafted products on their Google spend before and after the draft day · Nothing is estimated: orders not quoted or billed yet are named, not filled in
               </More>
             </Panel>
           )}

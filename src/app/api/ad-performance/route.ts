@@ -4,7 +4,9 @@ import { fetchWindsor } from "@/lib/windsor"
 import { metaDirectConfigured, fetchMetaPerformanceDirect } from "@/lib/meta-direct"
 import { googleAdsDirectConfigured, fetchGooglePerformanceDirect, fetchGoogleProductRowsDirect } from "@/lib/google-ads-direct"
 import { tiktokDirectConfigured, fetchTikTokPerformanceDirect } from "@/lib/tiktok-direct"
-import { WINDSOR_ACCOUNT_MAP } from "@/lib/constants"
+import { WINDSOR_ACCOUNT_MAP, STORE_TIMEZONE } from "@/lib/constants"
+import { getServiceClient } from "@/lib/supabase"
+import { summarizeChanges, shiftDay, BEFORE_DAYS, type StoreChanges, type ChangeRow, type ProductDayRow } from "@/lib/change-effects"
 
 interface AdPerfRow {
   store: string
@@ -65,9 +67,41 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
 // Daily Report "Why each store did this": where each store's Google Shopping spend went on these days, per product
 // (variants added up), with Google's own conversion count. Google Ads API only; nothing when it isn't connected.
 interface ProductSpend { store: string; adTz: string | null; spend: number; count: number; zeroSpend: number; zeroCount: number; top: { title: string; spend: number; clicks: number; conversions: number }[] }
-async function buildProductSpend(from: string, to: string): Promise<ProductSpend[]> {
-  if (!(await googleAdsDirectConfigured().catch(() => false))) return []
-  const rows = await fetchGoogleProductRowsDirect(from, to)
+// Google spend per product on these days, plus our own product changes in these days and the baseDays before, with
+// how the changed products did (Google rows from BEFORE_DAYS before the earliest change; change-effects.ts)
+async function buildProductView(from: string, to: string, baseDays: number): Promise<{ products: ProductSpend[]; changes: StoreChanges[] }> {
+  const wideFrom = shiftDay(from, -(baseDays + BEFORE_DAYS))
+  const [allRows, changes] = await Promise.all([
+    (async () => ((await googleAdsDirectConfigured().catch(() => false)) ? fetchGoogleProductRowsDirect(wideFrom, to) : []))(),
+    readChanges(shiftDay(wideFrom, -1)),
+  ])
+  const dayRows: ProductDayRow[] = []
+  for (const r of allRows) {
+    const store = WINDSOR_ACCOUNT_MAP[String(r.account_name)]?.store
+    const pid = String(r.product_item_id || "").match(/^shopify_[a-z]+_(\d+)_/i)?.[1]
+    if (store && pid) dayRows.push({ date: String(r.date), store, pid, spend: Number(r.spend) || 0, clicks: Number(r.clicks) || 0, conversions: Number(r.conversions) || 0 })
+  }
+  return {
+    products: productSpend(allRows.filter((r) => String(r.date) >= from && String(r.date) <= to)),
+    changes: summarizeChanges({ from, to, baseDays, changes, rows: dayRows, tz: STORE_TIMEZONE }),
+  }
+}
+
+// Applied product changes (Product Actions changes log, Google stores) since this day
+async function readChanges(since: string): Promise<ChangeRow[]> {
+  const db = getServiceClient()
+  const out: ChangeRow[] = []
+  for (let at = 0; at < 20000; at += 1000) {
+    const { data, error } = await db.from("feed_changes").select("applied_at, created_at, store, product_id, kind, old_value, new_value, reason")
+      .eq("status", "applied").gte("created_at", `${since}T00:00:00Z`).order("created_at", { ascending: true }).range(at, at + 999)
+    if (error) throw new Error(`Changes log: ${error.message}`)
+    for (const r of data || []) out.push({ at: r.applied_at || r.created_at, store: r.store, product_id: r.product_id, kind: r.kind, old_value: r.old_value, new_value: r.new_value, reason: r.reason })
+    if (!data || data.length < 1000) break
+  }
+  return out
+}
+
+function productSpend(rows: Record<string, unknown>[]): ProductSpend[] {
   const byProduct = new Map<string, { store: string; title: string; spend: number; clicks: number; conversions: number }>()
   const adTz = new Map<string, string>() // Google's days are the ad account's; named when that isn't the store's time zone
   for (const r of rows) {
@@ -108,8 +142,9 @@ export async function GET(req: Request) {
     // ad table changes together with the rest of the Daily Report and shows that refresh's time.
     const refreshKey = searchParams.get("r") || "none"
     if (searchParams.get("view") === "products") {
-      const products = await unstable_cache(() => buildProductSpend(from, to), [`ad-products-v3-${from}-${to}-${refreshKey}`], { revalidate: 3600 })()
-      return NextResponse.json({ from, to, products })
+      const baseDays = Math.min(62, Math.max(7, Number(searchParams.get("base")) || 7))
+      const view = await unstable_cache(() => buildProductView(from, to, baseDays), [`ad-products-v4-${from}-${to}-${baseDays}-${refreshKey}`], { revalidate: 3600 })()
+      return NextResponse.json({ from, to, ...view })
     }
     const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v4-${from}-${to}-${refreshKey}`], { revalidate: 3600 })
     const rows = await cached()

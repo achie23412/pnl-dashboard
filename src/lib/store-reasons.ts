@@ -2,7 +2,9 @@
 // the reason could be we performed this way per store"). Only facts from the page's own numbers: ROAS against
 // break-even, what changed against the store's own days before (cost per click, click rate, conversion rate, order
 // value, spend), where the Google spend went, refunds and costs that aren't final. Nothing is estimated.
-// No "@/" imports: tests/store-reasons.test.mjs loads this file directly.
+// Our own product changes (changes log) are named with how the changed products did (owner, 18 Dec 2026).
+// No "@/" imports: tests/store-reasons.test.mjs loads this file directly (the type import below is erased).
+import type { StoreChanges, ChangeGroup, Totals } from "./change-effects"
 
 // Google stores: COGS target 28-32% of revenue (Kevin's price rule). Same list as GMC_STORES in lib/gmc-health.ts,
 // which can't be loaded in the browser.
@@ -48,6 +50,7 @@ export interface ReasonInput {
   notBilled: number // ShipGoods orders not billed yet: counted at EUR 0
   dayOpen: string | null // local time when the period includes the store's today (day not over)
   products: ProductSpend | null
+  changes?: StoreChanges | null // our product changes in the period and in the days before (change-effects.ts)
 }
 
 export type Tone = "bad" | "good" | "info"
@@ -59,6 +62,56 @@ const pct = (n: number) => `${n > 0 ? "+" : ""}${Math.round(n)}%`
 const x2 = (n: number) => `${n.toFixed(2)}x`
 const change = (a: number, b: number) => (b > 0 ? (a / b - 1) * 100 : null)
 const BIG = 15 // a change counts from 15% up or down
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const conv = (n: number) => `${+n.toFixed(1)} conv.`
+const per100 = (t: Totals) => (t.clicks > 0 ? (t.conversions / t.clicks) * 100 : null)
+
+function groupText(g: ChangeGroup): string {
+  const avg = g.avgPct !== null ? ` (avg ${pct(g.avgPct)})` : ""
+  switch (g.kind) {
+    case "raise": return `${plural(g.products, "price raise")}${avg}`
+    case "lower": return `${plural(g.products, "price cut")}${avg}`
+    case "price": return plural(g.products, "other price change")
+    case "draft": return `${g.products} drafted`
+    case "live": return `${g.products} put live`
+    case "sizes": return plural(g.products, "size format")
+    case "title": return plural(g.products, "title fix", "title fixes")
+    case "settings": return plural(g.products, "product setting")
+    default: return plural(g.products, "other change")
+  }
+}
+const groupsText = (gs: ChangeGroup[]) => gs.map(groupText).join(", ")
+
+// Our own changes and how the changed products did in Google (Google's clicks and conversions per product)
+function changeReasons(c: StoreChanges, i: ReasonInput): Reason[] {
+  const n = i.now
+  const out: Reason[] = []
+  const when = n.days === 1 ? (i.dayOpen ? "today so far" : "on this day") : "in this period"
+  if (c.during) {
+    const t = c.during.firstTime && c.during.lastTime ? (c.during.firstTime === c.during.lastTime ? ` at ${c.during.lastTime}` : ` between ${c.during.firstTime} and ${c.during.lastTime}`) : ""
+    out.push({ tone: "info", text: `We changed ${plural(c.during.products, "product")} ${n.days === 1 ? `on this day${t}` : "in this period"}: ${groupsText(c.during.groups)}.${t ? " Only the hours after a change can show its effect." : ""}` })
+  }
+  if (c.earlier) out.push({ tone: "info", text: `Our changes in ${i.baseLabel}: ${groupsText(c.earlier.groups)} (${plural(c.earlier.products, "product")}).` })
+  const p = c.priced
+  if (p && p.before.clicks + p.now.clicks > 0) {
+    const rn = per100(p.now), rb = per100(p.before)
+    const rate = (r: number | null) => (r === null ? "no clicks" : `${r.toFixed(1)} per 100 clicks`)
+    let text = `The ${plural(p.products, "product")} with a new price: ${conv(p.now.conversions)} from ${p.now.clicks} clicks ${when} (${rate(rn)}) vs ${conv(p.before.conversions)} from ${p.before.clicks} clicks in the 7 days before the change (${rate(rb)})`
+    if (!i.dayOpen && n.days > 0) text += `; Google spend ${eur(p.now.spend / n.days)} vs ${eur(p.before.spend / 7)} a day`
+    // Judged only with enough data: 2+ conversions before and 30+ clicks since
+    const tone: Tone = rn !== null && rb !== null && rb > 0 && p.before.conversions >= 2 && p.now.clicks >= 30 ? (rn < rb * 0.7 ? "bad" : rn > rb * 1.3 ? "good" : "info") : "info"
+    out.push({ tone, text: `${text}.` })
+  }
+  const d = c.drafted
+  if (d && (d.before.spend > 0 || d.after.spend > 0)) {
+    let text = `The ${plural(d.products, "drafted product")} took ${eur(d.before.spend / 7)} a day of Google spend with ${(d.before.conversions / 7).toFixed(1)} conv. a day in the 7 days before the draft.`
+    if (d.after.spend >= 1) text += ` Google still spent ${eur(d.after.spend)} on them after the draft day.`
+    out.push({ tone: d.after.spend >= 5 ? "bad" : "info", text })
+  }
+  const l = c.live
+  if (l) out.push({ tone: l.now.conversions > 0 ? "good" : "info", text: `The ${plural(l.products, "product")} put live: ${eur(l.now.spend)} Google spend and ${conv(l.now.conversions)} ${when}.` })
+  return out
+}
 
 export function storeReasons(i: ReasonInput): StoreReasons {
   const n = i.now
@@ -129,6 +182,9 @@ export function storeReasons(i: ReasonInput): StoreReasons {
   } else if (b) {
     reasons.push({ tone: "info", text: `No sales or ad spend in ${i.baseLabel} to compare with.` })
   }
+
+  // 2b. Our own product changes (changes log)
+  if (i.changes) reasons.push(...changeReasons(i.changes, i))
 
   // 3. Few orders: one order more or less moves ROAS a lot
   if (n.orders > 0 && n.orders <= 3 && n.spend > 0 && aov !== null) {

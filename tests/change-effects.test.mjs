@@ -1,0 +1,85 @@
+// Our product changes per store for "Why each store did this" (src/lib/change-effects.ts). Run: npm test
+// Cases follow the changes log of 18 Dec 2026 (owner's screenshot: 21 changes at 10:46 Amsterdam time).
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { summarizeChanges, kindOf } from "../src/lib/change-effects.ts"
+import { storeReasons, COGS_TARGET } from "../src/lib/store-reasons.ts"
+
+const tz = { "Walsh & Farley": "Europe/Dublin", "Susan & Allen": "America/New_York" }
+const ch = (at, store, pid, kind, o, n, reason = "") => ({ at, store, product_id: pid, kind, old_value: o, new_value: n, reason })
+const day = (date, pid, spend, clicks, conversions, store = "Walsh & Farley") => ({ date, store, pid, spend, clicks, conversions })
+
+test("kinds: raise, cut, unknown price, draft, live, size format", () => {
+  assert.equal(kindOf(ch("", "", "1", "price", "59.95", "64.95")), "raise")
+  assert.equal(kindOf(ch("", "", "1", "price", "64.95", "59.95")), "lower")
+  assert.equal(kindOf(ch("", "", "1", "price", null, "changed in Shopify 14:20 UTC")), "price")
+  assert.equal(kindOf(ch("", "", "1", "draft", "active", "draft")), "draft")
+  assert.equal(kindOf(ch("", "", "1", "publish", "draft", "active")), "live")
+  assert.equal(kindOf(ch("", "", "1", "title", "XXL", "2XL", "Size labels to the store's one size format")), "sizes")
+})
+
+test("today's changes: counted on the store's own day, with the store's time", () => {
+  const changes = [
+    ch("2026-12-18T09:46:36Z", "Walsh & Farley", "1", "price", "59.95", "64.95"),
+    ch("2026-12-18T09:46:36Z", "Walsh & Farley", "2", "price", "39.95", "44.95"),
+    ch("2026-12-18T09:46:36Z", "Walsh & Farley", "3", "draft", "active", "draft"),
+    ch("2026-12-18T09:46:36Z", "Walsh & Farley", "4", "title", "XXL", "2XL", "Size labels to the store's one size format"),
+  ]
+  const [s] = summarizeChanges({ from: "2026-12-18", to: "2026-12-18", baseDays: 7, changes, rows: [], tz })
+  assert.equal(s.during.products, 4)
+  assert.equal(s.during.lastTime, "09:46") // Dublin time
+  assert.deepEqual(s.during.groups.map((g) => [g.kind, g.products]), [["raise", 2], ["draft", 1], ["sizes", 1]])
+  assert.equal(s.during.groups[0].avgPct, 10.4) // +8.3% and +12.5%
+  assert.equal(s.earlier, null)
+})
+
+test("a raise before the period: Google clicks and conversions 7 days before the change vs the period", () => {
+  const changes = [ch("2026-12-14T10:00:00Z", "Walsh & Farley", "1", "price", "40", "50")]
+  const rows = [
+    day("2026-12-06", "1", 100, 100, 9), // 8 days before: outside the 7 days
+    day("2026-12-07", "1", 10, 50, 2), day("2026-12-13", "1", 20, 50, 2), // in the 7 days before
+    day("2026-12-14", "1", 99, 99, 9), // the change day itself: in neither
+    day("2026-12-17", "1", 15, 40, 0),
+  ]
+  const [s] = summarizeChanges({ from: "2026-12-17", to: "2026-12-17", baseDays: 7, changes, rows, tz })
+  assert.deepEqual(s.priced, { products: 1, before: { spend: 30, clicks: 100, conversions: 4 }, now: { spend: 15, clicks: 40, conversions: 0 } })
+  assert.deepEqual(s.earlier.groups, [{ kind: "raise", products: 1, avgPct: 25 }])
+})
+
+test("a raised product drafted later isn't compared; drafted products show the spend after the draft day", () => {
+  const changes = [
+    ch("2026-12-12T10:00:00Z", "Walsh & Farley", "1", "price", "40", "50"),
+    ch("2026-12-13T10:00:00Z", "Walsh & Farley", "1", "draft", "active", "draft"),
+  ]
+  const rows = [day("2026-12-10", "1", 21, 30, 0), day("2026-12-15", "1", 6, 5, 0)]
+  const [s] = summarizeChanges({ from: "2026-12-17", to: "2026-12-17", baseDays: 7, changes, rows, tz })
+  assert.equal(s.priced, null)
+  assert.deepEqual(s.drafted, { products: 1, before: { spend: 21, clicks: 30, conversions: 0 }, after: { spend: 6, clicks: 5, conversions: 0 } })
+})
+
+const base = {
+  now: { days: 1, revenue: 0, orders: 0, spend: 77, sessions: null, adSpend: null, clicks: null, impressions: null },
+  base: null, baseLabel: "the 7 days before", cogs: 0, refunds: 0, refundCount: 0, txnFee: 0, txnRate: 0.06, mbFee: 0, mbRate: 0.1,
+  profit: -85, be: 1.79, cogsTarget: COGS_TARGET, notQuoted: 0, notBilled: 0, dayOpen: "10:13", products: null,
+}
+
+test("reason lines: today's changes, earlier changes and the raised products", () => {
+  const r = storeReasons({
+    ...base,
+    changes: {
+      store: "Walsh & Farley",
+      during: { products: 12, groups: [{ kind: "raise", products: 9, avgPct: 11.2 }, { kind: "draft", products: 1, avgPct: null }, { kind: "sizes", products: 1, avgPct: null }], firstTime: "09:46", lastTime: "09:46" },
+      earlier: { products: 40, groups: [{ kind: "raise", products: 30, avgPct: 9 }, { kind: "live", products: 10, avgPct: null }], },
+      priced: { products: 30, before: { spend: 300, clicks: 600, conversions: 12 }, now: { spend: 40, clicks: 80, conversions: 0 } },
+      drafted: null,
+      live: { products: 10, now: { spend: 8, clicks: 10, conversions: 0 } },
+    },
+  })
+  const t = r.reasons.map((x) => x.text)
+  assert.ok(t.includes("We changed 12 products on this day at 09:46: 9 price raises (avg +11%), 1 drafted, 1 size format. Only the hours after a change can show its effect."), t.join("\n"))
+  assert.ok(t.includes("Our changes in the 7 days before: 30 price raises (avg +9%), 10 put live (40 products)."), t.join("\n"))
+  const p = r.reasons.find((x) => x.text.startsWith("The 30 products with a new price"))
+  assert.equal(p.text, "The 30 products with a new price: 0 conv. from 80 clicks today so far (0.0 per 100 clicks) vs 12 conv. from 600 clicks in the 7 days before the change (2.0 per 100 clicks).")
+  assert.equal(p.tone, "bad") // 0 vs 2 per 100 clicks, 12 conversions before, 80 clicks since
+  assert.ok(t.includes("The 10 products put live: €8 Google spend and 0 conv. today so far."))
+})
