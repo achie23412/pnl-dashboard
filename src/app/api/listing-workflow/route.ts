@@ -121,6 +121,18 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ alternatives: [], error: e instanceof Error ? e.message : String(e) })
     }
   }
+  // ?brief=1: every job's store, product link, status and source title, without the Shopify sync (Full process: a
+  // product picked for one store isn't listed again in a store that already has it in the Product Importer)
+  if (req.nextUrl.searchParams.get("brief")) {
+    const brief: { store: string; source_url: string; status: string; title: string | null }[] = []
+    for (let from = 0; from < 10000; from += 1000) {
+      const { data: page, error } = await db.from("listing_jobs").select("store,source_url,status,title:before->>title").order("id", { ascending: false }).range(from, from + 999)
+      if (error) return NextResponse.json({ error: `listing_jobs: ${error.message}` }, { status: 500 })
+      brief.push(...((page || []) as unknown as typeof brief))
+      if (!page || page.length < 1000) break
+    }
+    return NextResponse.json({ jobs: brief })
+  }
   // All jobs (was capped at 300), newest first
   const data: Job[] = []
   for (let from = 0; ; from += 1000) {

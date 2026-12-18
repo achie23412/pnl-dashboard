@@ -12,7 +12,7 @@
 //    sells hard, and inside a type the gender that sells goes first (Kevin, 15 Dec 2026)
 import { useEffect, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
-import { tokenize, detectCategory, type OppStatus } from "@/lib/opportunity-engine"
+import { tokenize, detectCategory, signature, catalogueMatch, type OppStatus } from "@/lib/opportunity-engine"
 import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-keywords"
 import { salesMix, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
 import { SalesMixTable } from "@/components/SalesMixTable"
@@ -289,24 +289,34 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
 
 type CatalogRow = { product_name: string; store: string; ad_spend: number | null; sales_revenue: number; units_sold: number; eur?: { revenue: number; ad_spend: number | null; profit: number | null } | null }
 type LiveRow = { store: string; title: string; productType: string }
+type JobBrief = { store: string; source_url: string; status: string; title: string | null }
+const normUrl = (u: string | null | undefined) => (u || "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/, "")
 
 // The planner's picks for one store, every pick's product page checked live (owner, 17 Dec 2026: "why did you choose
 // these two if they're unavailable"). A product no competitor sells any more is set to Rejected on the server and the
 // next best candidate takes its place; repeated until every pick is checked. amount: exactly this many (Refill in the
 // Product Importer: "add the rest till we have enough for the batches we wanted"), else the days' capacity.
-export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: number; windowEnd?: string; amount?: number; onStep?: (t: string) => void }): Promise<Plan> {
+// shared (owner + Kevin, 18 Dec 2026: "if a product is good for multiple stores list them on multiple if it makes
+// sense"; Kevin: "why list 10 other products on Walsh than US, a cardigan is a cardigan"): ideas already picked for
+// another store in this run. They may go in this store too, when this store's own plan gives their type and gender a
+// place and the store doesn't have the product yet; inside a type they go first. One USAdrop quote then covers every
+// store (the quote is per product, with a price per country). checked: links already checked live in this run.
+export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: number; windowEnd?: string; amount?: number; onStep?: (t: string) => void; shared?: Map<number, string>; checked?: Set<number> }): Promise<Plan> {
   const { opps, store, days } = a
   const step = a.onStep || (() => {})
   const to = new Date().toISOString().slice(0, 10)
   // Last 30 days: the catalog's default window, kept warm by the hourly job (was 31 days, a separate ~30 s build)
-  const [catRes, liveRes, seasonRes] = await Promise.all([
+  const [catRes, liveRes, seasonRes, jobRes] = await Promise.all([
     fetch(`/api/product-catalog?store=all`).then((r) => r.json()).catch(() => null),
     fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
     fetch(`/api/season?country=${PLANNER_STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
+    a.shared?.size ? fetch(`/api/listing-workflow?brief=1`).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
   ])
-  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [] }
+  // Without the Product Importer's list, no product is shared into this store: a draft there can't be ruled out
+  if (a.shared?.size && !Array.isArray(jobRes?.jobs)) throw new Error("The Product Importer's list didn't load, so it can't be checked which products this store already has. Nothing was picked; try again.")
+  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [], shared: a.shared, jobs: (jobRes?.jobs || []) as JobBrief[] }
   const gone = new Map<number, string>()
-  const ok = new Set<number>()
+  const ok = new Set<number>(a.checked || [])
   let unclear = 0
   let p = makePlan({ opps, ...base })
   for (let round = 0; round < 6; round++) {
@@ -329,7 +339,7 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   return p
 }
 
-function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[] }): Plan {
+function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[]; shared?: Map<number, string>; jobs?: JobBrief[] }): Plan {
   const seasonOf = new Map(a.seasons.map((x) => [x.category, x]))
   const notes0: string[] = []
   if (!a.seasons.length) notes0.push("No season data for this market (upload a Keyword Planner file on Seasons). Season timing is not used this time.")
@@ -343,14 +353,27 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const capacity = PUBLISH_PER_DAY * days
   const pipeline = opps.filter((o) => o.target_store === store && PIPELINE.includes(o.status)).length
 
-  // Candidates: open, for this store (or unassigned but in its market), not already in the store
-  const cands = opps.filter((o) =>
+  // Candidates: open, for this store (or unassigned but in its market), not already in the store. Plus the ideas picked
+  // for another store in this run (shared) that this store doesn't have yet (same similarity check as Product Ideas,
+  // against this store's products in Shopify)
+  // This store's products: live (public feed) + every listing in the Product Importer (drafts, being written), by link
+  // and by title
+  const storeJobs = (a.jobs || []).filter((j) => j.store === store && j.status !== "rejected" && j.status !== "error")
+  const jobLinks = new Set(storeJobs.map((j) => normUrl(j.source_url)))
+  const inStore = [
+    ...a.live.filter((l) => l.store === store).map((l) => ({ store, shopify_product_id: "", title: l.title, product_type: l.productType || null })),
+    ...storeJobs.filter((j) => j.title).map((j) => ({ store, shopify_product_id: "", title: j.title!, product_type: null })),
+  ]
+  const isShared = (o: PlannerOpp) => !!a.shared?.has(o.id)
+  const sharedIn = opps.filter((o) => isShared(o) && !!o.category && isFashion(o.category) && !jobLinks.has(normUrl(a.shared!.get(o.id))) && !catalogueMatch(signature(o.title), o.category, inStore, store))
+  const cands = [...sharedIn, ...opps.filter((o) =>
+    !isShared(o) &&
     (o.status === "new" || o.status === "under_review") &&
     (o.target_store === store || (!o.target_store && o.markets.some((m) => markets.includes(m)))) &&
     !o.catalogue_match &&
     !!o.category && isFashion(o.category) &&
     (o.priority === "high" || o.priority === "medium"),
-  )
+  )]
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
   if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Run a new competitor scan to find more.`) }
@@ -480,6 +503,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
       const ux = rk(x)
       const uy = rk(y)
       return ux - uy
+        || (isShared(y) ? 1 : 0) - (isShared(x) ? 1 : 0) // already picked for another store: one quote for both
         || pr[x.priority || "low"] - pr[y.priority || "low"]
         || (y.commercial_score || 0) - (x.commercial_score || 0)
         || (y.evidence_score || 0) - (x.evidence_score || 0)
@@ -549,6 +573,8 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
 
   const women = picks.filter((p) => p.gender === "women").length
   const men = picks.filter((p) => p.gender === "men").length
+  const sharedPicks = picks.filter(isShared).length
+  if (a.shared?.size) notes.push(`${sharedPicks} of ${picks.length} are products already picked for another store in this run (${sharedIn.length} of ${a.shared.size} fit ${store}: not in the store yet, and their type has a place here). One USAdrop quote covers them in every store.`)
   if (picks.length) notes.push(`Mix: ${women} women · ${men} men · ${picks.length - women - men} unisex/unknown. ${picks.filter((p) => p.launch_by && p.launch_by >= today && p.launch_by <= windowEnd).length} have a season deadline in this period (they go first inside their type).`)
 
   return { store, days, capacity, pipeline, available, amount, cats, picks, notes, mix }

@@ -92,7 +92,11 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
       let ideas: { opportunities?: PlannerOpp[]; error?: string } = {}
       try { ideas = JSON.parse(text) } catch { throw new Error("Product Ideas didn't load (the database may be busy). Nothing was changed; try again in a minute.") }
       if (!Array.isArray(ideas.opportunities)) throw new Error(`Product Ideas didn't load: ${ideas.error || "no list"}. Nothing was changed.`)
-      const taken = new Set<number>() // one idea goes to one store in a run
+      // An idea picked for one store may go in the next stores too, where their own plan gives it a place and they don't
+      // have it yet (owner + Kevin, 18 Dec 2026: "if a product is good for multiple stores list them on multiple";
+      // one USAdrop quote then covers every store). shared: idea → its checked product link
+      const shared = new Map<number, string>()
+      const tried = new Set<number>() // picked for a store but not sent (gone at the competitor): not tried again
       const today = new Date().toISOString().slice(0, 10)
       for (const st of stores) {
         // Batches are NEW products on top of what's already coming (owner, 17 Dec 2026: 1 batch made nothing because
@@ -103,19 +107,31 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           if (!wanted) { await post({ action: "add", store: st, items: [], picked: 0, waiting, wanted: 0, note: `Already round: ${waiting} coming (${waiting / PUBLISH_PER_DAY} full day${waiting === PUBLISH_PER_DAY ? "" : "s"} of ${PUBLISH_PER_DAY}).` }); continue }
           const dates = publishDates(today, Math.ceil((waiting + wanted) / PUBLISH_PER_DAY), [0, 1, 2, 3, 4, 5, 6])
           setPlanning(`${st}: picking ${wanted} new products…`)
-          const opps = ideas.opportunities.filter((o) => !taken.has(o.id))
-          const plan = await pickChecked({ opps, store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount: wanted, onStep: (t) => setPlanning(`${st}: ${t}`) })
+          const opps = ideas.opportunities.filter((o) => !tried.has(o.id) || shared.has(o.id))
+          const plan = await pickChecked({ opps, store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount: wanted, shared, checked: new Set(shared.keys()), onStep: (t) => setPlanning(`${st}: ${t}`) })
           const note = plan.notes.slice(0, 3).join(" ")
           if (!plan.picks.length) { await post({ action: "add", store: st, items: [], picked: 0, waiting, wanted, note: `No strong candidates left for this store. ${note}`.trim() }); continue }
-          setPlanning(`${st}: approving ${plan.picks.length}…`)
-          const ap = await postJ("/api/opportunities/bulk", { ids: plan.picks.map((p) => p.id), to: "approved", target_store: st })
-          const approved = ((ap.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
-          if (!approved.length) throw new Error(`Not approved: ${(ap.results || [])[0]?.error || ap.error || "no answer"}`)
-          setPlanning(`${st}: sending ${approved.length} to the Product Importer…`)
-          const sent = await postJ("/api/opportunities/to-importer", { ids: approved })
-          const links = ((sent.byStore || {})[st] || []) as { id: number; url: string }[]
-          if (!links.length) throw new Error(`Not sent: ${((sent.results || []) as { ok: boolean; error?: string }[]).find((r) => !r.ok)?.error || sent.error || "no answer"}`)
-          for (const p of plan.picks) taken.add(p.id)
+          // Picks already sent for another store this run: same product link, no new approval (the idea stays on its
+          // first store); the rest are approved for this store and sent as before
+          for (const p of plan.picks) tried.add(p.id)
+          const reuse = plan.picks.filter((p) => shared.has(p.id)).map((p) => ({ id: p.id, url: shared.get(p.id)! }))
+          const fresh = plan.picks.filter((p) => !shared.has(p.id))
+          let links: { id: number; url: string }[] = [...reuse]
+          let approved: number[] = []
+          if (fresh.length) {
+            setPlanning(`${st}: approving ${fresh.length}…`)
+            const ap = await postJ("/api/opportunities/bulk", { ids: fresh.map((p) => p.id), to: "approved", target_store: st })
+            approved = ((ap.results || []) as { id: number; ok: boolean }[]).filter((r) => r.ok).map((r) => r.id)
+            if (!approved.length && !reuse.length) throw new Error(`Not approved: ${(ap.results || [])[0]?.error || ap.error || "no answer"}`)
+            if (approved.length) {
+              setPlanning(`${st}: sending ${approved.length} to the Product Importer…`)
+              const sent = await postJ("/api/opportunities/to-importer", { ids: approved })
+              const got = ((sent.byStore || {})[st] || []) as { id: number; url: string }[]
+              if (!got.length && !reuse.length) throw new Error(`Not sent: ${((sent.results || []) as { ok: boolean; error?: string }[]).find((r) => !r.ok)?.error || sent.error || "no answer"}`)
+              links = [...links, ...got]
+              for (const l of got) shared.set(l.id, l.url)
+            }
+          }
           // Go-live days, as the planner spreads them (deadlines first, a mix of types each day, 10 a day)
           const sentIds = new Set(links.map((l) => l.id))
           const sched = spreadOver(plan.picks.filter((p) => sentIds.has(p.id)), dates, waiting)
@@ -123,8 +139,8 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           const title = new Map(plan.picks.map((p) => [p.id, p.title]))
           const items = links.map((l) => ({ opp_id: l.id, url: l.url, title: title.get(l.id) || "", date: dayOf.get(l.id) }))
           await postJ("/api/upload-schedule", { store: st, items: items.filter((i) => i.date).map((i) => ({ opp_id: i.opp_id, title: i.title, date: i.date })) })
-          const dropped = approved.length - links.length
-          await post({ action: "add", store: st, items, picked: plan.picks.length, waiting, wanted, note: [dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", plan.picks.length < wanted ? note : ""].filter(Boolean).join(" ") })
+          const dropped = approved.length - (links.length - reuse.length)
+          await post({ action: "add", store: st, items, picked: plan.picks.length, waiting, wanted, note: [reuse.length ? `${reuse.length} also picked for another store (one quote for both).` : "", dropped ? `${dropped} not sent (no competitor sells it any more: set to Rejected).` : "", plan.picks.length < wanted ? note : ""].filter(Boolean).join(" ") })
         } catch (e) {
           await post({ action: "add", store: st, items: [], picked: 0, wanted, error: e instanceof Error ? e.message : String(e) }).catch(() => null)
         }

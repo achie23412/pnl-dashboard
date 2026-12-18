@@ -14,6 +14,7 @@ import {
 } from "@/lib/product-quotes"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
 import { countryColumns } from "@/lib/quote-countries"
+import { quoteRowsToAdd } from "@/lib/quote-rows"
 
 export const QUOTE_SHEET_ID = (process.env.USADROP_QUOTE_SHEET_ID || "1MdbTjx5THCWmCJWjIsJ51ufnDGF1HGTcPLxaSdAiZL4").trim()
 export const QUOTE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${QUOTE_SHEET_ID}/edit?gid=0#gid=0`
@@ -79,15 +80,10 @@ function priceOf(cell: string): { usd: number | null; problem?: string } {
 
 const amsterdamDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
 
-// Add rows for products that aren't in the sheet yet (same link + country). Returns what was added, or why it couldn't.
+// Add rows for products that aren't in the sheet yet: one row per product, whatever the number of stores it's listed in
+// (quote-rows.ts, 18 Dec 2026). Returns what was added, or why it couldn't.
 export async function addToQuoteSheet(items: { link: string; country: string }[]): Promise<{ added: number; missing: { link: string; country: string }[]; error?: string }> {
-  const have = new Set((await readQuoteSheet()).map((r) => `${normLink(r.link)}|${r.country === "GB" ? "UK" : r.country}`))
-  const seen = new Set<string>()
-  const missing = items.filter((it) => {
-    const k = `${normLink(it.link)}|${it.country}`
-    if (have.has(k) || seen.has(k)) return false
-    seen.add(k); return true
-  })
+  const missing = quoteRowsToAdd(await readQuoteSheet(), items)
   if (!missing.length) return { added: 0, missing: [] }
   try {
     const token = await googleToken("https://www.googleapis.com/auth/spreadsheets")
