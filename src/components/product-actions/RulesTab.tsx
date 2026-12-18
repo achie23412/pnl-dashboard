@@ -10,7 +10,7 @@ import { More } from "@/components/Section"
 import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, productStatuses, alertState, LIFE_FROM, type AlertInput, type ProductFacts } from "@/lib/product-alerts"
+import { buildAlerts, productStatuses, alertState, LIFE_FROM, type AlertInput, type PriceChangeInput, type ProductFacts } from "@/lib/product-alerts"
 import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 
@@ -165,9 +165,11 @@ export function RulesTab() {
       loadWindow(day(59), day(0)).catch(() => null),
       loadWindow(day(89), day(0)).catch(() => null),
       fetch("/api/listings", { cache: "no-store" }).then((r) => r.json()).then((j) => ((j.listings || []) as { store: string; id: number; title: string; publishedAt?: string }[]).filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! }))).catch(() => undefined),
+      // Price changes: a review-rule draft waits 7 days after one (same answer as Product Actions)
+      fetch("/api/product-actions/changes?days=30", { cache: "no-store" }).then((r) => r.json()).then((j) => (j.rows || []) as PriceChangeInput[]).catch(() => [] as PriceChangeInput[]),
     ])
-      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live]) => {
-        const extra = { life: life?.products, d60: d60?.products, d90: d90?.products, live } as unknown as Partial<AlertInput>
+      .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges]) => {
+        const extra = { life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges } as unknown as Partial<AlertInput>
         const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips, extra)
         setProducts(rated)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))

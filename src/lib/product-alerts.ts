@@ -46,18 +46,32 @@ export interface AlertInput {
   // Season of the product's clothing type in the store's market (Seasons page, Keyword Planner data). Kevin (Slack,
   // 14 Dec 2026): a selling product under ROAS 1.9 is better drafted when it's no longer seasonal or searches fall.
   season?: (store: string, title: string) => SeasonHint | null
+  // Applied changes of the last 30 days (Product Actions → changes): the price ones hold a review-rule draft for 7 days
+  priceChanges?: PriceChangeInput[]
+  now?: string // tests: the moment the 7-day wait is counted from (default: now)
 }
+
+export interface PriceChangeInput { store: string; product_id: string | null; at: string; kind: string; old_value?: string | null; new_value?: string | null }
+
+// Owner, 18 Dec 2026 ("Yes, make both", after C&C's Stand Collar Coat, Lace Up Boots and Waffle Knit Tracksuit were
+// drafted 3-6 days after a price raise): a draft that only Kevin's review rule asks for (season over) waits until the
+// product's last price change has had its 7 days, so the price test finishes first (Kevin's 7-day wait). SOP hard
+// rules 1-5 still draft any day (SOP: "no exceptions").
+export const PRICE_WAIT_DAYS = 7
 
 export interface SeasonHint { category: string; status: string; growth: number } // growth: next month's searches vs this month
 
-// Season over (phase out / off-season), or past its peak with next month's searches 30%+ lower. Evergreen and
-// in-season types (list now / indexing / push budget) never count.
+// Season over: off-season, or phase out / past its peak with next month's searches 30%+ lower. Evergreen and in-season
+// types (list now / indexing / push budget) never count.
 export const SEASON_FALL = -0.3
 export function seasonOver(h: SeasonHint | null | undefined): string | null {
   if (!h) return null
   const pct = `${Math.round(h.growth * 100)}%`
-  if (h.status === "phase_out" || h.status === "off_season") return `${h.category}: ${h.status === "phase_out" ? "phase out" : "off-season"} in this market (Seasons page), searches next month ${pct} vs this month`
-  if (h.status === "at_peak" && h.growth <= SEASON_FALL) return `${h.category}: past its peak, searches next month ${pct} vs this month (Seasons page)`
+  if (h.status === "off_season") return `${h.category}: off-season in this market (Seasons page), searches next month ${pct} vs this month`
+  // Phase out (the 2 months after the search peak) counts only with the same 30%+ fall as "at peak" (owner, 18 Dec
+  // 2026: UK Coats & Jackets were "phase out" in December with January searches only 20% lower, which drafted C&C's
+  // Stand Collar Coat with 6 sales)
+  if ((h.status === "phase_out" || h.status === "at_peak") && h.growth <= SEASON_FALL) return `${h.category}: ${h.status === "phase_out" ? "season ending" : "past its peak"}, searches next month ${pct} vs this month (Seasons page)`
   return null
 }
 
@@ -280,10 +294,13 @@ function index(list: WindowProduct[]) {
 // Coach Kevin: a product that sells is never drafted for its ROAS (1.9+ since 9 Dec; under 1.9 since 14 Dec = price
 // change or duplicate instead). Only SOP rules 1, 2, 3 and 5 draft.
 export const KEVIN_ROAS = 1.9
-// Owner, 14 Dec 2026: "only look past the ROAS when it has 3+ sales". A product only counts as SELLING (Kevin's rule:
-// price change or duplicate, never a draft) with 3 or more sales in the last 30 days. Under 3 the ROAS decides: under
-// 1.9 with spend at the threshold (or a lifetime ROAS under 1) it's drafted (rule id r12).
-export const SELLS_MIN_UNITS = 3
+// A product SELLS (Kevin's rule: price change or duplicate, never a draft) with 1+ sale in the last 30 days. Owner,
+// 18 Dec 2026: "i think we should remove the 3 sales thing ... we may should have changed pricing for these that got
+// sales but roas to low" (replaces the owner's 14 Dec "3+ sales"). Kevin (Slack, 14 Dec 2026, on products with sales
+// under ROAS 1.9): "Ik zou die op beginnende stores niet draften / En je kan duplicaten / En of prijs aanpassen mits
+// mogelijk". A product that sold before but not in the last 30 days, with ROAS since live under 1 on €50+, is still
+// drafted (SOP rule 4, rule id r12).
+export const SELLS_MIN_UNITS = 1
 
 const SINCE_LIVE_CAVEAT =
   "The SOP counts since the product went live; the full history didn't load, so this uses the last 30 days."
@@ -311,6 +328,26 @@ export function buildAlerts(input: AlertInput): Alert[] {
     if (clicks > 0 && spend / clicks > st.spend_threshold / 30) storeCpcHigh.add(st.store)
   }
 
+  // Newest real price change per product (same price before and after = a variant or compare-at fix, not a new price)
+  const nowMs = input.now ? Date.parse(input.now) : Date.now()
+  const lastPrice = new Map<string, string>()
+  for (const c of input.priceChanges || []) {
+    if (c.kind !== "price" || !c.product_id || !c.at) continue
+    if (c.old_value != null && c.new_value != null && Number(c.old_value) === Number(c.new_value)) continue
+    const k = `${c.store}|${c.product_id}`
+    if (!lastPrice.has(k) || c.at > (lastPrice.get(k) as string)) lastPrice.set(k, c.at)
+  }
+  // The price change a review-rule draft still waits for (null = none in the last 7 days)
+  const priceWait = (p: WindowProduct): string | null => {
+    let at: string | null = null
+    for (const pid of p.product_ids || []) {
+      const t = lastPrice.get(`${p.store}|${pid}`)
+      if (t && (!at || t > at)) at = t
+    }
+    return at && Date.parse(at) + PRICE_WAIT_DAYS * DAY > nowMs ? at : null
+  }
+  const dayLabel = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
+
   // Every product with spend or sales since live (or in the 30 days when the history didn't load)
   const pool = input.life && input.life.length ? input.life : input.d30
   for (const lp of pool) {
@@ -335,6 +372,17 @@ export function buildAlerts(input: AlertInput): Alert[] {
     const roas7 = r7?.roas ?? null
     const base = { store: p.store, product: p.product_name, product_ids: p.product_ids }
     const id = (r: string) => `${key(p)}|${r}`
+    // A review-rule draft for a product whose price changed under 7 days ago: shown, not drafted, until the wait is over
+    const changedAt = priceWait(p)
+    const holdDraft = (rule: string, why: string[]) => {
+      const from = Date.parse(changedAt as string), until = from + PRICE_WAIT_DAYS * DAY
+      alerts.push({
+        ...base, id: id("wait"), severity: "info", rule: "Price test (7 days)", issue: `${rule}, but its price changed on ${dayLabel(from)}`,
+        why: [...why, `Drafts from this rule wait 7 days after a price change, until ${dayLabel(until)} (Kevin's price test)`],
+        fix: `Keep it live. Checked again on ${dayLabel(until)}: still under the line then = draft.`,
+        caveat: lifeCaveat,
+      })
+    }
 
     // Rule 1: no sale since live, spend since live >= threshold
     if (lifeUnits === 0 && lifeSpend >= th) {
@@ -350,10 +398,10 @@ export function buildAlerts(input: AlertInput): Alert[] {
     // is not drafted on a beginning store: price change and/or duplicate instead (owner: this covers rule 4 too).
     if (lifeUnits > 0 && lifeSpend >= 50 * eur && lifeRoas != null && lifeRoas < 1 && p.units_sold < SELLS_MIN_UNITS) {
       alerts.push({
-        ...base, id: id("r12"), severity: "critical", rule: "Under 3 sales, ROAS too low", issue: "Loses money on ads, under 3 sales in 30 days",
+        ...base, id: id("r12"), severity: "critical", rule: "Drafting SOP rule 4", issue: "Loses money on ads, no sale in 30 days",
         why: [
           `${money(lifeSpend, cur)} spend since live, ${money(lifeRev, cur)} revenue, ROAS since live ${x(lifeRoas)} (below 1.00x)`,
-          `${p.units_sold} sold in 30 days: under 3, so it doesn't count as selling (owner, 14 Dec) and the ROAS decides`,
+          "No sale in the last 30 days, so it doesn't count as selling (Kevin's price-or-duplicate rule is for products that sell)",
         ],
         fix: "Draft the product.",
         caveat: lifeCaveat,
@@ -364,6 +412,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
     // its searches fall. Checked where rule 4 and the coach rule below would say "price / duplicate".
     const seasonWhy = seasonOver(input.season?.(p.store, p.product_name))
     const seasonDraft = (roasLine: string) => {
+      if (changedAt) { holdDraft("Season over", [roasLine, `${p.units_sold} sold in 30 days`, seasonWhy as string]); return }
       alerts.push({
         ...base, id: id("r13"), severity: "warning", rule: "Season over (Kevin)", issue: "Sells under ROAS 1.9, but its season is over or searches are falling",
         why: [roasLine, `${p.units_sold} sold in 30 days`, seasonWhy as string],
@@ -405,18 +454,6 @@ export function buildAlerts(input: AlertInput): Alert[] {
     // Coach Kevin (Slack, 14 Dec 2026, replaces his 9 Dec "draft under 1.9"): a product that SELLS but runs under
     // ROAS 1.9 is not drafted on a beginning store. Change the price where possible, and/or duplicate it, and read the
     // 7 / 14 / 30-day and all-time ROAS to decide (ROAS trend tab). SOP rules 1, 2, 3 and 5 still draft.
-    if (p.units_sold > 0 && p.units_sold < SELLS_MIN_UNITS && spend >= th && roas30 != null && roas30 < KEVIN_ROAS) {
-      alerts.push({
-        ...base, id: id("r12"), severity: "warning", rule: "Under 3 sales, ROAS too low", issue: `Under 3 sales and 30-day ROAS under ${KEVIN_ROAS.toFixed(1)}`,
-        why: [
-          `ROAS 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${x(roas30)} · all-time ${lifeRoas != null ? x(lifeRoas) : "—"}`,
-          `${p.units_sold} sold, ${money(spend, cur)} spend and ${money(p.sales_revenue, cur)} revenue in 30 days: under 3 sales, so the ROAS decides (owner, 14 Dec)`,
-        ],
-        fix: "Draft the product.",
-        caveat: lifeCaveat,
-      })
-      continue
-    }
     if (p.units_sold >= SELLS_MIN_UNITS && spend >= th && roas30 != null && roas30 < KEVIN_ROAS && seasonWhy) {
       seasonDraft(`ROAS 7d ${roas7 != null ? x(roas7) : "—"} · 14d ${roas14 != null ? x(roas14) : "—"} · 30d ${x(roas30)} · all-time ${lifeRoas != null ? x(lifeRoas) : "—"}`)
       continue
@@ -723,7 +760,7 @@ export function duplicateLiveAlerts(changes: DraftedChange[], liveIds: Set<strin
 
 // A logged Product Actions change (drafts, publishes, prices). "Back live" alerts built from these were a one-time
 // clean-up (Kevin, 14 Dec 2026) and were removed by the owner on 15 Dec 2026.
-export interface DraftedChange { at: string; store: string; product: string; product_id: string; kind: string; reason: string; by: string }
+export interface DraftedChange { at: string; store: string; product: string; product_id: string; kind: string; reason: string; by: string; old_value?: string | null; new_value?: string | null }
 // One action per product: drafting beats fixing or repricing it (no point fixing a product that goes offline),
 // fixing a rejection beats a price raise. Returns the alerts to keep, in the order given.
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {

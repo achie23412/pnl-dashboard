@@ -1,0 +1,63 @@
+// Draft rules on Product Actions (buildAlerts / seasonOver in src/lib/product-alerts.ts). Run: npm test
+// Owner, 18 Dec 2026: drafts wait 7 days after a price change, "phase out" only counts at a 30%+ search fall, and the
+// "under 3 sales + ROAS under 1.9" draft is gone (a product with a sale gets a price change or duplicate, Kevin).
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { buildAlerts, seasonOver, actionOf } from "../src/lib/product-alerts.ts"
+
+const STORE = "Carter & Collins"
+const stores = [{ store: STORE, revenue: 0, ad_spend: 0, roas: null, be_roas: null, product_level_spend: true, spend_threshold: 25.15, currency: "GBP" }]
+const wp = (name, pid, units, rev, spend, clicks = 50) => ({ product_name: name, store: STORE, units_sold: units, sales_revenue: rev, ad_spend: spend, ad_clicks: clicks, roas: spend > 0 ? rev / spend : null, be_roas: null, cogs_usd: null, product_ids: [pid] })
+const run = (list, extra = {}, life = list) => buildAlerts({ d30: list, d14: list, d7: [], prev7: [], stores, life, now: "2026-12-18T10:00:00Z", ...extra })
+const codes = (alerts) => alerts.map((a) => a.id.split("|").pop())
+const coat = wp("Men's Stand Collar Coat", "11506157125959", 6, 360, 195.2, 389)
+const ukCoats = (growth, status = "phase_out") => ({ season: () => ({ category: "Coats & Jackets", status, growth }) })
+
+test("season: phase out only counts with a 30%+ fall; off-season always; at peak needs 30%+", () => {
+  assert.equal(seasonOver({ category: "Coats & Jackets", status: "phase_out", growth: -0.2 }), null)
+  assert.match(seasonOver({ category: "Coats & Jackets", status: "phase_out", growth: -0.35 }), /season ending/)
+  assert.match(seasonOver({ category: "Skirts", status: "off_season", growth: 0.1 }), /off-season/)
+  assert.equal(seasonOver({ category: "Knitwear", status: "at_peak", growth: -0.29 }), null)
+  assert.match(seasonOver({ category: "Knitwear", status: "at_peak", growth: -0.3 }), /past its peak/)
+  assert.equal(seasonOver({ category: "Hoodies", status: "push_budget", growth: -0.56 }), null)
+})
+
+test("1-2 sales under ROAS 1.9: price change or duplicate, not a draft (Waffle Knit Tracksuit, Lace Up Boots)", () => {
+  const waffle = wp("Men's Waffle Knit Tracksuit", "11506258116935", 1, 55, 29.1, 35)
+  const boots = wp("Men's Lace Up Ankle Boots", "11507713442119", 2, 110, 58.1, 97)
+  const a = run([waffle, boots])
+  assert.deepEqual(codes(a), ["r8", "r8"])
+  assert.ok(a.every((x) => actionOf(x) === "watch"))
+})
+
+test("UK coats in December (phase out, -20%): the Stand Collar Coat is repriced, not drafted", () => {
+  assert.deepEqual(codes(run([coat], ukCoats(-0.2))), ["r8"])
+  assert.deepEqual(codes(run([coat], ukCoats(-0.35))), ["r13"])
+})
+
+test("season-over draft waits 7 days after a price change, then drafts", () => {
+  const priceChanges = [{ store: STORE, product_id: "11506157125959", at: "2026-12-14T09:00:00Z", kind: "price", old_value: "59.95", new_value: "65.95" }]
+  const held = run([coat], { ...ukCoats(-0.35), priceChanges })
+  assert.deepEqual(codes(held), ["wait"])
+  assert.equal(actionOf(held[0]), "watch")
+  assert.match(held[0].why.join(" "), /until 21 Dec/)
+  assert.deepEqual(codes(run([coat], { ...ukCoats(-0.35), priceChanges, now: "2026-12-21T10:00:00Z" })), ["r13"])
+  // same price before and after (a variant or compare-at fix) isn't a price test
+  const same = [{ ...priceChanges[0], old_value: "65.95", new_value: "65.95" }]
+  assert.deepEqual(codes(run([coat], { ...ukCoats(-0.35), priceChanges: same })), ["r13"])
+})
+
+test("SOP hard rules still draft right after a price change", () => {
+  const sweater = wp("Men's Fisherman Rib Knit Sweater", "11506138218823", 0, 0, 26.6, 21)
+  const priceChanges = [{ store: STORE, product_id: "11506138218823", at: "2026-12-16T09:00:00Z", kind: "price", old_value: "39.95", new_value: "44.95" }]
+  assert.deepEqual(codes(run([sweater], { priceChanges })), ["r1"])
+})
+
+test("sold before but not in 30 days, ROAS since live under 1 on €50+: SOP rule 4 drafts", () => {
+  const now30 = wp("Women's Satin Blouse", "1", 0, 0, 20)
+  const life = [wp("Women's Satin Blouse", "1", 1, 30, 60)]
+  const a = run([now30], {}, life)
+  assert.deepEqual(codes(a), ["r12"])
+  assert.equal(a[0].rule, "Drafting SOP rule 4")
+  assert.equal(actionOf(a[0]), "draft")
+})

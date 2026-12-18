@@ -280,7 +280,7 @@ async function competitorRaises(products: CatalogProduct[]): Promise<PriceSugges
     const revenue = mine.reduce((a, p) => a + (p.ad_spend || 0) * (p.roas || 0), 0)
     const roas = spend > 0 ? revenue / spend : 0
     // Under ROAS 1.9 the raise goes in too (Kevin, 14 Dec 2026: a price change instead of a draft; owner, 15 Dec 2026:
-    // "add them to today's batch"). Where the drafting rules still say draft (under 3 sales, season over), that draft
+    // "add them to today's batch"). Where the drafting rules still say draft (season over, SOP hard rules), that draft
     // wins in Product Actions (one action per product).
     const price = Number(r.price_at_check), target = Number(r.target_price)
     if (!(target > price)) continue
