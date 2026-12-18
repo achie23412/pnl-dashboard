@@ -77,7 +77,7 @@ async function buildProductSpend(from: string, to: string): Promise<ProductSpend
     const raw = String(r.product_item_id || "")
     const pid = raw.match(/^shopify_[a-z]+_(\d+)_/i)?.[1] || raw
     const key = `${store}|${pid}`
-    const e = byProduct.get(key) || { store, title: String(r.product_title || raw), spend: 0, clicks: 0, conversions: 0 }
+    const e = byProduct.get(key) || { store, title: String(r.product_title || raw).split(" – ")[0].slice(0, 60), spend: 0, clicks: 0, conversions: 0 }
     e.spend += Number(r.spend) || 0
     e.clicks += Number(r.clicks) || 0
     e.conversions += Number(r.conversions) || 0
@@ -108,7 +108,7 @@ export async function GET(req: Request) {
     // ad table changes together with the rest of the Daily Report and shows that refresh's time.
     const refreshKey = searchParams.get("r") || "none"
     if (searchParams.get("view") === "products") {
-      const products = await unstable_cache(() => buildProductSpend(from, to), [`ad-products-v2-${from}-${to}-${refreshKey}`], { revalidate: 3600 })()
+      const products = await unstable_cache(() => buildProductSpend(from, to), [`ad-products-v3-${from}-${to}-${refreshKey}`], { revalidate: 3600 })()
       return NextResponse.json({ from, to, products })
     }
     const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v4-${from}-${to}-${refreshKey}`], { revalidate: 3600 })

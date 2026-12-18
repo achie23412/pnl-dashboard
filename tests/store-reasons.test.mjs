@@ -87,3 +87,10 @@ test("no sales: no €0 transaction fee in the fees line; one day says little", 
   assert.doesNotMatch(t, /transaction fee €0/)
   assert.match(texts(storeReasons(base)), /one day says little on its own/)
 })
+
+test("Google's own days are named once, at the end of the product line", () => {
+  const r = storeReasons({ ...base, products: { adTz: "Europe/Amsterdam", spend: 100, count: 75, zeroSpend: 100, zeroCount: 75, top: [{ title: "Women's Reversible Long Puffer Coat", spend: 30, clicks: 20, conversions: 0 }] } })
+  const p = r.reasons.find((x) => x.text.startsWith("€100 of €100 Google Shopping spend (100%) went to 75 of 75 products"))
+  assert.ok(p, texts(r))
+  assert.match(p.text, /Puffer Coat €30 \(0 conv\.\)\. Days as Google Ads counts them \(Amsterdam time\)\.$/)
+})
