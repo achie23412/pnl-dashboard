@@ -126,3 +126,15 @@ export function scaleChartTables(json: unknown): SourceTable[] {
 export function tablesText(tables: SourceTable[]): string {
   return tables.map((t, i) => [`Chart ${i + 1}, from ${t.from}${t.name ? ` "${t.name}"` : ""}:`, ...t.rows.map((r) => r.join(" | "))].join("\n")).join("\n\n")
 }
+
+// Plain-number sizes (shoes: "6", "6.5") and a chart with several size systems (UK | US | EU): the chart can only be
+// copied when exactly one system's column has every one of our sizes. Otherwise which row is our "6" is a guess
+// (oliverandblake boots, 18 Dec 2026: sizes 4-11, chart UK 3-8 and US 5-10 → no chart). Other cases: true.
+export function sizeSystemClear(table: SourceTable | undefined, ours: string[]): boolean {
+  if (!table || !ours.length || !ours.every((s) => /^\d+(\.\d)?$/.test(s.trim()))) return true
+  const head = table.rows[0] || []
+  const systems = head.map((h, i) => (/^(uk|us|eu|au|fr|it|jp|cn|mx|br)\b/i.test(h.trim()) ? i : -1)).filter((i) => i >= 0)
+  if (systems.length < 2) return true
+  const cells = (i: number) => new Set(table.rows.slice(1).flatMap((r) => String(r[i] || "").split(/\s*[-–/]\s*/).map((x) => x.trim())))
+  return systems.filter((i) => { const have = cells(i); return ours.every((s) => have.has(s.trim())) }).length === 1
+}

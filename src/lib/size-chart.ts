@@ -8,7 +8,7 @@ import Anthropic from "@anthropic-ai/sdk"
 import { fetchSourceJson, gql } from "@/lib/variant-images"
 import { chartLabel } from "@/lib/size-format"
 import { neutralNote, dropRepeatedColumns } from "@/lib/chart-clean"
-import { pageTables, chartImages, kiwiParams, kiwiTables, scaleChartParams, scaleChartTables, tablesText, type SourceTable } from "@/lib/chart-sources"
+import { pageTables, chartImages, kiwiParams, kiwiTables, scaleChartParams, scaleChartTables, tablesText, sizeSystemClear, type SourceTable } from "@/lib/chart-sources"
 
 export const SIZE_CHART_MODEL = "claude-sonnet-5-5"
 export const chartType = (_store: string) => "size_chart"
@@ -42,6 +42,7 @@ How to copy:
 - Output centimetres. If the chart is in inches, convert (× 2.54, one decimal). If it shows both, use the cm values.
 - Columns: short English names without the unit. Leave out the size column itself, size-number columns (US / UK / EU / AU size), weight, height and age.
 - The first cell of each row is the size label. Use the labels from "Our sizes" exactly. Map the chart's sizes to ours only when they clearly match (same letters, e.g. "S US 4-6" is S, or the same order of the same sizes). Leave out sizes we do not sell. Do not add a row for a size the chart does not have.
+- Our sizes are plain numbers (e.g. shoes "6", "6.5") and the chart has several size systems (UK, US, EU): use the one system column that has every one of our sizes. If no single column has them all, return {"found": false}.
 - Every row has exactly one value per column.`
 
 export function validate(raw: unknown, ours: string[]): Chart | null {
@@ -131,6 +132,7 @@ export async function extract(client: Anthropic, src: Awaited<ReturnType<typeof 
     // Where it came from, for the listing's note
     const n = Number(String(raw.source || "").match(/Chart (\d+)/i)?.[1])
     const t = n ? more.tables[n - 1] : undefined
+    if (!sizeSystemClear(t, ours)) return null
     chart.source = t ? t.from.replace(/ \(.*\)$/, "") : /photo/i.test(String(raw.source)) ? "a photo" : /description/i.test(String(raw.source)) ? "the description" : undefined
     return chart
   } catch {
@@ -186,9 +188,9 @@ export async function writeChart(store: string, gid: string, handle: string, tit
   const def = await gql(store, `query($t: String!) { metaobjectDefinitionByType(type: $t) { fieldDefinitions { key name required } } }`, { t: chartType(store) })
   const fieldDefs = (def.metaobjectDefinitionByType?.fieldDefinitions || []) as { key: string; name: string; required: boolean }[]
   const keys = new Set<string>(fieldDefs.map((f) => f.key))
-  // A required name field of the store's own definition gets the product title (Carter & Collins: "Name can't be
-  // blank" on 2 imports, 17 Dec 2026)
-  const nameKeys = fieldDefs.filter((f) => f.required && f.key !== "title" && (f.key === "name" || /^(name|title)$/i.test(f.name.trim()))).map((f) => f.key)
+  // The definition's name field gets the product title: required on Carter & Collins ("Name can't be blank" on 2
+  // imports, 17 Dec 2026), and the chart's name in Shopify admin on the other stores (their definitions have no "title")
+  const nameKeys = fieldDefs.filter((f) => f.key !== "title" && (f.key === "name" || (f.required && /^(name|title)$/i.test(f.name.trim())))).map((f) => f.key)
   const fields = [
     { key: "title", value: title },
     { key: "unit", value: chart.unit },

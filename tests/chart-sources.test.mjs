@@ -62,3 +62,15 @@ test("a store's German version of the chart is still found", () => {
   const html = `<table><tr><th>Größe</th><th>Brust</th><th>Taille</th></tr><tr><td>S</td><td>84–89 cm</td><td>69–74 cm</td></tr><tr><td>M</td><td>89–94 cm</td><td>74–79 cm</td></tr></table>`
   assert.equal(pageTables(html).length, 1)
 })
+
+test("shoe sizes as plain numbers: copied only when one size system has them all", async () => {
+  const { sizeSystemClear } = await import("../src/lib/chart-sources.ts")
+  const boots = { from: "a table on the product page", rows: [["UK", "US", "EU", "Foot length"], ...[3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8].map((uk) => [String(uk), String(uk + 2), "38", "9.3"])] }
+  const ours = ["4", "4.5", "5", "5.5", "6", "6.5", "7", "7.5", "8", "8.5", "9", "9.5", "10", "10.5", "11"]
+  assert.equal(sizeSystemClear(boots, ours), false) // UK 3-8, US 5-10: neither has 4-11
+  assert.equal(sizeSystemClear(boots, ["5", "6", "7"]), false) // both UK and US have these: still a guess
+  assert.equal(sizeSystemClear(boots, ["9", "9.5", "10"]), true) // only US goes up to 10
+  assert.equal(sizeSystemClear({ from: "x", rows: [["US", "Foot length"], ["6", "9.4"], ["6.5", "9.5"]] }, ["6", "6.5"]), true) // one system
+  assert.equal(sizeSystemClear(boots, ["S", "M"]), true) // letter sizes: not this check
+  assert.equal(sizeSystemClear(undefined, ours), true) // photo or description: the prompt's rule
+})
