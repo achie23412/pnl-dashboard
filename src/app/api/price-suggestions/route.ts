@@ -575,6 +575,14 @@ export async function GET(req: NextRequest) {
       const ladderGoal = s.rule_id === "under_market" || s.rule_id === "competitor_price" ? (s.target_price ?? s.suggested_price) : s.suggested_price
       if (up ? livePrice >= ladderGoal - 0.01 : livePrice <= s.suggested_price + 0.01) { suggestions.splice(i, 1); continue }
       if (Math.abs(livePrice - s.current_price) > 0.01) {
+        // The COGS raise was worked out on the price it sold at: judge it on the live price (owner rule: real numbers
+        // only). In range at the live price = nothing to raise; otherwise the Why line shows the live numbers.
+        const cogsNow = s.metrics?.cogs_local
+        if (s.rule_id === "cogs_target" && cogsNow) {
+          if (cogsNow / livePrice <= GOOGLE_COGS_HIGH) { suggestions.splice(i, 1); continue }
+          s.reason = s.reason.replace(/^USAdrop price ([\d.]+) is \d+% of the price \([\d.]+\)/,
+            `USAdrop price $1 is ${Math.round((cogsNow / livePrice) * 100)}% of the live price (${livePrice.toFixed(2)})`)
+        }
         s.current_price = livePrice
         // A ladder rule's step is +10% of the LIVE price (12 Dec 2026: S&A Waffle Knit Pants live $29.95 got a
         // $47.10 "step" worked out from its higher average sold price): recompute the step and the ladder from it.
