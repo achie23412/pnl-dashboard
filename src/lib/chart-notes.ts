@@ -6,13 +6,14 @@ import { gql } from "@/lib/variant-images"
 import { chartType, useMetafield } from "@/lib/size-chart"
 
 const UNIT = "(?:centimetres|centimeters|cm|inches)"
-// "Foot length in centimetres." → "Foot length: switch between CM and IN above."
-const NAMED = new RegExp(`\\b(Foot length|Measurements|All measurements|Garment measurements|Body measurements)\\s+(?:are\\s+)?(?:shown\\s+|given\\s+)?in\\s+${UNIT}\\b`, "gi")
+// "Foot length in centimetres, with UK sizes." → "Foot length in CM or IN (switch above), with UK sizes."
+// (?!…or IN): a note already rewritten is left as it is
+const NAMED = new RegExp(`\\b(Foot length|Measurements|All measurements|Garment measurements|Body measurements)\\s+(?:are\\s+)?(?:shown\\s+|given\\s+)?in\\s+${UNIT}\\b(?!\\s+or\\s+IN)`, "gi")
 // "laid flat and measured, in cm." → "laid flat and measured."
-const TRAILING = new RegExp(`,\\s*in\\s+${UNIT}\\b`, "gi")
+const TRAILING = new RegExp(`,\\s*in\\s+${UNIT}\\b(?!\\s+or\\s+IN)`, "gi")
 
 export function neutralNote(text: string): string {
-  return text.replace(NAMED, "$1: switch between CM and IN above").replace(TRAILING, "")
+  return text.replace(NAMED, "$1 in CM or IN (switch above)").replace(TRAILING, "")
 }
 
 type RichNode = { type?: string; value?: string; children?: RichNode[] }
