@@ -15,6 +15,48 @@ const clean = (html: string) =>
     .split("\n").filter((l) => !/^\s*(on .+ wrote:|>)/i.test(l)).join(" ")
     .replace(/\s+/g, " ").trim()
 
+// Address errors (owner, 18 Dec 2026: "for this you can also automatic check in commslayer"): did customer service
+// email the customer about the address, and did the customer answer? One pass for all open address cases: the recent
+// conversations once per CommsLayer token, then per case the contact by email and the messages of that contact's
+// conversations (about 40 calls for 10 cases, inside CommsLayer's 60 a minute). An email "about the address" = one of
+// ours, after the case opened (a day of slack), that names the order number or the address. Read-only.
+export type AddressComms = { emailed_at: string | null; replied_at: string | null; url: string | null }
+export async function addressCaseComms(cases: { id: number; email: string; order: string; since: string }[]): Promise<{ found: Map<number, AddressComms>; error: string | null }> {
+  const found = new Map<number, AddressComms>()
+  const tokens = commslayerTokens()
+  if (!cases.length || !tokens.length) return { found, error: tokens.length ? null : "COMMSLAYER_TOKEN isn't set" }
+  try {
+    for (const { token } of tokens) {
+      const convs = [
+        ...(await clAll<ClConversation>(token, "/conversations", { "filter[status]": "open" }, 3)),
+        ...(await clAll<ClConversation>(token, "/conversations", { "filter[status]": "pending" }, 2)),
+        ...(await clAll<ClConversation>(token, "/conversations", { "filter[status]": "resolved" }, 6)),
+      ]
+      for (const c of cases) {
+        if (found.get(c.id)?.emailed_at || !c.email) continue
+        const from = Date.parse(c.since) - 86400000
+        const ids = new Set(((await cl<{ data: ClContact[] }>(token, "/contacts/search", { email: c.email })).data || []).map((x) => x.id))
+        const mine = convs.filter((v) => ids.has(v.contact_id) && Date.parse(v.last_activity_at) >= from).slice(0, 3)
+        let emailed: string | null = null, replied: string | null = null, url: string | null = null
+        for (const v of mine) {
+          const msgs = ((await cl<{ data: ClMessage[] }>(token, `/conversations/${v.id}/messages`, { "page[limit]": 100 })).data || [])
+            .filter((m) => !m.private && Date.parse(m.created_at) >= from).sort((a, b) => a.created_at.localeCompare(b.created_at))
+          const ours = msgs.find((m) => m.message_type === "outgoing" && (clean(m.content).includes(c.order) || String(v.subject || "").includes(c.order) || /address/i.test(clean(m.content))))
+          if (!ours || (emailed && emailed <= ours.created_at)) continue
+          emailed = ours.created_at
+          replied = msgs.find((m) => m.message_type === "incoming" && m.created_at > ours.created_at)?.created_at || null
+          url = conversationUrl(v.account_id, v.display_id)
+        }
+        if (emailed) found.set(c.id, { emailed_at: emailed, replied_at: replied, url })
+      }
+    }
+    return { found, error: null }
+  } catch (e) {
+    // Rate limit or an error: what was found so far counts, the rest is checked at the next run
+    return { found, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 export async function customerComms(email: string): Promise<CustomerComms> {
   const tokens = commslayerTokens()
   if (!email) return { found: false, threads: [], note: "The order has no customer email." }

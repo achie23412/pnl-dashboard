@@ -68,34 +68,36 @@ const WAITING: Record<string, string> = {
   waiting_supplier: "waiting for the supplier", waiting_customer: "waiting for the customer", waiting_cs: "customer service to act",
   waiting_keano: "waiting for you", waiting_owner: "waiting for you", checking: "checking",
 }
-function handling(o: OrderRow, cases: CaseLite[]): { tone: "red" | "orange" | "green" | "grey"; text: string } {
+function handling(o: OrderRow, cases: CaseLite[]): { tone: "red" | "orange" | "green" | "grey"; text: string; full: string } {
+  // Short text in the row (owner, 18 Dec 2026: "everything should always be in one line"), the whole story on hover
   const nums = [o.order_number, `1${o.order_number}`]
   const find = (kind: string) => cases.find((c) => c.kind === kind && c.store === o.store && nums.includes(String(c.order_number || "")))
   const field = (c: CaseLite, k: string) => c.fields.find((x) => x.k === k)?.v || ""
+  const r = (tone: "red" | "orange" | "green" | "grey", text: string, full: string[]) => ({ tone, text, full: full.filter(Boolean).join(". ") })
   const ns = find("not_shipped")
-  const day7 = ns && !ns.closed_at && ns.status === "waiting_cs" ? "over 7 days unshipped: customer service decides on the refund (never by itself)" : ""
+  const day7 = ns && !ns.closed_at && ns.status === "waiting_cs" ? "Over 7 days unshipped: customer service decides on the refund (never by itself)" : ""
   if (o.status === "address_error") {
     const c = find("address")
-    if (!c) return { tone: "red", text: "No case yet: it opens by itself at the next case run (every 2 hours in the day)" }
-    if (c.closed_at) return { tone: "green", text: `Case closed ${fmtDay(c.closed_at)}` }
+    if (!c) return r("red", "No case yet", ["The case opens by itself at the next case run (every 2 hours in the day)"])
+    if (c.closed_at) return r("green", `Closed ${fmtDay(c.closed_at)}`, [])
     const sup = SUP[c.supplier] || c.supplier
     const emailed = field(c, "Customer contacted") === "Yes"
-    const parts = [`Slack case since ${fmtDay(c.opened_at)}, ${sup} told not to ship`]
-    if (c.status === "waiting_supplier") parts.push(`new address sent to ${sup}, waiting for it to ship`)
-    else if (c.status === "checking") parts.push("shipped, checking Shopify")
-    else if (c.status === "waiting_cs") parts.push("no new address in 5 days: customer service refunds and cancels (never by itself)")
-    else {
-      parts.push(emailed ? "customer emailed, waiting for the new address" : "customer not marked as emailed (Emailed the customer, on Supplier chats)")
-      parts.push(`no answer by ${fmtDay(new Date(Date.parse(c.opened_at) + 5 * 86400000).toISOString())}: customer service refunds and cancels`)
-    }
-    if (c.status === "waiting_customer" && typeof c.data.customer_late === "string") parts.push(`on Angel's to-do since ${fmtDay(c.data.customer_late)}`)
-    if (day7) parts.push(day7)
-    return { tone: c.status === "waiting_customer" && !emailed ? "red" : "orange", text: parts.join(" · ") }
+    const emailedAt = typeof c.data.emailed_at === "string" ? fmtDay(c.data.emailed_at) : ""
+    const repliedAt = typeof c.data.replied_at === "string" ? fmtDay(c.data.replied_at) : ""
+    const refund = fmtDay(new Date(Date.parse(c.opened_at) + 5 * 86400000).toISOString())
+    const base = [`Slack case since ${fmtDay(c.opened_at)}, ${sup} told not to ship`]
+    const late = c.status === "waiting_customer" && typeof c.data.customer_late === "string" ? `On Angel's to-do since ${fmtDay(c.data.customer_late)}` : ""
+    if (c.status === "waiting_supplier") return r("orange", `New address sent to ${sup}`, [...base, "Waiting for it to ship", day7])
+    if (c.status === "checking") return r("orange", "Shipped, checking", [...base, "Checking Shopify for the tracking"])
+    if (c.status === "waiting_cs") return r("orange", "No reply: CS refunds", [...base, "No new address in 5 days: customer service refunds and cancels (never by itself)", day7])
+    if (repliedAt) return r("orange", `Customer replied ${repliedAt}`, [...base, `Emailed ${emailedAt}, the customer replied ${repliedAt} (CommsLayer): take the new address from there`, day7])
+    if (emailed) return r("orange", `Emailed${emailedAt ? ` ${emailedAt}` : ""}, no reply yet`, [...base, "Customer emailed (seen in CommsLayer or marked), waiting for the new address", `No answer by ${refund}: customer service refunds and cancels`, late, day7])
+    return r("red", "Customer not emailed yet", [...base, "Customer service emails the customer from CommsLayer; the dashboard sees it there within 2 hours", `No answer by ${refund}: customer service refunds and cancels`, late, day7])
   }
-  if (ns && !ns.closed_at) return { tone: "orange", text: `Not-shipped case since ${fmtDay(ns.opened_at)}: ${day7 || WAITING[ns.status] || ns.status}` }
-  if (ns?.closed_at) return { tone: "green", text: `Not-shipped case closed ${fmtDay(ns.closed_at)}` }
-  if (o.age_hours < 72) return { tone: "grey", text: "Normal wait: a not-shipped case opens by itself 3 days after the order" }
-  return { tone: "red", text: "Over 3 days and no case yet: it opens by itself at the next case run" }
+  if (ns && !ns.closed_at) return r("orange", day7 ? "7+ days: CS refunds" : `Not-shipped case: ${WAITING[ns.status] || ns.status}`, [`Not-shipped case since ${fmtDay(ns.opened_at)}`, day7])
+  if (ns?.closed_at) return r("green", `Closed ${fmtDay(ns.closed_at)}`, [])
+  if (o.age_hours < 72) return r("grey", "Normal wait", ["A not-shipped case opens by itself 3 days after the order"])
+  return r("red", "Over 3 days, no case yet", ["The not-shipped case opens by itself at the next case run"])
 }
 const TONE_COLOR = { red: "var(--red)", orange: "var(--orange)", green: "var(--green)", grey: "var(--text-dim)" } as const
 
@@ -314,7 +316,7 @@ export default function FulfillmentRisksPage() {
                                         </td>
                                         {cases && (() => {
                                           const h = handling(o, cases)
-                                          return <td className="py-1.5 px-2 leading-snug" style={{ color: TONE_COLOR[h.tone] }}>{h.text}</td>
+                                          return <td className="py-1.5 px-2 whitespace-nowrap" style={{ color: TONE_COLOR[h.tone] }} title={h.full}>{h.text}</td>
                                         })()}
                                       </tr>
                                     ))}

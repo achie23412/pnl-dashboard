@@ -226,6 +226,10 @@ export default function SupplierCostsPage() {
   }, [products])
   const openIssues = issues.filter((i) => !doneKeys.has(i.key))
   const doneIssues = issues.filter((i) => doneKeys.has(i.key))
+  // The sidebar shows this same number (owner, 18 Dec 2026: list said 32, sidebar 37)
+  useEffect(() => {
+    if (!loading) window.dispatchEvent(new CustomEvent("supplier-cogs-count", { detail: openIssues.length }))
+  }, [loading, openIssues.length])
   const showIssue = (store: string) => {
     setFilterStore({ mode: "include", values: [store] })
     setFilterAlerts({ mode: "include", values: ["cogs"] })
@@ -285,21 +289,23 @@ export default function SupplierCostsPage() {
       {/* one place: COGS Invoices, Profit & Loss and Quality Checks are in the sidebar (owner, 17 Dec 2026) */}
       <FixBanner />
       {/* Every Google product above 32% COGS as its own issue (Blinky left out: stopped 26 Nov; Lumé left out: 17 Dec) */}
+      {/* One short line per product (owner, 18 Dec 2026: "simplify the text its to much text ... everything should always
+          be in one line"): % · product · store · where its fix is · Show. The details (variants, prices) are on hover. */}
       {!loading && (issues.length > 0 || unquoted.length > 0) && (
         <Panel
           title={openIssues.length ? `${openIssues.length} ${openIssues.length === 1 ? "product" : "products"} with COGS above 32%` : "COGS above 32%: all done"}
-          sub="One line per product. Tick it here and it is also ticked in the to-do list (and the other way round). It comes back if a new variant goes above 32%."
+          sub="Product Actions raises each to 28-32% COGS (Kevin's steps). Hover a line for details."
           className="mb-4"
         >
-          {/* one place: the To-do list (Calendar) and Ready for Quotation are in the sidebar (owner, 17 Dec 2026) */}
           {unquoted.length > 0 && (
-            <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.25)", color: "var(--text-muted)" }}>
-              <b style={{ color: "var(--text)" }}>{unquoted.length} Google {unquoted.length === 1 ? "product has" : "products have"} no USAdrop price</b>, so no COGS% and no raise (Google COGS is the USAdrop price only):{" "}
-              {unquoted.slice(0, 6).map((p) => `${p.title.trim()} (${p.store})`).join(", ")}{unquoted.length > 6 ? ` and ${unquoted.length - 6} more` : ""}.
+            <div
+              className="rounded-lg px-3 py-1.5 mb-1.5 text-[12px] whitespace-nowrap overflow-hidden text-ellipsis"
+              style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.25)", color: "var(--text-muted)" }}
+              title={unquoted.map((p) => `${p.title.trim()} (${p.store})`).join("\n")}
+            >
+              <b style={{ color: "var(--text)" }}>{unquoted.length} Google {unquoted.length === 1 ? "product has" : "products have"} no USAdrop price</b>: no COGS% yet, so no raise. Hover to see them.
             </div>
           )}
-          {/* Where each raise is in Product Actions (owner, 17 Dec 2026: "the issues should get pushed to product actions
-              so we do actually get to 28-32% … so I just push the product actions"): every one already is; this says when */}
           {paSugs && openIssues.length > 0 && (() => {
             const google = openIssues.filter((i) => i.store && !COGS_LIST_SKIP.has(i.store))
             const when = new Map<string, number>()
@@ -314,94 +320,71 @@ export default function SupplierCostsPage() {
               else when.set(d, (when.get(d) || 0) + 1)
             }
             const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
-            const parts = [onLadder ? `${onLadder} on a Price Ladder (steps by itself)` : "", now ? `${now} ready to approve now` : "", ...Array.from(when.entries()).sort().map(([d, n]) => `${n} on ${day(d)}`)].filter(Boolean)
+            const parts = [onLadder ? `${onLadder} on a Price Ladder` : "", now ? `${now} ready now` : "", ...Array.from(when.entries()).sort().map(([d, n]) => `${n} on ${day(d)}`)].filter(Boolean)
             return (
-              <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: "rgba(100,181,255,0.07)", border: "1px solid rgba(100,181,255,0.25)", color: "var(--text-muted)" }}>
-                <b style={{ color: "var(--text)" }}><span style={{ color: "var(--orange)" }}>{google.length - none} of these {google.length} are being fixed</span> (orange){none ? <>, <span style={{ color: "#ff453a" }}>{none} not yet</span> (red)</> : ""}</b>: {parts.join(" · ")}.
-                {" "}Each one shows up in <Link href="/product-actions" className="hover:underline" style={{ color: "#64b5ff" }}>Product Actions → To do</Link> by itself when the 7-day wait after its last price change ends (Kevin&apos;s rule); you only Approve and apply.
+              <div className="rounded-lg px-3 py-1.5 mb-1.5 text-[12px] whitespace-nowrap overflow-hidden text-ellipsis" style={{ background: "rgba(100,181,255,0.07)", border: "1px solid rgba(100,181,255,0.25)", color: "var(--text-muted)" }}>
+                <b style={{ color: "var(--orange)" }}>{google.length - none} being fixed</b>{none ? <> · <b style={{ color: "#ff453a" }}>{none} not yet</b></> : ""} · {parts.join(" · ")} ·{" "}
+                <Link href="/product-actions" className="hover:underline" style={{ color: "#64b5ff" }}>Product Actions →</Link>
               </div>
             )
           })()}
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {[...openIssues, ...(showDoneIssues ? doneIssues : [])].map((i) => {
               const done = doneKeys.has(i.key)
-              const ik = i.store ? paKey(i.store, i.title.replace(/^COGS [\d.]+%:\s*/, "")) : ""
+              const name = i.title.replace(/^COGS [\d.]+%:\s*/, "")
+              const pct = (i.title.match(/^COGS ([\d.]+)%/) || [])[1] || ""
+              const ik = i.store ? paKey(i.store, name) : ""
+              const sg = paSugs?.get(ik)
+              const ld = paLadders.get(ik)
+              const ud = udPrices.get(ik)
               // Orange = being fixed: on a Price Ladder, or a raise lined up in Product Actions (ready or waiting its 7 days)
-              const fixing = !!i.store && (paLadders.has(ik) || !!paSugs?.get(ik))
-              const tone = done ? null : fixing ? "orange" : i.priority === "high" ? "red" : null
+              const fixing = !!i.store && (!!ld || !!sg)
+              const tone = done ? null : fixing ? "orange" : "red"
+              const color = tone === "orange" ? "var(--orange)" : tone === "red" ? "#ff453a" : "var(--text-dim)"
+              const wait = sg?.cooldown_until && new Date(sg.cooldown_until) > new Date() ? new Date(sg.cooldown_until).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null
+              const google = !!i.store && ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"].includes(i.store)
+              const status = ld ? `Ladder: now ${ld.current_price.toFixed(2)}${ld.next_price != null ? `, next ${ld.next_price.toFixed(2)}` : ""}`
+                : paSugs === null ? (paError ? "Product Actions didn't load" : "loading…")
+                : sg ? `${sg.current_price.toFixed(2)} → ${sg.suggested_price.toFixed(2)} · ${wait ? `ready ${wait}` : "ready now"}`
+                : google ? (ud ? "no raise at today's price" : "no USAdrop price") : "no price rule"
               return (
                 <div
                   key={i.key}
-                  className="rounded-lg px-3 py-2"
-                  style={{
-                    background: tone === "orange" ? "rgba(255,159,10,0.06)" : tone === "red" ? "rgba(255,69,58,0.06)" : "rgba(255,255,255,0.02)",
-                    borderLeft: `2px solid ${tone === "orange" ? "#ff9f0a" : tone === "red" ? "#ff453a" : "rgba(255,255,255,0.08)"}`,
-                    opacity: done ? 0.5 : 1,
-                  }}
+                  className="rounded-md px-2.5 py-1 flex items-center gap-2 whitespace-nowrap text-[12px]"
+                  style={{ background: tone === "red" ? "rgba(255,69,58,0.06)" : tone === "orange" ? "rgba(255,159,10,0.05)" : "rgba(255,255,255,0.02)", borderLeft: `2px solid ${tone ? color : "rgba(255,255,255,0.08)"}`, opacity: done ? 0.5 : 1 }}
+                  title={`${i.why}${ld && ld.target_price != null ? ` Price Ladder ends at ${ld.target_price.toFixed(2)}.` : ""}`}
                 >
-                  <div className="flex items-start gap-2">
-                    <button
-                      onClick={() => setIssueDone(i.key, i.title, !done)}
-                      aria-label={done ? `Mark "${i.title}" as not done` : `Mark "${i.title}" as done`}
-                      className="shrink-0 w-4 h-4 mt-[2px] rounded flex items-center justify-center"
-                      style={{ border: `1.5px solid ${done ? "var(--green)" : "rgba(255,255,255,0.25)"}`, background: done ? "rgba(48,209,88,0.2)" : "transparent" }}
-                    >
-                      {done && (
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      )}
-                    </button>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {links[i.key] ? (
-                          <a href={links[i.key]} target="_blank" rel="noopener noreferrer" className="text-[12.5px] font-semibold hover:underline" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }} title="Open the product in the store">
-                            {i.title} ↗
-                          </a>
-                        ) : (
-                          <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{i.title}</span>
-                        )}
-                        <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{i.store}</span>
-                        {i.priority === "high" && !done && <Badge tone={fixing ? "amber" : "red"}>above 40%</Badge>}
-                        {!done && paSugs !== null && (fixing ? <Badge tone="amber">being fixed</Badge> : <Badge tone="red">not fixed yet</Badge>)}
-                      </div>
-                      <div className="text-[11.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-muted)" }}><b>Why:</b> {i.why}</div>
-                      <div className="text-[11.5px] leading-relaxed" style={{ color: "var(--text)" }}><b>Fix:</b> {i.fix}</div>
-                      {i.store && (() => {
-                        const pk = paKey(i.store, i.title.replace(/^COGS [\d.]+%:\s*/, ""))
-                        const sg = paSugs?.get(pk)
-                        const ld = paLadders.get(pk)
-                        const ud = udPrices.get(pk)
-                        const google = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"].includes(i.store)
-                        const wait = sg?.cooldown_until && new Date(sg.cooldown_until) > new Date() ? new Date(sg.cooldown_until).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null
-                        return (
-                          <div className="text-[11.5px] leading-relaxed mt-0.5" style={{ color: "var(--text-muted)" }}>
-                            <b style={{ color: "var(--text)" }}>Product Actions:</b>{" "}
-                            {ld ? (
-                                <Link href="/price-ladder" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>
-                                  on a Price Ladder: now {ld.current_price.toFixed(2)}{ld.next_price != null ? `, next ${ld.next_price.toFixed(2)}` : ""}{ld.target_price != null ? `, end ${ld.target_price.toFixed(2)}` : ""}. {ld.can_advance ? "Next step goes to Shopify by itself at 07:45" : "Next step by itself after 7 days on this price, if orders held"} →
-                                </Link>
-                              )
-                              : paSugs === null ? (paError ? `couldn't load (${paError})` : "loading…")
-                              : sg ? (
-                                <Link href="/product-actions?tab=prices" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>
-                                  {sg.rule}: {sg.current_price.toFixed(2)} → {sg.suggested_price.toFixed(2)}{wait ? ` (ready ${wait}, 7 days after the last change)` : " (ready to approve)"} →
-                                </Link>
-                              )
-                              : google ? (ud
-                                ? `no raise: at the USAdrop price ($${ud.toFixed(2)}) Product Actions suggests no raise at today's live price.`
-                                : "no raise yet: no USAdrop price for this product.")
-                              : "no COGS price rule for this store (Product Actions only raises Google-store prices on COGS)."}
-                          </div>
-                        )
-                      })()}
-                    </div>
-                    {!done && i.store && (
-                      <button type="button" onClick={() => showIssue(i.store!)} className="shrink-0 text-[11.5px] font-semibold whitespace-nowrap" style={{ color: "#64b5ff" }}>
-                        Show in table
-                      </button>
+                  <button
+                    onClick={() => setIssueDone(i.key, i.title, !done)}
+                    aria-label={done ? `Mark "${i.title}" as not done` : `Mark "${i.title}" as done`}
+                    className="shrink-0 w-4 h-4 rounded flex items-center justify-center"
+                    style={{ border: `1.5px solid ${done ? "var(--green)" : "rgba(255,255,255,0.25)"}`, background: done ? "rgba(48,209,88,0.2)" : "transparent" }}
+                  >
+                    {done && (
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
                     )}
-                  </div>
+                  </button>
+                  <span className="shrink-0 w-12 text-right tabular-nums font-semibold" style={{ color }}>{pct}%</span>
+                  {links[i.key] ? (
+                    <a href={links[i.key]} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 overflow-hidden text-ellipsis font-medium hover:underline" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>
+                      {name}
+                    </a>
+                  ) : (
+                    <span className="min-w-0 flex-1 overflow-hidden text-ellipsis font-medium" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{name}</span>
+                  )}
+                  <span className="shrink-0 text-[11.5px]" style={{ color: "var(--text-dim)" }}>{i.store}</span>
+                  {ld || sg ? (
+                    <Link href={ld ? "/price-ladder" : "/product-actions?tab=prices"} className="shrink-0 font-medium hover:underline tabular-nums" style={{ color }}>{status} →</Link>
+                  ) : (
+                    <span className="shrink-0 tabular-nums" style={{ color }}>{status}</span>
+                  )}
+                  {!done && i.store && (
+                    <button type="button" onClick={() => showIssue(i.store!)} className="shrink-0 text-[11.5px] font-semibold" style={{ color: "#64b5ff" }}>
+                      Show
+                    </button>
+                  )}
                 </div>
               )
             })}

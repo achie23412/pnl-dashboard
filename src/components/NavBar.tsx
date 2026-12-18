@@ -477,6 +477,12 @@ export function NavBar() {
   const [lastRefresh, setLastRefresh] = useState<string | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [supplierBadge, setSupplierBadge] = useState(0)
+  // Supplier Costs says its own count (ticking a line) so the sidebar never differs from the list
+  useEffect(() => {
+    const on = (e: Event) => setSupplierBadge(Number((e as CustomEvent<number>).detail) || 0)
+    window.addEventListener("supplier-cogs-count", on)
+    return () => window.removeEventListener("supplier-cogs-count", on)
+  }, [])
   const [issueBadge, setIssueBadge] = useState(0)
   const [quoteBadge, setQuoteBadge] = useState(0)
   const [todoCounts, setTodoCounts] = useState<Record<string, number>>({})
@@ -718,7 +724,7 @@ export function NavBar() {
           fetch("/api/supplier-data")
             .then((res) => res.json())
             .then((d) => {
-              if (d.summary) setSupplierBadge(d.summary.cogs_out_of_range || 0)
+              if (d.summary) setSupplierBadge(d.summary.cogs_list_open ?? d.summary.cogs_out_of_range ?? 0)
             })
             .catch(() => {})
         badge()

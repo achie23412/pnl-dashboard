@@ -15,6 +15,7 @@ import { STORE_CURRENCY, fetchLatestEurRates, type Currency } from "@/lib/curren
 import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/google-product-metrics"
+import { cogsHighTodos } from "@/lib/issue-todos"
 
 // 300 s: a cold read (no copy on this server yet) took over 60 s when ShipGoods rate-limited (HTTP 429), and the
 // Supplier Costs page showed Vercel's error page (dashboard check, 16 Dec 2026)
@@ -353,6 +354,14 @@ async function build() {
     const cogsOutOfRange = perProduct((p) => !!p.cogs_alert)
     const cogsAbove = perProduct((p) => !!p.cogs_alert && p.cogs_pct !== null && p.cogs_pct > 32)
     const cogsBelow = perProduct((p) => !!p.cogs_alert && p.cogs_pct !== null && p.cogs_pct < 28)
+    // The sidebar number (owner, 18 Dec 2026: "it says 32 products with COGS above 32% but side bar says 37"): exactly the
+    // list on Supplier Costs, i.e. its open lines (a ticked line is left out, like on the page)
+    const listKeys = cogsHighTodos(supplierProducts as unknown as Parameters<typeof cogsHighTodos>[0]).map((t) => t.key)
+    const { data: doneRows } = listKeys.length
+      ? await getServiceClient().from("todos").select("auto_key").eq("source", "auto").eq("done", true).in("auto_key", listKeys)
+      : { data: [] as { auto_key: string }[] }
+    const doneSet = new Set((doneRows || []).map((r) => String(r.auto_key)))
+    const cogsListOpen = listKeys.filter((k) => !doneSet.has(k)).length
 
     return NextResponse.json({
       invoices: invoices.sort((a, b) => b.date.localeCompare(a.date)),
@@ -375,6 +384,7 @@ async function build() {
             : 0,
         balance: summary?.balance ?? null,
         cogs_out_of_range: cogsOutOfRange,
+        cogs_list_open: cogsListOpen,
         cogs_above_32: cogsAbove,
         cogs_below_28: cogsBelow,
       },

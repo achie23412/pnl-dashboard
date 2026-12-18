@@ -18,6 +18,7 @@ import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
 import { hasSwitched } from "./usadrop-switch"
 import { openCase, patchCase, getCase, openCases, SUPPLIER_NAME, CLOSED, type Case, type Field, type Supplier } from "./slack-cases"
 import { stopOrder } from "./slack-lists"
+import { addressCaseComms } from "./dispute-comms"
 import { usadropOrderCosts } from "./usadrop-cogs"
 import { billedWithQuotes } from "./usadrop-invoice-prices"
 import { readInvoiceCredits, readInvoiceOrders } from "./usadrop-invoices"
@@ -221,6 +222,25 @@ export async function syncAddressCases(origin: string, headers: Record<string, s
       })
       if (r.created) opened++
     } catch (e) { errors.push(`${f.store} #${f.order_number}: ${e instanceof Error ? e.message : String(e)}`) }
+  }
+  // CommsLayer (owner, 18 Dec 2026): customer service emails from CommsLayer, so the dashboard reads there whether the
+  // customer was emailed about the address (then "Customer contacted" = Yes by itself) and whether they answered
+  // (then it waits for a look: the new address is in CommsLayer). Never a new Slack message.
+  const waiting = (await openCases(["address"])).filter((c) => c.status === "waiting_customer" && !c.data.replied_at && typeof c.data.email === "string")
+  const comms = await addressCaseComms(waiting.map((c) => ({ id: c.id, email: String(c.data.email), order: String(c.order_number || ""), since: c.opened_at })))
+  if (comms.error) errors.push(`CommsLayer: ${comms.error}`)
+  for (const c of waiting) {
+    const f = comms.found.get(c.id)
+    if (!f?.emailed_at) continue
+    try {
+      const contacted = c.fields.find((x) => x.k === "Customer contacted")?.v === "Yes"
+      const d = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })
+      if (!contacted || !c.data.emailed_at) await patchCase(c, { set: { "Customer contacted": "Yes" }, data: { emailed_at: f.emailed_at, comms_url: f.url }, log: `customer emailed ${d(f.emailed_at)} (seen in CommsLayer)`, by: "CommsLayer" })
+      if (f.replied_at) {
+        const cur = (await getCase("address", c.key)) || c
+        await patchCase(cur, { data: { replied_at: f.replied_at }, needs_look: true, log: `customer replied ${d(f.replied_at)} in CommsLayer: take the new address from there` })
+      }
+    } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   // Day cycle (SA-SCM-01: day 2 email, day 4 reminder, day 5 no answer = refund) + close when shipped / refunded
   for (const c of await openCases(["address"])) {
