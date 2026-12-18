@@ -10,6 +10,11 @@ import { clearUsadropPrices } from "@/lib/usadrop-prices"
 import { addUsadropCogs, saveDailyCogs } from "@/lib/pnl-refresh"
 import { cronLogged } from "@/lib/cron-health"
 
+async function liveGoogleFresh(): Promise<boolean> {
+  const { data } = await getServiceClient().from("sync_status").select("ran_at,ok").eq("key", "live-google").maybeSingle()
+  return !!data?.ok && !!data.ran_at && Date.now() - Date.parse(data.ran_at) < 30 * 60_000
+}
+
 export const maxDuration = 60
 
 async function run(req: NextRequest) {
@@ -84,7 +89,9 @@ async function run(req: NextRequest) {
           })
         : fetchMetaSpend(from, today),
       fetchTikTokSpend(from, today),
-      fetchGoogleAdsSpend(from, today),
+      // Google spend comes from the live Google sync (every 15 min, through the MCC). Read here only when that sync hasn't
+      // worked in the last 30 minutes (owner, 18 Dec 2026: fewer Google reads so the daily limit lasts the whole day)
+      liveGoogleFresh().then((fresh) => (fresh ? [] : fetchGoogleAdsSpend(from, today))),
       // Quoted COGS (ShipGoods quotation sheet) for quoted items, billed for the rest
       fetchQuotedDailyCogs(from, today),
       hasAnySessionsCredentials() ? fetchShopifySessions(from, today) : Promise.resolve({ rows: [], errors: [] }),

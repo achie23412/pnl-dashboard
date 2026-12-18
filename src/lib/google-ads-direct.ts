@@ -103,13 +103,39 @@ let workingVersion: string | null = null
 // to retry, no more calls until then: each would fail anyway. Callers fall back to Windsor where they can.
 let quotaUntil = 0
 const amsTime = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" })
+// The day's read budget (owner, 18 Dec 2026: "do it less times a day so full day is scanned"). The Cloud project
+// pnl-dashboard-gmc has Explorer access: 2,880 reads a day, per Google day (it resets at midnight Pacific time). Every
+// read is counted in sync_status "google-ads-reads". Pages (Daily Report, Google Ads Scaling, drafted spend) stop at
+// PAGE_CAP, so the live spend sync, which P&L needs all day, always has reads left; everything stops at HARD_CAP.
+export const GOOGLE_DAILY_READS = 2880
+const PAGE_CAP = 2300
+const HARD_CAP = 2800
+const READS_KEY = "google-ads-reads"
+const googleDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" })
+const googleDayEnds = () => {
+  const [h, m, s] = new Date().toLocaleTimeString("en-GB", { timeZone: "America/Los_Angeles", hour12: false }).split(":").map(Number)
+  return amsTime(Date.now() + (((24 - (h % 24)) * 3600 - m * 60 - s) * 1000))
+}
+export async function googleReadsToday(): Promise<number> {
+  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", READS_KEY).maybeSingle()
+  const r = (data?.result || {}) as { day?: string; count?: number }
+  return r.day === googleDay() ? Number(r.count) || 0 : 0
+}
+async function countRead(spend: boolean) {
+  const used = await googleReadsToday()
+  if (used >= HARD_CAP || (!spend && used >= PAGE_CAP)) {
+    throw new Error(`Google Ads API: ${used} of ${GOOGLE_DAILY_READS} reads used today${spend ? "" : ", the rest is kept for the live spend sync"}. Back at ${googleDayEnds()} (Amsterdam)`)
+  }
+  await getServiceClient().from("sync_status").upsert({ key: READS_KEY, ran_at: new Date().toISOString(), ok: true, result: { day: googleDay(), count: used + 1 } }, { onConflict: "key" })
+}
 const quotaError = () => new Error(`Google Ads API: Google's daily limit is used up, it answers again at ${amsTime(quotaUntil)} (Amsterdam). Google spend comes in through Windsor until then`)
 
 type Result = { customer?: { timeZone?: string }; segments?: { date?: string; hour?: number }; metrics?: { costMicros?: string; clicks?: string; impressions?: string } }
 
 // One read-only GAQL query for one ad account (searchStream returns every row in one answer)
-async function search(customerId: string, query: string): Promise<Result[]> {
+async function search(customerId: string, query: string, spend = false): Promise<Result[]> {
   if (Date.now() < quotaUntil) throw quotaError()
+  await countRead(spend)
   const token = await accessToken()
   const headers: Record<string, string> = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
   if (env("GOOGLE_ADS_DEVELOPER_TOKEN")) headers["developer-token"] = env("GOOGLE_ADS_DEVELOPER_TOKEN")
@@ -156,6 +182,7 @@ export async function fetchGoogleAdsSpendDirect(dateFrom: string, dateTo: string
     const rows = await search(
       acc.id,
       `SELECT customer.time_zone, segments.date, segments.hour, metrics.cost_micros FROM customer WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
+      true, // spend: first claim on the day's reads
     )
     for (const r of rows) {
       const spend = (Number(r.metrics?.costMicros) || 0) / 1e6

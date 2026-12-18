@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchShopifyDirect } from "@/lib/shopify-direct"
-import { googleAdsDirectConfigured, fetchGoogleAdsSpendDirect } from "@/lib/google-ads-direct"
+import { googleAdsDirectConfigured, fetchGoogleAdsSpendDirect, googleReadsToday, GOOGLE_DAILY_READS } from "@/lib/google-ads-direct"
 import { merchantConfigured } from "@/lib/merchant-api"
 import { getSettings, syncStore, markSyncError } from "@/lib/gmc-health"
 import { recordRun } from "@/lib/cron-health"
@@ -20,8 +20,9 @@ export const maxDuration = 60
 
 type What = "shopify" | "google" | "gmc"
 // Slightly under the sidebar's 3 / 5 / 10 minutes, so a run a few seconds early isn't refused
-// Google every 10 minutes (was 5; 18 Dec 2026: with the other Google pages that used up Google's daily API limit)
-const LIVE_INTERVAL_MS: Record<What, number> = { shopify: 170_000, google: 590_000, gmc: 590_000 }
+// Google every 15 minutes (was 5, then 10; 18 Dec 2026: Google's daily limit of 2,880 reads ran out in the evening;
+// owner: "do it less times a day so full day is scanned")
+const LIVE_INTERVAL_MS: Record<What, number> = { shopify: 170_000, google: 890_000, gmc: 590_000 }
 
 const day = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
 
@@ -61,7 +62,8 @@ async function syncShopify() {
 async function syncGoogle() {
   // Direct API only: Windsor's cached copy runs hours behind and has its own call limits
   if (!(await googleAdsDirectConfigured().catch(() => false))) return { ok: false, notes: ["Google Ads API not connected (Store Settings)"] }
-  const spend = await fetchGoogleAdsSpendDirect(day(2), day(0))
+  // 7 days (same 4 reads as 3 days): the data refresh no longer reads Google while this works, so this catches late changes
+  const spend = await fetchGoogleAdsSpendDirect(day(6), day(0))
   if (spend.length) {
     const { error } = await getServiceClient().from("daily_spend").upsert(spend, { onConflict: "date,channel,account" })
     if (error) return { ok: false, notes: [`Spend save: ${error.message}`] }
@@ -110,7 +112,10 @@ export async function POST(req: NextRequest) {
   try {
     const result = what === "shopify" ? await syncShopify() : what === "google" ? await syncGoogle() : await syncGmc()
     await db.from("sync_status").upsert({ key, ran_at: startedAt, ok: result.ok, result }, { onConflict: "key" })
-    if (what === "google") await recordRun("google-ads-api", result.ok, result.notes.join("; ") || null).catch(() => null)
+    if (what === "google") {
+      const used = await googleReadsToday().catch(() => null)
+      await recordRun("google-ads-api", result.ok, result.notes.join("; ") || null, used == null ? null : `${used} of ${GOOGLE_DAILY_READS} Google Ads reads used today`).catch(() => null)
+    }
     return NextResponse.json({ ...result, ran_at: startedAt })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

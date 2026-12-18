@@ -54,7 +54,7 @@ async function run(req: NextRequest) {
     // Supplier order costs per day (Home's default 30 days, Daily Report's today / yesterday / 7 days), in the
     // browser's Amsterdam days (owner, 17 Dec 2026: the first open of a range took ~13 s)
     ...[[29, 0], [0, 0], [1, 1], [6, 0]].map(([f, t]) => `/api/order-cogs?from=${amsDay(f)}&to=${amsDay(t)}&by=day`),
-    // Google Ads Scaling: saves every campaign's daily budget in google_budget_history each hour,
+    // Google Ads Scaling: saves every campaign's daily budget in google_budget_history (every 3 hours since 18 Dec 2026),
     // so the budget history outlives Google's 30-day change history
     "/api/google-scaling?fresh=1",
     // Find Competitors per Google market (cached 1 h): keeps the daily to-do's top-5 keywords complete

@@ -38,9 +38,9 @@ export async function GET() {
   if (!(await googleAdsDirectConfigured().catch(() => false))) return NextResponse.json({ error: "Google Ads isn't connected, so Google's spend per product can't be read", products: [] })
   const to = amsterdamDay(), from = addDays(to, -(DAYS - 1))
   try {
-    // Google's numbers move through the day: read again every 15 minutes at most
-    const bucket = Math.floor(Date.now() / (15 * 60_000))
-    return NextResponse.json(await unstable_cache(() => build(from, to), [`drafted-spend-v1-${to}-${bucket}`], { revalidate: 900 })())
+    // Read again once an hour at most (was 15 minutes; 18 Dec 2026: Google's daily limit on reads)
+    const bucket = Math.floor(Date.now() / 3_600_000)
+    return NextResponse.json(await unstable_cache(() => build(from, to), [`drafted-spend-v1-${to}-${bucket}`], { revalidate: 3600 })())
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e), products: [] }, { status: 200 })
   }

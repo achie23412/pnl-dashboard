@@ -140,7 +140,8 @@ export async function GET(req: Request) {
   try {
     // Built once per hourly refresh: the page passes the time of the latest refresh (?r=), so the
     // ad table changes together with the rest of the Daily Report and shows that refresh's time.
-    const refreshKey = searchParams.get("r") || "none"
+    // Once an hour, not on every refresh (owner, 18 Dec 2026: fewer Google Ads reads so the daily limit lasts all day)
+    const refreshKey = String(Math.floor(Date.now() / 3_600_000))
     if (searchParams.get("view") === "products") {
       const baseDays = Math.min(62, Math.max(7, Number(searchParams.get("base")) || 7))
       const view = await unstable_cache(() => buildProductView(from, to, baseDays), [`ad-products-v6-${from}-${to}-${baseDays}-${refreshKey}`], { revalidate: 3600 })()

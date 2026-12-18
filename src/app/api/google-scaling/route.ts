@@ -15,9 +15,11 @@ const KEY = "google-scaling-last-good"
 // ?fresh=1 (the hourly job and that background ask) always builds it again from Windsor.
 export async function GET(req: NextRequest) {
   const db = getServiceClient()
-  if (req.nextUrl.searchParams.get("fresh") !== "1") {
+  // Built at most every 3 hours (owner, 18 Dec 2026: fewer Google Ads reads so the daily limit lasts the whole day, about
+  // 20 reads a build); in between the saved copy comes back, also for ?fresh=1 (the hourly job, the page's background ask)
+  {
     const { data: last } = await db.from("sync_status").select("ran_at,result").eq("key", KEY).maybeSingle()
-    if (last?.result && last.ran_at && Date.now() - Date.parse(last.ran_at) < 70 * 60_000) return NextResponse.json({ ...(last.result as object), saved_at: last.ran_at })
+    if (last?.result && last.ran_at && Date.now() - Date.parse(last.ran_at) < 3 * 3_600_000) return NextResponse.json({ ...(last.result as object), saved_at: last.ran_at })
   }
   try {
     const data = await buildScaling()
