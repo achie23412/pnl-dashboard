@@ -32,12 +32,8 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
     fix: "Make a new key at console.anthropic.com (Settings, API keys; no expiry date if it offers one). In Vercel open the pnl-dashboard project, Settings, Environment Variables, edit ANTHROPIC_API_KEY, paste the new key, save, and redeploy. Until then new listings, size charts, dispute letters and text fixes don't work.",
     lateFix: "The hourly warm-up didn't check the key (it checks every hour with the data warm-up). Nothing to do unless this stays.",
   },
-  // The Mac task that saves USAdrop's paid amounts as COGS (it logged out on 17 Dec 2026 and nothing showed it)
-  {
-    key: "usadrop-paid", label: "USAdrop paid orders to COGS (Mac task)", when: "08:09 on the Mac", href: "/cogs-invoices", maxGapH: 26, todo: true, mac: true,
-    fix: "Log in at app.usadrop.com in Chrome with Remember Me ticked. The 08:09 task tries again tomorrow; to save today's paid orders now, press Run now on the task in the Claude app (Scheduled).",
-    lateFix: "The task only runs while the Mac is on and the Claude app is open. Open the app; it runs a missed task by itself, or press Run now on it (Scheduled).",
-  },
+  // (The Mac task "USAdrop paid orders to COGS" was removed on 18 Dec 2026, owner: "REMOVE THIS AUTOMATION IT DOESNT
+  // WORK". USAdrop logged it out; COGS for USAdrop orders comes from the daily invoice upload and the quotes.)
 ]
 
 const KEY = (job: string) => `cron:${job}`
