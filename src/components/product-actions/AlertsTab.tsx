@@ -451,6 +451,7 @@ export function AlertsTab() {
                         return [
                           pctToday != null ? `${pctToday}% of the feed today${r!.used ? ` (incl. ${r!.used} already changed)` : ""}` : "",
                           batchOverrideToday() && r?.limit ? `today only: max ${BATCH_OVERRIDE.perStore}, variant price fixes first` : "",
+                          r?.limit && feedToday > r.left ? `${feedToday - r.left} over the 15% room: variant price fixes, competitor price raises and bestseller duplicates may use the room up to the 20% maximum (owner, 11/15/16 Dec 2026)` : "",
                           dupToday ? `incl. ${dupToday} bestseller duplicate${dupToday === 1 ? "" : "s"}` : "",
                           eur > 0 ? `~€${eur}/month at stake` : "",
                           later ? `${later} tomorrow or later` : "",
@@ -458,7 +459,7 @@ export function AlertsTab() {
                           ladderDaily[store] ? `${ladderDaily[store]} Price Ladder step(s) go by themselves in the 07:45 run` : "",
                         ].filter(Boolean).join("\n")
                       })()}>
-                      {today.length} today{chartsToday ? ` (${feedToday} feed + ${chartsToday} size chart${chartsToday === 1 ? "" : "s"})` : ""}{r?.limit ? ` · ${r.left} room left` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
+                      {today.length} today{chartsToday ? ` (${feedToday} feed + ${chartsToday} size chart${chartsToday === 1 ? "" : "s"})` : ""}{r?.limit ? ` · ${r.left} room left` : ""}{r?.limit && feedToday > r.left ? ` + ${feedToday - r.left} up to the 20% max` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
                     </span>
                     {today.some((a) => applyOf(a)) && (() => {
                       const able = today.filter((a) => applyOf(a) && !changedOf(a) && !applied[a.id]?.ok && !jobResult(a.id)?.ok)
