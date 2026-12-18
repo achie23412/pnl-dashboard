@@ -54,7 +54,20 @@ test("a raised product drafted later isn't compared; drafted products show the s
   const rows = [day("2026-12-10", "1", 21, 30, 0), day("2026-12-15", "1", 6, 5, 0)]
   const [s] = summarizeChanges({ from: "2026-12-17", to: "2026-12-17", baseDays: 7, changes, rows, tz })
   assert.equal(s.priced, null)
-  assert.deepEqual(s.drafted, { products: 1, before: { spend: 21, clicks: 30, conversions: 0 }, after: { spend: 6, clicks: 5, conversions: 0 } })
+  assert.deepEqual(s.drafted, { products: 1, before: { spend: 21, clicks: 30, conversions: 0 }, after: { spend: 6, clicks: 5, conversions: 0 },
+    items: [{ pid: "1", title: null, day: "2026-12-13", reason: "", before: { spend: 21, clicks: 30, conversions: 0 }, after: { spend: 6, clicks: 5, conversions: 0 } }] })
+  // drafted later: its price raise isn't one of "our price changes" any more
+  assert.equal(s.prices, null)
+})
+
+test("price changes: each product's latest raise or cut, newest first, with the rule and whether it was in the period", () => {
+  const changes = [
+    { ...ch("2026-12-14T09:00:00Z", "Carter & Collins", "7", "price", "29.95", "34.95", "Price Suggestions: COGS above 32%: to 30%"), title: "Women's Zebra Print Pajama Set" },
+    { ...ch("2026-12-18T09:00:00Z", "Carter & Collins", "8", "price", "49.95", "44.95", "Price Suggestions: Under market price"), title: "Men's Velvet Look Blazer" },
+  ]
+  const [s] = summarizeChanges({ from: "2026-12-18", to: "2026-12-18", baseDays: 7, changes, rows: [], tz })
+  assert.deepEqual(s.prices.map((p) => [p.pid, p.old, p.new, p.pct, p.during]), [["8", 49.95, 44.95, -10, true], ["7", 29.95, 34.95, 16.7, false]])
+  assert.equal(s.prices[1].title, "Women's Zebra Print Pajama Set")
 })
 
 const base = {
@@ -165,7 +178,43 @@ test("product lines: best seller (ties named), most Google spend, drafted", () =
   assert.deepEqual(r.products.map((x) => x.text), [
     "Best seller: Men's Quilted Puffer Jacket, 1 sold (€77), tied with 1 other",
     "Most spend: Men's Relaxed Corduroy Trousers €25, no sale in Google",
-    "Drafted 11 products in the 7 days before: they took €22 a day, no sale; 1 more today. Google still spent €46 on them after",
+    "Drafted 11 products in the 7 days before: they took €22 a day, no sale in their last week; 1 more today. Google still spent €46 on them after",
   ])
   assert.equal(r.products[2].tone, "bad")
+})
+
+// Owner, 18 Dec 2026, on C&C: "Drafted 10 products ... 3 sales in their last week ... why is this drafted then" + "take into
+// account any product actions for example our bestseller got price raise since cog to high"
+test("product lines: why each product was drafted, the ones that still sold, and our price changes (C&C, 18 Dec)", () => {
+  const T = (spend, clicks, conversions) => ({ spend, clicks, conversions })
+  const item = (pid, title, reason, before, after = T(0, 0, 0)) => ({ pid, title, day: "2026-12-15", reason, before, after })
+  const r = storeReasons({
+    ...base, dayOpen: "15:10", cur: "£",
+    sold: [{ title: "Women's Orthopedic Knit Flats", units: 1, revenue: 42, ids: ["5"] }],
+    products: { spend: 60, count: 30, zeroSpend: 58, zeroCount: 29, top: [{ pid: "6", title: "Men's Velvet Look Blazer – Slim Fit", spend: 13, clicks: 20, conversions: 0 }] },
+    changes: {
+      store: "Carter & Collins", during: null, earlier: null, priced: null, live: null, unchanged: null,
+      prices: [
+        { pid: "5", title: "Women's Orthopedic Knit Flats", day: "2026-12-16", old: 29.95, new: 34.95, pct: 16.7, reason: "Price Suggestions: COGS above 32%: to 30%", during: false },
+        { pid: "9", title: "Coat", day: "2026-12-17", old: 59.95, new: 64.95, pct: 8.3, reason: "Price Suggestions: Match competitor price", during: false },
+        { pid: "6", title: "Men's Velvet Look Blazer", day: "2026-12-18", old: 49.95, new: 44.95, pct: -10, reason: "Price Suggestions: Under market price", during: true },
+      ],
+      drafted: {
+        products: 4, before: T(224, 300, 3), after: T(17, 20, 0),
+        items: [
+          item("1", "Men's Stand Collar Coat – Single Breasted", "Product Actions: Season over (Kevin)", T(60, 80, 2), T(12, 15, 0)),
+          item("2", "Men's Waffle Knit Tracksuit", "Product Actions: Under 3 sales, ROAS too low", T(50, 70, 1)),
+          item("3", "Women's Fair Isle Nordic Knit Sweater", "Product Actions: Owner: under 3 sales in 30 days, ROAS under 1.9", T(64, 90, 0), T(5, 5, 0)),
+          item("4", "Men's Pleated Wide Leg Trousers", "Product Actions: Drafting SOP rule 1", T(50, 60, 0)),
+        ],
+      },
+    },
+  })
+  assert.deepEqual(r.products.map((x) => x.text), [
+    "Best seller: Women's Orthopedic Knit Flats, 1 sold (€42); price raised £29.95 → £34.95 on 16 Dec (COGS over 32%)",
+    "Most spend: Men's Velvet Look Blazer €13, no sale in Google; price cut £49.95 → £44.95 today (under market price)",
+    "Prices in the 7 days before and today: 2 raised (avg +13%: 1 COGS over 32%, 1 competitor's price), 1 cut (avg -10%: 1 under market price)",
+    "Drafted 4 products in the 7 days before (2 under 3 sales + low ROAS, 1 season over, 1 drafting rule 1): they took €32 a day, 3 Google sales together in their last week. Google still spent €17 on them after (most: Men's Stand Collar Coat €12)",
+    "Had sales before the draft: Men's Stand Collar Coat 2 sales, €60 spend (season over); Men's Waffle Knit Tracksuit 1 sale, €50 spend (under 3 sales + low ROAS)",
+  ])
 })

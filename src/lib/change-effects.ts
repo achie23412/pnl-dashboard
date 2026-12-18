@@ -12,13 +12,20 @@ export interface StoreChanges {
   during: { products: number; groups: ChangeGroup[]; firstTime: string | null; lastTime: string | null } | null // in the period
   earlier: { products: number; groups: ChangeGroup[] } | null // in the days before the period
   priced: { products: number; before: Totals; now: Totals } | null // new price before the period: 7 days before the change vs the period
-  drafted: { products: number; before: Totals; after: Totals } | null // drafted before the period: 7 days before vs after the draft day
+  drafted: { products: number; before: Totals; after: Totals; items: DraftItem[] } | null // drafted before the period: 7 days before vs after the draft day
+  // Price raises and cuts in the period and the days before, each product's latest (owner, 18 Dec 2026: "take into
+  // account any product actions for example our bestseller got price raise since cog to high")
+  prices: PriceItem[] | null
   live: { products: number; now: Totals } | null // put live before the period: the period
   // products with Google clicks and no change of ours in these days: the period vs the baseDays before (to tell our
   // changes apart from a day that was weak for every product)
   unchanged: { products: number; before: Totals; now: Totals } | null
 }
-export interface ChangeRow { at: string; store: string; product_id: string | null; kind: string; old_value: string | null; new_value: string | null; reason?: string | null }
+export interface ChangeRow { at: string; store: string; product_id: string | null; kind: string; old_value: string | null; new_value: string | null; reason?: string | null; title?: string | null }
+// One drafted product with why it was drafted (the rule saved with the change) and Google's numbers before / after
+export interface DraftItem { pid: string; title: string | null; day: string; reason: string | null; before: Totals; after: Totals }
+// One product's latest new price (shop currency), why, and whether it was in the period itself
+export interface PriceItem { pid: string; title: string | null; day: string; old: number; new: number; pct: number; reason: string | null; during: boolean }
 export interface ProductDayRow { date: string; store: string; pid: string; spend: number; clicks: number; conversions: number }
 
 export const BEFORE_DAYS = 7
@@ -90,7 +97,12 @@ export function summarizeChanges(a: { from: string; to: string; baseDays: number
 
     const during = list.filter((c) => c.day >= a.from)
     const earlier = list.filter((c) => c.day < a.from)
-    const s: StoreChanges = { store, during: null, earlier: null, priced: null, drafted: null, live: null, unchanged: null }
+    const s: StoreChanges = { store, during: null, earlier: null, priced: null, drafted: null, live: null, unchanged: null, prices: null }
+    const prices = Array.from(latest(["raise", "lower"], list).values()).filter((c) => !laterOf("draft", c.pid, c.at))
+    if (prices.length) s.prices = prices.sort((x, y) => y.at.localeCompare(x.at)).map((c) => {
+      const o = parseFloat(c.old_value || ""), n = parseFloat(c.new_value || "")
+      return { pid: c.pid, title: c.title ?? null, day: c.day, old: o, new: n, pct: Math.round((n / o - 1) * 1000) / 10, reason: c.reason ?? null, during: c.day >= a.from }
+    })
     const touched = new Set(list.map((c) => c.pid))
     const untouched = Array.from(byPid.keys()).filter((pid) => !touched.has(pid))
     if (untouched.length) {
@@ -118,8 +130,13 @@ export function summarizeChanges(a: { from: string; to: string; baseDays: number
       const drafted = Array.from(latest(["draft"], earlier).values()).filter((c) => !laterOf("live", c.pid, c.at))
       if (drafted.length) {
         const before = zero(), after = zero()
-        for (const c of drafted) { add(before, sum(c.pid, shiftDay(c.day, -BEFORE_DAYS), shiftDay(c.day, -1))); add(after, sum(c.pid, shiftDay(c.day, 1), a.to)) }
-        s.drafted = { products: drafted.length, before: round(before), after: round(after) }
+        const items: DraftItem[] = []
+        for (const c of drafted) {
+          const b = sum(c.pid, shiftDay(c.day, -BEFORE_DAYS), shiftDay(c.day, -1)), af = sum(c.pid, shiftDay(c.day, 1), a.to)
+          add(before, b); add(after, af)
+          items.push({ pid: c.pid, title: c.title ?? null, day: c.day, reason: c.reason ?? null, before: round(b), after: round(af) })
+        }
+        s.drafted = { products: drafted.length, before: round(before), after: round(after), items }
       }
       const live = Array.from(latest(["live"], earlier).values()).filter((c) => !laterOf("draft", c.pid, c.at))
       if (live.length) {

@@ -4,7 +4,7 @@
 // value, spend), where the Google spend went, refunds and costs that aren't final. Nothing is estimated.
 // Our own product changes (changes log) are named with how the changed products did (owner, 18 Dec 2026).
 // No "@/" imports: tests/store-reasons.test.mjs loads this file directly (the type import below is erased).
-import type { StoreChanges, ChangeGroup, Totals } from "./change-effects"
+import type { StoreChanges, ChangeGroup, Totals, PriceItem } from "./change-effects"
 
 // Google stores: COGS target 28-32% of revenue (Kevin's price rule). Same list as GMC_STORES in lib/gmc-health.ts,
 // which can't be loaded in the browser.
@@ -29,7 +29,7 @@ export interface ProductSpend {
   count: number // products with spend
   zeroSpend: number // spend on products Google counted no conversion for
   zeroCount: number
-  top: { title: string; spend: number; clicks: number; conversions: number }[]
+  top: { pid?: string; title: string; spend: number; clicks: number; conversions: number }[]
 }
 
 export interface ReasonInput {
@@ -54,8 +54,9 @@ export interface ReasonInput {
   prevDay?: { label: string; changes: StoreChanges } | null // today is open: the day before, a full day
   recentConv?: boolean // the period ends today or in the last 2 days: Google can still add conversions
   sold?: SoldProduct[] | null // Shopify orders of the period per product, most sold first (null = still loading)
+  cur?: string // the store's currency sign: product prices are in the shop's own currency
 }
-export interface SoldProduct { title: string; units: number; revenue: number | null } // revenue in EUR
+export interface SoldProduct { title: string; units: number; revenue: number | null; ids?: string[] } // revenue in EUR; Shopify product ids
 
 export type Tone = "bad" | "good" | "info"
 export interface Reason { tone: Tone; text: string }
@@ -74,6 +75,35 @@ const change = (a: number, b: number) => (b > 0 ? (a / b - 1) * 100 : null)
 const BIG = 15 // a change counts from 15% up or down
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const conv = (n: number) => `${+n.toFixed(1)} conv.`
+const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
+// "6 under 3 sales + low ROAS, 2 drafting rule 1, 1 other": the most common first, the rest as "other"
+function tally(list: string[], max = 2): string {
+  const m = new Map<string, number>()
+  for (const x of list) m.set(x, (m.get(x) || 0) + 1)
+  const all = Array.from(m.entries()).sort((a, b) => b[1] - a[1])
+  const shown = all.slice(0, max).map(([k, v]) => `${v} ${k}`)
+  const rest = all.slice(max).reduce((a, [, v]) => a + v, 0)
+  return rest ? `${shown.join(", ")}, ${rest} other` : shown.join(", ")
+}
+// Why a product was drafted or repriced, short: the rule saved with the change (Product Actions / Price Suggestions)
+export function whyShort(reason: string | null): string {
+  const raw = reason || ""
+  if (/hourly check|changed in shopify/i.test(raw)) return "changed in Shopify by hand"
+  if (/USAdrop issue/i.test(raw)) return "supplier issue"
+  const r = raw.replace(/^(Product Actions|Price Suggestions)\s*:\s*/i, "").replace(/^Owner:\s*/i, "").trim()
+  let m = r.match(/^under (\d+) sales/i)
+  if (m) return `under ${m[1]} sales + low ROAS`
+  if (/season/i.test(r)) return "season over"
+  m = r.match(/^COGS (?:above )?(\d+)%/i)
+  if (m) return `COGS over ${m[1]}%`
+  m = r.match(/drafting sop rule (\d+)/i)
+  if (m) return `drafting rule ${m[1]}`
+  if (/match competitor/i.test(r)) return "competitor's price"
+  if (/^one price for every variant/i.test(r)) return "one price for all sizes"
+  if (!r) return "no reason saved"
+  const t = r.charAt(0).toLowerCase() + r.slice(1)
+  return t.length > 40 ? `${t.slice(0, 39)}…` : t
+}
 const per100 = (t: Totals) => (t.clicks > 0 ? (t.conversions / t.clicks) * 100 : null)
 // Chance of k or fewer events when lam are expected (Poisson)
 export function poissonAtMost(k: number, lam: number): number {
@@ -243,7 +273,7 @@ export function storeReasons(i: ReasonInput): StoreReasons {
 
   // 2b. Our own product changes (changes log)
   if (i.changes) reasons.push(...changeReasons(i.changes, i))
-  else if (i.prevDay) reasons.push(...changeReasons({ store: i.prevDay.changes.store, during: null, earlier: null, priced: null, drafted: null, live: null, unchanged: null }, i))
+  else if (i.prevDay) reasons.push(...changeReasons({ store: i.prevDay.changes.store, during: null, earlier: null, priced: null, drafted: null, live: null, unchanged: null, prices: null }, i))
 
   // 3. Few orders: one order more or less moves ROAS a lot
   if (n.orders > 0 && n.orders <= 3 && n.spend > 0 && aov !== null) {
@@ -291,23 +321,44 @@ export function storeReasons(i: ReasonInput): StoreReasons {
     reasons.push({ tone: "info", text: `Fees ${eur(i.txnFee + i.mbFee)}: ${parts.join(" + ")}.` })
   }
 
-  // Product lines: best seller, most Google spend, drafted
+  // Product lines: best seller, most Google spend, our price changes, drafted (owner, 18 Dec 2026: "why is this drafted
+  // then" + "also take into account any product actions for example our bestseller got price raise since cog to high")
   const prod: Reason[] = []
+  const pr = i.changes?.prices || []
+  const cur = i.cur || ""
+  const priceOf = (ids: string[] | undefined) => (ids && ids.length ? pr.find((p) => ids.includes(p.pid)) : undefined)
+  const priceNote = (p: PriceItem | undefined) => p ? `; price ${p.new > p.old ? "raised" : "cut"} ${cur}${p.old.toFixed(2)} → ${cur}${p.new.toFixed(2)} ${p.during ? (i.dayOpen ? "today" : n.days === 1 ? "on this day" : "in this period") : `on ${dayName(p.day)}`} (${whyShort(p.reason)})` : ""
   const sold = (i.sold || []).filter((x) => x.units > 0)
   if (sold.length) {
     const top = sold[0]
     const tied = sold.filter((x) => x.units === top.units).length - 1
-    prod.push({ tone: "good", text: `Best seller: ${shortTitle(top.title)}, ${top.units} sold${top.revenue !== null ? ` (${eur(top.revenue)})` : ""}${tied ? `, tied with ${plural(tied, "other")}` : ""}` })
+    prod.push({ tone: "good", text: `Best seller: ${shortTitle(top.title)}, ${top.units} sold${top.revenue !== null ? ` (${eur(top.revenue)})` : ""}${tied ? `, tied with ${plural(tied, "other")}` : ""}${priceNote(priceOf(top.ids))}` })
   }
   const pt = i.products?.top[0]
-  if (pt && pt.spend >= 1) prod.push({ tone: pt.conversions > 0 ? "good" : "bad", text: `Most spend: ${shortTitle(pt.title)} ${eur(pt.spend)}, ${pt.conversions > 0 ? `${+pt.conversions.toFixed(1)} sale${pt.conversions === 1 ? "" : "s"}` : "no sale"} in Google` })
+  if (pt && pt.spend >= 1) prod.push({ tone: pt.conversions > 0 ? "good" : "bad", text: `Most spend: ${shortTitle(pt.title)} ${eur(pt.spend)}, ${pt.conversions > 0 ? `${+pt.conversions.toFixed(1)} sale${pt.conversions === 1 ? "" : "s"}` : "no sale"} in Google${priceNote(priceOf(pt.pid ? [pt.pid] : undefined))}` })
+  if (pr.length) {
+    const up = pr.filter((p) => p.new > p.old), down = pr.filter((p) => p.new < p.old)
+    const avg = (l: PriceItem[]) => pct(l.reduce((a, p) => a + p.pct, 0) / l.length)
+    const parts: string[] = []
+    if (up.length) parts.push(`${up.length} raised (avg ${avg(up)}: ${tally(up.map((p) => whyShort(p.reason)))})`)
+    if (down.length) parts.push(`${down.length} cut (avg ${avg(down)}: ${tally(down.map((p) => whyShort(p.reason)))})`)
+    prod.push({ tone: "info", text: `Prices in ${i.baseLabel} and ${i.dayOpen ? "today" : n.days === 1 ? "this day" : "this period"}: ${parts.join(", ")}` })
+  }
   const dToday = (i.changes?.during?.groups || []).filter((g) => g.kind === "draft").reduce((a, g) => a + g.products, 0)
   const dr = i.changes?.drafted
   if (dr && dr.before.spend > 0) {
-    let t = `Drafted ${plural(dr.products, "product")} in ${i.baseLabel}: they took ${eur(dr.before.spend / 7)} a day, ${dr.before.conversions > 0 ? `${+dr.before.conversions.toFixed(1)} sales in their last week` : "no sale"}`
+    // Each product's rule, so "3 sales" never reads as "we drafted sellers": the sales are all drafted products together
+    const items = dr.items || []
+    let t = `Drafted ${plural(dr.products, "product")} in ${i.baseLabel}${items.length ? ` (${tally(items.map((d) => whyShort(d.reason)), 3)})` : ""}: they took ${eur(dr.before.spend / 7)} a day, ${dr.before.conversions > 0 ? `${+dr.before.conversions.toFixed(1)} Google sales together in their last week` : "no sale in their last week"}`
     if (dToday) t += `; ${dToday} more ${i.dayOpen ? "today" : "on this day"}`
-    if (dr.after.spend >= 5) t += `. Google still spent ${eur(dr.after.spend)} on them after`
+    if (dr.after.spend >= 5) {
+      const most = items.slice().sort((a, b) => b.after.spend - a.after.spend)[0]
+      t += `. Google still spent ${eur(dr.after.spend)} on them after${most && most.after.spend >= 1 ? ` (most: ${shortTitle(most.title || most.pid)} ${eur(most.after.spend)})` : ""}`
+    }
     prod.push({ tone: dr.after.spend >= 5 ? "bad" : "info", text: t })
+    // The drafted products that still had Google sales in their last week: which ones, and the rule that drafted them
+    const selling = items.filter((d) => d.before.conversions > 0).sort((a, b) => b.before.conversions - a.before.conversions)
+    if (selling.length) prod.push({ tone: "info", text: `Had sales before the draft: ${selling.slice(0, 3).map((d) => `${shortTitle(d.title || d.pid)} ${plural(+d.before.conversions.toFixed(1), "sale")}, ${eur(d.before.spend)} spend (${whyShort(d.reason)})`).join("; ")}${selling.length > 3 ? `; ${selling.length - 3} more` : ""}` })
   } else if (dToday) prod.push({ tone: "info", text: `Drafted ${plural(dToday, "product")} ${i.dayOpen ? "today" : "on this day"}` })
 
   const margin = n.revenue > 0 ? ` (${((i.profit / n.revenue) * 100).toFixed(1)}% of revenue)` : ""

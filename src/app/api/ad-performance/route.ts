@@ -66,7 +66,7 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
 
 // Daily Report "Why each store did this": where each store's Google Shopping spend went on these days, per product
 // (variants added up), with Google's own conversion count. Google Ads API only; nothing when it isn't connected.
-interface ProductSpend { store: string; adTz: string | null; spend: number; count: number; zeroSpend: number; zeroCount: number; top: { title: string; spend: number; clicks: number; conversions: number }[] }
+interface ProductSpend { store: string; adTz: string | null; spend: number; count: number; zeroSpend: number; zeroCount: number; top: { pid: string; title: string; spend: number; clicks: number; conversions: number }[] }
 // Google spend per product on these days, plus our own product changes in these days and the baseDays before, with
 // how the changed products did (Google rows from BEFORE_DAYS before the earliest change; change-effects.ts)
 async function buildProductView(from: string, to: string, baseDays: number): Promise<{ products: ProductSpend[]; changes: StoreChanges[] }> {
@@ -92,17 +92,17 @@ async function readChanges(since: string): Promise<ChangeRow[]> {
   const db = getServiceClient()
   const out: ChangeRow[] = []
   for (let at = 0; at < 20000; at += 1000) {
-    const { data, error } = await db.from("feed_changes").select("applied_at, created_at, store, product_id, kind, old_value, new_value, reason")
+    const { data, error } = await db.from("feed_changes").select("applied_at, created_at, store, product_id, kind, old_value, new_value, reason, title")
       .eq("status", "applied").gte("created_at", `${since}T00:00:00Z`).order("created_at", { ascending: true }).range(at, at + 999)
     if (error) throw new Error(`Changes log: ${error.message}`)
-    for (const r of data || []) out.push({ at: r.applied_at || r.created_at, store: r.store, product_id: r.product_id, kind: r.kind, old_value: r.old_value, new_value: r.new_value, reason: r.reason })
+    for (const r of data || []) out.push({ at: r.applied_at || r.created_at, store: r.store, product_id: r.product_id, kind: r.kind, old_value: r.old_value, new_value: r.new_value, reason: r.reason, title: r.title })
     if (!data || data.length < 1000) break
   }
   return out
 }
 
 function productSpend(rows: Record<string, unknown>[]): ProductSpend[] {
-  const byProduct = new Map<string, { store: string; title: string; spend: number; clicks: number; conversions: number }>()
+  const byProduct = new Map<string, { store: string; pid: string; title: string; spend: number; clicks: number; conversions: number }>()
   const adTz = new Map<string, string>() // Google's days are the ad account's; named when that isn't the store's time zone
   for (const r of rows) {
     const store = WINDSOR_ACCOUNT_MAP[String(r.account_name)]?.store
@@ -111,7 +111,7 @@ function productSpend(rows: Record<string, unknown>[]): ProductSpend[] {
     const raw = String(r.product_item_id || "")
     const pid = raw.match(/^shopify_[a-z]+_(\d+)_/i)?.[1] || raw
     const key = `${store}|${pid}`
-    const e = byProduct.get(key) || { store, title: String(r.product_title || raw).split(" – ")[0].slice(0, 60), spend: 0, clicks: 0, conversions: 0 }
+    const e = byProduct.get(key) || { store, pid, title: String(r.product_title || raw).split(" – ")[0].slice(0, 60), spend: 0, clicks: 0, conversions: 0 }
     e.spend += Number(r.spend) || 0
     e.clicks += Number(r.clicks) || 0
     e.conversions += Number(r.conversions) || 0
@@ -124,7 +124,7 @@ function productSpend(rows: Record<string, unknown>[]): ProductSpend[] {
     s.spend += p.spend
     s.count++
     if (p.conversions <= 0) { s.zeroSpend += p.spend; s.zeroCount++ }
-    s.top.push({ title: p.title, spend: Math.round(p.spend * 100) / 100, clicks: p.clicks, conversions: Math.round(p.conversions * 100) / 100 })
+    s.top.push({ pid: p.pid, title: p.title, spend: Math.round(p.spend * 100) / 100, clicks: p.clicks, conversions: Math.round(p.conversions * 100) / 100 })
     byStore.set(p.store, s)
   }
   return Array.from(byStore.values()).map((s) => ({ ...s, top: s.top.sort((a, b) => b.spend - a.spend).slice(0, 3) }))

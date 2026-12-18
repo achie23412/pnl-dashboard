@@ -3,6 +3,7 @@ import { useEffect, useState, useMemo, useRef } from "react"
 import { useLiveReload } from "@/lib/live"
 import { db } from "@/lib/db-client"
 import { STORES, TRANSACTION_FEE_RATE, STORE_TIMEZONE, STORE_MARKET, dropStopped, stoppedWithData, breakEvenRoas } from "@/lib/constants"
+import { CURRENCY_SIGN } from "@/lib/cs-log"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 import { STORE_CURRENCY, COGS_CURRENCY, fetchEurRates, toEur, FALLBACK_RATES } from "@/lib/currency"
@@ -264,8 +265,8 @@ export default function DailyReportPage() {
       .then((d) => {
         if (!d || stale()) return
         const by: Record<string, SoldProduct[]> = {}
-        for (const p of (d.products || []) as { store: string; product_name: string; units_sold: number; eur?: { revenue: number } | null }[]) {
-          if (p.units_sold > 0) (by[p.store] ||= []).push({ title: p.product_name, units: p.units_sold, revenue: p.eur ? p.eur.revenue : null })
+        for (const p of (d.products || []) as { store: string; product_name: string; units_sold: number; eur?: { revenue: number } | null; product_ids?: string[] }[]) {
+          if (p.units_sold > 0) (by[p.store] ||= []).push({ title: p.product_name, units: p.units_sold, revenue: p.eur ? p.eur.revenue : null, ids: p.product_ids || [] })
         }
         for (const k of Object.keys(by)) by[k] = by[k].sort((a, b) => b.units - a.units || (b.revenue ?? 0) - (a.revenue ?? 0)).slice(0, 10)
         setSold(by)
@@ -483,6 +484,7 @@ export default function DailyReportPage() {
       })(),
       recentConv: to >= shiftIso(localDate, -2),
       sold: sold ? sold[s.store] || [] : null,
+      cur: CURRENCY_SIGN[STORE_CURRENCY[s.store] || "EUR"] || "",
     })
   }
   const storeOptions = Array.from(new Set([...STORES.filter((x) => x !== "Overall"), ...revenue.map((r) => r.store), ...spend.map((r) => r.store)]))
