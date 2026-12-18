@@ -65,9 +65,6 @@ function TargetIcon() {
 function SupplierIssueIcon() {
   return <Icon d="M3 10l7-4 7 4v7l-7 4-7-4z M3 10l7 4 7-4 M10 14v7 M15 3h6v4h-3l-2 2V7h-1z" />
 }
-function BoxCheckIcon() {
-  return <Icon d="M21 16V8l-9-5-9 5v8l9 5 9-5z M3.3 7l8.7 5 8.7-5 M12 22V12" />
-}
 // Hand-drawn: a price tag (products waiting for a supplier quote)
 function QuoteTagIcon() {
   return <Icon d="M3 12V4h8l10 10-8 8z M7.5 8.5h.01" />
@@ -386,7 +383,6 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/supplier-cases", label: "Supplier Cases", icon: <SupplierCaseIcon /> },
       { href: "/shipments", label: "Shipments", icon: <ShipmentIcon /> },
       { href: "/fulfillment-risks", label: "Fulfillment Risks", icon: <FulfillmentRiskIcon /> },
-      { href: "/product-confirmations", label: "Product Confirmations", icon: <BoxCheckIcon /> },
       { href: "/supplier-issues", label: "USAdrop Issues", icon: <SupplierIssueIcon /> },
       { href: "/quotations", label: "Ready for Quotation", icon: <QuoteTagIcon /> },
     ],

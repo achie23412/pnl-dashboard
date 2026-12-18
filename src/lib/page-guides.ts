@@ -1590,7 +1590,6 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     connects: [
       { label: "Order Issues", href: "/order-issues", why: "fix the address and stuck orders" },
       { label: "Supplier Cases", href: "/supplier-cases", why: "the same problems with what to do" },
-      { label: "Product Confirmations", href: "/product-confirmations", why: "questions from ShipGoods about a product" },
     ],
     shots: [
       {
@@ -1646,38 +1645,6 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     when: "Every day",
     who: "Keano + USAdrop",
-  },
-  "/product-confirmations": {
-    what: "A to-do list of supplier questions about a product (ship it, which size, find the exact item) that need our answer. Open it when the supplier asks something, so no order waits.",
-    steps: [
-      "The tabs above the list show Waiting for reply, Replied and Shipped, with their counts.",
-      "When the supplier asks something, click + Add question.",
-      "Fill in the PID (product ID), Store, Product name, Variant (colour / size) and What the supplier asked. Click Add. It shows as Needs reply.",
-      "Click Reply on the card, type your answer and click Save (or press Enter). It moves to Replied.",
-      "Send the same answer to the supplier yourself.",
-      "When the supplier has shipped it, click Mark shipped.",
-      "Made a mistake? Click Reopen to put it back on Needs reply.",
-    ],
-    watch: [
-      "Saving a reply here does not send it to the supplier. Send it yourself.",
-      "The supplier question is in orange, our reply is in green.",
-      "The ✕ deletes a question after you confirm. It can't be undone. Use Reopen if you only want to change the status.",
-      "Write the PID and the exact variant, so the team knows which product it is.",
-    ],
-    connects: [
-      { label: "Supplier Cases", href: "/supplier-cases", why: "bigger problems with the supplier" },
-      { label: "Shipments", href: "/shipments", why: "check that the product really shipped" },
-      { label: "Order Issues", href: "/order-issues", why: "when the question is about a customer's order" },
-    ],
-    shots: [
-      {
-        src: "/guides/product-confirmations-1.jpg",
-        caption: "Product Confirmations, top of the page.",
-        marks: [{ n: 1, x: 26.7, y: 28.4 }, { n: 2, x: 90.0, y: 9.7 }],
-      },
-    ],
-    when: "When ShipGoods asks something",
-    who: "Team",
   },
 
   // ---- Team ----
