@@ -666,7 +666,7 @@ export default function DailyReportPage() {
 
           {/* Why each store did this (owner, 18 Dec 2026): under the store table, one card per store */}
           {storeRows.length > 0 && (
-            <Panel title="Why each store did this" sub={`Facts from the numbers above, against each store's own ${base?.days ?? Math.max(7, nDays)} days before${base ? "" : " (loading…)"}`}>
+            <Panel title="Why each store did this" sub={`Against each store's own ${base?.days ?? Math.max(7, nDays)} days before${base ? "" : " (loading…)"}`}>
               <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" }}>
                 {storeRows.map((s) => {
                   const r = reasonsOf(s)
@@ -677,15 +677,26 @@ export default function DailyReportPage() {
                         <span className="font-medium text-[12.5px]" style={{ color: "var(--text)" }}>{s.store}</span>
                         <span className="text-[12px] font-medium tabular-nums" style={{ color: dot(r.tone) }}>{r.headline}</span>
                       </div>
+                      {/* At most 4 short lines; every fact under Details (owner, 18 Dec 2026: "simplify to much text") */}
                       <ul className="space-y-1">
-                        {r.reasons.map((x, k) => (
-                          <li key={k} className="flex gap-2 text-[11.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
-                            <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dot(x.tone) }} />
+                        {r.main.map((x, k) => (
+                          <li key={k} className="flex gap-2 text-[12px] leading-snug" style={{ color: "var(--text)" }}>
+                            <span className="mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dot(x.tone) }} />
                             <span>{x.text}</span>
                           </li>
                         ))}
                         {products === null && nDays <= 31 && <li className="text-[11px]" style={{ color: "var(--text-dim)" }}>Loading Google spend per product…</li>}
                       </ul>
+                      <More label="Details" className="mt-1.5">
+                        <ul className="mt-1 space-y-1">
+                          {r.reasons.map((x, k) => (
+                            <li key={k} className="flex gap-2 text-[11px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                              <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dot(x.tone) }} />
+                              <span>{x.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </More>
                     </div>
                   )
                 })}

@@ -133,3 +133,19 @@ test("today not over: yesterday's full-day verdict on the products with a new pr
   assert.equal(y.text, "Yesterday, Thu 17 Dec, a full day. The 116 products with a new price: 2 conv. from 204 clicks that day (1.0 per 100 clicks) vs 75.6 conv. from 2054 clicks in the 7 days before the change (3.7 per 100 clicks); 7.5 were due at the old rate; Google spend €184 vs €159 a day. Products we didn't change: 0.0 per 100 clicks vs 0.5 per 100 clicks in the 7 days before. Google can still add conversions to these recent clicks.")
   assert.equal(y.tone, "bad")
 })
+
+test("main lines: at most 4 short ones, the result first, then the biggest causes (W&F 17 Dec)", () => {
+  const r = storeReasons({
+    ...base, dayOpen: null, profit: -295, be: 1.87, cogs: 63, refunds: 47, refundCount: 1,
+    now: { days: 1, revenue: 180, orders: 3, spend: 322, sessions: 385, adSpend: 307, clicks: 349, impressions: 34900 },
+    base: { days: 7, revenue: 5860, orders: 98, spend: 2254, sessions: 3171, adSpend: 2149, clicks: 3705, impressions: 370500 },
+    products: { spend: 307, count: 137, zeroSpend: 293, zeroCount: 135, top: [{ title: "Men's Relaxed Corduroy Trousers", spend: 25, clicks: 30, conversions: 0 }] },
+  })
+  const t = r.main.map((x) => x.text)
+  assert.ok(t.length <= 4, t.join("\n"))
+  assert.equal(t[0], "ROAS 0.56x, needs 1.87x to break even")
+  assert.ok(t.some((x) => x.startsWith("Fewer visitors bought: 0.78% vs 3.09%")), t.join("\n"))
+  assert.ok(t.some((x) => x.startsWith("Clicks cost more: €0.88 vs €0.58")), t.join("\n"))
+  assert.ok(t.includes("95% of Google spend on products with no sale"), t.join("\n"))
+  assert.ok(r.reasons.length > t.length) // every fact stays under Details
+})
