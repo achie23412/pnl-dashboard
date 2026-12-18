@@ -149,3 +149,23 @@ test("main lines: at most 4 short ones, the result first, then the biggest cause
   assert.ok(t.includes("95% of Google spend on products with no sale"), t.join("\n"))
   assert.ok(r.reasons.length > t.length) // every fact stays under Details
 })
+
+test("product lines: best seller (ties named), most Google spend, drafted", () => {
+  const r = storeReasons({
+    ...base, dayOpen: "13:39",
+    sold: [{ title: "Men's Quilted Puffer Jacket – Stand Collar, Full Zip", units: 1, revenue: 77 }, { title: "Men's Slim Stretch Cotton Trousers", units: 1, revenue: 65 }],
+    products: { spend: 99, count: 40, zeroSpend: 97, zeroCount: 39, top: [{ title: "Men's Relaxed Corduroy Trousers – Wide Leg", spend: 25, clicks: 30, conversions: 0 }] },
+    changes: {
+      store: "Walsh & Farley",
+      during: { products: 2, groups: [{ kind: "draft", products: 1, avgPct: null }, { kind: "raise", products: 1, avgPct: 10 }], firstTime: "09:03", lastTime: "09:03" },
+      earlier: null, priced: null, live: null, unchanged: null,
+      drafted: { products: 11, before: { spend: 154, clicks: 200, conversions: 0 }, after: { spend: 46, clicks: 40, conversions: 0 } },
+    },
+  })
+  assert.deepEqual(r.products.map((x) => x.text), [
+    "Best seller: Men's Quilted Puffer Jacket, 1 sold (€77), tied with 1 other",
+    "Most spend: Men's Relaxed Corduroy Trousers €25, no sale in Google",
+    "Drafted 11 products in the 7 days before: they took €22 a day, no sale; 1 more today. Google still spent €46 on them after",
+  ])
+  assert.equal(r.products[2].tone, "bad")
+})

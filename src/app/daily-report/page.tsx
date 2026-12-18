@@ -19,7 +19,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
-import { storeReasons, COGS_TARGET, COGS_TARGET_STORES, type ProductSpend, type ReasonPeriod, type StoreReasons } from "@/lib/store-reasons"
+import { storeReasons, COGS_TARGET, COGS_TARGET_STORES, type ProductSpend, type ReasonPeriod, type StoreReasons, type SoldProduct } from "@/lib/store-reasons"
 import type { StoreChanges } from "@/lib/change-effects"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
@@ -98,6 +98,7 @@ export default function DailyReportPage() {
   const [base, setBase] = useState<{ rev: RevenueRow[]; sp: SpendRow[]; ses: { store: string; sessions: number; date: string }[]; ad: AdPerfRow[]; rates: EurRates; days: number } | null>(null)
   const [products, setProducts] = useState<(ProductSpend & { store: string })[] | null>(null)
   const [changes, setChanges] = useState<StoreChanges[]>([])
+  const [sold, setSold] = useState<Record<string, SoldProduct[]> | null>(null) // Shopify units per product (product-catalog)
   const [prevChanges, setPrevChanges] = useState<StoreChanges[]>([]) // one-day report: the day before (a full day)
   // Include or exclude stores: the table, the totals and Ad Performance only count these
   const [fStore, setFStoreState] = useState<FilterValue>(EMPTY_FILTER)
@@ -232,7 +233,7 @@ export default function DailyReportPage() {
     // The store's own days before this period (at least 7), to compare with in "Why each store did this"
     const bDays = Math.max(7, nDays)
     const bFrom = shiftIso(from, -bDays), bTo = shiftIso(from, -1)
-    if (!silent) { setBase(null); setProducts(null) }
+    if (!silent) { setBase(null); setProducts(null); setSold(null) }
     const baseLoad = Promise.all([
       supabase.from("daily_revenue").select("*").gte("date", bFrom).lte("date", bTo).limit(20000),
       supabase.from("daily_spend").select("*").gte("date", bFrom).lte("date", bTo).limit(20000),
@@ -257,6 +258,19 @@ export default function DailyReportPage() {
           .then((d) => { if (d && !stale()) { setProducts(d.products || []); setChanges(d.changes || []) } })
           .catch(() => { if (!silent && !stale()) { setProducts([]); setChanges([]) } })
       : Promise.resolve((setProducts([]), setChanges([])))
+    // Best seller per store: units from the period's Shopify orders (the same numbers as Product Actions → Numbers)
+    const soldLoad = fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
+      .then((r) => (r.ok ? r.json() : silent ? null : { products: [] }))
+      .then((d) => {
+        if (!d || stale()) return
+        const by: Record<string, SoldProduct[]> = {}
+        for (const p of (d.products || []) as { store: string; product_name: string; units_sold: number; eur?: { revenue: number } | null }[]) {
+          if (p.units_sold > 0) (by[p.store] ||= []).push({ title: p.product_name, units: p.units_sold, revenue: p.eur ? p.eur.revenue : null })
+        }
+        for (const k of Object.keys(by)) by[k] = by[k].sort((a, b) => b.units - a.units || (b.revenue ?? 0) - (a.revenue ?? 0)).slice(0, 10)
+        setSold(by)
+      })
+      .catch(() => { if (!silent && !stale()) setSold({}) })
     // One day that isn't over yet: the day before as a full day, for the verdict on our price changes
     const prevDay = shiftIso(from, -1)
     const prevLoad = nDays === 1
@@ -266,7 +280,7 @@ export default function DailyReportPage() {
           .catch(() => {})
       : Promise.resolve(setPrevChanges([]))
     if (!silent) setLoading(false)
-    await Promise.all([cogsLoad, adLoad, udLoad, baseLoad, prodLoad, prevLoad])
+    await Promise.all([cogsLoad, adLoad, udLoad, baseLoad, prodLoad, prevLoad, soldLoad])
   }
 
   useEffect(() => {
@@ -468,6 +482,7 @@ export default function DailyReportPage() {
         return c ? { label: `Yesterday, ${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}`, changes: c } : null
       })(),
       recentConv: to >= shiftIso(localDate, -2),
+      sold: sold ? sold[s.store] || [] : null,
     })
   }
   const storeOptions = Array.from(new Set([...STORES.filter((x) => x !== "Overall"), ...revenue.map((r) => r.store), ...spend.map((r) => r.store)]))
@@ -687,6 +702,20 @@ export default function DailyReportPage() {
                         ))}
                         {products === null && nDays <= 31 && <li className="text-[11px]" style={{ color: "var(--text-dim)" }}>Loading Google spend per product…</li>}
                       </ul>
+                      {(r.products.length > 0 || sold === null) && (
+                        <div className="mt-2 pt-1.5" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                          <div className="text-[10.5px] uppercase tracking-wide mb-1" style={{ color: "var(--text-dim)" }}>Products</div>
+                          <ul className="space-y-1">
+                            {r.products.map((x, k) => (
+                              <li key={k} className="flex gap-2 text-[12px] leading-snug" style={{ color: "var(--text)" }}>
+                                <span className="mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dot(x.tone) }} />
+                                <span>{x.text}</span>
+                              </li>
+                            ))}
+                            {sold === null && <li className="text-[11px]" style={{ color: "var(--text-dim)" }}>Loading best sellers…</li>}
+                          </ul>
+                        </div>
+                      )}
                       <More label="Details" className="mt-1.5">
                         <ul className="mt-1 space-y-1">
                           {r.reasons.map((x, k) => (

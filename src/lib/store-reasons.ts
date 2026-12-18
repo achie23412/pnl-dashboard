@@ -53,13 +53,18 @@ export interface ReasonInput {
   changes?: StoreChanges | null // our product changes in the period and in the days before (change-effects.ts)
   prevDay?: { label: string; changes: StoreChanges } | null // today is open: the day before, a full day
   recentConv?: boolean // the period ends today or in the last 2 days: Google can still add conversions
+  sold?: SoldProduct[] | null // Shopify orders of the period per product, most sold first (null = still loading)
 }
+export interface SoldProduct { title: string; units: number; revenue: number | null } // revenue in EUR
 
 export type Tone = "bad" | "good" | "info"
 export interface Reason { tone: Tone; text: string }
 // main: at most 4 short lines (owner, 18 Dec 2026: "simplify to much text make it simple and clear"): the ads result,
 // the biggest causes against the days before, then wasted Google spend, COGS, refunds. reasons = every fact (Details).
-export interface StoreReasons { headline: string; tone: Tone; main: Reason[]; reasons: Reason[] }
+// products: short product lines under the main ones (owner, 18 Dec 2026: "also a bit about the product bestseller
+// drafted. spend"): best seller (Shopify orders), the product with the most Google spend, what we drafted
+export interface StoreReasons { headline: string; tone: Tone; main: Reason[]; products: Reason[]; reasons: Reason[] }
+const shortTitle = (t: string) => { const x = t.split(" – ")[0].trim(); return x.length > 48 ? `${x.slice(0, 47)}…` : x }
 const MAIN_MAX = 4
 
 const eur = (n: number) => `€${Math.round(n).toLocaleString("en-IE")}`
@@ -286,11 +291,31 @@ export function storeReasons(i: ReasonInput): StoreReasons {
     reasons.push({ tone: "info", text: `Fees ${eur(i.txnFee + i.mbFee)}: ${parts.join(" + ")}.` })
   }
 
+  // Product lines: best seller, most Google spend, drafted
+  const prod: Reason[] = []
+  const sold = (i.sold || []).filter((x) => x.units > 0)
+  if (sold.length) {
+    const top = sold[0]
+    const tied = sold.filter((x) => x.units === top.units).length - 1
+    prod.push({ tone: "good", text: `Best seller: ${shortTitle(top.title)}, ${top.units} sold${top.revenue !== null ? ` (${eur(top.revenue)})` : ""}${tied ? `, tied with ${plural(tied, "other")}` : ""}` })
+  }
+  const pt = i.products?.top[0]
+  if (pt && pt.spend >= 1) prod.push({ tone: pt.conversions > 0 ? "good" : "bad", text: `Most spend: ${shortTitle(pt.title)} ${eur(pt.spend)}, ${pt.conversions > 0 ? `${+pt.conversions.toFixed(1)} sale${pt.conversions === 1 ? "" : "s"}` : "no sale"} in Google` })
+  const dToday = (i.changes?.during?.groups || []).filter((g) => g.kind === "draft").reduce((a, g) => a + g.products, 0)
+  const dr = i.changes?.drafted
+  if (dr && dr.before.spend > 0) {
+    let t = `Drafted ${plural(dr.products, "product")} in ${i.baseLabel}: they took ${eur(dr.before.spend / 7)} a day, ${dr.before.conversions > 0 ? `${+dr.before.conversions.toFixed(1)} sales in their last week` : "no sale"}`
+    if (dToday) t += `; ${dToday} more ${i.dayOpen ? "today" : "on this day"}`
+    if (dr.after.spend >= 5) t += `. Google still spent ${eur(dr.after.spend)} on them after`
+    prod.push({ tone: dr.after.spend >= 5 ? "bad" : "info", text: t })
+  } else if (dToday) prod.push({ tone: "info", text: `Drafted ${plural(dToday, "product")} ${i.dayOpen ? "today" : "on this day"}` })
+
   const margin = n.revenue > 0 ? ` (${((i.profit / n.revenue) * 100).toFixed(1)}% of revenue)` : ""
   return {
     headline: i.profit >= 0 ? `Made ${eur(i.profit)}${margin}` : `Lost ${eur(-i.profit)}`,
     tone: i.profit >= 0 ? "good" : "bad",
     // "Day not over yet" comes on top of the 4
+    products: prod,
     main: short.sort((a, b) => a.rank - b.rank).slice(0, MAIN_MAX + (i.dayOpen ? 1 : 0)).map(({ tone, text }) => ({ tone, text })),
     reasons,
   }
