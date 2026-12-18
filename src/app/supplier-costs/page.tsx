@@ -569,8 +569,7 @@ export default function SupplierCostsPage() {
                           const ld = paLadders.get(ik), sg = paSugs?.get(ik)
                           if (ld) return <Link href="/price-ladder"><Badge tone="amber" title={`Price Ladder: now ${ld.current_price.toFixed(2)}${ld.next_price != null ? `, next ${ld.next_price.toFixed(2)}` : ""}${ld.target_price != null ? `, ends at ${ld.target_price.toFixed(2)}` : ""}`}>Ladder</Badge></Link>
                           if (sg) return <Link href="/product-actions?tab=prices"><Badge tone="amber" title={`${sg.rule}: ${sg.current_price.toFixed(2)} → ${sg.suggested_price.toFixed(2)}${sg.cooldown_until && new Date(sg.cooldown_until) > new Date() ? `, ready ${sg.cooldown_until.slice(0, 10)}` : ", ready now"}`}>Product Actions</Badge></Link>
-                          const why = p.cogs_pct !== null && p.cogs_pct < 28 ? "Under 28% on a USAdrop quote from before 18 Dec: the price stays (only new quotes get cut)" : p.cogs_action || p.cogs_alert
-                          return <Badge tone="red" title={why}>COGS</Badge>
+                          return <Badge tone="red" title={p.cogs_action || p.cogs_alert}>COGS</Badge>
                         })()}
                         {p.price_alert && (
                           <Badge tone="amber" title={p.price_alert}>Price</Badge>

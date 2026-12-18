@@ -67,10 +67,9 @@ export const inCogsBand = (cogs: number, price: number, lo = 28, hi = 32) => {
   return pct >= lo && pct <= hi
 }
 
-// Only NEW quotes move our price (owner, 18 Dec 2026, chose "Only new quotes get repriced": "this only when the quote is
-// new otherwise we double change prices"). The 28-32% fix is for products whose first USAdrop price came in from 18 Dec
-// 2026 on; products quoted before keep their price, and a COGS over 32% there goes to USAdrop as a request for a lower
-// price (daily PRICES list, case-costs.ts). The first price is locked (owner, 13 Dec 2026), so updated_at is when it came
+// A first USAdrop price from 18 Dec 2026 on (owner, 18 Dec 2026: "Only new quotes get repriced", since replaced: every
+// product outside 28-32% gets its price fix, see bandFixAllowed). Still used for one thing: a COGS over 32% on a quote
+// from BEFORE 18 Dec also goes to USAdrop as a request for a lower price (daily PRICES list, case-costs.ts). The first price is locked (owner, 13 Dec 2026), so updated_at is when it came
 // in; an "agreed" row follows the agreed list, so a change there never counts as a new quote.
 export const NEW_QUOTES_FROM = "2026-12-17T23:00:00Z" // 18 Dec 2026 00:00 Amsterdam
 export const isNewQuote = (r: { updated_at?: string | null; updated_by?: string | null } | null | undefined) =>
@@ -78,9 +77,10 @@ export const isNewQuote = (r: { updated_at?: string | null; updated_by?: string 
 // Owner, 18 Dec 2026 evening: "ok do what kevin said". Kevin (Slack, 10 Dec 2026), asked about raising products with
 // sales in small steps: "Ja kan of je wacht af wat momentum doet" ... "Afwachten" "Niet te snel"; 70% COGS "direct naar
 // 32%". So a COGS ABOVE 32% is raised whatever the quote date (sellers in steps of max 10%, 7 days and orders held
-// between steps; no sales one change), and USAdrop is still asked for a lower price (daily PRICES list). Kevin never
-// said to lower prices, so a price CUT (COGS under 28%) stays for first quotes from 18 Dec only.
-export const bandFixAllowed = (newQuote: boolean, cogs: number, price: number) => newQuote || cogsPctOf(cogs, price) > 32
+// between steps; no sales one change), and USAdrop is still asked for a lower price (daily PRICES list).
+// Owner, 18 Dec 2026 late ("Yes, cut them too"): a COGS UNDER 28% is cut to 28-32% whatever the quote date as well
+// (was: first quotes from 18 Dec only). So every product outside 28-32% gets its fix; the quote date no longer matters.
+export const bandFixAllowed = (_newQuote: boolean, cogs: number, price: number) => !inCogsBand(cogs, price)
 
 // The highest price ending in 4.95/9.95 that keeps COGS at 28% or more (a raise may not take COGS under the band)
 export function bandTop(cogs: number, lo = 0.28): number {

@@ -8,16 +8,17 @@
 // - no USAdrop price: an unquoted product's ladder to its competitor price (competitor_price_targets) keeps its steps;
 //   anything else is held, never stepped on an estimate (owner: USAdrop prices only, never guess)
 // - not live (draft or renamed) or live prices not loaded: held, tried again on the next run
-// - quoted before 18 Dec 2026 and COGS UNDER 28%: PAUSED (Kevin never said to lower prices). COGS above 32% steps up
-//   whatever the quote date (owner, 18 Dec 2026 evening: "ok do what kevin said"; Kevin: small steps, "afwachten, niet
-//   te snel"), and USAdrop is still asked for a lower price in the daily PRICES list.
+// - COGS above 32% steps up and COGS under 28% steps down, whatever the quote date (owner, 18 Dec 2026 evening: "ok do
+//   what kevin said"; late: "Yes, cut them too"; Kevin: small steps, "afwachten, niet te snel"). USAdrop is still asked
+//   for a lower price in the daily PRICES list. Ladders paused before for a cut stay paused until Product Actions' new
+//   card is applied (that cancels them and starts a new ladder).
 import { getServiceClient } from "@/lib/supabase"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
-import { cogsPrice, cogsPctOf, evenSteps, inCogsBand, isNewQuote, bandFixAllowed } from "@/lib/sale-cap"
+import { cogsPrice, cogsPctOf, evenSteps, inCogsBand } from "@/lib/sale-cap"
 
 type LadderRow = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string; target_price?: number | null }
 type LiveMap = Map<string, Map<string, { price: number; compareAt: number | null; id?: string }>>
@@ -58,12 +59,6 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
     const cur = STORE_CURRENCY[store] || "EUR"
     const cogs = Math.round(usd * (perEur(cur) / perEur("USD")) * 100) / 100
     const price = hit.price
-    if (!inCogsBand(cogs, price) && !bandFixAllowed(isNewQuote(row), cogs, price)) {
-      await sb.from("price_ladders").update({ status: "paused", updated_at: now }).eq("id", l.id).then(() => {}, () => {})
-      l.status = "paused"
-      notes.set(l.id, { done: "Paused: COGS under 28% on a quote from before 18 Dec, so the price stays (Kevin never said to lower prices)" })
-      continue
-    }
     if (inCogsBand(cogs, price)) {
       await sb.from("price_ladders").update({ status: "completed", updated_at: now, completed_at: now }).eq("id", l.id).then(() => {}, () => {})
       l.status = "completed"

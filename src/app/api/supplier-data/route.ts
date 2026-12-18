@@ -304,7 +304,7 @@ async function build() {
           cogsAction = "Product Actions raises it to 28-32% COGS in steps of max 10% (Kevin: small steps, not too fast); USAdrop is also asked for a lower price (daily PRICES list)"
         } else if (roundedCogsPct < 28) {
           cogsAlert = `COGS% ${roundedCogsPct.toFixed(1)}% — below 28% floor`
-          cogsAction = "Quoted from 18 Dec on: Product Actions lowers it to 28-32% COGS in steps of max 10%. Quoted before: the price stays"
+          cogsAction = "Product Actions lowers it to 28-32% COGS in steps of max 10% (owner, 18 Dec 2026: cut too, whatever the quote date)"
         }
       }
 

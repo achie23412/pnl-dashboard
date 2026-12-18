@@ -274,8 +274,8 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
     const price = live.get(r.store)?.get(normTitle(r.title || ""))?.price
     if (!price) continue // not live (draft / not found): nothing to raise
     const cogs = Math.round(r.price_usd * (perEur(cur) / perEur("USD")) * 100) / 100
-    // Out of 28-32% (owner, 18 Dec 2026): one change straight to the band price. Quoted before 18 Dec: only a raise
-    // (Kevin: COGS above 32% goes up; owner "do what kevin said"), a cut only for first quotes from 18 Dec
+    // Out of 28-32% (owner, 18 Dec 2026): one change straight to the band price, up or down whatever the quote date
+    // (owner, 18 Dec 2026 late: "Yes, cut them too")
     if (!bandFixAllowed(isNewQuote(r), cogs, price)) continue
     const fix = bandFix(cogs, price, false)
     if (!fix) continue
@@ -411,17 +411,16 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Rule G: the 28-32% band (bandFix). Owner, 12 Dec 2026 put it at one straight change to 30% COGS; owner, 18 Dec
     // 2026: a product that sold goes to the band price IN STEPS (max 10%, one per 7 days, next only if orders held), and
     // COGS under 28% comes down the same way. Kevin's 70%+ rule above stays one change to 32% (it loses money per sale).
-    // Owner, 18 Dec 2026 ("Only new quotes get repriced"): only a product whose first USAdrop price came in from 18 Dec on.
-    // Quoted before: the price stays; a COGS over 32% goes to USAdrop as a lower-price request (daily PRICES list).
+    // Every quote date, both ways (owner, 18 Dec 2026 late: "Yes, cut them too"); a COGS over 32% on a quote from before
+    // 18 Dec also goes to USAdrop as a lower-price request (daily PRICES list).
     const newQuote = (p.product_ids || []).some((id) => newQuoted.has(`${p.store}|${id}`)) || newQuoted.has(`${p.store}|${normTitle(p.product_name)}`)
     if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && !inCogsBand(cogs, price)) {
-      // Quoted before 18 Dec: raised in the same steps (Kevin, owner "do what kevin said"), never cut
       const fix = bandFixAllowed(newQuote, cogs, price) ? bandFix(cogs, price, true) : null
       if (fix) suggestions.push({
         product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
         ...fix, priority: "high", metrics, cooldown_until: null,
       })
-      continue // quoted before 18 Dec and outside 28-32%: no other price rule either (the review +10% never reached these)
+      continue // outside 28-32%: no other price rule either (the review +10% never reached these)
     }
 
     // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a

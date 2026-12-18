@@ -15,7 +15,6 @@ import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
-import { isNewQuote } from "@/lib/sale-cap"
 import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
@@ -177,14 +176,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     if (onLadder?.length) return { id: it.id, ok: false, status: "failed", msg: "Not changed: it's on a Price Ladder, its next step goes to Shopify by itself (07:45, after 7 days if orders held). Reload Product Actions." }
     if (Math.abs(newP / oldP - 1) > 0.105) return { id: it.id, ok: false, status: "failed", msg: "Not changed: this is an old one-change raise. It sold, so it now goes in steps of max 10%. Reload Product Actions for step 1." }
   }
-  // Owner, 18 Dec 2026 ("Only new quotes get repriced"): the 28-32% fix is only for a first USAdrop price from 18 Dec on.
-  // A card from a page opened before that (e.g. C&C Slim Fit Everyday Jeans, quoted 13 Dec) is refused here.
-  if (google && (it.rule_id === "cogs_target" || it.rule_id === "no_sales")) {
-    const { data: q } = await getServiceClient().from("usadrop_prices").select("product_id, updated_at, updated_by").eq("store", it.store).in("product_id", ids.length ? ids : ["-"])
-    const row = (q || []).find((r) => r.product_id === ids[0]) || (q || [])[0]
-    // Owner, 18 Dec 2026 evening ("ok do what kevin said"): an older quote may go UP (COGS above 32%), never down
-    if (row && !isNewQuote(row) && !(newP > oldP)) return { id: it.id, ok: false, status: "failed", msg: "Not changed: a price cut for a product quoted before 18 Dec (the price stays; Kevin never said to lower prices). Reload Product Actions." }
-  }
+  // Owner, 18 Dec 2026 late ("Yes, cut them too"): the 28-32% fix goes both ways whatever the quote date, so a cut on a
+  // product quoted before 18 Dec is no longer refused here
   const pid = ids[0]
   if (google) {
     // Batches never go over the store's 15% target (owner, 10 Dec 2026), not even up to the 20% maximum
