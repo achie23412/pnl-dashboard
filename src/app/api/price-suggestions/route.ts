@@ -581,7 +581,7 @@ export async function GET(req: NextRequest) {
         if (s.rule_id === "cogs_target" && cogsNow) {
           if (cogsNow / livePrice <= GOOGLE_COGS_HIGH) { suggestions.splice(i, 1); continue }
           s.reason = s.reason.replace(/^USAdrop price ([\d.]+) is \d+% of the price \([\d.]+\)/,
-            `USAdrop price $1 is ${Math.round((cogsNow / livePrice) * 100)}% of the live price (${livePrice.toFixed(2)})`)
+            `USAdrop price $1 is ${((cogsNow / livePrice) * 100).toFixed(1)}% of the live price (${livePrice.toFixed(2)})`)
         }
         s.current_price = livePrice
         // A ladder rule's step is +10% of the LIVE price (12 Dec 2026: S&A Waffle Knit Pants live $29.95 got a
