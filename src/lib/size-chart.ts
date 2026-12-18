@@ -5,6 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { fetchSourceJson, gql } from "@/lib/variant-images"
 import { chartLabel } from "@/lib/size-format"
+import { neutralNote, dropRepeatedColumns } from "@/lib/chart-clean"
 
 export const SIZE_CHART_MODEL = "claude-sonnet-5-5"
 export const chartType = (_store: string) => "size_chart"
@@ -114,6 +115,10 @@ export async function ensureDefinition(store: string) {
 export async function writeChart(store: string, gid: string, handle: string, title: string, chart: Chart, advice?: string) {
   // Row labels in the store's chart format, e.g. "S (UK 8/10)" (size-format.ts); the variant keeps the plain "S"
   chart = { ...chart, rows: chart.rows.map((r) => [chartLabel(store, r[0]), ...r.slice(1)]) }
+  // No column that repeats the size label, no note that names one unit (chart-clean.ts, 18 Dec 2026)
+  const dedup = dropRepeatedColumns(chart.columns, chart.rows)
+  chart = { ...chart, columns: dedup.columns, rows: dedup.rows }
+  if (advice) advice = neutralNote(advice)
   if (useMetafield(store)) {
     const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
     const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
@@ -180,7 +185,9 @@ export async function writeSupplierChart(store: string, gid: string, handle: str
   } catch (e) {
     if (!/reserved|not authorized|access denied/i.test(e instanceof Error ? e.message : String(e))) throw e
   }
-  const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: chartLabel(store, r[0]), values: r.slice(1) })) })
+  const labelled = chart.rows.map((r) => [chartLabel(store, r[0]), ...r.slice(1)])
+  const dedup = dropRepeatedColumns(chart.columns, labelled)
+  const value = JSON.stringify({ unit: chart.unit, columns: dedup.columns, rows: dedup.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
   const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
     m: [{ ownerId: gid, ...SUPPLIER_FIELD, type: "json", value }],
   })
