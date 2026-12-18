@@ -178,9 +178,10 @@ test("product lines: best seller (ties named), most Google spend, drafted", () =
   assert.deepEqual(r.products.map((x) => x.text), [
     "Best seller: Men's Quilted Puffer Jacket, 1 sold (€77), tied with 1 other",
     "Most spend: Men's Relaxed Corduroy Trousers €25, no sale in Google",
-    "Drafted 11 products in the 7 days before: they took €22 a day, no sale in their last week; 1 more today. Google still spent €46 on them after",
+    "Today so far: 1 drafted, 1 price raise (avg +10%)",
+    "Drafted 11 products in the 7 days before: they took €22 a day, no sale in their last week. Google still spent €46 on them after",
   ])
-  assert.equal(r.products[2].tone, "bad")
+  assert.equal(r.products[3].tone, "bad")
 })
 
 // Owner, 18 Dec 2026, on C&C: "Drafted 10 products ... 3 sales in their last week ... why is this drafted then" + "take into
@@ -217,4 +218,43 @@ test("product lines: why each product was drafted, the ones that still sold, and
     "Drafted 4 products in the 7 days before (2 under 3 sales + low ROAS, 1 season over, 1 drafting rule 1): they took €32 a day, 3 Google sales together in their last week. Google still spent €17 on them after (most: Men's Stand Collar Coat €12)",
     "Had sales before the draft: Men's Stand Collar Coat 2 sales, €60 spend (season over); Men's Waffle Knit Tracksuit 1 sale, €50 spend (under 3 sales + low ROAS)",
   ])
+})
+
+// Owner, 18 Dec 2026: "products should take into account the product actions we did also what we did day before ... give
+// your take on it based on all data we have and things we changed or fixed"
+test("the day before: each product's latest change with its reason", () => {
+  const changes = [
+    ch("2026-12-17T10:00:00Z", "Walsh & Farley", "1", "price", "40", "44", "Product Actions: COGS above 32% (Kevin)"),
+    ch("2026-12-17T11:00:00Z", "Walsh & Farley", "1", "price", "44", "48", "Product Actions: COGS above 32% (Kevin)"),
+    ch("2026-12-17T12:00:00Z", "Walsh & Farley", "2", "draft", "active", "draft", "Drafting SOP rule 4"),
+    ch("2026-12-16T12:00:00Z", "Walsh & Farley", "3", "draft", "active", "draft", "Drafting SOP rule 1"),
+  ]
+  const [s] = summarizeChanges({ from: "2026-12-18", to: "2026-12-18", baseDays: 7, changes, rows: [], tz })
+  assert.equal(s.dayBefore.day, "2026-12-17")
+  assert.equal(s.dayBefore.products, 2)
+  assert.deepEqual(s.dayBefore.groups.map((g) => [g.kind, g.products]), [["raise", 1], ["draft", 1]])
+  assert.equal(s.dayBefore.items.length, 2) // product 1's two raises count once
+  const r = storeReasons({ ...base, dayOpen: "10:00", changes: s })
+  assert.ok(r.products.some((x) => x.text === "Day before (17 Dec): 1 price raise (avg +9%), 1 drafted (1 COGS over 32%, 1 drafting rule 4)"), r.products.map((x) => x.text).join("\n"))
+})
+
+test("our take: names our new prices only when the repriced products clearly fell and the rest held", () => {
+  const T = (spend, clicks, conversions) => ({ spend, clicks, conversions })
+  const now = { days: 1, revenue: 54, orders: 1, spend: 103, sessions: 114, adSpend: 103, clicks: 96, impressions: 6700 }
+  const prev = { days: 7, revenue: 1260, orders: 30, spend: 773, sessions: 1130, adSpend: 773, clicks: 1000, impressions: 85000 }
+  const changes = (priced, unchanged) => ({ store: "Carter & Collins", during: null, earlier: null, drafted: null, live: null, prices: null, priced, unchanged })
+  // repriced: 0 from 60 clicks vs 10 from 100 before; the rest: same rate as before
+  let r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: changes({ products: 5, before: T(70, 100, 10), now: T(40, 60, 0) }, { products: 40, before: T(300, 400, 8), now: T(60, 80, 2) }) })
+  assert.equal(r.take.tone, "bad")
+  assert.match(r.take.text, /^Likely our new prices: the 5 repriced products converted 0\.0 vs 10\.0 per 100 clicks before/)
+  // the rest fell the same way: the day, not our prices
+  r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: changes({ products: 5, before: T(70, 100, 10), now: T(40, 60, 0) }, { products: 40, before: T(300, 400, 40), now: T(60, 80, 0) }) })
+  assert.match(r.take.text, /^Not our new prices/)
+  // no change of ours at all (log read): the biggest move in the result's direction
+  r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: null, changesKnown: true })
+  assert.match(r.take.text, /^Not from a product change of ours \(none in the 7 days before\): fewer visitors bought \(CVR -67%\)/)
+  assert.match(r.take.text, /only 1 order, too few to be sure\)\.$/)
+  // log still loading: no claim about our changes
+  r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: null, changesKnown: false })
+  assert.doesNotMatch(r.take.text, /product change of ours/)
 })

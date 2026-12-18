@@ -98,6 +98,7 @@ export default function DailyReportPage() {
   // "Why each store did this": the same store's days before (at least 7) and where the Google spend went
   const [base, setBase] = useState<{ rev: RevenueRow[]; sp: SpendRow[]; ses: { store: string; sessions: number; date: string }[]; ad: AdPerfRow[]; rates: EurRates; days: number } | null>(null)
   const [products, setProducts] = useState<(ProductSpend & { store: string })[] | null>(null)
+  const [changesRead, setChangesRead] = useState(false) // our changes log came back: only then "no change of ours" can be said
   const [changes, setChanges] = useState<StoreChanges[]>([])
   const [sold, setSold] = useState<Record<string, SoldProduct[]> | null>(null) // Shopify units per product (product-catalog)
   const [prevChanges, setPrevChanges] = useState<StoreChanges[]>([]) // one-day report: the day before (a full day)
@@ -234,7 +235,7 @@ export default function DailyReportPage() {
     // The store's own days before this period (at least 7), to compare with in "Why each store did this"
     const bDays = Math.max(7, nDays)
     const bFrom = shiftIso(from, -bDays), bTo = shiftIso(from, -1)
-    if (!silent) { setBase(null); setProducts(null); setSold(null) }
+    if (!silent) { setBase(null); setProducts(null); setSold(null); setChangesRead(false) }
     const baseLoad = Promise.all([
       supabase.from("daily_revenue").select("*").gte("date", bFrom).lte("date", bTo).limit(20000),
       supabase.from("daily_spend").select("*").gte("date", bFrom).lte("date", bTo).limit(20000),
@@ -256,9 +257,9 @@ export default function DailyReportPage() {
     const prodLoad = nDays <= 31
       ? fetch(`/api/ad-performance?view=products&from=${from}&to=${to}&base=${bDays}&r=${encodeURIComponent(lastRefresh || "")}`)
           .then((r) => (r.ok ? r.json() : silent ? null : { products: [], changes: [] }))
-          .then((d) => { if (d && !stale()) { setProducts(d.products || []); setChanges(d.changes || []) } })
-          .catch(() => { if (!silent && !stale()) { setProducts([]); setChanges([]) } })
-      : Promise.resolve((setProducts([]), setChanges([])))
+          .then((d) => { if (d && !stale()) { setProducts(d.products || []); setChanges(d.changes || []); setChangesRead(Array.isArray(d.changes)) } })
+          .catch(() => { if (!silent && !stale()) { setProducts([]); setChanges([]); setChangesRead(false) } })
+      : Promise.resolve((setProducts([]), setChanges([]), setChangesRead(false)))
     // Best seller per store: units from the period's Shopify orders (the same numbers as Product Actions → Numbers)
     const soldLoad = fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
       .then((r) => (r.ok ? r.json() : silent ? null : { products: [] }))
@@ -476,6 +477,7 @@ export default function DailyReportPage() {
       dayOpen: localDate >= from && localDate <= to ? getLocalTime(tz) : null,
       products: products?.find((p) => p.store === s.store) || null,
       changes: changes.find((c) => c.store === s.store) || null,
+      changesKnown: changesRead,
       prevDay: (() => {
         if (!(nDays === 1 && localDate >= from && localDate <= to)) return null
         const c = prevChanges.find((x) => x.store === s.store)
@@ -693,6 +695,12 @@ export default function DailyReportPage() {
                         <span className="font-medium text-[12.5px]" style={{ color: "var(--text)" }}>{s.store}</span>
                         <span className="text-[12px] font-medium tabular-nums" style={{ color: dot(r.tone) }}>{r.headline}</span>
                       </div>
+                      {/* Our take: the most likely cause and whether our changes look like it (owner, 18 Dec 2026) */}
+                      {r.take && (
+                        <div className="mb-1.5 rounded-md px-2 py-1 text-[12px] leading-snug" style={{ background: "rgba(255,255,255,0.04)", color: "var(--text)" }}>
+                          <span className="font-semibold" style={{ color: dot(r.take.tone) }}>Our take: </span>{r.take.text}
+                        </div>
+                      )}
                       {/* At most 4 short lines; every fact under Details (owner, 18 Dec 2026: "simplify to much text") */}
                       <ul className="space-y-1">
                         {r.main.map((x, k) => (

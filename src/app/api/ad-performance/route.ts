@@ -69,10 +69,10 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
 interface ProductSpend { store: string; adTz: string | null; spend: number; count: number; zeroSpend: number; zeroCount: number; top: { pid: string; title: string; spend: number; clicks: number; conversions: number }[] }
 // Google spend per product on these days, plus our own product changes in these days and the baseDays before, with
 // how the changed products did (Google rows from BEFORE_DAYS before the earliest change; change-effects.ts)
-async function buildProductView(from: string, to: string, baseDays: number): Promise<{ products: ProductSpend[]; changes: StoreChanges[] }> {
+async function buildProductView(from: string, to: string, baseDays: number, withGoogle = true): Promise<{ products: ProductSpend[]; changes: StoreChanges[] }> {
   const wideFrom = shiftDay(from, -(baseDays + BEFORE_DAYS))
   const [allRows, changes] = await Promise.all([
-    (async () => ((await googleAdsDirectConfigured().catch(() => false)) ? fetchGoogleProductRowsDirect(wideFrom, to) : []))(),
+    (async () => (withGoogle && (await googleAdsDirectConfigured().catch(() => false)) ? fetchGoogleProductRowsDirect(wideFrom, to) : []))(),
     readChanges(shiftDay(wideFrom, -1)),
   ])
   const dayRows: ProductDayRow[] = []
@@ -144,8 +144,16 @@ export async function GET(req: Request) {
     const refreshKey = String(Math.floor(Date.now() / 3_600_000))
     if (searchParams.get("view") === "products") {
       const baseDays = Math.min(62, Math.max(7, Number(searchParams.get("base")) || 7))
-      const view = await unstable_cache(() => buildProductView(from, to, baseDays), [`ad-products-v6-${from}-${to}-${baseDays}-${refreshKey}`], { revalidate: 3600 })()
-      return NextResponse.json({ from, to, ...view })
+      try {
+        const view = await unstable_cache(() => buildProductView(from, to, baseDays), [`ad-products-v6-${from}-${to}-${baseDays}-${refreshKey}`], { revalidate: 3600 })()
+        return NextResponse.json({ from, to, ...view })
+      } catch (e) {
+        // Google refused the per-product numbers (e.g. its daily limit, 18 Dec 2026): our own changes still show (owner:
+        // "products should take into account the product actions we did"), just without Google's clicks per product.
+        // Not cached, so Google's numbers come back with the next load once it answers again.
+        const view = await buildProductView(from, to, baseDays, false)
+        return NextResponse.json({ from, to, ...view, google_error: e instanceof Error ? e.message : String(e) })
+      }
     }
     const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v4-${from}-${to}-${refreshKey}`], { revalidate: 3600 })
     const rows = await cached()

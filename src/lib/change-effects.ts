@@ -17,6 +17,9 @@ export interface StoreChanges {
   // account any product actions for example our bestseller got price raise since cog to high")
   prices: PriceItem[] | null
   live: { products: number; now: Totals } | null // put live before the period: the period
+  // The day right before the period (owner, 18 Dec 2026: "also what we did day before"), each product's latest change
+  // per kind with the reason saved with it
+  dayBefore?: { day: string; products: number; groups: ChangeGroup[]; items: { kind: ChangeKind; reason: string | null }[] } | null
   // products with Google clicks and no change of ours in these days: the period vs the baseDays before (to tell our
   // changes apart from a day that was weak for every product)
   unchanged: { products: number; before: Totals; now: Totals } | null
@@ -97,7 +100,14 @@ export function summarizeChanges(a: { from: string; to: string; baseDays: number
 
     const during = list.filter((c) => c.day >= a.from)
     const earlier = list.filter((c) => c.day < a.from)
-    const s: StoreChanges = { store, during: null, earlier: null, priced: null, drafted: null, live: null, unchanged: null, prices: null }
+    const s: StoreChanges = { store, during: null, earlier: null, priced: null, drafted: null, live: null, unchanged: null, prices: null, dayBefore: null }
+    const prevDay = shiftDay(a.from, -1)
+    const onPrev = list.filter((c) => c.day === prevDay)
+    if (onPrev.length) {
+      const last = new Map<string, Dated>()
+      for (const c of onPrev) { const k = `${c.k}|${c.pid}`; const cur = last.get(k); if (!cur || c.at > cur.at) last.set(k, c) }
+      s.dayBefore = { day: prevDay, products: new Set(onPrev.map((c) => c.pid)).size, groups: groupsOf(onPrev), items: Array.from(last.values()).map((c) => ({ kind: c.k, reason: c.reason ?? null })) }
+    }
     const prices = Array.from(latest(["raise", "lower"], list).values()).filter((c) => !laterOf("draft", c.pid, c.at))
     if (prices.length) s.prices = prices.sort((x, y) => y.at.localeCompare(x.at)).map((c) => {
       const o = parseFloat(c.old_value || ""), n = parseFloat(c.new_value || "")

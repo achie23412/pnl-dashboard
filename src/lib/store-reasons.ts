@@ -55,6 +55,7 @@ export interface ReasonInput {
   recentConv?: boolean // the period ends today or in the last 2 days: Google can still add conversions
   sold?: SoldProduct[] | null // Shopify orders of the period per product, most sold first (null = still loading)
   cur?: string // the store's currency sign: product prices are in the shop's own currency
+  changesKnown?: boolean // our changes log was read (false while loading): only then "no change of ours" can be said
 }
 export interface SoldProduct { title: string; units: number; revenue: number | null; ids?: string[] } // revenue in EUR; Shopify product ids
 
@@ -64,7 +65,8 @@ export interface Reason { tone: Tone; text: string }
 // the biggest causes against the days before, then wasted Google spend, COGS, refunds. reasons = every fact (Details).
 // products: short product lines under the main ones (owner, 18 Dec 2026: "also a bit about the product bestseller
 // drafted. spend"): best seller (Shopify orders), the product with the most Google spend, what we drafted
-export interface StoreReasons { headline: string; tone: Tone; main: Reason[]; products: Reason[]; reasons: Reason[] }
+// take: one line on the most likely cause and whether our own changes look like it (owner, 18 Dec 2026)
+export interface StoreReasons { headline: string; tone: Tone; take: Reason | null; main: Reason[]; products: Reason[]; reasons: Reason[] }
 const shortTitle = (t: string) => { const x = t.split(" – ")[0].trim(); return x.length > 48 ? `${x.slice(0, 47)}…` : x }
 const MAIN_MAX = 4
 
@@ -190,6 +192,66 @@ function changeReasons(c: StoreChanges, i: ReasonInput): Reason[] {
   return out
 }
 
+type Shifts = { cpc: number | null; ctr: number | null; cvr: number | null; aov: number | null }
+
+// Our new prices judged on Google's conversions per product: -1 clearly fewer, +1 clearly more, 0 no clear change, with
+// the rates; null without Google clicks on both sides
+function priceVerdict(c: StoreChanges | null | undefined) {
+  const p = c?.priced
+  if (!p || p.before.clicks <= 0 || p.now.clicks <= 0) return null
+  const shift = convShift(p.before, p.now)
+  const day = c!.unchanged ? convShift(c!.unchanged.before, c!.unchanged.now) : 0
+  return { shift: shift !== day ? shift : 0, now: per100(p.now) ?? 0, before: per100(p.before) ?? 0, products: p.products }
+}
+
+// "Our take" (owner, 18 Dec 2026: "anything that may cause bad roas good roas give your take on it based on all data we
+// have and things we changed or fixed"): one line, from the facts on this card only. Our own changes are named as the
+// cause only when Google's numbers per product show the changed products moved and the products we didn't change didn't.
+function takeOf(i: ReasonInput, roas: number | null, s: Shifts): Reason | null {
+  const n = i.now
+  const bRoas = i.base && i.base.spend > 0 ? i.base.revenue / i.base.spend : null
+  const ref = bRoas ?? i.be
+  if (n.spend <= 0 || roas === null || ref === null) return null
+  const down = roas < ref
+  const abs = (x: number) => `${Math.round(Math.abs(x))}%`
+  // The biggest move in the result's direction (cost per click, click rate, conversion rate, order value)
+  const moves: { w: number; text: string }[] = []
+  if (s.cpc !== null && Math.abs(s.cpc) >= BIG && (s.cpc > 0) === down) moves.push({ w: Math.abs(s.cpc), text: `clicks cost ${abs(s.cpc)} ${s.cpc > 0 ? "more" : "less"}` })
+  if (s.cvr !== null && Math.abs(s.cvr) >= BIG && (s.cvr < 0) === down) moves.push({ w: Math.abs(s.cvr), text: `${s.cvr < 0 ? "fewer" : "more"} visitors bought (CVR ${pct(s.cvr)})` })
+  if (s.ctr !== null && Math.abs(s.ctr) >= BIG && (s.ctr < 0) === down) moves.push({ w: Math.abs(s.ctr), text: `${s.ctr < 0 ? "fewer" : "more"} people clicked the ads (CTR ${pct(s.ctr)})` })
+  if (s.aov !== null && Math.abs(s.aov) >= BIG && (s.aov < 0) === down) moves.push({ w: Math.abs(s.aov), text: `${s.aov < 0 ? "smaller" : "bigger"} orders (AOV ${pct(s.aov)})` })
+  moves.sort((a, b) => b.w - a.w)
+  const top = moves[0]?.text || null
+
+  const c = i.changes
+  const raises = (c?.prices || []).filter((p) => p.new > p.old)
+  const avgUp = raises.length ? pct(raises.reduce((a, p) => a + p.pct, 0) / raises.length) : ""
+  const ours = [raises.length ? `${plural(raises.length, "price raise")} (avg ${avgUp})` : "", c?.drafted ? `${c.drafted.products} drafted` : "", c?.live ? `${c.live.products} put live` : ""].filter(Boolean).join(", ")
+  const v = priceVerdict(c) ?? priceVerdict(i.prevDay?.changes)
+  let text: string
+  let tone: Tone = down ? "bad" : "good"
+  if (v && v.shift < 0) {
+    text = `Likely our new prices: the ${plural(v.products, "repriced product")} converted ${v.now.toFixed(1)} vs ${v.before.toFixed(1)} per 100 clicks before, the products we didn't change held`
+    tone = "bad"
+  } else if (v && v.shift > 0) {
+    text = `Our new prices worked: the ${plural(v.products, "repriced product")} converted ${v.now.toFixed(1)} vs ${v.before.toFixed(1)} per 100 clicks before`
+    tone = "good"
+  } else if (v) {
+    text = `Not our new prices: the ${plural(v.products, "repriced product")} converted about as before (${v.now.toFixed(1)} vs ${v.before.toFixed(1)} per 100 clicks)${top ? `; ${top}` : ""}`
+  } else if (ours) {
+    text = `${top ? `${top.charAt(0).toUpperCase()}${top.slice(1)}` : down ? "ROAS fell" : "ROAS rose"} after our ${ours} in ${i.baseLabel}; Google's numbers per product aren't in yet to say if those products did it`
+  } else if (i.changesKnown) {
+    text = `Not from a product change of ours (none in ${i.baseLabel})${top ? `: ${top}` : ""}`
+  } else if (top) {
+    text = `${top.charAt(0).toUpperCase()}${top.slice(1)}`
+  } else return null
+  // Spend that still leaks to drafted products, and new products that took spend without a sale
+  if (c?.drafted && c.drafted.after.spend >= 5) text += `; Google still spent ${eur(c.drafted.after.spend)} on drafted products`
+  if (c?.live && c.live.now.spend >= 10 && c.live.now.conversions <= 0) text += `; the new products took ${eur(c.live.now.spend)} without a sale`
+  if (n.orders <= 3) text += ` (only ${plural(n.orders, "order")}, too few to be sure)`
+  return { tone, text: `${text}.` }
+}
+
 export function storeReasons(i: ReasonInput): StoreReasons {
   const n = i.now
   const reasons: Reason[] = []
@@ -219,6 +281,7 @@ export function storeReasons(i: ReasonInput): StoreReasons {
   }
 
   // 2. What changed against the store's own days before
+  const shifts: Shifts = { cpc: null, ctr: null, cvr: null, aov: null }
   const b = i.base
   if (b && b.days > 0 && (b.orders > 0 || b.spend > 0)) {
     const moved: { tone: Tone; text: string; weight: number; short: string }[] = []
@@ -226,23 +289,27 @@ export function storeReasons(i: ReasonInput): StoreReasons {
     const bCpc = b.clicks && b.adSpend ? b.adSpend / b.clicks : null
     if (cpc !== null && bCpc !== null) {
       const c = change(cpc, bCpc)
+      shifts.cpc = c
       if (c !== null && Math.abs(c) >= BIG) moved.push({ tone: c > 0 ? "bad" : "good", weight: Math.abs(c), text: c > 0 ? `Clicks cost more: CPC €${cpc.toFixed(2)} vs €${bCpc.toFixed(2)} (${pct(c)}), so the same spend bought fewer visits.` : `Clicks were cheaper: CPC €${cpc.toFixed(2)} vs €${bCpc.toFixed(2)} (${pct(c)}).`, short: `${c > 0 ? "Clicks cost more" : "Clicks cheaper"}: €${cpc.toFixed(2)} vs €${bCpc.toFixed(2)}` })
     }
     const ctr = n.clicks && n.impressions ? (n.clicks / n.impressions) * 100 : null
     const bCtr = b.clicks && b.impressions ? (b.clicks / b.impressions) * 100 : null
     if (ctr !== null && bCtr !== null) {
       const c = change(ctr, bCtr)
+      shifts.ctr = c
       if (c !== null && Math.abs(c) >= BIG) moved.push({ tone: c < 0 ? "bad" : "good", weight: Math.abs(c), text: c < 0 ? `Fewer people clicked the ads: CTR ${ctr.toFixed(2)}% vs ${bCtr.toFixed(2)}% (${pct(c)}).` : `More people clicked the ads: CTR ${ctr.toFixed(2)}% vs ${bCtr.toFixed(2)}% (${pct(c)}).`, short: `${c < 0 ? "Fewer" : "More"} people clicked the ads: ${ctr.toFixed(2)}% vs ${bCtr.toFixed(2)}%` })
     }
     const cvr = n.sessions && n.sessions > 0 ? ((n.cvrOrders ?? n.orders) / n.sessions) * 100 : null
     const bCvr = b.sessions && b.sessions > 0 ? ((b.cvrOrders ?? b.orders) / b.sessions) * 100 : null
     if (cvr !== null && bCvr !== null && bCvr > 0) {
       const c = change(cvr, bCvr)
+      shifts.cvr = c
       if (c !== null && Math.abs(c) >= BIG) moved.push({ tone: c < 0 ? "bad" : "good", weight: Math.abs(c), text: c < 0 ? `Fewer visitors bought: CVR ${cvr.toFixed(2)}% vs ${bCvr.toFixed(2)}% (${pct(c)}).` : `More visitors bought: CVR ${cvr.toFixed(2)}% vs ${bCvr.toFixed(2)}% (${pct(c)}).`, short: `${c < 0 ? "Fewer" : "More"} visitors bought: ${cvr.toFixed(2)}% vs ${bCvr.toFixed(2)}%` })
     }
     const bAov = b.orders > 0 ? b.revenue / b.orders : null
     if (aov !== null && bAov !== null) {
       const c = change(aov, bAov)
+      shifts.aov = c
       if (c !== null && Math.abs(c) >= BIG) moved.push({ tone: c < 0 ? "bad" : "good", weight: Math.abs(c), text: c < 0 ? `Smaller orders: AOV ${eur(aov)} vs ${eur(bAov)} (${pct(c)}).` : `Bigger orders: AOV ${eur(aov)} vs ${eur(bAov)} (${pct(c)}).`, short: `${c < 0 ? "Smaller" : "Bigger"} orders: ${eur(aov)} vs ${eur(bAov)}` })
     }
     // Totals per day only for finished days (a day that isn't over has fewer orders by nature)
@@ -344,13 +411,19 @@ export function storeReasons(i: ReasonInput): StoreReasons {
     if (down.length) parts.push(`${down.length} cut (avg ${avg(down)}: ${tally(down.map((p) => whyShort(p.reason)))})`)
     prod.push({ tone: "info", text: `Prices in ${i.baseLabel} and ${i.dayOpen ? "today" : n.days === 1 ? "this day" : "this period"}: ${parts.join(", ")}` })
   }
-  const dToday = (i.changes?.during?.groups || []).filter((g) => g.kind === "draft").reduce((a, g) => a + g.products, 0)
+  // What we did the day before and today (owner, 18 Dec 2026: "also what we did day before"), with each product's reason
+  const db = i.changes?.dayBefore
+  if (db) {
+    const why = db.items.filter((x) => x.kind === "raise" || x.kind === "lower" || x.kind === "draft").map((x) => whyShort(x.reason))
+    prod.push({ tone: "info", text: `Day before (${dayName(db.day)}): ${groupsText(db.groups)}${why.length ? ` (${tally(why)})` : ""}` })
+  }
+  const du = i.changes?.during
+  if (du) prod.push({ tone: "info", text: `${i.dayOpen ? "Today so far" : n.days === 1 ? "On this day" : "In this period"}: ${groupsText(du.groups)}` })
   const dr = i.changes?.drafted
   if (dr && dr.before.spend > 0) {
     // Each product's rule, so "3 sales" never reads as "we drafted sellers": the sales are all drafted products together
     const items = dr.items || []
     let t = `Drafted ${plural(dr.products, "product")} in ${i.baseLabel}${items.length ? ` (${tally(items.map((d) => whyShort(d.reason)), 3)})` : ""}: they took ${eur(dr.before.spend / 7)} a day, ${dr.before.conversions > 0 ? `${+dr.before.conversions.toFixed(1)} Google sales together in their last week` : "no sale in their last week"}`
-    if (dToday) t += `; ${dToday} more ${i.dayOpen ? "today" : "on this day"}`
     if (dr.after.spend >= 5) {
       const most = items.slice().sort((a, b) => b.after.spend - a.after.spend)[0]
       t += `. Google still spent ${eur(dr.after.spend)} on them after${most && most.after.spend >= 1 ? ` (most: ${shortTitle(most.title || most.pid)} ${eur(most.after.spend)})` : ""}`
@@ -359,12 +432,16 @@ export function storeReasons(i: ReasonInput): StoreReasons {
     // The drafted products that still had Google sales in their last week: which ones, and the rule that drafted them
     const selling = items.filter((d) => d.before.conversions > 0).sort((a, b) => b.before.conversions - a.before.conversions)
     if (selling.length) prod.push({ tone: "info", text: `Had sales before the draft: ${selling.slice(0, 3).map((d) => `${shortTitle(d.title || d.pid)} ${plural(+d.before.conversions.toFixed(1), "sale")}, ${eur(d.before.spend)} spend (${whyShort(d.reason)})`).join("; ")}${selling.length > 3 ? `; ${selling.length - 3} more` : ""}` })
-  } else if (dToday) prod.push({ tone: "info", text: `Drafted ${plural(dToday, "product")} ${i.dayOpen ? "today" : "on this day"}` })
+  } else if (dr) {
+    // No Google numbers per product (not in yet, or Google refused): still say what we drafted and why
+    prod.push({ tone: "info", text: `Drafted ${plural(dr.products, "product")} in ${i.baseLabel}${dr.items?.length ? ` (${tally(dr.items.map((d) => whyShort(d.reason)), 3)})` : ""}` })
+  }
 
   const margin = n.revenue > 0 ? ` (${((i.profit / n.revenue) * 100).toFixed(1)}% of revenue)` : ""
   return {
     headline: i.profit >= 0 ? `Made ${eur(i.profit)}${margin}` : `Lost ${eur(-i.profit)}`,
     tone: i.profit >= 0 ? "good" : "bad",
+    take: takeOf(i, roas, shifts),
     // "Day not over yet" comes on top of the 4
     products: prod,
     main: short.sort((a, b) => a.rank - b.rank).slice(0, MAIN_MAX + (i.dayOpen ? 1 : 0)).map(({ tone, text }) => ({ tone, text })),
