@@ -43,7 +43,7 @@ export async function selectAll<T>(db: Db, table: string, columns: string, apply
       }
       if (error) throw new Error(`${table}: ${error.message}`)
       const rows = (data || []) as T[]
-      out.push(...rows)
+      for (const r of rows) out.push(r) // one by one: spreading a big array as arguments overflows the call stack
       if (rows.length < lim) break
       last = (rows[rows.length - 1] as Record<string, unknown>).id
     }
@@ -56,7 +56,7 @@ export async function selectAll<T>(db: Db, table: string, columns: string, apply
     const { data, error } = await q
     if (error) throw new Error(`${table}: ${error.message}`)
     const rows = (data || []) as T[]
-    out.push(...rows)
+    for (const r of rows) out.push(r)
     if (rows.length < PAGE) break
   }
   return out
@@ -299,7 +299,7 @@ export async function selectAllFast<T>(db: Db, table: string, columns: string, a
         await new Promise((res) => setTimeout(res, 1500))
       }
       const got = (data || []) as T[]
-      rows.push(...got)
+      for (const g of got) rows.push(g)
       if (got.length < size) break
       last = Number((got[got.length - 1] as Record<string, unknown>).id)
     }
@@ -307,6 +307,8 @@ export async function selectAllFast<T>(db: Db, table: string, columns: string, a
   }
   const parts = await Promise.all(Array.from({ length: LANES }, (_, k) => lane(lo + k * span, Math.min(hi + 1, lo + (k + 1) * span))))
   const out: T[] = []
-  for (const p of parts) out.push(...p)
+  // One by one: pushing a whole lane as arguments overflowed the call stack once a lane passed ~100k rows
+  // ("Maximum call stack size exceeded", Product Ideas rebuild, 18 Dec 2026)
+  for (const p of parts) for (const r of p) out.push(r)
   return out
 }

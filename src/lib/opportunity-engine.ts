@@ -442,7 +442,7 @@ export function clusterProducts(products: CompetitorProduct[]): Cluster[] {
         }
       }
     }
-    clusters.push(...local)
+    for (const c of local) clusters.push(c) // one by one: a big group overflowed the call stack as arguments
   })
   return clusters
 }
@@ -650,12 +650,14 @@ export function buildOpportunities(input: BuildInput): OpportunityDraft[] {
     for (const i of items) {
       if (i.p.price == null) continue
       const k = i.p.currency || "?"
-      byCur.set(k, [...(byCur.get(k) || []), i.p.price])
+      const list = byCur.get(k)
+      if (list) list.push(i.p.price)
+      else byCur.set(k, [i.p.price])
     }
     const priceObs: string[] = []
     byCur.forEach((prices, cur) => {
-      const lo = Math.min(...prices)
-      const hi = Math.max(...prices)
+      let lo = Infinity, hi = -Infinity
+      for (const x of prices) { if (x < lo) lo = x; if (x > hi) hi = x }
       priceObs.push(lo === hi ? `${cur} ${lo.toFixed(2)}` : `${cur} ${lo.toFixed(2)}–${hi.toFixed(2)}`)
     })
     const storePrices = store ? byCur.get(store.currency) : undefined

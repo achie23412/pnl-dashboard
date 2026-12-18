@@ -769,7 +769,7 @@ export const BATCH_OVERRIDE: { day: string; perStore: number } = { day: "2026-12
 export const batchOverrideToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) === BATCH_OVERRIDE.day
 
-export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0, chartsAppliedToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
+export function planToday(open: Alert[], room: Record<string, Room | undefined>, appliedToday: (store: string) => number = () => 0): Map<string, "today" | "tomorrow"> {
   const out = new Map<string, "today" | "tomorrow">()
   const left: Record<string, number> = {}
   const drafts: Record<string, number> = {}
@@ -778,17 +778,19 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
   for (const a of open) {
     const kind = actionOf(a)
     if (kind === "watch") continue
+    // Size chart labels sit on the product page (metaobject / metafield), not in the Google feed, so they don't use the
+    // store's 15% and all go today (owner, 18 Dec 2026: "size charts can be pushed but not the size format thats
+    // variant"). Size format renames the variants, which Google reads, so it stays inside the 15%.
+    if (kind === "chart") { out.set(a.id, "today"); continue }
     // Duplicates are made as drafts, but they still take a place in the store's 15% batch (owner, 10 Dec 2026:
     // the whole batch stays within 15%); they come last, so they only get in when there is room left
     const r = room[a.store]
     if (!r || !r.limit) continue // not a Google store, or the limit isn't known yet
-    // Size chart label fixes aren't logged as feed changes, so the ones applied today are taken off the room here: every
-    // batch stays within the 15% (owner, 15 Dec 2026: "still do it in batches so that we do max 15/20%")
-    if (left[a.store] === undefined) { left[a.store] = Math.max(0, (batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left) - chartsAppliedToday(a.store)); drafts[a.store] = r.draftsLeft }
+    if (left[a.store] === undefined) { left[a.store] = Math.max(0, batchOverrideToday() ? Math.min(r.left, Math.max(0, BATCH_OVERRIDE.perStore - Math.max(r.used, appliedToday(a.store)))) : r.left); drafts[a.store] = r.draftsLeft }
     // Today only (owner, 11 Dec 2026: "add more", 112 products still had mixed variant prices): after the 30, "Fix
     // variant prices" may use the rest of the 20% maximum. Other kinds stay within the normal room.
     // Every day until they're all fixed (owner, 11 Dec 2026): variant fixes may also use the room up to the 20% maximum
-    if (extra[a.store] === undefined) extra[a.store] = Math.max(0, (r.hardLeft ?? r.left) - chartsAppliedToday(a.store) - left[a.store])
+    if (extra[a.store] === undefined) extra[a.store] = Math.max(0, (r.hardLeft ?? r.left) - left[a.store])
     const fits = left[a.store] > 0 && (kind !== "draft" || drafts[a.store] > 0)
     if (fits) { out.set(a.id, "today"); left[a.store]--; if (kind === "draft") drafts[a.store]-- }
     // Owner, 15 Dec 2026 ("add them to today's batch, we have room left over"): competitor price raises may also use

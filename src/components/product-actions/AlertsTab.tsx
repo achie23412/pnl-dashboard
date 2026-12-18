@@ -134,7 +134,7 @@ export function AlertsTab() {
     if (!ap) return `${a.issue}. Done by hand: ${a.fix}`
     if (ap.kind === "duplicate") return `A NEW product is made and put LIVE (every sales channel) at ${c}${ap.new_price} (copy of this bestseller, now ${c}${ap.old_price}), with a new title and description from your GMC SEO prompt and the same photos, plus a side and a back view by Higgsfield (or by ChatGPT when Higgsfield has no credits). The original is not changed. Takes 1 place in today's 15% batch.`
     if (ap.kind === "variants") return `Every variant to ${c}${ap.new_price} (one price for the whole product); compare-at moves with the price (same % off), max 70% off. Counts as 1 feed change.`
-    if (ap.kind === "chart") return "Size chart: only the size column is renamed to the store's format (S (UK 8/10) / S (US 4-6)); measurements stay the same. Takes a place in today's 15% batch."
+    if (ap.kind === "chart") return "Size chart: only the size column is renamed to the store's format (S (UK 8/10) / S (US 4-6)); measurements stay the same. Not a Google feed change (the chart sits on the product page), so it doesn't use the store's 15%."
     if (ap.kind === "sizes") return `Size labels to the store's one format${ap.size_map && Object.keys(ap.size_map).length ? ` (${Object.entries(ap.size_map).map(([a, b]) => `${a} → ${b}`).join(", ")})` : ""}, sizes put in order S → 5XL, size chart rows get the UK / US numbers. Same variants and IDs. Counts as 1 feed change.`
     if (ap.kind === "recheck") return "Re-check with Google: every flagged variant's page is opened on the live store first (must load, stay on the product, be in stock). Only if all work, the product is sent to Google again so it re-crawls the page (no price, title or photo change). If a page fails, nothing is sent and you see why."
     if (ap.kind === "republish" && ap.dup_live) return "Goes LIVE: draft → active on every sales channel (Online Store, Google & YouTube…), read back from Shopify. The price stays as it is. Counts as 1 feed change."
@@ -362,7 +362,7 @@ export function AlertsTab() {
   // Today's batch per store: every feed change (draft, fix, raise) in rank order until the store's 15% room is used
   // Today's 30 (override) counts what already changed today, so a finished store doesn't refill
   // Only needed fixes get a place; optional ones never use the store's room
-  const plan = planToday(open.filter(batchNeeded), room, appliedOk, (store) => shared.charts?.[store] || 0)
+  const plan = planToday(open.filter(batchNeeded), room, appliedOk)
   const inBatch = (a: Alert) => batchNeeded(a) && plan.get(a.id) !== "tomorrow"
   const batchStores = Array.from(new Set(open.map((a) => a.store))).sort((x, y) =>
     open.filter((a) => a.store === y && inBatch(a)).reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
@@ -382,7 +382,7 @@ export function AlertsTab() {
         // bottom of the list, the Numbers tab is in the tab bar
         { label: "Fixes to do", value: loading ? "—" : String(open.length) },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
-        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: "Fit in today's 15% in all stores" },
+        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: "Fit in today's 15% in all stores (size charts don't count)" },
         { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify)` : undefined },
         { label: "Products with metrics", value: loading ? "—" : liveTotal ? `${monitored} of ${liveTotal.toLocaleString("en-GB")} live` : String(monitored), sub: "Sales or ad spend in the last 30 days" },
       ]}
@@ -431,8 +431,10 @@ export function AlertsTab() {
           <div className="grid gap-3 lg:grid-cols-2">
             {batchStores.map((store) => {
               const today = open.filter((a) => a.store === store && inBatch(a))
-              // Everything in the batch counts toward the store's 15%, duplicates included (owner, 10 Dec 2026)
-              const feedToday = today.length
+              // Everything in the batch counts toward the store's 15%, duplicates included (owner, 10 Dec 2026); size charts
+              // don't (not in the Google feed, owner 18 Dec 2026)
+              const chartsToday = today.filter((a) => actionOf(a) === "chart").length
+              const feedToday = today.length - chartsToday
               const dupToday = today.filter((a) => actionOf(a) === "duplicate").length
               const later = open.filter((a) => a.store === store && batchNeeded(a) && plan.get(a.id) === "tomorrow").length
               const r = room[store]
@@ -455,7 +457,7 @@ export function AlertsTab() {
                           ladderDaily[store] ? `${ladderDaily[store]} Price Ladder step(s) go by themselves in the 07:45 run` : "",
                         ].filter(Boolean).join("\n")
                       })()}>
-                      {feedToday} today{r?.limit ? ` · ${r.left} room left` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
+                      {feedToday} today{r?.limit ? ` · ${r.left} room left` : ""}{chartsToday ? ` · +${chartsToday} size chart${chartsToday === 1 ? "" : "s"} (not in the feed)` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
                     </span>
                     {today.some((a) => applyOf(a)) && (() => {
                       const able = today.filter((a) => applyOf(a) && !changedOf(a) && !applied[a.id]?.ok && !jobResult(a.id)?.ok)
