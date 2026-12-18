@@ -12,6 +12,19 @@ export async function GET(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
   const store = req.nextUrl.searchParams.get("store") || ""
   try {
+    // ?charts=<product ids>: each product's size chart as Shopify has it now (read-only back-check after writing)
+    const ids = req.nextUrl.searchParams.get("charts")
+    if (ids) {
+      const charts = await Promise.all(ids.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 30).map(async (id) => {
+        const gid = id.startsWith("gid://") ? id : `gid://shopify/Product/${id}`
+        const p = await gql(store, `query($id: ID!) { product(id: $id) { handle title status } }`, { id: gid }).catch(() => ({ product: null }))
+        if (!p.product) return { id, error: "product not found" }
+        const m = await gql(store, `query($h: MetaobjectHandleInput!) { metaobjectByHandle(handle: $h) { id fields { key value } } }`, { h: { type: "size_chart", handle: p.product.handle } }).catch((e) => ({ metaobjectByHandle: null, e: String(e) }))
+        const f = Object.fromEntries(((m.metaobjectByHandle?.fields || []) as { key: string; value: string | null }[]).map((x) => [x.key, x.value]))
+        return { id, handle: p.product.handle, title: p.product.title, status: p.product.status, chart: m.metaobjectByHandle ? f : null }
+      }))
+      return NextResponse.json({ store, charts })
+    }
     // ?def=1: the size_chart metaobject definition's fields (read-only), e.g. which are required
     if (req.nextUrl.searchParams.get("def")) {
       const d = await gql(store, `{ metaobjectDefinitionByType(type: "size_chart") { id name displayNameKey fieldDefinitions { key name required type { name } } } }`, {})
