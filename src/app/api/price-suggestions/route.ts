@@ -511,13 +511,13 @@ const cachedSuggestions = unstable_cache(
     const stores: StoreSummary[] = catalog.stores || []
     const fx = await fetchLatestEurRates()
     const noSale = await noSaleRaises(products, fx).catch(() => [] as PriceSuggestion[])
-    // Products whose first USAdrop price came in from 18 Dec 2026 on (the only ones the 28-32% fix reprices)
+    // Products whose first USAdrop price came in from 18 Dec 2026 on (since "cut them too" the fix no longer depends on it)
     const { rows: quotedRows } = await loadUsadropPrices()
     const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
     return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v17"],
+  ["price-suggestions-v18"], // v18: cuts under 28% for every quote date (owner, 18 Dec 2026 late)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
