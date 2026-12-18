@@ -3,7 +3,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { summarizeChanges, kindOf } from "../src/lib/change-effects.ts"
-import { storeReasons, COGS_TARGET, convShift } from "../src/lib/store-reasons.ts"
+import { storeReasons, COGS_TARGET, convShift, whyShort } from "../src/lib/store-reasons.ts"
 
 const tz = { "Walsh & Farley": "Europe/Dublin", "Susan & Allen": "America/New_York" }
 const ch = (at, store, pid, kind, o, n, reason = "") => ({ at, store, product_id: pid, kind, old_value: o, new_value: n, reason })
@@ -257,4 +257,9 @@ test("our take: names our new prices only when the repriced products clearly fel
   // log still loading: no claim about our changes
   r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: null, changesKnown: false })
   assert.doesNotMatch(r.take.text, /product change of ours/)
+})
+
+test("reasons keep their capitals (COGS, not cOGS)", () => {
+  assert.equal(whyShort("Price Suggestions: COGS under 28%: steps to 28-32%"), "COGS under 28%: steps to 28-32%")
+  assert.equal(whyShort("Product Actions: No sales yet: straight to 28-32%"), "no sales yet: straight to 28-32%")
 })

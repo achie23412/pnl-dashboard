@@ -477,7 +477,8 @@ export default function DailyReportPage() {
       dayOpen: localDate >= from && localDate <= to ? getLocalTime(tz) : null,
       products: products?.find((p) => p.store === s.store) || null,
       changes: changes.find((c) => c.store === s.store) || null,
-      changesKnown: changesRead,
+      // The hourly feed watch logs changes made outside the dashboard only for the Google stores
+      changesKnown: changesRead && COGS_TARGET_STORES.includes(s.store),
       prevDay: (() => {
         if (!(nDays === 1 && localDate >= from && localDate <= to)) return null
         const c = prevChanges.find((x) => x.store === s.store)

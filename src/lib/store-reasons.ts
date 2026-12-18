@@ -55,7 +55,7 @@ export interface ReasonInput {
   recentConv?: boolean // the period ends today or in the last 2 days: Google can still add conversions
   sold?: SoldProduct[] | null // Shopify orders of the period per product, most sold first (null = still loading)
   cur?: string // the store's currency sign: product prices are in the shop's own currency
-  changesKnown?: boolean // our changes log was read (false while loading): only then "no change of ours" can be said
+  changesKnown?: boolean // our changes log was read and covers this store (Google stores: feed watch logs every change)
 }
 export interface SoldProduct { title: string; units: number; revenue: number | null; ids?: string[] } // revenue in EUR; Shopify product ids
 
@@ -103,7 +103,7 @@ export function whyShort(reason: string | null): string {
   if (/match competitor/i.test(r)) return "competitor's price"
   if (/^one price for every variant/i.test(r)) return "one price for all sizes"
   if (!r) return "no reason saved"
-  const t = r.charAt(0).toLowerCase() + r.slice(1)
+  const t = /^[A-Z][a-z]/.test(r) ? r.charAt(0).toLowerCase() + r.slice(1) : r
   return t.length > 40 ? `${t.slice(0, 39)}…` : t
 }
 const per100 = (t: Totals) => (t.clicks > 0 ? (t.conversions / t.clicks) * 100 : null)
@@ -239,7 +239,9 @@ function takeOf(i: ReasonInput, roas: number | null, s: Shifts): Reason | null {
   } else if (v) {
     text = `Not our new prices: the ${plural(v.products, "repriced product")} converted about as before (${v.now.toFixed(1)} vs ${v.before.toFixed(1)} per 100 clicks)${top ? `; ${top}` : ""}`
   } else if (ours) {
-    text = `${top ? `${top.charAt(0).toUpperCase()}${top.slice(1)}` : down ? "ROAS fell" : "ROAS rose"} after our ${ours} in ${i.baseLabel}; Google's numbers per product aren't in yet to say if those products did it`
+    // The raises count the days before and today; drafted / put live only the days before
+    const span = `${i.baseLabel} and ${i.dayOpen ? "today" : n.days === 1 ? "this day" : "this period"}`
+    text = `${top ? `${top.charAt(0).toUpperCase()}${top.slice(1)}` : down ? "ROAS fell" : "ROAS rose"} after our ${ours} in ${span}; Google's numbers per product are missing, so it can't be shown yet whether those products did it`
   } else if (i.changesKnown) {
     text = `Not from a product change of ours (none in ${i.baseLabel})${top ? `: ${top}` : ""}`
   } else if (top) {
