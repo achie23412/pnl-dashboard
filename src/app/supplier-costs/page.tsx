@@ -138,8 +138,16 @@ export default function SupplierCostsPage() {
   const [paSugs, setPaSugs] = useState<Map<string, PaSug> | null>(null)
   const [paError, setPaError] = useState("")
   const [udPrices, setUdPrices] = useState<Map<string, number>>(new Map())
+  // Active Price Ladders (owner, 18 Dec 2026: "are they being fixed are they in price ladder in batch? make them then
+  // orange if there getting worked on"): a product on a ladder gets no new Product Actions card, the ladder steps it
+  type PaLadder = { store: string; product_name: string; status: string; current_price: number; next_price: number | null; target_price: number | null; is_last: boolean; can_advance: boolean }
+  const [paLadders, setPaLadders] = useState<Map<string, PaLadder>>(new Map())
   const paKey = (store: string, title: string) => `${store}|${title.toLowerCase().replace(/[^a-z0-9]/g, "")}`
   useEffect(() => {
+    fetch("/api/price-ladder", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => setPaLadders(new Map(((j.ladders || []) as PaLadder[]).filter((l) => l.status === "active" && !l.is_last).map((l) => [paKey(l.store, l.product_name), l]))))
+      .catch(() => {})
     fetch("/api/price-suggestions", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
@@ -295,19 +303,21 @@ export default function SupplierCostsPage() {
           {paSugs && openIssues.length > 0 && (() => {
             const google = openIssues.filter((i) => i.store && !COGS_LIST_SKIP.has(i.store))
             const when = new Map<string, number>()
-            let now = 0, none = 0
+            let now = 0, none = 0, onLadder = 0
             for (const i of google) {
-              const sg = paSugs.get(paKey(i.store!, i.title.replace(/^COGS [\d.]+%:\s*/, "")))
+              const k = paKey(i.store!, i.title.replace(/^COGS [\d.]+%:\s*/, ""))
+              if (paLadders.has(k)) { onLadder++; continue }
+              const sg = paSugs.get(k)
               if (!sg) { none++; continue }
               const d = sg.cooldown_until && new Date(sg.cooldown_until) > new Date() ? sg.cooldown_until.slice(0, 10) : null
               if (!d) now++
               else when.set(d, (when.get(d) || 0) + 1)
             }
             const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
-            const parts = [now ? `${now} ready to approve now` : "", ...Array.from(when.entries()).sort().map(([d, n]) => `${n} on ${day(d)}`)].filter(Boolean)
+            const parts = [onLadder ? `${onLadder} on a Price Ladder (steps by itself)` : "", now ? `${now} ready to approve now` : "", ...Array.from(when.entries()).sort().map(([d, n]) => `${n} on ${day(d)}`)].filter(Boolean)
             return (
               <div className="rounded-lg px-3 py-2 mb-2 text-[12px]" style={{ background: "rgba(100,181,255,0.07)", border: "1px solid rgba(100,181,255,0.25)", color: "var(--text-muted)" }}>
-                <b style={{ color: "var(--text)" }}>Product Actions has a raise to 30% COGS for {google.length - none} of these {google.length}</b>: {parts.join(" · ")}{none ? ` · ${none} without a raise (see the line)` : ""}.
+                <b style={{ color: "var(--text)" }}><span style={{ color: "var(--orange)" }}>{google.length - none} of these {google.length} are being fixed</span> (orange){none ? <>, <span style={{ color: "#ff453a" }}>{none} not yet</span> (red)</> : ""}</b>: {parts.join(" · ")}.
                 {" "}Each one shows up in <Link href="/product-actions" className="hover:underline" style={{ color: "#64b5ff" }}>Product Actions → To do</Link> by itself when the 7-day wait after its last price change ends (Kevin&apos;s rule); you only Approve and apply.
               </div>
             )
@@ -315,13 +325,17 @@ export default function SupplierCostsPage() {
           <div className="space-y-1.5">
             {[...openIssues, ...(showDoneIssues ? doneIssues : [])].map((i) => {
               const done = doneKeys.has(i.key)
+              const ik = i.store ? paKey(i.store, i.title.replace(/^COGS [\d.]+%:\s*/, "")) : ""
+              // Orange = being fixed: on a Price Ladder, or a raise lined up in Product Actions (ready or waiting its 7 days)
+              const fixing = !!i.store && (paLadders.has(ik) || !!paSugs?.get(ik))
+              const tone = done ? null : fixing ? "orange" : i.priority === "high" ? "red" : null
               return (
                 <div
                   key={i.key}
                   className="rounded-lg px-3 py-2"
                   style={{
-                    background: i.priority === "high" && !done ? "rgba(255,69,58,0.06)" : "rgba(255,255,255,0.02)",
-                    borderLeft: `2px solid ${i.priority === "high" && !done ? "#ff453a" : "rgba(255,255,255,0.08)"}`,
+                    background: tone === "orange" ? "rgba(255,159,10,0.06)" : tone === "red" ? "rgba(255,69,58,0.06)" : "rgba(255,255,255,0.02)",
+                    borderLeft: `2px solid ${tone === "orange" ? "#ff9f0a" : tone === "red" ? "#ff453a" : "rgba(255,255,255,0.08)"}`,
                     opacity: done ? 0.5 : 1,
                   }}
                 >
@@ -348,20 +362,27 @@ export default function SupplierCostsPage() {
                           <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{i.title}</span>
                         )}
                         <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{i.store}</span>
-                        {i.priority === "high" && !done && <Badge tone="red">above 40%</Badge>}
+                        {i.priority === "high" && !done && <Badge tone={fixing ? "amber" : "red"}>above 40%</Badge>}
+                        {!done && paSugs !== null && (fixing ? <Badge tone="amber">being fixed</Badge> : <Badge tone="red">not fixed yet</Badge>)}
                       </div>
                       <div className="text-[11.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-muted)" }}><b>Why:</b> {i.why}</div>
                       <div className="text-[11.5px] leading-relaxed" style={{ color: "var(--text)" }}><b>Fix:</b> {i.fix}</div>
                       {i.store && (() => {
                         const pk = paKey(i.store, i.title.replace(/^COGS [\d.]+%:\s*/, ""))
                         const sg = paSugs?.get(pk)
+                        const ld = paLadders.get(pk)
                         const ud = udPrices.get(pk)
                         const google = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"].includes(i.store)
                         const wait = sg?.cooldown_until && new Date(sg.cooldown_until) > new Date() ? new Date(sg.cooldown_until).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null
                         return (
                           <div className="text-[11.5px] leading-relaxed mt-0.5" style={{ color: "var(--text-muted)" }}>
                             <b style={{ color: "var(--text)" }}>Product Actions:</b>{" "}
-                            {paSugs === null ? (paError ? `couldn't load (${paError})` : "loading…")
+                            {ld ? (
+                                <Link href="/price-ladder" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>
+                                  on a Price Ladder: now {ld.current_price.toFixed(2)}{ld.next_price != null ? `, next ${ld.next_price.toFixed(2)}` : ""}{ld.target_price != null ? `, end ${ld.target_price.toFixed(2)}` : ""}. {ld.can_advance ? "Next step goes to Shopify by itself at 07:45" : "Next step by itself after 7 days on this price, if orders held"} →
+                                </Link>
+                              )
+                              : paSugs === null ? (paError ? `couldn't load (${paError})` : "loading…")
                               : sg ? (
                                 <Link href="/product-actions?tab=prices" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>
                                   {sg.rule}: {sg.current_price.toFixed(2)} → {sg.suggested_price.toFixed(2)}{wait ? ` (ready ${wait}, 7 days after the last change)` : " (ready to approve)"} →
