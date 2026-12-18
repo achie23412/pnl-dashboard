@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { generateSteps, ladderStepsRounded } from "@/lib/price-ladder-steps"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
-import { GOOGLE_STORES as GOOGLE_LADDER_STORES } from "@/lib/todo-rules"
+import { syncGoogleLadders, type GoogleLadderNote } from "@/lib/google-ladder"
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
@@ -127,6 +127,9 @@ export async function GET(req: NextRequest) {
 
     // Live compare-at per store, for what to do with it at the next step's price
     const live = await liveCompareAt((ladders || []).filter((l: Row) => l.status === "active").map((l: Row) => l.store as string)).catch(() => new Map())
+    // Google ladders: aimed at the 28-32% COGS price from the USAdrop price first (owner, 18 Dec 2026), the same as the
+    // 07:45 run does before it steps them, so this page shows the steps that will really go
+    const googleNotes = await syncGoogleLadders((ladders || []) as unknown as Parameters<typeof syncGoogleLadders>[0], live).catch(() => new Map<number, GoogleLadderNote>())
     const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
     // COGS are USD, prices are in the store currency: convert before COGS% (was compared as if the same)
     const fx = await fetchLatestEurRates().catch(() => null)
@@ -177,9 +180,8 @@ export async function GET(req: NextRequest) {
 
       if (ladder.status !== "active") {
         advanceReason = `Ladder is ${ladder.status}`
-      } else if (GOOGLE_LADDER_STORES.includes(String(ladder.store))) {
-        // Owner, 12 Dec 2026: Google prices go straight to 28-32% COGS in one change, no more +10% steps
-        advanceReason = "No more steps: Google prices now go straight to 30% COGS. The straight raise shows in Today's batch once the 7 days since the last change are over (applying it ends this ladder)"
+      } else if (googleNotes.get(ladder.id)?.hold) {
+        advanceReason = `Held: ${googleNotes.get(ladder.id)?.hold}`
       } else if (isLast) {
         advanceReason = "Already at target price"
       } else if (currentStep === 0) {

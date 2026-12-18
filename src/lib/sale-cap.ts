@@ -59,6 +59,36 @@ export function cogsPrice(cogs: number, targetPct: number, lo = 0.28, hi = 0.32)
   return order.find(inBand) ?? up
 }
 
+// Google band check (owner, 18 Dec 2026: "the price should be in 28-32%"): COGS % with one decimal, like Supplier Costs
+// and the COGS to-do show it (32.04% = 32.0% = in the band).
+export const cogsPctOf = (cogs: number, price: number) => Math.round((cogs / price) * 1000) / 10
+export const inCogsBand = (cogs: number, price: number, lo = 28, hi = 32) => {
+  const pct = cogsPctOf(cogs, price)
+  return pct >= lo && pct <= hi
+}
+
+// The highest price ending in 4.95/9.95 that keeps COGS at 28% or more (a raise may not take COGS under the band)
+export function bandTop(cogs: number, lo = 0.28): number {
+  const raw = cogs / lo
+  const up = end495(raw)
+  return up > raw + 1e-9 ? Math.round((up - 5) * 100) / 100 : up
+}
+
+// Price Ladder steps from one price to another, up or down (owner, 18 Dec 2026: products that sold go to the 28-32%
+// price "in the steps"): as few steps as fit in at most maxPct each, spread evenly (no tiny last step), cents rounded;
+// the last step is the end price exactly. Same price = no steps.
+export function evenSteps(from: number, to: number, maxPct = 10): number[] {
+  if (!(from > 0) || !(to > 0) || Math.abs(to - from) < 0.005) return []
+  const up = to > from
+  const per = up ? Math.log(1 + maxPct / 100) : -Math.log(1 - maxPct / 100)
+  const n = Math.max(1, Math.ceil(Math.abs(Math.log(to / from)) / per - 1e-9))
+  const r = Math.pow(to / from, 1 / n)
+  const out: number[] = []
+  for (let i = 1; i < n; i++) out.push(Math.round(from * Math.pow(r, i) * 100) / 100)
+  out.push(Math.round(to * 100) / 100)
+  return out
+}
+
 // One compare-at for every variant (owner, 13 Dec 2026: "the same it had in the beginning but then upscaled so it's
 // still the same %"). Price moves never change a variant's % off, so each variant still carries the % it started
 // with; the product's original % is the one most variants show (a tie takes the smaller sale, "no sale" smallest).

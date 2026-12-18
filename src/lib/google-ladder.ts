@@ -1,0 +1,76 @@
+// Google Price Ladders step again (owner, 18 Dec 2026: "fix it so it does go next step" and "the products that did get
+// sales but not in that 28-32 should be moved in the steps and these steps should be done automatically the usual way
+// every 7 days"). Before a Google ladder is shown or stepped, its remaining steps are aimed at the 28-32% COGS price
+// from the product's real USAdrop price (cogsPrice: nearest 4.95/9.95 in the band), from the live price, in steps of at
+// most 10% (evenSteps). Ladders made before (11-15 Dec) often end somewhere else. Then the usual check runs: 7 days on a
+// step, orders held → the next step goes to Shopify by itself (cron price-advance, within the 15% feed target).
+// - live price already in 28-32%: the ladder is done (completed)
+// - no USAdrop price: an unquoted product's ladder to its competitor price (competitor_price_targets) keeps its steps;
+//   anything else is held, never stepped on an estimate (owner: USAdrop prices only, never guess)
+// - not live (draft or renamed) or live prices not loaded: held, tried again on the next run
+import { getServiceClient } from "@/lib/supabase"
+import { loadUsadropPrices } from "@/lib/usadrop-prices"
+import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
+import { liveCompareAt, normTitle } from "@/lib/compare-at"
+import { GOOGLE_STORES } from "@/lib/todo-rules"
+import { ladderStepsRounded } from "@/lib/price-ladder-steps"
+import { cogsPrice, cogsPctOf, evenSteps, inCogsBand } from "@/lib/sale-cap"
+
+type LadderRow = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string; target_price?: number | null }
+type LiveMap = Map<string, Map<string, { price: number; compareAt: number | null; id?: string }>>
+export type GoogleLadderNote = { hold?: string; done?: string; cogs_pct?: number }
+
+const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 0.005)
+
+// Updates the given ladders in place (steps, target_price, status) and in the database; returns a note per Google ladder
+export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): Promise<Map<number, GoogleLadderNote>> {
+  const notes = new Map<number, GoogleLadderNote>()
+  const g = ladders.filter((l) => l.status === "active" && GOOGLE_STORES.includes(String(l.store)))
+  if (!g.length) return notes
+  const sb = getServiceClient()
+  const [{ map: byId, rows }, fx, liveMap, comp] = await Promise.all([
+    loadUsadropPrices(),
+    fetchLatestEurRates(),
+    live ? Promise.resolve(live) : liveCompareAt(g.map((l) => String(l.store))).catch(() => new Map() as LiveMap),
+    sb.from("competitor_price_targets").select("store, title"),
+  ])
+  const competitor = new Set(((comp.data || []) as { store: string; title: string }[]).map((c) => `${c.store}|${normTitle(c.title || "")}`))
+  const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
+  const now = new Date().toISOString()
+
+  for (const l of g) {
+    const store = String(l.store)
+    const storeLive = liveMap.get(store)
+    if (!storeLive || !storeLive.size) { notes.set(l.id, { hold: "Live prices could not be read from Shopify: tried again on the next run" }); continue }
+    const hit = storeLive.get(normTitle(l.product_name))
+    const usd = (hit?.id ? byId.get(`${store}|${hit.id}`) : undefined)
+      ?? rows.find((r) => r.store === store && r.price_usd > 0 && normTitle(r.title || "") === normTitle(l.product_name))?.price_usd
+    if (!(usd && usd > 0)) {
+      if (competitor.has(`${store}|${normTitle(l.product_name)}`)) continue // unquoted: its competitor-price ladder goes on as made
+      notes.set(l.id, { hold: "No USAdrop price yet: no steps on an estimate. It steps to 28-32% COGS once USAdrop quotes it" })
+      continue
+    }
+    if (!hit || !(hit.price > 0)) { notes.set(l.id, { hold: "Not live in the store (draft or renamed): no step" }); continue }
+    const cur = STORE_CURRENCY[store] || "EUR"
+    const cogs = Math.round(usd * (perEur(cur) / perEur("USD")) * 100) / 100
+    const price = hit.price
+    if (inCogsBand(cogs, price)) {
+      await sb.from("price_ladders").update({ status: "completed", updated_at: now, completed_at: now }).eq("id", l.id).then(() => {}, () => {})
+      l.status = "completed"
+      notes.set(l.id, { done: `Done: COGS ${cogsPctOf(cogs, price).toFixed(1)}% at the live price, inside 28-32%`, cogs_pct: cogsPctOf(cogs, price) })
+      continue
+    }
+    const target = cogsPrice(cogs, 0.30)
+    const old = ladderStepsRounded(l.steps)
+    const at = Math.min(l.current_step || 0, Math.max(old.length - 1, 0))
+    const steps = [...old.slice(0, at), price, ...evenSteps(price, target)]
+    notes.set(l.id, { cogs_pct: cogsPctOf(cogs, price) })
+    if (same(steps, old) && Math.abs(Number(l.target_price) - target) < 0.005 && at === (l.current_step || 0)) continue
+    const { error } = await sb.from("price_ladders").update({ steps, target_price: target, current_step: at, updated_at: now }).eq("id", l.id)
+    if (error) { notes.set(l.id, { hold: `Could not save the new steps: ${error.message}` }); continue }
+    l.steps = steps
+    l.target_price = target
+    l.current_step = at
+  }
+  return notes
+}

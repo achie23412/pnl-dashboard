@@ -300,10 +300,10 @@ async function build() {
       if (google && roundedCogsPct !== null && p.total_qty >= 1) {
         if (roundedCogsPct > 32) {
           cogsAlert = `COGS% ${roundedCogsPct.toFixed(1)}% — above 32% target`
-          cogsAction = "Raise the price to 30% COGS in one change (Product Actions), or draft the product"
+          cogsAction = "Product Actions raises it to 28-32% COGS in steps of max 10% (first step there, the rest every 7 days by itself)"
         } else if (roundedCogsPct < 28) {
           cogsAlert = `COGS% ${roundedCogsPct.toFixed(1)}% — below 28% floor`
-          cogsAction = "Check if supplier price is correct — unusually low"
+          cogsAction = "Product Actions lowers it to 28-32% COGS in steps of max 10% (owner, 18 Dec 2026). Check the USAdrop price is right first"
         }
       }
 

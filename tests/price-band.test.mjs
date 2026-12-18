@@ -1,0 +1,51 @@
+// Google 28-32% COGS band (src/lib/sale-cap.ts). Run: npm test
+// Owner, 18 Dec 2026: products that sold go to the 28-32% price in steps (max 10%, every 7 days by itself if orders
+// held), no sales = straight there; the price is the 4.95/9.95 one nearest 30% COGS that stays inside 28-32%.
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { evenSteps, cogsPrice, inCogsBand, bandTop, cogsPctOf } from "../src/lib/sale-cap.ts"
+
+const maxStep = (from, steps) => Math.max(...steps.map((p, i) => Math.abs(p / (i ? steps[i - 1] : from) - 1)))
+
+test("steps up end on the band price exactly, each at most 10%, evenly spread", () => {
+  const s = evenSteps(38.45, 59.95)
+  assert.equal(s.at(-1), 59.95)
+  assert.equal(s.length, 5)
+  assert.ok(maxStep(38.45, s) <= 0.1001)
+  assert.ok(Math.min(...s.map((p, i) => p / (i ? s[i - 1] : 38.45) - 1)) > 0.08) // no tiny last step
+})
+
+test("steps down (COGS under 28%) work the same way", () => {
+  const s = evenSteps(88.95, 64.95)
+  assert.deepEqual(s.at(-1), 64.95)
+  assert.equal(s.length, 3)
+  assert.ok(s.every((p, i) => p < (i ? s[i - 1] : 88.95)))
+  assert.ok(maxStep(88.95, s) <= 0.1001)
+})
+
+test("within 10% is one step; same price is none; no-sales (no cap) is one change", () => {
+  assert.deepEqual(evenSteps(50, 55), [55])
+  assert.deepEqual(evenSteps(59.95, 59.95), [])
+  assert.deepEqual(evenSteps(32.95, 69.95, 1000), [69.95])
+})
+
+test("band price: nearest 4.95/9.95 to 30% COGS, always inside 28-32%", () => {
+  for (const cogs of [12.4, 19.1, 20.58, 30.21, 47.8, 62.02]) {
+    const p = cogsPrice(cogs, 0.30)
+    assert.ok(inCogsBand(cogs, p), `${cogs} -> ${p} = ${cogsPctOf(cogs, p)}%`)
+    assert.ok([4.95, 9.95].includes(Math.round((p % 10) * 100) / 100), `${p} ends in 4.95/9.95`)
+  }
+  assert.equal(cogsPrice(30.21, 0.30), 99.95)
+})
+
+test("band check uses one decimal like Supplier Costs", () => {
+  assert.equal(inCogsBand(19.22, 59.95), false) // 32.1%
+  assert.equal(inCogsBand(19.19, 59.95), true) // 32.0%
+  assert.equal(inCogsBand(19.1, 88.95), false) // 21.5%
+})
+
+test("bandTop: the highest 4.95/9.95 price that keeps COGS at 28%+", () => {
+  const t = bandTop(19.1)
+  assert.equal(t, 64.95)
+  assert.ok(19.1 / t >= 0.28 && 19.1 / (t + 5) < 0.28)
+})

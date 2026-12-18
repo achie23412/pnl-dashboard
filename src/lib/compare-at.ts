@@ -9,7 +9,7 @@ import { shopify } from "@/lib/gmc-health"
 
 export const normTitle = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
-type Live = { price: number; compareAt: number | null }
+type Live = { price: number; compareAt: number | null; id?: string }
 
 const liveOf = (v: { price: string; compare_at_price: string | null }[]): Live => {
   const prices = v.map((x) => Number(x.price)).filter((n) => n > 0)
@@ -27,7 +27,7 @@ async function adminProducts(store: string): Promise<Map<string, Live>> {
     const j = await shopify<{ products?: { id: number; title: string; variants?: { price: string; compare_at_price: string | null }[] }[] }>(
       store, `products.json?limit=250&status=active&since_id=${since}&fields=id,title,variants`)
     const list = j.products || []
-    for (const p of list) out.set(normTitle(p.title), liveOf(p.variants || []))
+    for (const p of list) out.set(normTitle(p.title), { ...liveOf(p.variants || []), id: String(p.id) })
     if (list.length < 250) break
     since = list[list.length - 1].id
   }
@@ -45,8 +45,8 @@ async function storeProducts(domain: string): Promise<Map<string, Live>> {
         signal: AbortSignal.timeout(15000),
       })
       if (!res.ok) break
-      const batch: { title: string; variants?: { price: string; compare_at_price: string | null }[] }[] = (await res.json()).products || []
-      for (const p of batch) out.set(normTitle(p.title), liveOf(p.variants || []))
+      const batch: { id: number; title: string; variants?: { price: string; compare_at_price: string | null }[] }[] = (await res.json()).products || []
+      for (const p of batch) out.set(normTitle(p.title), { ...liveOf(p.variants || []), id: String(p.id) })
       if (batch.length < 250) break
     }
   } catch { /* store unreachable: no compare-at info */ }

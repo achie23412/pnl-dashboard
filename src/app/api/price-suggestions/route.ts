@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache"
-import { end495, cogsPrice } from "@/lib/sale-cap"
+import { end495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps } from "@/lib/sale-cap"
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
@@ -181,6 +181,44 @@ function generateAllSteps(
   return steps
 }
 
+// The 28-32% band rule for Google products with a real USAdrop price (owner, 18 Dec 2026: "fix so all products get
+// pushed in product actions when cog is not in 28-32%. the products that did get sales but not in that 28-32 should be
+// moved in the steps and these steps should be done automatically the usual way every 7 days. the ones without sale
+// go direct in that 28-32% range" and "the price should be in 28-32% ... whichever one is more near 4.95 or 9.95").
+// End price = cogsPrice: the 4.95/9.95 price nearest 30% COGS that keeps COGS in 28-32%. COGS above 32% goes up, under
+// 28% goes down. Sold in the last 30 days = Price Ladder steps of at most 10% (the first is today's fix; applying it
+// starts the ladder, every next step goes to Shopify by itself after 7 days if orders held: cron price-advance).
+// No sales = one change straight to the end price. In the band = nothing (null).
+function bandFix(cogs: number, price: number, sold: boolean) {
+  if (!(cogs > 0) || !(price > 0) || inCogsBand(cogs, price)) return null
+  const target = cogsPrice(cogs, GOOGLE_COGS_TARGET)
+  const steps = sold ? evenSteps(price, target) : evenSteps(price, target, 1000)
+  if (!steps.length) return null
+  const up = target > price
+  const now = cogsPctOf(cogs, price), end = cogsPctOf(cogs, target)
+  const many = steps.length > 1
+  const today = new Date()
+  return {
+    suggested_price: steps[0],
+    change_pct: Math.round(((steps[0] - price) / price) * 1000) / 10,
+    rule: sold ? `COGS ${up ? "above 32%" : "under 28%"}: steps to 28-32%` : `No sales yet: straight to 28-32%`,
+    rule_id: sold ? "cogs_target" : "no_sales",
+    reason: `USAdrop price ${cogs.toFixed(2)} is ${now.toFixed(1)}% of the live price (${price.toFixed(2)}); the target is 28-32% COGS: ${target.toFixed(2)} (${end.toFixed(1)}%, nearest 4.95/9.95). ${
+      !sold ? "No sale in the last 30 days, so one change straight to it." : many
+        ? `It sold, so it goes in ${steps.length} steps of up to 10%: ${steps.map((x) => x.toFixed(2)).join(" → ")}. This is step 1; each next step goes to Shopify by itself after 7 days if orders held.`
+        : "It's within 10%, so one change."
+    } The compare-at moves with it (same % off, max 70%).`,
+    target_price: many ? target : null,
+    steps_info: many ? `Step 1 of ${steps.length}` : "",
+    all_steps: many ? steps.map((x, i) => ({
+      step: i + 1, price: x,
+      change_pct: Math.round(((x - (i ? steps[i - 1] : price)) / (i ? steps[i - 1] : price)) * 1000) / 10,
+      cogs_pct: cogsPctOf(cogs, x),
+      estimated_date: new Date(today.getTime() + i * 7 * 86400000).toISOString().split("T")[0],
+    })) as LadderStepDetail[] : [],
+  }
+}
+
 // Coach Kevin (Slack, 10 Dec 2026): "your top 10 bestsellers you can duplicate at a higher price, with a slightly
 // changed title and description. Say 10 products all sold 15x: duplicate them and list them at 28/30% COGS. Those
 // often pick up too." Google stores, top 10 by units sold in the period (5+ sold), only when the 30% price is
@@ -196,8 +234,7 @@ type DuplicateIdea = {
 // catalog's "estimate" (store COGS % x price) or any ShipGoods/sheet cost never moves a Google price.
 const costForRules = (p: CatalogProduct): number | null =>
   GOOGLE_STORES.includes(p.store) && p.cogs_source !== "usadrop" ? null : p.cogs_usd
-// Google COGS target (owner, 12 Dec 2026): 28-32% of the sale price; raise above 32%, aim for 30%
-const GOOGLE_COGS_HIGH = 0.32
+// Google COGS target (owner, 12 Dec 2026): 28-32% of the sale price, aim for 30% (bandFix)
 const GOOGLE_COGS_TARGET = 0.30
 function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): DuplicateIdea[] {
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
@@ -218,8 +255,8 @@ function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP
 }
 
 // Owner, 12 Dec 2026: a Google product that hasn't had a sale has no momentum to lose, so it skips the +10% ladder:
-// one raise straight to 30% COGS (ending in 4.95 / 9.95). Only with a real USAdrop price (no estimate, no ShipGoods), live price
-// from the store, COGS above 32% now, no sale in the catalog period (30 days, about since these stores launched), and
+// one change straight to the 28-32% price (bandFix; since 18 Dec 2026 also DOWN when COGS is under 28%). Only with a real USAdrop price (no estimate, no ShipGoods), live price
+// from the store, COGS outside 28-32% now, no sale in the catalog period (30 days, about since these stores launched), and
 // ad spend under the Drafting System threshold (EUR 30+ spend and 0 sales = draft it, not a raise).
 const NO_SALE_COGS_PCT = 30
 async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }): Promise<PriceSuggestion[]> {
@@ -238,17 +275,14 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
     const price = live.get(r.store)?.get(normTitle(r.title || ""))?.price
     if (!price) continue // not live (draft / not found): nothing to raise
     const cogs = Math.round(r.price_usd * (perEur(cur) / perEur("USD")) * 100) / 100
-    if (cogs / price <= 0.32) continue
-    const newPrice = cogsPrice(cogs, NO_SALE_COGS_PCT / 100)
-    if (newPrice <= price) continue
+    // Out of 28-32% either way (owner, 18 Dec 2026): one change straight to the band price
+    const fix = bandFix(cogs, price, false)
+    if (!fix) continue
     out.push({
-      product_name: r.title || "", store: r.store, product_ids: r.product_id ? [String(r.product_id)] : [], current_price: price, suggested_price: newPrice,
-      change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
-      rule: "No sales yet: straight to 30%", rule_id: "no_sales",
-      reason: `No sale in the last 30 days, so there's no momentum to lose: one raise straight to ${NO_SALE_COGS_PCT}% COGS instead of the +10% ladder. USAdrop price $${r.price_usd.toFixed(2)} = ${cogs.toFixed(2)} is ${Math.round((cogs / price) * 100)}% of today's price.${spend > 0 ? ` Ad spend so far ${spend.toFixed(2)} (under the ${SPEND_THRESHOLD_EUR} EUR draft threshold).` : ""} Check the competitor price first.`,
-      priority: "normal",
-      metrics: { roas: 0, be_roas: null, units_sold: 0, ad_spend: spend, cogs_usd: r.price_usd, cogs_local: cogs, margin_pct: Math.round((1 - cogs / newPrice - (TRANSACTION_FEE_RATE[r.store] ?? 0.035)) * 1000) / 10 },
-      cooldown_until: null, target_price: null, steps_info: "", all_steps: [],
+      product_name: r.title || "", store: r.store, product_ids: r.product_id ? [String(r.product_id)] : [], current_price: price,
+      ...fix, priority: "high",
+      metrics: { roas: 0, be_roas: null, units_sold: 0, ad_spend: spend, cogs_usd: r.price_usd, cogs_local: cogs, margin_pct: Math.round((1 - cogs / fix.suggested_price - (TRANSACTION_FEE_RATE[r.store] ?? 0.035)) * 1000) / 10 },
+      cooldown_until: null,
     })
   }
   return out
@@ -373,37 +407,31 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       continue
     }
 
-    // Rule G (owner, 12 Dec 2026: "for the next product action batches take our COGS and make it so we get to 28-32%,
-    // fix our sale price and compare prices"): a Google product with a real USAdrop price whose COGS is above 32% of the
-    // price goes STRAIGHT to 30% COGS (ending in 4.95 / 9.95) in one change; the compare-at moves with it (same % off, max 70%:
-    // lib/product-apply setPrice). Replaces the +10%/week ladder (owner chose it earlier the same day). Kevin's other
-    // rules stay: 70%+ COGS straight to 32% (above), 7 days between changes.
-    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && cogs / price > GOOGLE_COGS_HIGH) {
-      const targetPrice = cogsPrice(cogs, GOOGLE_COGS_TARGET) // ends in 4.95 / 9.95 (owner), COGS stays 28-32%
-      if (targetPrice > price) {
-        const losing = hasRoas && spend >= spendThreshold && beRoas !== null && roas < beRoas
-        suggestions.push({
-          product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
-          suggested_price: targetPrice, change_pct: Math.round(((targetPrice - price) / price) * 1000) / 10,
-          rule: "COGS above 32%: straight to 30%", rule_id: "cogs_target",
-          reason: `USAdrop price ${cogs.toFixed(2)} is ${Math.round((cogs / price) * 100)}% of the price (${price.toFixed(2)}); the target is 28-32% COGS. One change to ${targetPrice.toFixed(2)} = 30% COGS; the compare-at moves with it (same % off, max 70%).${losing ? ` Losing money now: ROAS ${roas.toFixed(2)}x is under break-even.` : ""}`,
-          priority: "high", metrics, cooldown_until: null,
-          target_price: null, steps_info: "", all_steps: [],
-        })
-      }
+    // Rule G: the 28-32% band (bandFix). Owner, 12 Dec 2026 put it at one straight change to 30% COGS; owner, 18 Dec
+    // 2026: a product that sold goes to the band price IN STEPS (max 10%, one per 7 days, next only if orders held), and
+    // COGS under 28% comes down the same way. Kevin's 70%+ rule above stays one change to 32% (it loses money per sale).
+    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && !inCogsBand(cogs, price)) {
+      const fix = bandFix(cogs, price, true)
+      if (fix) suggestions.push({
+        product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
+        ...fix, priority: "high", metrics, cooldown_until: null,
+      })
       continue
     }
 
     // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a
     // 30-day ROAS of 1.9–2.2 is kept live (never drafted), so raise the price 10% once first to get a better
     // margin. Under 1.9 the price rules above apply (Kevin, 14 Dec 2026: price change instead of a draft). The raise has a 7-day cooldown; after that it drops off.
+    // With a USAdrop price it stops at the top of 28-32% (owner, 18 Dec 2026: "the price should be in 28-32%"), so the
+    // band rule doesn't take it back down a week later.
     if (isGoogle && hasRoas && roas >= 1.9 && roas <= 2.2 && spend >= spendThreshold && p.units_sold > 0) {
-      const newPrice = Math.ceil(price * 1.10 * 100) / 100
+      const newPrice = Math.min(Math.ceil(price * 1.10 * 100) / 100, cogs ? bandTop(cogs) : Infinity)
+      if (newPrice <= price + 0.01) continue
       suggestions.push({
         product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
-        suggested_price: newPrice, change_pct: 10,
+        suggested_price: newPrice, change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
         rule: "Review: raise price first", rule_id: "before_draft",
-        reason: `${p.units_sold} sale${p.units_sold === 1 ? "" : "s"} at ROAS ${roas.toFixed(2)}x (1.9–2.2 = review, kept live). Raise the price 10% once for a better margin; re-check after 7 days.`,
+        reason: `${p.units_sold} sale${p.units_sold === 1 ? "" : "s"} at ROAS ${roas.toFixed(2)}x (1.9–2.2 = review, kept live). Raise the price up to 10% once for a better margin (with a USAdrop price: COGS stays 28%+); re-check after 7 days.`,
         priority: "high", metrics, cooldown_until: null,
         target_price: null, steps_info: "", all_steps: [],
       })
@@ -480,7 +508,7 @@ const cachedSuggestions = unstable_cache(
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
     return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v13"],
+  ["price-suggestions-v14"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -506,13 +534,15 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // A product on an active Price Ladder: the straight 30% COGS raise still shows (applying any price cancels the ladder,
-    // and Google ladders no longer step by themselves); the old BE-1.9 under-market raise waits for the ladder.
+    // A product on an active Price Ladder: the ladder takes it the rest of the way, one step per 7 days by itself (cron
+    // price-advance; since 18 Dec 2026 Google ladders too, aimed at the 28-32% price: lib/google-ladder.ts), so the
+    // band steps and the BE-1.9 under-market raise don't show again. Kevin's 70%+ and "no sales" still do (one change,
+    // which ends the ladder).
     const { data: activeLadders } = await sb.from("price_ladders").select("product_name, store").eq("status", "active")
     if (activeLadders?.length) {
       const climbing = new Set(activeLadders.map((l) => `${l.product_name}::${l.store}`))
       for (let i = suggestions.length - 1; i >= 0; i--) {
-        if (suggestions[i].rule_id === "under_market" && climbing.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
+        if ((suggestions[i].rule_id === "under_market" || suggestions[i].rule_id === "cogs_target") && climbing.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
       }
     }
 
@@ -570,19 +600,19 @@ export async function GET(req: NextRequest) {
       const s = suggestions[i]
       const livePrice = live.get(s.store)?.get(normTitle(s.product_name))?.price
       if (!livePrice) continue
+      // The 28-32% band rule is worked out again on the LIVE price (the sold price lags behind it; owner rule: real
+      // numbers only): in the band at the live price = nothing to do; otherwise the steps start from the live price.
+      if ((s.rule_id === "cogs_target" || s.rule_id === "no_sales") && s.metrics?.cogs_local) {
+        const fix = bandFix(s.metrics.cogs_local, livePrice, s.rule_id === "cogs_target")
+        if (!fix) { suggestions.splice(i, 1); continue }
+        Object.assign(s, fix, { current_price: livePrice })
+        continue
+      }
       const up = s.change_pct > 0
       // Ladder rules are done only when the live price reached the ladder's goal, not just this step
       const ladderGoal = s.rule_id === "under_market" || s.rule_id === "competitor_price" ? (s.target_price ?? s.suggested_price) : s.suggested_price
       if (up ? livePrice >= ladderGoal - 0.01 : livePrice <= s.suggested_price + 0.01) { suggestions.splice(i, 1); continue }
       if (Math.abs(livePrice - s.current_price) > 0.01) {
-        // The COGS raise was worked out on the price it sold at: judge it on the live price (owner rule: real numbers
-        // only). In range at the live price = nothing to raise; otherwise the Why line shows the live numbers.
-        const cogsNow = s.metrics?.cogs_local
-        if (s.rule_id === "cogs_target" && cogsNow) {
-          if (cogsNow / livePrice <= GOOGLE_COGS_HIGH) { suggestions.splice(i, 1); continue }
-          s.reason = s.reason.replace(/^USAdrop price ([\d.]+) is \d+% of the price \([\d.]+\)/,
-            `USAdrop price $1 is ${((cogsNow / livePrice) * 100).toFixed(1)}% of the live price (${livePrice.toFixed(2)})`)
-        }
         s.current_price = livePrice
         // A ladder rule's step is +10% of the LIVE price (12 Dec 2026: S&A Waffle Knit Pants live $29.95 got a
         // $47.10 "step" worked out from its higher average sold price): recompute the step and the ladder from it.
