@@ -14,6 +14,9 @@ export interface StoreChanges {
   priced: { products: number; before: Totals; now: Totals } | null // new price before the period: 7 days before the change vs the period
   drafted: { products: number; before: Totals; after: Totals } | null // drafted before the period: 7 days before vs after the draft day
   live: { products: number; now: Totals } | null // put live before the period: the period
+  // products with Google clicks and no change of ours in these days: the period vs the baseDays before (to tell our
+  // changes apart from a day that was weak for every product)
+  unchanged: { products: number; before: Totals; now: Totals } | null
 }
 export interface ChangeRow { at: string; store: string; product_id: string | null; kind: string; old_value: string | null; new_value: string | null; reason?: string | null }
 export interface ProductDayRow { date: string; store: string; pid: string; spend: number; clicks: number; conversions: number }
@@ -87,7 +90,14 @@ export function summarizeChanges(a: { from: string; to: string; baseDays: number
 
     const during = list.filter((c) => c.day >= a.from)
     const earlier = list.filter((c) => c.day < a.from)
-    const s: StoreChanges = { store, during: null, earlier: null, priced: null, drafted: null, live: null }
+    const s: StoreChanges = { store, during: null, earlier: null, priced: null, drafted: null, live: null, unchanged: null }
+    const touched = new Set(list.map((c) => c.pid))
+    const untouched = Array.from(byPid.keys()).filter((pid) => !touched.has(pid))
+    if (untouched.length) {
+      const before = zero(), now = zero()
+      for (const pid of untouched) { add(before, sum(pid, baseFrom, shiftDay(a.from, -1))); add(now, sum(pid, a.from, a.to)) }
+      if (before.clicks + now.clicks > 0) s.unchanged = { products: untouched.length, before: round(before), now: round(now) }
+    }
     if (during.length) {
       const times = during.map((c) => c.at).sort()
       s.during = {

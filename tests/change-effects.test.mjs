@@ -73,6 +73,7 @@ test("reason lines: today's changes, earlier changes and the raised products", (
       priced: { products: 30, before: { spend: 300, clicks: 600, conversions: 12 }, now: { spend: 40, clicks: 80, conversions: 0 } },
       drafted: null,
       live: { products: 10, now: { spend: 8, clicks: 10, conversions: 0 } },
+      unchanged: null,
     },
   })
   const t = r.reasons.map((x) => x.text)
@@ -82,4 +83,18 @@ test("reason lines: today's changes, earlier changes and the raised products", (
   assert.equal(p.text, "The 30 products with a new price: 0 conv. from 80 clicks today so far (0.0 per 100 clicks) vs 12 conv. from 600 clicks in the 7 days before the change (2.0 per 100 clicks).")
   assert.equal(p.tone, "bad") // 0 vs 2 per 100 clicks, 12 conversions before, 80 clicks since
   assert.ok(t.includes("The 10 products put live: €8 Google spend and 0 conv. today so far."))
+})
+
+test("products we didn't change: the same day for them, and the red line only when the changed products fell more", () => {
+  const changes = [ch("2026-12-14T10:00:00Z", "Walsh & Farley", "1", "price", "40", "50")]
+  const rows = [
+    day("2026-12-13", "1", 20, 100, 4), day("2026-12-17", "1", 15, 50, 0),
+    day("2026-12-12", "9", 50, 200, 6), day("2026-12-17", "9", 10, 40, 1), // product 9: no change of ours
+  ]
+  const [s] = summarizeChanges({ from: "2026-12-17", to: "2026-12-17", baseDays: 7, changes, rows, tz })
+  assert.deepEqual(s.unchanged, { products: 1, before: { spend: 50, clicks: 200, conversions: 6 }, now: { spend: 10, clicks: 40, conversions: 1 } })
+  const r = storeReasons({ ...base, dayOpen: null, changes: s })
+  const p = r.reasons.find((x) => x.text.startsWith("The 1 product with a new price"))
+  assert.match(p.text, /Products we didn't change: 2\.5 per 100 clicks vs 3\.0 per 100 clicks in the 7 days before\.$/)
+  assert.equal(p.tone, "bad") // 0 vs 4 per 100 for the changed one, the others held up (2.5 vs 3.0)
 })

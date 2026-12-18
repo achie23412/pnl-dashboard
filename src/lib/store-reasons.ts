@@ -98,9 +98,21 @@ function changeReasons(c: StoreChanges, i: ReasonInput): Reason[] {
     const rate = (r: number | null) => (r === null ? "no clicks" : `${r.toFixed(1)} per 100 clicks`)
     let text = `The ${plural(p.products, "product")} with a new price: ${conv(p.now.conversions)} from ${p.now.clicks} clicks ${when} (${rate(rn)}) vs ${conv(p.before.conversions)} from ${p.before.clicks} clicks in the 7 days before the change (${rate(rb)})`
     if (!i.dayOpen && n.days > 0) text += `; Google spend ${eur(p.now.spend / n.days)} vs ${eur(p.before.spend / 7)} a day`
-    // Judged only with enough data: 2+ conversions before and 30+ clicks since
-    const tone: Tone = rn !== null && rb !== null && rb > 0 && p.before.conversions >= 2 && p.now.clicks >= 30 ? (rn < rb * 0.7 ? "bad" : rn > rb * 1.3 ? "good" : "info") : "info"
-    out.push({ tone, text: `${text}.` })
+    text += "."
+    // The products we didn't change, same store: was it the day, or the changed products?
+    const u = c.unchanged
+    const un = u ? per100(u.now) : null, ub = u ? per100(u.before) : null
+    const uEnough = !!u && un !== null && ub !== null && ub > 0 && u.before.conversions >= 2 && u.now.clicks >= 30
+    if (u && un !== null && ub !== null) text += ` Products we didn't change: ${rate(un)} vs ${rate(ub)} in ${i.baseLabel}.`
+    // Judged only with enough data: 2+ conversions before and 30+ clicks since; against the unchanged products when
+    // they have enough data too (a fall of 30% more than theirs is red)
+    let tone: Tone = "info"
+    if (rn !== null && rb !== null && rb > 0 && p.before.conversions >= 2 && p.now.clicks >= 30) {
+      const pr = rn / rb
+      const ur = uEnough ? un! / ub! : 1
+      tone = pr < ur * 0.7 ? "bad" : pr > ur * 1.3 ? "good" : "info"
+    }
+    out.push({ tone, text })
   }
   const d = c.drafted
   if (d && (d.before.spend > 0 || d.after.spend > 0)) {
