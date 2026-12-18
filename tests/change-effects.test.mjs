@@ -80,7 +80,7 @@ test("reason lines: today's changes, earlier changes and the raised products", (
   assert.ok(t.includes("We changed 12 products on this day at 09:46: 9 price raises (avg +11%), 1 drafted, 1 size format. Only the hours after a change can show its effect."), t.join("\n"))
   assert.ok(t.includes("Our changes in the 7 days before: 30 price raises (avg +9%), 10 put live (40 products)."), t.join("\n"))
   const p = r.reasons.find((x) => x.text.startsWith("The 30 products with a new price"))
-  assert.equal(p.text, "The 30 products with a new price: 0 conv. from 80 clicks today so far (0.0 per 100 clicks) vs 12 conv. from 600 clicks in the 7 days before the change (2.0 per 100 clicks).")
+  assert.equal(p.text, "The 30 products with a new price: 0 conv. from 80 clicks today so far (0.0 per 100 clicks) vs 12 conv. from 600 clicks in the 7 days before the change (2.0 per 100 clicks); 1.6 were due at the old rate.")
   assert.equal(p.tone, "info") // 0 from 80 clicks where 1.6 were expected: too few clicks to call it
   assert.ok(t.includes("The 10 products put live: €8 Google spend and 0 conv. today so far."))
 })
@@ -121,4 +121,15 @@ test("products we didn't change with no conversions at all: said in words", () =
     unchanged: { products: 80, before: { spend: 0, clicks: 300, conversions: 0 }, now: { spend: 0, clicks: 22, conversions: 0 } } }
   const p = storeReasons({ ...base, changes: c }).reasons.find((x) => x.text.startsWith("The 3 products"))
   assert.match(p.text, /Products we didn't change: no conversions, now or in the 7 days before\.$/)
+})
+
+test("today not over: yesterday's full-day verdict on the products with a new price (W&F, 17 Dec 2026)", () => {
+  const yesterday = { store: "Walsh & Farley", during: null, earlier: null, drafted: null, live: null,
+    priced: { products: 116, before: { spend: 1110.18, clicks: 2054, conversions: 75.59 }, now: { spend: 183.56, clicks: 204, conversions: 2 } },
+    unchanged: { products: 149, before: { spend: 300, clicks: 1300, conversions: 6.5 }, now: { spend: 40, clicks: 129, conversions: 0 } } }
+  const r = storeReasons({ ...base, changes: null, prevDay: { label: "Yesterday, Thu 17 Dec", changes: yesterday } })
+  const y = r.reasons.find((x) => x.text.startsWith("Yesterday, Thu 17 Dec, a full day."))
+  assert.ok(y, r.reasons.map((x) => x.text).join("\n"))
+  assert.equal(y.text, "Yesterday, Thu 17 Dec, a full day. The 116 products with a new price: 2 conv. from 204 clicks that day (1.0 per 100 clicks) vs 75.6 conv. from 2054 clicks in the 7 days before the change (3.7 per 100 clicks); 7.5 were due at the old rate; Google spend €184 vs €159 a day. Products we didn't change: 0.0 per 100 clicks vs 0.5 per 100 clicks in the 7 days before. Google can still add conversions to these recent clicks.")
+  assert.equal(y.tone, "bad")
 })

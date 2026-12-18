@@ -51,6 +51,8 @@ export interface ReasonInput {
   dayOpen: string | null // local time when the period includes the store's today (day not over)
   products: ProductSpend | null
   changes?: StoreChanges | null // our product changes in the period and in the days before (change-effects.ts)
+  prevDay?: { label: string; changes: StoreChanges } | null // today is open: the day before, a full day
+  recentConv?: boolean // the period ends today or in the last 2 days: Google can still add conversions
 }
 
 export type Tone = "bad" | "good" | "info"
@@ -99,6 +101,29 @@ function groupText(g: ChangeGroup): string {
 }
 const groupsText = (gs: ChangeGroup[]) => gs.map(groupText).join(", ")
 
+// The products with a new price: Google's conversions per 100 clicks now vs the 7 days before their change, what the
+// old rate gives for these clicks, and the products we didn't change on the same days
+function pricedLine(c: StoreChanges, lead: string, when: string, baseLabel: string, perDayDays: number | null, recent: boolean): Reason | null {
+  const p = c.priced
+  if (!p || p.before.clicks + p.now.clicks <= 0) return null
+  const rn = per100(p.now), rb = per100(p.before)
+  const rate = (r: number | null) => (r === null ? "no clicks" : `${r.toFixed(1)} per 100 clicks`)
+  let text = `${lead}: ${conv(p.now.conversions)} from ${p.now.clicks} clicks ${when} (${rate(rn)}) vs ${conv(p.before.conversions)} from ${p.before.clicks} clicks in the 7 days before the change (${rate(rb)})`
+  if (rb !== null && p.now.clicks > 0) text += `; ${+((p.now.clicks * p.before.conversions) / p.before.clicks).toFixed(1)} were due at the old rate`
+  if (perDayDays) text += `; Google spend ${eur(p.now.spend / perDayDays)} vs ${eur(p.before.spend / 7)} a day`
+  text += "."
+  // The products we didn't change, same store: was it the day, or the changed products?
+  const u = c.unchanged
+  const un = u ? per100(u.now) : null, ub = u ? per100(u.before) : null
+  if (u && un !== null && ub !== null) text += un === 0 && ub === 0 ? ` Products we didn't change: no conversions, now or in ${baseLabel}.` : ` Products we didn't change: ${rate(un)} vs ${rate(ub)} in ${baseLabel}.`
+  if (recent) text += " Google can still add conversions to these recent clicks."
+  // Red / green only when the changed products clearly fell / rose against their own rate before (under a 5% chance
+  // by luck) and the products we didn't change didn't move the same way (then it was the day, not our change)
+  const shift = convShift(p.before, p.now)
+  const dayShift = u ? convShift(u.before, u.now) : 0
+  return { tone: shift !== 0 && shift !== dayShift ? (shift < 0 ? "bad" : "good") : "info", text }
+}
+
 // Our own changes and how the changed products did in Google (Google's clicks and conversions per product)
 function changeReasons(c: StoreChanges, i: ReasonInput): Reason[] {
   const n = i.now
@@ -109,29 +134,18 @@ function changeReasons(c: StoreChanges, i: ReasonInput): Reason[] {
     out.push({ tone: "info", text: `We changed ${plural(c.during.products, "product")} ${n.days === 1 ? `on this day${t}` : "in this period"}: ${groupsText(c.during.groups)}.${t ? " Only the hours after a change can show its effect." : ""}` })
   }
   if (c.earlier) out.push({ tone: "info", text: `Our changes in ${i.baseLabel}: ${groupsText(c.earlier.groups)} (${plural(c.earlier.products, "product")}).` })
-  const p = c.priced
-  if (p && p.before.clicks + p.now.clicks > 0) {
-    const rn = per100(p.now), rb = per100(p.before)
-    const rate = (r: number | null) => (r === null ? "no clicks" : `${r.toFixed(1)} per 100 clicks`)
-    let text = `The ${plural(p.products, "product")} with a new price: ${conv(p.now.conversions)} from ${p.now.clicks} clicks ${when} (${rate(rn)}) vs ${conv(p.before.conversions)} from ${p.before.clicks} clicks in the 7 days before the change (${rate(rb)})`
-    if (!i.dayOpen && n.days > 0) text += `; Google spend ${eur(p.now.spend / n.days)} vs ${eur(p.before.spend / 7)} a day`
-    text += "."
-    // The products we didn't change, same store: was it the day, or the changed products?
-    const u = c.unchanged
-    const un = u ? per100(u.now) : null, ub = u ? per100(u.before) : null
-    if (u && un !== null && ub !== null) text += un === 0 && ub === 0 ? ` Products we didn't change: no conversions, now or in ${i.baseLabel}.` : ` Products we didn't change: ${rate(un)} vs ${rate(ub)} in ${i.baseLabel}.`
-    // Red / green only when the changed products clearly fell / rose against their own rate before (under a 5% chance
-    // by luck) and the products we didn't change didn't move the same way (then it was the day, not our change)
-    const shift = convShift(p.before, p.now)
-    const dayShift = u ? convShift(u.before, u.now) : 0
-    const tone: Tone = shift !== 0 && shift !== dayShift ? (shift < 0 ? "bad" : "good") : "info"
-    out.push({ tone, text })
-  }
+  const pl = pricedLine(c, `The ${plural(c.priced?.products ?? 0, "product")} with a new price`, when, i.baseLabel, !i.dayOpen && n.days > 0 ? n.days : null, !!i.recentConv)
+  if (pl) out.push(pl)
   const d = c.drafted
   if (d && (d.before.spend > 0 || d.after.spend > 0)) {
     let text = `The ${plural(d.products, "drafted product")} took ${eur(d.before.spend / 7)} a day of Google spend with ${(d.before.conversions / 7).toFixed(1)} conv. a day in the 7 days before the draft.`
     if (d.after.spend >= 1) text += ` Google still spent ${eur(d.after.spend)} on them after the draft day.`
     out.push({ tone: d.after.spend >= 5 ? "bad" : "info", text })
+  }
+  // Today isn't over: the last full day's verdict on the products with a new price (owner, 18 Dec 2026: "do note this")
+  if (i.prevDay?.changes.priced) {
+    const y = pricedLine(i.prevDay.changes, `${i.prevDay.label}, a full day. The ${plural(i.prevDay.changes.priced.products, "product")} with a new price`, "that day", "the 7 days before", 1, true)
+    if (y) out.push(y)
   }
   const l = c.live
   if (l) out.push({ tone: l.now.conversions > 0 ? "good" : "info", text: `The ${plural(l.products, "product")} put live: ${eur(l.now.spend)} Google spend and ${conv(l.now.conversions)} ${when}.` })
@@ -210,6 +224,7 @@ export function storeReasons(i: ReasonInput): StoreReasons {
 
   // 2b. Our own product changes (changes log)
   if (i.changes) reasons.push(...changeReasons(i.changes, i))
+  else if (i.prevDay) reasons.push(...changeReasons({ store: i.prevDay.changes.store, during: null, earlier: null, priced: null, drafted: null, live: null, unchanged: null }, i))
 
   // 3. Few orders: one order more or less moves ROAS a lot
   if (n.orders > 0 && n.orders <= 3 && n.spend > 0 && aov !== null) {

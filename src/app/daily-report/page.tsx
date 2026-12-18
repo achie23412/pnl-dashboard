@@ -98,6 +98,7 @@ export default function DailyReportPage() {
   const [base, setBase] = useState<{ rev: RevenueRow[]; sp: SpendRow[]; ses: { store: string; sessions: number; date: string }[]; ad: AdPerfRow[]; rates: EurRates; days: number } | null>(null)
   const [products, setProducts] = useState<(ProductSpend & { store: string })[] | null>(null)
   const [changes, setChanges] = useState<StoreChanges[]>([])
+  const [prevChanges, setPrevChanges] = useState<StoreChanges[]>([]) // one-day report: the day before (a full day)
   // Include or exclude stores: the table, the totals and Ad Performance only count these
   const [fStore, setFStoreState] = useState<FilterValue>(EMPTY_FILTER)
   // remembered in this browser
@@ -256,8 +257,16 @@ export default function DailyReportPage() {
           .then((d) => { if (d && !stale()) { setProducts(d.products || []); setChanges(d.changes || []) } })
           .catch(() => { if (!silent && !stale()) { setProducts([]); setChanges([]) } })
       : Promise.resolve((setProducts([]), setChanges([])))
+    // One day that isn't over yet: the day before as a full day, for the verdict on our price changes
+    const prevDay = shiftIso(from, -1)
+    const prevLoad = nDays === 1
+      ? fetch(`/api/ad-performance?view=products&from=${prevDay}&to=${prevDay}&base=7&r=${encodeURIComponent(lastRefresh || "")}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => { if (d && !stale()) setPrevChanges(d.changes || []) })
+          .catch(() => {})
+      : Promise.resolve(setPrevChanges([]))
     if (!silent) setLoading(false)
-    await Promise.all([cogsLoad, adLoad, udLoad, baseLoad, prodLoad])
+    await Promise.all([cogsLoad, adLoad, udLoad, baseLoad, prodLoad, prevLoad])
   }
 
   useEffect(() => {
@@ -452,6 +461,13 @@ export default function DailyReportPage() {
       dayOpen: localDate >= from && localDate <= to ? getLocalTime(tz) : null,
       products: products?.find((p) => p.store === s.store) || null,
       changes: changes.find((c) => c.store === s.store) || null,
+      prevDay: (() => {
+        if (!(nDays === 1 && localDate >= from && localDate <= to)) return null
+        const c = prevChanges.find((x) => x.store === s.store)
+        const d = new Date(`${shiftIso(from, -1)}T12:00:00Z`)
+        return c ? { label: `Yesterday, ${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}`, changes: c } : null
+      })(),
+      recentConv: to >= shiftIso(localDate, -2),
     })
   }
   const storeOptions = Array.from(new Set([...STORES.filter((x) => x !== "Overall"), ...revenue.map((r) => r.store), ...spend.map((r) => r.store)]))
