@@ -19,6 +19,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
+import { storeReasons, COGS_TARGET, COGS_TARGET_STORES, type ProductSpend, type ReasonPeriod, type StoreReasons } from "@/lib/store-reasons"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
@@ -59,6 +60,9 @@ interface StoreRow {
 
 interface OrderCogsRow { store: string; date: string; cogs_usd: number; priced: number; pending: number; priced_usd: number; usadrop?: number; usadrop_usd?: number; paid?: number; paid_usd?: number; unpaid?: number; unpaid_shipped?: number; unpaid_missing_items?: number; quote_over?: number; quote_over_usd?: number; quote_under?: number; quote_under_usd?: number }
 
+// Same calendar day n days earlier (YYYY-MM-DD)
+const shiftIso = (iso: string, n: number) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+
 interface AdPerfRow {
   store: string
   channel: string
@@ -89,6 +93,9 @@ export default function DailyReportPage() {
   const [refunds, setRefunds] = useState<RefundRow[]>([])
   const [sessions, setSessions] = useState<{ store: string; sessions: number }[]>([])
   const [adPerf, setAdPerf] = useState<AdPerfRow[]>([])
+  // "Why each store did this": the same store's days before (at least 7) and where the Google spend went
+  const [base, setBase] = useState<{ rev: RevenueRow[]; sp: SpendRow[]; ses: { store: string; sessions: number; date: string }[]; ad: AdPerfRow[]; rates: EurRates; days: number } | null>(null)
+  const [products, setProducts] = useState<(ProductSpend & { store: string })[] | null>(null)
   // Include or exclude stores: the table, the totals and Ad Performance only count these
   const [fStore, setFStoreState] = useState<FilterValue>(EMPTY_FILTER)
   // remembered in this browser
@@ -219,8 +226,36 @@ export default function DailyReportPage() {
       .then((r) => r.ok ? r.json() : silent ? null : { rows: [] })
       .then((d) => { if (d && !stale()) setAdPerf(d.rows || []) })
       .catch(() => { if (!silent && !stale()) setAdPerf([]) })
+    // The store's own days before this period (at least 7), to compare with in "Why each store did this"
+    const bDays = Math.max(7, nDays)
+    const bFrom = shiftIso(from, -bDays), bTo = shiftIso(from, -1)
+    if (!silent) { setBase(null); setProducts(null) }
+    const baseLoad = Promise.all([
+      supabase.from("daily_revenue").select("*").gte("date", bFrom).lte("date", bTo).limit(20000),
+      supabase.from("daily_spend").select("*").gte("date", bFrom).lte("date", bTo).limit(20000),
+      supabase.from("daily_sessions").select("store,sessions,date").gte("date", bFrom).lte("date", bTo).limit(20000),
+      fetchEurRates(bFrom, bTo),
+      fetch(`/api/ad-performance?from=${bFrom}&to=${bTo}&r=${encodeURIComponent(lastRefresh || "")}`).then((r) => (r.ok ? r.json() : { rows: [] })).catch(() => ({ rows: [] })),
+    ]).then(([r, s, se, rt, ad]) => {
+      if (stale() || r.error || s.error) return
+      setBase({
+        rev: dropStopped((r.data || []) as RevenueRow[]),
+        sp: dropStopped((s.data || []) as SpendRow[]),
+        ses: dropStopped(((se.data || []) as { store: string; sessions: number; date: string }[])),
+        ad: (ad.rows || []) as AdPerfRow[],
+        rates: rt,
+        days: bDays,
+      })
+    }).catch(() => {})
+    // Google spend per product on these days (Google Ads API), up to 31 days
+    const prodLoad = nDays <= 31
+      ? fetch(`/api/ad-performance?view=products&from=${from}&to=${to}&r=${encodeURIComponent(lastRefresh || "")}`)
+          .then((r) => (r.ok ? r.json() : silent ? null : { products: [] }))
+          .then((d) => { if (d && !stale()) setProducts(d.products || []) })
+          .catch(() => { if (!silent && !stale()) setProducts([]) })
+      : Promise.resolve(setProducts([]))
     if (!silent) setLoading(false)
-    await Promise.all([cogsLoad, adLoad, udLoad])
+    await Promise.all([cogsLoad, adLoad, udLoad, baseLoad, prodLoad])
   }
 
   useEffect(() => {
@@ -375,6 +410,47 @@ export default function DailyReportPage() {
     }
     return Array.from(m.values())
   })()
+  // "Why each store did this" (owner, 18 Dec 2026): facts from the numbers above, against the store's own days before
+  const reasonsOf = (s: StoreRow): StoreReasons => {
+    const sum = (rows: AdPerfRow[]) => rows.length ? { adSpend: rows.reduce((a, r) => a + r.spend, 0), clicks: rows.reduce((a, r) => a + r.clicks, 0), impressions: rows.reduce((a, r) => a + r.impressions, 0) } : { adSpend: null, clicks: null, impressions: null }
+    let b: ReasonPeriod | null = null
+    if (base) {
+      const rev = base.rev.filter((r) => r.store === s.store)
+      const ses = base.ses.filter((r) => r.store === s.store)
+      const sesDays = new Set(ses.map((r) => r.date))
+      b = {
+        days: base.days,
+        revenue: rev.reduce((a, r) => a + toEur(r.revenue, STORE_CURRENCY[r.store] || "EUR", r.date, base.rates), 0),
+        orders: rev.reduce((a, r) => a + r.orders, 0),
+        spend: base.sp.filter((r) => r.store === s.store).reduce((a, r) => a + r.spend, 0),
+        sessions: ses.length ? ses.reduce((a, r) => a + r.sessions, 0) : null,
+        cvrOrders: rev.filter((r) => sesDays.has(r.date)).reduce((a, r) => a + r.orders, 0),
+        ...sum(base.ad.filter((r) => r.store === s.store)),
+      }
+    }
+    const tz = STORE_TIMEZONE[s.store] || "UTC"
+    const localDate = getLocalDate(tz)
+    const notQuoted = unpaidOf(s.store)
+    return storeReasons({
+      now: { days: nDays, revenue: s.revenue, orders: s.orders, spend: s.spend, sessions: s.sessions, ...sum(adRows.filter((r) => r.store === s.store)) },
+      base: b,
+      baseLabel: `the ${base?.days ?? Math.max(7, nDays)} days before`,
+      cogs: s.cogs,
+      refunds: s.refunds,
+      refundCount: refunds.filter((r) => r.store === s.store && (Number(r.amount) || 0) > 0).length,
+      txnFee: s.txnFee,
+      txnRate: TRANSACTION_FEE_RATE[s.store] ?? 0.035,
+      mbFee: s.mbFee,
+      mbRate: s.spend > 0 ? s.mbFee / s.spend : 0,
+      profit: s.profit,
+      be: beRoas(s),
+      cogsTarget: COGS_TARGET_STORES.includes(s.store) ? COGS_TARGET : null,
+      notQuoted,
+      notBilled: notQuoted ? 0 : s.cogsPending,
+      dayOpen: localDate >= from && localDate <= to ? getLocalTime(tz) : null,
+      products: products?.find((p) => p.store === s.store) || null,
+    })
+  }
   const storeOptions = Array.from(new Set([...STORES.filter((x) => x !== "Overall"), ...revenue.map((r) => r.store), ...spend.map((r) => r.store)]))
 
   return (
@@ -566,6 +642,38 @@ export default function DailyReportPage() {
                   Revenue is converted with the ECB rate of each day{rates.fallback ? " (backup rates)" : ""} · Times are in each store&apos;s own market time zone · Profit = revenue − refunds − ad spend − COGS ({nDays <= 31 ? "supplier cost of the orders placed on these days: ShipGoods bill for Lumé, USAdrop invoice or quote for the Google stores" : "saved daily COGS, because for more than 31 days we don't read the supplier per order"}) − transaction fee − media buyer fee (from its start date in Store Settings) · BE ROAS = break-even ROAS for this period, from its COGS % and fees
                 </More>
               </div>
+            </Panel>
+          )}
+
+          {/* Why each store did this (owner, 18 Dec 2026): under the store table, one card per store */}
+          {storeRows.length > 0 && (
+            <Panel title="Why each store did this" sub={`Facts from the numbers above, against each store's own ${base?.days ?? Math.max(7, nDays)} days before${base ? "" : " (loading…)"}`}>
+              <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" }}>
+                {storeRows.map((s) => {
+                  const r = reasonsOf(s)
+                  const dot = (t: string) => (t === "bad" ? "var(--red)" : t === "good" ? "var(--green)" : "var(--text-dim)")
+                  return (
+                    <div key={s.store} className="glass rounded-lg px-3 py-2.5">
+                      <div className="flex items-baseline justify-between gap-2 mb-1.5">
+                        <span className="font-medium text-[12.5px]" style={{ color: "var(--text)" }}>{s.store}</span>
+                        <span className="text-[12px] font-medium tabular-nums" style={{ color: dot(r.tone) }}>{r.headline}</span>
+                      </div>
+                      <ul className="space-y-1">
+                        {r.reasons.map((x, k) => (
+                          <li key={k} className="flex gap-2 text-[11.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                            <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dot(x.tone) }} />
+                            <span>{x.text}</span>
+                          </li>
+                        ))}
+                        {products === null && nDays <= 31 && <li className="text-[11px]" style={{ color: "var(--text-dim)" }}>Loading Google spend per product…</li>}
+                      </ul>
+                    </div>
+                  )
+                })}
+              </div>
+              <More label="How this is worked out" className="mt-2 text-[10.5px]">
+                Red = cost us money, green = helped, grey = to know · &quot;The days before&quot; = the same number of days right before this period (at least 7), same store, per day where it&apos;s a total · A change shows from 15% up or down · CPC and CTR come from the ad results below, CVR = orders ÷ visits by real people, AOV = revenue ÷ orders · Products: Google Shopping spend per product with Google&apos;s own conversion count (Google can still add conversions for recent clicks) · Nothing is estimated: orders not quoted or billed yet are named, not filled in
+              </More>
             </Panel>
           )}
 

@@ -8,6 +8,7 @@ import { checkRefunds } from "@/lib/refund-control"
 import { refreshRecentRefunds } from "@/lib/refund-pnl"
 import { linkAndMergeRefunds } from "@/lib/refund-link"
 import { cronLogged } from "@/lib/cron-health"
+import { checkClaudeKey } from "@/lib/claude-key"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -29,12 +30,13 @@ async function run(req: NextRequest) {
   // Plus what opening Refunds did (owner, 17 Dec 2026: the page waited ~8 s for it): yesterday's and today's Shopify
   // refunds into the P&L and refunds linked to their orders, so the page can skip its own check when this ran
   const capped = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<{ error: string }>((r) => setTimeout(() => r({ error: `still running after ${ms / 1000} s` }), ms))])
-  const [sync, catalogSync, refunds, refundsPnl, refundsLink] = await Promise.all([
+  const [sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey] = await Promise.all([
     syncShipgoods(daysAgo(6), daysAgo(0), 15000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     syncProductCatalog().catch((e) => ({ synced: 0, error: e instanceof Error ? e.message : String(e) })),
     checkRefunds(60, { olderThanMin: 30 }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     capped(refreshRecentRefunds(), 25_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     capped(linkAndMergeRefunds(25), 20_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    checkClaudeKey().catch((e) => `not checked (${e instanceof Error ? e.message : String(e)})`), // the to-do when the key stops working
   ])
   const origin = req.nextUrl.origin
   const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
@@ -71,7 +73,7 @@ async function run(req: NextRequest) {
       return { url: label(u), error: e instanceof Error ? e.message : String(e) }
     }
   }))
-  return NextResponse.json({ sync, catalogSync, refunds, refundsPnl, refundsLink, warmed: results })
+  return NextResponse.json({ sync, catalogSync, refunds, refundsPnl, refundsLink, claudeKey, warmed: results })
 }
 
 // Records each scheduled run (sidebar "Automations" + a to-do when it fails or doesn't run)

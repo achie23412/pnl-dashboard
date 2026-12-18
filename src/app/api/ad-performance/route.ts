@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { unstable_cache } from "next/cache"
 import { fetchWindsor } from "@/lib/windsor"
 import { metaDirectConfigured, fetchMetaPerformanceDirect } from "@/lib/meta-direct"
-import { googleAdsDirectConfigured, fetchGooglePerformanceDirect } from "@/lib/google-ads-direct"
+import { googleAdsDirectConfigured, fetchGooglePerformanceDirect, fetchGoogleProductRowsDirect } from "@/lib/google-ads-direct"
 import { tiktokDirectConfigured, fetchTikTokPerformanceDirect } from "@/lib/tiktok-direct"
 import { WINDSOR_ACCOUNT_MAP } from "@/lib/constants"
 
@@ -62,6 +62,38 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
   }))
 }
 
+// Daily Report "Why each store did this": where each store's Google Shopping spend went on these days, per product
+// (variants added up), with Google's own conversion count. Google Ads API only; nothing when it isn't connected.
+interface ProductSpend { store: string; spend: number; count: number; zeroSpend: number; zeroCount: number; top: { title: string; spend: number; clicks: number; conversions: number }[] }
+async function buildProductSpend(from: string, to: string): Promise<ProductSpend[]> {
+  if (!(await googleAdsDirectConfigured().catch(() => false))) return []
+  const rows = await fetchGoogleProductRowsDirect(from, to)
+  const byProduct = new Map<string, { store: string; title: string; spend: number; clicks: number; conversions: number }>()
+  for (const r of rows) {
+    const store = WINDSOR_ACCOUNT_MAP[String(r.account_name)]?.store
+    if (!store) continue
+    const raw = String(r.product_item_id || "")
+    const pid = raw.match(/^shopify_[a-z]+_(\d+)_/i)?.[1] || raw
+    const key = `${store}|${pid}`
+    const e = byProduct.get(key) || { store, title: String(r.product_title || raw), spend: 0, clicks: 0, conversions: 0 }
+    e.spend += Number(r.spend) || 0
+    e.clicks += Number(r.clicks) || 0
+    e.conversions += Number(r.conversions) || 0
+    byProduct.set(key, e)
+  }
+  const byStore = new Map<string, ProductSpend>()
+  for (const p of Array.from(byProduct.values())) {
+    if (p.spend <= 0) continue
+    const s = byStore.get(p.store) || { store: p.store, spend: 0, count: 0, zeroSpend: 0, zeroCount: 0, top: [] }
+    s.spend += p.spend
+    s.count++
+    if (p.conversions <= 0) { s.zeroSpend += p.spend; s.zeroCount++ }
+    s.top.push({ title: p.title, spend: Math.round(p.spend * 100) / 100, clicks: p.clicks, conversions: Math.round(p.conversions * 100) / 100 })
+    byStore.set(p.store, s)
+  }
+  return Array.from(byStore.values()).map((s) => ({ ...s, top: s.top.sort((a, b) => b.spend - a.spend).slice(0, 3) }))
+}
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url)
   const date = searchParams.get("date") || new Date().toISOString().slice(0, 10)
@@ -73,6 +105,10 @@ export async function GET(req: Request) {
     // Built once per hourly refresh: the page passes the time of the latest refresh (?r=), so the
     // ad table changes together with the rest of the Daily Report and shows that refresh's time.
     const refreshKey = searchParams.get("r") || "none"
+    if (searchParams.get("view") === "products") {
+      const products = await unstable_cache(() => buildProductSpend(from, to), [`ad-products-v1-${from}-${to}-${refreshKey}`], { revalidate: 3600 })()
+      return NextResponse.json({ from, to, products })
+    }
     const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v4-${from}-${to}-${refreshKey}`], { revalidate: 3600 })
     const rows = await cached()
     return NextResponse.json({ date, rows })

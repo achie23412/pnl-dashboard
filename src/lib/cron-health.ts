@@ -25,6 +25,13 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   { key: "listing-drafts", label: "Shopify drafts for approved listings", when: "every hour at :35", href: "/product-launch", maxGapH: 2.5, todo: true },
   // Full process from Product Launch (owner, 17 Dec 2026): a run whose round was cut off carries on (idle runs return at once)
   { key: "pipeline", label: "Full process (Product Launch) watchdog", when: "every 10 minutes", href: "/product-launch", maxGapH: 1, todo: true },
+  // The Claude API key, checked by the hourly warm-up (lib/claude-key.ts). Anthropic mailed on 18 Dec 2026 that the key
+  // "pnl-dashboard" expires on 25 Dec 2026; a dead key only showed as errors inside the tools that use it.
+  {
+    key: "claude-key", label: "Claude API key (listings, size charts, disputes, text fixes)", when: "checked every hour", href: "/product-launch", maxGapH: 3, todo: true,
+    fix: "Make a new key at console.anthropic.com (Settings, API keys; no expiry date if it offers one). In Vercel open the pnl-dashboard project, Settings, Environment Variables, edit ANTHROPIC_API_KEY, paste the new key, save, and redeploy. Until then new listings, size charts, dispute letters and text fixes don't work.",
+    lateFix: "The hourly warm-up didn't check the key (it checks every hour with the data warm-up). Nothing to do unless this stays.",
+  },
   // The Mac task that saves USAdrop's paid amounts as COGS (it logged out on 17 Dec 2026 and nothing showed it)
   {
     key: "usadrop-paid", label: "USAdrop paid orders to COGS (Mac task)", when: "08:09 on the Mac", href: "/cogs-invoices", maxGapH: 26, todo: true, mac: true,
