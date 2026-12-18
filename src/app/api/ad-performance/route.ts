@@ -143,7 +143,7 @@ export async function GET(req: Request) {
     const refreshKey = searchParams.get("r") || "none"
     if (searchParams.get("view") === "products") {
       const baseDays = Math.min(62, Math.max(7, Number(searchParams.get("base")) || 7))
-      const view = await unstable_cache(() => buildProductView(from, to, baseDays), [`ad-products-v5-${from}-${to}-${baseDays}-${refreshKey}`], { revalidate: 3600 })()
+      const view = await unstable_cache(() => buildProductView(from, to, baseDays), [`ad-products-v6-${from}-${to}-${baseDays}-${refreshKey}`], { revalidate: 3600 })()
       return NextResponse.json({ from, to, ...view })
     }
     const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v4-${from}-${to}-${refreshKey}`], { revalidate: 3600 })
