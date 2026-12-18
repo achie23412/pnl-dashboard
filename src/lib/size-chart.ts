@@ -169,7 +169,8 @@ export async function addSizeChart(store: string, productGid: string, sourceUrl:
 // theme's size chart block shows instead of the metaobject when it is filled. Returns where it went.
 export const SUPPLIER_FIELD = { namespace: "custom", key: "supplier_size_chart" }
 // The note under a supplier chart: these are the garment's own measurements, not body sizes
-export const SUPPLIER_ADVICE = "Garment measurements: the item itself, laid flat and measured, in cm. Use the IN / CM switch above. Compare with a similar piece you own that fits well. Measurements can differ by 1-2 cm."
+// No unit named: the note shows the same in the IN and the CM view (18 Dec 2026)
+export const SUPPLIER_ADVICE = "Garment measurements: the item itself, laid flat and measured. Use the IN / CM switch above. Compare with a similar piece you own that fits well. Measurements can differ slightly."
 export async function writeSupplierChart(store: string, gid: string, handle: string, title: string, chart: Chart): Promise<"metaobject" | "metafield"> {
   if (useMetafield(store)) { await writeChart(store, gid, handle, title, chart); return "metafield" }
   try {
