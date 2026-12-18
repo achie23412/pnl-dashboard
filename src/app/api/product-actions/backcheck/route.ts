@@ -43,7 +43,9 @@ export async function GET(_req: NextRequest) {
       .eq("status", "failed").eq("planned_for", amsterdamDay()).like("error", `${READ_BACK}%`).limit(500),
   ])
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  // The last change of each kind per product is the one that must be live now
+  // The last change of each kind per product is the one that must be live now. Draft and publish are one kind (the
+  // status): a product drafted in the morning and put back live later must be live (owner, 18 Dec 2026: Back live)
+  const slot = (kind: string) => (kind === "draft" || kind === "publish" ? "status" : kind)
   const last = new Map<string, Change>()
   // Changes made in Shopify itself (found by the hourly check) aren't dashboard fixes: nothing to check
   const rows: BackcheckRow[] = []
@@ -53,11 +55,11 @@ export async function GET(_req: NextRequest) {
       rows.push({ store: c.store, product_id: String(c.product_id || "-"), title: c.title || "-", kind: c.kind, want: c.new_value || c.kind, ok: false, problem: "no Shopify product id saved, so it can't be checked: check it by hand", live: "-" })
       continue
     }
-    last.set(`${c.store}|${c.product_id}|${c.kind}`, c)
+    last.set(`${c.store}|${c.product_id}|${slot(c.kind)}`, c)
   }
   // A missing change shows until the same change is made again and goes through
   for (const f of (notThere || []) as { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; error: string; applied_at: string | null; created_at: string }[]) {
-    const again = last.get(`${f.store}|${f.product_id}|${f.kind}`)
+    const again = last.get(`${f.store}|${f.product_id}|${slot(f.kind)}`)
     if (again && String(again.applied_at || "") > String(f.applied_at || f.created_at)) continue
     rows.push({ store: f.store, product_id: f.product_id, title: f.title || f.product_id, kind: f.kind, want: f.kind === "price" ? money(num(f.new_value)) : f.new_value || f.kind, ok: false, problem: `${f.error.slice(READ_BACK.length)}: not in Shopify, so not counted in the feed bar`, live: "-" })
   }
@@ -88,9 +90,25 @@ export async function GET(_req: NextRequest) {
       const t = list.find((c) => String(c.product_id) === id)?.title
       rows.push({ store, product_id: id, title: p.title || t || id, kind: "listing", want: "clean title + description", ok: !bad, problem: bad, live: bad ? "-" : "clean" })
     }
+    // Live = every sales channel (owner, 17 Dec 2026): a product put live is read on each channel too
+    const pubIds = Array.from(new Set(list.filter((c) => c.kind === "publish").map((c) => String(c.product_id))))
+    const missingOn = new Map<string, string[]>()
+    for (let i = 0; i < pubIds.length; i += 50) {
+      try {
+        const d = await shopifyGql<{ nodes: ({ id: string; resourcePublicationsV2: { nodes: { isPublished: boolean; publication: { name: string } }[] } } | null)[] }>(store,
+          `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id resourcePublicationsV2(first: 25, onlyPublished: false) { nodes { isPublished publication { name } } } } } }`,
+          { ids: pubIds.slice(i, i + 50).map((x) => `gid://shopify/Product/${x}`) })
+        for (const n of d.nodes || []) if (n?.id) missingOn.set(n.id.split("/").pop()!, n.resourcePublicationsV2.nodes.filter((x) => !x.isPublished).map((x) => x.publication.name))
+      } catch (e) {
+        errors.push(`${store}: sales channels not readable (${e instanceof Error ? e.message.slice(0, 120) : String(e)})`)
+        break
+      }
+    }
     for (const c of list) {
       const p = live.get(String(c.product_id)) || null
-      const r = check(c, p)
+      let r = check(c, p)
+      const off = c.kind === "publish" && r.ok && p?.status === "ACTIVE" ? missingOn.get(String(c.product_id)) : undefined
+      if (off?.length) r = { ...r, ok: false, problem: `live, but not on ${off.join(", ")}` }
       rows.push({ store, product_id: String(c.product_id), title: p?.title || c.title || String(c.product_id), kind: c.kind, want: c.kind === "price" ? money(num(c.new_value)) : c.new_value || c.kind, ...r })
     }
   }))
