@@ -18,14 +18,23 @@ async function run(req: NextRequest) {
   }
 
   const db = getServiceClient()
+  // Log row first, then stop if another refresh is already running (18 Dec 2026: every refresh ran twice, 4 s apart:
+  // each open dashboard tab starts one when the last is 10 min old, and this row used to be written ~4 s into the run,
+  // so the second start didn't see the first. At 08:21 both copies hit ShipGoods' rate limit (429) and failed.)
+  const { data: logRow } = await db.from("refresh_log").insert({ status: "running" }).select("id").single()
+  const logId = logRow?.id
+  if (logId) {
+    const { data: other } = await db.from("refresh_log").select("id").eq("status", "running").lt("id", logId).gte("started_at", new Date(Date.now() - 90_000).toISOString()).limit(1)
+    if (other?.length) {
+      await db.from("refresh_log").delete().eq("id", logId)
+      return NextResponse.json({ ok: true, skipped: "another refresh is running" })
+    }
+  }
   clearUsadropPrices() // a price saved seconds ago must be in this refresh
   // Hourly: read ShipGoods for Supplier Costs in its own run and save it, so that page opens from the saved copy at once
   await fetch(`${req.nextUrl.origin}/api/supplier-data?fresh=1`, { headers: { authorization: req.headers.get("authorization") || "" }, cache: "no-store", signal: AbortSignal.timeout(3000) }).catch(() => null)
   // Hourly: carry on a full competitor scan whose round was cut off (it doesn't wait for this refresh)
   await resumeStalledScan(db, req.nextUrl.origin).catch(() => null)
-  const { data: logRow } = await db.from("refresh_log").insert({ status: "running" }).select("id").single()
-  const logId = logRow?.id
-
   try {
     const today = new Date().toISOString().slice(0, 10)
     const from = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
@@ -89,8 +98,11 @@ async function run(req: NextRequest) {
     const metaSpend = metaResult.status === "fulfilled" ? metaResult.value : (errors.push(`Meta: ${metaResult.reason}`), [])
     const tiktokSpend = tiktokResult.status === "fulfilled" ? tiktokResult.value : (errors.push(`TikTok: ${tiktokResult.reason}`), [])
     const googleSpend = googleResult.status === "fulfilled" ? googleResult.value : (errors.push(`Google Ads: ${googleResult.reason}`), [])
-    const cogs = cogsResult.status === "fulfilled" ? cogsResult.value : (errors.push(`COGS: ${cogsResult.reason}`), [])
-    await addUsadropCogs(cogs, from, today, errors) // same code as the costs-only run (lib/pnl-refresh.ts)
+    const sgOk = cogsResult.status === "fulfilled"
+    const cogs = sgOk ? cogsResult.value : (errors.push(`COGS: ${cogsResult.reason}`), [])
+    // ShipGoods unreadable: keep the saved COGS as they are. A Google store day can hold old ShipGoods bills too, so
+    // saving the USAdrop part alone made that day too low until the next run (same rule as the costs-only run)
+    if (sgOk) await addUsadropCogs(cogs, from, today, errors) // same code as the costs-only run (lib/pnl-refresh.ts)
 
     const spend = [...metaSpend, ...tiktokSpend, ...googleSpend]
 
@@ -107,7 +119,7 @@ async function run(req: NextRequest) {
     if (spend.length > 0) {
       await db.from("daily_spend").upsert(spend, { onConflict: "date,channel,account" })
     }
-    await saveDailyCogs(cogs, cogsResult.status === "fulfilled", from, today, errors)
+    if (sgOk) await saveDailyCogs(cogs, true, from, today, errors)
 
     // Shopify refunds: replace the window's shopify-sourced rows (the refunds
     // table has no unique key, so delete + insert keeps the refresh idempotent).
