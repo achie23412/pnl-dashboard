@@ -127,11 +127,19 @@ export const OOS_TEXT = {
 } as const
 export type OosStep = keyof typeof OOS_TEXT
 export const isOrderOos = (it: Pick<SupplierIssue, "problem" | "order_number">) => it.problem === "Out of stock" && !!(it.order_number || "").replace(/\D/g, "")
-export function oosStep(it: SupplierIssue): OosStep | null {
+// Keano taking a step back (owner, 18 Dec 2026 on #51123: clicked "I emailed the customer" by mistake, then wrote "nvm not
+// yet. wrong sent ^"): the Undo text, or his own message saying so, cancels the step sent before it.
+export const OOS_UNDO = "Sorry, ignore our last message: we haven't asked the customer yet. Don't ship anything until we write here."
+const OOS_UNDO_WORDS = /^(nvm|never\s?mind)\b|\bwrong(ly)? sent\b|\bsent by mistake\b|^ignore (that|this|the last|my last)\b/i
+export function oosStep(it: Pick<SupplierIssue, "messages">): OosStep | null {
+  let undo = 0
   for (const m of [...(it.messages || [])].reverse()) {
     if (m.by !== "Keano") continue
+    if (m.text.startsWith(OOS_UNDO) || OOS_UNDO_WORDS.test(m.text.trim())) { undo++; continue }
     const k = (Object.keys(OOS_TEXT) as OosStep[]).find((x) => m.text.startsWith(OOS_TEXT[x]))
-    if (k) return k
+    if (!k) continue
+    if (undo) { undo--; continue }
+    return k
   }
   return null
 }

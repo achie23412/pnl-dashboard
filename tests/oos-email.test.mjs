@@ -44,3 +44,12 @@ test("missing data is named and nothing is made up", () => {
   assert.equal(oosEmailFor(issue(), facts({ fulfilled: true })).missing.length, 1)
   assert.equal(oosMoney(12.5, "EUR"), "€12.50")
 })
+
+test("step 2 taken back: #51123 ('nvm not yet. wrong sent ^') and the Undo text", async () => {
+  const { oosStep, OOS_TEXT, OOS_UNDO } = await import("../src/lib/supplier-issues.ts")
+  const k = (text) => ({ by: "Keano", text, at: "" })
+  assert.equal(oosStep({ messages: [{ by: "USAdrop", text: "The entire style is out of stock", at: "" }, k(OOS_TEXT.asked), k("nvm not yet. wrong sent ^")] }), null)
+  assert.equal(oosStep({ messages: [k(OOS_TEXT.asked), k(OOS_UNDO)] }), null)
+  assert.equal(oosStep({ messages: [k(OOS_TEXT.asked), k(OOS_UNDO), k(OOS_TEXT.asked)] }), "asked")
+  assert.equal(oosStep({ messages: [k(OOS_TEXT.asked), k("Not yet shipped? Please check")] }), "asked")
+})

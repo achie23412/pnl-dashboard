@@ -14,7 +14,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS } from "@/lib/constants"
-import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, oosTemplate, hasSimilar, OOS_TEXT, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
+import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, oosTemplate, hasSimilar, OOS_TEXT, OOS_UNDO, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
 
 type Product = { id: string; title: string; handle?: string; image: string | null; variants: string[] }
 type Tone = "red" | "amber" | "green" | "grey" | "blue"
@@ -542,6 +542,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="font-semibold">2.</span>
             <Button size="sm" variant={step ? "secondary" : "primary"} disabled={busy || step === "asked"} onClick={() => send({ oos: "asked" })}>{step === "asked" ? "Customer asked: USAdrop holds the order" : "I emailed the customer: tell USAdrop to hold"}</Button>
+            {step === "asked" && !sent && <button className="text-[11.5px] underline" style={{ color: "var(--text-dim)" }} disabled={busy} onClick={() => { if (window.confirm(`Take step 2 back? USAdrop gets: "${OOS_UNDO}"`)) send({ message: OOS_UNDO }) }}>Undo</button>}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="font-semibold">3.</span>

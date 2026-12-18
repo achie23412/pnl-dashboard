@@ -21,6 +21,8 @@ interface Member {
   week_tracked: { hours: number; minutes: number; display: string }
   week_activity_pct: number
   active_tasks: number
+  // CommsLayer reply times in seconds (api/team-hub): null = not linked to a CommsLayer agent
+  replies: { today: ReplyTimes | null; week: ReplyTimes | null } | null
 }
 
 interface Task {
@@ -56,6 +58,23 @@ interface TeamData {
 }
 
 type ApiResponse = TeamData | { connected: false; reason: string }
+
+type ReplyTimes = { first: number | null; avg: number | null; replied: number }
+// "7h 33m", "45m"; no replies in the period = "—"
+function fmtWait(sec: number | null | undefined) {
+  if (!sec) return "—"
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60)
+  return h ? `${h}h ${m}m` : `${m}m`
+}
+function ReplyCell({ r, k }: { r: Member["replies"]; k: "first" | "avg" }) {
+  if (!r) return <span style={{ color: "var(--text-dim)" }}>—</span>
+  return (
+    <div>
+      <div className="tabular-nums" style={{ color: "var(--text)" }}>{fmtWait(r.week?.[k])}</div>
+      <div className="text-[11px] tabular-nums" style={{ color: "var(--text-dim)" }}>today {fmtWait(r.today?.[k])}</div>
+    </div>
+  )
+}
 
 function fmtTime(iso: string | null) {
   if (!iso) return "—"
@@ -266,6 +285,8 @@ export default function TeamHubPage() {
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Today</th>
                         <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Activity %</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>This week</th>
+                        <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="CommsLayer, last 7 days: median time from a new email (or the AI agent handing it over) to the first reply">First reply</th>
+                        <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="CommsLayer, last 7 days: average time from every customer message to the next reply">Avg reply</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Tasks</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Last active</th>
                       </tr>
@@ -315,6 +336,8 @@ export default function TeamHubPage() {
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
                             {m.week_tracked.display}
                           </td>
+                          <td className={`${TD} text-right`}><ReplyCell r={m.replies} k="first" /></td>
+                          <td className={`${TD} text-right`}><ReplyCell r={m.replies} k="avg" /></td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
                             {m.active_tasks > 0 ? m.active_tasks : "—"}
                           </td>
@@ -443,7 +466,7 @@ export default function TeamHubPage() {
           {/* OnlineJobs.ph Timeproof */}
           <TimeproofPanel />
 
-          <More>Data comes from Hubstaff and updates every 5 minutes. Activity % = time with mouse or keyboard use ÷ tracked time.</More>
+          <More>Data comes from Hubstaff and updates every 5 minutes. Activity % = time with mouse or keyboard use ÷ tracked time. First reply and Avg reply come from CommsLayer (last 7 days, today below): first reply = median time from a new email (or the AI agent handing it over) to the first reply; avg reply = average time from every customer message to the next reply. Clock time, so nights and weekends count.</More>
         </>
       )}
     </PageShell>

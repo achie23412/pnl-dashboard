@@ -9,6 +9,47 @@ import {
   fetchProjects,
   isHiddenMember,
 } from "@/lib/hubstaff"
+import { cl, commslayerTokens } from "@/lib/commslayer"
+
+// CommsLayer reply times per team member (owner, 18 Dec 2026: "Wat is de response time en avg response time?"). The
+// agents report (reports:read): first response = median time from a new conversation (or the AI agent handing it over)
+// to the agent's first reply; avg response = mean time from each customer message to the agent's next reply. Calendar
+// time (nights and weekends count), CommsLayer's account clock is UTC, same days as Hubstaff here.
+// Hubstaff user → CommsLayer agent: Angel = agent 20644 "Customer Support Team" (read 18 Dec 2026; the two logins use
+// different emails). Override with CS_AGENT_MAP="<hubstaff id>:<commslayer agent id>,…".
+const CS_AGENT_MAP: Record<number, number> = Object.fromEntries(
+  (process.env.CS_AGENT_MAP || "4703936:20644").split(",").map((x) => x.split(":").map((n) => Number(n.trim()))).filter(([a, b]) => a && b).map(([a, b]) => [a, b]),
+)
+export type ReplyTimes = { first: number | null; avg: number | null; replied: number }
+type AgentRow = { agent_id: number | string; first_response_time?: number; avg_response_time?: number; tickets_replied?: number }
+function agentRows(x: unknown): AgentRow[] {
+  if (Array.isArray(x)) return x.some((r) => r && typeof r === "object" && "agent_id" in r) ? (x as AgentRow[]) : x.flatMap(agentRows)
+  if (x && typeof x === "object") return Object.values(x as Record<string, unknown>).flatMap(agentRows)
+  return []
+}
+const csCache = new Map<string, { at: number; v: Map<number, ReplyTimes> | null }>()
+async function replyTimes(from: string, to: string): Promise<Map<number, ReplyTimes> | null> {
+  const key = `${from}|${to}`
+  const hit = csCache.get(key)
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v
+  const out = new Map<number, ReplyTimes>()
+  let ok = false
+  for (const { token } of commslayerTokens()) {
+    try {
+      const rep = await cl<unknown>(token, "/reports/agents", { from_date: from, to_date: to })
+      ok = true
+      for (const a of agentRows(rep)) {
+        const id = Number(a.agent_id)
+        if (!id) continue
+        // 0 = no replies in the period, not "0 seconds"
+        out.set(id, { first: a.first_response_time ? Math.round(a.first_response_time) : null, avg: a.avg_response_time ? Math.round(a.avg_response_time) : null, replied: a.tickets_replied || 0 })
+      }
+    } catch { /* report still being made, or no token: shown as missing */ }
+  }
+  const v = ok ? out : null
+  csCache.set(key, { at: Date.now(), v })
+  return v
+}
 
 function day(offset: number) {
   return new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
@@ -33,6 +74,8 @@ interface MemberRow {
   week_tracked: { hours: number; minutes: number; display: string }
   week_activity_pct: number
   active_tasks: number
+  // CommsLayer reply times (seconds); null = not linked to a CommsLayer agent or the report didn't load
+  replies: { today: ReplyTimes | null; week: ReplyTimes | null } | null
 }
 
 interface TeamHubData {
@@ -77,7 +120,7 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
   const today = day(0)
   const weekStart = day(6)
 
-  const [members, lastActivities, dailyToday, dailyWeek, tasks, projects] =
+  const [members, lastActivities, dailyToday, dailyWeek, tasks, projects, csToday, csWeek] =
     await Promise.all([
       fetchMembers(orgId),
       fetchLastActivities(orgId).catch(() => []),
@@ -85,6 +128,8 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
       fetchDailyActivities(orgId, weekStart, today).catch(() => []),
       fetchTasks(orgId).catch(() => []),
       fetchProjects(orgId).catch(() => []),
+      replyTimes(today, today).catch(() => null),
+      replyTimes(weekStart, today).catch(() => null),
     ])
 
   const lastMap = new Map(lastActivities.map((a) => [a.user_id, a]))
@@ -142,6 +187,9 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
         week_tracked: fmtSeconds(weekData.tracked),
         week_activity_pct: activityPctWeek,
         active_tasks: tasksByUser.get(m.user_id) || 0,
+        replies: CS_AGENT_MAP[m.user_id]
+          ? { today: csToday?.get(CS_AGENT_MAP[m.user_id]) || null, week: csWeek?.get(CS_AGENT_MAP[m.user_id]) || null }
+          : null,
       }
     })
     .sort((a, b) => (a.online === b.online ? 0 : a.online ? -1 : 1))
