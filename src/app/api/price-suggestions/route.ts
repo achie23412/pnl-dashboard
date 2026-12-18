@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache"
-import { end495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps } from "@/lib/sale-cap"
+import { end495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps, isNewQuote } from "@/lib/sale-cap"
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
@@ -267,6 +267,7 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
   const out: PriceSuggestion[] = []
   for (const r of quoted) {
+    if (!isNewQuote(r)) continue // quoted before 18 Dec 2026: the price stays (owner: only new quotes get repriced)
     const mine = products.filter((p) => p.store === r.store && (normTitle(p.product_name) === normTitle(r.title || "") || (p.product_ids || []).includes(String(r.product_id))))
     if (mine.some((p) => p.units_sold > 0)) continue // it sells: the normal rules and the ladder handle it
     const cur = STORE_CURRENCY[r.store] || "EUR"
@@ -355,7 +356,7 @@ function onePerProduct(list: PriceSuggestion[]): PriceSuggestion[] {
   return Array.from(best.values())
 }
 
-function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[], fx: { USD: number; GBP: number; AUD: number }): PriceSuggestion[] {
+function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[], fx: { USD: number; GBP: number; AUD: number }, newQuoted: Set<string>): PriceSuggestion[] {
   const suggestions: PriceSuggestion[] = []
   // COGS are USD, prices are in the store currency: convert before comparing
   const perEur = (cur: string) => (cur === "EUR" ? 1 : fx[cur as "USD" | "GBP" | "AUD"] || 1)
@@ -410,7 +411,10 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Rule G: the 28-32% band (bandFix). Owner, 12 Dec 2026 put it at one straight change to 30% COGS; owner, 18 Dec
     // 2026: a product that sold goes to the band price IN STEPS (max 10%, one per 7 days, next only if orders held), and
     // COGS under 28% comes down the same way. Kevin's 70%+ rule above stays one change to 32% (it loses money per sale).
-    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && !inCogsBand(cogs, price)) {
+    // Owner, 18 Dec 2026 ("Only new quotes get repriced"): only a product whose first USAdrop price came in from 18 Dec on.
+    // Quoted before: the price stays; a COGS over 32% goes to USAdrop as a lower-price request (daily PRICES list).
+    const newQuote = (p.product_ids || []).some((id) => newQuoted.has(`${p.store}|${id}`)) || newQuoted.has(`${p.store}|${normTitle(p.product_name)}`)
+    if (isGoogle && !googleUnder19 && newQuote && cogs !== null && cogs > 0 && !inCogsBand(cogs, price)) {
       const fix = bandFix(cogs, price, true)
       if (fix) suggestions.push({
         product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
@@ -441,7 +445,9 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Rule 1: Price under the market multiplier (TSA): product BE-ROAS above the market band → raise toward
     // the target BE-ROAS, max +10% per step (Price Ladder for more). Google: not under 30-day ROAS 1.9.
     // (Google products with a USAdrop price above 32% COGS are handled by rule G above.)
-    if (!googleUnder19 && productBe !== null && productBe > band.high && cogs !== null) {
+    // Not for Google (owner, 18 Dec 2026): a Google price only moves on a new USAdrop quote (28-32% rule above), and this
+    // BE-ROAS raise would reprice older-quoted products another way.
+    if (!isGoogle && !googleUnder19 && productBe !== null && productBe > band.high && cogs !== null) {
       // The ladder's last step ends in 4.95 / 9.95 (owner, 12 Dec 2026), rounded up so the BE-ROAS target still holds
       const targetPrice = end495(priceForBe(cogs, txnRate, band.target))
       const step = ladderStep(price, targetPrice)
@@ -505,10 +511,13 @@ const cachedSuggestions = unstable_cache(
     const stores: StoreSummary[] = catalog.stores || []
     const fx = await fetchLatestEurRates()
     const noSale = await noSaleRaises(products, fx).catch(() => [] as PriceSuggestion[])
+    // Products whose first USAdrop price came in from 18 Dec 2026 on (the only ones the 28-32% fix reprices)
+    const { rows: quotedRows } = await loadUsadropPrices()
+    const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
-    return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
+    return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v14"],
+  ["price-suggestions-v15"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 

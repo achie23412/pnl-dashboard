@@ -8,13 +8,15 @@
 // - no USAdrop price: an unquoted product's ladder to its competitor price (competitor_price_targets) keeps its steps;
 //   anything else is held, never stepped on an estimate (owner: USAdrop prices only, never guess)
 // - not live (draft or renamed) or live prices not loaded: held, tried again on the next run
+// - quoted before 18 Dec 2026: PAUSED (owner, 18 Dec 2026, "Only new quotes get repriced": the price stays, a COGS over
+//   32% goes to USAdrop as a lower-price request in the daily PRICES list instead). Only first quotes from 18 Dec on step.
 import { getServiceClient } from "@/lib/supabase"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
-import { cogsPrice, cogsPctOf, evenSteps, inCogsBand } from "@/lib/sale-cap"
+import { cogsPrice, cogsPctOf, evenSteps, inCogsBand, isNewQuote } from "@/lib/sale-cap"
 
 type LadderRow = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string; target_price?: number | null }
 type LiveMap = Map<string, Map<string, { price: number; compareAt: number | null; id?: string }>>
@@ -28,7 +30,7 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
   const g = ladders.filter((l) => l.status === "active" && GOOGLE_STORES.includes(String(l.store)))
   if (!g.length) return notes
   const sb = getServiceClient()
-  const [{ map: byId, rows }, fx, liveMap, comp] = await Promise.all([
+  const [{ rows }, fx, liveMap, comp] = await Promise.all([
     loadUsadropPrices(),
     fetchLatestEurRates(),
     live ? Promise.resolve(live) : liveCompareAt(g.map((l) => String(l.store))).catch(() => new Map() as LiveMap),
@@ -43,11 +45,18 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
     const storeLive = liveMap.get(store)
     if (!storeLive || !storeLive.size) { notes.set(l.id, { hold: "Live prices could not be read from Shopify: tried again on the next run" }); continue }
     const hit = storeLive.get(normTitle(l.product_name))
-    const usd = (hit?.id ? byId.get(`${store}|${hit.id}`) : undefined)
-      ?? rows.find((r) => r.store === store && r.price_usd > 0 && normTitle(r.title || "") === normTitle(l.product_name))?.price_usd
+    const row = (hit?.id ? rows.find((r) => r.store === store && r.product_id === hit.id && r.price_usd > 0) : undefined)
+      ?? rows.find((r) => r.store === store && r.price_usd > 0 && normTitle(r.title || "") === normTitle(l.product_name))
+    const usd = row?.price_usd
     if (!(usd && usd > 0)) {
       if (competitor.has(`${store}|${normTitle(l.product_name)}`)) continue // unquoted: its competitor-price ladder goes on as made
       notes.set(l.id, { hold: "No USAdrop price yet: no steps on an estimate. It steps to 28-32% COGS once USAdrop quotes it" })
+      continue
+    }
+    if (!isNewQuote(row)) {
+      await sb.from("price_ladders").update({ status: "paused", updated_at: now }).eq("id", l.id).then(() => {}, () => {})
+      l.status = "paused"
+      notes.set(l.id, { done: "Paused: quoted before 18 Dec, so the price stays (owner: only new quotes get repriced). USAdrop is asked for a lower price in the daily PRICES list" })
       continue
     }
     if (!hit || !(hit.price > 0)) { notes.set(l.id, { hold: "Not live in the store (draft or renamed): no step" }); continue }

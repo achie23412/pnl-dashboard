@@ -143,7 +143,7 @@ export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
         priority: pct > 40 ? "high" : "normal",
         store: top.store,
         // Owner, 13 Dec 2026: no more COGS price requests to the supplier; a high COGS is fixed with our own price
-        fix: "Nothing to do by hand: Product Actions puts it in today's batch by itself. It sold, so it goes up in steps of at most 10% to the 28-32% price (ends in 4.95 or 9.95, one price for every variant, the compare-at moves with it): you approve the first step, every next step goes to Shopify by itself after 7 days if orders held (70%+ COGS: one change to 32%, Kevin). A product whose price changed in the last 7 days waits until its 7 days are over, then shows up. Paying more than the quote or the agreed price is posted in Slack by itself.",
+        fix: "Nothing to do by hand. First USAdrop quote from 18 Dec on: Product Actions moves the price to 28-32% (ends in 4.95 or 9.95) in steps of at most 10%: you approve the first step, every next step goes by itself after 7 days if orders held. Quoted before 18 Dec: the price stays and USAdrop is asked for a lower price in the daily PRICES list in Slack. 70%+ COGS: one change to 32% (Kevin). Paying more than the quote or the agreed price is posted in Slack by itself.",
         // Owner, 18 Dec 2026: "these products get pushed to Product Actions to get the pricing fixed right?" → yes, so
         // the to-do points there and says it's automatic
         href: "/product-actions",

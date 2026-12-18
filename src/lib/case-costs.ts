@@ -18,6 +18,7 @@ import { slackPaused, postText } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { getServiceClient } from "./supabase"
 import { loadUsadropPrices } from "./usadrop-prices"
+import { isNewQuote } from "./sale-cap"
 import { addToQuoteSheet, importSheetQuotes, QUOTE_SHEET_URL, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
 import { liveQuoteRows, soldNeedingQuote } from "./live-quote-rows"
 import { oldQuoteFor, oldTotalUsd, oldQuoteText } from "./shipgoods-old-quotes"
@@ -70,8 +71,13 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
       const s = sold.get(norm(lp.title))
       if (!s) continue // only products we're selling (last 30 days)
       const handle = lp.url.split("/products/")[1]
-      const unit = quotes ? usadropQuoteForHandle(quotes, store, handle) : null
-      if (unit != null) sheet.set(`${store}|${lp.title}`, unit)
+      const sheetUnit = quotes ? usadropQuoteForHandle(quotes, store, handle) : null
+      if (sheetUnit != null) sheet.set(`${store}|${lp.title}`, sheetUnit)
+      // Owner, 18 Dec 2026 ("Only new quotes get repriced"): the product's locked USAdrop price, the same one the price
+      // rules use (quote, quote list, invoice or agreed), else the quotation sheet's. Before, only the sheet was read, so
+      // 11 of W&F/S&A's 34 sellers over 32% were on this list.
+      const row = priced && !priced.error ? priced.rows.find((r) => r.store === store && r.product_id === String(lp.id) && r.price_usd > 0) : undefined
+      const unit = row?.price_usd ?? sheetUnit
       const w = week.get(norm(lp.title))
       if (unit == null) {
         // No USAdrop price yet. Coach Kevin (12 Dec 2026): quotes go through Ready for Quotation on the dashboard with an
@@ -82,6 +88,8 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
         continue
       }
       if (!rate || !(lp.price > 0)) continue
+      // A first USAdrop price from 18 Dec 2026 on: our own price goes to 28-32% (Product Actions), USAdrop isn't asked
+      if (isNewQuote(row)) continue
       const pct = Math.round(((unit * rate) / lp.price) * 100)
       if (pct <= COST_LIMIT_PCT) continue
       const target = Math.floor(((lp.price * TARGET) / rate) * 100) / 100

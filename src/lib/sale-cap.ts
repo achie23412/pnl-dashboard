@@ -67,6 +67,15 @@ export const inCogsBand = (cogs: number, price: number, lo = 28, hi = 32) => {
   return pct >= lo && pct <= hi
 }
 
+// Only NEW quotes move our price (owner, 18 Dec 2026, chose "Only new quotes get repriced": "this only when the quote is
+// new otherwise we double change prices"). The 28-32% fix is for products whose first USAdrop price came in from 18 Dec
+// 2026 on; products quoted before keep their price, and a COGS over 32% there goes to USAdrop as a request for a lower
+// price (daily PRICES list, case-costs.ts). The first price is locked (owner, 13 Dec 2026), so updated_at is when it came
+// in; an "agreed" row follows the agreed list, so a change there never counts as a new quote.
+export const NEW_QUOTES_FROM = "2026-12-17T23:00:00Z" // 18 Dec 2026 00:00 Amsterdam
+export const isNewQuote = (r: { updated_at?: string | null; updated_by?: string | null } | null | undefined) =>
+  !!r && r.updated_by !== "agreed" && !!r.updated_at && Date.parse(r.updated_at) >= Date.parse(NEW_QUOTES_FROM)
+
 // The highest price ending in 4.95/9.95 that keeps COGS at 28% or more (a raise may not take COGS under the band)
 export function bandTop(cogs: number, lo = 0.28): number {
   const raw = cogs / lo

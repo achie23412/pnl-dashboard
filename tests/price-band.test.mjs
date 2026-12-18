@@ -49,3 +49,12 @@ test("bandTop: the highest 4.95/9.95 price that keeps COGS at 28%+", () => {
   assert.equal(t, 64.95)
   assert.ok(19.1 / t >= 0.28 && 19.1 / (t + 5) < 0.28)
 })
+
+test("only first USAdrop prices from 18 Dec 2026 (Amsterdam) count as new quotes; agreed rows never do", async () => {
+  const { isNewQuote } = await import("../src/lib/sale-cap.ts")
+  assert.equal(isNewQuote({ updated_at: "2026-12-18T09:00:00+00:00", updated_by: "quote-list" }), true)
+  assert.equal(isNewQuote({ updated_at: "2026-12-17T23:30:00+00:00", updated_by: "listing-quote" }), true) // 00:30 Amsterdam
+  assert.equal(isNewQuote({ updated_at: "2026-12-17T22:00:00+00:00", updated_by: "invoice" }), false)
+  assert.equal(isNewQuote({ updated_at: "2026-12-19T10:00:00+00:00", updated_by: "agreed" }), false)
+  assert.equal(isNewQuote(null), false)
+})
