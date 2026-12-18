@@ -531,11 +531,13 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   // ---- Waiting for the customer for 2 days (Slack findings 5): Angel follows up, or offers what the policy says ----
   const w = input.waitingOnUs || []
   const custLate = w.filter((x) => x.kind === "case" && x.customer_late)
+  // One line per order: an order can have two cases (e.g. address + not shipped)
+  const lateOrders = Array.from(new Set(custLate.map((x) => `${x.ref}${x.store ? ` (${x.store})` : ""}`)))
   if (custLate.length) {
     out.push({
       key: keyOf("customer-late", "all", custLate.map((x) => x.id)),
-      title: `${plural(custLate.length, "order")} stuck 2+ days waiting for the customer or customer service`,
-      why: list(custLate.map((x) => `${x.ref}${x.store ? ` (${x.store})` : ""}`), 6),
+      title: `${plural(lateOrders.length, "order")} stuck 2+ days waiting for the customer or customer service`,
+      why: list(lateOrders, 6),
       source: "Supplier cases: waiting for the customer",
       priority: "high",
       fix: "Follow up with the customer once more today (out of stock: offer the similar item again). No answer after that = offer the refund the policy gives. Nothing ships before the customer says yes, and nothing is refunded by itself.",
