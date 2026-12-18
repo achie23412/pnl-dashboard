@@ -484,7 +484,9 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
   }, [it.id, it.updated_at, isOwner, canEdit])
   const blocked = !pv ? mailErr || "Loading the email…" : pv.missing.length ? `Can't send: ${pv.missing.join("; ")}` : pv.inbox_error || (pv.needs.length ? `The CommsLayer key in Vercel needs ${pv.needs.join(" and ")} before the dashboard can send` : null)
   const sendMail = async () => {
-    if (!pv || !window.confirm(`Send this email to the customer of order ${it.order_number} from the ${pv.inbox} inbox in CommsLayer?\n\nIt's assigned to Angel, USAdrop is told to hold the order, and Angel's note goes in the order's thread in #usadrop-open-orders.`)) return
+    // Step 2 clicked by hand already: the customer may have had this email from outside the dashboard (no double emails)
+    const twice = step ? `Step 2 was already clicked, so the customer may have had this email already. Sending it again emails them twice.\n\n` : ""
+    if (!pv || !window.confirm(`${twice}Send this email to the customer of order ${it.order_number} from the ${pv.inbox} inbox in CommsLayer?\n\nIt's assigned to Angel, USAdrop is told to hold the order, and Angel's note goes in the order's thread in #usadrop-open-orders.`)) return
     setSending(true); setMailErr(null)
     const r = await fetch("/api/supplier-issues/oos-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id, subject: subj, body: text }) }).catch(() => null)
     const j = r ? await r.json().catch(() => ({})) : {}
