@@ -182,7 +182,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   if (google && (it.rule_id === "cogs_target" || it.rule_id === "no_sales")) {
     const { data: q } = await getServiceClient().from("usadrop_prices").select("product_id, updated_at, updated_by").eq("store", it.store).in("product_id", ids.length ? ids : ["-"])
     const row = (q || []).find((r) => r.product_id === ids[0]) || (q || [])[0]
-    if (row && !isNewQuote(row)) return { id: it.id, ok: false, status: "failed", msg: "Not changed: quoted before 18 Dec, so the price stays (only new quotes get repriced). Reload Product Actions." }
+    // Owner, 18 Dec 2026 evening ("ok do what kevin said"): an older quote may go UP (COGS above 32%), never down
+    if (row && !isNewQuote(row) && !(newP > oldP)) return { id: it.id, ok: false, status: "failed", msg: "Not changed: a price cut for a product quoted before 18 Dec (the price stays; Kevin never said to lower prices). Reload Product Actions." }
   }
   const pid = ids[0]
   if (google) {

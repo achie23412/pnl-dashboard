@@ -75,6 +75,12 @@ export const inCogsBand = (cogs: number, price: number, lo = 28, hi = 32) => {
 export const NEW_QUOTES_FROM = "2026-12-17T23:00:00Z" // 18 Dec 2026 00:00 Amsterdam
 export const isNewQuote = (r: { updated_at?: string | null; updated_by?: string | null } | null | undefined) =>
   !!r && r.updated_by !== "agreed" && !!r.updated_at && Date.parse(r.updated_at) >= Date.parse(NEW_QUOTES_FROM)
+// Owner, 18 Dec 2026 evening: "ok do what kevin said". Kevin (Slack, 10 Dec 2026), asked about raising products with
+// sales in small steps: "Ja kan of je wacht af wat momentum doet" ... "Afwachten" "Niet te snel"; 70% COGS "direct naar
+// 32%". So a COGS ABOVE 32% is raised whatever the quote date (sellers in steps of max 10%, 7 days and orders held
+// between steps; no sales one change), and USAdrop is still asked for a lower price (daily PRICES list). Kevin never
+// said to lower prices, so a price CUT (COGS under 28%) stays for first quotes from 18 Dec only.
+export const bandFixAllowed = (newQuote: boolean, cogs: number, price: number) => newQuote || cogsPctOf(cogs, price) > 32
 
 // The highest price ending in 4.95/9.95 that keeps COGS at 28% or more (a raise may not take COGS under the band)
 export function bandTop(cogs: number, lo = 0.28): number {

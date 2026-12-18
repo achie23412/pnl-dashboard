@@ -58,3 +58,11 @@ test("only first USAdrop prices from 18 Dec 2026 (Amsterdam) count as new quotes
   assert.equal(isNewQuote({ updated_at: "2026-12-19T10:00:00+00:00", updated_by: "agreed" }), false)
   assert.equal(isNewQuote(null), false)
 })
+
+test("Kevin (owner, 18 Dec 2026): COGS above 32% goes up whatever the quote date; a cut only for new quotes", async () => {
+  const { bandFixAllowed } = await import("../src/lib/sale-cap.ts")
+  assert.equal(bandFixAllowed(false, 14, 39.95), true)  // 35.0% COGS, old quote: raise
+  assert.equal(bandFixAllowed(false, 11.49, 54.95), false) // 20.9% COGS, old quote: no cut
+  assert.equal(bandFixAllowed(true, 11.49, 54.95), true)  // new quote: cut allowed
+  assert.equal(bandFixAllowed(false, 12.8, 40), false)  // exactly 32.0%: in the band, nothing
+})

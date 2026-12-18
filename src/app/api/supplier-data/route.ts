@@ -300,7 +300,7 @@ async function build() {
       if (google && roundedCogsPct !== null && p.total_qty >= 1) {
         if (roundedCogsPct > 32) {
           cogsAlert = `COGS% ${roundedCogsPct.toFixed(1)}% — above 32% target`
-          cogsAction = "Quoted from 18 Dec on: Product Actions raises it to 28-32% COGS in steps of max 10%. Quoted before: the price stays, USAdrop is asked for a lower price (daily PRICES list)"
+          cogsAction = "Product Actions raises it to 28-32% COGS in steps of max 10% (Kevin: small steps, not too fast); USAdrop is also asked for a lower price (daily PRICES list)"
         } else if (roundedCogsPct < 28) {
           cogsAlert = `COGS% ${roundedCogsPct.toFixed(1)}% — below 28% floor`
           cogsAction = "Quoted from 18 Dec on: Product Actions lowers it to 28-32% COGS in steps of max 10%. Quoted before: the price stays"

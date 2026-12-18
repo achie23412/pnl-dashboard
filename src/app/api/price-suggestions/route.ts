@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache"
-import { end495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps, isNewQuote } from "@/lib/sale-cap"
+import { end495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps, isNewQuote, bandFixAllowed } from "@/lib/sale-cap"
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
@@ -266,7 +266,6 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
   const out: PriceSuggestion[] = []
   for (const r of quoted) {
-    if (!isNewQuote(r)) continue // quoted before 18 Dec 2026: the price stays (owner: only new quotes get repriced)
     const mine = products.filter((p) => p.store === r.store && (normTitle(p.product_name) === normTitle(r.title || "") || (p.product_ids || []).includes(String(r.product_id))))
     if (mine.some((p) => p.units_sold > 0)) continue // it sells: the normal rules and the ladder handle it
     const cur = STORE_CURRENCY[r.store] || "EUR"
@@ -275,7 +274,9 @@ async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: 
     const price = live.get(r.store)?.get(normTitle(r.title || ""))?.price
     if (!price) continue // not live (draft / not found): nothing to raise
     const cogs = Math.round(r.price_usd * (perEur(cur) / perEur("USD")) * 100) / 100
-    // Out of 28-32% either way (owner, 18 Dec 2026): one change straight to the band price
+    // Out of 28-32% (owner, 18 Dec 2026): one change straight to the band price. Quoted before 18 Dec: only a raise
+    // (Kevin: COGS above 32% goes up; owner "do what kevin said"), a cut only for first quotes from 18 Dec
+    if (!bandFixAllowed(isNewQuote(r), cogs, price)) continue
     const fix = bandFix(cogs, price, false)
     if (!fix) continue
     out.push({
@@ -414,7 +415,8 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Quoted before: the price stays; a COGS over 32% goes to USAdrop as a lower-price request (daily PRICES list).
     const newQuote = (p.product_ids || []).some((id) => newQuoted.has(`${p.store}|${id}`)) || newQuoted.has(`${p.store}|${normTitle(p.product_name)}`)
     if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && !inCogsBand(cogs, price)) {
-      const fix = newQuote ? bandFix(cogs, price, true) : null
+      // Quoted before 18 Dec: raised in the same steps (Kevin, owner "do what kevin said"), never cut
+      const fix = bandFixAllowed(newQuote, cogs, price) ? bandFix(cogs, price, true) : null
       if (fix) suggestions.push({
         product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
         ...fix, priority: "high", metrics, cooldown_until: null,
@@ -516,7 +518,7 @@ const cachedSuggestions = unstable_cache(
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
     return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v16"],
+  ["price-suggestions-v17"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -612,7 +614,8 @@ export async function GET(req: NextRequest) {
       // numbers only): in the band at the live price = nothing to do; otherwise the steps start from the live price.
       if ((s.rule_id === "cogs_target" || s.rule_id === "no_sales") && s.metrics?.cogs_local) {
         const fix = bandFix(s.metrics.cogs_local, livePrice, s.rule_id === "cogs_target")
-        if (!fix) { suggestions.splice(i, 1); continue }
+        // The live price turned a raise into a cut (or back): dropped, the next read works it out again with the quote date
+        if (!fix || (fix.change_pct > 0) !== (s.change_pct > 0)) { suggestions.splice(i, 1); continue }
         Object.assign(s, fix, { current_price: livePrice })
         continue
       }
@@ -728,8 +731,9 @@ export async function POST(req: NextRequest) {
   }
 
   // A new price replaces any running ladder for this product (else tomorrow's automatic step would undo it)
+  // A paused one too (18 Dec 2026: ladders paused by "only new quotes", restarted by a new step 1 on Product Actions)
   await sb.from("price_ladders").update({ status: "cancelled", updated_at: new Date().toISOString() })
-    .eq("store", store).eq("product_name", product_name).eq("status", "active").then(() => {}, () => {})
+    .eq("store", store).eq("product_name", product_name).in("status", ["active", "paused"]).then(() => {}, () => {})
 
   // Multi-step: create a price_ladder entry (the Price Ladder page checks orders after 7 days; you click Next step)
   let ladder_id: number | null = null
