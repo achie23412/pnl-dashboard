@@ -4,7 +4,7 @@
 // Same numbers on every page, so #1 on Price Suggestions means the same as #1 on Drafting System.
 import type { ProductMetrics } from "@/lib/google-product-metrics"
 
-export type ChangeAction = "draft" | "raise" | "lower" | "fix"
+export type ChangeAction = "draft" | "raise" | "lower" | "fix" | "republish"
 export interface PriorityInput {
   action: ChangeAction
   m?: ProductMetrics | null // 7/14/30-day facts (Google stores); null = only 30-day numbers below
@@ -46,6 +46,10 @@ export function scoreChange(i: PriorityInput): Priority {
     // Upside is a guess (more sales at a lower price), so it counts for less
     eur = spend * 0.25
     reasons.push(`€${r0(spend)} spend, only ${units} sale${units === 1 ? "" : "s"}: a lower price may sell more (uncertain)`)
+  } else if (i.action === "republish") {
+    // Back live: a product that sold is a draft now, so those sales stop while it stays offline
+    eur = rev || spend
+    reasons.push(rev ? `€${r0(rev)} sales in the last 30 days, none while it's a draft` : `€${r0(spend)} ad spend in 30 days`)
   } else {
     eur = rev || spend
     reasons.push(rev ? `€${r0(rev)} sales/month blocked while Google rejects it` : `€${r0(spend)} spend/month`)
@@ -54,7 +58,8 @@ export function scoreChange(i: PriorityInput): Priority {
   // Trend (needs the 7-day facts and enough spend to mean something)
   let mult = 1
   let trend: Priority["trend"] = null
-  if (m && m.spend_7d >= 10 && m.roas_30d > 0) {
+  // (not for Back live: its 7 days are low because it was offline)
+  if (m && i.action !== "republish" && m.spend_7d >= 10 && m.roas_30d > 0) {
     if (m.roas_7d < m.roas_30d * 0.85) { mult *= 1.3; trend = "worse"; reasons.push(`getting worse: ROAS 7d ${x2(m.roas_7d)} vs 30d ${x2(m.roas_30d)}`) }
     else if (m.roas_7d > m.roas_30d * 1.15) { mult *= i.action === "draft" ? 0.6 : 0.9; trend = "better"; reasons.push(`improving: ROAS 7d ${x2(m.roas_7d)} vs 30d ${x2(m.roas_30d)}`) }
   }
