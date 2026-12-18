@@ -168,6 +168,14 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
 
   const oldP = Number(it.old_price), newP = Number(it.new_price)
   if (!(oldP > 0) || !(newP > 0)) return { id: it.id, ok: false, status: "failed", msg: "Old and new price needed" }
+  // A page opened before the 18 Dec 2026 change still showed "COGS above 32%: straight to 30%" raises for products that
+  // sold (owner: "if they got sales it should be price ladder right??"). Those now go in steps of max 10%, and a product
+  // on a Price Ladder gets its next step from the ladder (07:45, by itself), so an old big raise is refused here.
+  if (google && it.rule_id === "cogs_target") {
+    const { data: onLadder } = await getServiceClient().from("price_ladders").select("id").eq("store", it.store).eq("product_name", it.product || "").eq("status", "active").limit(1)
+    if (onLadder?.length) return { id: it.id, ok: false, status: "failed", msg: "Not changed: it's on a Price Ladder, its next step goes to Shopify by itself (07:45, after 7 days if orders held). Reload Product Actions." }
+    if (Math.abs(newP / oldP - 1) > 0.105) return { id: it.id, ok: false, status: "failed", msg: "Not changed: this is an old one-change raise. It sold, so it now goes in steps of max 10%. Reload Product Actions for step 1." }
+  }
   const pid = ids[0]
   if (google) {
     // Batches never go over the store's 15% target (owner, 10 Dec 2026), not even up to the 20% maximum
