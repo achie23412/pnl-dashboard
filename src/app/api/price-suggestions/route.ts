@@ -414,13 +414,13 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // Owner, 18 Dec 2026 ("Only new quotes get repriced"): only a product whose first USAdrop price came in from 18 Dec on.
     // Quoted before: the price stays; a COGS over 32% goes to USAdrop as a lower-price request (daily PRICES list).
     const newQuote = (p.product_ids || []).some((id) => newQuoted.has(`${p.store}|${id}`)) || newQuoted.has(`${p.store}|${normTitle(p.product_name)}`)
-    if (isGoogle && !googleUnder19 && newQuote && cogs !== null && cogs > 0 && !inCogsBand(cogs, price)) {
-      const fix = bandFix(cogs, price, true)
+    if (isGoogle && !googleUnder19 && cogs !== null && cogs > 0 && !inCogsBand(cogs, price)) {
+      const fix = newQuote ? bandFix(cogs, price, true) : null
       if (fix) suggestions.push({
         product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
         ...fix, priority: "high", metrics, cooldown_until: null,
       })
-      continue
+      continue // quoted before 18 Dec and outside 28-32%: no other price rule either (the review +10% never reached these)
     }
 
     // Rule 0: On Review (owner, 9 Dec 2026, with coach Kevin's 1.9 rule): a Google product with sales and a
@@ -517,7 +517,7 @@ const cachedSuggestions = unstable_cache(
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
     return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
   },
-  ["price-suggestions-v15"],
+  ["price-suggestions-v16"],
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
