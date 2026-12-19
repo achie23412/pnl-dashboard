@@ -12,7 +12,7 @@ import { feedRoom, logFeedChange, feedRoomToday, isGoogleStore } from "@/lib/gmc
 import { allPublications, publishEverywhere } from "@/lib/product-settings"
 import { fixDraftSizes } from "@/lib/apply-items"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
-import { launchCompareAt, end495 } from "@/lib/sale-cap"
+import { launchCompareAt, end495, near495 } from "@/lib/sale-cap"
 import { setPrice } from "@/lib/product-apply"
 import { shopifyGql } from "@/lib/gmc-health"
 import { loadSchedule } from "@/lib/upload-schedule"
@@ -521,6 +521,45 @@ export async function PATCH(req: NextRequest) {
       } catch (x) { row.error = x instanceof Error ? x.message : String(x) }
     }
     return NextResponse.json({ ok: true, asked, cogs, sheet, approved: jobs.filter((j) => j.status === "approved").length, rows, rate_date: rates.date })
+  }
+  // { action: "set_price", id, price } (owner, 19 Dec 2026: "make me be able to change pricing" on Product Launch's ready
+  // list): a Shopify draft that USAdrop hasn't quoted yet gets the owner's price, at the nearest 4.95/9.95 (owner, 17 Dec),
+  // one price for every size, the compare-at at the same % off (max 70%), read back from Shopify. Only drafts (a draft
+  // isn't in the Google feed, so no feed change); a quoted product keeps the quote price (28-32% COGS, Kevin). When USAdrop
+  // quotes it later, Check all quotes sets the quote price, as for every product put in before its quote.
+  if (body.action === "set_price") {
+    const raw = Number(body.price)
+    if (!(raw > 0) || raw > 10000) return NextResponse.json({ error: "Type a price above 0" }, { status: 400 })
+    const price = near495(raw)
+    const db = getServiceClient()
+    const { data: job, error: e } = await db.from("listing_jobs").select("*").eq("id", Number(body.id)).single()
+    if (e || !job) return NextResponse.json({ error: "Listing not found" }, { status: 404 })
+    const j = job as Job
+    if (j.status !== "in_shopify" || !j.shopify_product_id) return NextResponse.json({ error: "Not a Shopify draft (any more): reload the page" }, { status: 409 })
+    const q = (await loadQuotes()).find((x) => x.id === quoteKey(j.store, j.source_url))
+    if (q && q.status !== "waiting") return NextResponse.json({ error: q.status === "quoted" ? "USAdrop quoted it: it keeps the quote price (28-32% COGS)" : "USAdrop says it's not in stock: don't list it" }, { status: 409 })
+    const pid = String(j.shopify_product_id).split("/").pop()!
+    const gid = `gid://shopify/Product/${pid}`
+    const read = async () => {
+      const d: { product: { status: string; variants: { nodes: { price: string; compareAtPrice: string | null }[] } } | null } = await shopifyGql(j.store,
+        `query($id: ID!) { product(id: $id) { status variants(first: 250) { nodes { price compareAtPrice } } } }`, { id: gid })
+      return d.product
+    }
+    try {
+      const before = await read()
+      if (!before) return NextResponse.json({ error: "Not in Shopify any more" }, { status: 409 })
+      if (before.status !== "DRAFT") return NextResponse.json({ error: `It is ${before.status.toLowerCase()} in Shopify, not a draft: change a live price on Product Actions (it counts toward the feed %)` }, { status: 409 })
+      const old = Number(before.variants.nodes[0]?.price) || 0
+      await setPrice(j.store, pid, old, price)
+      const after = await read()
+      const ps = (after?.variants.nodes || []).map((v) => Number(v.price))
+      if (!ps.length || ps.some((p) => Math.abs(p - price) >= 0.005)) return NextResponse.json({ error: `Read back from Shopify: ${Array.from(new Set(ps.map((p) => p.toFixed(2)))).join(" / ") || "no variants"}, expected ${price.toFixed(2)}` }, { status: 500 })
+      const cmps = Array.from(new Set((after?.variants.nodes || []).map((v) => Number(v.compareAtPrice) || 0)))
+      await db.from("listing_jobs").update({ price, updated_at: new Date().toISOString() }).eq("id", j.id)
+      return NextResponse.json({ ok: true, price, old, compare_at: cmps.length === 1 && cmps[0] > 0 ? cmps[0] : null, variants: ps.length })
+    } catch (x) {
+      return NextResponse.json({ error: x instanceof Error ? x.message : String(x) }, { status: 500 })
+    }
   }
   // { action: "reprice", ids }: set the competitor-based price on listings that aren't in Shopify yet.
   // { action: "reprice", auto: true }: every listing not in Shopify yet whose price is still the old rounded-up one

@@ -37,6 +37,7 @@ import { type Job } from "@/components/ListingWorkflow"
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { rankLaunch, byRank } from "@/lib/launch-rank"
+import { near495 } from "@/lib/sale-cap"
 import type { MixProduct } from "@/lib/sales-mix"
 import type { CategorySeason } from "@/lib/season-keywords"
 
@@ -378,6 +379,25 @@ export default function ProductLaunchPage() {
   }
   const resetPicks = (store: string) => setPicks((p) => { const n = { ...p }; delete n[store]; return n })
 
+  // Change the price of a draft that isn't quoted yet (owner, 19 Dec 2026: "make me be able to change pricing"). Click the
+  // price, type, Enter: the Shopify draft gets it at the nearest 4.95/9.95 (one price for every size, compare-at at the
+  // same % off, max 70%), read back from Shopify. The ranking doesn't use the price, so the list stays best first.
+  const [priceEdit, setPriceEdit] = useState<{ id: number; value: string } | null>(null)
+  const [priceSaving, setPriceSaving] = useState<number | null>(null)
+  const [priceNote, setPriceNote] = useState<Record<number, { text: string; error?: boolean }>>({})
+  const savePrice = async (j: Job, cur: string) => {
+    const raw = Number(String(priceEdit?.value || "").replace(",", "."))
+    if (!(raw > 0)) { setPriceNote((n) => ({ ...n, [j.id]: { text: "Type a price above 0", error: true } })); return }
+    setPriceSaving(j.id)
+    const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set_price", id: j.id, price: raw }) })
+      .then((x) => x.json()).catch((x) => ({ error: String(x) }))
+    setPriceSaving(null)
+    if (r?.error) { setPriceNote((n) => ({ ...n, [j.id]: { text: r.error, error: true } })); return }
+    setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, price: r.price, shop_price: { min: r.price, max: r.price } } : x)))
+    setPriceEdit(null)
+    setPriceNote((n) => ({ ...n, [j.id]: { text: `${money(r.old, cur)} → ${money(r.price, cur)}${r.compare_at ? `, compare-at ${money(r.compare_at, cur)}` : ""} (read back from Shopify)` } }))
+  }
+
   const shown = stores.filter((s) => storeF === "all" || s.store === storeF)
 
   // How many products a store has coming (being written, checked, drafted, priced or ready), in days of 10 a day
@@ -662,7 +682,24 @@ export default function ProductLaunchPage() {
                         title={`USAdrop quote $${j.quote?.unit_usd ?? "?"} → sale price ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).\n${j.shop_price ? `The Shopify draft has ${money(j.shop_price.min, s.currency)} (read from Shopify on this load).` : "Shopify couldn't be read just now: this is the price the dashboard last set."}`}>
                         {j.shop_price ? "USAdrop price" : "USAdrop price (not read from Shopify)"}
                       </span>}
-                      <span className="text-[12px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
+                      {priceNote[j.id] && priceEdit?.id !== j.id && <span className="text-[11px] flex-shrink-0 max-w-[260px] truncate" title={priceNote[j.id].text} style={{ color: priceNote[j.id].error ? "#ff6961" : "#30d158" }}>{priceNote[j.id].error ? priceNote[j.id].text : "Saved"}</span>}
+                      {noQuote(j) && priceEdit?.id === j.id ? (
+                        <span className="flex items-center gap-1 flex-shrink-0">
+                          <input autoFocus inputMode="decimal" value={priceEdit.value} disabled={priceSaving === j.id}
+                            onChange={(e) => setPriceEdit({ id: j.id, value: e.target.value })}
+                            onKeyDown={(e) => { if (e.key === "Enter") savePrice(j, s.currency); if (e.key === "Escape") setPriceEdit(null) }}
+                            className="w-[72px] px-1.5 py-0.5 rounded text-[12px] tabular-nums" style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }} />
+                          {(() => { const v = Number(priceEdit.value.replace(",", ".")); return v > 0 && Math.abs(near495(v) - v) >= 0.005 ? <span className="text-[11px] tabular-nums" style={{ color: "var(--text-dim)" }} title="Prices end in 4.95 or 9.95, the nearest one">→ {money(near495(v), s.currency)}</span> : null })()}
+                          <Button size="sm" onClick={() => savePrice(j, s.currency)} disabled={priceSaving === j.id}>{priceSaving === j.id ? "Saving…" : "Save"}</Button>
+                          <button onClick={() => setPriceEdit(null)} disabled={priceSaving === j.id} className="text-[11.5px]" style={link}>Cancel</button>
+                        </span>
+                      ) : noQuote(j) ? (
+                        <button onClick={() => { setPriceEdit({ id: j.id, value: priceNow(j) != null ? Number(priceNow(j)).toFixed(2) : "" }); setPriceNote((n) => { const c = { ...n }; delete c[j.id]; return c }) }}
+                          disabled={running && liveRun?.store === s.store} className="text-[12px] flex-shrink-0 tabular-nums underline decoration-dotted underline-offset-2 disabled:opacity-40"
+                          style={{ color: "var(--text-muted)" }} title="Change the price: saved on the Shopify draft at the nearest 4.95/9.95, every size the same price, compare-at at the same % off (max 70%), read back from Shopify. Not a feed change (it's a draft).">
+                          {money(priceNow(j), s.currency)}
+                        </button>
+                      ) : <span className="text-[12px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }} title="USAdrop quoted it: the quote sets the price (28-32% COGS)">{money(priceNow(j), s.currency)}</span>}
                       {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                     </div>
                   )
