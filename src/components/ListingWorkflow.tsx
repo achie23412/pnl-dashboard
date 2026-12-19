@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import Link from "next/link"
 import { More } from "@/components/Section"
 import type { LaunchIdea } from "@/lib/launch-rank"
@@ -327,7 +328,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       <div className="glass rounded-2xl p-4">
         <div className="text-[13.5px] font-semibold mb-2" style={{ color: "var(--text)" }}>New products</div>
         {Object.entries(short).filter(([, x]) => x.items.length).map(([st, x]) => (
-          <div key={st} className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(229,161,58,0.08)", border: "1px solid rgba(229,161,58,0.35)", color: "var(--text-muted)" }}>
+          <div key={st} className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
             <span><b style={{ color: "var(--text)" }}>{st} batch: {x.items.length} of {x.wanted} dropped out</b> ({x.items.map((g) => `${g.title.slice(0, 40)}: ${g.why}`).join(" · ")})</span>
             <button onClick={() => refill(st)} disabled={!!refilling || !!running}
               title={`Picks ${x.items.length} new product${x.items.length === 1 ? "" : "s"} for ${st} with the batch planner's rules (links checked live), on the same go-live days, and writes the listings.`}
@@ -338,11 +339,11 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         ))}
         {refillMsg && (
           <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px]" style={{ background: refillMsg.error ? "rgba(242,85,90,0.08)" : "rgba(76,195,138,0.08)", border: `1px solid ${refillMsg.error ? "rgba(242,85,90,0.35)" : "rgba(76,195,138,0.3)"}`, color: refillMsg.error ? "#f2555a" : "var(--text-muted)" }}>
-            {refillMsg.store}: {refillMsg.text}
+            {storeLabel(refillMsg.store)}: {refillMsg.text}
           </div>
         )}
         {Object.keys(waiting).length > 0 && (
-          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(76,195,138,0.08)", border: "1px solid rgba(76,195,138,0.3)", color: "var(--text-muted)" }}>
+          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
             <span>From Product Ideas:</span>
             {Object.entries(waiting).map(([st, items]) => (
               <button key={st} onClick={() => { setStore(st); setUrls(items.map((x) => x.url).join("\n")) }} title="Puts them in the box below; then click Write listings. One store at a time."
@@ -542,7 +543,7 @@ export function useQuoteResync(onDone: () => void) {
           </div>
           {res.rows.filter((r) => r.status !== "matches the quote").map((r) => (
             <div key={r.id} className="py-1 border-t mt-1" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
-              {r.store} · {r.title.slice(0, 70)} · now {f(r.now_price)}{r.now_compare ? ` (was ${f(r.now_compare)})` : ""}
+              {storeLabel(r.store)} · {r.title.slice(0, 70)} · now {f(r.now_price)}{r.now_compare ? ` (was ${f(r.now_compare)})` : ""}
               {r.new_price != null && <> → <b>{f(r.new_price)}</b>{r.new_compare ? ` (was ${f(r.new_compare)}, ${Math.round((1 - r.new_price / r.new_compare) * 100)}% off)` : " (no compare-at)"}</>}
               {" · "}<span style={{ color: r.error ? "#f2555a" : r.status === "changed" ? "#4cc38a" : r.status === "change" ? "#e0b94a" : "var(--text-dim)" }}>{r.error || r.done || r.status}</span>
             </div>
@@ -735,7 +736,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
     <div className="px-3 pb-3 text-[12.5px]" style={{ color: "var(--text)" }}>
       {err && <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(242,85,90,0.1)", color: "#f2555a" }}>{err}</div>}
       {closedSource && (
-        <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(79,143,230,0.07)", border: "1px solid rgba(79,143,230,0.25)" }}>
+        <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
           {alts === null ? (
             <span style={{ color: "var(--text-dim)" }}>Looking for the same product on stores that are online…</span>
           ) : alts.length === 0 ? (

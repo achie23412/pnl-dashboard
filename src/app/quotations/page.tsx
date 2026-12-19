@@ -5,6 +5,7 @@
 // batches go here first; USAdrop (supplier login) fills in the price per item and stock; the quote sets the sale price
 // (30% COGS) and compare-at, a listing can be a Shopify draft before that (competitor's price) and may go live before the
 // quote too (owner, 17 Dec 2026); Check all quotes on Product Launch then sets the quote price.
+import { storeLabel } from "@/lib/constants"
 import { More } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
@@ -382,7 +383,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
                     </td>
                     <td className={TD + " whitespace-nowrap text-[12px]"} style={{ color: "var(--text-muted)" }} title={r.quoted_at ? `Quoted ${day(r.quoted_at)}${r.quoted_by ? ` by ${r.quoted_by}` : ""}` : "Not quoted yet"}>{r.quoted_at ? day(r.quoted_at) : "–"}</td>
                     <td className={TD + " max-w-[220px]"}><a href={r.url} target="_blank" rel="noreferrer" className="text-[12px] hover:underline break-all" style={{ color: "#85b3ee" }}>{r.url.replace(/^https:\/\//, "")}</a></td>
-                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{r.store}</div></td>
+                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</div></td>
                     <td className={TD}>
                       <div className="flex items-center gap-3 min-w-[260px]">
                         {r.image ? <img src={r.image} alt="" loading="lazy" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
@@ -593,7 +594,7 @@ export default function QuotationsPage() {
                         </div>
                       </div>
                     </td>
-                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[it.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{it.store}</div></td>
+                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[it.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{storeLabel(it.store)}</div></td>
                     <td className={TD}>
                       <Badge tone={STATUS[it.status].tone}>{STATUS[it.status].label}</Badge>
                       {it.quoted_at && <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{it.quoted_by ? `${it.quoted_by}, ` : ""}{day(it.quoted_at)}</div>}
@@ -663,7 +664,7 @@ export default function QuotationsPage() {
                         </div>
                       </div>
                     </td>
-                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{r.store}</div></td>
+                    <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</div></td>
                     <td className={TD + " whitespace-nowrap"}>{r.sales_30d}</td>
                     <td className={TD}>
                       <QuoteCell key={`${r.store}|${r.id}|${r.quoted_at || ""}|${r.usadrop_usd ?? ""}|${r.in_stock}|${JSON.stringify(r.prices || {})}`} country={SHIP_TO[r.store]} prices0={r.prices} title={r.title} unit0={null} stock0={r.in_stock} note0={r.note} extra0={{ size_chart: r.size_chart, photos: r.photos, chart_images: r.chart_images }} open payload={{ action: "quote_live", store: r.store, id: r.id, title: r.title }} onSaved={(text, err) => { setMsg({ tone: err ? "error" : "success", text }); if (!err) setVer((v) => v + 1) }} />

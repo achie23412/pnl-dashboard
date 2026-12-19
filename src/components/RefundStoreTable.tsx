@@ -11,7 +11,7 @@ import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { More } from "@/components/Section"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
 import { REFUND_REASONS, REFUND_TYPES, money, type CsRefund } from "@/lib/cs-log"
-import { dropStopped, STORE_COLORS } from "@/lib/constants"
+import { dropStopped, STORE_COLORS, storeLabel } from "@/lib/constants"
 
 const TARGET = 5 // % of revenue (same goal as the Refund Report)
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
@@ -156,7 +156,7 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
                 <td className={TD} style={{ color: "var(--text)" }}>
                   <span className="inline-flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ background: STORE_COLORS[p.store] || "#666" }} />
-                    <span className="font-medium">{p.store}</span>
+                    <span className="font-medium">{storeLabel(p.store)}</span>
                   </span>
                 </td>
                 <td className={`${TD} text-right tabular-nums`}>{p.n || <span style={dim}>0</span>}</td>

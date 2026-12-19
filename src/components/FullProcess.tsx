@@ -11,6 +11,7 @@
 //   Then on the server (the page can be closed): every listing written, GMC-checked and approved, which makes the
 //   Shopify DRAFT (price, sizes, size chart, collections); USAdrop's quote sheet gets every product waiting for a quote.
 // Nothing goes live here: the store cards below put them live, 10 a day per store.
+import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { pickChecked, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, PIPELINE, type PlannerOpp } from "@/components/UploadPlanner"
 import { useLiveReload } from "@/lib/live"
@@ -163,7 +164,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
   const showRun = run && (active || planning || (run.id !== hidden && run.finished_at && Date.now() - Date.parse(run.finished_at) < 24 * 3_600_000))
 
   return (
-    <div ref={box0} className="glass rounded-2xl p-4 mb-4 scroll-mt-4" style={{ border: "1px solid rgba(79,143,230,0.25)" }}>
+    <div ref={box0} className="glass rounded-2xl p-4 mb-4 scroll-mt-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-2">
           <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Full process: steps 3 to 7</div>
@@ -216,7 +217,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           : { tone: "#e5a13a", tag: "Done, nothing made", text: `Finished at ${at(run.finished_at)}, but no new drafts were made: see each store below.${total ? "" : " Run it again to make new products."}` }
         return (
           <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
-            <div className="flex flex-wrap items-start gap-2 rounded-lg px-3 py-2 mb-2" style={{ background: `${s.tone}14`, border: `1px solid ${s.tone}55` }}>
+            <div className="flex flex-wrap items-start gap-2 rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
               <span className="px-2 py-0.5 rounded-md text-[11.5px] font-semibold whitespace-nowrap" style={{ background: `${s.tone}33`, color: s.tone }}>{s.tag}</span>
               <span className="flex-1 min-w-[240px]">{s.text}{run.sheet?.error ? <span style={{ color: "#e5a13a" }}> USAdrop&apos;s sheet: {run.sheet.error}</span> : null}</span>
               {!active && !planning && <button onClick={() => { try { localStorage.setItem("fullprocess-hidden", run.id) } catch { /* private mode */ } setHidden(run.id) }} className="text-[11.5px]" style={{ color: "#85b3ee" }}>Hide result</button>}
@@ -236,7 +237,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
                       : <>
                         <div className="text-[18px] font-semibold" style={{ color: doneStore ? "#4cc38a" : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? ": done" : ""}</span></div>
                         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                          {p.waiting ? `${p.waiting} were already waiting · ` : ""}
+                          {p.waiting ? `${p.waiting} were already waiting` : ""}
                           {count(st, ["writing"]) ? `${count(st, ["writing"])} being written · ` : ""}{count(st, ["waiting"]) ? `${count(st, ["waiting"])} in the queue · ` : ""}
                           {count(st, ["needs_check"]) ? <span style={{ color: "#e5a13a" }}>{count(st, ["needs_check"])} to check · </span> : null}
                           {count(st, ["approved"]) ? <span style={{ color: "#e0b94a" }}>{count(st, ["approved"])} approved, no draft yet · </span> : null}
@@ -253,7 +254,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
               <summary className="cursor-pointer text-[12px]" style={{ color: "#e5a13a" }}>{problems.length} need{problems.length === 1 ? "s" : ""} a look</summary>
               <div className="mt-1 space-y-0.5 text-[12px]">
                 {problems.map((i) => (
-                  <div key={`${i.store}|${i.opp_id}`}><span style={{ color: "var(--text-dim)" }}>{i.store} · </span>{i.title.slice(0, 70)}: <span style={{ color: i.state === "error" ? "#f2555a" : "#e0b94a" }}>{i.note || i.state}</span>
+                  <div key={`${i.store}|${i.opp_id}`}><span style={{ color: "var(--text-dim)" }}>{storeLabel(i.store)} · </span>{i.title.slice(0, 70)}: <span style={{ color: i.state === "error" ? "#f2555a" : "#e0b94a" }}>{i.note || i.state}</span>
                     {i.state === "needs_check" && <a href="/product-importer" className="ml-1" style={{ color: "#85b3ee" }}>open →</a>}</div>
                 ))}
               </div>

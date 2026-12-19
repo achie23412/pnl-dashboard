@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui"
 import { More } from "@/components/Section"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 
 type Row = { store: string; product_id: string; title: string; kind: string; want: string; ok: boolean; problem: string | null; live: string }
 type Res = { day: string; checked_at: string; stores: Record<string, { checked: number; ok: number; problems: number }>; rows: Row[]; errors: string[] }
@@ -73,7 +73,7 @@ export function BackcheckPanel() {
               <div className="font-semibold mb-1" style={{ color: "var(--red)" }}>{problems.length} not right: fix these</div>
               {problems.map((r) => (
                 <div key={`${r.store}|${r.product_id}|${r.kind}|${r.title}|${r.problem}`} className="py-1 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
-                  <span style={{ color: STORE_COLORS[r.store] || "var(--text)" }}>●</span> {r.store} · {KIND[r.kind] || r.kind} · {r.title}: <span style={{ color: "var(--red)" }}>{r.problem}</span>
+                  <span style={{ color: STORE_COLORS[r.store] || "var(--text)" }}>●</span> {storeLabel(r.store)} · {KIND[r.kind] || r.kind} · {r.title}: <span style={{ color: "var(--red)" }}>{r.problem}</span>
                 </div>
               ))}
             </div>

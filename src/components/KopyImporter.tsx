@@ -4,6 +4,7 @@
 // by approved Product Opportunities.
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
+import { storeLabel } from "@/lib/constants"
 import Link from "next/link"
 import { fetchSourceProduct, listCollectionProducts } from "@/lib/competitor-scan"
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
@@ -235,7 +236,7 @@ export function KopyImporter() {
             {queued.map((j) => (
               <div key={j.id} className="pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
                 <div className="text-[11.5px] mb-1" style={{ color: "var(--text-muted)" }}>
-                  <b style={{ color: "var(--text)" }}>{j.store}</b> ·{" "}
+                  <b style={{ color: "var(--text)" }}>{storeLabel(j.store)}</b> ·{" "}
                   <a href={safeHref(j.source_url)} target="_blank" rel="noreferrer" className="underline">{j.source_url}</a>
                   {/* plain text: the link only opened Product Ideas (in the step bar), not this opportunity */}
                   {j.opportunity_id && <> · opportunity #{j.opportunity_id}</>}
@@ -252,7 +253,7 @@ export function KopyImporter() {
             <div className="mt-1 space-y-0.5">
               {jobs.filter((j) => j.status === "imported").slice(0, 50).map((j) => (
                 <div key={j.id} className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                  {j.store} · {j.admin_url ? <a href={j.admin_url} target="_blank" rel="noreferrer" className="underline">draft {j.shopify_product_id}</a> : j.shopify_product_id} · from {j.source_url}
+                  {storeLabel(j.store)} · {j.admin_url ? <a href={j.admin_url} target="_blank" rel="noreferrer" className="underline">draft {j.shopify_product_id}</a> : j.shopify_product_id} · from {j.source_url}
                   {j.opportunity_id && <> · <Link href={`/product-importer?opportunity=${j.opportunity_id}`} className="underline">redo listing</Link></>}
                 </div>
               ))}

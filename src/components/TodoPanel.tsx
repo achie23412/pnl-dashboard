@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useLiveReload } from "@/lib/live"
@@ -343,8 +344,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
         <div className="grid lg:grid-cols-2 gap-std">
           {/* Must do */}
           <div>
-            <div className="text-[12px] font-medium mb-2" style={{ color: "#f2555a" }}>
-              Must do · from your data, SOPs and other pages
+            <div className="text-[13px] font-medium mb-2" style={{ color: "var(--text-muted)" }} title="From your data, SOPs and other pages">
+              Must do
             </div>
             {issuesState === "loading" && (
               <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-dim)" }}>Checking refunds, disputes, supplier costs, orders, stock and inbox…</div>
@@ -376,13 +377,13 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                       key={g.id}
                       className="rounded-lg px-2.5 py-1.5"
                       style={{
-                        background: g.high && !g.done ? "rgba(242,85,90,0.06)" : "rgba(255,255,255,0.02)",
-                        borderLeft: `2px solid ${g.high && !g.done ? "#f2555a" : "rgba(255,255,255,0.08)"}`,
+                        background: "rgba(255,255,255,0.03)",
                         opacity: g.done ? 0.5 : 1,
                       }}
                     >
                       <div className="flex items-center gap-2">
                         <Check done={g.done} onClick={() => g.items.filter((i) => i.done === g.done).forEach((i) => toggleAuto(i))} label={g.title} />
+                        {!g.done && <span className="shrink-0 w-1.5 h-1.5 rounded-full" title={g.high ? "Urgent" : "Not urgent"} style={{ background: g.high ? "var(--red)" : "var(--text-dim)" }} />}
                         <button className="flex-1 min-w-0 text-left flex items-center gap-2" onClick={() => setOpenWhy(isOpen ? null : g.id)} aria-expanded={isOpen} title="Click to see why and how to fix">
                           <span className="truncate min-w-[40%] text-[12.5px] font-medium" style={{ color: "var(--text)", textDecoration: g.done ? "line-through" : undefined }}>{g.title}</span>
                           <span className="shrink-0 max-w-[40%] truncate text-[11.5px]" style={{ color: "var(--text-dim)" }}>
@@ -390,7 +391,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                           </span>
                         </button>
                         {href && !g.done && (
-                          <Link href={href} className="shrink-0 text-[11.5px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(79,143,230,0.15)", color: "#85b3ee" }} title={g.first.hrefLabel ? `Open ${g.first.hrefLabel}` : "Open"}>
+                          <Link href={href} className="shrink-0 text-[11.5px] font-medium whitespace-nowrap px-2 py-0.5 rounded-md" style={{ color: "var(--link)" }} title={g.first.hrefLabel ? `Open ${g.first.hrefLabel}` : "Open"}>
                             Fix →
                           </Link>
                         )}
@@ -444,8 +445,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
 
           {/* My tasks */}
           <div>
-            <div className="text-[12px] font-medium mb-2" style={{ color: "#85b3ee" }}>My tasks</div>
-            <div className="flex flex-wrap gap-2 mb-2">
+            <div className="text-[13px] font-medium mb-2" style={{ color: "var(--text-muted)" }}>My tasks</div>
+            <div className="flex flex-wrap items-center gap-2 mb-2">
               <input
                 type="text"
                 placeholder="Add a task…"
@@ -492,7 +493,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
                         <div className="text-[11.5px] mt-0.5" style={{ color: overdue ? "#f2555a" : later ? "#85b3ee" : "var(--text-dim)" }}>
                           {c.date && (overdue ? `Overdue · ${shortDate(c.date)}` : later ? `Due ${shortDate(c.date)}` : "Today")}
                           {c.date && c.store ? " · " : ""}
-                          {c.store}
+                          {storeLabel(c.store)}
                         </div>
                       )}
                     </div>

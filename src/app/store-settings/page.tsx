@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
-import { STORES, TRANSACTION_FEE_RATE } from "@/lib/constants"
+import { STORES, TRANSACTION_FEE_RATE, storeLabel } from "@/lib/constants"
 import { DEFAULT_MEDIA_BUYER_PCT } from "@/lib/fee-settings"
 import { GoogleAdsConnect } from "@/components/GoogleAdsConnect"
 import { TikTokConnect } from "@/components/TikTokConnect"
@@ -107,7 +107,7 @@ export default function StoreSettingsPage() {
                   const status = !from ? <Badge tone="grey">Off</Badge> : from > today() ? <Badge tone="amber">Starts {nice(from)}</Badge> : <Badge tone="green">{Number(cur?.media_buyer_fee_pct)}% since {nice(from)}</Badge>
                   return (
                     <tr key={s} className="row-hover" style={ROW_BORDER}>
-                      <td className={TD} style={{ color: "var(--text)" }}>{s}</td>
+                      <td className={TD} style={{ color: "var(--text)" }}>{storeLabel(s)}</td>
                       <td className={TD}>
                         <label className="inline-flex items-center gap-2 cursor-pointer" style={{ color: "var(--text-muted)" }}>
                           <input type="checkbox" checked={d.on} onChange={(e) => setDraft({ ...draft, [s]: { ...d, on: e.target.checked } })} />

@@ -11,7 +11,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
-import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
+import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { db } from "@/lib/db-client"
 import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
@@ -546,7 +546,7 @@ export default function RefundsPage() {
                                     <div key={y.id} className="rounded-lg px-3 py-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
                                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
                                         <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text)" }}>
-                                          <span className="w-2 h-2 rounded-full" style={{ background: STORE_COLORS[y.store] || "#666" }} />{y.store}
+                                          <span className="w-2 h-2 rounded-full" style={{ background: STORE_COLORS[y.store] || "#666" }} />{storeLabel(y.store)}
                                         </span>
                                         <span className="tabular-nums" style={{ color: "var(--text-muted)" }}>#{String(y.order_number || "").replace(/^#/, "")}</span>
                                         <span style={{ color: "var(--text-dim)" }}>{fmtDay(y.refund_date)}</span>
@@ -817,7 +817,7 @@ export default function RefundsPage() {
                 <Fragment key={r.id}>
                   <tr style={{ ...ROW_BORDER, cursor: "pointer" }} onClick={() => setOpenId(openId === r.id ? null : r.id)}>
                     <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.refund_date)}</td>
-                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
                     <td className={TD} style={{ color: "var(--text)" }}>{r.order_number}</td>
                     <td className={`${TD} max-w-[260px] whitespace-normal break-words`} style={{ color: "var(--text-muted)" }}>
                       {r.items.length ? r.items.map((i) => `${i.qty}× ${i.title}${i.variant ? ` (${i.variant})` : ""}`).join(", ") : loss[r.id]?.items.length ? loss[r.id].items.map((i) => `${i.qty}× ${i.title}`).join(", ") : "—"}

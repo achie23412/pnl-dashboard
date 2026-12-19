@@ -162,7 +162,7 @@ export default function MetaBrandsPage() {
       // Tiles are numbers only (owner, 17 Dec 2026): the Status filter is in the filter row
       stats={[
         { label: "Brands", value: String(brands.length), sub: "On this list" },
-        { label: "Scaling", value: String(count("scaling")), color: "var(--green)" },
+        { label: "Scaling", value: String(count("scaling")) },
         { label: "Watching", value: String(count("watching")) },
         { label: "Dead", value: String(count("dead")) },
       ]}

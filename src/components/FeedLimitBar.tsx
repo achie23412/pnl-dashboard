@@ -4,7 +4,7 @@
 // in Shopify outside the dashboard). Shown on every page that changes the feed.
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLiveReload } from "@/lib/live"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { EmbeddedShell } from "@/components/PageShell"
 import { isRecrawl } from "@/lib/backcheck-rules"
 import { useContext } from "react"
@@ -151,7 +151,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
               title={`${s.outside ? `${s.outside} of these were changed in Shopify outside the dashboard. ` : ""}Click to see what changed today`}>
               <div className="flex items-center justify-between text-[11.5px]">
                 <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text-muted)" }}>
-                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />{s.store}
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />{storeLabel(s.store)}
                 </span>
                 <span className="tabular-nums px-2 py-[1px] rounded-md text-[11px] font-medium" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>
                   {run ? `applying ${run.ok + run.failed} of ${run.total}` : !s.limit ? "—" : full ? "20% max reached" : past ? `target met · ${hardLeft} to max` : `${left} left`}

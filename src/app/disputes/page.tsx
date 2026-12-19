@@ -2,6 +2,7 @@
 // Disputes / Chargebacks from Shopify Payments, handled per the CS playbook (section 1.5 and E5):
 // never refund during an open chargeback; inquiry → a full refund closes it (CS Manager decides);
 // chargeback → submit evidence before the respond-by date (thread, tracking, POD, offers made).
+import { storeLabel } from "@/lib/constants"
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
@@ -107,7 +108,7 @@ export default function DisputesPage() {
                 const rate = s.orders90d ? s.disputes90d / s.orders90d : null
                 return (
                   <tr key={s.store} className="row-hover" style={ROW_BORDER}>
-                    <td className={TD}>{s.store}</td>
+                    <td className={TD}>{storeLabel(s.store)}</td>
                     <td className={`${TD} text-right tabular-nums`}>{s.disputes90d}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{s.orders90d ?? "—"}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: rate != null && rate >= 0.0065 ? "var(--red)" : "var(--text)" }}>{rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}</td>
@@ -151,7 +152,7 @@ export default function DisputesPage() {
                   return (
                     <Fragment key={d.key}>
                       <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === d.key ? null : d.key); setDraft({ decision: d.decision, evidence: d.evidence || {}, note: d.note || "" }) }}>
-                        <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#85b3ee" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<OrderRefundBadge store={d.store} order={d.order_name} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{d.store}</div></td>
+                        <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#85b3ee" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<OrderRefundBadge store={d.store} order={d.order_name} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(d.store)}</div></td>
                         <td className={TD}><Badge tone={/INQUIRY/i.test(d.type) ? "blue" : "red"}>{/INQUIRY/i.test(d.type) ? "Inquiry" : "Chargeback"}</Badge></td>
                         <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{d.reason ? label(d.reason) : "—"}</td>
                         <td className={`${TD} text-right tabular-nums`}>{money(d.amount, d.currency)}</td>

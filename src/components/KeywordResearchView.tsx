@@ -172,7 +172,7 @@ export function KeywordResearchView({ switcher }: { switcher: React.ReactNode })
       description="6,938 fashion keywords with UK and US searches (Google Keyword Planner). Click a country code next to a keyword. It opens Google Shopping or the Ads Library, so you can find competitors. Tick up to 5 keywords to compare them."
       stats={loading ? undefined : [
         { label: "Keywords", value: filtered.length.toLocaleString("en-GB") },
-        { label: "Rising", value: String(risingCount), sub: "UK or US trend above +10%", color: "var(--green)" },
+        { label: "Rising", value: String(risingCount), sub: "UK or US trend above +10%" },
         { label: "Falling", value: String(fallingCount), sub: "UK or US trend below −10%", color: "var(--red)" },
       ]}
     >

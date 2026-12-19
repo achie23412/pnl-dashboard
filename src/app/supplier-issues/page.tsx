@@ -13,7 +13,7 @@ import SlackThreadsPanel from "@/components/SlackThreadsPanel"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, oosTemplate, hasSimilar, OOS_TEXT, OOS_UNDO, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
 
 type Product = { id: string; title: string; handle?: string; image: string | null; variants: string[] }
@@ -171,7 +171,7 @@ export default function SupplierIssuesPage() {
                   <Fragment key={it.id}>
                     <tr style={{ ...ROW_BORDER, background: open ? "rgba(255,255,255,0.03)" : it.status === mine ? "rgba(232,141,85,0.04)" : undefined }} className="row-hover cursor-pointer" onClick={() => setOpenId(open ? null : it.id)}>
                       <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text-dim)" }}>{day(it.created_at)}</td>
-                      <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{it.store}</td>
+                      <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{storeLabel(it.store)}</td>
                       <td className={TD} style={{ minWidth: 260 }}>
                         <div>{(() => { const u = storeUrl(it, links); return u ? <a href={u} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="hover:underline" style={{ color: "var(--text)" }} title="Open on the store">{it.product_name} <span style={{ color: "#85b3ee" }}>↗</span></a> : <span style={{ color: "var(--text)" }}>{it.product_name}</span> })()}</div>
                         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{last ? ` · ${last.by}: ${last.text.slice(0, 60)}${last.text.length > 60 ? "…" : ""}` : ""}</div>
@@ -335,7 +335,7 @@ function NewIssue({ onDone }: { onDone: (it: SupplierIssue) => void }) {
           <div className="mt-1"><PillSelect fullWidth value={problem} onChange={setProblem} options={[...PROBLEMS]} /></div>
         </label>
         {problem === "Out of stock" && (
-          <div className="md:col-span-2 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(229,161,58,0.08)", border: "1px solid rgba(229,161,58,0.3)", color: "var(--text)" }}>
+          <div className="md:col-span-2 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text)" }}>
             <b>Out of stock on an order:</b> tick the colour/size that is out of stock (type &ldquo;all&rdquo; if the whole product is out), add a <b>similar item</b> (photos and/or 1688 link, with its price in the comments) and write if it will be back soon. <b>Don&apos;t ship anything until Keano says yes</b>: Keano asks the customer first.
           </div>
         )}
@@ -384,7 +384,7 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
   return (
     <>
     {rejected && (
-      <div className="mb-3 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(242,85,90,0.08)", border: "1px solid rgba(242,85,90,0.35)", color: "var(--text)" }}>
+      <div className="mb-3 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text)" }}>
         <b style={{ color: "var(--red)" }}>Rejected.</b>{reason ? <> Keano: &ldquo;{reason}&rdquo;</> : null}{" "}
         {isOwner
           ? "Waiting for USAdrop's new option; it comes back to you to decide again."
@@ -509,7 +509,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
     if (j.asked) setAsked(j.asked)
     if (j.issue) onIssue(j.issue)
   }
-  const box = { background: "rgba(229,161,58,0.06)", border: "1px solid rgba(229,161,58,0.3)", color: "var(--text)" }
+  const box = { background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text)" }
   const now = step === "asked" ? "Keano is asking the customer. Hold the order."
     : step === "similar" ? "The customer took the similar item: USAdrop ships it."
     : step === "other" ? "The customer picked another product: USAdrop says stock and price, then Keano approves."
@@ -604,7 +604,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
               const u = storeUrl(it, links)
               return (
                 <tr key={`${it.id}-${f.key}`} style={ROW_BORDER}>
-                  <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{it.store}</td>
+                  <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{storeLabel(it.store)}</td>
                   <td className={TD} style={{ minWidth: 220 }}>
                     {u ? <a href={u} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: "var(--text)" }}>{it.product_name} <span style={{ color: "#85b3ee" }}>↗</span></a> : it.product_name}
                     <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{it.order_number ? ` · ${it.order_number}` : ""} · <button className="underline" onClick={() => open(it.id)}>open issue</button>{it.status === "resolved" ? " (closed)" : ""}</div>

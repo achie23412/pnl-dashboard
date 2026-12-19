@@ -7,7 +7,7 @@ import { FixBanner } from "@/components/FixBanner"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Notice, Loading, EmptyState, TH, TD } from "@/components/ui"
 import { More } from "@/components/Section"
-import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
+import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
 import { buildAlerts, productStatuses, alertState, LIFE_FROM, type AlertInput, type PriceChangeInput, type ProductFacts } from "@/lib/product-alerts"
@@ -393,7 +393,7 @@ export function RulesTab() {
                     <td className={TD}>
                       <span className="inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[p.store] || "#666" }} />
-                        {p.store}
+                        {storeLabel(p.store)}
                       </span>
                     </td>
                     <td className={`${TD} text-right tabular-nums`}>{p.units_sold}</td>

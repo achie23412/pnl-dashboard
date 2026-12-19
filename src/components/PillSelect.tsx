@@ -2,6 +2,7 @@
 // Single-choice dropdown in the same look as FilterSelect ("Label: value ⌄").
 // Use it everywhere a native <select> was used: sort orders, modes, form fields.
 // For filters where picking several values makes sense, use FilterSelect.
+import { storeLabel } from "@/lib/constants"
 import { FloatingMenu } from "@/components/FloatingMenu"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { LineIcon, autoIconName } from "@/components/icons"
@@ -39,7 +40,7 @@ export function PillSelect({
   const [hi, setHi] = useState(-1)
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const opts: PillOption[] = useMemo(() => options.map((o) => (typeof o === "string" ? { value: o } : o)), [options])
+  const opts: PillOption[] = useMemo(() => options.map((o) => (typeof o === "string" ? { value: o, label: storeLabel(o) } : o)), [options])
   const current = opts.find((o) => o.value === value)
   const shown = q ? opts.filter((o) => (o.label || o.value).toLowerCase().includes(q.toLowerCase())) : opts
 

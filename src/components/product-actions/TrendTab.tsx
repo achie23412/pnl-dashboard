@@ -4,6 +4,7 @@
 //   - "30 days 3+, 14 days 2+, 7 days 1.9": ROAS is dropping → do nothing yet, keep watching.
 //   - "30 days 2.5 while 14 days is 0": the product stopped selling → raise the price or draft it (owner decides).
 // Labels only: nothing here changes a product. Drafting stays with the Drafting SOP and Kevin's rules (To do tab).
+import { storeLabel } from "@/lib/constants"
 import { Fragment, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -112,7 +113,7 @@ export function TrendTab() {
       stats={[
         { label: "Stopped", value: rows ? String(count("stopped")) : "—", color: "var(--red)", sub: "Raise the price or draft" },
         { label: "Dropping", value: rows ? String(count("dropping")) : "—", color: "var(--orange)", sub: "Do nothing yet" },
-        { label: "Rising", value: rows ? String(count("rising")) : "—", color: "var(--green)", sub: "ROAS going up" },
+        { label: "Rising", value: rows ? String(count("rising")) : "—", sub: "ROAS going up" },
         { label: "Products", value: rows ? String(shown.length) : "—", sub: "With ad spend" },
       ]}
     >
@@ -144,7 +145,7 @@ export function TrendTab() {
                   const c = SIGN[STORE_CURRENCY[r.store] || "EUR"] || ""
                   return (
                     <tr key={`${r.store}|${r.id || r.name}`} style={ROW_BORDER}>
-                      <td className={`${TD} whitespace-nowrap`}>{r.store}</td>
+                      <td className={`${TD} whitespace-nowrap`}>{storeLabel(r.store)}</td>
                       <td className={TD}><ProductLink store={r.store} name={r.name} productId={r.id} maxWidth={280} /></td>
                       <td className={`${TD} text-right whitespace-nowrap`}>{r.w.d30?.spend ? `${c}${r.w.d30.spend.toFixed(2)}` : "—"}</td>
                       {WINDOWS.map((w) => <td key={w.key} className={`${TD} text-right`}>{roasCell(r.w[w.key])}</td>)}

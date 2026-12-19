@@ -2,7 +2,7 @@
 // GMC Health for the Google stores: weekly disapproved list, counterfeit drafts, Google's
 // lower-price suggestions (with the COG% check) and the daily feed change limit.
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { PageShell } from "@/components/PageShell"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
 import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
@@ -332,7 +332,7 @@ export default function GmcHealthPage() {
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 {stores.map((s) => (
                   <div key={s.store} className="rounded-lg p-2" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
-                    <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{s.store}</div>
+                    <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{storeLabel(s.store)}</div>
                     <div className="flex gap-1 mb-1">
                       <input value={ids[s.store] || ""} onChange={(e) => setIds({ ...ids, [s.store]: e.target.value })} placeholder="Merchant Center ID" disabled={!owner} className="flex-1 min-w-0 px-2 py-1 rounded-md text-[11.5px]" style={box} />
                       {owner && <Button size="sm" onClick={() => post(`id-${s.store}`, { action: "settings", store: s.store, merchant_id: ids[s.store] }, () => `Saved ${s.store}'s Merchant Center ID.`)} disabled={!!busy}>Save</Button>}
@@ -362,7 +362,7 @@ export default function GmcHealthPage() {
               return (
                 <div key={s.store} className="glass rounded-2xl p-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>{s.store}</span>
+                    <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>{storeLabel(s.store)}</span>
                     {full ? <Badge tone="red">Limit reached</Badge> : s.queued > 0 ? <Badge tone="amber">{s.queued} queued</Badge> : null}
                   </div>
                   <div className="text-[18px] font-semibold tabular-nums mt-1" style={{ color: full ? "var(--red)" : "var(--text)" }}>

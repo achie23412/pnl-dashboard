@@ -42,7 +42,7 @@ export const STORE_COLORS: Record<string, string> = {
 }
 
 // The name to show: Shopify calls the Lumé store "LUMEGLASSES"
-export const storeLabel = (store: string): string => (store === "LUMEGLASSES" ? "Lumé" : store)
+export const storeLabel = (store: string | null | undefined): string => (store === "LUMEGLASSES" ? "Lumé" : store || "")
 
 export const CHANNEL_COLORS: Record<string, string> = {
   Meta: "#4f7fd0",

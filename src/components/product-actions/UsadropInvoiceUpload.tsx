@@ -2,6 +2,7 @@
 // Upload USAdrop's invoice (.xlsx or .csv): each billed order's real amount becomes its COGS (owner, 12 Dec 2026).
 // Daily routine: pay USAdrop → drop the invoice here → check → Save. An order already saved from an earlier invoice is
 // skipped (first invoice wins, never counted twice). Below: the USAdrop orders not on an invoice yet, oldest first.
+import { storeLabel } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
 import { useEffect, useRef, useState } from "react"
 import { Panel, Notice, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -198,7 +199,7 @@ export function UsadropInvoiceUpload() {
                     <tbody>
                       {preview.duplicates.map((d) => (
                         <tr key={d.store + d.order_name} style={ROW_BORDER}>
-                          <td className={TD}>{d.store}</td>
+                          <td className={TD}>{storeLabel(d.store)}</td>
                           <td className={TD}>{d.order_name}</td>
                           <td className={TD} style={{ color: "var(--text-dim)" }}>{d.first_file} · {fmtWhen(d.first_uploaded)}</td>
                           <td className={`${TD} text-right`}>${d.first_usd.toFixed(2)}</td>
@@ -218,7 +219,7 @@ export function UsadropInvoiceUpload() {
                   <tbody>
                     {preview.orders.map((o) => (
                       <tr key={o.store + o.order_name} style={ROW_BORDER}>
-                        <td className={TD}>{o.store}</td>
+                        <td className={TD}>{storeLabel(o.store)}</td>
                         <td className={TD}>{o.order_name}</td>
                         <td className={TD}>{o.order_date || "—"}</td>
                         <td className={TD} style={{ color: "var(--text-dim)", maxWidth: 380 }}><div className="truncate" title={o.products}>{o.products}</div></td>
@@ -260,7 +261,7 @@ export function UsadropInvoiceUpload() {
                     <tbody>
                       {qPreview.orders.map((o) => (
                         <tr key={o.store + o.order} style={ROW_BORDER}>
-                          <td className={TD}>{o.store}</td>
+                          <td className={TD}>{storeLabel(o.store)}</td>
                           <td className={TD}>{o.order}</td>
                           <td className={TD}>{o.date || "—"}</td>
                           <td className={TD} style={{ color: "var(--text-dim)" }}>{o.lines.map((l, i) => <div key={i} className="truncate max-w-[520px]" title={l.title}>{l.qty}× {l.title.slice(0, 48)}{l.variant ? ` (${l.variant})` : ""} · ${l.unit_usd.toFixed(2)}{l.product_id ? "" : " · product not found"}</div>)}</td>
@@ -293,7 +294,7 @@ export function UsadropInvoiceUpload() {
                     {open.map((o) => (
                       <tr key={o.store + o.order} style={ROW_BORDER}>
                         <td className={`${TD} font-semibold`} style={{ color: waitColor(o.days) }}>{o.days === 0 ? "today" : `${o.days} ${o.days === 1 ? "day" : "days"}`}</td>
-                        <td className={TD}>{o.store}</td>
+                        <td className={TD}>{storeLabel(o.store)}</td>
                         <td className={TD}>{o.order}</td>
                         <td className={TD}>{o.date}</td>
                         <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? "Added (not shipped until paid)" : "No tracking yet"}</td>

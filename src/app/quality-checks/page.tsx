@@ -16,7 +16,7 @@ import {
 } from "@/lib/product-complaints"
 import type { ProductFlag } from "@/app/api/product-flags/route"
 import { QC_SALES, QC_STATUSES, QC_REPLY_HOURS, QC_MIN_PHOTOS, QC_MAX_REMINDERS, qcMissing, slackThreadUrl, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "@/lib/qc-constants"
-import { STOPPED_STORES } from "@/lib/constants"
+import { STOPPED_STORES, storeLabel } from "@/lib/constants"
 
 // Where a 5-sales quality check stands, from its row in cs_product_flags (kind "qc") and the Slack sync
 type QcStage = "todo" | "waiting" | "late" | "replied" | "done" | "problem" | "drafted"
@@ -255,7 +255,7 @@ export default function QualityChecksPage() {
                   const cur = r.flag?.status || "open"
                   return (
                     <tr key={`${r.store}${r.product_id}`} style={ROW_BORDER} className="row-hover">
-                      <td className={TD}><ProductLink store={r.store} name={r.title} productId={r.product_id.startsWith("title:") ? undefined : r.product_id} maxWidth={280} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                      <td className={TD}><ProductLink store={r.store} name={r.title} productId={r.product_id.startsWith("title:") ? undefined : r.product_id} maxWidth={280} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
                       <td className={`${TD} text-right tabular-nums`}>{r.orders}</td>
                       <td className={TD} style={{ color: "var(--text-muted)" }}>{r.fifth_order || "—"}</td>
                       <td className={TD}><Badge tone={r.st.tone}>{r.st.label}</Badge></td>
@@ -306,7 +306,7 @@ export default function QualityChecksPage() {
                 {shown.map((r) => (
                   <Fragment key={r.key}>
                     <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setNoteDraft(r.flag?.note || "") }}>
-                      <td className={TD}><ProductLink store={r.store} name={r.product} productId={r.productId} maxWidth={280} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                      <td className={TD}><ProductLink store={r.store} name={r.product} productId={r.productId} maxWidth={280} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
                       <td className={`${TD} text-right tabular-nums`}>{r.sold || "—"}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.quality}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: r.level === "flag" ? "var(--red)" : r.level === "watch" ? "var(--orange)" : "var(--text-muted)" }}>{r.rate != null ? `${(r.rate * 100).toFixed(1)}%` : "—"}</td>

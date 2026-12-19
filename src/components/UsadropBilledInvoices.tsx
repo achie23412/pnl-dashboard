@@ -1,6 +1,7 @@
 "use client"
 // COGS Invoices → USAdrop (Kevin, 14 Dec 2026): every order on an uploaded USAdrop invoice, each line next to the
 // product's USAdrop quote. Billed above the quote = red, below = amber, no quote yet = shown as missing (never guessed).
+import { storeLabel } from "@/lib/constants"
 import { Fragment, useEffect, useState } from "react"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
@@ -73,7 +74,7 @@ export function UsadropBilledInvoices({ storeFilter, onLoaded, onlyOffOutside }:
                 <Fragment key={k}>
                   <tr className="row-hover cursor-pointer" style={ROW_BORDER} onClick={() => setOpen(open === k ? null : k)}>
                     <td className={TD}>{day(o.paid_date || o.order_date)}</td>
-                    <td className={TD}>{o.store}</td>
+                    <td className={TD}>{storeLabel(o.store)}</td>
                     <td className={TD}>{o.order_name}</td>
                     <td className={TD} style={{ color: "var(--text-muted)" }}>{o.lines.length ? `${o.lines.reduce((s, l) => s + l.qty, 0)} items` : "—"}</td>
                     <td className={`${TD} text-right tabular-nums`}>{usd(o.billed_usd)}</td>

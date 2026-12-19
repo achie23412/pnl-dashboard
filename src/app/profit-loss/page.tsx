@@ -12,7 +12,7 @@ import { getDateRange } from "@/lib/date-range"
 import { FilterSelect, passes, type FilterValue } from "@/components/FilterSelect"
 import { Panel, Notice, Loading, SectionLabel, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
-import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_COLORS, dropStopped } from "@/lib/constants"
+import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORE_COLORS, dropStopped, storeLabel } from "@/lib/constants"
 import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 import { useLiveReload } from "@/lib/live"
@@ -79,10 +79,10 @@ function Delta({ now, prev, upGood, same }: { now: number; prev: number; upGood:
   return pill(`${ch >= 0 ? "↑" : "↓"} ${Math.abs(ch).toFixed(0)}%`, good ? "var(--green)" : "var(--red)")
 }
 const SPLIT = [
-  { key: "cogs", label: "COGS", color: "#c7c9d1" },
-  { key: "ad", label: "Ad spend", color: "#8b8cf8" },
-  { key: "fees", label: "Fees", color: "#85858b" },
-  { key: "refunds", label: "Refunds", color: "#f2555a" },
+  { key: "cogs", label: "COGS", color: "#d0d0d3" },
+  { key: "ad", label: "Ad spend", color: "#97979c" },
+  { key: "fees", label: "Fees", color: "#6d6d72" },
+  { key: "refunds", label: "Refunds", color: "#4d4d52" },
   { key: "profit", label: "Profit", color: "#4cc38a" },
 ] as const
 
@@ -431,7 +431,7 @@ export default function ProfitLossPage() {
                     </thead>
                     <tbody>
                       {storeLines.filter((s) => s.line.gross > 0 || s.line.ad > 0 || s.line.refunds > 0).map((s) => (
-                        <tr key={s.store} className="row-hover" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>{row(s.store, s.line, false, STORE_COLORS[s.store] || "#666")}</tr>
+                        <tr key={s.store} className="row-hover" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>{row(storeLabel(s.store), s.line, false, STORE_COLORS[s.store] || "#666")}</tr>
                       ))}
                       <tr style={{ borderTop: "1px solid rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.03)" }}>{row("Total", t, true)}</tr>
                       {showMtd && (
@@ -451,7 +451,7 @@ export default function ProfitLossPage() {
           })()}
 
           <Panel key={`store-${scopeKey}`} title="By store: all sheet columns" sub={`${rangeLabel(from, to)} · in EUR`} className="mb-4">
-            {table("Store", storeLines.map((s) => ({ label: s.store, line: s.line, dim: s.line.gross === 0 && s.line.ad === 0 })), { label: "Total", line: monthTotal })}
+            {table("Store", storeLines.map((s) => ({ label: storeLabel(s.store), line: s.line, dim: s.line.gross === 0 && s.line.ad === 0 })), { label: "Total", line: monthTotal })}
           </Panel>
 
           {/* key: redraw fully when the store selection changes, so no stale title or rows stay behind */}
@@ -472,7 +472,7 @@ export default function ProfitLossPage() {
                   <thead>
                     <tr style={{ color: "var(--text-dim)" }}>
                       <th className={`${TH} text-left`}>Month</th>
-                      {storesInScope.map((s) => <th key={s} className={`${TH} text-right`}>{s}</th>)}
+                      {storesInScope.map((s) => <th key={s} className={`${TH} text-right`}>{storeLabel(s)}</th>)}
                       <th className={`${TH} text-right`}>Combined</th>
                       <th className={`${TH} text-right`}>Best store</th>
                     </tr>

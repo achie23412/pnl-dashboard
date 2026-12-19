@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { Badge, Button, SectionLabel, ROW_BORDER } from "@/components/ui"
 import { REFUND_REASONS, PICK_REASONS, REFUND_TYPES, reasonLabel, money, type CsRefund, type RefundHistory, type OrderLookup, type OrderItem } from "@/lib/cs-log"
-import { SHOPIFY_STORES } from "@/lib/constants"
+import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 
 const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
 const inputStyle = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
@@ -211,7 +211,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
             <Button size="sm" onClick={() => findOrder()} disabled={finding}>{finding ? "Finding…" : "Find order"}</Button>
             {order && (
               <>
-                <span style={{ color: "var(--text-muted)" }}>{row.store} · paid {money(order.total, order.currency)}{order.refunded > 0 ? ` · already refunded ${money(order.refunded, order.currency)}` : ""}</span>
+                <span style={{ color: "var(--text-muted)" }}>{storeLabel(row.store)} · paid {money(order.total, order.currency)}{order.refunded > 0 ? ` · already refunded ${money(order.refunded, order.currency)}` : ""}</span>
                 <Badge tone={order.fulfillment_status === "fulfilled" ? "amber" : "grey"}>{order.fulfillment_status === "fulfilled" ? "shipped" : order.fulfillment_status === "partial" ? "partly shipped" : "not shipped yet"}</Badge>
                 {/* one place: the row above already links this order in Shopify; only a different order found here gets its own link (owner, 17 Dec 2026) */}
                 {!(row.shopify_order_id && SHOPIFY_STORES[row.store] && String(order.shopify_order_id) === String(row.shopify_order_id)) && (

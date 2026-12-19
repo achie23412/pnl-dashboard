@@ -15,7 +15,7 @@ import { ProductLink } from "@/components/ProductLink"
 import type { ProductFlag } from "@/app/api/product-flags/route"
 import { PRICE_TIERS, PRICE_REPLY_HOURS, type PriceData } from "@/lib/price-deductions"
 import { slackThreadUrl } from "@/lib/qc-constants"
-import { STOPPED_STORES } from "@/lib/constants"
+import { STOPPED_STORES, storeLabel } from "@/lib/constants"
 
 type SupplierProduct = { title: string; variant_title: string | null; store: string; total_qty: number; total_cogs: number; avg_cost: number; quote_price: number | null; sale_price: number; cogs_pct: number | null }
 type UsadropUnits = { store: string; title: string; qty: number; cogs_usd: number; quoted_qty: number }
@@ -194,7 +194,7 @@ export default function PriceDeductionsPage() {
                   return (
                     <Fragment key={r.key}>
                       <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setPrice(r.agreed ? String(r.agreed) : ""); setNote(r.flag?.note || "") }}>
-                        <td className={TD}><ProductLink store={r.store} name={r.title} maxWidth={260} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                        <td className={TD}><ProductLink store={r.store} name={r.title} maxWidth={260} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
                         <td className={`${TD} text-right tabular-nums`}>{r.qty}{r.usadropQty > 0 && <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{r.usadropQty === r.qty ? "USAdrop" : `${r.usadropQty} USAdrop`}</div>}</td>
                         <td className={TD}>
                           <div className="flex items-center gap-2">

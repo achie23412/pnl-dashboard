@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Notice, Loading, Button, TH, TD, ROW_BORDER } from "@/components/ui"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import type { CashflowData } from "@/lib/cashflow"
 import { useLiveReload } from "@/lib/live"
 import { fetchEurRates, toEur, FALLBACK_RATES, type EurRates } from "@/lib/currency"
@@ -273,7 +273,7 @@ export default function CashflowPage() {
       label: "Shopify Payments", eur: t.balance_known, live: allLive,
       sub: `Still in Shopify: ${eur(spPending)} not paid out yet · ${eur(spTransit)} on the way to the bank${allLive ? "" : " · some stores are a 30-day estimate"}`,
       parts: (data.stores || []).filter((s) => s.pending + s.in_transit > 0.005).sort((a, b) => b.pending + b.in_transit - (a.pending + a.in_transit))
-        .map((s) => ({ label: s.store, eur: s.pending + s.in_transit, sub: s.in_transit > 0.005 ? `${eur(s.in_transit)} on the way` : s.paid_out_30d === 0 && s.pending > 0 ? "first payout on hold" : "not paid out yet", warn: s.paid_out_30d === 0 && s.pending > 0 })),
+        .map((s) => ({ label: storeLabel(s.store), eur: s.pending + s.in_transit, sub: s.in_transit > 0.005 ? `${eur(s.in_transit)} on the way` : s.paid_out_30d === 0 && s.pending > 0 ? "first payout on hold" : "not paid out yet", warn: s.paid_out_30d === 0 && s.pending > 0 })),
     },
     data.whop_eur
       ? {
@@ -350,7 +350,7 @@ export default function CashflowPage() {
                     <td className={TD}>
                       <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text)" }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />
-                        {s.store}
+                        {storeLabel(s.store)}
                         {s.source === "live" ? (
                           <span className="text-[11.5px] font-normal" style={{ color: "var(--green)" }} title="Read live from Shopify Payments. This number is exact.">live</span>
                         ) : (
@@ -382,7 +382,7 @@ export default function CashflowPage() {
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
                 {[
-                  { label: "Available (withdrawable)", value: eur(data.whop_eur?.available ?? null), color: "var(--green)" },
+                  { label: "Available (withdrawable)", value: eur(data.whop_eur?.available ?? null) },
                   { label: "Pending", value: eur(data.whop_eur?.pending ?? null), color: "var(--orange)" },
                   { label: "Reserve (Whop holds this back)", value: eur(data.whop_eur?.reserve ?? null), color: "var(--text-muted)" },
                   { label: "Total", value: whopEur != null ? eur(whopEur) : "—", color: "var(--text)" },

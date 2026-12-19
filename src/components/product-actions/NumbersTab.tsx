@@ -5,7 +5,7 @@ import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useEffect, useState, useMemo, useRef } from "react"
 import { useLiveReload } from "@/lib/live"
-import { STORES, STORE_COLORS } from "@/lib/constants"
+import { STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { DatePicker } from "@/components/DatePicker"
 import { FixBanner } from "@/components/FixBanner"
 import { getDateRange } from "@/lib/date-range"
@@ -263,7 +263,7 @@ export function NumbersTab() {
         { label: "With sales", value: loading ? "—" : summary.withSales.toString() },
         { label: "With COGS", value: loading ? "—" : summary.withCogs.toString() },
         { label: "Units sold", value: loading ? "—" : fmt(summary.totalUnits) },
-        { label: "Product revenue", value: loading ? "—" : eur(summary.totalRevenue), sub: "All stores, in EUR", color: "var(--green)" },
+        { label: "Product revenue", value: loading ? "—" : eur(summary.totalRevenue), sub: "All stores, in EUR" },
       ]}
       actions={
         <>
@@ -324,7 +324,7 @@ export function NumbersTab() {
                         <td className={TD}>
                           <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text)" }}>
                             <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />
-                            {s.store}
+                            {storeLabel(s.store)}
                           </span>
                         </td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{eur(s.revenue_eur ?? 0)}</td>
@@ -423,7 +423,7 @@ export function NumbersTab() {
                       <td className={TD}>
                         <span className="inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                           <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[p.store] || "#666" }} />
-                          {p.store}
+                          {storeLabel(p.store)}
                         </span>
                       </td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{p.units_sold}</td>

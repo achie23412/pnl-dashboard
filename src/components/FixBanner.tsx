@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
 
 export type FixContext = {
@@ -63,7 +64,7 @@ export function FixBanner({ onApply }: { onApply?: (ctx: FixContext) => void }) 
           </div>
           {ctx.store && (
             <div className="text-[11.5px] mt-0.5" style={{ color: "#85b3ee" }}>
-              {ctx.store}
+              {storeLabel(ctx.store)}
             </div>
           )}
         </div>

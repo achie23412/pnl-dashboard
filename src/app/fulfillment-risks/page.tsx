@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import { Fragment, useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
@@ -246,7 +247,7 @@ export default function FulfillmentRisksPage() {
                   return (
                     <Fragment key={store}>
                     <tr className="row-hover" style={ROW_BORDER}>
-                      <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{store}</td>
+                      <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{storeLabel(store)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.total}</td>
                       <td className={`${TD} text-right tabular-nums`}>
                         {s.issues > 0 ? (

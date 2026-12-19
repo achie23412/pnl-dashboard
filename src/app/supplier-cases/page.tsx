@@ -5,7 +5,7 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
 
 interface Order {
@@ -267,7 +267,7 @@ export default function SupplierCasesPage() {
                   <td className={TD}>
                     <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text)" }}>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[c.store] || "#666" }} />
-                      {c.store}
+                      {storeLabel(c.store)}
                     </span>
                   </td>
                   <td className={TD} style={{ color: "var(--text)" }}>{c.description}</td>
@@ -314,7 +314,7 @@ export default function SupplierCasesPage() {
                   <td className={TD}>
                     <span className="inline-flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[p.store] || "#666" }} />
-                      {p.store}
+                      {storeLabel(p.store)}
                     </span>
                   </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--red)" }}>

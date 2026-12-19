@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import { useState, useEffect, useCallback } from "react"
 import { TodoPanel, type CustomTodo } from "@/components/TodoPanel"
 import { HARDCODED_EVENTS } from "@/lib/calendar-hardcoded"
@@ -305,7 +306,7 @@ export default function CalendarPage() {
                     {TYPE_COLORS[ev.type].label}
                   </span>
                   <span className="text-[13.5px] font-semibold" style={{ color: TYPE_COLORS[ev.type].text }}>{ev.label}</span>
-                  {ev.store && <Badge>{ev.store}</Badge>}
+                  {ev.store && <Badge>{storeLabel(ev.store)}</Badge>}
                   {ev.source === "dynamic" && <Badge tone="accent">Added by us</Badge>}
                   {ev.source === "dynamic" && ev.id && (
                     <Button

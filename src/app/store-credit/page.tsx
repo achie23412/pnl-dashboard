@@ -9,7 +9,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { SHOPIFY_STORES } from "@/lib/constants"
+import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { PICK_REASONS, GOODWILL_LADDER, reasonLabel, money, type CsStoreCredit, type OrderLookup } from "@/lib/cs-log"
 
@@ -303,7 +303,7 @@ export default function StoreCreditPage() {
               {filtered.map((r) => (
                 <tr key={r.id} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.issue_date)}</td>
-                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
+                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
                   <td className={TD} style={{ color: "var(--text)" }}>{r.order_number || "—"}</td>
                   <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.customer_email || "—"}</td>
                   <td className={TD} style={{ color: "var(--text)" }} title={r.reason_note || undefined}>{reasonLabel(r.reason)}</td>

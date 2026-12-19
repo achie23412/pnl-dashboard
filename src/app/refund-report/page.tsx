@@ -12,7 +12,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
 import { reasonLabel, money, type CsRefund } from "@/lib/cs-log"
-import { dropStopped, isHiddenRow, STORE_COLORS } from "@/lib/constants"
+import { dropStopped, isHiddenRow, STORE_COLORS, storeLabel } from "@/lib/constants"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
@@ -194,7 +194,7 @@ export default function RefundReportPage() {
                       <td className={TD} style={{ color: "var(--text)" }}>
                         <span className="inline-flex items-center gap-2">
                           <span className="w-2 h-2 rounded-full shrink-0" style={{ background: STORE_COLORS[s.store] || "#666" }} />
-                          <span className="font-medium">{s.store}</span>
+                          <span className="font-medium">{storeLabel(s.store)}</span>
                         </span>
                       </td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{money(s.revenue, cur(s.store))}</td>
@@ -262,7 +262,7 @@ export default function RefundReportPage() {
                         <tr key={`${p.store}${p.title}`} className="row-hover" style={ROW_BORDER}>
                           <td className={`${TD} max-w-[220px]`}>
                             <div className="truncate" style={{ color: "var(--text)" }}>{p.title}</div>
-                            <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
+                            <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(p.store)}</div>
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.refunds}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{p.qty}</td>
@@ -308,7 +308,7 @@ export default function RefundReportPage() {
                     return (
                       <tr key={r.id} className="row-hover align-top" style={ROW_BORDER}>
                         <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.refund_date)}</td>
-                        <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store} · {r.order_number}</td>
+                        <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)} · {r.order_number}</td>
                         <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)", maxWidth: 220 }}>{(r.items || []).map((i) => i.title).join(", ") || "—"}</td>
                         <td className={`${TD} text-[11.5px] whitespace-nowrap`}>{reasonLabel(r.reason)}{r.refund_type === "partial" ? " · partial" : ""}</td>
                         <td className={`${TD} text-[12px]`} style={{ color: bad ? "var(--orange)" : "var(--text)", maxWidth: 420 }}>
@@ -344,7 +344,7 @@ export default function RefundReportPage() {
                   {unlogged.slice(0, 50).map((r, i) => (
                     <tr key={i} className="row-hover" style={ROW_BORDER}>
                       <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.date)}</td>
-                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.store}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
                       <td className={`${TD} text-[11.5px] tabular-nums`} style={{ color: "var(--text-muted)" }}>{digits(r.order_id)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{money(Number(r.amount), cur(r.store))}</td>
                       <td className={`${TD} text-right`}>

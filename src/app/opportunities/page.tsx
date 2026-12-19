@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import { SelectionBar } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
@@ -586,7 +587,7 @@ export default function OpportunitiesPage() {
       {batch && (
         <Notice tone="success">
           <div className="flex flex-wrap items-center gap-2">
-            <span title="Untick any you don't want, then use the bar below">Showing only the planned batch: {batch.ids.size} products for <b>{batch.store}</b>.</span>
+            <span title="Untick any you don't want, then use the bar below">Showing only the planned batch: {batch.ids.size} products for <b>{storeLabel(batch.store)}</b>.</span>
             <span className="ml-auto"><Button variant="ghost" size="sm" onClick={() => { setBatch(null); setSelected(new Set()) }}>Show all again</Button></span>
           </div>
         </Notice>
@@ -848,7 +849,7 @@ function OpportunityCard(props: {
       {["queued", "importing", "failed"].includes(o.status) && job && (
         <div className="mt-3 pl-[88px]">
           <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-muted)" }}>
-            Import into <b>{job.store}</b> from{" "}
+            Import into <b>{storeLabel(job.store)}</b> from{" "}
             <a href={safeHref(job.source_url)} target="_blank" rel="noreferrer" className="underline">{job.source_url}</a>
           </div>
           <ImportJobActions job={job} onDone={(m) => { props.flash(m); props.reload() }} />
@@ -999,7 +1000,7 @@ function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: n
   const secs = full.run_started ? Math.max(0, Math.round((Date.now() - Date.parse(full.run_started)) / 1000)) : 0
   const el = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
   return (
-    <div className="rounded-2xl p-4 mb-4" style={{ background: "rgba(79,143,230,0.08)", border: "1px solid rgba(79,143,230,0.35)" }}>
+    <div className="rounded-2xl p-4 mb-4" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
       <style>{`@keyframes scanslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}@keyframes scanpulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
       <div className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
         <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: "#2f6fd6", animation: "scanpulse 1s ease-in-out infinite" }} />

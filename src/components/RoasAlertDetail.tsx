@@ -318,7 +318,7 @@ export function RoasAlertDetail(props: Props & { color: string }) {
       </div>
 
       {fixes.length > 0 && (
-        <div className="rounded-lg p-3 mb-3" style={{ background: "rgba(76,195,138,0.05)", border: "1px solid rgba(76,195,138,0.15)" }}>
+        <div className="rounded-lg p-3 mb-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
           <div className="text-[12px] font-medium mb-2" style={{ color: "var(--green)" }}>What to do, in this order</div>
           <ol className="space-y-2">
             {fixes.map((f, i) => (

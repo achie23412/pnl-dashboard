@@ -664,7 +664,7 @@ export default function Dashboard() {
           {rates.fallback && (
             <div
               className="rounded-xl px-4 py-2.5 mb-4 flex items-center gap-2"
-              style={{ background: "rgba(224,185,74,0.1)", border: "1px solid rgba(224,185,74,0.2)" }}
+              style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--orange)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />

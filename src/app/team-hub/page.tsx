@@ -286,7 +286,7 @@ export default function TeamHubPage() {
               </FilterBar>
 
               {filteredMembers.length > 0 && (
-                <Panel pad={false}>
+                <Panel pad={false} className="mb-4">
                   <table className="w-full text-[12.5px]">
                     <thead>
                       <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
@@ -372,7 +372,7 @@ export default function TeamHubPage() {
 
               {/* Activity summary */}
               {members.length > 0 && (
-                <Panel title="Activity overview">
+                <Panel title="Activity overview" className="mb-4">
                   {/* Online / total and hours today are in the tiles at the top, so not repeated here (owner, 17 Dec 2026) */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
                     <div>
@@ -397,7 +397,7 @@ export default function TeamHubPage() {
           {tab === "tasks" && (
             <>
               {tasks.length > 0 ? (
-                <Panel pad={false}>
+                <Panel pad={false} className="mb-4">
                   <table className="w-full text-[12.5px]">
                     <thead>
                       <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
@@ -447,7 +447,7 @@ export default function TeamHubPage() {
 
               {/* Projects list */}
               {projects.length > 0 && (
-                <Panel title="Projects" pad={false}>
+                <Panel title="Projects" pad={false} className="mb-4">
                   <table className="w-full text-[12.5px]">
                     <thead>
                       <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>

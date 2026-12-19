@@ -91,15 +91,14 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
 
       {/* Tabs — horizontally scrollable on mobile */}
       {tabs && tabs.length > 0 && (
-        <div className="inline-flex gap-0.5 mb-4 p-[3px] rounded-[10px] overflow-x-auto max-w-full" style={{ background: "rgba(118,118,128,0.24)", scrollbarWidth: "none" } as React.CSSProperties}>
+        <div className="inline-flex gap-0.5 mb-4 p-[3px] rounded-[10px] overflow-x-auto max-w-full" style={{ background: "var(--bg-elevated)", scrollbarWidth: "none" } as React.CSSProperties}>
           {tabs.map((t) => (
             <button
               key={t.label}
-              className="px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-colors shrink-0"
+              className="px-3.5 py-1.5 rounded-[7px] text-[13px] font-medium transition-colors shrink-0"
               style={{
                 background: t.active ? "#3a3a3d" : "transparent",
-                boxShadow: t.active ? "0 1px 3px rgba(0,0,0,0.3)" : "none",
-                color: t.active ? "var(--text)" : "var(--text-muted)",
+                                color: t.active ? "var(--text)" : "var(--text-muted)",
               }}
             >
               {t.label}

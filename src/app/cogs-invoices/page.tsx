@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
@@ -337,7 +338,7 @@ export default function CogsInvoicesPage() {
                       className={`${TD} text-[11.5px]`}
                       style={{ color: "var(--text-muted)" }}
                     >
-                      {inv.store}
+                      {storeLabel(inv.store)}
                     </td>
                     <td
                       className={`${TD} tabular-nums text-[11.5px]`}

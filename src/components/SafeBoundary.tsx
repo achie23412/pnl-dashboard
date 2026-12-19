@@ -19,7 +19,7 @@ export function reloadOnceForStaleDeploy(e: unknown): boolean {
 export function ErrorCard({ error, onRetry, label }: { error: unknown; onRetry: () => void; label?: string }) {
   const msg = error instanceof Error ? error.message : String(error)
   return (
-    <div className="rounded-2xl p-5 my-4" style={{ background: "rgba(242,85,90,0.08)", border: "1px solid rgba(242,85,90,0.3)" }}>
+    <div className="rounded-2xl p-5 my-4" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
       <div className="text-[14px] font-semibold mb-1" style={{ color: "var(--text)" }}>{label ? `${label} hit a problem` : "This part of the page hit a problem"}</div>
       <div className="text-[12.5px] mb-3" style={{ color: "var(--text-muted)" }}>The rest of the dashboard still works. Try again, or reload the page. If it keeps happening, send this line: <code style={{ color: "var(--text)" }}>{msg.slice(0, 300)}</code></div>
       <div className="flex gap-2">

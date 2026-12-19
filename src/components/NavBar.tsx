@@ -10,6 +10,7 @@ import { SUPPLIER_PAGES } from "@/lib/supplier-access"
 import { fireLive, isUserEditing, liveListenerCount, isChangeRequest } from "@/lib/live"
 import type { CronState } from "@/lib/cron-health"
 import { useStoreSearch } from "@/lib/use-store-search"
+import { productsFirst } from "@/lib/search-rank"
 import { STORE_COLORS } from "@/lib/constants"
 
 // Pages re-read their saved data every 3 minutes, the same as the fastest sync (Shopify), so nothing new is missed; a save
@@ -777,7 +778,7 @@ export function NavBar() {
   const openSearch = () => {
     fold(false)
     setMobileOpen(true) // phone: the search is in the menu
-    setTimeout(() => { searchRef.current?.focus(); searchRef.current?.select() }, 0)
+    searchRef.current?.focus(); searchRef.current?.select() // at once: what you type right after Cmd+K must not get lost
   }
 
   // Orders, customers and products next to the pages (owner, 19 Dec 2026)
@@ -790,7 +791,7 @@ export function NavBar() {
   }
   useEffect(() => { setPick(0); enterWaiting.current = false }, [query])
   useEffect(() => {
-    if (enterWaiting.current && found?.orders[0]) openOrder(found.orders[0].order, found.orders[0].store)
+    if (enterWaiting.current && found?.orders[0] && !productsFirst(query, found.orders, found.products.length)) openOrder(found.orders[0].order, found.orders[0].store)
     if (found) enterWaiting.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found])
@@ -822,11 +823,14 @@ export function NavBar() {
   const orderHits = found?.orders || []
   const productHits = found?.products || []
   const hitCount = pageHits.length + orderHits.length + productHits.length
+  const goodsFirst = productsFirst(query, orderHits, productHits.length)
+  const ordersAt = pageHits.length + (goodsFirst ? productHits.length : 0)
+  const productsAt = pageHits.length + (goodsFirst ? 0 : orderHits.length)
   const openHit = (i: number) => {
     if (i < pageHits.length) { router.push(pageHits[i]); setQuery(""); setMobileOpen(false); searchRef.current?.blur(); return }
-    const o = orderHits[i - pageHits.length]
+    const o = orderHits[i - ordersAt]
     if (o) return openOrder(o.order, o.store)
-    const p = productHits[i - pageHits.length - orderHits.length]
+    const p = productHits[i - productsAt]
     if (p) window.open(p.url, "_blank", "noopener")
   }
 
@@ -952,14 +956,15 @@ export function NavBar() {
         ))}
 
         {/* Orders and products for the same search. One short line each; details on hover. */}
+        <div className="flex flex-col">
         {orderHits.length > 0 && (
-          <div>
-            <div className="text-[12px] px-2.5 mb-1.5 mt-5" style={{ color: "var(--text-dim)" }}>Orders</div>
+          <div className={goodsFirst ? "order-2" : "order-1"}>
+            <div className="text-[12px] px-2.5 mb-1.5 mt-5" style={{ color: "var(--text-dim)" }}>{goodsFirst ? "Orders with it" : "Orders"}</div>
             {orderHits.map((o, i) => (
               <button key={`${o.store}${o.order}`} type="button" onClick={() => openOrder(o.order, o.store)}
                 title={`${o.order} · ${o.store}${o.customer ? ` · ${o.customer}` : ""} · ${new Date(o.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · ${o.status}`}
                 className="w-full text-left flex items-center gap-2 px-2.5 h-8 rounded-lg text-[13px] mb-0.5 transition-colors hover:bg-white/[0.05]"
-                style={{ background: pick === pageHits.length + i ? "var(--bg-elevated)" : undefined, color: "var(--text)" }}>
+                style={{ background: pick === ordersAt + i ? "var(--bg-elevated)" : undefined, color: "var(--text)" }}>
                 <span className="shrink-0 tabular-nums">{o.order}</span>
                 <span className="truncate" style={{ color: "var(--text-muted)" }}>{o.customer || o.store}</span>
               </button>
@@ -967,18 +972,19 @@ export function NavBar() {
           </div>
         )}
         {productHits.length > 0 && (
-          <div>
+          <div className={goodsFirst ? "order-1" : "order-2"}>
             <div className="text-[12px] px-2.5 mb-1.5 mt-5" style={{ color: "var(--text-dim)" }}>Products in Shopify</div>
             {productHits.map((x, i) => (
               <a key={x.url} href={x.url} target="_blank" rel="noreferrer" title={`${x.title} · ${x.store} · ${x.live ? "live" : "not live"}`}
                 className="flex items-center gap-2 px-2.5 h-8 rounded-lg text-[13px] mb-0.5 transition-colors hover:bg-white/[0.05]"
-                style={{ background: pick === pageHits.length + orderHits.length + i ? "var(--bg-elevated)" : undefined, color: x.live ? "var(--text)" : "var(--text-muted)" }}>
+                style={{ background: pick === productsAt + i ? "var(--bg-elevated)" : undefined, color: x.live ? "var(--text)" : "var(--text-muted)" }}>
                 <span className="shrink-0 w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[x.store === "Lumé" ? "LUMEGLASSES" : x.store] || "var(--text-dim)" }} />
                 <span className="truncate">{x.title}</span>
               </a>
             ))}
           </div>
         )}
+        </div>
         {finding && <div className="text-[12px] px-2.5 py-2" style={{ color: "var(--text-dim)" }}>Looking in the stores…</div>}
         {findError && <div className="text-[12px] px-2.5 py-2" style={{ color: "var(--red)" }}>Couldn&apos;t search the stores: {findError}</div>}
         {found && found.failed.length > 0 && <div className="text-[12px] px-2.5 py-2" style={{ color: "var(--orange)" }}>Couldn&apos;t read products from {found.failed.join(", ")}</div>}

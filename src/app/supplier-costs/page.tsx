@@ -10,7 +10,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue, passesAny } from "@/components/FilterSelect"
 import { ProductLink } from "@/components/ProductLink"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { TRANSACTION_FEE_RATE, breakEvenRoas } from "@/lib/constants"
+import { TRANSACTION_FEE_RATE, breakEvenRoas, storeLabel } from "@/lib/constants"
 import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 
@@ -300,7 +300,7 @@ export default function SupplierCostsPage() {
           {unquoted.length > 0 && (
             <div
               className="rounded-lg px-3 py-1.5 mb-1.5 text-[12px] whitespace-nowrap overflow-hidden text-ellipsis"
-              style={{ background: "rgba(229,161,58,0.08)", border: "1px solid rgba(229,161,58,0.25)", color: "var(--text-muted)" }}
+              style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text-muted)" }}
               title={unquoted.map((p) => `${p.title.trim()} (${p.store})`).join("\n")}
             >
               <b style={{ color: "var(--text)" }}>{unquoted.length} Google {unquoted.length === 1 ? "product has" : "products have"} no USAdrop price</b>: no COGS% yet, so no raise. Hover to see them.
@@ -322,7 +322,7 @@ export default function SupplierCostsPage() {
             const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
             const parts = [onLadder ? `${onLadder} on a Price Ladder` : "", now ? `${now} ready now` : "", ...Array.from(when.entries()).sort().map(([d, n]) => `${n} on ${day(d)}`)].filter(Boolean)
             return (
-              <div className="rounded-lg px-3 py-1.5 mb-1.5 text-[12px] whitespace-nowrap overflow-hidden text-ellipsis" style={{ background: "rgba(133,179,238,0.07)", border: "1px solid rgba(133,179,238,0.25)", color: "var(--text-muted)" }}>
+              <div className="rounded-lg px-3 py-1.5 mb-1.5 text-[12px] whitespace-nowrap overflow-hidden text-ellipsis" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
                 <b style={{ color: "var(--orange)" }}>{google.length - none} being fixed</b>{none ? <> · <b style={{ color: "#f2555a" }}>{none} not yet</b></> : ""} · {parts.join(" · ")} ·{" "}
                 <Link href="/product-actions" className="hover:underline" style={{ color: "#85b3ee" }}>Product Actions →</Link>
               </div>
@@ -351,7 +351,7 @@ export default function SupplierCostsPage() {
                 <div
                   key={i.key}
                   className="rounded-md px-2.5 py-1 flex items-center gap-2 whitespace-nowrap text-[12px]"
-                  style={{ background: tone === "red" ? "rgba(242,85,90,0.06)" : tone === "orange" ? "rgba(229,161,58,0.05)" : "rgba(255,255,255,0.02)", borderLeft: `2px solid ${tone ? color : "rgba(255,255,255,0.08)"}`, opacity: done ? 0.5 : 1 }}
+                  style={{ background: "rgba(255,255,255,0.03)", opacity: done ? 0.5 : 1 }}
                   title={`${i.why}${ld && ld.target_price != null ? ` Price Ladder ends at ${ld.target_price.toFixed(2)}.` : ""}`}
                 >
                   <button
@@ -374,7 +374,7 @@ export default function SupplierCostsPage() {
                   ) : (
                     <span className="min-w-0 flex-1 overflow-hidden text-ellipsis font-medium" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{name}</span>
                   )}
-                  <span className="shrink-0 text-[11.5px]" style={{ color: "var(--text-dim)" }}>{i.store}</span>
+                  <span className="shrink-0 text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(i.store)}</span>
                   {ld || sg ? (
                     <Link href={ld ? "/price-ladder" : "/product-actions?tab=prices"} className="shrink-0 font-medium hover:underline tabular-nums" style={{ color }}>{status} →</Link>
                   ) : (
@@ -540,7 +540,7 @@ export default function SupplierCostsPage() {
                         </div>
                       )}
                     </td>
-                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{p.store}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(p.store)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.total_qty}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
                       {(p.price_now ?? p.sale_price) > 0 ? `${p.sale_currency === "GBP" ? "£" : p.sale_currency === "EUR" ? "€" : p.sale_currency === "AUD" ? "A$" : "$"}${(p.price_now ?? p.sale_price).toFixed(2)}` : "—"}

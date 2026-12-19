@@ -3,7 +3,7 @@
 // there is something (or when the check couldn't run).
 import { useEffect, useState } from "react"
 import { More } from "@/components/Section"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import type { DraftedSpend } from "@/lib/drafted-spend"
 
 type Res = { from?: string; to?: string; checked_at?: string; total?: number; products: DraftedSpend[]; error?: string }
@@ -35,7 +35,7 @@ export function DraftedSpendPanel() {
           <div className="mt-2 text-[12px]">
             {list.map((p) => (
               <div key={`${p.store}|${p.pid}`} className="py-1 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
-                <span style={{ color: STORE_COLORS[p.store] || "var(--text)" }}>●</span> {p.store} · <span style={{ color: "var(--text)" }}>{p.title}</span>:{" "}
+                <span style={{ color: STORE_COLORS[p.store] || "var(--text)" }}>●</span> {storeLabel(p.store)} · <span style={{ color: "var(--text)" }}>{p.title}</span>:{" "}
                 <b style={{ color: "var(--red)" }}>{eur(p.spend)}</b> on {p.days} day{p.days === 1 ? "" : "s"} after the draft (last {day(p.lastDay)}), {p.clicks} click{p.clicks === 1 ? "" : "s"}, {p.conversions > 0 ? `${+p.conversions.toFixed(1)} sale${p.conversions === 1 ? "" : "s"} in Google` : "no sale"}
                 <span style={{ color: "var(--text-dim)" }}> · {p.status} {p.sinceDay ? `since ${day(p.sinceDay)}` : "(date not known)"}</span>
               </div>

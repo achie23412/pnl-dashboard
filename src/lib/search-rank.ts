@@ -6,6 +6,14 @@ const words = (q: string) => q.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f\s-]/
 // Shopify's product search: every word must start a word in the title ("puff jack" finds "Puffer Jacket")
 export const productQuery = (q: string) => words(q).map((w) => `title:${w}*`).join(" AND ")
 
+// "puffer jacket" also finds orders that contain one. Orders come first only when the search is an order number, a
+// customer or an email; otherwise the products do.
+export function productsFirst(q: string, orders: { order: string; customer: string | null }[], products: number): boolean {
+  if (!products) return false
+  const w = words(q)
+  return !orders.some((o) => w.some((x) => (o.customer || "").toLowerCase().split(/\s+/).some((n) => n.startsWith(x)) || o.order.replace(/\D/g, "").startsWith(x)))
+}
+
 // Live products first, then titles that start with the first word, then A to Z
 export function rankProducts(list: ProductHit[], q: string): ProductHit[] {
   const first = words(q)[0] || ""

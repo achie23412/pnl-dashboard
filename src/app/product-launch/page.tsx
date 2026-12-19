@@ -24,6 +24,7 @@
 // (owner, 17 Dec 2026: "this is still abit confusing make it simplere"): each store card shows the steps
 // to live in one row (Product Importer → Shopify draft → USAdrop's price → new sale price → ready), each with its count
 // and its one action; products get short tags (numbers on hover); the products on the way are folded away.
+import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
@@ -436,8 +437,8 @@ export default function ProductLaunchPage() {
       description="Per store: does it have enough products coming, what is each product still waiting for, and where you fix that. Every line links to the page that does it."
       actions={<Button size="sm" onClick={checkQuotes} disabled={!!busy} title="Reads USAdrop's quote sheet now, then lists every draft (and every product put live before its quote) whose price must change to the quote. Nothing changes until you set them.">{busy === "check" ? "Checking quotes…" : "Check all quotes"}</Button>}
       stats={[
-        { label: "New listings live", value: loaded ? String(totals.live) : "…", sub: `today (max ${limit} per store) · ${totals.live7} in 7 days · ${totals.liveAll} live in all`, color: "#4cc38a" },
-        { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: "Shopify drafts with the right price", color: "#4cc38a" },
+        { label: "New listings live", value: loaded ? String(totals.live) : "…", sub: `today (max ${limit} per store) · ${totals.live7} in 7 days · ${totals.liveAll} live in all` },
+        { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: "Shopify drafts with the right price" },
         { label: "Ready, not quoted yet", value: loaded ? String(totals.unquoted) : "…", sub: "can go live; Check all quotes sets USAdrop's price later", color: "#e0b94a" },
         { label: "Stores needing products", value: loaded ? String(needProducts) : "…", sub: `fewer than ${2 * limit} coming (2 days of ${limit})`, color: needProducts ? "#e5a13a" : undefined },
       ]}
@@ -453,7 +454,7 @@ export default function ProductLaunchPage() {
         const set = priceRun.rows.filter((r) => r.state === "done").length
         const not = priceRun.rows.filter((r) => r.state === "not").length
         return (
-          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(133,179,238,0.05)", border: "1px solid rgba(133,179,238,0.2)" }}>
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
             <div className="flex items-center gap-3 mb-1">
               <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
                 {priceRun.label}: sale prices {priceRun.finished ? "set" : "being set"} · {set} of {priceRun.rows.length} done{not ? ` · ${not} not changed` : ""}
@@ -468,7 +469,7 @@ export default function ProductLaunchPage() {
                 const cmp = (c: number | null) => (c ? <span className="ml-1 line-through" style={{ color: "var(--text-dim)" }}>{money(c, r.currency)}</span> : null)
                 return [
                   <div key={`${r.id}t`} className="py-1 pr-3 truncate" style={{ color: "var(--text)", borderTop: "1px solid rgba(255,255,255,0.04)" }} title={r.title}>
-                    {r.store !== priceRun.label && <span style={{ color: "var(--text-dim)" }}>{r.store} · </span>}{r.live && <span className="mr-1 px-1 rounded text-[11px]" style={{ background: "rgba(76,195,138,0.12)", color: "#4cc38a" }}>live</span>}{r.title}
+                    {r.store !== priceRun.label && <span style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)} · </span>}{r.live && <span className="mr-1 px-1 rounded text-[11px]" style={{ background: "rgba(76,195,138,0.12)", color: "#4cc38a" }}>live</span>}{r.title}
                   </div>,
                   <div key={`${r.id}b`} className="py-1 pr-2 tabular-nums" style={{ color: "var(--text-muted)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>{money(r.before, r.currency)}{cmp(r.beforeCmp)}</div>,
                   <div key={`${r.id}a`} className="py-1 pr-2" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>→</div>,
@@ -494,7 +495,7 @@ export default function ProductLaunchPage() {
         const sh = check.sheet
         const cur = (st: string) => STORE_CURRENCY[st] || "USD"
         return (
-          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(224,185,74,0.04)", border: "1px solid rgba(224,185,74,0.2)" }}>
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1">
               <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
                 Quotes checked · {change.length} price{change.length === 1 ? "" : "s"} to change · {matches.length} already at the quote · {waitingQ.length} still waiting for USAdrop
@@ -512,7 +513,7 @@ export default function ProductLaunchPage() {
             </div>
             {change.map((r) => (
               <div key={r.id} className="flex items-center gap-3 py-1 text-[12px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
-                <span className="w-28 flex-shrink-0 truncate" style={{ color: "var(--text-dim)" }}>{r.store}</span>
+                <span className="w-28 flex-shrink-0 truncate" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</span>
                 {r.live && <span className="px-1 rounded text-[11px] flex-shrink-0" style={{ background: "rgba(76,195,138,0.12)", color: "#4cc38a" }} title="Put live before USAdrop's quote: the new price counts toward the feed %">live</span>}
                 <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={r.title}>{r.title}</span>
                 <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(r.now_price, cur(r.store))} → <span className="font-semibold" style={{ color: "#85b3ee" }}>{money(r.new_price, cur(r.store))}</span></span>
@@ -625,7 +626,7 @@ export default function ProductLaunchPage() {
           })()}
           {/* Go live today */}
           {s.ready.length > 0 && (
-            <div className="rounded-xl px-3 py-2.5" style={{ background: "rgba(76,195,138,0.04)", border: "1px solid rgba(76,195,138,0.15)" }}>
+            <div className="rounded-xl px-3 py-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span className="w-5 h-5 rounded-full grid place-items-center text-[11px] font-semibold" style={{ background: "rgba(76,195,138,0.2)", color: "#4cc38a" }}>7</span>
                 <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
@@ -649,7 +650,7 @@ export default function ProductLaunchPage() {
                 const unq = pub.filter(noQuote).length
                 const room = s.room
                 return (
-                  <div className="mt-2 rounded-lg px-3 py-2.5" style={{ background: "rgba(76,195,138,0.06)", border: "1px solid rgba(76,195,138,0.3)" }}>
+                  <div className="mt-2 rounded-lg px-3 py-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
                     <div className="text-[13px] font-semibold mb-1" style={{ color: "var(--text)" }}>Put {pub.length === 1 ? "this product" : `these ${pub.length} products`} live in {s.store}?</div>
                     {pub.map((j, i) => (
                       <div key={j.id} className="flex items-center gap-2 py-0.5 text-[12px]">
@@ -729,7 +730,7 @@ export default function ProductLaunchPage() {
                         onSaved={(r) => { setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, after: r.after } : x))); setRowOpen(null); setMsg({ text: `Saved in the Shopify draft (read back): ${r.after?.title || ""}` }) }} />
                     )}
                     {rowOpen?.id === j.id && rowOpen.mode === "delete" && (
-                      <div className="mb-2 ml-8 rounded-lg px-3 py-2 text-[12px] flex flex-wrap items-center gap-2" style={{ background: "rgba(242,85,90,0.06)", border: "1px solid rgba(242,85,90,0.3)" }}>
+                      <div className="mb-2 ml-8 rounded-lg px-3 py-2 text-[12px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
                         <span style={{ color: "var(--text)" }}>Delete this product? The Shopify draft is archived (you can restore it in Shopify) and it leaves this list.</span>
                         <Button size="sm" onClick={() => removeDraft(j)} disabled={removing === j.id}>{removing === j.id ? "Deleting…" : "Yes, delete"}</Button>
                         <button onClick={() => setRowOpen(null)} disabled={removing === j.id} className="text-[12px]" style={link}>Cancel</button>
@@ -804,7 +805,7 @@ export default function ProductLaunchPage() {
               <tbody>
                 {stores.map((s) => (
                   <tr key={s.store} style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                    <td className="py-2 pr-3 font-semibold" style={{ color: "var(--text)" }}>{s.store}</td>
+                    <td className="py-2 pr-3 font-semibold" style={{ color: "var(--text)" }}>{storeLabel(s.store)}</td>
                     {week.map((d) => {
                       const n = s.plannedOn(d)
                       return <td key={d} className="text-center py-2 px-1 tabular-nums" style={{ color: n >= limit ? "#4cc38a" : n > 0 ? "#e0b94a" : "var(--text-dim)" }}>{n}/{limit}</td>

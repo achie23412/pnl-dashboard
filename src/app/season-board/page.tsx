@@ -4,6 +4,7 @@
 // which keywords to list now, push budget on, or phase out, which stores still miss them,
 // and what to list next per category. Dates come from the same calendar as the Calendar
 // page and the to-do list (src/lib/calendar-hardcoded.ts + season schedule).
+import { storeLabel } from "@/lib/constants"
 import { More } from "@/components/Section"
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
@@ -364,11 +365,11 @@ export default function SeasonBoardPage() {
                           <td className={`${TD} tabular-nums`}><span className="inline-block h-1.5 rounded-full mr-2 align-middle" style={{ width: `${Math.max(4, c.priority * 0.6)}px`, background: "#85b3ee" }} />{c.priority}</td>
                           <td className={`${TD} text-right tabular-nums`}>{k(c.now)} → <b>{k(c.next)}</b><div className="text-[11.5px]" style={{ color: c.growth >= 0 ? "var(--green)" : "#f2555a" }}>{c.growth >= 0 ? "+" : ""}{Math.round(c.growth * 100)}%</div></td>
                           <td className={`${TD} text-right tabular-nums`}>{MONTHS[c.peakM]} · {k(c.peakV)}</td>
-                          <td className={TD}><span className="flex flex-wrap gap-1">{c.perStore.map((p) => <Badge key={p.store} tone={p.add === 0 ? "grey" : p.add >= 20 ? "green" : "amber"} title={`${p.why} · ${p.live} live`}>{p.store}: {p.add ? `+${p.add}` : "stop"}</Badge>)}</span></td>
+                          <td className={TD}><span className="flex flex-wrap gap-1">{c.perStore.map((p) => <Badge key={p.store} tone={p.add === 0 ? "grey" : p.add >= 20 ? "green" : "amber"} title={`${p.why} · ${p.live} live`}>{storeLabel(p.store)}: {p.add ? `+${p.add}` : "stop"}</Badge>)}</span></td>
                         </tr>
                         {openCat === c.category && (
                           <tr><td colSpan={5} className="px-3 pb-3 text-[11.5px] whitespace-normal" style={{ color: "var(--text-muted)" }}>
-                            {c.perStore.map((p) => <div key={p.store}>{p.store}: {p.live} live · {p.tested} tested (€10+ spend, last 30 days) · {p.winners} winners → {p.why}</div>)}
+                            {c.perStore.map((p) => <div key={p.store}>{storeLabel(p.store)}: {p.live} live · {p.tested} tested (€10+ spend, last 30 days) · {p.winners} winners → {p.why}</div>)}
                             <div className="mt-1">Keywords: {c.keywords.slice(0, 12).map((r) => r.keyword).join(", ")}{c.keywords.length > 12 ? "…" : ""}</div>
                             <div className="mt-2 flex flex-wrap gap-2">{c.perStore.filter((p) => p.add > 0).map((p) => <Button key={p.store} size="sm" variant="primary" href={`/opportunities?plan=${encodeURIComponent(p.store)}&category=${encodeURIComponent(c.category)}`}>Pick {c.category.toLowerCase()} for {p.store} on Product Ideas</Button>)}{/* one place: Product Importer is in the step bar (owner, 17 Dec 2026) */}</div>
                           </td></tr>

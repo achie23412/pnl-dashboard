@@ -1,6 +1,7 @@
 "use client"
 // Multi-select filter in the dashboard's dark style. Pick several values and
 // choose whether to show only those (Include) or hide them (Exclude).
+import { storeLabel } from "@/lib/constants"
 import { FloatingMenu } from "@/components/FloatingMenu"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { LineIcon, autoIconName } from "@/components/icons"
@@ -51,7 +52,7 @@ export function FilterSelect({
   const [q, setQ] = useState("")
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const opts: FilterOption[] = useMemo(() => options.map((o) => (typeof o === "string" ? { value: o } : o)), [options])
+  const opts: FilterOption[] = useMemo(() => options.map((o) => (typeof o === "string" ? { value: o, label: storeLabel(o) } : o)), [options])
   const nameOf = (v: string) => opts.find((o) => o.value === v)?.label || v
 
   useEffect(() => {
@@ -131,7 +132,7 @@ export function FilterSelect({
                   className="py-1 rounded-md text-[11.5px] font-semibold capitalize transition-colors"
                   style={{
                     background: value.mode === m ? (m === "exclude" ? "rgba(242,85,90,0.18)" : "rgba(79,143,230,0.22)") : "transparent",
-                    color: value.mode === m ? (m === "exclude" ? "#fca5a5" : "#cfe0f7") : "var(--text-dim)",
+                    color: value.mode === m ? (m === "exclude" ? "var(--red)" : "#cfe0f7") : "var(--text-dim)",
                   }}
                 >
                   {m === "include" ? "Only show" : "Hide"}

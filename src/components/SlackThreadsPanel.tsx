@@ -49,7 +49,7 @@ export default function SlackThreadsPanel({ title = "Slack threads (in sync with
                   <td className="px-4 py-1.5 font-medium" style={{ color: "var(--text)" }}>{t.label}</td>
                   <td className="px-4 py-1.5" style={{ color: "var(--text-muted)" }}>{t.topic}</td>
                   <td className="px-4 py-1.5" style={{ color: "var(--text-dim)" }}>{day(t.opened_at)}</td>
-                  <td className="px-4 py-1.5" style={{ color: t.done ? "#3ecf8e" : t.replies ? "#f5a524" : "#f2555a" }}>{t.done ? "Done" : t.replies ? `Replied (${t.replies})` : "No reply yet"}</td>
+                  <td className="px-4 py-1.5" style={{ color: t.done ? "var(--text-muted)" : t.replies ? "var(--orange)" : "#f2555a" }}>{t.done ? "Done" : t.replies ? `Replied (${t.replies})` : "No reply yet"}</td>
                   <td className="px-4 py-1.5 max-w-[380px]" style={{ color: "var(--text-muted)" }}>{t.last_reply ? `${day(t.last_reply_at)}: ${t.last_reply}` : ""}</td>
                   <td className="px-4 py-1.5"><a href={t.url} target="_blank" rel="noreferrer" className="font-semibold hover:underline" style={{ color: "#85b3ee" }}>Open in Slack</a></td>
                 </tr>

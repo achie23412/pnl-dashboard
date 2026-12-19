@@ -3,6 +3,7 @@
 // (owner, 12 Dec 2026). Opened from the "Orders not paid yet" card on the Daily Report.
 // "With tracking" = fulfilled in Shopify. USAdrop adds the tracking number before payment but buys and ships nothing
 // until it's paid, so those customers wait on our payment.
+import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Badge, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -125,7 +126,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
                 {rows.map((o) => (
                   <tr key={o.store + o.order} style={ROW_BORDER}>
                     <td className={`${TD} font-semibold`} style={{ color: waitColor(o.days) }}>{o.days === 0 ? "today" : `${o.days} ${o.days === 1 ? "day" : "days"}`}</td>
-                    <td className={TD}>{o.store}</td>
+                    <td className={TD}>{storeLabel(o.store)}</td>
                     <td className={TD}>{o.order}</td>
                     <td className={TD}>{o.date}</td>
                     <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? "Added (not shipped until paid)" : "No tracking yet"}</td>

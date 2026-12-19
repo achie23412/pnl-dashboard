@@ -1,5 +1,6 @@
 "use client"
 // Changes made: every product change that was applied, newest first, grouped by day (owner, 11 Dec 2026).
+import { storeLabel } from "@/lib/constants"
 import { useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -67,7 +68,7 @@ export function ChangesTab() {
       stats={[
         { label: "Changes", value: rows ? String(shown.length) : "—", sub: `Last ${days} days` },
         { label: "Products changed", value: rows ? String(products) : "—", sub: "Different products" },
-        { label: "Today", value: rows ? String(shown.filter((r) => day(r.at) === todayKey).length) : "—", color: "var(--green)", sub: "Applied today" },
+        { label: "Today", value: rows ? String(shown.filter((r) => day(r.at) === todayKey).length) : "—", sub: "Applied today" },
         { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image") + count("recrawl")} listing fixes · ${count("settings")} size settings` },
       ]}
     >
@@ -102,7 +103,7 @@ export function ChangesTab() {
                 {list.map((r, i) => (
                   <tr key={i} style={ROW_BORDER}>
                     <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{time(r.at)}</td>
-                    <td className={`${TD} whitespace-nowrap`}>{r.store}</td>
+                    <td className={`${TD} whitespace-nowrap`}>{storeLabel(r.store)}</td>
                     <td className={TD}>{r.product ? <ProductLink store={r.store} name={r.product} productId={r.product_id || undefined} maxWidth={320} /> : <span style={{ color: "var(--text-muted)" }}>{r.product_id || "—"}</span>}</td>
                     <td className={TD}><Badge tone={KIND[kindKey(r)]?.tone || "grey"}>{KIND[kindKey(r)]?.label || r.kind}</Badge></td>
                     <td className={`${TD} whitespace-nowrap`}>{r.old_value || r.new_value ? <>{value(r, r.old_value)} <span style={{ color: "var(--text-muted)" }}>→</span> {value(r, r.new_value)}</> : "—"}</td>

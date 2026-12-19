@@ -1,6 +1,7 @@
 "use client"
 // Risky Products → refund rate per product: refunded orders ÷ orders (last 30 days and all-time),
 // reasons and net refund loss (refund + COGS not recovered), sorted by net loss.
+import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
 import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
@@ -78,7 +79,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
                 <tr key={`${p.store}|${p.product_id || p.title}`} style={ROW_BORDER}>
                   <td className={TD}>
                     <ProductLink store={p.store} name={p.title} productId={p.product_id} maxWidth={280} noRiskBadge />
-                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
+                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(p.store)}</div>
                   </td>
                   <td className={`${TD} text-right tabular-nums`}>{rate(p.rate_30, p.orders_30, p.refunded_30)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{rate(p.rate_all, p.orders_all, p.refunded_all)}</td>

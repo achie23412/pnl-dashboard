@@ -5,7 +5,7 @@ import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 
@@ -162,7 +162,7 @@ export default function ShipmentsPage() {
                     <td className={TD}>
                       <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text)" }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[o.store] || "#666" }} />
-                        {o.store}
+                        {storeLabel(o.store)}
                       </span>
                     </td>
                     <td className={`${TD} tabular-nums`} style={{ color: "var(--text-muted)" }}>

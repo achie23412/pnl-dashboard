@@ -10,7 +10,7 @@ import { SelectionBar, More } from "@/components/Section"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
-import { SHOPIFY_STORES, STORE_COLORS } from "@/lib/constants"
+import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
@@ -403,7 +403,7 @@ export function AlertsTab() {
         // bottom of the list, the Numbers tab is in the tab bar
         { label: "Fixes to do", value: loading ? "—" : String(open.length) },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
-        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: "Fit in today's 15% in all stores (size charts don't count)" },
+        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), sub: "Fit in today's 15% in all stores (size charts don't count)" },
         { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify)` : undefined },
         { label: "Products with metrics", value: loading ? "—" : liveTotal ? `${monitored} of ${liveTotal.toLocaleString("en-GB")} live` : String(monitored), sub: "Sales or ad spend in the last 30 days" },
       ]}
@@ -510,7 +510,7 @@ export function AlertsTab() {
                     const stopped = stoppedFor(store)
                     if (!stopped) return null
                     return (
-                      <div className="mb-2 text-[11.5px] rounded-lg px-2.5 py-1.5" style={{ background: "rgba(232,141,85,0.1)", border: "1px solid rgba(232,141,85,0.35)", color: "var(--text)" }}>
+                      <div className="mb-2 text-[11.5px] rounded-lg px-2.5 py-1.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text)" }}>
                         The last run stopped at <b>{stopped.ok + stopped.failed} of {stopped.total}</b>. What went through is green below; click <b>Continue … not confirmed</b> to do the rest.
                         <button className="ml-2 underline" style={{ color: "var(--text-dim)" }} onClick={() => fetch("/api/product-actions/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, total: stopped.total, ok: stopped.ok, failed: stopped.failed, finished: true }) }).then(loadShared)}>Hide</button>
                       </div>
@@ -682,7 +682,7 @@ export function AlertsTab() {
             const sev = SEV[a.severity]
             const link = shopifyLink(a)
             return (
-              <div key={a.id} className="glass rounded-2xl px-4 py-3" style={{ borderLeft: `3px solid ${sev.color}` }}>
+              <div key={a.id} className="glass rounded-2xl px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {rankOf.get(a.id) && prio.get(a.id) && (prio.get(a.id)!.eur > 0) && <span title={PRIORITY_HELP}><PriorityCell rank={rankOf.get(a.id)!} p={prio.get(a.id)!} /></span>}
                   <Badge tone={sev.tone}>{sev.label}</Badge>
@@ -702,7 +702,7 @@ export function AlertsTab() {
                 <div className="text-[12.5px] mt-1" style={{ color: "var(--text)" }}>
                   <span className="inline-flex items-center gap-1 mr-1.5" style={{ color: "var(--text-muted)" }}>
                     <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[a.store] || "#666" }} />
-                    {a.store}
+                    {storeLabel(a.store)}
                   </span>
                   {a.product && (link ? <a href={link} target="_blank" rel="noreferrer" className="underline">{a.product}</a> : a.product)}
                 </div>
@@ -733,7 +733,7 @@ export function AlertsTab() {
           <div className="space-y-1 mt-2">
             {watching.filter(matchesFilters).map((a) => (
               <div key={a.id} className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                <span style={{ color: STORE_COLORS[a.store] || "#666" }}>●</span> {a.store} · {a.product || ""} · <b>{a.issue}</b>: {a.fix}
+                <span style={{ color: STORE_COLORS[a.store] || "#666" }}>●</span> {storeLabel(a.store)} · {a.product || ""} · <b>{a.issue}</b>: {a.fix}
               </div>
             ))}
           </div>

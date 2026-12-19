@@ -344,9 +344,9 @@ export default function CompetitorsPage() {
       // Tiles are numbers only (owner, 17 Dec 2026): Status, Show (fast growers) and Sort are in the filter row
       stats={[
         { label: "Tracked", value: String(competitors.length) },
-        { label: "Scaling", value: String(scalingCount), color: "var(--green)" },
+        { label: "Scaling", value: String(scalingCount) },
         { label: "Watching", value: String(watchingCount), color: "var(--link)" },
-        { label: "Fast growers", value: String(fastCount), color: "var(--green)", sub: `${fmt(FAST_MIN)}+ visits, up from <${fmt(FAST_FROM)} or doubled` },
+        { label: "Fast growers", value: String(fastCount), sub: `${fmt(FAST_MIN)}+ visits, up from <${fmt(FAST_FROM)} or doubled` },
         { label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)" },
       ]}
       // one place: Refresh and Add competitor sit right above the list; Find Competitors is in the step bar (owner, 17 Dec 2026)

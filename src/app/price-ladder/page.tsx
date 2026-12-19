@@ -1,4 +1,5 @@
 "use client"
+import { storeLabel } from "@/lib/constants"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
@@ -471,7 +472,7 @@ export default function PriceLadderPage() {
                           </div>
                         )}
                       </td>
-                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{l.store}</td>
+                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(l.store)}</td>
                       <td className={`${TD} text-center tabular-nums`} style={{ color: "var(--text-muted)" }}>
                         {l.current_step + 1}/{l.total_steps}
                       </td>
