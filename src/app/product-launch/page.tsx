@@ -38,6 +38,7 @@ import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { rankLaunch, byRank, mixedByRank } from "@/lib/launch-rank"
 import { near495 } from "@/lib/sale-cap"
+import { ZoomThumb } from "@/components/PhotoZoom"
 import type { MixProduct } from "@/lib/sales-mix"
 import type { CategorySeason } from "@/lib/season-keywords"
 
@@ -656,13 +657,12 @@ export default function ProductLaunchPage() {
                 {s.ready.map((j, i) => {
                   const on = picked.includes(j.id)
                   const full = !on && picked.length >= s.left
-                  const img = j.before?.images?.[0]
                   return (
                     <div key={j.id} className="flex items-center gap-3 py-1.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
                       <input type="checkbox" className="flex-shrink-0" checked={on} disabled={!!busy || full || (running && liveRun?.store === s.store)} onChange={() => toggle(s, j.id)}
                         title={full ? (s.left ? `${s.left} ticked: that's today's ${limit}. Untick one to pick this.` : `${limit} live today already`) : "Put this one live today"} />
                       <span className="w-5 text-right tabular-nums text-[11px] flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}</span>
-                      {img ? <img src={img} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" /> : <div className="w-8 h-8 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
+                      <ZoomThumb images={j.before?.images} title={titleOf(j)} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</div>
                         <div className="flex flex-wrap gap-1 mt-0.5">
@@ -719,10 +719,9 @@ export default function ProductLaunchPage() {
                     <span className="w-1.5 h-1.5 rounded-full" style={{ background: STEP[g.step].color }} />{STEP[g.step].label} ({g.jobs.length})
                   </div>
                   {g.jobs.map((j) => {
-                    const img = j.before?.images?.[0]
                     return (
                       <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]">
-                        {img ? <img src={img} alt="" className="w-7 h-7 rounded object-cover flex-shrink-0" /> : <div className="w-7 h-7 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
+                        <ZoomThumb images={j.before?.images} title={titleOf(j)} size="w-7 h-7" />
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
                         {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
                         <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>
