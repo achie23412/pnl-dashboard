@@ -100,6 +100,7 @@ export interface Alert {
   // Why = why[0], Numbers = the rest of why, How = fix (price and ladder cards)
   change?: string
   optional?: boolean // in the list, never in a batch by itself
+  label?: string // what the fix does, when its kind's own label (ACTION_LABEL) says too little
 }
 
 // What /api/product-actions/apply needs to make a change in Shopify
@@ -224,6 +225,7 @@ export function sizeTodoAlerts(list: ListingInput[]): Alert[] {
       ...base,
       severity: (t.optional ? "warning" : "critical") as Severity,
       rule: RIGHT_NUMBER,
+      label: t.optional ? "Show UK sizes" : "Wrong shoe sizes",
       issue: `${t.optional ? "Show UK sizes" : "Wrong shoe sizes"}: ${span(t.from)} → ${span(t.to)}`,
       why: [t.why],
       fix: "Tick it and click the store's Approve and apply: only the size names change (and the size chart's rows with them), same variants and IDs. 1 feed change.",
@@ -235,6 +237,7 @@ export function sizeTodoAlerts(list: ListingInput[]): Alert[] {
       ...base,
       severity: "info" as Severity,
       rule: "Only sizes the competitor sells",
+      label: `Remove ${t.remove.join(", ")}`,
       issue: `Remove ${t.remove.join(", ")}: not sold at ${t.stores} competitor store${t.stores === 1 ? "" : "s"}`,
       why: [t.why],
       fix: "Tick it and click the store's Approve and apply. A size that a customer bought in the last 60 days stays. 1 feed change.",

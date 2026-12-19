@@ -297,11 +297,11 @@ async function removeSizes(it: ApplyItem, pid: string, google: boolean): Promise
   const ids = new Map(gone.map((v) => [v.id, v.title]))
   const bought: string[] = []
   type O = { orders: { nodes: { name: string; cancelledAt: string | null; lineItems: { nodes: { variant: { id: string } | null }[] } }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
-  for (let after: string | null = null, page = 0; page < 40; page++) {
-    const d = (await gql(it.store, `query($q: String!, $a: String) { orders(first: 50, query: $q, after: $a) { nodes { name cancelledAt lineItems(first: 15) { nodes { variant { id } } } } pageInfo { hasNextPage endCursor } } }`, { q: `created_at:>=${new Date(Date.now() - 59 * 86400000).toISOString().slice(0, 10)}`, a: after })) as O
+  for (let after: string | null = null, page = 0; page < 60; page++) {
+    const d = (await gql(it.store, `query($q: String!, $a: String) { orders(first: 25, query: $q, after: $a) { nodes { name cancelledAt lineItems(first: 15) { nodes { variant { id } } } } pageInfo { hasNextPage endCursor } } }`, { q: `created_at:>=${new Date(Date.now() - 59 * 86400000).toISOString().slice(0, 10)}`, a: after })) as O
     for (const o of d.orders.nodes) if (!o.cancelledAt) for (const li of o.lineItems.nodes) if (li.variant && ids.has(li.variant.id)) bought.push(`${ids.get(li.variant.id)} in ${o.name}`)
     if (!d.orders.pageInfo.hasNextPage) break
-    if (page === 39) return fail("Too many orders to check if these sizes were bought: nothing removed")
+    if (page === 59) return fail("Too many orders to check if these sizes were bought: nothing removed")
     after = d.orders.pageInfo.endCursor
   }
   if (bought.length) return fail(`Not removed, customers bought it in the last 60 days: ${bought.slice(0, 5).join(", ")}`)

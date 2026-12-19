@@ -452,6 +452,8 @@ export function AlertsTab() {
               const feedToday = today.length - chartsToday
               const dupToday = today.filter((a) => actionOf(a) === "duplicate").length
               const later = open.filter((a) => a.store === store && batchNeeded(a) && plan.get(a.id) === "tomorrow").length
+              // Can be ticked, never selected by itself (owner, 19 Dec 2026: sizes only one competitor store was checked for)
+              const optional = open.filter((a) => a.store === store && a.optional && applyOf(a))
               const r = room[store]
               const eur = today.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
               return (
@@ -475,11 +477,13 @@ export function AlertsTab() {
                       })()}>
                       {today.length} today{chartsToday ? ` (${feedToday} feed + ${chartsToday} size chart${chartsToday === 1 ? "" : "s"})` : ""}{r?.limit ? ` · ${r.left} room left` : ""}{r?.limit && feedToday > r.left ? ` + ${feedToday - r.left} up to the 20% max` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
                     </span>
-                    {today.some((a) => applyOf(a)) && (() => {
-                      const able = today.filter((a) => applyOf(a) && !changedOf(a) && !applied[a.id]?.ok && !jobResult(a.id)?.ok)
+                    {[...today, ...optional].some((a) => applyOf(a)) && (() => {
+                      const todo = (a: Alert) => applyOf(a) && !changedOf(a) && !applied[a.id]?.ok && !jobResult(a.id)?.ok
+                      const able = today.filter(todo)
                       const ids = able.map((a) => a.id)
-                      const n = ids.filter((id) => picked.has(id)).length
-                      const allOn = n === ids.length
+                      const tickable = [...able, ...optional.filter(todo)]
+                      const n = tickable.filter((a) => picked.has(a.id)).length
+                      const allOn = ids.every((id) => picked.has(id))
                       const bad = today.filter((a) => jobResult(a.id) && !jobResult(a.id)!.ok && !changedOf(a))
                       const sr = runFor(store)
                       const mine = !!sr
@@ -487,11 +491,11 @@ export function AlertsTab() {
                       const left = stopped ? today.filter((a) => applyOf(a) && (stopped.queued.includes(a.id) || stopped.busy.includes(a.id) || stopped.results[a.id]?.ok === false) && !changedOf(a) && !applied[a.id]?.ok) : []
                       return (
                         <span className="ml-auto flex items-center gap-2">
-                          {!mine && <button className="text-[11px] underline" style={{ color: "var(--text-muted)" }} disabled={mine} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
+                          {!mine && ids.length > 0 && <button className="text-[11px] underline" style={{ color: "var(--text-muted)" }} disabled={mine} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
                           {!mine && bad.length > 0 && <button className="text-[11px] underline" style={{ color: "var(--red)" }} onClick={() => togglePick(bad.map((a) => a.id), true)}>Tick {bad.length} failed</button>}
                           {!mine && left.length > 0 && <Button size="sm" variant="primary" onClick={() => approveAndApply(left, true)} title="The job stopped before these were confirmed">Continue {left.length} not confirmed</Button>}
                           {mine && <Button size="sm" variant="ghost" onClick={() => stopJob(store)}>Stop</Button>}
-                          <Button size="sm" disabled={!n || mine} onClick={() => approveAndApply(able)}>{sr ? `Applying… ${sr.ok + sr.failed} of ${sr.total}` : `Approve and apply${n ? ` ${n}` : ""}`}</Button>
+                          <Button size="sm" disabled={!n || mine} onClick={() => approveAndApply(tickable)}>{sr ? `Applying… ${sr.ok + sr.failed} of ${sr.total}` : `Approve and apply${n ? ` ${n}` : ""}`}</Button>
                         </span>
                       )
                     })()}
@@ -557,7 +561,7 @@ export function AlertsTab() {
                               ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
                             <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}.</span>
-                            <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: kind === "draft" ? "var(--red)" : "var(--text-muted)" }}>{ACTION_LABEL[kind]}</span>
+                            <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: kind === "draft" ? "var(--red)" : "var(--text-muted)" }}>{a.label || ACTION_LABEL[kind]}</span>
                             <button className="truncate text-left hover:underline" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
                               <span className="mr-1" style={{ color: "var(--text-dim)" }}>{openRow.has(a.id) ? "▾" : "▸"}</span>{a.product || a.issue}
                             </button>
@@ -619,6 +623,11 @@ export function AlertsTab() {
                             <ol className="space-y-1">{handA.map((a, i) => renderRow(a, i))}</ol>
                           </BatchSection>
                         )}
+                        {optional.length > 0 && (
+                          <BatchSection tone="var(--text-muted)" title="Optional" sub="not selected by itself: tick only what you want" n={optional.length} closed>
+                            <ol className="space-y-1">{optional.map((a, i) => renderRow(a, i))}</ol>
+                          </BatchSection>
+                        )}
                         {today.length === 0 && nDone === 0 && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Nothing planned for this store today.</div>}
                       </>
                     )
@@ -652,10 +661,10 @@ export function AlertsTab() {
                 <div className="flex flex-wrap items-center gap-2">
                   {rankOf.get(a.id) && prio.get(a.id) && (prio.get(a.id)!.eur > 0) && <span title={PRIORITY_HELP}><PriorityCell rank={rankOf.get(a.id)!} p={prio.get(a.id)!} /></span>}
                   <Badge tone={sev.tone}>{sev.label}</Badge>
-                  <Badge tone={actionOf(a) === "draft" ? "red" : actionOf(a) === "fix" ? "amber" : "blue"}>{ACTION_LABEL[actionOf(a)]}</Badge>
+                  <Badge tone={actionOf(a) === "draft" ? "red" : actionOf(a) === "fix" ? "amber" : "blue"}>{a.label || ACTION_LABEL[actionOf(a)]}</Badge>
                   <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.issue}</span>
                   <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>· {a.rule}</span>
-                  {!batchNeeded(a) && <Badge tone="grey" title="Not really needed now: it never takes a place in a batch. Apply it from Prices if you want it.">Optional: not in a batch</Badge>}
+                  {!batchNeeded(a) && <Badge tone="grey" title={a.apply && a.optional ? "Never goes in by itself: tick it under Optional in the store's card above" : "Not really needed now: it never takes a place in a batch. Apply it from Prices if you want it."}>Optional: not in a batch</Badge>}
                   {batchNeeded(a) && plan.get(a.id) === "today" && <Badge tone="green">In today&apos;s batch</Badge>}
                   {plan.get(a.id) === "tomorrow" && <Badge tone="amber">Wait: today&apos;s 15% is used, do it tomorrow</Badge>}
                   <span className="ml-auto">
