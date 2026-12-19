@@ -28,27 +28,10 @@ function fmtDate(d: string) {
   return `${Number(m)}/${Number(day)}`
 }
 
-function ChartBox({
-  title,
-  accentColor,
-  children,
-}: {
-  title: string
-  accentColor: string
-  children: React.ReactNode
-}) {
+function ChartBox({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="glass rounded-2xl p-3.5 relative overflow-hidden">
-      <div
-        className="absolute top-0 left-0 w-full h-[2px]"
-        style={{ background: `linear-gradient(90deg, ${accentColor}, transparent 60%)` }}
-      />
-      <div className="flex items-center gap-1.5 mb-3">
-        <div className="w-1.5 h-1.5 rounded-full" style={{ background: accentColor }} />
-        <div className="text-[11.5px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-          {title}
-        </div>
-      </div>
+    <div className="glass rounded-2xl card-pad">
+      <div className="text-[15px] font-medium tracking-[-0.01em] mb-4" style={{ color: "var(--text)" }}>{title}</div>
       {children}
     </div>
   )
@@ -70,7 +53,7 @@ function CustomLegend({ payload }: { payload?: Array<{ value: string; color: str
 
 export function DailyTrendChart({ data }: { data: DailyPnL[] }) {
   return (
-    <ChartBox title="Daily Trend" accentColor="#4E6AA7">
+    <ChartBox title="Daily trend">
       <ResponsiveContainer width="100%" height={220}>
         <AreaChart data={data}>
           <defs>
@@ -115,7 +98,7 @@ export function SpendByChannelChart({ data }: { data: SpendRow[] }) {
     .sort((a, b) => a.date.localeCompare(b.date))
 
   return (
-    <ChartBox title="Spend by Channel" accentColor="#E8456B">
+    <ChartBox title="Spend by channel">
       <ResponsiveContainer width="100%" height={220}>
         <BarChart data={chartData} barCategoryGap="20%">
           <CartesianGrid {...gridStyle} />
@@ -149,7 +132,7 @@ export function RevenueByStoreChart({ data }: { data: RevenueRow[] }) {
     .sort((a, b) => (a.date as string).localeCompare(b.date as string))
 
   return (
-    <ChartBox title="Revenue by Store" accentColor="#30d158">
+    <ChartBox title="Revenue by store">
       <ResponsiveContainer width="100%" height={220}>
         <BarChart data={chartData} barCategoryGap="20%">
           <CartesianGrid {...gridStyle} />
@@ -192,7 +175,7 @@ export function SpendByAccountChart({ data }: { data: SpendRow[] }) {
   const palette = ["#4E6AA7", "#E8456B", "#5B9EC7", "#D4903A", "#4CA082", "#8B6BB0"]
 
   return (
-    <ChartBox title="Spend by Ad Account" accentColor="#D4903A">
+    <ChartBox title="Spend by ad account">
       <ResponsiveContainer width="100%" height={220}>
         <BarChart data={chartData} barCategoryGap="20%">
           <CartesianGrid {...gridStyle} />

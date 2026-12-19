@@ -49,12 +49,30 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
   if (!data?.alerts?.length) return null
   const list = data.alerts.filter((a) => !market || a.market === market)
   if (!list.length) return null
+  if (compact) {
+    return (
+      <>
+        {list.slice(0, 3).map((a) => {
+          const tip = `${a.why} · ${a.ourLive ? `push your ${a.ourLive} live products` : "nothing live yet"}${a.competitorBestsellers.length ? `, ${a.competitorBestsellers.length} competitor best-sellers to copy` : ""}`
+          return (
+            <div key={`${a.market}|${a.category}`} className="attention-row" title={tip}>
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: "var(--orange)" }} />
+              <span className="attention-label text-[12.5px] shrink-0" style={{ color: "var(--text-dim)" }}>{a.kind === "rising" ? "Peak starting" : "Peak soon"}</span>
+              <span className="text-[14.5px] font-medium tracking-[-0.01em]" style={{ color: "var(--text)" }}>{a.category} · {a.market}</span>
+              <span className="text-[13px] min-w-0 truncate" style={{ color: "var(--text-muted)" }}>{a.why.replace(/\s*\([^)]*\)\s*$/, "")}</span>
+            </div>
+          )
+        })}
+        {list.length > 3 && <div className="attention-row text-[12.5px]" style={{ color: "var(--text-dim)" }}>+{list.length - 3} more on Seasons</div>}
+      </>
+    )
+  }
   return (
     <div className="glass rounded-2xl p-3 mb-4" style={{ border: "1px solid rgba(251,191,36,0.35)", background: "rgba(251,191,36,0.06)" }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
         <span className="text-[13.5px] font-semibold" style={{ color: "var(--orange)" }}>Peak starting · {list.length}</span>
       </div>
-      {list.slice(0, compact ? 4 : 20).map((a) => {
+      {list.slice(0, 20).map((a) => {
         const key = `${a.market}|${a.category}`
         return (
           <div key={key} className="py-1.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
@@ -67,7 +85,7 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
                 {a.competitorBestsellers.length ? `, ${a.competitorBestsellers.length} competitor best-sellers to copy` : ""}
               </span>
             </div>
-            {!compact && open === key && (
+            {open === key && (
               <div className="grid gap-3 md:grid-cols-2 mt-2 pl-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                 <div>
                   <div className="font-semibold mb-0.5" style={{ color: "var(--text)" }}>Push budget on (live in your store)</div>
@@ -91,7 +109,6 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
           </div>
         )
       })}
-      {compact && list.length > 4 && <div className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>+{list.length - 4} more on Seasons</div>}
     </div>
   )
 }

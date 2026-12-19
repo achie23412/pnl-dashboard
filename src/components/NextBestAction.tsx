@@ -16,6 +16,7 @@ export function NextBestAction() {
   const [today, setToday] = useState<string | null>(null)
   const [items, setItems] = useState<Item[] | null>(null)
   const [busy, setBusy] = useState(false)
+  const [why, setWhy] = useState(false)
 
   useEffect(() => {
     // The To-do list's last saved list first (instant), then today's fresh list
@@ -46,8 +47,8 @@ export function NextBestAction() {
   const next = open.find((t) => t.priority === "high") || open[0]
   if (!next) {
     return (
-      <div className="glass rounded-2xl card-pad mb-4 flex items-center gap-3">
-        <span className="text-[11.5px] font-medium px-2 py-[3px] rounded-full" style={{ background: "rgba(48,209,88,0.12)", color: "var(--green)" }}>● All clear</span>
+      <div className="attention-row">
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: "var(--green)" }} />
         <span className="text-[14px]" style={{ color: "var(--text-muted)" }}>Every must-do for today is done.</span>
       </div>
     )
@@ -77,33 +78,30 @@ export function NextBestAction() {
 
   const href = todoFixHref(next)
   const high = next.priority === "high"
+  const details = [next.why, next.fix].filter(Boolean).join(" · ")
   return (
-    <div
-      className="rounded-2xl card-pad mb-4 flex flex-col md:flex-row md:items-center gap-4"
-      style={{
-        background: high
-          ? "linear-gradient(135deg, rgba(255,69,58,0.14), rgba(255,69,58,0.04) 60%), var(--bg-card)"
-          : "linear-gradient(135deg, rgba(10,132,255,0.16), rgba(10,132,255,0.04) 60%), var(--bg-card)",
-        border: `1px solid ${high ? "rgba(255,69,58,0.28)" : "rgba(10,132,255,0.28)"}`,
-      }}
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 mb-1.5 min-w-0">
-          <span className="shrink-0 text-[11.5px] font-medium px-2 py-[3px] rounded-full" style={{ background: "rgba(48,209,88,0.12)", color: "var(--green)" }}>● Next best action</span>
-          {high && <span className="shrink-0 text-[11.5px] font-medium px-2 py-[3px] rounded-full" style={{ background: "rgba(255,69,58,0.14)", color: "var(--red)" }}>Urgent</span>}
-          <span className="text-[12px] truncate min-w-0 flex-1" title={next.source} style={{ color: "var(--text-dim)" }}>{next.source.split(/[:(]/)[0].trim()}{next.store ? ` · ${next.store}` : ""}</span>
-        </div>
-        <div className="text-[17px] font-medium tracking-[-0.015em]" style={{ color: "var(--text)" }}>{next.title}</div>
-        {(next.why || next.fix) && (
-          <div className="text-[13px] mt-1 line-clamp-2" style={{ color: "var(--text-muted)" }}>{[next.why, next.fix].filter(Boolean).join(" · ")}</div>
+    <div>
+      <div className="attention-row">
+        <span className="w-2 h-2 rounded-full shrink-0" title={high ? "Urgent" : undefined} style={{ background: high ? "var(--red)" : "var(--accent)" }} />
+        <span className="attention-label text-[12.5px] shrink-0" style={{ color: "var(--text-dim)" }}>Next best action</span>
+        <span className="text-[14.5px] font-medium tracking-[-0.01em] min-w-0" style={{ color: "var(--text)" }}>{next.title}</span>
+        {details && (
+          <button type="button" onClick={() => setWhy((w) => !w)} aria-expanded={why} className="text-[12.5px] shrink-0 hover:underline" style={{ color: "#64b5ff" }}>
+            {why ? "Hide" : "Why?"}
+          </button>
         )}
+        <div className="flex items-center gap-2 shrink-0 ml-auto">
+          {/* one place: To-do is in the menu, so no "See all" link here (owner, 17 Dec 2026) */}
+          <span className="text-[12.5px] px-2" style={{ color: "var(--text-dim)" }}>{open.length} open</span>
+          <Button variant="secondary" onClick={markDone} disabled={busy}>{busy ? "Saving…" : "Done"}</Button>
+          {href && <Button variant="primary" href={href}>Fix →</Button>}
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
-        {/* one place: To-do is in the menu, so no "See all" link here (owner, 17 Dec 2026) */}
-        <span className="text-[12.5px] px-2" style={{ color: "var(--text-dim)" }}>{open.length} open</span>
-        <Button variant="secondary" onClick={markDone} disabled={busy}>{busy ? "Saving…" : "Done"}</Button>
-        {href && <Button variant="primary" href={href}>Fix →</Button>}
-      </div>
+      {why && (
+        <div className="text-[13px] leading-relaxed max-w-4xl" style={{ color: "var(--text-muted)", padding: "0 var(--space-card) 14px calc(var(--space-card) + 22px)" }}>
+          {details} <span style={{ color: "var(--text-dim)" }}>({next.source.split(/[:(]/)[0].trim()})</span>
+        </div>
+      )}
     </div>
   )
 }

@@ -7,6 +7,12 @@ One look, one way of working, one voice on every page.
   pills, coloured numbers (ROAS and refund rate green, COGS orange), and the menu with the D tile, blue icons, blue active row
   and the stores / updates box. A flat grey version was tried on 19 Dec and turned down: don't restyle without showing it first.
 - New parts use the same blocks and colours. Show store names with `storeLabel()` ("Lumé", not "LUMEGLASSES").
+- Calm (owner, 19 Dec 2026: "even more calm, clear", approved from before/after pictures):
+  - Warnings on Home are one `.attention` card, one line each with a coloured dot; the reason opens with "Why?". No red or
+    orange filled boxes. The numbers come before everything else.
+  - A number is shown once per page. Big amounts in whole euros, cents on hover (`exact` on `StatTile`); AOV keeps its cents.
+  - In a table, colour is only for what needs a look: ROAS, net profit, COGS over 35%, refunds over 5%. The rest is grey or white.
+  - Headings in normal letters. Small grey text uses `--text-dim` / `--text-muted`, never darker.
 
 ## Page layout
 - Page title = the sidebar label exactly; breadcrumb = "Section → Title" (e.g. "Finance → COGS Invoices").

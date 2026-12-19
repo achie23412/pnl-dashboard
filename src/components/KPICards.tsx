@@ -65,21 +65,25 @@ function KPICard({
   sub,
   valueColor,
   delta,
+  exact,
 }: {
   title: string
   icon: React.ReactNode
   value: string
+  exact?: string
   sub?: string
   valueColor: string
   accentColor?: string
   delta?: React.ReactNode
 }) {
   // Numbers only: no link to another page (owner, 17 Dec 2026: "all same buttons but different places"; the menu has them)
-  return <StatTile title={title} icon={icon} value={value} valueColor={valueColor} subHtml={sub} delta={delta} />
+  return <StatTile title={title} icon={icon} value={value} valueColor={valueColor} subHtml={sub} delta={delta} exact={exact} />
 }
 
+const eurExact = (n: number) => `${n < 0 ? "−" : ""}€${fmt(Math.abs(n), 2)}`
+
 // The bright hero card (net profit), like a "total balance" card
-function HeroCard({ data, cmp, prevData, txnLabel, cmpLabel }: { data: KPIData; cmp: KPIData; prevData?: KPIData | null; txnLabel: string; cmpLabel?: string }) {
+function HeroCard({ data, cmp, prevData, txnLabel, cmpLabel, cmpTitle }: { data: KPIData; cmp: KPIData; prevData?: KPIData | null; txnLabel: string; cmpLabel?: string; cmpTitle?: string }) {
   const margin = data.revenue > 0 ? (data.profit / data.revenue) * 100 : 0
   const chip = "text-[12px] font-medium px-2.5 py-[3px] rounded-full whitespace-nowrap"
   return (
@@ -90,13 +94,12 @@ function HeroCard({ data, cmp, prevData, txnLabel, cmpLabel }: { data: KPIData; 
         <span className="text-[15px] font-medium tracking-[-0.01em]">Net profit</span>
       </div>
       <div className="relative z-[1] pt-5">
-        <BigNumber value={`${data.profit < 0 ? "−" : ""}€${fmt(Math.abs(data.profit), 2)}`} className="block text-[clamp(40px,4vw,60px)]" />
+        <span title={eurExact(data.profit)}><BigNumber value={`${data.profit < 0 ? "−" : ""}€${fmt(Math.abs(data.profit))}`} className="block text-[clamp(40px,4vw,60px)]" /></span>
         <div className="flex flex-wrap items-center gap-2 mt-2.5">
           <Delta current={cmp.profit} previous={prevData?.profit ?? null} onHero />
-          {prevData && cmpLabel && <span className="text-[12px] opacity-60">{cmpLabel}</span>}
+          {!!prevData?.profit && cmpLabel && <span className="text-[12px] opacity-70" title={cmpTitle}>{cmpLabel}</span>}
           <span className={chip} style={{ background: "rgba(255,255,255,0.8)" }}>{margin.toFixed(1)}% margin</span>
-          <span className={chip} style={{ background: "rgba(255,255,255,0.8)" }}>€{fmt(data.revenue)} revenue</span>
-          {txnLabel && <span className="text-[12px] opacity-60 ml-auto" dangerouslySetInnerHTML={{ __html: txnLabel.replace(/^ · /, "") }} />}
+          {txnLabel && <span className="text-[12px] opacity-70 ml-auto" dangerouslySetInnerHTML={{ __html: txnLabel.replace(/^ · /, "") }} />}
         </div>
       </div>
     </div>
@@ -108,12 +111,14 @@ export function KPICards({
   cmpData,
   prevData,
   cmpLabel,
+  cmpTitle,
   includeTxnFees,
 }: {
   data: KPIData
   cmpData?: KPIData // the numbers the deltas compare (full days only while the range is still running)
   prevData?: KPIData | null
-  cmpLabel?: string // e.g. "vs the 29 days before (full days)"
+  cmpLabel?: string // e.g. "vs previous 29 days"
+  cmpTitle?: string // how the comparison works (hover)
   includeTxnFees?: boolean
 }) {
   const c = cmpData || data
@@ -136,12 +141,13 @@ export function KPICards({
 
   return (
     <div className="grid grid-cols-2 gap-std kpi-hero-grid">
-      <HeroCard data={data} cmp={c} prevData={prevData} txnLabel={txnLabel} cmpLabel={cmpLabel} />
+      <HeroCard data={data} cmp={c} prevData={prevData} txnLabel={txnLabel} cmpLabel={cmpLabel} cmpTitle={cmpTitle} />
       <KPICard
         title="Revenue"
         icon={ICONS.revenue}
-        value={`€${fmt(data.revenue, 2)}`}
-        sub={`${fmt(data.orders)} orders · €${fmt(data.orders > 0 ? data.revenue / data.orders : 0)}/order`}
+        value={`€${fmt(data.revenue)}`}
+        exact={eurExact(data.revenue)}
+        sub={`${fmt(data.orders)} orders`}
         valueColor="var(--text)"
         accentColor="#4E6AA7"
         delta={<Delta current={c.revenue} previous={prevData?.revenue ?? null} label={cmpLabel} />}
@@ -149,8 +155,9 @@ export function KPICards({
       <KPICard
         title="Ad spend"
         icon={ICONS.spend}
-        value={`€${fmt(data.spend, 2)}`}
-        sub={`ROAS ${data.roas.toFixed(2)}x`}
+        value={`€${fmt(data.spend)}`}
+        exact={eurExact(data.spend)}
+        sub={data.revenue > 0 ? `${((data.spend / data.revenue) * 100).toFixed(1)}% of revenue` : undefined}
         valueColor="var(--text)"
         accentColor="#E8456B"
         delta={<Delta current={c.spend} previous={prevData?.spend ?? null} label={cmpLabel} invert />}
@@ -159,7 +166,7 @@ export function KPICards({
         title="AOV"
         icon={ICONS.aov}
         value={`€${fmt(data.orders > 0 ? data.revenue / data.orders : 0, 2)}`}
-        sub={`Average order value · €${fmt(data.revenue)} ÷ ${fmt(data.orders)} orders`}
+        sub="Average per order"
         valueColor="var(--text)"
         accentColor="#4E6AA7"
         delta={c.orders > 0 && prevData && prevData.orders > 0 ? <Delta current={c.revenue / c.orders} previous={prevData.revenue / prevData.orders} label={cmpLabel} /> : undefined}
@@ -169,7 +176,7 @@ export function KPICards({
         icon={ICONS.roas}
         value={`${data.roas.toFixed(2)}x`}
         sub={be > 0
-          ? `Break-even: ${be.toFixed(2)}x · ${data.roas >= be ? "Above break-even" : data.roas >= 1 ? "Break-even zone" : "Below break-even"}`
+          ? `Break-even ${be.toFixed(2)}x`
           : data.roas >= 1 ? "Break-even zone" : "Below break-even"}
         valueColor={roasColor}
         accentColor={roasColor === "var(--green)" ? "#30d158" : roasColor === "var(--orange)" ? "#D4903A" : "#ff453a"}
@@ -179,7 +186,7 @@ export function KPICards({
         title="Refund rate"
         icon={ICONS.refund}
         value={`${data.refundRate.toFixed(1)}%`}
-        sub={`€${fmt(data.refundAmount)} refunded · Target <5%`}
+        sub={`€${fmt(data.refundAmount)} refunded`}
         valueColor={refundColor}
         accentColor={refundColor === "var(--green)" ? "#30d158" : "#ff453a"}
         delta={<Delta current={c.refundRate} previous={prevData?.refundRate ?? null} label={cmpLabel} invert />}
@@ -189,7 +196,7 @@ export function KPICards({
         icon={ICONS.cvr}
         value={data.cvr !== null ? `${data.cvr.toFixed(2)}%` : "—"}
         sub={data.cvr !== null
-          ? `Orders ÷ ${fmt(data.sessions)} visits (bots not counted)`
+          ? `${fmt(data.sessions)} visits`
           : "No Shopify visits yet. They come with the daily update."}
         valueColor="var(--text)"
         accentColor="#8B6BB0"
@@ -198,8 +205,9 @@ export function KPICards({
       <KPICard
         title="COGS"
         icon={ICONS.cogs}
-        value={`€${fmt(data.cogs + data.estCogs, 2)}`}
-        sub={`${data.cogsPercent.toFixed(1)}% of revenue · <span style="color:${confColor}">${confLabel}</span>${estLabel}`}
+        value={`€${fmt(data.cogs + data.estCogs)}`}
+        exact={eurExact(data.cogs + data.estCogs)}
+        sub={`${data.cogsPercent.toFixed(1)}% of revenue${data.cogsConfidence === "actual" ? "" : ` · <span style="color:${confColor}">${confLabel}</span>`}${estLabel}`}
         valueColor="var(--orange)"
         accentColor="#D4903A"
         delta={prevData && c.revenue > 0 && prevData.revenue > 0 ? <Delta current={c.cogsPercent} previous={prevData.cogsPercent} label={cmpLabel ? `COGS % of revenue ${cmpLabel}` : undefined} invert /> : undefined}

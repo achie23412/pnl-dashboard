@@ -13,8 +13,8 @@
   --border: rgba(255, 255, 255, 0.06);
   --border-light: rgba(255, 255, 255, 0.12);
   --text: #f5f5f7;
-  --text-muted: rgba(235, 235, 245, 0.62);
-  --text-dim: rgba(235, 235, 245, 0.38);
+  --text-muted: rgba(235, 235, 245, 0.7);
+  --text-dim: rgba(235, 235, 245, 0.54);
   --green: #30d158;
   --red: #ff453a;
   --orange: #ff9f0a;
@@ -122,7 +122,6 @@ tr.row-hover:hover {
 .stat-card:hover {
   background: var(--bg-card-hover);
   border-color: var(--border-light);
-  transform: translateY(-2px);
 }
 
 /* Animated loading pulse */
@@ -266,6 +265,8 @@ a {
   .kpi-hero-grid > :nth-child(n+4) { grid-column: span 4; }
 }
 
+@media (max-width: 1023px) { .kpi-hero-grid > :last-child { grid-column: 1 / -1; } } /* 2 per row: no hole next to the last card */
+
 /* Hero card: the one bright card per page (light-blue glass, dark text) */
 .hero-card {
   background: var(--hero-gradient);
@@ -319,6 +320,12 @@ a {
 @media (min-width: 3400px) { :root { --ui-zoom: 1.75; } }
 .page-pad, .side-nav { zoom: var(--ui-zoom); }
 @media (min-width: 768px) { .main-offset { margin-left: calc(var(--sidebar-w) * var(--ui-zoom)); } }
+
+/* One quiet card with a line per warning (Home): nothing to say = no card */
+.attention:empty { display: none; }
+.attention > * + * { border-top: 1px solid var(--border); }
+.attention-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px var(--space-card); min-height: 52px; }
+@media (min-width: 768px) { .attention-label { width: 116px; } }
 
 /* Table header row: light band, normal letters (was small capitals) */
 th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }

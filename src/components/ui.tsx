@@ -232,10 +232,12 @@ export function StatTile({
   subHtml,
   delta,
   href,
+  exact,
 }: {
   title: string
   icon?: React.ReactNode
   value: string
+  exact?: string // the amount with cents, shown on hover
   valueColor?: string
   sub?: React.ReactNode
   subHtml?: string // trusted HTML from our own code (coloured bits in the note)
@@ -249,10 +251,10 @@ export function StatTile({
           {icon ?? (() => { const n = autoIconName(title); return n ? <IconChip name={n} color={valueColor && !valueColor.startsWith("var(--text") ? valueColor : "#4da3ff"} /> : null })()}
           <span className="text-[15px] tracking-[-0.01em] truncate" style={{ color: "var(--text)" }}>{title}</span>
         </div>
-        {delta && <span className="shrink-0">{delta}</span>}
+        {delta && <span className="shrink-0 hidden sm:block">{delta}</span>}
         {href && <CardArrow />}
       </div>
-      <div className="pt-5">
+      <div className="pt-5" title={exact}>
         <BigNumber value={value} className="block text-[clamp(26px,2.1vw,32px)]" style={{ color: valueColor || "var(--text)" }} />
         {(sub || subHtml) && <div className="flex items-start gap-2 mt-2.5">
           {subHtml ? (
@@ -261,6 +263,8 @@ export function StatTile({
             <span className="text-[12px] leading-[17px] line-clamp-2" style={{ color: "var(--text-dim)" }}>{sub}</span>
           ) : null}
         </div>}
+        {/* Phone: the change goes under the number, so the title is never cut off */}
+        {delta && <div className="sm:hidden mt-2">{delta}</div>}
       </div>
     </>
   )

@@ -1,9 +1,9 @@
 "use client"
-// Main Hub trend card: one big number, its change vs the period before, a chart with the
-// period before drawn faintly behind it, and a row that splits the number into its parts.
+// Main Hub trend card: a chart with the period before drawn faintly behind it, and a row that splits the
+// number into its parts. The totals themselves are in the number cards above, so they aren't repeated here.
 import { useState } from "react"
 import { Area, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid } from "recharts"
-import { BigNumber, DeltaPill, Panel } from "@/components/ui"
+import { DeltaPill, Panel } from "@/components/ui"
 
 export type TrendMetric = "profit" | "revenue" | "spend"
 export type TrendDay = { date: string; profit: number; revenue: number; spend: number; orders: number }
@@ -40,9 +40,6 @@ export function TrendCard({
   to,
   prevFrom,
   prevTo,
-  cmpTo,
-  cmpLabel,
-  extra,
   splits,
 }: {
   days: TrendDay[]
@@ -51,9 +48,6 @@ export function TrendCard({
   to: string
   prevFrom: string
   prevTo: string
-  cmpTo: string // last day that counts for the change (yesterday while the range is still running)
-  cmpLabel: string
-  extra: Record<TrendMetric, string> // small grey pill next to the change, e.g. "15.7% margin"
   splits: Record<TrendMetric, { title: string; items: SplitItem[] }>
 }) {
   const [metric, setMetric] = useState<TrendMetric>("profit")
@@ -72,9 +66,6 @@ export function TrendCard({
   }))
 
   const total = days.reduce((a, d) => a + d[metric], 0)
-  const cmpTotal = days.filter((d) => d.date <= cmpTo).reduce((a, d) => a + d[metric], 0)
-  const prevTotal = prevDays.reduce((a, d) => a + d[metric], 0)
-  const pct = showPrev && prevTotal !== 0 ? ((cmpTotal - prevTotal) / Math.abs(prevTotal)) * 100 : null
   const color = metric === "profit" ? (total >= 0 ? "#30d158" : "#ff453a") : metric === "spend" ? "#ff6482" : "#0a84ff"
   const last = data.length - 1
   const split = splits[metric]
@@ -98,20 +89,7 @@ export function TrendCard({
   )
 
   return (
-    <Panel title="Trend" sub={`${dayLabel(from)} – ${dayLabel(to)}${showPrev ? " · dotted line = the period before" : ""}`} right={tabs}>
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2 mb-4">
-        <BigNumber value={eur(total)} className="text-[clamp(30px,2.6vw,42px)]" style={{ color: metric === "profit" && total < 0 ? "var(--red)" : "var(--text)" }} />
-        <div className="flex flex-wrap items-center gap-2 pb-1.5">
-          <Change pct={pct} good={m.good} />
-          {pct !== null && <span className="text-[12px]" style={{ color: "var(--text-dim)" }}>{cmpLabel}</span>}
-          {extra[metric] && (
-            <span className="text-[11.5px] font-medium px-2 py-[3px] rounded-full" style={{ background: "rgba(48,209,88,0.12)", color: "var(--green)" }}>
-              {extra[metric]}
-            </span>
-          )}
-        </div>
-      </div>
-
+    <Panel title="Trend" icon={false} sub={`${dayLabel(from)} – ${dayLabel(to)}${showPrev ? " · dotted = period before" : ""}`} right={tabs}>
       <div style={{ height: "clamp(200px, 22vw, 300px)" }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
@@ -161,7 +139,7 @@ export function TrendCard({
 
       {split.items.length > 0 && (
         <div className="mt-4 pt-4" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] mb-3" style={{ color: "var(--text-dim)" }}>{split.title}</div>
+          <div className="text-[13px] mb-3" style={{ color: "var(--text-dim)" }}>{split.title}</div>
           <div className="grid gap-std" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
             {split.items.map((it) => (
               <div key={it.label} className="min-w-0">

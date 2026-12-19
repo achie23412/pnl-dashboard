@@ -449,20 +449,20 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
       }}
     >
       <div
-        className="w-5 h-5 rounded flex items-center justify-center text-[9.5px] font-bold"
+        className="w-7 h-7 rounded-[8px] flex items-center justify-center text-[10.5px] font-bold shrink-0"
         style={{ background: "var(--accent)", color: "#fff" }}
       >
         All
       </div>
       <div>
-        <div className="text-[11.5px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
-        <div className="text-[9.5px]" style={{ color: "var(--text-dim)" }}>
-          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live` : "Loading…"}
+        <div className="text-[12.5px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
+        <div className="text-[11px] leading-[15px]" style={{ color: "var(--text-dim)" }}>
+          {s ? `${n(s.live)} live of ${n(s.products)}` : "Loading…"}
           {s && s.disapproved > 0 && (
             <>
-              {" · "}
+              <br />
               <Link href="/gmc-health" className="underline" style={{ color: "var(--red)" }} title="Open GMC Health to fix these products">
-                {n(s.disapproved)} disapproved product{s.disapproved === 1 ? "" : "s"}
+                {n(s.disapproved)} disapproved
               </Link>
             </>
           )}
@@ -482,6 +482,7 @@ export function NavBar() {
   const enterWaiting = useRef(false) // Enter pressed before the results were in
   // Folded menu: icons only, the choice is kept on this computer (the look itself is in globals.css, data-menu)
   const [folded, setFolded] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false) // the updates box: one line, details on click
   useEffect(() => { setFolded(document.documentElement.dataset.menu === "folded") }, [])
   const fold = (on: boolean) => {
     setFolded(on)
@@ -817,6 +818,7 @@ export function NavBar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found])
 
+  const lastSync = Date.parse(laneAt.shopify || lastRefresh || "") || 0
   if (pathname === "/login") return null
 
   // All sections always open; the search box filters pages by name, section and keywords.
@@ -1074,41 +1076,55 @@ export function NavBar() {
             border: "1px solid rgba(255,255,255,0.05)",
           }}
         >
-          {lastRefresh && (
-            <div className="flex items-center gap-1.5 text-[10.5px]" title={canSync ? "Last data update. Shopify, ads, COGS, sessions and GMC update every 10 minutes while the dashboard is open. When it is closed: every hour." : "Last data update. Data updates every hour."}>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={syncing ? "#64b5ff" : "var(--text-dim)"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
-              <span style={{ color: "var(--text-dim)" }}>
-                {syncing
-                  ? "Syncing…"
-                  : new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}
-              </span>
-            </div>
-          )}
-          {live && lastRead && (
-            <div className="flex items-center gap-1.5 text-[10.5px]" title="When this page last loaded its data. Open pages reload every 3 minutes and right after any save.">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
-              <span style={{ color: "var(--text-dim)" }}>Page loaded {ago(now - lastRead)}</span>
-            </div>
-          )}
-          {canSync && Object.keys(laneAt).length > 0 && (
-            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[9.5px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Last update per source. While the dashboard is open: Shopify every 3 min, Google Ads every 5 min, GMC every 10 min.">
-              {([["shopify", "Shop"], ["google", "Ads"], ["gmc", "GMC"]] as const)
-                .filter(([k]) => laneAt[k])
-                .map(([k, label]) => (
-                  <span key={k} className="flex items-center gap-1">
-                    <span className="w-1 h-1 rounded-full" style={{ background: "#30d158" }} />
-                    {label} {ago(now - Date.parse(laneAt[k]))}
+          {/* One quiet line; the sources and times open on click. Something wrong with an automation always shows. */}
+          <button type="button" onClick={() => setSyncOpen((o) => !o)} aria-expanded={syncOpen} title="When each source was last updated"
+            className="w-full flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: syncing ? "#64b5ff" : lastSync && now - lastSync > 90 * 60_000 ? "var(--orange)" : "#30d158" }} />
+            <span className="truncate">
+              {syncing ? "Updating…" : lastSync ? `Updated ${ago(now - lastSync)}` : "Updates"}
+            </span>
+            <svg className="ml-auto shrink-0" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: syncOpen ? "rotate(180deg)" : undefined }}><polyline points="6 9 12 15 18 9" /></svg>
+          </button>
+          {syncOpen && (
+            <>
+              {lastRefresh && (
+                <div className="flex items-center gap-1.5 text-[10.5px]" title={canSync ? "Last data update. Shopify, ads, COGS, sessions and GMC update every 10 minutes while the dashboard is open. When it is closed: every hour." : "Last data update. Data updates every hour."}>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={syncing ? "#64b5ff" : "var(--text-dim)"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+                  <span style={{ color: "var(--text-dim)" }}>
+                    {syncing
+                      ? "Syncing…"
+                      : new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}
                   </span>
-                ))}
-            </div>
+                </div>
+              )}
+              {live && lastRead && (
+                <div className="flex items-center gap-1.5 text-[10.5px]" title="When this page last loaded its data. Open pages reload every 3 minutes and right after any save.">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+                  <span style={{ color: "var(--text-dim)" }}>Page loaded {ago(now - lastRead)}</span>
+                </div>
+              )}
+              {canSync && Object.keys(laneAt).length > 0 && (
+                <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10.5px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Last update per source. While the dashboard is open: Shopify every 3 min, Google Ads every 5 min, GMC every 10 min.">
+                  {([["shopify", "Shop"], ["google", "Ads"], ["gmc", "GMC"]] as const)
+                    .filter(([k]) => laneAt[k])
+                    .map(([k, label]) => (
+                      <span key={k} className="flex items-center gap-1">
+                        <span className="w-1 h-1 rounded-full" style={{ background: "#30d158" }} />
+                        {label} {ago(now - Date.parse(laneAt[k]))}
+                      </span>
+                    ))}
+                </div>
+              )}
+            </>
           )}
           {canSync && autos && autos.some((a) => a.state !== "never") && (() => {
             const bad = autos.filter((a) => a.state === "failed" || a.state === "late")
             const at = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }) : "")
             const word = { ok: "OK", failed: "FAILED", late: "didn't run", running: "running now", never: "no run recorded yet" } as const
             const tip = autos.map((a) => `${a.label} (${a.when}): ${word[a.state]}${a.ran_at ? `, last run ${at(a.ran_at)}` : ""}${a.state === "failed" && a.error ? ` · ${a.error.slice(0, 120)}` : ""}`).join("\n")
+            if (!bad.length && !syncOpen) return null // all fine: no extra line
             return (
-              <Link href="/todos" title={tip} className="flex items-center gap-1 text-[9.5px] hover:underline" style={{ color: bad.length ? "#ff6961" : "var(--text-dim)" }}>
+              <Link href="/todos" title={tip} className="flex items-center gap-1 text-[10.5px] hover:underline" style={{ color: bad.length ? "#ff6961" : "var(--text-dim)" }}>
                 <span className="w-1 h-1 rounded-full" style={{ background: bad.length ? "#ff6961" : "#30d158" }} />
                 {bad.length ? `${bad.length} automation${bad.length === 1 ? "" : "s"} need${bad.length === 1 ? "s" : ""} a look` : `Automations OK (${autos.filter((a) => a.state !== "never").length} of ${autos.length} checked)`}
               </Link>

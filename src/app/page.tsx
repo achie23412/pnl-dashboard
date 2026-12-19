@@ -67,10 +67,10 @@ type RoasAlert = {
 // loss = last 3 days below break-even ROAS (losing money)
 // thin = above break-even but less than 20% headroom
 // ok   = dropped, but still comfortably profitable
-const ALERT_TONE: Record<RoasAlert["severity"], { color: string; bg: string; border: string; label: string }> = {
-  loss: { color: "var(--red)", bg: "rgba(255,69,58,0.1)", border: "rgba(255,69,58,0.25)", label: "below break-even, losing money" },
-  thin: { color: "var(--orange)", bg: "rgba(255,159,10,0.1)", border: "rgba(255,159,10,0.25)", label: "close to break-even" },
-  ok: { color: "#94a3b8", bg: "rgba(148,163,184,0.07)", border: "rgba(148,163,184,0.18)", label: "still profitable" },
+const ALERT_TONE: Record<RoasAlert["severity"], { color: string; label: string }> = {
+  loss: { color: "var(--red)", label: "below break-even, losing money" },
+  thin: { color: "var(--orange)", label: "close to break-even" },
+  ok: { color: "#94a3b8", label: "still profitable" },
 }
 
 export default function Dashboard() {
@@ -193,7 +193,8 @@ export default function Dashboard() {
   const cmpTo = live ? yesterdayStr : dateTo
   const [prevFrom, prevTo] = getPreviousRange(dateFrom, cmpTo)
   const showComparison = preset !== "today" && preset !== "all_time"
-  const cmpLabel = `vs the ${Math.round((Date.parse(prevTo) - Date.parse(prevFrom)) / 86400000) + 1} days before${live ? " (full days)" : ""}`
+  const cmpLabel = `vs previous ${Math.round((Date.parse(prevTo) - Date.parse(prevFrom)) / 86400000) + 1} days`
+  const cmpTitle = live ? "Full days only: today is still running, so it is not in the comparison" : undefined
 
   // Supplier order costs (ShipGoods / USAdrop) per store per day for the last 31 days of the range (same source as Daily Report)
   const cogsRange = (from: string, to: string) => {
@@ -565,7 +566,7 @@ export default function Dashboard() {
     const other = (x: KPIData) => x.refundAmount + (x.txnFees || 0) + (x.mediaBuyerFees || 0)
     return {
       profit: store === "Overall"
-        ? { title: "Net profit per store", items: perStore.map((x) => ({ label: storeLabel(x.s), value: x.k.profit, pct: pct(x.c.profit, x.p?.profit), good: "up" as const, color: STORE_COLORS[x.s] })) }
+        ? { title: "", items: [], change: Object.fromEntries(perStore.map((x) => [x.s, pct(x.c.profit, x.p?.profit)])) } // per store: in the store cards below
         : { title: "Where the money goes", items: [
             { label: "Revenue", value: k.revenue, pct: pct(c.revenue, p?.revenue), good: "up" as const },
             { label: "Ad spend", value: k.spend, pct: pct(c.spend, p?.spend), good: "down" as const },
@@ -592,20 +593,20 @@ export default function Dashboard() {
           <div className="text-[12px] mb-1" style={{ color: "var(--text-dim)" }}>Home</div>
           <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>{greeting()} boss👋</h1>
           <div className="text-[13px] mt-1" style={{ color: "var(--text-muted)" }}>
-            Here&apos;s what&apos;s happening {store === "Overall" ? "across your stores" : `at ${storeLabel(store)}`}
-            <span style={{ color: "var(--text-dim)" }}>{lastRefresh ? ` · Last data refresh ${new Date(lastRefresh).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
+            {store === "Overall" ? "All stores" : storeLabel(store)}
+            <span style={{ color: "var(--text-dim)" }}>{lastRefresh ? ` · updated ${new Date(lastRefresh).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
           </div>
         </div>
         {/* Page-wide controls in one place, right of the title (owner, 17 Dec 2026): the fees switch sat above the cards */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 mr-1">
-            <span className="text-[10.5px] uppercase tracking-wider font-medium" style={{ color: "var(--text-dim)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (the % of ad spend set per store in Store Settings, from its start date)">Fees (profit sheet)</span>
+            <span className="text-[12.5px]" style={{ color: "var(--text-muted)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (the % of ad spend set per store in Store Settings, from its start date)">Include fees</span>
             <button
               onClick={() => setIncludeTxnFees(!includeTxnFees)}
               className="relative w-7 h-4 rounded-full transition-all"
               style={{ background: includeTxnFees ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)" }}
               aria-pressed={includeTxnFees}
-              aria-label="Fees (profit sheet)"
+              aria-label="Include fees"
             >
               <span
                 className="absolute top-[2px] left-[2px] w-3 h-3 rounded-full transition-transform"
@@ -631,8 +632,6 @@ export default function Dashboard() {
       </div>
       <PageGuide />
 
-      <NextBestAction />
-
       <FixBanner onApply={(ctx) => {
         if (ctx.store) {
           const match = STORES.find((s) => s === ctx.store)
@@ -643,7 +642,10 @@ export default function Dashboard() {
       {/* No "ShipGoods billed above the quote" banner (owner, 17 Dec 2026: "these should be sent automatic in slack WHY DOES
           IT EVEN SHOW ME"): overpaid orders go to #supplier-payments by themselves; only a failed post is a to-do */}
 
-      <HomePeakAlerts />
+      <div className="attention glass rounded-2xl mb-4">
+        <NextBestAction />
+        <HomePeakAlerts />
+      </div>
 
       <div className="mb-4">
         <StoreTabs active={store} onChange={setStore} />
@@ -676,11 +678,11 @@ export default function Dashboard() {
             </div>
           )}
 
-          <TodayCard store={store} rates={rates} />
-
           <div className="mb-4">
-            <KPICards data={kpi} cmpData={cmpKpi} prevData={showComparison ? prevKpi : null} cmpLabel={cmpLabel} includeTxnFees={includeTxnFees} />
+            <KPICards data={kpi} cmpData={cmpKpi} prevData={showComparison ? prevKpi : null} cmpLabel={cmpLabel} cmpTitle={cmpTitle} includeTxnFees={includeTxnFees} />
           </div>
+
+          <TodayCard store={store} rates={rates} />
 
           <div className="mb-4">
             <TrendCard
@@ -690,19 +692,12 @@ export default function Dashboard() {
               to={dateTo > todayStr ? todayStr : dateTo}
               prevFrom={prevFrom}
               prevTo={prevTo}
-              cmpTo={cmpTo}
-              cmpLabel={cmpLabel}
-              extra={{
-                profit: kpi.revenue > 0 ? `${((kpi.profit / kpi.revenue) * 100).toFixed(1)}% margin` : "",
-                revenue: `${kpi.orders.toLocaleString("en-US")} orders`,
-                spend: kpi.spend > 0 ? `ROAS ${kpi.roas.toFixed(2)}x` : "",
-              }}
               splits={trendSplits}
             />
           </div>
 
           {visibleAlerts.length > 0 && (
-            <div className="space-y-2 mb-4">
+            <div className="attention glass rounded-2xl mb-4">
               {visibleAlerts.map((a) => {
                 const tone = ALERT_TONE[a.severity]
                 const be = Number.isFinite(a.breakevenRoas) ? `${a.breakevenRoas.toFixed(2)}x` : "n/a"
@@ -710,8 +705,6 @@ export default function Dashboard() {
                 return (
                   <div
                     key={a.store}
-                    className="rounded-xl"
-                    style={{ background: tone.bg, border: `1px solid ${tone.border}` }}
                   >
                   <div
                     role="button"
@@ -725,16 +718,14 @@ export default function Dashboard() {
                       }
                     }}
                     title={isOpen ? "Hide details" : "Show why this happened"}
-                    className="pl-4 pr-2 py-2 flex items-center gap-2 cursor-pointer"
+                    className="attention-row cursor-pointer" style={{ flexWrap: "nowrap" }}
                   >
-                    <svg className="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={tone.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" /><polyline points="17 18 23 18 23 12" />
-                    </svg>
-                    <span className="text-[12.5px] font-medium flex-1" style={{ color: tone.color }}>
-                      {storeLabel(a.store)}: ROAS down {a.drop.toFixed(0)}%. Last 3 days {a.recentRoas.toFixed(2)}x, the 7 days before {a.baselineRoas.toFixed(2)}x
-                      <span style={{ opacity: 0.75 }}> · {tone.label} (break-even {be})</span>
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: tone.color }} />
+                    <span className="text-[14px] flex-1 min-w-0" style={{ color: "var(--text)" }} title={`Last 3 days ${a.recentRoas.toFixed(2)}x, the 7 days before ${a.baselineRoas.toFixed(2)}x, break-even ${be}`}>
+                      {storeLabel(a.store)}: ROAS down {a.drop.toFixed(0)}% to {a.recentRoas.toFixed(2)}x
+                      <span style={{ color: "var(--text-dim)" }}> · {tone.label} (break-even {be})</span>
                     </span>
-                    <span className="shrink-0 text-[11.5px] flex items-center gap-1" style={{ color: tone.color, opacity: 0.8 }}>
+                    <span className="shrink-0 text-[12.5px] flex items-center gap-1" style={{ color: "#64b5ff" }}>
                       {isOpen ? "Hide" : "Why?"}
                       <svg
                         width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
@@ -751,7 +742,7 @@ export default function Dashboard() {
                       aria-label={`Hide ${a.store} alert`}
                       title="Hide for today"
                       className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center transition-opacity opacity-60 hover:opacity-100"
-                      style={{ color: tone.color }}
+                      style={{ color: "var(--text-muted)" }}
                     >
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                         <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -781,15 +772,15 @@ export default function Dashboard() {
 
           {store === "Overall" && storeKPIs.length > 0 && (
             <div className="mb-4">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2.5" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[15px] font-medium tracking-[-0.01em] mt-6 mb-3" style={{ color: "var(--text)" }}>
                 Compare stores
               </div>
-              <StoreComparison stores={storeKPIs} />
+              <StoreComparison stores={storeKPIs} change={"change" in trendSplits.profit ? trendSplits.profit.change : undefined} />
             </div>
           )}
 
           <div className="mb-4">
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2.5" style={{ color: "var(--text-dim)" }}>
+            <div className="text-[15px] font-medium tracking-[-0.01em] mt-6 mb-3" style={{ color: "var(--text)" }}>
               Day by day
             </div>
             <DailyTable data={dailyBriefing} />

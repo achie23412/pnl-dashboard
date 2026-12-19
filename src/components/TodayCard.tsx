@@ -16,7 +16,7 @@ function Compare({ label, value, pct, before, title }: { label: string; value: s
   return (
     <div className="min-w-0" title={title}>
       <div className="text-[13px]" style={{ color: "var(--text-muted)" }}>{label}</div>
-      <div className="flex items-center gap-2 mt-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mt-1.5">
         <BigNumber value={value} className="text-[30px]" />
         {pct !== null && Math.abs(pct) >= 0.5 && <DeltaPill pct={pct} good={pct > 0} />}
       </div>
