@@ -87,7 +87,7 @@ export function GmcScanner() {
       type="button"
       onClick={() => setMode(m)}
       className="px-3 py-1 rounded-md text-[11.5px] font-semibold"
-      style={{ background: mode === m ? "rgba(10,132,255,0.22)" : "transparent", color: mode === m ? "#cfe6ff" : "var(--text-dim)" }}
+      style={{ background: mode === m ? "rgba(79,143,230,0.22)" : "transparent", color: mode === m ? "#cfe0f7" : "var(--text-dim)" }}
     >
       {label}
     </button>
@@ -185,7 +185,7 @@ export function GmcScanner() {
                         {x.message}
                       </div>
                       <div style={{ color: "var(--text-muted)" }}>Fix: {x.fix}</div>
-                      <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>Source: {x.source}</div>
+                      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Source: {x.source}</div>
                     </div>
                   </div>
                 ))}

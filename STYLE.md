@@ -2,6 +2,18 @@
 
 One look, one way of working, one voice on every page.
 
+## Look (owner, 19 Dec 2026: "unslop": it must not look AI-made)
+- One grey ramp (page #111112, card #19191b, raised #232325), one blue, and colour only where it says something: red = act,
+  amber = check, green = good. Costs, counts and normal values are plain text. Use the variables in `globals.css`, no new hex.
+- No gradients, glows, blur, hover-lift, coloured boxes around a message, or tiles behind icons. A card is a lighter grey
+  with a thin line.
+- Never capital-letter labels; sentence case, 12px or bigger. Weights 400 and 500, 600 only inside dense lists.
+- Corners: card 16, button and field 8, tag 6. Round only for dots, switches and avatars.
+- One light card in the whole dashboard: net profit on Home. Don't add a second one.
+- Charts: `STORE_COLORS` / `CHANNEL_COLORS` only (checked for colour-blind readers), no vertical grid lines, dates as
+  "19 Dec". Show the store name with `storeLabel()` ("Lumé", not "LUMEGLASSES").
+- The rules come from the free "unslop" skill by Damir Sokolovsky (@heydamir, CC BY 4.0), applied to our own pages.
+
 ## Page layout
 - Page title = the sidebar label exactly; breadcrumb = "Section → Title" (e.g. "Finance → COGS Invoices").
 - Every page uses `PageShell` (breadcrumb, title, one-sentence description, up to 5 stat cards, optional `actions` on the right of the title).
@@ -39,7 +51,7 @@ One look, one way of working, one voice on every page.
 - Tables: `TH` / `TD` / `ROW_BORDER` from `ui.tsx`. Numbers right-aligned with `tabular-nums`.
 
 ## Voice
-- Plain, short English. Sentence case everywhere except page titles (those match the sidebar) ("Price suggestions", not "PRICE SUGGESTIONS" or "Price Suggestions" in body text). Small uppercase labels only via `SectionLabel` / `TH`.
+- Plain, short English. Sentence case everywhere except page titles (those match the sidebar) ("Price suggestions", not "PRICE SUGGESTIONS" or "Price Suggestions" in body text).
 - No emoji in the UI.
 - Say what it means and what to do: "3 products below breakeven. Lower the bid or draft them." not "Warning!!".
 - Errors: "Couldn't load <what>: <reason>." plus the fix if we know it.

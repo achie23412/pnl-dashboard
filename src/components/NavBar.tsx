@@ -9,6 +9,8 @@ import { CS_PAGES } from "@/lib/cs-access"
 import { SUPPLIER_PAGES } from "@/lib/supplier-access"
 import { fireLive, isUserEditing, liveListenerCount, isChangeRequest } from "@/lib/live"
 import type { CronState } from "@/lib/cron-health"
+import { useStoreSearch } from "@/lib/use-store-search"
+import { STORE_COLORS } from "@/lib/constants"
 
 // Pages re-read their saved data every 3 minutes, the same as the fastest sync (Shopify), so nothing new is missed; a save
 // in any tab still reloads at once. Was every minute (Supabase disk IO + egress over the free plan, 15 Dec 2026).
@@ -437,34 +439,13 @@ function StoreSelector({ enabled }: { enabled: boolean }) {
         .join("\n")
     : undefined
   return (
-    <div
-      className="flex items-center gap-2 px-3 py-1.5 mx-2.5 rounded-lg cursor-pointer"
-      title={tip}
-      style={{
-        background: "rgba(255,255,255,0.04)",
-        border: "1px solid rgba(255,255,255,0.06)",
-      }}
-    >
-      <div
-        className="w-5 h-5 rounded flex items-center justify-center text-[9.5px] font-bold"
-        style={{ background: "var(--accent)", color: "#fff" }}
-      >
-        All
-      </div>
-      <div>
-        <div className="text-[11.5px] font-medium" style={{ color: "var(--text)" }}>All stores</div>
-        <div className="text-[9.5px]" style={{ color: "var(--text-dim)" }}>
-          {s ? `${s.stores} stores · ${n(s.products)} products · ${n(s.live)} live` : "Loading…"}
-          {s && s.disapproved > 0 && (
-            <>
-              {" · "}
-              <Link href="/gmc-health" className="underline" style={{ color: "var(--red)" }} title="Open GMC Health to fix these products">
-                {n(s.disapproved)} disapproved product{s.disapproved === 1 ? "" : "s"}
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
+    <div className="px-5 text-[12px] leading-[18px]" title={tip} style={{ color: "var(--text-dim)" }}>
+      {s ? `${s.stores} Google stores · ${n(s.live)} of ${n(s.products)} products live` : "Loading…"}
+      {s && s.disapproved > 0 && (
+        <Link href="/gmc-health" className="block hover:underline" style={{ color: "var(--red)" }} title="Open GMC Health to fix these products">
+          {n(s.disapproved)} disapproved product{s.disapproved === 1 ? "" : "s"}
+        </Link>
+      )}
     </div>
   )
 }
@@ -474,6 +455,18 @@ export function NavBar() {
   const router = useRouter()
   const [query, setQuery] = useState("")
   const searchRef = useRef<HTMLInputElement>(null)
+  const [searching, setSearching] = useState(false) // the search box has the cursor
+  const [pick, setPick] = useState(0) // highlighted result (arrow keys)
+  const enterWaiting = useRef(false) // Enter pressed before the results were in
+  // Folded menu: icons only, the choice is kept on this computer (the look itself is in globals.css, data-menu)
+  const [folded, setFolded] = useState(false)
+  useEffect(() => { setFolded(document.documentElement.dataset.menu === "folded") }, [])
+  const fold = (on: boolean) => {
+    setFolded(on)
+    if (on) document.documentElement.dataset.menu = "folded"
+    else delete document.documentElement.dataset.menu
+    try { localStorage.setItem("menu-folded", on ? "1" : "0") } catch {}
+  }
   const [lastRefresh, setLastRefresh] = useState<string | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [supplierBadge, setSupplierBadge] = useState(0)
@@ -772,14 +765,35 @@ export function NavBar() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)
-      if (e.key === "/" && !typing) {
+      if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey))) {
         e.preventDefault()
-        searchRef.current?.focus()
+        openSearch()
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  const openSearch = () => {
+    fold(false)
+    setMobileOpen(true) // phone: the search is in the menu
+    setTimeout(() => { searchRef.current?.focus(); searchRef.current?.select() }, 0)
+  }
+
+  // Orders, customers and products next to the pages (owner, 19 Dec 2026)
+  const { found, busy: finding, error: findError } = useStoreSearch(query, role === "owner" || role === "coach" || role === "cs")
+  const openOrder = (order: string, store: string) => {
+    const text = `${order}`
+    setQuery(""); setMobileOpen(false); searchRef.current?.blur()
+    if (pathname === "/supplier-chats") window.dispatchEvent(new CustomEvent("find-order", { detail: text }))
+    else router.push(`/supplier-chats?order=${encodeURIComponent(text)}&store=${encodeURIComponent(store)}`)
+  }
+  useEffect(() => { setPick(0); enterWaiting.current = false }, [query])
+  useEffect(() => {
+    if (enterWaiting.current && found?.orders[0]) openOrder(found.orders[0].order, found.orders[0].store)
+    if (found) enterWaiting.current = false
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found])
 
   if (pathname === "/login") return null
 
@@ -803,7 +817,18 @@ export function NavBar() {
     section,
     items: section.items.filter((i) => allowed(i.href) && matches(section, i)).map((i) => badgeMap[i.href] ? { ...i, badge: badgeMap[i.href] } : i),
   })).filter((x) => x.items.length > 0)
-  const firstHit = visibleSections[0]?.items[0]
+  // Every result in the order it shows, for the arrow keys and Enter
+  const pageHits = terms.length ? visibleSections.flatMap((x) => x.items.map((i) => i.href)) : []
+  const orderHits = found?.orders || []
+  const productHits = found?.products || []
+  const hitCount = pageHits.length + orderHits.length + productHits.length
+  const openHit = (i: number) => {
+    if (i < pageHits.length) { router.push(pageHits[i]); setQuery(""); setMobileOpen(false); searchRef.current?.blur(); return }
+    const o = orderHits[i - pageHits.length]
+    if (o) return openOrder(o.order, o.store)
+    const p = productHits[i - pageHits.length - orderHits.length]
+    if (p) window.open(p.url, "_blank", "noopener")
+  }
 
   return (
     <>
@@ -832,37 +857,29 @@ export function NavBar() {
       className={`side-nav fixed top-0 left-0 bottom-0 z-50 flex flex-col transition-transform md:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
       style={{
         width: "var(--sidebar-w)",
-        background: "rgba(22,22,24,0.72)",
-        backdropFilter: "saturate(180%) blur(30px)",
-        WebkitBackdropFilter: "saturate(180%) blur(30px)",
-        borderRight: "1px solid rgba(255,255,255,0.08)",
+        background: "var(--bg-side)",
+        borderRight: "1px solid var(--border)",
       }}
     >
-      {/* Logo */}
-      <div className="flex items-center gap-2.5 px-5 h-16">
-        <div
-          className="w-8 h-8 rounded-[9px] flex items-center justify-center text-[13px] font-semibold"
-          style={{ background: "linear-gradient(180deg, #3a3a3c, #1c1c1e)", color: "#f5f5f7", boxShadow: "0 0 0 0.5px rgba(255,255,255,0.18) inset, 0 2px 6px rgba(0,0,0,0.4)" }}
-        >
-          D
-        </div>
-        <div>
-          <div className="text-[15px] font-semibold tracking-[-0.02em]" style={{ color: "var(--text)" }}>Dashboard</div>
-          <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>Operations</div>
-        </div>
+      {/* Name + fold button (the menu folds to icons, owner 19 Dec 2026) */}
+      <div className="flex items-center gap-2 px-5 h-14 nav-head">
+        <div className="nav-text text-[15px] font-medium tracking-[-0.01em] mr-auto" style={{ color: "var(--text)" }}>Dashboard</div>
+        <button type="button" onClick={() => fold(!folded)} title={folded ? "Open the menu" : "Fold the menu to icons"} aria-label={folded ? "Open the menu" : "Fold the menu to icons"}
+          className="hidden md:flex w-8 h-8 -mr-2 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.05]" style={{ color: "var(--text-dim)" }}>
+          <Icon size={16} d="M4 4h16v16H4z M9 4v16" />
+        </button>
       </div>
 
-      <div className="mx-3 h-px" style={{ background: "rgba(255,255,255,0.06)" }} />
-
       {/* Store selector */}
-      <div className="py-2">
+      <div className="pb-2 nav-text">
         <StoreSelector enabled={pathname !== "/login" && role != null && role !== "cs" && role !== "supplier"} />
       </div>
 
-      <div className="mx-3 h-px" style={{ background: "rgba(255,255,255,0.06)" }} />
-
-      {/* Search */}
-      <div className="px-2.5 pt-2">
+      {/* Search: the box, or only its icon when the menu is folded */}
+      <button type="button" onClick={openSearch} title="Search (⌘K)" aria-label="Search" className="nav-folded-only mx-auto w-9 h-9 items-center justify-center rounded-lg hover:bg-white/[0.05]" style={{ color: "var(--text-muted)" }}>
+        <Icon size={16} d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-4.5-4.5" />
+      </button>
+      <div className="px-2.5 pt-2 nav-text">
         <div className="relative">
           <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth={2} strokeLinecap="round" className="absolute left-2.5 top-1/2 -translate-y-1/2">
             <circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.5" y2="16.5" />
@@ -871,113 +888,112 @@ export function NavBar() {
             ref={searchRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => setSearching(true)}
+            onBlur={() => setSearching(false)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && firstHit) {
-                router.push(firstHit.href)
-                setQuery("")
-                setMobileOpen(false)
-              }
-              if (e.key === "Escape") setQuery("")
+              if (e.key === "Enter") { if (hitCount) openHit(pick); else if (finding) enterWaiting.current = true }
+              if (e.key === "ArrowDown" && hitCount) { e.preventDefault(); setPick((n) => (n + 1) % hitCount) }
+              if (e.key === "ArrowUp" && hitCount) { e.preventDefault(); setPick((n) => (n - 1 + hitCount) % hitCount) }
+              if (e.key === "Escape") { setQuery(""); searchRef.current?.blur() }
             }}
-            placeholder="Search pages…  ( / )"
-            aria-label="Search pages"
-            className="w-full rounded-[9px] pl-7 pr-2 py-1.5 text-[13px] outline-none"
-            style={{ background: "rgba(118,118,128,0.24)", border: "1px solid transparent", color: "var(--text)" }}
+            placeholder="Search"
+            title="Find a page, an order number, a customer or a product"
+            aria-label="Search pages, orders, customers and products"
+            className="w-full rounded-lg pl-8 pr-9 h-9 text-[13px] outline-none"
+            style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", color: "var(--text)" }}
           />
+          {!query && <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] px-1.5 rounded pointer-events-none" style={{ background: "rgba(255,255,255,0.07)", color: "var(--text-dim)", fontFamily: "inherit" }}>⌘K</kbd>}
         </div>
+        {searching && !query && <div className="text-[12px] px-1 pt-2" style={{ color: "var(--text-dim)" }}>Page, order number, customer or product</div>}
       </div>
 
       {/* Nav sections */}
       <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-1" style={{ scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.1) transparent" }}>
-        {visibleSections.length === 0 && role !== undefined && (
-          <div className="text-[11.5px] px-2.5 py-2" style={{ color: "var(--text-dim)" }}>No page matches “{query}”.</div>
+        {terms.length > 0 && role !== undefined && !hitCount && !finding && !findError && (
+          <div className="text-[12px] px-2.5 py-2" style={{ color: "var(--text-dim)" }}>
+            {query.trim().length < 3 ? "Type at least 3 characters to find orders and products" : `No page, order or product for “${query.trim()}”`}
+          </div>
         )}
-        {visibleSections.map(({ section, items }) => {
-          return (
-            <div key={section.label || "bottom"}>
-              {section.label && (
-                <div
-                  className="text-[11px] font-semibold px-2.5 mb-1 mt-4 select-none"
-                  style={{ color: "var(--text-dim)" }}
+        {visibleSections.map(({ section, items }) => (
+          <div key={section.label || "bottom"}>
+            {section.label && (
+              <div className="nav-text text-[12px] px-2.5 mb-1.5 mt-5 select-none" style={{ color: "var(--text-dim)" }}>{section.label}</div>
+            )}
+            {items.map((item) => {
+              const active = pathname === item.href
+              const picked = terms.length > 0 && pageHits[pick] === item.href
+              const todos = todoCounts[item.href] || 0
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  title={folded ? item.label : undefined}
+                  onClick={() => { setMobileOpen(false); setQuery("") }}
+                  className="nav-row flex items-center gap-2.5 px-2.5 h-8 rounded-lg text-[13px] transition-colors duration-150 mb-0.5 relative hover:bg-white/[0.05]"
+                  style={{
+                    // Active page: one step lighter than the menu. Colour is kept for things that need you.
+                    background: active || picked ? "var(--bg-elevated)" : undefined,
+                    color: active || picked ? "var(--text)" : "var(--text-muted)",
+                    fontWeight: active ? 500 : 400,
+                  }}
                 >
-                  {section.label}
-                </div>
-              )}
-              {items.map((item) => {
-                  const active = pathname === item.href
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => { setMobileOpen(false); setQuery("") }}
-                      className="flex items-center gap-2.5 px-2.5 py-[6px] rounded-[8px] text-[13px] transition-colors duration-150 mb-px relative overflow-hidden hover:bg-white/[0.05]"
-                      style={{
-                        // Active page: soft blue with a thin blue line on the left (was a solid blue block)
-                        background: active ? "rgba(10,132,255,0.14)" : undefined,
-                        boxShadow: active ? "inset 2px 0 0 #0a84ff" : undefined,
-                        borderRadius: active ? "0 8px 8px 0" : undefined,
-                        color: active ? "#fff" : "rgba(235,235,245,0.78)",
-                        fontWeight: active ? 500 : 400,
-                      }}
-                    >
-                      <span style={{ opacity: active ? 1 : 0.7, color: active ? "#4da3ff" : "var(--accent)" }}>{item.icon}</span>
-                      <span className="truncate">{item.label}</span>
-                      {!item.badge && todoCounts[item.href] > 0 && (
-                        <span
-                          className="shrink-0 w-1.5 h-1.5 rounded-full ml-auto"
-                          title={`${todoCounts[item.href]} open to-do${todoCounts[item.href] === 1 ? "" : "s"}`}
-                          aria-label={`${todoCounts[item.href]} open to-dos`}
-                          style={{ background: active ? "rgba(255,255,255,0.75)" : "rgba(235,235,245,0.45)" }}
-                        />
-                      )}
-                      {item.badge !== undefined && item.badge > 0 && (
-                        <span
-                          className="ml-auto text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums"
-                          style={{ background: "rgba(255,69,58,0.16)", color: "#ff6b61", border: "1px solid rgba(255,69,58,0.35)" }}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </Link>
-                  )
-                })}
-            </div>
-          )
-        })}
+                  <span className="shrink-0 w-4 flex justify-center">{item.icon}</span>
+                  <span className="nav-text truncate">{item.label}</span>
+                  {!item.badge && todos > 0 && (
+                    <span className="nav-dot shrink-0 w-1.5 h-1.5 rounded-full ml-auto" title={`${todos} open to-do${todos === 1 ? "" : "s"}`} aria-label={`${todos} open to-dos`} style={{ background: "var(--text-dim)" }} />
+                  )}
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="nav-dot ml-auto text-[12px] font-medium tabular-nums" title={`${item.badge} open`} style={{ color: "var(--red)" }}>{item.badge}</span>
+                  )}
+                </Link>
+              )
+            })}
+          </div>
+        ))}
+
+        {/* Orders and products for the same search. One short line each; details on hover. */}
+        {orderHits.length > 0 && (
+          <div>
+            <div className="text-[12px] px-2.5 mb-1.5 mt-5" style={{ color: "var(--text-dim)" }}>Orders</div>
+            {orderHits.map((o, i) => (
+              <button key={`${o.store}${o.order}`} type="button" onClick={() => openOrder(o.order, o.store)}
+                title={`${o.order} · ${o.store}${o.customer ? ` · ${o.customer}` : ""} · ${new Date(o.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · ${o.status}`}
+                className="w-full text-left flex items-center gap-2 px-2.5 h-8 rounded-lg text-[13px] mb-0.5 transition-colors hover:bg-white/[0.05]"
+                style={{ background: pick === pageHits.length + i ? "var(--bg-elevated)" : undefined, color: "var(--text)" }}>
+                <span className="shrink-0 tabular-nums">{o.order}</span>
+                <span className="truncate" style={{ color: "var(--text-muted)" }}>{o.customer || o.store}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {productHits.length > 0 && (
+          <div>
+            <div className="text-[12px] px-2.5 mb-1.5 mt-5" style={{ color: "var(--text-dim)" }}>Products in Shopify</div>
+            {productHits.map((x, i) => (
+              <a key={x.url} href={x.url} target="_blank" rel="noreferrer" title={`${x.title} · ${x.store} · ${x.live ? "live" : "not live"}`}
+                className="flex items-center gap-2 px-2.5 h-8 rounded-lg text-[13px] mb-0.5 transition-colors hover:bg-white/[0.05]"
+                style={{ background: pick === pageHits.length + orderHits.length + i ? "var(--bg-elevated)" : undefined, color: x.live ? "var(--text)" : "var(--text-muted)" }}>
+                <span className="shrink-0 w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[x.store === "Lumé" ? "LUMEGLASSES" : x.store] || "var(--text-dim)" }} />
+                <span className="truncate">{x.title}</span>
+              </a>
+            ))}
+          </div>
+        )}
+        {finding && <div className="text-[12px] px-2.5 py-2" style={{ color: "var(--text-dim)" }}>Looking in the stores…</div>}
+        {findError && <div className="text-[12px] px-2.5 py-2" style={{ color: "var(--red)" }}>Couldn&apos;t search the stores: {findError}</div>}
+        {found && found.failed.length > 0 && <div className="text-[12px] px-2.5 py-2" style={{ color: "var(--orange)" }}>Couldn&apos;t read products from {found.failed.join(", ")}</div>}
 
       </nav>
 
       <div className="mx-3 h-px" style={{ background: "rgba(255,255,255,0.06)" }} />
 
-      {/* Footer — status + sync */}
-      <div className="px-2.5 py-2.5 space-y-2">
-        {/* Store count + live badge */}
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-1.5">
-            <div className="w-1.5 h-1.5 rounded-full" style={{ background: live ? "#30d158" : "rgba(255,255,255,0.2)" }} />
-            <span className="text-[11.5px] font-semibold" style={{ color: "var(--text-muted)" }}>5 Stores</span>
-          </div>
-          {live && (
-            <span
-              className="text-[9.5px] font-medium px-1.5 py-0.5 rounded-full"
-              style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }}
-            >
-              LIVE
-            </span>
-          )}
-        </div>
-
-        {/* Sync status card */}
-        <div
-          className="rounded-lg px-2.5 py-2 space-y-1.5"
-          style={{
-            background: "rgba(255,255,255,0.025)",
-            border: "1px solid rgba(255,255,255,0.05)",
-          }}
-        >
+      {/* Footer: status + sync */}
+      <div className="px-2.5 py-2.5 space-y-2 nav-text">
+        {/* Sync status */}
+        <div className="px-2.5 space-y-1">
           {lastRefresh && (
-            <div className="flex items-center gap-1.5 text-[10.5px]" title={canSync ? "Last data update. Shopify, ads, COGS, sessions and GMC update every 10 minutes while the dashboard is open. When it is closed: every hour." : "Last data update. Data updates every hour."}>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={syncing ? "#64b5ff" : "var(--text-dim)"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+            <div className="flex items-center gap-1.5 text-[11.5px]" title={canSync ? "Last data update. Shopify, ads, COGS, sessions and GMC update every 10 minutes while the dashboard is open. When it is closed: every hour." : "Last data update. Data updates every hour."}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={syncing ? "#85b3ee" : "var(--text-dim)"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
               <span style={{ color: "var(--text-dim)" }}>
                 {syncing
                   ? "Syncing…"
@@ -986,18 +1002,17 @@ export function NavBar() {
             </div>
           )}
           {live && lastRead && (
-            <div className="flex items-center gap-1.5 text-[10.5px]" title="When this page last loaded its data. Open pages reload every 3 minutes and right after any save.">
+            <div className="flex items-center gap-1.5 text-[11.5px]" title="When this page last loaded its data. Open pages reload every 3 minutes and right after any save.">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
               <span style={{ color: "var(--text-dim)" }}>Page loaded {ago(now - lastRead)}</span>
             </div>
           )}
           {canSync && Object.keys(laneAt).length > 0 && (
-            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[9.5px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Last update per source. While the dashboard is open: Shopify every 3 min, Google Ads every 5 min, GMC every 10 min.">
+            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] pt-0.5" style={{ color: "var(--text-dim)" }} title="Last update per source. While the dashboard is open: Shopify every 3 min, Google Ads every 5 min, GMC every 10 min.">
               {([["shopify", "Shop"], ["google", "Ads"], ["gmc", "GMC"]] as const)
                 .filter(([k]) => laneAt[k])
                 .map(([k, label]) => (
-                  <span key={k} className="flex items-center gap-1">
-                    <span className="w-1 h-1 rounded-full" style={{ background: "#30d158" }} />
+                  <span key={k}>
                     {label} {ago(now - Date.parse(laneAt[k]))}
                   </span>
                 ))}
@@ -1009,8 +1024,7 @@ export function NavBar() {
             const word = { ok: "OK", failed: "FAILED", late: "didn't run", running: "running now", never: "no run recorded yet" } as const
             const tip = autos.map((a) => `${a.label} (${a.when}): ${word[a.state]}${a.ran_at ? `, last run ${at(a.ran_at)}` : ""}${a.state === "failed" && a.error ? ` · ${a.error.slice(0, 120)}` : ""}`).join("\n")
             return (
-              <Link href="/todos" title={tip} className="flex items-center gap-1 text-[9.5px] hover:underline" style={{ color: bad.length ? "#ff6961" : "var(--text-dim)" }}>
-                <span className="w-1 h-1 rounded-full" style={{ background: bad.length ? "#ff6961" : "#30d158" }} />
+              <Link href="/todos" title={tip} className="block text-[11px] hover:underline" style={{ color: bad.length ? "var(--red)" : "var(--text-dim)" }}>
                 {bad.length ? `${bad.length} automation${bad.length === 1 ? "" : "s"} need${bad.length === 1 ? "s" : ""} a look` : `Automations OK (${autos.filter((a) => a.state !== "never").length} of ${autos.length} checked)`}
               </Link>
             )
@@ -1022,21 +1036,21 @@ export function NavBar() {
           <button
             onClick={refreshNow}
             disabled={refreshing}
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11.5px] font-semibold transition-colors hover:bg-[rgba(10,132,255,0.25)] disabled:opacity-60"
-            style={{ background: "rgba(10,132,255,0.12)", color: "#64b5ff", border: "1px solid rgba(10,132,255,0.2)" }}
+            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 h-8 text-[13px] font-medium transition-colors hover:bg-white/[0.09] disabled:opacity-60"
+            style={{ background: "var(--bg-elevated)", color: "var(--text)", border: "1px solid var(--border)" }}
             title="Get the newest Shopify, ads, COGS and sessions data now. Same as the hourly update."
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={refreshing ? "animate-spin" : ""}><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
             {refreshing ? "Refreshing…" : "Refresh now"}
           </button>
         )}
-        {refreshMsg && <div className="text-[10.5px] px-1" style={{ color: refreshMsg.ok ? "var(--green)" : "var(--red)" }}>{refreshMsg.text}</div>}
+        {refreshMsg && <div className="text-[11.5px] px-1" style={{ color: refreshMsg.ok ? "var(--green)" : "var(--red)" }}>{refreshMsg.text}</div>}
 
         {/* Log out */}
         <form action="/api/auth/logout" method="post">
           <button
             type="submit"
-            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium transition-colors hover:bg-[rgba(255,69,58,0.1)]"
+            className="w-full flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-medium transition-colors hover:bg-[rgba(242,85,90,0.1)]"
             style={{ color: "var(--text-dim)" }}
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>

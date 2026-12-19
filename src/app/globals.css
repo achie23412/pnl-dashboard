@@ -3,30 +3,37 @@
 @tailwind utilities;
 
 :root {
-  /* Apple-style dark palette (system colours from Apple's Human Interface Guidelines, dark mode) */
-  --bg: #000000;
-  --bg-surface: #0b0b0d;
-  --bg-card: rgba(23, 23, 26, 0.82);
-  --bg-card-hover: rgba(34, 34, 38, 0.88);
-  --bg-card-solid: #1c1c1e;
-  --bg-elevated: #2c2c2e;
-  --border: rgba(255, 255, 255, 0.06);
-  --border-light: rgba(255, 255, 255, 0.12);
-  --text: #f5f5f7;
-  --text-muted: rgba(235, 235, 245, 0.62);
-  --text-dim: rgba(235, 235, 245, 0.38);
-  --green: #30d158;
-  --red: #ff453a;
-  --orange: #ff9f0a;
-  --blue: #0a84ff;
-  --accent: #0a84ff;
-  --accent-soft: rgba(10, 132, 255, 0.16);
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 12px 32px rgba(0, 0, 0, 0.4);
-  --hero-gradient: linear-gradient(135deg, #e9f3ff 0%, #b9d7fb 38%, #7fb2ee 72%, #9cc8f7 100%);
-  --hero-text: #0b1220;
-  --radius-card: 24px;
-  --sidebar-w: 232px;
-  --sidebar-w-collapsed: 56px;
+  /* Calm dark look (owner, 19 Dec 2026, "unslop"): one grey ramp, one blue, and colour only where it says something.
+     Depth comes from lighter greys and thin lines: no glows, no gradients, no blur. Rules: STYLE.md, "Look". */
+  --bg: #111112;
+  --bg-side: #0d0d0e;
+  --bg-surface: #151516;
+  --bg-card: #19191b;
+  --bg-card-hover: #1d1d1f;
+  --bg-card-solid: #19191b;
+  --bg-elevated: #232325;
+  --border: rgba(237, 237, 237, 0.08);
+  --border-light: rgba(237, 237, 237, 0.14);
+  --text: #ededed;
+  --text-muted: #a9a9ae;
+  --text-dim: #8b8b91;
+  --green: #4cc38a;
+  --red: #f2555a;
+  --orange: #e5a13a;
+  --amber: #e0b94a;
+  --blue: #85b3ee;
+  --accent: #2f6fd6;      /* filled buttons and switches (white text reads well on it) */
+  --accent-line: #4f8fe6; /* lines, bars and focus rings */
+  --link: #85b3ee;        /* blue as text */
+  --accent-soft: rgba(79, 143, 230, 0.16);
+  --shadow-card: none;
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45); /* only for menus that float over the page */
+  --paper: #e9e7e1;       /* the one light card: net profit on Home */
+  --paper-text: #161614;
+  --paper-muted: #5c5a54;
+  --radius-card: 16px;
+  --sidebar-w: 240px;
+  --sidebar-w-collapsed: 60px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
 }
 
@@ -36,7 +43,7 @@
 }
 
 ::selection {
-  background: rgba(10, 132, 255, 0.35);
+  background: rgba(79, 143, 230, 0.35);
   color: #fff;
 }
 
@@ -51,23 +58,9 @@ body {
   color: var(--text);
   font-family: var(--font);
   font-feature-settings: "cv11", "ss01";
-  letter-spacing: -0.003em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-}
-
-/* Quiet, near-black backdrop with one soft light at the top, like apple.com product pages */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background:
-    radial-gradient(ellipse 110% 55% at 50% -18%, rgba(120, 160, 215, 0.42), rgba(60, 90, 140, 0.16) 45%, transparent 72%),
-    radial-gradient(ellipse 45% 35% at 100% 100%, rgba(10, 132, 255, 0.08), transparent 70%),
-    radial-gradient(ellipse 40% 30% at 0% 70%, rgba(90, 120, 200, 0.06), transparent 70%),
-    #050506;
 }
 
 /* Headings: tighter tracking, like SF Pro Display */
@@ -80,24 +73,21 @@ table, .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
+/* A card: one step lighter than the page with a thin line ("glass" is its old name, used on every page) */
 .glass {
   background: var(--bg-card);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-  transition: border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 .glass.rounded-xl, .glass.rounded-2xl {
   border-radius: var(--radius-card);
 }
 
+/* Menus and pickers that float over the page */
 .glass-strong {
-  background: rgba(44, 44, 46, 0.72);
-  backdrop-filter: saturate(180%) blur(32px);
-  -webkit-backdrop-filter: saturate(180%) blur(32px);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-light);
-  transition: border-color 0.2s ease, background 0.2s ease;
+  box-shadow: var(--shadow-float);
 }
 
 .glass-hover:hover {
@@ -113,17 +103,8 @@ tr.row-hover:hover {
   background: rgba(255, 255, 255, 0.035);
 }
 
-/* Smooth stat cards */
-.stat-card {
-  border-radius: var(--radius-card) !important;
-  box-shadow: var(--shadow-card);
-  transition: background 0.25s ease, border-color 0.25s ease, transform 0.25s cubic-bezier(0.25, 0.1, 0.25, 1);
-}
-.stat-card:hover {
-  background: var(--bg-card-hover);
-  border-color: var(--border-light);
-  transform: translateY(-2px);
-}
+/* Number cards */
+.stat-card { border-radius: var(--radius-card) !important; }
 
 /* Animated loading pulse */
 @keyframes shimmer {
@@ -181,7 +162,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.45);
+  box-shadow: 0 0 0 3px rgba(79, 143, 230, 0.45);
 }
 
 /* Form fields: soft filled look, blue ring on focus */
@@ -189,10 +170,10 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, 
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus, textarea:focus {
-  border-color: rgba(10, 132, 255, 0.6) !important;
+  border-color: rgba(79, 143, 230, 0.6) !important;
 }
 input::placeholder, textarea::placeholder {
-  color: rgba(235, 235, 245, 0.3);
+  color: var(--text-dim);
 }
 input[type="checkbox"], input[type="radio"] {
   accent-color: var(--accent);
@@ -217,19 +198,18 @@ input[type="checkbox"], input[type="radio"] {
   z-index: 9999;
   pointer-events: none;
   transform-origin: 0 50%;
-  background: linear-gradient(90deg, #0a84ff, #64d2ff);
-  box-shadow: 0 0 10px rgba(10, 132, 255, 0.55);
+  background: var(--accent-line);
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
 }
 
 /* Every click target answers smoothly: no grey tap flash, a soft focus ring for the keyboard */
 button, a, [role="button"], summary, select { -webkit-tap-highlight-color: transparent; }
-:focus-visible { outline: 2px solid rgba(10, 132, 255, 0.6); outline-offset: 2px; }
+:focus-visible { outline: 2px solid rgba(79, 143, 230, 0.6); outline-offset: 2px; }
 button:focus:not(:focus-visible) { outline: none; }
 tbody tr { transition: background-color 0.15s ease; }
 
 @media (prefers-reduced-motion: reduce) {
-  .page-enter, .stat-card { animation: none; transition: none; }
+  .page-enter { animation: none; }
   .nav-progress { transition: none; }
 }
 
@@ -266,21 +246,11 @@ a {
   .kpi-hero-grid > :nth-child(n+4) { grid-column: span 4; }
 }
 
-/* Hero card: the one bright card per page (light-blue glass, dark text) */
+/* The one light card of the dashboard: net profit on Home, flat like paper, so the eye lands there first */
 .hero-card {
-  background: var(--hero-gradient);
-  color: var(--hero-text);
+  background: var(--paper);
+  color: var(--paper-text);
   border-radius: var(--radius-card);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35) inset, 0 20px 50px rgba(80, 140, 220, 0.25);
-  position: relative;
-  overflow: hidden;
-}
-.hero-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse 60% 80% at 15% 0%, rgba(255, 255, 255, 0.55), transparent 60%);
-  pointer-events: none;
 }
 
 /* Round arrow button in a card corner (opens the page behind the card) */
@@ -293,20 +263,15 @@ a {
   justify-content: center;
   background: rgba(255, 255, 255, 0.07);
   color: var(--text);
-  transition: background 0.2s ease, transform 0.2s ease;
+  transition: background 0.15s ease;
   flex-shrink: 0;
 }
 .card-arrow:hover, a:hover > .card-arrow, .group:hover .card-arrow {
   background: rgba(255, 255, 255, 0.14);
-  transform: rotate(45deg);
-}
-.hero-card .card-arrow {
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--hero-text);
 }
 
 /* Big number with smaller, dimmer decimals ("€25,230.00") */
-.num-big { font-variant-numeric: tabular-nums; letter-spacing: -0.03em; font-weight: 500; line-height: 1; }
+.num-big { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; font-weight: 500; line-height: 1; }
 .num-big .num-dec { font-size: 0.55em; opacity: 0.5; letter-spacing: 0; }
 
 /* Big screens: the page fills the width and everything (menu included) grows with the screen,
@@ -322,3 +287,15 @@ a {
 
 /* Table header row: light band, normal letters (was small capitals) */
 th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
+
+/* Folded menu (icons only). data-menu is set on <html> before the page paints (layout.tsx), so nothing jumps. */
+.nav-folded-only { display: none; }
+@media (min-width: 768px) {
+  html[data-menu="folded"] { --sidebar-w: var(--sidebar-w-collapsed); }
+  html[data-menu="folded"] .side-nav .nav-text { display: none; }
+  html[data-menu="folded"] .side-nav .nav-folded-only { display: flex; }
+  html[data-menu="folded"] .side-nav .nav-head { padding: 0; justify-content: center; }
+  html[data-menu="folded"] .side-nav .nav-head button { margin: 0; }
+  html[data-menu="folded"] .side-nav .nav-row { justify-content: center; padding: 0; height: 36px; }
+  html[data-menu="folded"] .side-nav .nav-dot { position: absolute; top: 4px; right: 4px; margin: 0; font-size: 10px; }
+}

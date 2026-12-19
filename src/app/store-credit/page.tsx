@@ -24,7 +24,7 @@ function Field({ label, children, hint, hintError }: { label: string; children: 
     <div>
       <span className="block text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>{label}</span>
       {children}
-      {hint && <span className="block text-[10.5px] mt-1" style={{ color: hintError ? "var(--red)" : "var(--text-dim)" }}>{hint}</span>}
+      {hint && <span className="block text-[11.5px] mt-1" style={{ color: hintError ? "var(--red)" : "var(--text-dim)" }}>{hint}</span>}
     </div>
   )
 }
@@ -319,7 +319,7 @@ export default function StoreCreditPage() {
                   </td>
                   <td className={`${TD} text-right whitespace-nowrap`}>
                     {r.conversation_url && (
-                      <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline text-[11.5px] mr-2" style={{ color: "var(--accent)" }}>Conversation</a>
+                      <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline text-[11.5px] mr-2" style={{ color: "var(--link)" }}>Conversation</a>
                     )}
                     <Button size="sm" variant="ghost" onClick={() => remove(r.id)}>Delete</Button>
                   </td>

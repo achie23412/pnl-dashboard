@@ -262,7 +262,7 @@ export default function RefundReportPage() {
                         <tr key={`${p.store}${p.title}`} className="row-hover" style={ROW_BORDER}>
                           <td className={`${TD} max-w-[220px]`}>
                             <div className="truncate" style={{ color: "var(--text)" }}>{p.title}</div>
-                            <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
+                            <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.refunds}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{p.qty}</td>
@@ -313,7 +313,7 @@ export default function RefundReportPage() {
                         <td className={`${TD} text-[11.5px] whitespace-nowrap`}>{reasonLabel(r.reason)}{r.refund_type === "partial" ? " · partial" : ""}</td>
                         <td className={`${TD} text-[12px]`} style={{ color: bad ? "var(--orange)" : "var(--text)", maxWidth: 420 }}>
                           {note || "nothing written"}
-                          {bad && <> · <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order=${encodeURIComponent(r.order_number)}`} className="underline" style={{ color: "var(--accent)" }}>make it specific</Link></>}
+                          {bad && <> · <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order=${encodeURIComponent(r.order_number)}`} className="underline" style={{ color: "var(--link)" }}>make it specific</Link></>}
                         </td>
                         <td className={`${TD} text-right tabular-nums`}>{money(Number(r.amount), r.currency || cur(r.store))}</td>
                       </tr>
@@ -348,7 +348,7 @@ export default function RefundReportPage() {
                       <td className={`${TD} text-[11.5px] tabular-nums`} style={{ color: "var(--text-muted)" }}>{digits(r.order_id)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{money(Number(r.amount), cur(r.store))}</td>
                       <td className={`${TD} text-right`}>
-                        <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order_id=${digits(r.order_id)}`} className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Log it</Link>
+                        <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order_id=${digits(r.order_id)}`} className="text-[11.5px] underline" style={{ color: "var(--link)" }}>Log it</Link>
                       </td>
                     </tr>
                   ))}

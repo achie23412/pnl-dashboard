@@ -54,7 +54,7 @@ function lifecycle(r: CsRefund): { stage: Stage; tone: "green" | "amber" | "red"
     const days = r.refund_confirmed_at ? (Date.now() - Date.parse(r.refund_confirmed_at)) / 86400000 : 0
     const seen = r.shopify_status === "partial" && r.shopify_refunded != null ? `Shopify shows only ${money(Number(r.shopify_refunded), r.currency)}` : "not in Shopify yet"
     if (days > VERIFY_DAYS)
-      return { stage: "mismatch", tone: "red", label: "⚠ Not verified", sub: `${confirmedText(r)}, but after ${Math.floor(days)} days ${seen}: check Shopify / Whop` }
+      return { stage: "mismatch", tone: "red", label: "Not verified", sub: `${confirmedText(r)}, but after ${Math.floor(days)} days ${seen}: check Shopify / Whop` }
     return { stage: "manual", tone: "amber", label: "⏳ Said refunded · verifying", sub: `${confirmedText(r)} · ${seen}; we keep checking Shopify` }
   }
   if (r.shopify_status === "partial") return { stage: "partial", tone: "amber", label: "◐ Partly refunded", sub: r.shopify_refunded != null ? `only ${money(Number(r.shopify_refunded), r.currency)} in Shopify` : undefined }
@@ -104,7 +104,7 @@ function Step({ n, title, sub, children }: { n: number; title: string; sub?: str
   return (
     <div className="mb-5">
       <div className="flex items-baseline gap-2 mb-2">
-        <span className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-semibold shrink-0" style={{ background: "rgba(100,181,255,0.18)", color: "#64b5ff" }}>{n}</span>
+        <span className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-semibold shrink-0" style={{ background: "rgba(133,179,238,0.18)", color: "#85b3ee" }}>{n}</span>
         <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{title}</span>
         {sub && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{sub}</span>}
       </div>
@@ -118,7 +118,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
     <div>
       <span className="block text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>{label}</span>
       {children}
-      {hint && <span className="block text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{hint}</span>}
+      {hint && <span className="block text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>{hint}</span>}
     </div>
   )
 }
@@ -529,7 +529,7 @@ export default function RefundsPage() {
                           <td className={TD}>
                             <div className="flex items-center gap-2">
                               <div className="h-[6px] flex-1 rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}>
-                                <div className="h-full rounded-full" style={{ width: `${share}%`, background: "#0a84ff" }} />
+                                <div className="h-full rounded-full" style={{ width: `${share}%`, background: "#2f6fd6" }} />
                               </div>
                               <span className="text-[11.5px] tabular-nums w-10 text-right" style={{ color: "var(--text-muted)" }}>{share.toFixed(0)}%</span>
                             </div>
@@ -563,12 +563,12 @@ export default function RefundsPage() {
                                       </div>
                                       <div className="flex gap-3 mt-1.5 text-[11.5px]">
                                         {y.logged_by && <span style={{ color: "var(--text-dim)" }}>by {y.logged_by}</span>}
-                                        {y.conversation_url && <a href={safeHref(y.conversation_url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }} onClick={(e) => e.stopPropagation()}>Conversation</a>}
+                                        {y.conversation_url && <a href={safeHref(y.conversation_url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--link)" }} onClick={(e) => e.stopPropagation()}>Conversation</a>}
                                       </div>
                                     </div>
                                   )
                                 })}
-                                <button type="button" onClick={() => showReason(r)} className="self-start text-[11.5px] underline" style={{ color: "#64b5ff" }}>Show these {list.length} in the refund list below to edit them →</button>
+                                <button type="button" onClick={() => showReason(r)} className="self-start text-[11.5px] underline" style={{ color: "#85b3ee" }}>Show these {list.length} in the refund list below to edit them →</button>
                               </div>
                             </td>
                           </tr>
@@ -685,7 +685,7 @@ export default function RefundsPage() {
           </Field>
           <div className="flex flex-wrap items-center justify-between gap-2 mt-1 text-[11px]" style={{ color: "var(--text-dim)" }}>
             <span>Write: which product (size / colour) · what exactly is wrong · proof (photo / video / tracking) · what you agreed with the customer.</span>
-            <span style={{ color: note.trim().length >= 30 ? "var(--green)" : "var(--amber, #f59e0b)" }}>{note.trim().length < 30 ? `${note.trim().length} / 30 characters minimum` : "✓ enough detail"}</span>
+            <span style={{ color: note.trim().length >= 30 ? "var(--green)" : "var(--amber, #e0b94a)" }}>{note.trim().length < 30 ? `${note.trim().length} / 30 characters minimum` : "✓ enough detail"}</span>
           </div>
           {fullRemedy && (
             <div className="text-[11.5px] mt-2" style={{ color: "var(--orange)" }}>
@@ -756,7 +756,7 @@ export default function RefundsPage() {
           const parts: [string, number, string][] = [
             ["verified refunded", n("done"), "var(--green)"],
             ["verified pending", n("pending"), "var(--green)"],
-            ["said refunded, verifying", n("manual"), "#ff9f0a"],
+            ["said refunded, verifying", n("manual"), "#e5a13a"],
             ["not verified", n("mismatch"), "var(--red)"],
             ["not refunded yet", n("todo") + n("partial"), "var(--red)"],
             ["checking", n("check"), "var(--text-muted)"],
@@ -775,17 +775,17 @@ export default function RefundsPage() {
         <FilterSelect label="Type" options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} value={fType} onChange={setFType} />
         <FilterSelect label="Refunded?" options={STAGES} value={fStage} onChange={setFStage} />
         {focus && (
-          <button type="button" onClick={() => { setFocus(null); window.history.replaceState(null, "", "/refunds") }} className="text-[11.5px] px-2.5 py-[3px] rounded-full"
-            style={{ background: "rgba(10,132,255,0.18)", color: "#64b5ff" }} title="Show all refunds again">
+          <button type="button" onClick={() => { setFocus(null); window.history.replaceState(null, "", "/refunds") }} className="text-[11.5px] px-2.5 py-[3px] rounded-md"
+            style={{ background: "rgba(79,143,230,0.18)", color: "#85b3ee" }} title="Show all refunds again">
             {focus.order ? `Order ${focus.order}` : `Product: ${focus.title || (rows.flatMap((r) => r.items || []).find((i) => String(i.product_id) === focus.product)?.title ?? focus.product)}`}{focus.store ? ` · ${focus.store}` : ""} ✕
           </button>
         )}
-        <button type="button" onClick={() => setOnlyOpen(!onlyOpen)} className="text-[11.5px] px-2.5 py-[3px] rounded-full"
-          style={{ background: onlyOpen ? "rgba(255,69,58,0.18)" : "rgba(118,118,128,0.18)", color: onlyOpen ? "var(--red)" : "var(--text-muted)" }}>
+        <button type="button" onClick={() => setOnlyOpen(!onlyOpen)} className="text-[11.5px] px-2.5 py-[3px] rounded-md"
+          style={{ background: onlyOpen ? "rgba(242,85,90,0.18)" : "rgba(118,118,128,0.18)", color: onlyOpen ? "var(--red)" : "var(--text-muted)" }}>
           Still to refund ({notDone.length})
         </button>
-        <button type="button" onClick={() => setOnlyVague(!onlyVague)} className="text-[11.5px] px-2.5 py-[3px] rounded-full"
-          style={{ background: onlyVague ? "rgba(245,158,11,0.18)" : "rgba(118,118,128,0.18)", color: onlyVague ? "var(--amber, #f59e0b)" : "var(--text-muted)" }}>
+        <button type="button" onClick={() => setOnlyVague(!onlyVague)} className="text-[11.5px] px-2.5 py-[3px] rounded-md"
+          style={{ background: onlyVague ? "rgba(224,185,74,0.18)" : "rgba(118,118,128,0.18)", color: onlyVague ? "var(--amber, #e0b94a)" : "var(--text-muted)" }}>
           Needs exact reason ({vague.length})
         </button>
       </FilterBar>
@@ -826,7 +826,7 @@ export default function RefundsPage() {
                         return <RiskyBadge risk={risk} />
                       })()}
                     </td>
-                    <td className={TD}><Badge tone={isFull(r.refund_type) ? "red" : "amber"}>{typeLabel(r.refund_type)}</Badge>{r.percentage != null && r.percentage > 0 && r.percentage < 100 && r.refund_type === "partial" && <span className="block text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{r.percentage}%</span>}</td>
+                    <td className={TD}><Badge tone={isFull(r.refund_type) ? "red" : "amber"}>{typeLabel(r.refund_type)}</Badge>{r.percentage != null && r.percentage > 0 && r.percentage < 100 && r.refund_type === "partial" && <span className="block text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{r.percentage}%</span>}</td>
                     <td className={`${TD} max-w-[320px] whitespace-normal`} style={{ color: "var(--text)" }}>
                       {reasonLabel(r.reason)}
                       {needsReason(r) && <span className="block mt-0.5"><Badge tone="amber" title="Open the row and pick the exact reason + write the problem">Needs exact reason</Badge></span>}
@@ -835,7 +835,7 @@ export default function RefundsPage() {
                     </td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
                       {money(Number(r.amount), r.currency)}
-                      {r.amount_eur != null && r.currency !== "EUR" && <span className="block text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>€{Number(r.amount_eur).toFixed(2)}</span>}
+                      {r.amount_eur != null && r.currency !== "EUR" && <span className="block text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>€{Number(r.amount_eur).toFixed(2)}</span>}
                     </td>
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: loss[r.id] ? "var(--red)" : "var(--text-dim)" }}>
                       {loss[r.id] ? `€${loss[r.id].net_loss_eur.toFixed(2)}` : "—"}
@@ -846,14 +846,14 @@ export default function RefundsPage() {
                         return (
                           <>
                             <Badge tone={st.tone}>{st.label}</Badge>
-                            {st.sub && <span className="block text-[10.5px] mt-0.5" style={{ color: st.stage === "todo" ? (st.tone === "red" ? "var(--red)" : "var(--amber, #f59e0b)") : st.stage === "mismatch" ? "#ff9f0a" : "var(--text-dim)" }}>{st.sub}</span>}
+                            {st.sub && <span className="block text-[11.5px] mt-0.5" style={{ color: st.stage === "todo" ? (st.tone === "red" ? "var(--red)" : "var(--amber, #e0b94a)") : st.stage === "mismatch" ? "#e5a13a" : "var(--text-dim)" }}>{st.sub}</span>}
                             {["todo", "check", "unknown", "partial"].includes(st.stage) && (
-                              <button type="button" onClick={(e) => { e.stopPropagation(); confirmRefund(r, true) }} className="block text-[10.5px] mt-1 font-medium hover:underline" style={{ color: "#64b5ff" }} title="Saves that you refunded it. Shopify is still checked every day.">
+                              <button type="button" onClick={(e) => { e.stopPropagation(); confirmRefund(r, true) }} className="block text-[11.5px] mt-1 font-medium hover:underline" style={{ color: "#85b3ee" }} title="Saves that you refunded it. Shopify is still checked every day.">
                                 ✓ I refunded it
                               </button>
                             )}
                             {(st.stage === "manual" || st.stage === "mismatch") && (
-                              <button type="button" onClick={(e) => { e.stopPropagation(); confirmRefund(r, false) }} className="block text-[10.5px] mt-0.5 hover:underline" style={{ color: "var(--text-dim)" }}>
+                              <button type="button" onClick={(e) => { e.stopPropagation(); confirmRefund(r, false) }} className="block text-[11.5px] mt-0.5 hover:underline" style={{ color: "var(--text-dim)" }}>
                                 undo
                               </button>
                             )}
@@ -871,11 +871,11 @@ export default function RefundsPage() {
                           ))}
                           {r.order_total != null && <span>Order total {money(Number(r.order_total), r.currency)}</span>}
                           {r.shopify_order_id && SHOPIFY_STORES[r.store] && (
-                            <a href={`https://admin.shopify.com/store/${SHOPIFY_STORES[r.store].domain.replace(".myshopify.com", "")}/orders/${r.shopify_order_id}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Order {r.order_number} in Shopify ↗</a>
+                            <a href={`https://admin.shopify.com/store/${SHOPIFY_STORES[r.store].domain.replace(".myshopify.com", "")}/orders/${r.shopify_order_id}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--link)" }}>Order {r.order_number} in Shopify ↗</a>
                           )}
                           {r.customer_email && <span>{r.customer_email}</span>}
                           {r.logged_by && <span>Logged by {r.logged_by}</span>}
-                          {r.conversation_url && <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>Conversation</a>}
+                          {r.conversation_url && <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--link)" }}>Conversation</a>}
                         </div>
                         {loss[r.id] && (
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] pt-1.5" style={{ color: "var(--text-muted)" }}>

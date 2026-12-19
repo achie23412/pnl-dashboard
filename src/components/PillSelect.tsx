@@ -135,20 +135,20 @@ export function PillSelect({
                   onClick={() => pick(o.value)}
                   onMouseEnter={() => setHi(i)}
                   className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-left transition-colors"
-                  style={{ color: sel ? "#cfe6ff" : "var(--text)", background: i === hi ? "rgba(255,255,255,0.06)" : sel ? "rgba(10,132,255,0.12)" : "transparent" }}
+                  style={{ color: sel ? "#cfe0f7" : "var(--text)", background: i === hi ? "rgba(255,255,255,0.06)" : sel ? "rgba(79,143,230,0.12)" : "transparent" }}
                 >
                   <span className="w-3 flex-shrink-0">
                     {sel && (
-                      <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="#409cff" strokeWidth={3.5}>
+                      <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="#85b3ee" strokeWidth={3.5}>
                         <polyline points="20 6 9 17 4 12" />
                       </svg>
                     )}
                   </span>
                   <span className="flex-1 min-w-0">
                     <span className="block truncate">{o.label || o.value}</span>
-                    {o.hint && <span className="block text-[10.5px] truncate" style={{ color: "var(--text-dim)" }}>{o.hint}</span>}
+                    {o.hint && <span className="block text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>{o.hint}</span>}
                   </span>
-                  {o.count != null && <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{o.count}</span>}
+                  {o.count != null && <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{o.count}</span>}
                 </button>
               )
             })}

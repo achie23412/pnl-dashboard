@@ -216,8 +216,8 @@ export default function MetaBrandsPage() {
                 const on = form.inspo.includes(t)
                 return (
                   <button key={t} type="button" onClick={() => setForm({ ...form, inspo: on ? form.inspo.filter((x) => x !== t) : [...form.inspo, t] })}
-                    className="text-[11.5px] px-2 py-0.5 rounded-full"
-                    style={{ border: "1px solid rgba(255,255,255,0.12)", background: on ? "rgba(96,165,250,0.18)" : "transparent", color: on ? "var(--text)" : "var(--text-dim)" }}>
+                    className="text-[11.5px] px-2 py-0.5 rounded-md"
+                    style={{ border: "1px solid rgba(255,255,255,0.12)", background: on ? "rgba(133,179,238,0.18)" : "transparent", color: on ? "var(--text)" : "var(--text-dim)" }}>
                     {t}
                   </button>
                 )

@@ -82,7 +82,7 @@ export function FilterSelect({
     onChange({ ...value, values: has ? value.values.filter((x) => x !== v) : [...value.values, v] })
   }
   const shown = q ? opts.filter((o) => (o.label || o.value).toLowerCase().includes(q.toLowerCase())) : opts
-  const accent = value.mode === "exclude" ? "#ff453a" : "#409cff"
+  const accent = value.mode === "exclude" ? "#f2555a" : "#85b3ee"
 
   return (
     <div className="relative" ref={ref}>
@@ -91,7 +91,7 @@ export function FilterSelect({
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] whitespace-nowrap transition-colors max-w-[260px]"
         style={{
-          background: active ? (value.mode === "exclude" ? "rgba(255,69,58,0.1)" : "rgba(10,132,255,0.12)") : "rgba(255,255,255,0.04)",
+          background: active ? (value.mode === "exclude" ? "rgba(242,85,90,0.1)" : "rgba(79,143,230,0.12)") : "rgba(255,255,255,0.04)",
           border: `1px solid ${active ? accent + "66" : open ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.1)"}`,
           color: "var(--text)",
         }}
@@ -130,8 +130,8 @@ export function FilterSelect({
                   onClick={() => onChange({ ...value, mode: m })}
                   className="py-1 rounded-md text-[11.5px] font-semibold capitalize transition-colors"
                   style={{
-                    background: value.mode === m ? (m === "exclude" ? "rgba(255,69,58,0.18)" : "rgba(10,132,255,0.22)") : "transparent",
-                    color: value.mode === m ? (m === "exclude" ? "#fca5a5" : "#cfe6ff") : "var(--text-dim)",
+                    background: value.mode === m ? (m === "exclude" ? "rgba(242,85,90,0.18)" : "rgba(79,143,230,0.22)") : "transparent",
+                    color: value.mode === m ? (m === "exclude" ? "#fca5a5" : "#cfe0f7") : "var(--text-dim)",
                   }}
                 >
                   {m === "include" ? "Only show" : "Hide"}
@@ -174,7 +174,7 @@ export function FilterSelect({
                     )}
                   </span>
                   <span className="flex-1 truncate">{o.label || o.value}</span>
-                  {o.count != null && <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{o.count}</span>}
+                  {o.count != null && <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{o.count}</span>}
                 </button>
               )
             })}

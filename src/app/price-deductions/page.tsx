@@ -194,20 +194,20 @@ export default function PriceDeductionsPage() {
                   return (
                     <Fragment key={r.key}>
                       <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setPrice(r.agreed ? String(r.agreed) : ""); setNote(r.flag?.note || "") }}>
-                        <td className={TD}><ProductLink store={r.store} name={r.title} maxWidth={260} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
-                        <td className={`${TD} text-right tabular-nums`}>{r.qty}{r.usadropQty > 0 && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>{r.usadropQty === r.qty ? "USAdrop" : `${r.usadropQty} USAdrop`}</div>}</td>
+                        <td className={TD}><ProductLink store={r.store} name={r.title} maxWidth={260} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                        <td className={`${TD} text-right tabular-nums`}>{r.qty}{r.usadropQty > 0 && <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{r.usadropQty === r.qty ? "USAdrop" : `${r.usadropQty} USAdrop`}</div>}</td>
                         <td className={TD}>
                           <div className="flex items-center gap-2">
-                            <div className="w-24 h-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}><div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: r.tier ? "var(--green)" : r.near ? "#fbbf24" : "#64b5ff" }} /></div>
+                            <div className="w-24 h-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}><div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: r.tier ? "var(--green)" : r.near ? "#e0b94a" : "#85b3ee" }} /></div>
                             <Badge tone={r.tier === 2 ? "green" : r.tier === 1 ? "green" : r.near ? "amber" : "grey"}>{r.tier === 2 ? "Tier 2" : r.tier === 1 ? `Tier 1 · ${TIERS[1] - r.qty} to tier 2` : `${target - r.qty} to tier 1`}</Badge>
                           </div>
                         </td>
-                        <td className={`${TD} text-right tabular-nums`} title={r.estQty > 0 ? `${r.estQty} USAdrop unit${r.estQty === 1 ? "" : "s"} without a quote: costed at the store average` : undefined}>{usd(r.avg)}{r.estQty > 0 && <div className="text-[10px]" style={{ color: "#ff9f0a" }}>estimate</div>}</td>
+                        <td className={`${TD} text-right tabular-nums`} title={r.estQty > 0 ? `${r.estQty} USAdrop unit${r.estQty === 1 ? "" : "s"} without a quote: costed at the store average` : undefined}>{usd(r.avg)}{r.estQty > 0 && <div className="text-[11px]" style={{ color: "#e5a13a" }}>estimate</div>}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.quote != null ? usd(r.quote) : "—"}</td>
                         <td className={TD}>
                           {meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="red">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
                           {pd(r).slack_ts && pd(r).slack_channel && (
-                            <a href={slackThreadUrl(pd(r).slack_channel!, pd(r).slack_ts!)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 text-[11px] underline" style={{ color: "#64b5ff" }}>
+                            <a href={slackThreadUrl(pd(r).slack_channel!, pd(r).slack_ts!)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 text-[11px] underline" style={{ color: "#85b3ee" }}>
                               {pd(r).replies ? `Slack · ${pd(r).replies} ${pd(r).replies === 1 ? "reply" : "replies"}` : "Slack · waiting"} ↗
                             </a>
                           )}

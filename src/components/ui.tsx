@@ -8,12 +8,12 @@ import { IconChip, autoIconName } from "@/components/icons"
 type Tone = "red" | "green" | "amber" | "blue" | "grey" | "accent"
 
 const TONE: Record<Tone, { fg: string; bg: string; border: string }> = {
-  red: { fg: "var(--red)", bg: "rgba(255,69,58,0.12)", border: "rgba(255,69,58,0.3)" },
-  green: { fg: "var(--green)", bg: "rgba(48,209,88,0.12)", border: "rgba(48,209,88,0.3)" },
-  amber: { fg: "var(--orange)", bg: "rgba(255,159,10,0.12)", border: "rgba(255,159,10,0.3)" },
-  blue: { fg: "var(--blue)", bg: "rgba(10,132,255,0.12)", border: "rgba(10,132,255,0.3)" },
+  red: { fg: "var(--red)", bg: "rgba(242,85,90,0.12)", border: "rgba(242,85,90,0.3)" },
+  green: { fg: "var(--green)", bg: "rgba(76,195,138,0.12)", border: "rgba(76,195,138,0.3)" },
+  amber: { fg: "var(--orange)", bg: "rgba(229,161,58,0.12)", border: "rgba(229,161,58,0.3)" },
+  blue: { fg: "var(--blue)", bg: "rgba(79,143,230,0.12)", border: "rgba(79,143,230,0.3)" },
   grey: { fg: "var(--text-muted)", bg: "rgba(118,118,128,0.18)", border: "rgba(255,255,255,0.1)" },
-  accent: { fg: "#64b5ff", bg: "rgba(10,132,255,0.16)", border: "rgba(10,132,255,0.35)" },
+  accent: { fg: "#85b3ee", bg: "rgba(79,143,230,0.16)", border: "rgba(79,143,230,0.35)" },
 }
 
 // A card. Optional title row with something on the right (buttons, counts).
@@ -75,7 +75,7 @@ function PanelSub({ sub }: { sub: React.ReactNode }) {
   return (
     <div className="text-[12px] mt-0.5 flex items-baseline gap-1.5 max-w-3xl" style={{ color: "var(--text-muted)" }}>
       <span className={open ? "" : "truncate"} title={open ? undefined : sub}>{sub}</span>
-      <button type="button" onClick={() => setOpen(!open)} className="shrink-0 hover:underline" style={{ color: "#64b5ff" }}>{open ? "less" : "more"}</button>
+      <button type="button" onClick={() => setOpen(!open)} className="shrink-0 hover:underline" style={{ color: "#85b3ee" }}>{open ? "less" : "more"}</button>
     </div>
   )
 }
@@ -83,8 +83,7 @@ function PanelSub({ sub }: { sub: React.ReactNode }) {
 export function Badge({ tone = "grey", children, title }: { tone?: Tone; children: React.ReactNode; title?: string }) {
   const t = TONE[tone]
   return (
-    <span title={title} className="inline-flex items-center gap-1.5 px-2 py-[2px] rounded-full text-[11px] font-medium tracking-[-0.005em] whitespace-nowrap" style={{ background: t.bg, color: t.fg, border: `1px solid ${t.border}` }}>
-      {tone !== "grey" && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: t.fg }} />}
+    <span title={title} className="inline-flex items-center px-2 py-[2px] rounded-md text-[12px] font-medium whitespace-nowrap" style={{ background: t.bg, color: t.fg }}>
       {children}
     </span>
   )
@@ -93,9 +92,9 @@ export function Badge({ tone = "grey", children, title }: { tone?: Tone; childre
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost"
 const BTN: Record<ButtonVariant, React.CSSProperties> = {
   primary: { background: "var(--accent)", color: "#fff", border: "1px solid transparent" },
-  secondary: { background: "rgba(118,118,128,0.24)", color: "var(--text)", border: "1px solid transparent" },
-  danger: { background: "rgba(255,69,58,0.16)", color: "#ff453a", border: "1px solid transparent" },
-  ghost: { background: "transparent", color: "var(--accent)", border: "1px solid transparent" },
+  secondary: { background: "var(--bg-elevated)", color: "var(--text)", border: "1px solid var(--border)" },
+  danger: { background: "rgba(242,85,90,0.16)", color: "#f2555a", border: "1px solid transparent" },
+  ghost: { background: "transparent", color: "var(--link)", border: "1px solid transparent" },
 }
 
 export function Button({
@@ -110,8 +109,8 @@ export function Button({
   href?: string
   children: React.ReactNode
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const cls = `inline-flex items-center justify-center gap-1.5 rounded-full font-medium tracking-[-0.01em] whitespace-nowrap transition-all duration-200 hover:brightness-110 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 ${
-    size === "sm" ? "px-3 py-1 text-[12px]" : "px-4 py-[7px] text-[13px]"
+  const cls = `inline-flex items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-colors duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 ${
+    size === "sm" ? "px-3 h-7 text-[12px]" : "px-4 h-9 text-[13px]"
   }`
   if (href) {
     return (
@@ -132,8 +131,8 @@ export function Button({
 export function Notice({ tone = "info", children }: { tone?: "error" | "warning" | "info" | "success"; children: React.ReactNode }) {
   const t = TONE[tone === "error" ? "red" : tone === "warning" ? "amber" : tone === "success" ? "green" : "blue"]
   return (
-    <div className="rounded-2xl px-4 py-3 mb-4 text-[13px] leading-snug flex items-start gap-2.5" style={{ background: t.bg, color: t.fg, border: `1px solid ${t.border}` }}>
-      <span className="shrink-0 mt-[1px]"><LineIconSmall tone={tone} /></span>
+    <div className="rounded-2xl px-4 py-3 mb-4 text-[13px] leading-snug flex items-start gap-2.5" style={{ background: "var(--bg-card)", color: "var(--text)", border: "1px solid var(--border)" }}>
+      <span className="shrink-0 mt-[1px]" style={{ color: t.fg }}><LineIconSmall tone={tone} /></span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   )
@@ -165,10 +164,10 @@ export function EmptyState({ title, children, action }: { title: string; childre
   )
 }
 
-// Small uppercase label used above tables and grouped content.
+// Small label above tables and grouped content.
 export function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="text-[11px] font-semibold uppercase tracking-[0.06em] mb-2.5" style={{ color: "var(--text-dim)" }}>
+    <div className="text-[13px] font-medium mb-2.5" style={{ color: "var(--text-muted)" }}>
       {children}
     </div>
   )
@@ -206,13 +205,12 @@ export function BigNumber({ value, className = "", style }: { value: string; cla
   )
 }
 
-// Small rounded chip for a change vs last period ("▲ 10%"); on the hero card it is white.
+// The change vs last period ("▲ 10%"): coloured text, no chip. On the light card it uses darker steps.
 export function DeltaPill({ pct, good, onHero }: { pct: number; good: boolean; onHero?: boolean }) {
   const up = pct > 0
-  const fg = onHero ? "var(--hero-text)" : good ? "var(--green)" : "var(--red)"
-  const bg = onHero ? "rgba(255,255,255,0.8)" : good ? "rgba(48,209,88,0.14)" : "rgba(255,69,58,0.14)"
+  const fg = onHero ? (good ? "#17694a" : "#a32e27") : good ? "var(--green)" : "var(--red)"
   return (
-    <span className="inline-flex items-center gap-1 text-[11.5px] font-medium px-2 py-[3px] rounded-full tabular-nums" style={{ color: fg, background: bg }}>
+    <span className="inline-flex items-center gap-1 text-[12px] font-medium tabular-nums whitespace-nowrap" style={{ color: fg }}>
       <svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
         {up ? <polygon points="12 5 21 18 3 18" /> : <polygon points="3 6 21 6 12 19" />}
       </svg>
@@ -246,7 +244,7 @@ export function StatTile({
     <>
       <div className="flex items-center justify-between gap-3 h-8">
         <div className="flex items-center gap-2 min-w-0">
-          {icon ?? (() => { const n = autoIconName(title); return n ? <IconChip name={n} color={valueColor && !valueColor.startsWith("var(--text") ? valueColor : "#4da3ff"} /> : null })()}
+          {icon ?? (() => { const n = autoIconName(title); return n ? <IconChip name={n} color={valueColor && !valueColor.startsWith("var(--text") ? valueColor : "#a9a9ae"} /> : null })()}
           <span className="text-[15px] tracking-[-0.01em] truncate" style={{ color: "var(--text)" }}>{title}</span>
         </div>
         {delta && <span className="shrink-0">{delta}</span>}

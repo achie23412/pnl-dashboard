@@ -41,8 +41,8 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
           <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
             {stats.map((s) => (
               s.onClick ? (
-                <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-transform hover:scale-[1.01]"
-                  style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title="Click to show these in the list below">
+                <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-colors"
+                  style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #2f6fd6" : "none", outlineOffset: 3 }} title="Click to show these in the list below">
                   <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
                 </button>
               ) : (
@@ -64,7 +64,7 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
 
       {/* Title row */}
       <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
-        <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>
+        <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-medium tracking-[-0.02em]" style={{ color: "var(--text)" }}>
           {title}
         </h1>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -78,8 +78,8 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
         <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
           {stats.map((s) => (
             s.onClick ? (
-              <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-transform hover:scale-[1.01]"
-                style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title="Click to show these in the list below">
+              <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-colors"
+                style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #2f6fd6" : "none", outlineOffset: 3 }} title="Click to show these in the list below">
                 <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
               </button>
             ) : (
@@ -95,9 +95,9 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
           {tabs.map((t) => (
             <button
               key={t.label}
-              className="px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-all shrink-0"
+              className="px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-colors shrink-0"
               style={{
-                background: t.active ? "#636366" : "transparent",
+                background: t.active ? "#3a3a3d" : "transparent",
                 boxShadow: t.active ? "0 1px 3px rgba(0,0,0,0.3)" : "none",
                 color: t.active ? "var(--text)" : "var(--text-muted)",
               }}
@@ -105,10 +105,10 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
               {t.label}
               {t.count !== undefined && (
                 <span
-                  className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10.5px]"
+                  className="ml-1.5 px-1.5 py-0.5 rounded-md text-[11.5px]"
                   style={{
-                    background: t.active ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.05)",
-                    color: t.active ? "#0a84ff" : "var(--text-dim)",
+                    background: t.active ? "rgba(79,143,230,0.2)" : "rgba(255,255,255,0.05)",
+                    color: t.active ? "#2f6fd6" : "var(--text-dim)",
                   }}
                 >
                   {t.count}

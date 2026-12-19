@@ -52,7 +52,7 @@ const STEPS: { title: string; lines: string[] }[] = [
       "⏳ Said refunded · verifying = someone clicked \"I refunded it\". Waiting for Shopify.",
       "✗ Not refunded yet = the Owner still has to refund it.",
       "◐ Partly refunded = only part went out. The Owner refunds the rest.",
-      "⚠ Not verified = said refunded 3+ days ago, but Shopify still doesn't show it. Check it.",
+      "Not verified = said refunded 3+ days ago, but Shopify still doesn't show it. Check it.",
       "Every day also click \"Needs exact reason\": fill in the reason for those refunds.",
     ],
   },

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import type { AutoTodo } from "@/lib/todo-rules"
 import { readCache, writeCache } from "@/lib/cached-state"
 import { todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
-import { Button } from "@/components/ui"
+import { Badge, Button } from "@/components/ui"
 
 type Item = AutoTodo & { done: boolean }
 type Snapshot = { today: string; auto: Item[]; doneKeys: string[]; issues: Item[] }
@@ -47,7 +47,7 @@ export function NextBestAction() {
   if (!next) {
     return (
       <div className="glass rounded-2xl card-pad mb-4 flex items-center gap-3">
-        <span className="text-[11.5px] font-medium px-2 py-[3px] rounded-full" style={{ background: "rgba(48,209,88,0.12)", color: "var(--green)" }}>● All clear</span>
+        <Badge tone="green">All clear</Badge>
         <span className="text-[14px]" style={{ color: "var(--text-muted)" }}>Every must-do for today is done.</span>
       </div>
     )
@@ -78,19 +78,11 @@ export function NextBestAction() {
   const href = todoFixHref(next)
   const high = next.priority === "high"
   return (
-    <div
-      className="rounded-2xl card-pad mb-4 flex flex-col md:flex-row md:items-center gap-4"
-      style={{
-        background: high
-          ? "linear-gradient(135deg, rgba(255,69,58,0.14), rgba(255,69,58,0.04) 60%), var(--bg-card)"
-          : "linear-gradient(135deg, rgba(10,132,255,0.16), rgba(10,132,255,0.04) 60%), var(--bg-card)",
-        border: `1px solid ${high ? "rgba(255,69,58,0.28)" : "rgba(10,132,255,0.28)"}`,
-      }}
-    >
+    <div className="glass rounded-2xl card-pad mb-4 flex flex-col md:flex-row md:items-center gap-4">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 mb-1.5 min-w-0">
-          <span className="shrink-0 text-[11.5px] font-medium px-2 py-[3px] rounded-full" style={{ background: "rgba(48,209,88,0.12)", color: "var(--green)" }}>● Next best action</span>
-          {high && <span className="shrink-0 text-[11.5px] font-medium px-2 py-[3px] rounded-full" style={{ background: "rgba(255,69,58,0.14)", color: "var(--red)" }}>Urgent</span>}
+          <span className="shrink-0 text-[13px]" style={{ color: "var(--text-muted)" }}>Next best action</span>
+          {high && <Badge tone="red">Urgent</Badge>}
           <span className="text-[12px] truncate min-w-0 flex-1" title={next.source} style={{ color: "var(--text-dim)" }}>{next.source.split(/[:(]/)[0].trim()}{next.store ? ` · ${next.store}` : ""}</span>
         </div>
         <div className="text-[17px] font-medium tracking-[-0.015em]" style={{ color: "var(--text)" }}>{next.title}</div>

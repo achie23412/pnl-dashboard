@@ -57,8 +57,8 @@ export function ProductLink({ store, name, productId, className, style, maxWidth
         onClick={stop}
         title="Open in Shopify admin"
         aria-label={`Open ${name} in Shopify admin`}
-        className="shrink-0 text-[10.5px] opacity-50 hover:opacity-100"
-        style={{ color: "#7dd3fc" }}
+        className="shrink-0 text-[11.5px] opacity-50 hover:opacity-100"
+        style={{ color: "#85b3ee" }}
       >
         ↗
       </a>
@@ -68,7 +68,7 @@ export function ProductLink({ store, name, productId, className, style, maxWidth
           href={refundsHref(store, refunds.product_id || productId, name)}
           onClick={stop}
           title={`${refunds.refunded_all} refunded order${refunds.refunded_all !== 1 ? "s" : ""} of ${refunds.orders_all} · €${refunds.net_loss_eur.toFixed(0)} lost. Click to see the refunds.`}
-          className="shrink-0 text-[10.5px] px-1 rounded whitespace-nowrap hover:underline"
+          className="shrink-0 text-[11.5px] px-1 rounded whitespace-nowrap hover:underline"
           style={{ color: "var(--text-dim)", background: "rgba(118,118,128,0.18)" }}
         >
           ↩ {refunds.refunded_all}

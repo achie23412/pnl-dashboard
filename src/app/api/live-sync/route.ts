@@ -39,6 +39,11 @@ async function syncShopify() {
     const { error } = await db.from("daily_revenue").upsert(revenue, { onConflict: "date,store" })
     if (error) notes.push(`Revenue save: ${error.message}`)
   }
+  // When the orders came in (Home: today against the same time yesterday). A store that failed keeps its last times.
+  const { data: oldTimes } = await db.from("sync_status").select("result").eq("key", "order-times").maybeSingle()
+  const { error: timesErr } = await db.from("sync_status").upsert(
+    { key: "order-times", ran_at: new Date().toISOString(), ok: d.failed.length === 0, result: { ...((oldTimes?.result as object) || {}), ...d.times } }, { onConflict: "key" })
+  if (timesErr) notes.push(`Order times save: ${timesErr.message}`)
   // Refunds have no unique key: replace this window's Shopify refunds for the stores that answered
   let refunds = 0
   if (d.okStores.length) {

@@ -444,7 +444,7 @@ export function AlertsTab() {
             const nStores = new Set(ticked.map((a) => a.store)).size
             return (
               <SelectionBar count={ticked.length}
-                left={running.length > 0 ? <span className="text-[11.5px]" style={{ color: "#64b5ff" }}>Applying now: {running.map((r) => `${r.store} ${r.ok + r.failed}/${r.total}`).join(" · ")}</span> : undefined}>
+                left={running.length > 0 ? <span className="text-[11.5px]" style={{ color: "#85b3ee" }}>Applying now: {running.map((r) => `${r.store} ${r.ok + r.failed}/${r.total}`).join(" · ")}</span> : undefined}>
                 <Button size="sm" variant="primary" disabled={!ticked.length} onClick={() => approveAndApply(ticked)}>Approve and apply all ticked{ticked.length ? ` (${ticked.length} in ${nStores} store${nStores === 1 ? "" : "s"})` : ""}</Button>
               </SelectionBar>
             )
@@ -510,7 +510,7 @@ export function AlertsTab() {
                     const stopped = stoppedFor(store)
                     if (!stopped) return null
                     return (
-                      <div className="mb-2 text-[11.5px] rounded-lg px-2.5 py-1.5" style={{ background: "rgba(251,146,60,0.1)", border: "1px solid rgba(251,146,60,0.35)", color: "var(--text)" }}>
+                      <div className="mb-2 text-[11.5px] rounded-lg px-2.5 py-1.5" style={{ background: "rgba(232,141,85,0.1)", border: "1px solid rgba(232,141,85,0.35)", color: "var(--text)" }}>
                         The last run stopped at <b>{stopped.ok + stopped.failed} of {stopped.total}</b>. What went through is green below; click <b>Continue … not confirmed</b> to do the rest.
                         <button className="ml-2 underline" style={{ color: "var(--text-dim)" }} onClick={() => fetch("/api/product-actions/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, total: stopped.total, ok: stopped.ok, failed: stopped.failed, finished: true }) }).then(loadShared)}>Hide</button>
                       </div>
@@ -564,18 +564,18 @@ export function AlertsTab() {
                             {res?.ok
                               ? <span className="w-[13px] shrink-0 text-center text-[12px]" style={{ color: "var(--green)" }} title="Changed in Shopify">✓</span>
                               : applyOf(a)
-                              ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
+                              ? <input type="checkbox" className="shrink-0 accent-[#85b3ee]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
                               : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
                             <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}.</span>
-                            <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: kind === "draft" ? "var(--red)" : "var(--text-muted)" }}>{a.label || ACTION_LABEL[kind]}</span>
+                            <span className="shrink-0 text-[11.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: kind === "draft" ? "var(--red)" : "var(--text-muted)" }}>{a.label || ACTION_LABEL[kind]}</span>
                             <button className="truncate text-left hover:underline" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
                               <span className="mr-1" style={{ color: "var(--text-dim)" }}>{openRow.has(a.id) ? "▾" : "▸"}</span>{a.product || a.issue}
                             </button>
                             {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
-                            {sr?.busy.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text)" }}>applying…</span>}
-                            {sr?.queued.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
-                            {res && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: res.ok ? "var(--green)" : "var(--red)" }} title={res.msg}>{res.ok ? res.msg : `✗ ${shortFail(res.msg)}`}</span>}
-                            {!res?.ok && !sr?.busy.has(a.id) && !sr?.queued.has(a.id) && <button className="ml-auto shrink-0 text-[10.5px] underline opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }} onClick={() => setDone(a, true)} title="Hide it: you did it yourself, or it's not needed">Mark done</button>}
+                            {sr?.busy.has(a.id) && <span className="shrink-0 text-[11.5px]" style={{ color: "var(--text)" }}>applying…</span>}
+                            {sr?.queued.has(a.id) && <span className="shrink-0 text-[11.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
+                            {res && <span className="shrink-0 text-[11.5px] truncate max-w-[220px]" style={{ color: res.ok ? "var(--green)" : "var(--red)" }} title={res.msg}>{res.ok ? res.msg : `✗ ${shortFail(res.msg)}`}</span>}
+                            {!res?.ok && !sr?.busy.has(a.id) && !sr?.queued.has(a.id) && <button className="ml-auto shrink-0 text-[11.5px] underline opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }} onClick={() => setDone(a, true)} title="Hide it: you did it yourself, or it's not needed">Mark done</button>}
                           </div>
                           {openRow.has(a.id) && (
                             <div className="ml-[52px] mt-1 mb-2 p-2.5 rounded-lg text-[11.5px] leading-relaxed space-y-1" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>
@@ -593,8 +593,8 @@ export function AlertsTab() {
                               <div><b style={{ color: "var(--text)" }}>How:</b> {a.fix}</div>
                               {a.caveat && <div style={{ color: "var(--text-dim)" }}>{a.caveat}</div>}
                               <div className="flex gap-3 pt-0.5">
-                                {link && <a href={link} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>Open in Shopify →</a>}
-                                {a.action && <a href={a.action.href} className="underline" style={{ color: "#64b5ff" }}>{a.action.label}</a>}
+                                {link && <a href={link} target="_blank" rel="noreferrer" className="underline" style={{ color: "#85b3ee" }}>Open in Shopify →</a>}
+                                {a.action && <a href={a.action.href} className="underline" style={{ color: "#85b3ee" }}>{a.action.label}</a>}
                               </div>
                             </div>
                           )}
@@ -611,9 +611,9 @@ export function AlertsTab() {
                                 <li key={`x-${c.product_id}-${i}`} className="text-[12px] flex items-center gap-2 rounded px-1 -mx-1">
                                   <span className="w-[13px] shrink-0 text-center" style={{ color: "var(--green)" }}>✓</span>
                                   <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>{doneA.length + i + 1}.</span>
-                                  <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : isRecrawl(c) ? "Fix listing" : c.kind}</span>
+                                  <span className="shrink-0 text-[11.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : isRecrawl(c) ? "Fix listing" : c.kind}</span>
                                   <span className="truncate" style={{ color: "var(--text)" }}>{c.title || c.product_id}</span>
-                                  <span className="shrink-0 text-[10.5px]" style={{ color: "var(--green)" }}>{c.kind === "price" && c.new_value && !c.new_value.includes(",") ? `now ${c.new_value} · ` : ""}{fmtT(c.applied_at)}</span>
+                                  <span className="shrink-0 text-[11.5px]" style={{ color: "var(--green)" }}>{c.kind === "price" && c.new_value && !c.new_value.includes(",") ? `now ${c.new_value} · ` : ""}{fmtT(c.applied_at)}</span>
                                 </li>
                               ))}
                             </ol>
@@ -643,10 +643,10 @@ export function AlertsTab() {
                                   <li key={`w-${w.product}`} className="text-[12px] flex items-center gap-2 rounded px-1 -mx-1 min-h-[22px]" title={w.why}>
                                     <span className="w-[13px] shrink-0" />
                                     <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
-                                    <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{w.up ? "Raise price" : "Lower price"}</span>
+                                    <span className="shrink-0 text-[11.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{w.up ? "Raise price" : "Lower price"}</span>
                                     <span className="truncate" style={{ color: "var(--text)" }}>{w.product}</span>
                                     <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>{w.change}</span>
-                                    <span className="ml-auto shrink-0 text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>from {new Date(w.ready).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}</span>
+                                    <span className="ml-auto shrink-0 text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>from {new Date(w.ready).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}</span>
                                   </li>
                                 ))}
                               </ol>
@@ -715,11 +715,11 @@ export function AlertsTab() {
                     <SectionLabel>How to fix</SectionLabel>
                     <div className="text-[11.5px]" style={{ color: "var(--text)" }}>{a.fix}</div>
                     {a.action && (
-                      <a href={a.action.href} className="inline-block mt-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold" style={{ background: "rgba(255,69,58,0.15)", color: "#fecaca" }}>{a.action.label}</a>
+                      <a href={a.action.href} className="inline-block mt-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold" style={{ background: "rgba(242,85,90,0.15)", color: "#fecaca" }}>{a.action.label}</a>
                     )}
                   </div>
                 </div>
-                {a.caveat && <div className="text-[10.5px] mt-1.5" style={{ color: "var(--text-dim)" }}>Note: {a.caveat}</div>}
+                {a.caveat && <div className="text-[11.5px] mt-1.5" style={{ color: "var(--text-dim)" }}>Note: {a.caveat}</div>}
               </div>
             )
           })}
@@ -740,7 +740,7 @@ export function AlertsTab() {
         </details>
       )}
       {!loading && covered.size > 0 && (
-        <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
+        <div className="text-[11.5px] mt-2" style={{ color: "var(--text-dim)" }}>
           {covered.size} extra alert{covered.size === 1 ? " is" : "s are"} hidden because the same product already has a bigger fix (for example: a product being drafted doesn&apos;t need a price raise).
         </div>
       )}

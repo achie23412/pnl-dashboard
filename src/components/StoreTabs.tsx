@@ -1,5 +1,5 @@
 "use client"
-import { STORES, STORE_COLORS } from "@/lib/constants"
+import { STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import type { StoreName } from "@/lib/constants"
 
 export function StoreTabs({
@@ -10,19 +10,18 @@ export function StoreTabs({
   onChange: (s: StoreName) => void
 }) {
   return (
-    <div className="glass rounded-full p-1.5 inline-flex gap-1 overflow-x-auto max-w-full">
+    <div className="rounded-[10px] p-[3px] inline-flex gap-0.5 overflow-x-auto max-w-full" style={{ background: "var(--bg-elevated)" }}>
       {STORES.map((s) => {
         const isActive = s === active
-        const color = s === "Overall" ? "#0a84ff" : STORE_COLORS[s] || "#666"
+        const color = s === "Overall" ? "#2f6fd6" : STORE_COLORS[s] || "#666"
         return (
           <button
             key={s}
             onClick={() => onChange(s)}
-            className="relative px-4 py-2 rounded-full text-[13px] font-medium whitespace-nowrap transition-all duration-200"
+            className="relative px-3.5 h-8 rounded-[7px] text-[13px] font-medium whitespace-nowrap transition-colors duration-200"
             style={{
-              background: isActive ? "#f5f5f7" : "transparent",
-              color: isActive ? "#0b0b0d" : "var(--text-muted)",
-              boxShadow: isActive ? "0 2px 10px rgba(0,0,0,0.35)" : "none",
+              background: isActive ? "var(--text)" : "transparent",
+              color: isActive ? "var(--bg)" : "var(--text-muted)",
             }}
           >
             <div className="flex items-center gap-1.5">
@@ -35,7 +34,7 @@ export function StoreTabs({
                   }}
                 />
               )}
-              {s}
+              {storeLabel(s)}
             </div>
           </button>
         )

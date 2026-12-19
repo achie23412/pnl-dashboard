@@ -115,7 +115,7 @@ function ProductTable({ rows, show14 = false }: { rows: ProductRow[]; show14?: b
             <tr key={p.itemId} className="row-hover" style={ROW_BORDER}>
               <td className={TD} style={{ color: "var(--text)", maxWidth: 360 }}>
                 <div className="truncate" title={p.title}>{p.title}</div>
-                <div className="font-mono text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.itemId}</div>
+                <div className="font-mono text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.itemId}</div>
               </td>
               <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(p.spend30)}</td>
               <td className={`${TD} text-right tabular-nums`} style={{ color: roasColor(p.roas30) }}>{x(p.roas30)}</td>
@@ -148,7 +148,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
                 <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.title}</span>
               </div>
               <div className="text-[12.5px] mt-1.5" style={{ color: "var(--text-muted)" }}>{a.detail}</div>
-              <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{a.rule}</div>
+              <div className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>{a.rule}</div>
             </div>
           ))}
         </div>
@@ -163,10 +163,10 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
             const current = st.n === s.stageStep
             const done = st.n < s.stageStep && !failing
             return (
-              <div key={st.n} className="rounded-lg p-2.5" style={{ border: `1px solid ${failing ? "rgba(255,69,58,0.5)" : current ? "rgba(10,132,255,0.6)" : "rgba(255,255,255,0.06)"}`, background: failing ? "rgba(255,69,58,0.1)" : current ? "rgba(10,132,255,0.12)" : "transparent", opacity: done ? 0.6 : 1 }}>
-                <div className="text-[11.5px] font-semibold" style={{ color: failing ? "#ff453a" : current ? "#cfe6ff" : "var(--text)" }}>{failing ? "! " : done ? "✓ " : ""}{st.n}. {st.title}{failing ? ": not confirmed" : ""}</div>
-                <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{st.text}</div>
-                {st.video && <a href={safeHref(st.video)} target="_blank" rel="noreferrer" className="text-[10.5px] underline mt-1 inline-block" style={{ color: "var(--text-muted)" }}>Video ▶</a>}
+              <div key={st.n} className="rounded-lg p-2.5" style={{ border: `1px solid ${failing ? "rgba(242,85,90,0.5)" : current ? "rgba(79,143,230,0.6)" : "rgba(255,255,255,0.06)"}`, background: failing ? "rgba(242,85,90,0.1)" : current ? "rgba(79,143,230,0.12)" : "transparent", opacity: done ? 0.6 : 1 }}>
+                <div className="text-[11.5px] font-semibold" style={{ color: failing ? "#f2555a" : current ? "#cfe0f7" : "var(--text)" }}>{failing ? "! " : done ? "✓ " : ""}{st.n}. {st.title}{failing ? ": not confirmed" : ""}</div>
+                <div className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>{st.text}</div>
+                {st.video && <a href={safeHref(st.video)} target="_blank" rel="noreferrer" className="text-[11.5px] underline mt-1 inline-block" style={{ color: "var(--text-muted)" }}>Video ▶</a>}
               </div>
             )
           })}
@@ -192,13 +192,13 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
                 <tr key={d.date} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>
                     {new Date(d.date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}
-                    {d.date === today && <span className="ml-1 text-[10.5px]" style={{ color: "var(--orange)" }}>(today, not complete)</span>}
+                    {d.date === today && <span className="ml-1 text-[11.5px]" style={{ color: "var(--orange)" }}>(today, not complete)</span>}
                     {s.main?.lastChange === d.date && <span className="ml-1"><Badge tone="blue">budget changed</Badge></span>}
                     {s.main?.launchDay === d.date && s.main.launchKnown && <span className="ml-1"><Badge tone="accent">PMax launch</Badge></span>}
                   </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
                     {d.budget != null && d.prevBudget != null && Math.abs(d.budget - d.prevBudget) >= 0.5 && (
-                      <span className="mr-1.5 text-[10.5px]" style={{ color: d.budget > d.prevBudget ? "var(--green)" : "var(--orange)" }}>
+                      <span className="mr-1.5 text-[11.5px]" style={{ color: d.budget > d.prevBudget ? "var(--green)" : "var(--orange)" }}>
                         {d.budget > d.prevBudget ? "↑" : "↓"} from €{Math.round(d.prevBudget)}
                       </span>
                     )}
@@ -233,7 +233,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
               {s.campaigns.map((c) => (
                 <tr key={c.name} className="row-hover" style={ROW_BORDER}>
                   <td className={TD} style={{ color: "var(--text)" }}>{c.name}</td>
-                  <td className={TD}><Badge tone={c.kind === "main" ? "accent" : c.kind === "test" ? "amber" : c.kind === "winner" ? "green" : "grey"}>{c.kind}</Badge>{c.namedTest && <span className="ml-1 text-[10.5px]" style={{ color: "var(--text-dim)" }}>(named TEST, running as main)</span>}</td>
+                  <td className={TD}><Badge tone={c.kind === "main" ? "accent" : c.kind === "test" ? "amber" : c.kind === "winner" ? "green" : "grey"}>{c.kind}</Badge>{c.namedTest && <span className="ml-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>(named TEST, running as main)</span>}</td>
                   <td className={TD} style={{ color: c.status === "ENABLED" ? "var(--green)" : "var(--text-dim)" }}>{c.status.toLowerCase()}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{c.firstDay}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{c.budget != null ? `€${Math.round(c.budget)}` : "—"}</td>

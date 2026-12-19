@@ -7,6 +7,7 @@ import { StoreTabs } from "@/components/StoreTabs"
 import { DatePicker } from "@/components/DatePicker"
 import { RangeButtons } from "@/components/RangeButtons"
 import { TrendCard } from "@/components/TrendCard"
+import { TodayCard } from "@/components/TodayCard"
 import { NextBestAction } from "@/components/NextBestAction"
 import { FixBanner } from "@/components/FixBanner"
 import { HomePeakAlerts } from "@/components/SeasonVisits"
@@ -21,7 +22,7 @@ import {
   SpendByAccountChart,
 } from "@/components/Charts"
 import { orderCogsDayEur, avgCogsPerOrderEur } from "@/lib/cogs-estimate"
-import { STORE_COLORS, CHANNEL_COLORS, AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORES, breakEvenRoas, dropStopped, stoppedWithData } from "@/lib/constants"
+import { STORE_COLORS, CHANNEL_COLORS, storeLabel, AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, STORES, breakEvenRoas, dropStopped, stoppedWithData } from "@/lib/constants"
 import { mediaBuyerRate, mediaBuyerRateNow } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 import type { StoreName } from "@/lib/constants"
@@ -66,10 +67,10 @@ type RoasAlert = {
 // loss = last 3 days below break-even ROAS (losing money)
 // thin = above break-even but less than 20% headroom
 // ok   = dropped, but still comfortably profitable
-const ALERT_TONE: Record<RoasAlert["severity"], { color: string; bg: string; border: string; label: string }> = {
-  loss: { color: "var(--red)", bg: "rgba(255,69,58,0.1)", border: "rgba(255,69,58,0.25)", label: "below break-even, losing money" },
-  thin: { color: "var(--orange)", bg: "rgba(255,159,10,0.1)", border: "rgba(255,159,10,0.25)", label: "close to break-even" },
-  ok: { color: "#94a3b8", bg: "rgba(148,163,184,0.07)", border: "rgba(148,163,184,0.18)", label: "still profitable" },
+const ALERT_TONE: Record<RoasAlert["severity"], { color: string; label: string }> = {
+  loss: { color: "var(--red)", label: "below break-even, losing money" },
+  thin: { color: "var(--orange)", label: "close to break-even" },
+  ok: { color: "var(--text-dim)", label: "still profitable" },
 }
 
 export default function Dashboard() {
@@ -564,7 +565,7 @@ export default function Dashboard() {
     const other = (x: KPIData) => x.refundAmount + (x.txnFees || 0) + (x.mediaBuyerFees || 0)
     return {
       profit: store === "Overall"
-        ? { title: "Net profit per store", items: perStore.map((x) => ({ label: x.s, value: x.k.profit, pct: pct(x.c.profit, x.p?.profit), good: "up" as const, color: STORE_COLORS[x.s] })) }
+        ? { title: "Net profit per store", items: perStore.map((x) => ({ label: storeLabel(x.s), value: x.k.profit, pct: pct(x.c.profit, x.p?.profit), good: "up" as const, color: STORE_COLORS[x.s] })) }
         : { title: "Where the money goes", items: [
             { label: "Revenue", value: k.revenue, pct: pct(c.revenue, p?.revenue), good: "up" as const },
             { label: "Ad spend", value: k.spend, pct: pct(c.spend, p?.spend), good: "down" as const },
@@ -572,7 +573,7 @@ export default function Dashboard() {
             { label: "Refunds + fees", value: other(k), pct: pct(other(c), p ? other(p) : null), good: "down" as const },
           ] },
       revenue: store === "Overall"
-        ? { title: "Revenue per store", items: perStore.map((x) => ({ label: x.s, value: x.k.revenue, pct: pct(x.c.revenue, x.p?.revenue), good: "up" as const, color: STORE_COLORS[x.s] })) }
+        ? { title: "Revenue per store", items: perStore.map((x) => ({ label: storeLabel(x.s), value: x.k.revenue, pct: pct(x.c.revenue, x.p?.revenue), good: "up" as const, color: STORE_COLORS[x.s] })) }
         : { title: "Revenue in parts", items: [
             { label: "Orders", value: k.orders, money: false, pct: pct(c.orders, p?.orders), good: "up" as const },
             { label: "Avg. order", value: k.orders ? k.revenue / k.orders : 0, pct: pct(c.orders ? c.revenue / c.orders : 0, p && p.orders ? p.revenue / p.orders : null), good: "up" as const },
@@ -589,27 +590,27 @@ export default function Dashboard() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
         <div>
           <div className="text-[12px] mb-1" style={{ color: "var(--text-dim)" }}>Home</div>
-          <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em]" style={{ color: "var(--text)" }}>{greeting()} boss👋</h1>
+          <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-medium tracking-[-0.02em]" style={{ color: "var(--text)" }}>{greeting()} boss</h1>
           <div className="text-[13px] mt-1" style={{ color: "var(--text-muted)" }}>
-            Here&apos;s what&apos;s happening {store === "Overall" ? "across your stores" : `at ${store}`}
+            Here&apos;s what&apos;s happening {store === "Overall" ? "across your stores" : `at ${storeLabel(store)}`}
             <span style={{ color: "var(--text-dim)" }}>{lastRefresh ? ` · Last data refresh ${new Date(lastRefresh).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
           </div>
         </div>
         {/* Page-wide controls in one place, right of the title (owner, 17 Dec 2026): the fees switch sat above the cards */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 mr-1">
-            <span className="text-[10.5px] uppercase tracking-wider font-medium" style={{ color: "var(--text-dim)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (the % of ad spend set per store in Store Settings, from its start date)">Fees (profit sheet)</span>
+            <span className="text-[12px] font-medium" style={{ color: "var(--text-dim)" }} title="Switch on to subtract fees, like the profit sheet: transaction fee (6% Google stores, 2.9% Meta stores) + media buyer fee (the % of ad spend set per store in Store Settings, from its start date)">Fees (profit sheet)</span>
             <button
               onClick={() => setIncludeTxnFees(!includeTxnFees)}
-              className="relative w-7 h-4 rounded-full transition-all"
-              style={{ background: includeTxnFees ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)" }}
+              className="relative w-7 h-4 rounded-full transition-colors"
+              style={{ background: includeTxnFees ? "var(--accent)" : "rgba(255,255,255,0.12)" }}
               aria-pressed={includeTxnFees}
               aria-label="Fees (profit sheet)"
             >
               <span
                 className="absolute top-[2px] left-[2px] w-3 h-3 rounded-full transition-transform"
                 style={{
-                  background: includeTxnFees ? "#cfe6ff" : "rgba(255,255,255,0.3)",
+                  background: includeTxnFees ? "#fff" : "rgba(255,255,255,0.45)",
                   transform: includeTxnFees ? "translateX(12px)" : "translateX(0)",
                 }}
               />
@@ -656,14 +657,14 @@ export default function Dashboard() {
               style={{ border: "2px solid rgba(255,255,255,0.06)", borderTopColor: "var(--accent)" }}
             />
           </div>
-          <span className="text-[11.5px] font-medium uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>Loading…</span>
+          <span className="text-[12px] font-medium" style={{ color: "var(--text-dim)" }}>Loading…</span>
         </div>
       ) : (
         <>
           {rates.fallback && (
             <div
               className="rounded-xl px-4 py-2.5 mb-4 flex items-center gap-2"
-              style={{ background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.2)" }}
+              style={{ background: "rgba(224,185,74,0.1)", border: "1px solid rgba(224,185,74,0.2)" }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--orange)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
@@ -675,8 +676,10 @@ export default function Dashboard() {
             </div>
           )}
 
+          <TodayCard store={store} rates={rates} />
+
           <div className="mb-4">
-            <KPICards data={kpi} cmpData={cmpKpi} prevData={showComparison ? prevKpi : null} cmpLabel={cmpLabel} includeTxnFees={includeTxnFees} />
+            <KPICards data={kpi} cmpData={cmpKpi} prevData={showComparison ? prevKpi : null} cmpLabel={cmpLabel} />
           </div>
 
           <div className="mb-4">
@@ -707,8 +710,7 @@ export default function Dashboard() {
                 return (
                   <div
                     key={a.store}
-                    className="rounded-xl"
-                    style={{ background: tone.bg, border: `1px solid ${tone.border}` }}
+                    className="glass rounded-xl"
                   >
                   <div
                     role="button"
@@ -727,11 +729,11 @@ export default function Dashboard() {
                     <svg className="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={tone.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" /><polyline points="17 18 23 18 23 12" />
                     </svg>
-                    <span className="text-[12.5px] font-medium flex-1" style={{ color: tone.color }}>
-                      {a.store}: ROAS down {a.drop.toFixed(0)}%. Last 3 days {a.recentRoas.toFixed(2)}x, the 7 days before {a.baselineRoas.toFixed(2)}x
-                      <span style={{ opacity: 0.75 }}> · {tone.label} (break-even {be})</span>
+                    <span className="text-[13px] flex-1" style={{ color: "var(--text)" }}>
+                      {storeLabel(a.store)}: ROAS down {a.drop.toFixed(0)}%. Last 3 days {a.recentRoas.toFixed(2)}x, the 7 days before {a.baselineRoas.toFixed(2)}x
+                      <span style={{ color: tone.color }}> · {tone.label} (break-even {be})</span>
                     </span>
-                    <span className="shrink-0 text-[11.5px] flex items-center gap-1" style={{ color: tone.color, opacity: 0.8 }}>
+                    <span className="shrink-0 text-[11.5px] flex items-center gap-1" style={{ color: "var(--text-dim)" }}>
                       {isOpen ? "Hide" : "Why?"}
                       <svg
                         width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
@@ -748,7 +750,7 @@ export default function Dashboard() {
                       aria-label={`Hide ${a.store} alert`}
                       title="Hide for today"
                       className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center transition-opacity opacity-60 hover:opacity-100"
-                      style={{ color: tone.color }}
+                      style={{ color: "var(--text-dim)" }}
                     >
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                         <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -778,7 +780,7 @@ export default function Dashboard() {
 
           {store === "Overall" && storeKPIs.length > 0 && (
             <div className="mb-4">
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2.5" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[12px] font-medium mb-2.5" style={{ color: "var(--text-dim)" }}>
                 Compare stores
               </div>
               <StoreComparison stores={storeKPIs} />
@@ -786,7 +788,7 @@ export default function Dashboard() {
           )}
 
           <div className="mb-4">
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2.5" style={{ color: "var(--text-dim)" }}>
+            <div className="text-[12px] font-medium mb-2.5" style={{ color: "var(--text-dim)" }}>
               Day by day
             </div>
             <DailyTable data={dailyBriefing} />
@@ -802,7 +804,7 @@ export default function Dashboard() {
           </div>
 
           {/* Less text (owner, 17 Dec 2026): one short line, the conversion details behind "How amounts are converted" */}
-          <div className="flex flex-col items-center gap-1 text-[10.5px] py-3" style={{ color: "var(--text-dim)" }}>
+          <div className="flex flex-col items-center gap-1 text-[11.5px] py-3" style={{ color: "var(--text-dim)" }}>
             <div>
               All amounts in EUR
               {kpi.estCogs > 0 && (

@@ -7,6 +7,8 @@ import { getShopifyToken } from "./shopify-sessions"
 const API = "2026-10"
 
 export interface RevenueRow { date: string; store: string; revenue: number; orders: number }
+// When each counted order came in, for "today against the same time yesterday" on Home (owner, 19 Dec 2026)
+export interface OrderTimes { tz: string; at: string; orders: [minute: number, amount: number][] } // minute = minutes since 1970
 export interface RefundRow { date: string; store: string; order_id: string; refund_id: string; amount: number; pending?: boolean }
 
 type Gql<T> = { data?: T; errors?: { message: string; extensions?: { code?: string } }[] }
@@ -69,6 +71,8 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
   const q = `updated_at:>=${shiftDay(dateFrom, -1)}`
   const byDate = new Map<string, { revenue: number; orders: number }>()
   const refunds: RefundRow[] = []
+  const times: OrderTimes = { tz: shop.ianaTimezone || "UTC", at: new Date().toISOString(), orders: [] }
+  const keepFrom = Date.now() - 60 * 3600_000 // today, yesterday and the 24 hours before the last 24
   let after: string | null = null
   for (let page = 0; page < 120; page++) {
     const data: Page<OrderNode> = await gql<Page<OrderNode>>(domain, token, ORDERS_Q, { q, after })
@@ -78,6 +82,7 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
       // A cancelled order that was never paid isn't a sale; a paid one counts and its refund is
       // subtracted below, like Shopify's own sales report
       const unpaidCancel = !!o.cancelledAt && /VOIDED|EXPIRED|PENDING|AUTHORIZED/.test(o.displayFinancialStatus || "")
+      if (!unpaidCancel && Date.parse(o.createdAt) >= keepFrom) times.orders.push([Math.floor(Date.parse(o.createdAt) / 60000), round(Number(o.totalPriceSet.shopMoney.amount) || 0)])
       if (inRange(created) && !unpaidCancel) {
         const e = byDate.get(created) || { revenue: 0, orders: 0 }
         e.revenue += Number(o.totalPriceSet.shopMoney.amount) || 0
@@ -100,22 +105,23 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
     after = data.orders.pageInfo.endCursor
   }
   const revenue: RevenueRow[] = Array.from(byDate.entries()).map(([date, v]) => ({ date, store, revenue: round(v.revenue), orders: v.orders }))
-  return { revenue, refunds }
+  return { revenue, refunds, times }
 }
 
 // All stores in parallel. A store that fails is listed in `failed` and left out, so the caller can
 // keep that store's existing rows (or use another source) instead of overwriting them.
 export async function fetchShopifyDirect(dateFrom: string, dateTo: string): Promise<{
-  revenue: RevenueRow[]; refunds: RefundRow[]; okStores: string[]; failed: { store: string; error: string }[]
+  revenue: RevenueRow[]; refunds: RefundRow[]; times: Record<string, OrderTimes>; okStores: string[]; failed: { store: string; error: string }[]
 }> {
   const results = await Promise.all(Object.entries(SHOPIFY_STORES).map(async ([store, cfg]) => {
     try { return { store, ...(await storeData(store, cfg.domain, cfg.envKey, dateFrom, dateTo)), error: null as string | null } }
-    catch (e) { return { store, revenue: [] as RevenueRow[], refunds: [] as RefundRow[], error: e instanceof Error ? e.message : String(e) } }
+    catch (e) { return { store, revenue: [] as RevenueRow[], refunds: [] as RefundRow[], times: null as OrderTimes | null, error: e instanceof Error ? e.message : String(e) } }
   }))
   const ok = results.filter((r) => !r.error)
   return {
     revenue: ok.flatMap((r) => r.revenue),
     refunds: ok.flatMap((r) => r.refunds),
+    times: Object.fromEntries(ok.filter((r) => r.times).map((r) => [r.store, r.times as OrderTimes])),
     okStores: ok.map((r) => r.store),
     failed: results.filter((r) => r.error).map((r) => ({ store: r.store, error: String(r.error) })),
   }

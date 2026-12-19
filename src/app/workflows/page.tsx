@@ -687,7 +687,7 @@ export default function WorkflowsPage() {
             </div>
           </Panel>
           <div id="cs-handbook" />
-          <Panel title="Customer support: the full handbook" sub={<>Google stores (Susan & Allen, Carter & Collins, Walsh & Farley). Order of importance: the law first, then the store's published policy, then optional goodwill. Email templates (IDs like C1-transit, D2-S1): <a href={PLAYBOOK_URL} target="_blank" rel="noreferrer" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>CS playbook → Email templates</a>.</>} pad={false} className="mb-4">
+          <Panel title="Customer support: the full handbook" sub={<>Google stores (Susan & Allen, Carter & Collins, Walsh & Farley). Order of importance: the law first, then the store's published policy, then optional goodwill. Email templates (IDs like C1-transit, D2-S1): <a href={PLAYBOOK_URL} target="_blank" rel="noreferrer" className="font-semibold hover:underline" style={{ color: "#85b3ee" }}>CS playbook → Email templates</a>.</>} pad={false} className="mb-4">
             <div style={{ padding: "0 var(--space-card) 6px" }} className="text-[12.5px] font-semibold"><span style={{ color: "var(--text)" }}>1. What each store promises</span> <span className="font-normal" style={{ color: "var(--text-dim)" }}>(you may give more, never less)</span></div>
             <div className="overflow-x-auto mb-3">
               <table className="w-full">
@@ -718,7 +718,7 @@ export default function WorkflowsPage() {
                 <tbody>
                   {CS_FLOWS.map((g) => (
                     <Fragment key={g.group}>
-                      <tr style={ROW_BORDER}><td colSpan={4} className={`${TD} text-[11px] font-semibold uppercase tracking-wide`} style={{ color: "var(--text-dim)" }}>{g.group}</td></tr>
+                      <tr style={ROW_BORDER}><td colSpan={4} className={`${TD} text-[12px] font-medium`} style={{ color: "var(--text-dim)" }}>{g.group}</td></tr>
                       {g.rows.map((r) => (
                         <tr key={r.reason} className="row-hover" style={ROW_BORDER}>
                           <td className={`${TD} font-medium text-[12.5px] max-w-[220px]`} style={{ color: "var(--text)" }}>{r.reason}</td>

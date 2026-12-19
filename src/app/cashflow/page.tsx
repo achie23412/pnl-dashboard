@@ -99,8 +99,8 @@ function ManualBalanceCell({ processor, saved, onSave }: { processor: string; sa
     return (
       <button onClick={() => { setInput(String(saved.balance)); setEditing(true) }} className="text-left group" title="Click to change the balance">
         <span className="tabular-nums" style={{ color: "var(--green)" }}>€{saved.balance.toLocaleString("en-IE", { maximumFractionDigits: 2 })}</span>
-        <span className="text-[10.5px] ml-1" style={{ color: age > 7 ? "var(--orange)" : "var(--text-dim)" }}>({age === 0 ? "today" : `${age}d ago`})</span>
-        <span className="text-[10.5px] ml-1 opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }}>update</span>
+        <span className="text-[11.5px] ml-1" style={{ color: age > 7 ? "var(--orange)" : "var(--text-dim)" }}>({age === 0 ? "today" : `${age}d ago`})</span>
+        <span className="text-[11.5px] ml-1 opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }}>update</span>
       </button>
     )
   }
@@ -352,16 +352,16 @@ export default function CashflowPage() {
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />
                         {s.store}
                         {s.source === "live" ? (
-                          <span className="text-[10.5px] font-normal" style={{ color: "var(--green)" }} title="Read live from Shopify Payments. This number is exact.">live</span>
+                          <span className="text-[11.5px] font-normal" style={{ color: "var(--green)" }} title="Read live from Shopify Payments. This number is exact.">live</span>
                         ) : (
-                          <span className="text-[10.5px] font-normal" style={{ color: "var(--orange)" }} title={`Could not read Shopify Payments live${s.error ? ` (${s.error})` : ""}. This is added up from the last 30 days of sales, so older unpaid sales may be missing.`}>30-day estimate</span>
+                          <span className="text-[11.5px] font-normal" style={{ color: "var(--orange)" }} title={`Could not read Shopify Payments live${s.error ? ` (${s.error})` : ""}. This is added up from the last 30 days of sales, so older unpaid sales may be missing.`}>30-day estimate</span>
                         )}
                       </span>
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--orange)" }}>{eur(s.pending)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }} title={(s.upcoming || []).map((p) => `${p.status} ${p.currency} ${p.amount}, arrives ${p.date}`).join(" · ") || undefined}>
                       {eur(s.in_transit)}
-                      {(s.upcoming || []).length > 0 && <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>arrives {fmtDay(s.upcoming[s.upcoming.length - 1].date)}</div>}
+                      {(s.upcoming || []).length > 0 && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>arrives {fmtDay(s.upcoming[s.upcoming.length - 1].date)}</div>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--green)" }}>{eur(s.paid_out_30d)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{eur(s.fees_30d)}</td>
@@ -388,7 +388,7 @@ export default function CashflowPage() {
                   { label: "Total", value: whopEur != null ? eur(whopEur) : "—", color: "var(--text)" },
                 ].map((s) => (
                   <div key={s.label}>
-                    <div className="text-[10.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-dim)" }}>{s.label}</div>
+                    <div className="text-[12px] mb-0.5" style={{ color: "var(--text-dim)" }}>{s.label}</div>
                     <div className="text-[14px] font-semibold tabular-nums" style={{ color: s.color }}>{s.value}</div>
                   </div>
                 ))}
@@ -441,7 +441,7 @@ export default function CashflowPage() {
                         <span className="tabular-nums flex items-center gap-2">
                           <span style={{ color: "var(--text)" }}>{eur(p.eur)}</span>
                           {p.currency !== "eur" && <span style={{ color: "var(--text-dim)" }}>{p.currency.toUpperCase()} {p.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>}
-                          <span style={{ color: p.where === "bank" ? "var(--green)" : p.where === "way" ? "#64b5ff" : "var(--red)" }}>
+                          <span style={{ color: p.where === "bank" ? "var(--green)" : p.where === "way" ? "#85b3ee" : "var(--red)" }}>
                             {p.where === "bank"
                               ? `in your bank${p.arrives ? ` since ${fmtDay(p.arrives)}` : ""}`
                               : p.where === "way"
@@ -488,7 +488,7 @@ export default function CashflowPage() {
                           <span>{manual.PayPal ? `€${manual.PayPal.balance.toLocaleString("en-IE", { maximumFractionDigits: 2 })} typed in (change it under Non-liquid funds)` : "Type it in under Non-liquid funds"}</span>
                         ) : <ManualBalanceCell processor={p.processor} saved={manual[p.processor]} onSave={saveManual} />}
                         {p.processor === "PayPal" && data.paypal?.error && (
-                          <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>PayPal API: {data.paypal.error.slice(0, 140)}</div>
+                          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>PayPal API: {data.paypal.error.slice(0, 140)}</div>
                         )}
                       </td>
                     </tr>
@@ -555,7 +555,7 @@ export default function CashflowPage() {
             )}
           </Panel>
 
-          <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[11.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
             <div>Updated {new Date(data.generated_at).toLocaleString()}. Refreshes every 30 minutes.</div>
             {/* Owner, 17 Dec 2026 ("to many text"): how the numbers are read opens on a click */}
             <More>{data.notes.map((n) => <div key={n}>• {n}</div>)}</More>

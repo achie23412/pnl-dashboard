@@ -93,13 +93,13 @@ function stepOf(j: Job): Step {
 }
 // label = group heading; short = in the batch summary line
 const STEP: Record<Step, { label: string; short: string; color: string }> = {
-  ready: { label: "Ready to go live", short: "ready", color: "#30d158" },
-  price: { label: "Quoted: update the sale price first", short: "new sale price", color: "#64b5ff" },
-  draft: { label: "Approved, no Shopify draft yet", short: "no draft yet", color: "#64b5ff" },
-  check: { label: "To check in the Product Importer", short: "to check", color: "#94a3b8" },
-  writing: { label: "Listing being written", short: "being written", color: "#94a3b8" },
-  error: { label: "Error in the Product Importer", short: "error", color: "#ff6961" },
-  no_stock: { label: "Not in stock at USAdrop", short: "not in stock", color: "#ff6961" },
+  ready: { label: "Ready to go live", short: "ready", color: "#4cc38a" },
+  price: { label: "Quoted: update the sale price first", short: "new sale price", color: "#85b3ee" },
+  draft: { label: "Approved, no Shopify draft yet", short: "no draft yet", color: "#85b3ee" },
+  check: { label: "To check in the Product Importer", short: "to check", color: "#a1a1a6" },
+  writing: { label: "Listing being written", short: "being written", color: "#a1a1a6" },
+  error: { label: "Error in the Product Importer", short: "error", color: "#f2555a" },
+  no_stock: { label: "Not in stock at USAdrop", short: "not in stock", color: "#f2555a" },
 }
 const ORDER: Step[] = ["ready", "price", "draft", "check", "writing", "error", "no_stock"]
 type Room = { used: number; limit: number; hard: number; hardLeft: number; pct: number; hardPct: number }
@@ -426,7 +426,7 @@ export default function ProductLaunchPage() {
     const n = s.open.filter((j) => stepOf(j) !== "no_stock").length + s.waiting
     return { n, days: Math.floor(n / limit), tone: n < limit ? "red" : n < 2 * limit ? "amber" : "green" } as const
   }
-  const TONE = { red: "#ff6961", amber: "#ff9f0a", green: "#30d158" }
+  const TONE = { red: "#f2555a", amber: "#e5a13a", green: "#4cc38a" }
   const needProducts = stores.filter((s) => supply(s).tone !== "green").length
 
   return (
@@ -436,10 +436,10 @@ export default function ProductLaunchPage() {
       description="Per store: does it have enough products coming, what is each product still waiting for, and where you fix that. Every line links to the page that does it."
       actions={<Button size="sm" onClick={checkQuotes} disabled={!!busy} title="Reads USAdrop's quote sheet now, then lists every draft (and every product put live before its quote) whose price must change to the quote. Nothing changes until you set them.">{busy === "check" ? "Checking quotes…" : "Check all quotes"}</Button>}
       stats={[
-        { label: "New listings live", value: loaded ? String(totals.live) : "…", sub: `today (max ${limit} per store) · ${totals.live7} in 7 days · ${totals.liveAll} live in all`, color: "#30d158" },
-        { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: "Shopify drafts with the right price", color: "#30d158" },
-        { label: "Ready, not quoted yet", value: loaded ? String(totals.unquoted) : "…", sub: "can go live; Check all quotes sets USAdrop's price later", color: "#facc15" },
-        { label: "Stores needing products", value: loaded ? String(needProducts) : "…", sub: `fewer than ${2 * limit} coming (2 days of ${limit})`, color: needProducts ? "#ff9f0a" : undefined },
+        { label: "New listings live", value: loaded ? String(totals.live) : "…", sub: `today (max ${limit} per store) · ${totals.live7} in 7 days · ${totals.liveAll} live in all`, color: "#4cc38a" },
+        { label: "Ready to go live", value: loaded ? String(totals.ready) : "…", sub: "Shopify drafts with the right price", color: "#4cc38a" },
+        { label: "Ready, not quoted yet", value: loaded ? String(totals.unquoted) : "…", sub: "can go live; Check all quotes sets USAdrop's price later", color: "#e0b94a" },
+        { label: "Stores needing products", value: loaded ? String(needProducts) : "…", sub: `fewer than ${2 * limit} coming (2 days of ${limit})`, color: needProducts ? "#e5a13a" : undefined },
       ]}
     >
       <ResearchFlow />
@@ -453,22 +453,22 @@ export default function ProductLaunchPage() {
         const set = priceRun.rows.filter((r) => r.state === "done").length
         const not = priceRun.rows.filter((r) => r.state === "not").length
         return (
-          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(100,181,255,0.05)", border: "1px solid rgba(100,181,255,0.2)" }}>
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(133,179,238,0.05)", border: "1px solid rgba(133,179,238,0.2)" }}>
             <div className="flex items-center gap-3 mb-1">
               <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
                 {priceRun.label}: sale prices {priceRun.finished ? "set" : "being set"} · {set} of {priceRun.rows.length} done{not ? ` · ${not} not changed` : ""}
               </span>
               <span className="flex-1" />
-              {priceRun.finished && <button onClick={() => setPriceRun(null)} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>}
+              {priceRun.finished && <button onClick={() => setPriceRun(null)} className="text-[11.5px]" style={{ color: "#85b3ee" }}>Close</button>}
             </div>
             <div className="grid text-[12px]" style={{ gridTemplateColumns: "minmax(0,1fr) auto auto auto auto" }}>
               {["Product", "Before", "", "After", ""].map((h, i) => <div key={i} className="py-1 pr-3 text-[11px]" style={{ color: "var(--text-dim)" }}>{h}</div>)}
               {priceRun.rows.map((r) => {
-                const tone = r.state === "done" ? "#30d158" : r.state === "not" ? "#ff9f0a" : r.state === "setting" ? "#64b5ff" : "var(--text-dim)"
+                const tone = r.state === "done" ? "#4cc38a" : r.state === "not" ? "#e5a13a" : r.state === "setting" ? "#85b3ee" : "var(--text-dim)"
                 const cmp = (c: number | null) => (c ? <span className="ml-1 line-through" style={{ color: "var(--text-dim)" }}>{money(c, r.currency)}</span> : null)
                 return [
                   <div key={`${r.id}t`} className="py-1 pr-3 truncate" style={{ color: "var(--text)", borderTop: "1px solid rgba(255,255,255,0.04)" }} title={r.title}>
-                    {r.store !== priceRun.label && <span style={{ color: "var(--text-dim)" }}>{r.store} · </span>}{r.live && <span className="mr-1 px-1 rounded text-[10px]" style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }}>live</span>}{r.title}
+                    {r.store !== priceRun.label && <span style={{ color: "var(--text-dim)" }}>{r.store} · </span>}{r.live && <span className="mr-1 px-1 rounded text-[11px]" style={{ background: "rgba(76,195,138,0.12)", color: "#4cc38a" }}>live</span>}{r.title}
                   </div>,
                   <div key={`${r.id}b`} className="py-1 pr-2 tabular-nums" style={{ color: "var(--text-muted)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>{money(r.before, r.currency)}{cmp(r.beforeCmp)}</div>,
                   <div key={`${r.id}a`} className="py-1 pr-2" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>→</div>,
@@ -494,12 +494,12 @@ export default function ProductLaunchPage() {
         const sh = check.sheet
         const cur = (st: string) => STORE_CURRENCY[st] || "USD"
         return (
-          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(250,204,21,0.04)", border: "1px solid rgba(250,204,21,0.2)" }}>
+          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(224,185,74,0.04)", border: "1px solid rgba(224,185,74,0.2)" }}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1">
               <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
                 Quotes checked · {change.length} price{change.length === 1 ? "" : "s"} to change · {matches.length} already at the quote · {waitingQ.length} still waiting for USAdrop
               </span>
-              <span className="text-[11.5px]" style={{ color: sh && "error" in sh ? "#ff6961" : "var(--text-dim)" }}>
+              <span className="text-[11.5px]" style={{ color: sh && "error" in sh ? "#f2555a" : "var(--text-dim)" }}>
                 {sh ? ("error" in sh ? `USAdrop's sheet couldn't be read: ${sh.error}` : `USAdrop's sheet read: ${sh.quoted} new quote${sh.quoted === 1 ? "" : "s"}${sh.no_stock ? `, ${sh.no_stock} not in stock` : ""}`) : ""}
               </span>
               <span className="flex-1" />
@@ -508,27 +508,27 @@ export default function ProductLaunchPage() {
                   {busy === "check|set" ? "Setting prices…" : `Set ${change.length} price${change.length === 1 ? "" : "s"}`}
                 </Button>
               )}
-              <button onClick={() => setCheck(null)} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>
+              <button onClick={() => setCheck(null)} className="text-[11.5px]" style={{ color: "#85b3ee" }}>Close</button>
             </div>
             {change.map((r) => (
               <div key={r.id} className="flex items-center gap-3 py-1 text-[12px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
                 <span className="w-28 flex-shrink-0 truncate" style={{ color: "var(--text-dim)" }}>{r.store}</span>
-                {r.live && <span className="px-1 rounded text-[10px] flex-shrink-0" style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }} title="Put live before USAdrop's quote: the new price counts toward the feed %">live</span>}
+                {r.live && <span className="px-1 rounded text-[11px] flex-shrink-0" style={{ background: "rgba(76,195,138,0.12)", color: "#4cc38a" }} title="Put live before USAdrop's quote: the new price counts toward the feed %">live</span>}
                 <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={r.title}>{r.title}</span>
-                <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(r.now_price, cur(r.store))} → <span className="font-semibold" style={{ color: "#64b5ff" }}>{money(r.new_price, cur(r.store))}</span></span>
+                <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(r.now_price, cur(r.store))} → <span className="font-semibold" style={{ color: "#85b3ee" }}>{money(r.new_price, cur(r.store))}</span></span>
               </div>
             ))}
             {noStock.length > 0 && (
-              <div className="mt-1.5 text-[12px]" style={{ color: "#ff6961" }}>
+              <div className="mt-1.5 text-[12px]" style={{ color: "#f2555a" }}>
                 Not in stock at USAdrop ({noStock.length}): {noStock.map((r) => `${r.store}: ${r.title.slice(0, 50)}${r.live ? " (live: put it back to draft)" : ""}`).join(" · ")}
               </div>
             )}
             {other.length > 0 && (
-              <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>
+              <div className="mt-1 text-[11.5px]" style={{ color: "#e5a13a" }}>
                 Couldn&apos;t check: {other.map((r) => `${r.title.slice(0, 40)}: ${r.error || r.status}`).join(" · ").slice(0, 400)}
               </div>
             )}
-            {sh && !("error" in sh) && sh.problems.length > 0 && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>In USAdrop&apos;s sheet: {sh.problems.join(" · ").slice(0, 400)}</div>}
+            {sh && !("error" in sh) && sh.problems.length > 0 && <div className="mt-1 text-[11.5px]" style={{ color: "#e5a13a" }}>In USAdrop&apos;s sheet: {sh.problems.join(" · ").slice(0, 400)}</div>}
           </div>
         )
       })()}
@@ -548,9 +548,9 @@ export default function ProductLaunchPage() {
         const top = Math.min(s.left, s.ready.length)
         const comingN = s.coming.reduce((n, g) => n + g.jobs.length, 0)
         const store = encodeURIComponent(s.store)
-        const link = { color: "#64b5ff" }
+        const link = { color: "#85b3ee" }
         const go = (href: string, label: string) => (
-          <Link href={href} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap hover:opacity-90" style={{ background: "rgba(100,181,255,0.12)", color: "#64b5ff" }}>{label} →</Link>
+          <Link href={href} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap hover:opacity-90" style={{ background: "rgba(133,179,238,0.12)", color: "#85b3ee" }}>{label} →</Link>
         )
 
         // What to do, in the order of the flow (the step number matches the bar at the top)
@@ -559,22 +559,22 @@ export default function ProductLaunchPage() {
         // "10 ready to go live" read as three different groups): say it in days, and add the batch right here
         const addBatch = <Button size="sm" onClick={() => window.dispatchEvent(new CustomEvent("pnl-fullprocess-store", { detail: s.store }))}>Add a batch</Button>
         if (sup.tone !== "green") todo.push({ n: null, step: 4, color: TONE[sup.tone], text: !sup.n ? "Nothing left to put live: add a batch of 10" : sup.n < limit ? `Only ${sup.n} product${sup.n === 1 ? "" : "s"} left, not a full day of ${limit}: add a batch` : `Only 1 day of products left (${sup.n}): add a batch so the store keeps going`, act: addBatch })
-        if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#ff6961" : "#94a3b8", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
-        if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#64b5ff", text: "approved, no Shopify draft yet (see why)", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
-        if (s.unquoted) todo.push({ n: s.unquoted, step: 6, color: "#facc15", text: s.unquoted === s.ready.length ? "ready below have no USAdrop quote yet (that's all of them). They can still go live; the price changes when USAdrop quotes." : `of the ${s.ready.length} ready below have no USAdrop quote yet. They can still go live; the price changes when USAdrop quotes.`, act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
+        if (s.waiting + s.count.writing + s.count.check + s.count.error > 0) todo.push({ n: s.waiting + s.count.writing + s.count.check + s.count.error, step: 5, color: s.count.error ? "#f2555a" : "#a1a1a6", text: `to write or check${s.count.error ? ` (${s.count.error} with an error)` : ""}`, act: go("/product-importer?tab=listings&stage=review", "Product Importer") })
+        if (s.count.draft) todo.push({ n: s.count.draft, step: 5, color: "#85b3ee", text: "approved, no Shopify draft yet (see why)", act: go("/product-importer?tab=listings&stage=approved", "Product Importer") })
+        if (s.unquoted) todo.push({ n: s.unquoted, step: 6, color: "#e0b94a", text: s.unquoted === s.ready.length ? "ready below have no USAdrop quote yet (that's all of them). They can still go live; the price changes when USAdrop quotes." : `of the ${s.ready.length} ready below have no USAdrop quote yet. They can still go live; the price changes when USAdrop quotes.`, act: go(`/quotations?tab=new&store=${store}`, "Ready for Quotation") })
         const unsorted = s.open.filter((j) => colMissing(j).length > 0)
-        if (unsorted.length) todo.push({ n: unsorted.length, step: 5, color: "#ff6961", text: `Shopify draft${unsorted.length === 1 ? "" : "s"} not in ${unsorted.length === 1 ? "its" : "their"} gender + category collection`, act: (
+        if (unsorted.length) todo.push({ n: unsorted.length, step: 5, color: "#f2555a", text: `Shopify draft${unsorted.length === 1 ? "" : "s"} not in ${unsorted.length === 1 ? "its" : "their"} gender + category collection`, act: (
           <Button size="sm" onClick={() => sortCols(`${s.store}|cols`, s.store, unsorted)} disabled={!!busy}>{busy === `${s.store}|cols` ? "Sorting…" : `Sort into collections (${unsorted.length})`}</Button>
         ) })
-        if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 4, color: "#ff6961", text: "not in stock at USAdrop: they won't go live, plan other products instead", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
-        if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#64b5ff", text: "priced by USAdrop: put the new sale price on the draft", act: (
+        if (s.count.no_stock) todo.push({ n: s.count.no_stock, step: 4, color: "#f2555a", text: "not in stock at USAdrop: they won't go live, plan other products instead", act: go(`/opportunities?plan=${store}`, "Product Ideas") })
+        if (s.count.price) todo.push({ n: s.count.price, step: 7, color: "#85b3ee", text: "priced by USAdrop: put the new sale price on the draft", act: (
           <Button size="sm" onClick={() => resyncPrices(`${s.store}|price`, s.store, priceAll)} disabled={!!busy}>{busy === `${s.store}|price` ? "Setting prices…" : `Resync sale price (${priceAll.length})`}</Button>
         ) })
 
         return (
         <Panel key={s.store} title={s.store}
-          sub={<span><span title="New listings from the Product Importer put live in this store: today, the last 7 days, and all that are live now" style={{ color: s.liveToday >= limit ? "#30d158" : undefined }}>New live today: {s.liveToday}/{limit} · 7 days: {s.recent.length} · live in all: {s.liveTotal}</span>{s.room && <> · <span title={`Feed changes today in ${s.store} (going live, price, title, draft, image and size-setting changes on live products). Target ${s.room.pct}% = ${s.room.limit} products, never over ${s.room.hardPct}% = ${s.room.hard}.`} style={{ color: s.room.used >= s.room.hard ? "#ff6961" : s.room.used >= s.room.limit ? "#ff9f0a" : undefined }}>Feed today: {s.room.used} of {s.room.limit} ({s.room.pct}%), max {s.room.hard} ({s.room.hardPct}%)</span></>}</span>}
-          right={<span className="text-[12.5px] font-semibold px-2.5 py-1 rounded-full" style={{ background: `${TONE[sup.tone]}1f`, color: TONE[sup.tone] }}>
+          sub={<span><span title="New listings from the Product Importer put live in this store: today, the last 7 days, and all that are live now" style={{ color: s.liveToday >= limit ? "#4cc38a" : undefined }}>New live today: {s.liveToday}/{limit} · 7 days: {s.recent.length} · live in all: {s.liveTotal}</span>{s.room && <> · <span title={`Feed changes today in ${s.store} (going live, price, title, draft, image and size-setting changes on live products). Target ${s.room.pct}% = ${s.room.limit} products, never over ${s.room.hardPct}% = ${s.room.hard}.`} style={{ color: s.room.used >= s.room.hard ? "#f2555a" : s.room.used >= s.room.limit ? "#e5a13a" : undefined }}>Feed today: {s.room.used} of {s.room.limit} ({s.room.pct}%), max {s.room.hard} ({s.room.hardPct}%)</span></>}</span>}
+          right={<span className="text-[12.5px] font-semibold px-2.5 py-1 rounded-md" style={{ background: `${TONE[sup.tone]}1f`, color: TONE[sup.tone] }}>
             {!sup.n ? "Nothing left to put live" : sup.days === 0 ? `Not a full day left · ${sup.n} product${sup.n === 1 ? "" : "s"}` : `${sup.days} day${sup.days === 1 ? "" : "s"} of products left`}{sup.n ? ` · ${s.ready.length} ready${sup.n - s.ready.length > 0 ? ` + ${sup.n - s.ready.length} in the works` : ""}` : ""}
           </span>}>
 
@@ -583,7 +583,7 @@ export default function ProductLaunchPage() {
             <div className="mb-3">
               {todo.map((t, i) => (
                 <div key={i} className="flex items-center gap-3 py-1.5 text-[13px]" style={{ borderTop: i ? "1px solid rgba(255,255,255,0.05)" : undefined }}>
-                  <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold flex-shrink-0" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-muted)" }} title="Step in the bar at the top">{t.step}</span>
+                  <span className="w-5 h-5 rounded-full grid place-items-center text-[11px] font-semibold flex-shrink-0" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-muted)" }} title="Step in the bar at the top">{t.step}</span>
                   <span className="w-8 text-right font-semibold tabular-nums flex-shrink-0" style={{ color: t.color }}>{t.n ?? ""}</span>
                   <span className="flex-1 min-w-0" style={{ color: t.n == null ? t.color : "var(--text)" }}>{t.text}</span>
                   {t.act}
@@ -598,10 +598,10 @@ export default function ProductLaunchPage() {
           {liveRun && liveRun.store === s.store && (() => {
             const ok = liveRun.items.filter((x) => x.state === "live").length
             const bad = liveRun.items.filter((x) => x.state === "failed").length
-            const C = { waiting: "var(--text-dim)", going: "#64b5ff", live: "#30d158", failed: "#ff6961" } as const
+            const C = { waiting: "var(--text-dim)", going: "#85b3ee", live: "#4cc38a", failed: "#f2555a" } as const
             const L = { waiting: "Waiting", going: "Going live…", live: "Live", failed: "Not done" } as const
             return (
-              <div className="mb-3 rounded-lg px-3 py-2.5" style={{ background: "rgba(255,255,255,0.03)", border: `1px solid ${liveRun.done ? (bad ? "rgba(255,105,97,0.35)" : "rgba(48,209,88,0.35)") : "rgba(100,181,255,0.35)"}` }}>
+              <div className="mb-3 rounded-lg px-3 py-2.5" style={{ background: "rgba(255,255,255,0.03)", border: `1px solid ${liveRun.done ? (bad ? "rgba(242,85,90,0.35)" : "rgba(76,195,138,0.35)") : "rgba(133,179,238,0.35)"}` }}>
                 <div className="flex items-center gap-3 mb-1">
                   <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
                     {liveRun.done ? `${ok} of ${liveRun.items.length} live${bad ? ` · ${bad} not done` : ""}` : `Putting live: ${ok + bad} of ${liveRun.items.length} done…`}
@@ -615,9 +615,9 @@ export default function ProductLaunchPage() {
                     {x.img ? <img src={x.img} alt="" className="w-7 h-7 rounded object-cover flex-shrink-0" /> : <div className="w-7 h-7 rounded flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
                     <div className="min-w-0 flex-1">
                       <div className="truncate" style={{ color: "var(--text)" }} title={x.title}>{x.title}</div>
-                      {x.detail && <div className="text-[11px]" style={{ color: x.state === "failed" ? "#ff6961" : "var(--text-muted)" }}>{x.detail}</div>}
+                      {x.detail && <div className="text-[11px]" style={{ color: x.state === "failed" ? "#f2555a" : "var(--text-muted)" }}>{x.detail}</div>}
                     </div>
-                    <span className="px-1.5 py-px rounded text-[10.5px] font-medium flex-shrink-0" style={{ background: `${x.state === "waiting" ? "rgba(255,255,255,0.06)" : `${C[x.state]}1f`}`, color: C[x.state] }}>{L[x.state]}</span>
+                    <span className="px-1.5 py-px rounded text-[11.5px] font-medium flex-shrink-0" style={{ background: `${x.state === "waiting" ? "rgba(255,255,255,0.06)" : `${C[x.state]}1f`}`, color: C[x.state] }}>{L[x.state]}</span>
                   </div>
                 ))}
               </div>
@@ -625,9 +625,9 @@ export default function ProductLaunchPage() {
           })()}
           {/* Go live today */}
           {s.ready.length > 0 && (
-            <div className="rounded-xl px-3 py-2.5" style={{ background: "rgba(48,209,88,0.04)", border: "1px solid rgba(48,209,88,0.15)" }}>
+            <div className="rounded-xl px-3 py-2.5" style={{ background: "rgba(76,195,138,0.04)", border: "1px solid rgba(76,195,138,0.15)" }}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold" style={{ background: "rgba(48,209,88,0.2)", color: "#30d158" }}>7</span>
+                <span className="w-5 h-5 rounded-full grid place-items-center text-[11px] font-semibold" style={{ background: "rgba(76,195,138,0.2)", color: "#4cc38a" }}>7</span>
                 <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
                 <span className="text-[12px]" style={{ color: "var(--text-muted)" }} title={"Best first: Product Ideas score × this store's own results for the type (ROAS, what sells) × season. Hover a tag for the numbers.\nMixed: each next product of a type that's already higher up counts ×0.6 per earlier one, so the day's 10 spread over types."}>
                   {!s.left ? (s.feedCapped ? `The feed's ${s.room?.hardPct}% max is reached today. The next ones can go tomorrow.` : `Today's ${limit} are live. The next ones can go tomorrow.`) : `best first · max ${s.left} today${s.feedCapped ? " (feed max)" : ""}`}
@@ -649,13 +649,13 @@ export default function ProductLaunchPage() {
                 const unq = pub.filter(noQuote).length
                 const room = s.room
                 return (
-                  <div className="mt-2 rounded-lg px-3 py-2.5" style={{ background: "rgba(48,209,88,0.06)", border: "1px solid rgba(48,209,88,0.3)" }}>
+                  <div className="mt-2 rounded-lg px-3 py-2.5" style={{ background: "rgba(76,195,138,0.06)", border: "1px solid rgba(76,195,138,0.3)" }}>
                     <div className="text-[13px] font-semibold mb-1" style={{ color: "var(--text)" }}>Put {pub.length === 1 ? "this product" : `these ${pub.length} products`} live in {s.store}?</div>
                     {pub.map((j, i) => (
                       <div key={j.id} className="flex items-center gap-2 py-0.5 text-[12px]">
                         <span className="w-5 text-right tabular-nums flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
-                        {noQuote(j) && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}>No quote yet</span>}
+                        {noQuote(j) && <span className="px-1.5 py-px rounded text-[11.5px] flex-shrink-0" style={{ background: "rgba(224,185,74,0.12)", color: "#e0b94a" }}>No quote yet</span>}
                         <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
                       </div>
                     ))}
@@ -686,23 +686,23 @@ export default function ProductLaunchPage() {
                         <div className="truncate" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</div>
                         <div className="flex flex-wrap gap-1 mt-0.5">
                           {(s.ranks.get(j.id)?.why || []).map((w, k) => (
-                            <span key={k} title={`${w.text}${w.tip ? `\n${w.tip}` : ""}`} className="px-1.5 py-px rounded text-[10.5px]"
-                              style={{ background: w.tone === "up" ? "rgba(48,209,88,0.12)" : w.tone === "down" ? "rgba(255,159,10,0.12)" : "rgba(255,255,255,0.06)", color: w.tone === "up" ? "#30d158" : w.tone === "down" ? "#ff9f0a" : "var(--text-dim)" }}>{w.tag}</span>
+                            <span key={k} title={`${w.text}${w.tip ? `\n${w.tip}` : ""}`} className="px-1.5 py-px rounded text-[11.5px]"
+                              style={{ background: w.tone === "up" ? "rgba(76,195,138,0.12)" : w.tone === "down" ? "rgba(229,161,58,0.12)" : "rgba(255,255,255,0.06)", color: w.tone === "up" ? "#4cc38a" : w.tone === "down" ? "#e5a13a" : "var(--text-dim)" }}>{w.tag}</span>
                           ))}
                         </div>
                       </div>
-                      {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
+                      {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[11.5px] flex-shrink-0" style={{ background: "rgba(242,85,90,0.12)", color: "#f2555a" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
                       {/* Ready = the Shopify draft has USAdrop's quote price (read from Shopify on this load), or no quote yet */}
                       {noQuote(j) ? (
-                        <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}
+                        <span className="px-1.5 py-px rounded text-[11.5px] flex-shrink-0" style={{ background: "rgba(224,185,74,0.12)", color: "#e0b94a" }}
                           title={`Not quoted by USAdrop yet: it goes live at the price it has now (competitor's price${j.shop_price ? `, ${money(j.shop_price.min, s.currency)} read from Shopify` : ""}). Once USAdrop answers, Check all quotes sets the quote price (28-32% COGS); on a live product that counts toward the feed %.`}>
                           No quote yet
                         </span>
-                      ) : <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={j.shop_price ? { background: "rgba(48,209,88,0.12)", color: "#30d158" } : { background: "rgba(255,255,255,0.06)", color: "var(--text-dim)" }}
+                      ) : <span className="px-1.5 py-px rounded text-[11.5px] flex-shrink-0" style={j.shop_price ? { background: "rgba(76,195,138,0.12)", color: "#4cc38a" } : { background: "rgba(255,255,255,0.06)", color: "var(--text-dim)" }}
                         title={`USAdrop quote $${j.quote?.unit_usd ?? "?"} → sale price ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).\n${j.shop_price ? `The Shopify draft has ${money(j.shop_price.min, s.currency)} (read from Shopify on this load).` : "Shopify couldn't be read just now: this is the price the dashboard last set."}`}>
                         {j.shop_price ? "USAdrop price" : "USAdrop price (not read from Shopify)"}
                       </span>}
-                      {priceNote[j.id] && priceEdit?.id !== j.id && <span className="text-[11px] flex-shrink-0 max-w-[260px] truncate" title={priceNote[j.id].text} style={{ color: priceNote[j.id].error ? "#ff6961" : "#30d158" }}>{priceNote[j.id].error ? priceNote[j.id].text : "Saved"}</span>}
+                      {priceNote[j.id] && priceEdit?.id !== j.id && <span className="text-[11px] flex-shrink-0 max-w-[260px] truncate" title={priceNote[j.id].text} style={{ color: priceNote[j.id].error ? "#f2555a" : "#4cc38a" }}>{priceNote[j.id].error ? priceNote[j.id].text : "Saved"}</span>}
                       {noQuote(j) && priceEdit?.id === j.id ? (
                         <span className="flex items-center gap-1 flex-shrink-0">
                           <input autoFocus inputMode="decimal" value={priceEdit.value} disabled={priceSaving === j.id}
@@ -722,14 +722,14 @@ export default function ProductLaunchPage() {
                       ) : <span className="text-[12px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }} title="USAdrop quoted it: the quote sets the price (28-32% COGS)">{money(priceNow(j), s.currency)}</span>}
                       {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                       <button onClick={() => setRowOpen(rowOpen?.id === j.id && rowOpen.mode === "edit" ? null : { id: j.id, mode: "edit" })} disabled={locked} className="text-[11.5px] flex-shrink-0 disabled:opacity-40" style={link} title="Change the title, description and key features (in the Shopify draft too)">Edit</button>
-                      <button onClick={() => setRowOpen(rowOpen?.id === j.id && rowOpen.mode === "delete" ? null : { id: j.id, mode: "delete" })} disabled={locked} className="text-[11.5px] flex-shrink-0 disabled:opacity-40" style={{ color: "#ff6961" }} title="Take it off this list: the Shopify draft is archived (you can restore it in Shopify)">Delete</button>
+                      <button onClick={() => setRowOpen(rowOpen?.id === j.id && rowOpen.mode === "delete" ? null : { id: j.id, mode: "delete" })} disabled={locked} className="text-[11.5px] flex-shrink-0 disabled:opacity-40" style={{ color: "#f2555a" }} title="Take it off this list: the Shopify draft is archived (you can restore it in Shopify)">Delete</button>
                     </div>
                     {rowOpen?.id === j.id && rowOpen.mode === "edit" && (
                       <DraftEditor job={j} onCancel={() => setRowOpen(null)}
                         onSaved={(r) => { setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, after: r.after } : x))); setRowOpen(null); setMsg({ text: `Saved in the Shopify draft (read back): ${r.after?.title || ""}` }) }} />
                     )}
                     {rowOpen?.id === j.id && rowOpen.mode === "delete" && (
-                      <div className="mb-2 ml-8 rounded-lg px-3 py-2 text-[12px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,105,97,0.06)", border: "1px solid rgba(255,105,97,0.3)" }}>
+                      <div className="mb-2 ml-8 rounded-lg px-3 py-2 text-[12px] flex flex-wrap items-center gap-2" style={{ background: "rgba(242,85,90,0.06)", border: "1px solid rgba(242,85,90,0.3)" }}>
                         <span style={{ color: "var(--text)" }}>Delete this product? The Shopify draft is archived (you can restore it in Shopify) and it leaves this list.</span>
                         <Button size="sm" onClick={() => removeDraft(j)} disabled={removing === j.id}>{removing === j.id ? "Deleting…" : "Yes, delete"}</Button>
                         <button onClick={() => setRowOpen(null)} disabled={removing === j.id} className="text-[12px]" style={link}>Cancel</button>
@@ -756,15 +756,15 @@ export default function ProductLaunchPage() {
                       <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]">
                         <ZoomThumb images={j.before?.images} title={titleOf(j)} size="w-7 h-7" />
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
-                        {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
+                        {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[11.5px] flex-shrink-0" style={{ background: "rgba(242,85,90,0.12)", color: "#f2555a" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
                         <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>
-                          {g.step === "price" ? <span title={`In Shopify now: ${money(priceNow(j), s.currency)}${j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005 ? ` to ${money(j.shop_price.max, s.currency)} (variants differ)` : ""}. USAdrop quote $${j.quote?.unit_usd ?? "?"} → ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).`}>{money(priceNow(j), s.currency)} → <span style={{ color: "#64b5ff" }}>{money(j.quote?.sale, s.currency)}</span></span> : money(priceNow(j), s.currency)}
+                          {g.step === "price" ? <span title={`In Shopify now: ${money(priceNow(j), s.currency)}${j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005 ? ` to ${money(j.shop_price.max, s.currency)} (variants differ)` : ""}. USAdrop quote $${j.quote?.unit_usd ?? "?"} → ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).`}>{money(priceNow(j), s.currency)} → <span style={{ color: "#85b3ee" }}>{money(j.quote?.sale, s.currency)}</span></span> : money(priceNow(j), s.currency)}
                         </span>
                         {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
                       </div>
                     )
                   })}
-                  {g.step === "error" && g.jobs.some((j) => j.error) && <div className="pl-10 text-[11px]" style={{ color: "#ff6961" }}>{Array.from(new Set(g.jobs.map((j) => j.error).filter(Boolean))).join(" · ").slice(0, 300)}</div>}
+                  {g.step === "error" && g.jobs.some((j) => j.error) && <div className="pl-10 text-[11px]" style={{ color: "#f2555a" }}>{Array.from(new Set(g.jobs.map((j) => j.error).filter(Boolean))).join(" · ").slice(0, 300)}</div>}
                 </div>
               ))}
             </details>
@@ -807,7 +807,7 @@ export default function ProductLaunchPage() {
                     <td className="py-2 pr-3 font-semibold" style={{ color: "var(--text)" }}>{s.store}</td>
                     {week.map((d) => {
                       const n = s.plannedOn(d)
-                      return <td key={d} className="text-center py-2 px-1 tabular-nums" style={{ color: n >= limit ? "#30d158" : n > 0 ? "#facc15" : "var(--text-dim)" }}>{n}/{limit}</td>
+                      return <td key={d} className="text-center py-2 px-1 tabular-nums" style={{ color: n >= limit ? "#4cc38a" : n > 0 ? "#e0b94a" : "var(--text-dim)" }}>{n}/{limit}</td>
                     })}
                     {/* one place: "Plan a new batch → Product Ideas" is the store card's to-do line (same link) (owner, 17 Dec 2026) */}
                   </tr>
@@ -842,11 +842,11 @@ function DraftEditor({ job, onSaved, onCancel }: { job: Job; onSaved: (j: Job) =
     onSaved(r as Job)
   }
   const field = { background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", color: "var(--text)" }
-  const link = { color: "#64b5ff" }
+  const link = { color: "#85b3ee" }
   return (
-    <div className="mb-2 ml-8 rounded-lg px-3 py-2.5 text-[12px] space-y-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(100,181,255,0.3)" }}>
+    <div className="mb-2 ml-8 rounded-lg px-3 py-2.5 text-[12px] space-y-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(133,179,238,0.3)" }}>
       <label className="block">
-        <span className="flex justify-between" style={{ color: "var(--text-muted)" }}>Title <span className="tabular-nums" style={{ color: title.length > 150 ? "#ff6961" : "var(--text-dim)" }}>{title.length}/150</span></span>
+        <span className="flex justify-between" style={{ color: "var(--text-muted)" }}>Title <span className="tabular-nums" style={{ color: title.length > 150 ? "#f2555a" : "var(--text-dim)" }}>{title.length}/150</span></span>
         <input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-0.5 w-full px-2 py-1 rounded" style={field} />
       </label>
       <label className="block">
@@ -858,11 +858,11 @@ function DraftEditor({ job, onSaved, onCancel }: { job: Job; onSaved: (j: Job) =
         <textarea value={features} onChange={(e) => setFeatures(e.target.value)} rows={Math.min(8, Math.max(3, feats.length + 1))} className="mt-0.5 w-full px-2 py-1 rounded" style={field} />
       </label>
       {issues.length > 0 && (
-        <div className="text-[11.5px]" style={{ color: critical.length ? "#ff6961" : "var(--text-dim)" }} title={issues.map((i) => `${i.level === "critical" ? "Fix" : "Tip"}: ${i.message}`).join("\n")}>
+        <div className="text-[11.5px]" style={{ color: critical.length ? "#f2555a" : "var(--text-dim)" }} title={issues.map((i) => `${i.level === "critical" ? "Fix" : "Tip"}: ${i.message}`).join("\n")}>
           {critical.length ? `GMC: ${critical.length} to fix: ${critical.map((i) => i.message).join(" · ").slice(0, 220)}` : `GMC ok · ${issues.length} tip${issues.length === 1 ? "" : "s"} (hover)`}
         </div>
       )}
-      {err && <div className="text-[11.5px]" style={{ color: "#ff6961" }}>{err}</div>}
+      {err && <div className="text-[11.5px]" style={{ color: "#f2555a" }}>{err}</div>}
       <div className="flex items-center gap-2">
         <Button size="sm" variant="primary" onClick={save} disabled={saving || critical.length > 0} title={critical.length ? "Fix the GMC problems first" : "Save in the Shopify draft (read back)"}>{saving ? "Saving…" : "Save"}</Button>
         <button onClick={onCancel} disabled={saving} className="text-[12px]" style={link}>Cancel</button>

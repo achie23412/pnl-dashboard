@@ -34,6 +34,7 @@ const CS_API = [
   "/api/disputes",
   "/api/cases",
   "/api/order-lookup", // Supplier chats: find an order (17 Dec 2026)
+  "/api/search", // the search in the menu: orders only for customer service (19 Dec 2026)
   "/api/db",
 ]
 

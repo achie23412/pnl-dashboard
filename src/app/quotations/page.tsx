@@ -56,13 +56,13 @@ function ImageDrop({ label, kind, paths, onChange, onError }: { label: string; k
       {paths.map((p) => (
         <span key={p} className="relative">
           <a href={imgUrl(p)} target="_blank" rel="noreferrer"><img src={imgUrl(p)} alt="" className="w-10 h-10 rounded-md object-cover" /></a>
-          <button type="button" onClick={() => onChange(paths.filter((x) => x !== p))} title="Remove" className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full text-[10px] leading-none" style={{ background: "#333", color: "#fff" }}>×</button>
+          <button type="button" onClick={() => onChange(paths.filter((x) => x !== p))} title="Remove" className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full text-[11px] leading-none" style={{ background: "#333", color: "#fff" }}>×</button>
         </span>
       ))}
       {paths.length < 6 && (
         <label onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files) }}
           className="h-10 px-2 rounded-md text-[11px] flex items-center cursor-pointer text-center leading-tight"
-          style={{ border: `1px dashed ${over ? "#64b5ff" : "rgba(255,255,255,0.2)"}`, color: "var(--text-muted)", background: over ? "rgba(100,181,255,0.08)" : "transparent" }}
+          style={{ border: `1px dashed ${over ? "#85b3ee" : "rgba(255,255,255,0.2)"}`, color: "var(--text-muted)", background: over ? "rgba(133,179,238,0.08)" : "transparent" }}
           title={`Drop ${label.toLowerCase()} images here, or click to pick (JPG, PNG, WEBP, HEIC, max 4 MB)`}>
           {busy ? "Uploading…" : `+ ${label}`}
           <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { if (e.target.files) upload(e.target.files); e.target.value = "" }} />
@@ -264,7 +264,7 @@ function ExcelImport({ setMsg, onSaved }: { setMsg: (m: { tone: "success" | "err
   )
   return (
     <>
-      <label className="inline-flex items-center px-3 py-1.5 rounded-full text-[12.5px] font-medium cursor-pointer" style={{ background: "rgba(100,181,255,0.15)", color: "#64b5ff", opacity: busy ? 0.6 : 1 }}
+      <label className="inline-flex items-center px-3 py-1.5 rounded-lg text-[12.5px] font-medium cursor-pointer" style={{ background: "rgba(133,179,238,0.15)", color: "#85b3ee", opacity: busy ? 0.6 : 1 }}
         title="Download Excel, fill in the price per item incl. shipping (USD), In stock (Yes/No) and Note, then import the file here. You see what will be saved before anything is saved.">
         {busy === "check" ? "Reading the file…" : "Import filled-in Excel"}
         <input type="file" accept=".xlsx,.csv" className="hidden" disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) pick(f) }} />
@@ -273,17 +273,17 @@ function ExcelImport({ setMsg, onSaved }: { setMsg: (m: { tone: "success" | "err
         <div className="w-full">
           <Panel title={`Import: ${file.name}`} sub={`${res.rows} product row${res.rows === 1 ? "" : "s"} read. Nothing is saved yet: check the list, then Save.`} className="mt-3">
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] mb-2" style={{ color: "var(--text-muted)" }}>
-              <span style={{ color: n ? "#30d158" : undefined }}>{n} to save</span>
+              <span style={{ color: n ? "#4cc38a" : undefined }}>{n} to save</span>
               <span>{res.unchanged} unchanged</span>
               <span>{res.empty} without a price yet</span>
-              {res.problems.length > 0 && <span style={{ color: "#ff9f0a" }}>{res.problems.length} not saved (see below)</span>}
+              {res.problems.length > 0 && <span style={{ color: "#e5a13a" }}>{res.problems.length} not saved (see below)</span>}
             </div>
             <div className="space-y-1.5">
-              <List title="New listings: quote" items={res.quoted} color="#30d158" />
-              <List title="New listings: not in stock" items={res.no_stock} color="#ff6961" />
-              <List title="Live products" items={res.live} color="#30d158" />
-              <List title="Prices to other countries (US, UK, IE, AU)" items={res.countries || []} color="#64b5ff" />
-              <List title="Not saved" items={res.problems} color="#ff9f0a" open />
+              <List title="New listings: quote" items={res.quoted} color="#4cc38a" />
+              <List title="New listings: not in stock" items={res.no_stock} color="#f2555a" />
+              <List title="Live products" items={res.live} color="#4cc38a" />
+              <List title="Prices to other countries (US, UK, IE, AU)" items={res.countries || []} color="#85b3ee" />
+              <List title="Not saved" items={res.problems} color="#e5a13a" open />
             </div>
             <div className="flex gap-2 mt-3">
               <Button size="sm" variant="primary" disabled={!!busy || !n} onClick={save}>{busy === "save" ? "Saving…" : n ? `Save ${n} answer${n === 1 ? "" : "s"}` : "Nothing new to save"}</Button>
@@ -353,7 +353,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
         </div>
       </div>
       <FilterBar right={<Button size="sm" disabled={!list.length} title={DL_TIP} onClick={() => downloadLive(list, store)}>Download Excel ({list.length})</Button>}>
-        <input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-full text-[13px]" style={input} />
+        <input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-lg text-[13px]" style={input} />
         <PillSelect value={store} onChange={(v) => { setStore(v); setShown(100) }} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
         <PillSelect value={status} onChange={(v) => { setStatus(v); setShown(100) }} options={[{ value: "All", label: "All live products" }, { value: "needs_quote", label: "Needs quote" }, { value: "has_price", label: "Has USAdrop price" }, { value: "no_stock", label: "Not in stock" }]} />
         <PillSelect value={prio} onChange={(v) => { setPrio(v); setShown(100) }} options={[{ value: "All", label: "All priorities" }, { value: "high", label: "High: sold (30d)" }, { value: "medium", label: "Medium: ad spend, no sale" }, { value: "low", label: "Low: no sales, no spend" }]} />
@@ -381,7 +381,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
                       <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{r.sales_30d ? `${r.sales_30d} sale${r.sales_30d === 1 ? "" : "s"}` : "no sales"}{!supplier && r.spend_30d ? ` · €${r.spend_30d.toFixed(0)} ads` : ""} · 30d</div>
                     </td>
                     <td className={TD + " whitespace-nowrap text-[12px]"} style={{ color: "var(--text-muted)" }} title={r.quoted_at ? `Quoted ${day(r.quoted_at)}${r.quoted_by ? ` by ${r.quoted_by}` : ""}` : "Not quoted yet"}>{r.quoted_at ? day(r.quoted_at) : "–"}</td>
-                    <td className={TD + " max-w-[220px]"}><a href={r.url} target="_blank" rel="noreferrer" className="text-[12px] hover:underline break-all" style={{ color: "#64b5ff" }}>{r.url.replace(/^https:\/\//, "")}</a></td>
+                    <td className={TD + " max-w-[220px]"}><a href={r.url} target="_blank" rel="noreferrer" className="text-[12px] hover:underline break-all" style={{ color: "#85b3ee" }}>{r.url.replace(/^https:\/\//, "")}</a></td>
                     <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{r.store}</div></td>
                     <td className={TD}>
                       <div className="flex items-center gap-3 min-w-[260px]">
@@ -495,7 +495,7 @@ export default function QuotationsPage() {
       // one place: Add from Listing Workflow fills the New listings list, so it sits right above that list (owner, 17 Dec 2026)
       actions={owner ? (
         <div className="flex gap-2">
-          {sheetUrl && <a href={sheetUrl} target="_blank" rel="noreferrer" className="text-[12px] underline self-center" style={{ color: "#7dd3fc" }}>USAdrop&apos;s sheet ↗</a>}
+          {sheetUrl && <a href={sheetUrl} target="_blank" rel="noreferrer" className="text-[12px] underline self-center" style={{ color: "#85b3ee" }}>USAdrop&apos;s sheet ↗</a>}
           <Button size="sm" disabled={!!busy} onClick={async () => {
             // USAdrop quotes in their Google Sheet (17 Dec 2026): their answers become the quotes here
             const j = await post({ action: "sheet_import" }, "sheet")
@@ -527,9 +527,9 @@ export default function QuotationsPage() {
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {/* Row 1: tabs on the left, the tool for both lists (Import filled-in Excel) on the right */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="flex gap-1 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+        <div className="flex gap-1 p-1 rounded-[10px] w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
           {([["live", `Live products${liveNeeds ? ` (${liveNeeds} need a quote)` : ""}`], ["new", `New listings${waiting ? ` (${waiting})` : ""}`]] as const).map(([k, label]) => (
-            <button key={k} onClick={() => { setTab(k); setStatus("All"); setStore("All") }} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
+            <button key={k} onClick={() => { setTab(k); setStatus("All"); setStore("All") }} className="px-4 py-1.5 rounded-lg text-[13px] font-medium" style={tab === k ? { background: "rgba(133,179,238,0.18)", color: "#85b3ee" } : { color: "var(--text-muted)" }}>{label}</button>
           ))}
         </div>
         <span className="ml-auto" aria-hidden />

@@ -34,7 +34,7 @@ function SortHead({ k, label, sort, dir, onSort }: { k: string; label: string; s
   const on = sort === k
   return (
     <button type="button" onClick={() => onSort(k)} className="inline-flex items-center gap-1 hover:underline" style={{ color: on ? "var(--text)" : undefined }} title="Click to sort; click again to flip">
-      {label}<span className="text-[9px]" style={{ opacity: on ? 1 : 0.35 }}>{on && dir === "asc" ? "▲" : "▼"}</span>
+      {label}<span className="text-[11px]" style={{ opacity: on ? 1 : 0.35 }}>{on && dir === "asc" ? "▲" : "▼"}</span>
     </button>
   )
 }
@@ -309,10 +309,10 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                 const l = searchLinks(k.keyword, market)
                 const done = searched.has(k.keyword)
                 return (
-                  <tr key={k.keyword} style={{ ...ROW_BORDER, background: activeKw === k.keyword ? "rgba(10,132,255,0.08)" : undefined }}>
+                  <tr key={k.keyword} style={{ ...ROW_BORDER, background: activeKw === k.keyword ? "rgba(79,143,230,0.08)" : undefined }}>
                     <td className={TD}>
                       <span style={{ color: done ? "var(--text-muted)" : "var(--text)" }}>{k.keyword}</span>
-                      {done && <span className="ml-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>searched</span>}
+                      {done && <span className="ml-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>searched</span>}
                       {k.bestsellerHits > 0 && <span className="ml-2"><Badge tone="green">best-seller ×{k.bestsellerHits}</Badge></span>}
                       {todayTop.has(k.keyword) && <span className="ml-2" title="Today's pick for this market (highest need: many searches, too few tracked stores, rising, we don't sell it). The To-do list has the 5 best over all 4 markets, max 2 per market."><Badge tone="amber">Today #{todayTop.get(k.keyword)}</Badge></span>}
                       {!k.brand && k.sellers === 0 && k.near === 0 && <span className="ml-2" title="None of our tracked competitors sell anything like this, so it's probably not our niche. Left out of Research first and the daily to-do."><Badge tone="grey">not our niche?</Badge></span>}
@@ -347,7 +347,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                     <td className={`${TD} text-right whitespace-nowrap`} title={k.brand ? "Brand search: we can't sell this brand" : `${k.sellers} of ${wanted(k.volume)} wanted tracked stores sell this`}>
                       {k.brand ? <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>—</span> : (
                         <span className="inline-flex items-center gap-1.5">
-                          <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{k.sellers}/{wanted(k.volume)}</span>
+                          <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{k.sellers}/{wanted(k.volume)}</span>
                           <Badge tone={needsMore(k) ? "amber" : "grey"}>{needsMore(k) ? "Yes" : "No"}</Badge>
                         </span>
                       )}
@@ -357,7 +357,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                         : k.ours > 0 ? <span title={`${k.ours} live product${k.ours === 1 ? "" : "s"} match`}><Badge tone="grey">Yes · {k.ours}</Badge></span>
                         : (
                           <span className="inline-flex items-center gap-1.5">
-                            {k.sellers > 0 && <Link href={ideasHref(k.keyword)} className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }} title="Competitor products for this keyword on Product Ideas">Product ideas</Link>}
+                            {k.sellers > 0 && <Link href={ideasHref(k.keyword)} className="text-[11.5px] underline" style={{ color: "var(--text-dim)" }} title="Competitor products for this keyword on Product Ideas">Product ideas</Link>}
                             <Badge tone={k.sellers > 0 ? "amber" : "grey"}>No</Badge>
                           </span>
                         )}
@@ -429,8 +429,8 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                   <tr key={s.domain} className="row-hover" style={ROW_BORDER}>
                     <td className={`${TD} max-w-[260px]`}>
                       <a href={`https://${s.domain}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{s.name || s.domain}</a>
-                      <div className="text-[10.5px] truncate" style={{ color: "var(--text-dim)" }}>{s.domain}{s.sampleTitles.length ? ` · ${s.sampleTitles.slice(0, 2).join(" · ")}` : ""}</div>
-                      {s.error && <div className="text-[10.5px]" style={{ color: "var(--orange)" }}>{s.error}</div>}
+                      <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>{s.domain}{s.sampleTitles.length ? ` · ${s.sampleTitles.slice(0, 2).join(" · ")}` : ""}</div>
+                      {s.error && <div className="text-[11.5px]" style={{ color: "var(--orange)" }}>{s.error}</div>}
                     </td>
                     <td className={TD}>{s.shopify ? <Badge tone="green">Shopify</Badge> : <Badge tone="grey">no</Badge>}</td>
                     <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{[s.country, s.currency].filter(Boolean).join(" · ") || "—"}</td>
@@ -442,7 +442,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                         <div className="flex items-center gap-1.5">
                           <input value={f?.visits || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, visits: e.target.value } }))} placeholder="visits/month" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
                           <input value={f?.tp || ""} onChange={(e) => setForms((x) => ({ ...x, [s.domain]: { ...f, tp: e.target.value } }))} placeholder="Trustpilot reviews" className={`${inputCls} w-[80px]`} style={inputStyle} inputMode="numeric" />
-                          <a href={`https://www.trustpilot.com/review/${s.domain}`} target="_blank" rel="noreferrer" className="text-[10.5px] underline" style={{ color: "var(--text-dim)" }}>Trustpilot</a>
+                          <a href={`https://www.trustpilot.com/review/${s.domain}`} target="_blank" rel="noreferrer" className="text-[11.5px] underline" style={{ color: "var(--text-dim)" }}>Trustpilot</a>
                           {(visits > 0 || tp > 0) && <span title="Information only: every fashion store is added. 20K+ visits or 50+ reviews is the old bar for a big store."><Badge tone={passes ? "green" : "grey"}>{passes ? "big store" : "smaller store"}</Badge></span>}
                         </div>
                       )}

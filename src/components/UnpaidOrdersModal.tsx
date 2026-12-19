@@ -75,7 +75,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center p-4 md:p-10" style={{ background: "rgba(0,0,0,0.6)" }} onClick={onClose}>
-      <div className="w-full max-w-[980px] max-h-[85vh] overflow-hidden flex flex-col rounded-2xl" style={{ background: "var(--panel, #141414)", border: "1px solid rgba(255,255,255,0.08)" }} onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-[980px] max-h-[85vh] overflow-hidden flex flex-col rounded-2xl" style={{ background: "var(--bg-elevated)", border: "1px solid rgba(255,255,255,0.08)" }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3">
           <div>
             <div className="text-[17px] font-semibold">Orders not quoted by USAdrop yet</div>
@@ -89,7 +89,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
 
         <div className="flex flex-wrap items-center gap-2 px-5 pb-3">
           {(["period", "all"] as const).map((s) => (
-            <button key={s} onClick={() => setScope(s)} className="px-3 py-1 rounded-full text-[12px]"
+            <button key={s} onClick={() => setScope(s)} className="px-3 py-1 rounded-lg text-[12px]"
               style={{ background: scope === s ? "rgba(255,255,255,0.12)" : "transparent", border: "1px solid rgba(255,255,255,0.1)" }}>
               {s === "period" ? periodLabel : "All, last 45 days"}
             </button>
@@ -143,7 +143,7 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
 
         <div className="px-5 py-3 text-[12px] flex justify-between gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
           <span>Paid the invoice? Drop it in and these orders move to paid.</span>
-          <Link href="/product-actions?tab=numbers#usadrop-invoices" className="underline" style={{ color: "#64b5ff" }}>Upload invoice →</Link>
+          <Link href="/product-actions?tab=numbers#usadrop-invoices" className="underline" style={{ color: "#85b3ee" }}>Upload invoice →</Link>
         </div>
       </div>
     </div>

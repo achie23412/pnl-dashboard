@@ -43,13 +43,13 @@ const STAGES: { key: string; label: string; statuses: Job["status"][] }[] = [
   { key: "rejected", label: "Rejected", statuses: ["rejected"] },
 ]
 const STATUS_STYLE: Record<Job["status"], { label: string; color: string }> = {
-  working: { label: "Working…", color: "#409cff" },
-  review: { label: "Ready to check", color: "#facc15" },
-  approved: { label: "Approved", color: "#30d158" },
-  rejected: { label: "Rejected", color: "#94a3b8" },
-  in_shopify: { label: "Draft in Shopify", color: "#0ea5e9" },
-  published: { label: "Live", color: "#22c55e" },
-  error: { label: "Error", color: "#ff453a" },
+  working: { label: "Working…", color: "#85b3ee" },
+  review: { label: "Ready to check", color: "#e0b94a" },
+  approved: { label: "Approved", color: "#4cc38a" },
+  rejected: { label: "Rejected", color: "#a1a1a6" },
+  in_shopify: { label: "Draft in Shopify", color: "#2a9dbd" },
+  published: { label: "Live", color: "#4cc38a" },
+  error: { label: "Error", color: "#f2555a" },
 }
 const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
 const input = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
@@ -316,9 +316,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   const pickedReady = picked.filter(gmcReady).length
   const pickedDeletable = picked.filter((j) => DELETABLE.includes(j.status)).length
   const chip = (active: boolean) => ({
-    background: active ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.04)",
-    color: active ? "#cfe6ff" : "var(--text-muted)",
-    border: `1px solid ${active ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.08)"}`,
+    background: active ? "rgba(79,143,230,0.2)" : "rgba(255,255,255,0.04)",
+    color: active ? "#cfe0f7" : "var(--text-muted)",
+    border: `1px solid ${active ? "rgba(79,143,230,0.4)" : "rgba(255,255,255,0.08)"}`,
   })
 
   return (
@@ -327,26 +327,26 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       <div className="glass rounded-2xl p-4">
         <div className="text-[13.5px] font-semibold mb-2" style={{ color: "var(--text)" }}>New products</div>
         {Object.entries(short).filter(([, x]) => x.items.length).map(([st, x]) => (
-          <div key={st} className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.35)", color: "var(--text-muted)" }}>
+          <div key={st} className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(229,161,58,0.08)", border: "1px solid rgba(229,161,58,0.35)", color: "var(--text-muted)" }}>
             <span><b style={{ color: "var(--text)" }}>{st} batch: {x.items.length} of {x.wanted} dropped out</b> ({x.items.map((g) => `${g.title.slice(0, 40)}: ${g.why}`).join(" · ")})</span>
             <button onClick={() => refill(st)} disabled={!!refilling || !!running}
               title={`Picks ${x.items.length} new product${x.items.length === 1 ? "" : "s"} for ${st} with the batch planner's rules (links checked live), on the same go-live days, and writes the listings.`}
-              className="px-3 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "#ff9f0a", color: "#111" }}>
+              className="px-3 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "#e5a13a", color: "#111" }}>
               {refilling === st ? "Refilling…" : `Refill ${x.items.length}`}
             </button>
           </div>
         ))}
         {refillMsg && (
-          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px]" style={{ background: refillMsg.error ? "rgba(255,69,58,0.08)" : "rgba(48,209,88,0.08)", border: `1px solid ${refillMsg.error ? "rgba(255,69,58,0.35)" : "rgba(48,209,88,0.3)"}`, color: refillMsg.error ? "#ff6961" : "var(--text-muted)" }}>
+          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px]" style={{ background: refillMsg.error ? "rgba(242,85,90,0.08)" : "rgba(76,195,138,0.08)", border: `1px solid ${refillMsg.error ? "rgba(242,85,90,0.35)" : "rgba(76,195,138,0.3)"}`, color: refillMsg.error ? "#f2555a" : "var(--text-muted)" }}>
             {refillMsg.store}: {refillMsg.text}
           </div>
         )}
         {Object.keys(waiting).length > 0 && (
-          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(48,209,88,0.08)", border: "1px solid rgba(48,209,88,0.3)", color: "var(--text-muted)" }}>
+          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(76,195,138,0.08)", border: "1px solid rgba(76,195,138,0.3)", color: "var(--text-muted)" }}>
             <span>From Product Ideas:</span>
             {Object.entries(waiting).map(([st, items]) => (
               <button key={st} onClick={() => { setStore(st); setUrls(items.map((x) => x.url).join("\n")) }} title="Puts them in the box below; then click Write listings. One store at a time."
-                className="px-2.5 py-1 rounded-md font-semibold" style={{ background: store === st && urls ? "rgba(48,209,88,0.25)" : "rgba(255,255,255,0.06)", color: "var(--text)" }}>
+                className="px-2.5 py-1 rounded-md font-semibold" style={{ background: store === st && urls ? "rgba(76,195,138,0.25)" : "rgba(255,255,255,0.06)", color: "var(--text)" }}>
                 {items.length} for {st}
               </button>
             ))}
@@ -373,7 +373,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             onClick={() => run()}
             disabled={!!running || !urls.trim()}
             className="px-4 py-2 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
-            style={{ background: "linear-gradient(135deg, #0a84ff, #8b5cf6)", color: "#fff" }}
+            style={{ background: "var(--accent)", color: "#fff" }}
           >
             {running ? `Working… ${running.done}/${running.total}` : "Write listings"}
           </button>
@@ -385,7 +385,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       </div>
 
       {loadError && (
-        <div className="rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>
+        <div className="rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(242,85,90,0.1)", color: "#f2555a" }}>
           Could not load the list: {loadError}
         </div>
       )}
@@ -399,9 +399,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               onClick={() => setStage(s.key)}
               className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
               style={{
-                background: stage === s.key ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.03)",
-                color: stage === s.key ? "#cfe6ff" : "var(--text-muted)",
-                border: `1px solid ${stage === s.key ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.06)"}`,
+                background: stage === s.key ? "rgba(79,143,230,0.2)" : "rgba(255,255,255,0.03)",
+                color: stage === s.key ? "#cfe0f7" : "var(--text-muted)",
+                border: `1px solid ${stage === s.key ? "rgba(79,143,230,0.4)" : "rgba(255,255,255,0.06)"}`,
               }}
             >
               {s.label} <span style={{ opacity: 0.6 }}>{counts[s.key]}</span>
@@ -440,7 +440,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
               <button onClick={() => setSelected(new Set())} className="px-2 py-0.5 rounded-md" style={chip(false)}>Clear</button>
             )}
             {stage === "approved" && (unquotedDraftable > 0 || approvedJobs.length > draftable.length) && (
-              <span className="text-[11.5px]" style={{ color: "#facc15" }}
+              <span className="text-[11.5px]" style={{ color: "#e0b94a" }}
                 title="Not quoted yet: they go in at the competitor's price; once USAdrop quotes them, the quote is their COGS and Check all quotes (Product Launch) sets the quote price. They can go live before the quote.">
                 {unquotedDraftable > 0 && `${unquotedDraftable} not quoted yet`}
                 {approvedJobs.length > draftable.length && `${unquotedDraftable > 0 ? " · " : ""}${approvedJobs.length - draftable.length} not in stock or no price`}
@@ -448,23 +448,23 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             )}
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <span style={{ color: picked.length ? "#cfe6ff" : "var(--text-dim)" }}>{picked.length} selected</span>
+              <span style={{ color: picked.length ? "#cfe0f7" : "var(--text-dim)" }}>{picked.length} selected</span>
               {bulk ? (
-                <span className="font-semibold" style={{ color: "#64b5ff" }}>{bulk.label}… {bulk.done}/{bulk.total}</span>
+                <span className="font-semibold" style={{ color: "#85b3ee" }}>{bulk.label}… {bulk.done}/{bulk.total}</span>
               ) : picked.length > 0 && (
                 <>
                   {stage === "review" && (
                     <>
-                      <button onClick={() => runSelected("approve", "Approving + Shopify drafts", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected products pass the GMC check and have a price" : "Approves them and puts each in Shopify as a draft (not live)"} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "#10b981", color: "#fff" }}>
+                      <button onClick={() => runSelected("approve", "Approving + Shopify drafts", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected products pass the GMC check and have a price" : "Approves them and puts each in Shopify as a draft (not live)"} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "#4cc38a", color: "#fff" }}>
                         Approve ({pickedReady})
                       </button>
-                      <button onClick={() => runSelected("reject", "Rejecting", "Rejected")} className="px-3 py-1 rounded-lg font-medium" style={{ background: "rgba(148,163,184,0.12)", color: "#cbd5e1" }}>
+                      <button onClick={() => runSelected("reject", "Rejecting", "Rejected")} className="px-3 py-1 rounded-lg font-medium" style={{ background: "rgba(161,161,166,0.12)", color: "#d4d4d8" }}>
                         Reject ({picked.length})
                       </button>
                     </>
                   )}
                   {stage === "approved" && (
-                    <button onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft", draftReady)} className="px-3 py-1 rounded-lg font-semibold" style={{ background: "#0ea5e9", color: "#fff" }}>
+                    <button onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft", draftReady)} className="px-3 py-1 rounded-lg font-semibold" style={{ background: "#2a9dbd", color: "#fff" }}>
                       Put in Shopify as draft ({picked.filter(draftReady).length})
                     </button>
                   )}
@@ -473,7 +473,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                       Back to check ({picked.length})
                     </button>
                   )}
-                  <button onClick={deleteSelected} disabled={!pickedDeletable} title="Only removes them from this list. Nothing changes in Shopify." className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "rgba(255,69,58,0.15)", color: "#ff453a", border: "1px solid rgba(255,69,58,0.3)" }}>
+                  <button onClick={deleteSelected} disabled={!pickedDeletable} title="Only removes them from this list. Nothing changes in Shopify." className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "rgba(242,85,90,0.15)", color: "#f2555a", border: "1px solid rgba(242,85,90,0.3)" }}>
                     Delete ({pickedDeletable})
                   </button>
                 </>
@@ -534,7 +534,7 @@ export function useQuoteResync(onDone: () => void) {
   )
   const panel = (err || res) ? (
     <div className="mb-3">
-      {err && <div className="text-[12px]" style={{ color: "#ff453a" }}>{err}</div>}
+      {err && <div className="text-[12px]" style={{ color: "#f2555a" }}>{err}</div>}
       {res && (
         <div className="text-[12px] rounded-lg p-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
           <div style={{ color: "var(--text-dim)" }}>
@@ -544,11 +544,11 @@ export function useQuoteResync(onDone: () => void) {
             <div key={r.id} className="py-1 border-t mt-1" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
               {r.store} · {r.title.slice(0, 70)} · now {f(r.now_price)}{r.now_compare ? ` (was ${f(r.now_compare)})` : ""}
               {r.new_price != null && <> → <b>{f(r.new_price)}</b>{r.new_compare ? ` (was ${f(r.new_compare)}, ${Math.round((1 - r.new_price / r.new_compare) * 100)}% off)` : " (no compare-at)"}</>}
-              {" · "}<span style={{ color: r.error ? "#ff453a" : r.status === "changed" ? "#30d158" : r.status === "change" ? "#facc15" : "var(--text-dim)" }}>{r.error || r.done || r.status}</span>
+              {" · "}<span style={{ color: r.error ? "#f2555a" : r.status === "changed" ? "#4cc38a" : r.status === "change" ? "#e0b94a" : "var(--text-dim)" }}>{r.error || r.done || r.status}</span>
             </div>
           ))}
           {changes.length > 0 && (
-            <button onClick={() => call(changes.map((r) => r.id))} disabled={!!busy} className="mt-2 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "#0ea5e9", color: "#fff" }}>
+            <button onClick={() => call(changes.map((r) => r.id))} disabled={!!busy} className="mt-2 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "#2a9dbd", color: "#fff" }}>
               {busy === "apply" ? "Changing drafts…" : `Apply the quote price to these ${changes.length} draft${changes.length === 1 ? "" : "s"}`}
             </button>
           )}
@@ -562,7 +562,7 @@ export function useQuoteResync(onDone: () => void) {
 function PlannedDay({ date }: { date: string }) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
   const label = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
-  const [txt, color] = date < today ? [`go live: ${label} (overdue)`, "#ff453a"] : date === today ? ["go live: today", "#30d158"] : [`go live: ${label}`, "#64b5ff"]
+  const [txt, color] = date < today ? [`go live: ${label} (overdue)`, "#f2555a"] : date === today ? ["go live: today", "#4cc38a"] : [`go live: ${label}`, "#85b3ee"]
   return <span className="font-semibold" style={{ color }}>{txt} · </span>
 }
 
@@ -579,12 +579,12 @@ function CompareAt({ job }: { job: Job }) {
   const theirs = b?.compareAt && (b.srcPrice ?? b.price) ? offOf(Number(b.srcPrice ?? b.price), b.compareAt) : null
   return (
     <div className="flex items-center gap-2 mt-2 text-[12px]">
-      <span className="text-[10.5px] uppercase tracking-wide" style={{ color: "var(--text-dim)" }}>Compare-at</span>
+      <span className="text-[12px]" style={{ color: "var(--text-dim)" }}>Compare-at</span>
       <span className="rounded-md px-2 py-1 font-medium" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: cmp ? "var(--text)" : "var(--text-dim)" }}>
         {cmp && price ? `${c}${cmp.toFixed(2)}` : "none"}
       </span>
-      <span className="font-semibold" style={{ color: cmp ? "#30d158" : "var(--text-dim)" }}>{cmp && price ? `${offOf(price, cmp)}% off` : "no sale"}</span>
-      <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
+      <span className="font-semibold" style={{ color: cmp ? "#4cc38a" : "var(--text-dim)" }}>{cmp && price ? `${offOf(price, cmp)}% off` : "no sale"}</span>
+      <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
         competitor: {theirs != null ? `${theirs}% off` : "no sale"} · picked at random from none / 40 / 50 / 60 / 70%, leaning to the competitor&apos;s{q ? " · from USAdrop's quote price" : ""}.
       </span>
     </div>
@@ -595,12 +595,12 @@ function QuotePrice({ job }: { job: Job }) {
   const q = job.quote
   const c0 = SYMBOL[STORE_CUR[job.store] || ""] || ""
   // Before USAdrop quotes: the competitor's price in our currency, …4.95/9.95 (job.price)
-  const launch = job.price ? <span style={{ color: "#30d158" }}>price {c0}{job.price.toFixed(2)}{job.launch_compare_at ? ` (was ${c0}${job.launch_compare_at.toFixed(2)}, ${offOf(job.price, job.launch_compare_at)}% off)` : " (no compare-at)"}</span> : <span style={{ color: "#facc15" }}>no price (competitor currency unknown)</span>
-  if (q?.status === "no_stock") return <span style={{ color: "#ff453a" }}>USAdrop: not in stock</span>
+  const launch = job.price ? <span style={{ color: "#4cc38a" }}>price {c0}{job.price.toFixed(2)}{job.launch_compare_at ? ` (was ${c0}${job.launch_compare_at.toFixed(2)}, ${offOf(job.price, job.launch_compare_at)}% off)` : " (no compare-at)"}</span> : <span style={{ color: "#e0b94a" }}>no price (competitor currency unknown)</span>
+  if (q?.status === "no_stock") return <span style={{ color: "#f2555a" }}>USAdrop: not in stock</span>
   if (!q || q.status === "waiting" || q.sale == null) return <>{launch}{q?.status === "waiting" ? <span> · USAdrop quote pending</span> : null}</>
   const c = SYMBOL[q.currency || ""] || ""
   return (
-    <span style={{ color: "#30d158" }}>
+    <span style={{ color: "#4cc38a" }}>
       price {c}{q.sale.toFixed(2)}{q.compare_at ? ` (was ${c}${q.compare_at.toFixed(2)}, ${offOf(q.sale, q.compare_at)}% off)` : " (no compare-at)"} · {q.cogs_pct}% COGS
     </span>
   )
@@ -620,7 +620,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
   const warnings = issues.length - critical
 
   return (
-    <div className="rounded-xl" style={{ ...box, ...(checked ? { border: "1px solid rgba(10,132,255,0.45)", background: "rgba(10,132,255,0.06)" } : {}) }}>
+    <div className="rounded-xl" style={{ ...box, ...(checked ? { border: "1px solid rgba(79,143,230,0.45)", background: "rgba(79,143,230,0.06)" } : {}) }}>
       <div className="flex items-center">
       {checked !== undefined && (
         <label className="pl-3 py-3 cursor-pointer flex items-center" title="Select">
@@ -638,18 +638,18 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
             {job.after?.title || job.before?.title || job.source_url}
           </div>
           <div className="text-[11.5px] truncate" style={{ color: "var(--text-dim)" }}>
-            {job.planned_live && job.status !== "published" && <PlannedDay date={job.planned_live} />}{job.store} · <QuotePrice job={job} /> · {job.before?.price ? `competitor ${job.before.price}${job.before.currency ? ` ${job.before.currency}` : ""}` : "no competitor price"} · {new URL(job.source_url).hostname}{job.before?.switchedFrom ? <span style={{ color: "#facc15" }}> (the product was gone at {(() => { try { return new URL(job.before!.switchedFrom!).hostname } catch { return job.before!.switchedFrom } })()}, so it was read here)</span> : null}
+            {job.planned_live && job.status !== "published" && <PlannedDay date={job.planned_live} />}{job.store} · <QuotePrice job={job} /> · {job.before?.price ? `competitor ${job.before.price}${job.before.currency ? ` ${job.before.currency}` : ""}` : "no competitor price"} · {new URL(job.source_url).hostname}{job.before?.switchedFrom ? <span style={{ color: "#e0b94a" }}> (the product was gone at {(() => { try { return new URL(job.before!.switchedFrom!).hostname } catch { return job.before!.switchedFrom } })()}, so it was read here)</span> : null}
           </div>
         </div>
         {job.after && (
-          <span className="text-[11.5px] px-2 py-0.5 rounded-full shrink-0" style={{
-            background: critical ? "rgba(255,69,58,0.15)" : "rgba(48,209,88,0.12)",
-            color: critical ? "#ff453a" : "#30d158",
+          <span className="text-[11.5px] px-2 py-0.5 rounded-md shrink-0" style={{
+            background: critical ? "rgba(242,85,90,0.15)" : "rgba(76,195,138,0.12)",
+            color: critical ? "#f2555a" : "#4cc38a",
           }}>
             {critical ? `GMC: ${critical} to fix` : warnings ? `GMC ok · ${warnings} tips` : "GMC ok"}
           </span>
         )}
-        <span className="text-[11.5px] px-2 py-0.5 rounded-full shrink-0" style={{ background: `${st.color}22`, color: st.color }}>{st.label}</span>
+        <span className="text-[11.5px] px-2 py-0.5 rounded-md shrink-0" style={{ background: `${st.color}22`, color: st.color }}>{st.label}</span>
       </button>
       </div>
       {open && <JobDetail job={job} issues={issues} onChange={onChange} onReload={onReload} />}
@@ -728,14 +728,14 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
   }
 
   const b = job.before
-  const field = "text-[10.5px] font-semibold uppercase tracking-wider mb-1"
+  const field = "text-[12px] font-medium mb-1"
   const btn = (bg: string, color: string) => ({ background: bg, color })
 
   return (
     <div className="px-3 pb-3 text-[12.5px]" style={{ color: "var(--text)" }}>
-      {err && <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
+      {err && <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(242,85,90,0.1)", color: "#f2555a" }}>{err}</div>}
       {closedSource && (
-        <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(10,132,255,0.07)", border: "1px solid rgba(10,132,255,0.25)" }}>
+        <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(79,143,230,0.07)", border: "1px solid rgba(79,143,230,0.25)" }}>
           {alts === null ? (
             <span style={{ color: "var(--text-dim)" }}>Looking for the same product on stores that are online…</span>
           ) : alts.length === 0 ? (
@@ -749,7 +749,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
                     onClick={() => { setPicked(a.url); act("use_link", { url: a.url }) }}
                     disabled={!!busy}
                     className="px-2.5 py-1 rounded-lg font-medium"
-                    style={btn("rgba(10,132,255,0.2)", "#cfe6ff")}
+                    style={btn("rgba(79,143,230,0.2)", "#cfe0f7")}
                   >
                     {busy === "use_link" && picked === a.url ? "Writing…" : "Use this link"}
                   </button>
@@ -769,7 +769,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
             {b.images.slice(0, 12).map((src, i) => (
               <div key={src} className="shrink-0 text-center">
                 <img src={src} alt="" className="w-20 h-20 rounded-lg object-cover" />
-                <div className="text-[9.5px] mt-0.5 w-20 truncate" style={{ color: "var(--text-dim)" }} title={draft.fileNames[i]}>
+                <div className="text-[11px] mt-0.5 w-20 truncate" style={{ color: "var(--text-dim)" }} title={draft.fileNames[i]}>
                   {draft.fileNames[i] || "—"}
                 </div>
               </div>
@@ -781,7 +781,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
             <div className="rounded-lg p-3" style={box}>
               <div className={field} style={{ color: "var(--text-dim)" }}>Before · <a href={safeHref(b.url)} target="_blank" rel="noreferrer" className="underline">source</a></div>
               <div className="font-medium mb-1">{b.title}</div>
-              <div className="text-[10.5px] mb-2" style={{ color: "var(--text-dim)" }}>{b.title.length} characters</div>
+              <div className="text-[11.5px] mb-2" style={{ color: "var(--text-dim)" }}>{b.title.length} characters</div>
               <div className="leading-relaxed mb-2 max-h-[180px] overflow-y-auto" style={{ color: "var(--text-muted)" }}>{b.description || "(no description)"}</div>
               <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                 Price {b.price ?? "—"}{b.currency ? ` ${b.currency}` : ""} · {b.variants.length} variant{b.variants.length === 1 ? "" : "s"}
@@ -789,19 +789,19 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
               </div>
             </div>
 
-            <div className="rounded-lg p-3" style={{ ...box, border: "1px solid rgba(10,132,255,0.3)" }}>
-              <div className={field} style={{ color: "#64b5ff" }}>After · Ascend SOP {editable ? "(you can edit)" : ""}</div>
+            <div className="rounded-lg p-3" style={{ ...box, border: "1px solid rgba(79,143,230,0.3)" }}>
+              <div className={field} style={{ color: "#85b3ee" }}>After · Ascend SOP {editable ? "(you can edit)" : ""}</div>
               {job.after ? (
                 <>
                   <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={!editable} className="w-full rounded-md px-2 py-1.5 font-medium mb-1" style={input} />
-                  <div className="text-[10.5px] mb-2" style={{ color: title.length > 100 || title.length < 70 ? "#facc15" : "var(--text-dim)" }}>{title.length} characters (SOP 70–100)</div>
+                  <div className="text-[11.5px] mb-2" style={{ color: title.length > 100 || title.length < 70 ? "#e0b94a" : "var(--text-dim)" }}>{title.length} characters (SOP 70–100)</div>
                   <textarea value={description} onChange={(e) => setDescription(e.target.value)} disabled={!editable} rows={5} className="w-full rounded-md px-2 py-1.5 leading-relaxed mb-2" style={input} />
                   <div className={field} style={{ color: "var(--text-dim)" }}>Key features (one per line)</div>
                   <textarea value={features} onChange={(e) => setFeatures(e.target.value)} disabled={!editable} rows={3} className="w-full rounded-md px-2 py-1.5 mb-2" style={input} />
                   <div className="flex items-center gap-2">
                     <span className={field} style={{ color: "var(--text-dim)", marginBottom: 0 }}>Your price</span>
                     <input value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} inputMode="decimal" className="w-24 rounded-md px-2 py-1" style={input} />
-                    <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>
+                    <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                       The competitor's price of this product in our currency (today's ECB rate), rounded to the nearest 4.95 / 9.95. Quoted by USAdrop: the draft gets the quote price (28-32% COGS) instead. Drafted before the quote: Resync USAdrop quotes puts the quote price on the draft later.
                     </span>
                   </div>
@@ -815,24 +815,24 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
 
           {/* GMC check */}
           {job.after && (
-            <div className="rounded-lg p-3 mb-3" style={{ ...box, border: `1px solid ${ready ? "rgba(48,209,88,0.25)" : "rgba(255,69,58,0.3)"}` }}>
-              <div className={field} style={{ color: ready ? "#30d158" : "#ff453a" }}>
+            <div className="rounded-lg p-3 mb-3" style={{ ...box, border: `1px solid ${ready ? "rgba(76,195,138,0.25)" : "rgba(242,85,90,0.3)"}` }}>
+              <div className={field} style={{ color: ready ? "#4cc38a" : "#f2555a" }}>
                 GMC check before launch · {ready ? "ready to list" : "fix the red items before you approve"}
               </div>
               {job.after.check && <div className="mb-1" style={{ color: "var(--text-dim)" }}>{job.after.check}</div>}
               {liveIssues.length === 0 ? (
-                <div style={{ color: "#30d158" }}>No issues found.</div>
+                <div style={{ color: "#4cc38a" }}>No issues found.</div>
               ) : (
                 <ul className="space-y-1">
                   {liveIssues.map((i, k) => (
                     <li key={k} className="flex gap-2">
-                      <span style={{ color: i.level === "critical" ? "#ff453a" : "#facc15" }}>{i.level === "critical" ? "●" : "○"}</span>
+                      <span style={{ color: i.level === "critical" ? "#f2555a" : "#e0b94a" }}>{i.level === "critical" ? "●" : "○"}</span>
                       <span><b>{i.field}:</b> {i.message} <span style={{ color: "var(--text-dim)" }}>({i.source})</span></span>
                     </li>
                   ))}
                 </ul>
               )}
-              <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[11.5px] mt-2" style={{ color: "var(--text-dim)" }}>
                 Checked here: text, title, price, images. Not checked here: GTIN/brand, shipping settings, landing page. Merchant Center checks those after the feed updates.
               </div>
             </div>
@@ -843,7 +843,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
       {/* Actions */}
       <div className="flex flex-wrap items-center gap-2">
         {job.status === "error" && (
-          <button onClick={() => act("retry")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(10,132,255,0.2)", "#cfe6ff")}>
+          <button onClick={() => act("retry")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(79,143,230,0.2)", "#cfe0f7")}>
             {busy === "retry" ? "Retrying…" : "Retry"}
           </button>
         )}
@@ -860,13 +860,13 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
         )}
         {job.status === "review" && (
           <>
-            <button onClick={() => act("reject")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(148,163,184,0.12)", "#cbd5e1")}>Reject</button>
+            <button onClick={() => act("reject")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(161,161,166,0.12)", "#d4d4d8")}>Reject</button>
             <button
               onClick={() => saveThen("approve")}
               disabled={!!busy || !ready || !price}
               title={!ready ? "Fix the red GMC items first" : !price ? "Set a price first" : "Approves it and puts it in Shopify as a draft (not live)"}
               className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-40"
-              style={btn("#10b981", "#fff")}
+              style={btn("#4cc38a", "#fff")}
             >
               {busy === "approve" ? "Approving + Shopify draft…" : "Approve"}
             </button>
@@ -875,16 +875,16 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
         {job.status === "approved" && (
           <>
             <button onClick={() => act("reopen")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(255,255,255,0.06)", "var(--text)")}>Back to check</button>
-            <button onClick={() => saveThen("draft")} disabled={!!busy || !draftReady(job)} title={quoteReady(job) ? "At USAdrop's quote price (28-32% COGS)" : draftReady(job) ? "Not quoted yet: at the competitor's price. Once USAdrop quotes it, the quote is its COGS and Check all quotes (Product Launch) sets the quote price. It can go live before the quote." : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : "Set a price first"} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#0ea5e9", "#fff")}>
+            <button onClick={() => saveThen("draft")} disabled={!!busy || !draftReady(job)} title={quoteReady(job) ? "At USAdrop's quote price (28-32% COGS)" : draftReady(job) ? "Not quoted yet: at the competitor's price. Once USAdrop quotes it, the quote is its COGS and Check all quotes (Product Launch) sets the quote price. It can go live before the quote." : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : "Set a price first"} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#2a9dbd", "#fff")}>
               {busy === "draft" ? "Creating…" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : quoteReady(job) ? "Put in Shopify as draft" : "Put in Shopify as draft (competitor price)"}
             </button>
           </>
         )}
-        {err && <span className="text-[12px] px-2 py-1 rounded-md" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</span>}
+        {err && <span className="text-[12px] px-2 py-1 rounded-md" style={{ background: "rgba(242,85,90,0.1)", color: "#f2555a" }}>{err}</span>}
         {job.status === "in_shopify" && (
           <button onClick={() => act("publish")} disabled={!!busy || job.quote?.status === "waiting" || job.quote?.status === "no_stock"}
             title={job.quote?.status === "waiting" ? "Waiting for USAdrop's quote: it goes live once quoted (Resync USAdrop quotes → Apply puts the quote price on the draft first)" : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : ""}
-            className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#22c55e", "#fff")}>
+            className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#4cc38a", "#fff")}>
             {busy === "publish" ? "Publishing…" : job.quote?.status === "waiting" ? "Publish once quoted" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : "Publish (put live)"}
           </button>
         )}
@@ -892,12 +892,12 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
           <button onClick={() => act("reopen")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(255,255,255,0.06)", "var(--text)")}>Back to check</button>
         )}
         {job.shopify_admin_url && (
-          <a href={job.shopify_admin_url} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg font-medium underline" style={{ color: "#7dd3fc" }}>
+          <a href={job.shopify_admin_url} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg font-medium underline" style={{ color: "#85b3ee" }}>
             Open in Shopify ↗
           </a>
         )}
         {job.status !== "published" && job.status !== "in_shopify" && (
-          <button onClick={remove} className="ml-auto text-[11.5px] px-2 py-1 rounded" style={{ color: "#ff453a" }}>Delete</button>
+          <button onClick={remove} className="ml-auto text-[11.5px] px-2 py-1 rounded" style={{ color: "#f2555a" }}>Delete</button>
         )}
         {job.notes && (job.status === "published" || job.status === "in_shopify") && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{job.notes}</span>}
       </div>

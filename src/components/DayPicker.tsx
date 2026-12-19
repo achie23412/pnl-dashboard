@@ -94,9 +94,7 @@ export function DayPicker({ value, onChange, allowFuture = false }: { value: str
       </button>
 
       {open && (
-        <FloatingMenu anchor={ref} menuRef={menuRef} align="right" gap={8} role="dialog" className="rounded-2xl overflow-hidden" style={{ width: 340, boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
-          <div style={{ height: 3, background: "linear-gradient(90deg, transparent 20%, rgba(10,132,255,0.6) 50%, transparent 80%)" }} />
-
+        <FloatingMenu anchor={ref} menuRef={menuRef} align="right" gap={8} role="dialog" className="rounded-2xl overflow-hidden" style={{ width: 340, boxShadow: "var(--shadow-float)" }}>
           <div className="flex flex-wrap gap-1 p-3 pb-2">
             {presets.map((p) => {
               const on = p.iso === value
@@ -106,9 +104,9 @@ export function DayPicker({ value, onChange, allowFuture = false }: { value: str
                   onClick={() => pick(p.iso)}
                   className="px-2.5 py-1 rounded-lg text-[12.5px] font-medium transition-colors"
                   style={{
-                    background: on ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.04)",
-                    color: on ? "#64b5ff" : "var(--text-muted)",
-                    border: `1px solid ${on ? "rgba(10,132,255,0.3)" : "transparent"}`,
+                    background: on ? "rgba(79,143,230,0.2)" : "rgba(255,255,255,0.04)",
+                    color: on ? "#85b3ee" : "var(--text-muted)",
+                    border: `1px solid ${on ? "rgba(79,143,230,0.3)" : "transparent"}`,
                   }}
                 >
                   {p.label}
@@ -144,7 +142,7 @@ export function DayPicker({ value, onChange, allowFuture = false }: { value: str
 
           <div className="grid grid-cols-7 px-3">
             {DAYS.map((d) => (
-              <div key={d} className="text-center text-[11.5px] font-medium uppercase tracking-wider py-1" style={{ color: "var(--text-dim)" }}>{d}</div>
+              <div key={d} className="text-center text-[12px] font-medium py-1" style={{ color: "var(--text-dim)" }}>{d}</div>
             ))}
           </div>
 
@@ -158,14 +156,14 @@ export function DayPicker({ value, onChange, allowFuture = false }: { value: str
                   key={c.iso}
                   onClick={() => pick(c.iso)}
                   disabled={future}
-                  className="relative h-9 flex items-center justify-center text-[14.5px] transition-all disabled:cursor-not-allowed"
+                  className="relative h-9 flex items-center justify-center text-[14.5px] transition-colors disabled:cursor-not-allowed"
                   style={{
-                    color: sel ? "#fff" : future || !c.current ? "rgba(255,255,255,0.15)" : isToday ? "#64b5ff" : "var(--text-muted)",
+                    color: sel ? "#fff" : future || !c.current ? "rgba(255,255,255,0.15)" : isToday ? "#85b3ee" : "var(--text-muted)",
                     fontWeight: sel || isToday ? 600 : 400,
                   }}
                 >
                   {sel && (
-                    <div className="absolute inset-0 m-auto w-8 h-8 rounded-full" style={{ background: "rgba(10,132,255,0.9)", boxShadow: "0 0 16px rgba(10,132,255,0.4), 0 0 4px rgba(10,132,255,0.3)" }} />
+                    <div className="absolute inset-0 m-auto w-8 h-8 rounded-full" style={{ background: "var(--accent)" }} />
                   )}
                   {!sel && !future && <div className="absolute inset-0 m-auto w-8 h-8 rounded-full opacity-0 hover:opacity-100 transition-opacity" style={{ background: "rgba(255,255,255,0.06)" }} />}
                   <span className="relative z-10">{c.day}</span>

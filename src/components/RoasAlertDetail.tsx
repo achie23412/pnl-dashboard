@@ -308,7 +308,7 @@ export function RoasAlertDetail(props: Props & { color: string }) {
   return (
     <div className="px-4 pb-4 pt-1 text-[12.5px]" style={{ color: "var(--text)" }}>
       <div className="rounded-lg p-3 mb-3" style={{ background: "rgba(255,255,255,0.03)" }}>
-        <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: props.color }}>Why it happened</div>
+        <div className="text-[12px] font-medium mb-1.5" style={{ color: props.color }}>Why it happened</div>
         <ul className="space-y-1 list-disc pl-4">
           {why.map((w, i) => <li key={i}>{w}</li>)}
         </ul>
@@ -318,21 +318,21 @@ export function RoasAlertDetail(props: Props & { color: string }) {
       </div>
 
       {fixes.length > 0 && (
-        <div className="rounded-lg p-3 mb-3" style={{ background: "rgba(48,209,88,0.05)", border: "1px solid rgba(48,209,88,0.15)" }}>
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--green)" }}>What to do, in this order</div>
+        <div className="rounded-lg p-3 mb-3" style={{ background: "rgba(76,195,138,0.05)", border: "1px solid rgba(76,195,138,0.15)" }}>
+          <div className="text-[12px] font-medium mb-2" style={{ color: "var(--green)" }}>What to do, in this order</div>
           <ol className="space-y-2">
             {fixes.map((f, i) => (
               <li key={i} className="flex gap-2.5">
                 <span
-                  className="shrink-0 w-4 h-4 rounded-full flex items-center justify-center text-[10.5px] font-bold mt-[1px]"
-                  style={{ background: "rgba(48,209,88,0.15)", color: "var(--green)" }}
+                  className="shrink-0 w-4 h-4 rounded-full flex items-center justify-center text-[11.5px] font-semibold mt-[1px]"
+                  style={{ background: "rgba(76,195,138,0.15)", color: "var(--green)" }}
                 >
                   {i + 1}
                 </span>
                 <div>
                   <div className="font-medium">{f.action}</div>
                   <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>Because: {f.because}</div>
-                  <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>Rule: {f.source}</div>
+                  <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>Rule: {f.source}</div>
                 </div>
               </li>
             ))}
@@ -342,7 +342,7 @@ export function RoasAlertDetail(props: Props & { color: string }) {
 
       <div className="grid md:grid-cols-2 gap-std">
         <div className="rounded-lg p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[12px] font-medium mb-1.5" style={{ color: "var(--text-dim)" }}>
             Per day: {props.baselineDays} days before vs last {props.recentDays} days
           </div>
           <table className="w-full">
@@ -374,7 +374,7 @@ export function RoasAlertDetail(props: Props & { color: string }) {
 
           {accountRows.length > 0 && (
             <>
-              <div className="text-[10.5px] font-semibold uppercase tracking-wider mt-3 mb-1.5" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[12px] font-medium mt-3 mb-1.5" style={{ color: "var(--text-dim)" }}>
                 Spend per day by ad account
               </div>
               <table className="w-full">
@@ -389,7 +389,7 @@ export function RoasAlertDetail(props: Props & { color: string }) {
         </div>
 
         <div className="rounded-lg p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[12px] font-medium mb-1.5" style={{ color: "var(--text-dim)" }}>
             Day by day {Number.isFinite(be) ? `(break-even ${be.toFixed(2)}x)` : ""}
           </div>
           <table className="w-full">

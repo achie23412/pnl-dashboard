@@ -22,12 +22,12 @@ type CalendarEvent = {
 
 
 const TYPE_COLORS: Record<CalendarEvent["type"], { bg: string; text: string; label: string }> = {
-  deadline: { bg: "rgba(255,69,58,0.18)", text: "#ff453a", label: "Must-do" },
-  sale: { bg: "rgba(34,197,94,0.18)", text: "#22c55e", label: "Sale / peak" },
-  prep: { bg: "rgba(10,132,255,0.18)", text: "#409cff", label: "Prepare early" },
-  shipping: { bg: "rgba(249,115,22,0.18)", text: "#f97316", label: "Shipping" },
-  season: { bg: "rgba(148,163,184,0.15)", text: "#94a3b8", label: "Season" },
-  launch: { bg: "rgba(14,165,233,0.18)", text: "#0ea5e9", label: "Launch" },
+  deadline: { bg: "rgba(242,85,90,0.18)", text: "#f2555a", label: "Must-do" },
+  sale: { bg: "rgba(76,195,138,0.18)", text: "#4cc38a", label: "Sale / peak" },
+  prep: { bg: "rgba(79,143,230,0.18)", text: "#85b3ee", label: "Prepare early" },
+  shipping: { bg: "rgba(232,141,85,0.18)", text: "#e88d55", label: "Shipping" },
+  season: { bg: "rgba(161,161,166,0.15)", text: "#a1a1a6", label: "Season" },
+  launch: { bg: "rgba(14,165,233,0.18)", text: "#2a9dbd", label: "Launch" },
   todo: { bg: "rgba(255,255,255,0.08)", text: "#e2e8f0", label: "My task" },
 }
 
@@ -228,7 +228,7 @@ export default function CalendarPage() {
       <div className="glass rounded-2xl p-4">
         <div className="flex items-center justify-between mb-4">
           <Button size="sm" onClick={prevMonth}>&larr; Previous</Button>
-          <div className="text-[14.5px] font-bold" style={{ color: "var(--text)" }}>{monthName}</div>
+          <div className="text-[14.5px] font-semibold" style={{ color: "var(--text)" }}>{monthName}</div>
           <Button size="sm" onClick={nextMonth}>Next &rarr;</Button>
         </div>
         <div className="grid grid-cols-7 gap-px">
@@ -249,10 +249,10 @@ export default function CalendarPage() {
               <div
                 key={d}
                 onClick={() => dayEvents.length > 0 ? setSelected(isSelected ? null : key) : undefined}
-                className="rounded-lg p-1.5 min-h-[72px] text-[11.5px] transition-all"
+                className="rounded-lg p-1.5 min-h-[72px] text-[11.5px] transition-colors"
                 style={{
-                  background: isSelected ? "rgba(10,132,255,0.2)" : isToday ? "rgba(10,132,255,0.12)" : "rgba(255,255,255,0.02)",
-                  border: isSelected ? "1px solid var(--accent)" : isToday ? "1px solid rgba(10,132,255,0.4)" : "1px solid rgba(255,255,255,0.04)",
+                  background: isSelected ? "rgba(79,143,230,0.2)" : isToday ? "rgba(79,143,230,0.12)" : "rgba(255,255,255,0.02)",
+                  border: isSelected ? "1px solid var(--accent)" : isToday ? "1px solid rgba(79,143,230,0.4)" : "1px solid rgba(255,255,255,0.04)",
                   color: "var(--text)",
                   opacity: isPast ? 0.4 : 1,
                   cursor: dayEvents.length > 0 ? "pointer" : "default",
@@ -262,14 +262,14 @@ export default function CalendarPage() {
                 {dayEvents.slice(0, 2).map((ev, i) => (
                   <div
                     key={i}
-                    className="rounded px-1 py-0.5 mb-0.5 truncate text-[9.5px] font-medium leading-tight"
+                    className="rounded px-1 py-0.5 mb-0.5 truncate text-[11px] font-medium leading-tight"
                     style={{ background: TYPE_COLORS[ev.type].bg, color: TYPE_COLORS[ev.type].text }}
                   >
                     {ev.label}
                   </div>
                 ))}
                 {dayEvents.length > 2 && (
-                  <div className="text-[9.5px]" style={{ color: "var(--text-dim)" }}>+{dayEvents.length - 2} more</div>
+                  <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>+{dayEvents.length - 2} more</div>
                 )}
               </div>
             )
@@ -301,7 +301,7 @@ export default function CalendarPage() {
             {selectedEvents.map((ev, i) => (
               <div key={i} className="rounded-lg p-3" style={{ background: TYPE_COLORS[ev.type].bg, border: `1px solid ${TYPE_COLORS[ev.type].text}22` }}>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="px-1.5 py-0.5 rounded text-[10.5px] font-bold" style={{ background: TYPE_COLORS[ev.type].text, color: "#000" }}>
+                  <span className="px-1.5 py-0.5 rounded text-[11.5px] font-semibold" style={{ background: TYPE_COLORS[ev.type].text, color: "#000" }}>
                     {TYPE_COLORS[ev.type].label}
                   </span>
                   <span className="text-[13.5px] font-semibold" style={{ color: TYPE_COLORS[ev.type].text }}>{ev.label}</span>
@@ -348,7 +348,7 @@ export default function CalendarPage() {
                   <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: TYPE_COLORS[ev.type].text }} />
                   <div className="flex-1 min-w-0">
                     <span className="text-[12.5px] font-medium" style={{ color: TYPE_COLORS[ev.type].text }}>{ev.label}</span>
-                    {ev.store && <span className="ml-1.5 text-[10.5px]" style={{ color: "var(--text-dim)" }}>({ev.store})</span>}
+                    {ev.store && <span className="ml-1.5 text-[11.5px]" style={{ color: "var(--text-dim)" }}>({ev.store})</span>}
                     {ev.source === "dynamic" && <span className="ml-1.5"><Badge tone="accent">Added by us</Badge></span>}
                   </div>
                   <Badge tone={daysAway <= 3 ? "red" : daysAway <= 7 ? "amber" : "grey"}>

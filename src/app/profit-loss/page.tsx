@@ -70,7 +70,7 @@ const rangeLabel = (a: string, b: string) => (a === b ? fmtDay(a, { weekday: "sh
 // % change vs the period before; up = good for revenue/orders/ROAS/profit, bad for costs
 function Delta({ now, prev, upGood, same }: { now: number; prev: number; upGood: boolean; same?: boolean }) {
   const pill = (text: string, color: string) => (
-    <span className="inline-flex items-center rounded-full px-2 py-[1px] text-[11.5px] font-medium tabular-nums" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>{text}</span>
+    <span className="inline-flex items-center rounded-md px-2 py-[1px] text-[11.5px] font-medium tabular-nums" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>{text}</span>
   )
   if (same && Math.round(now) === Math.round(prev)) return pill("= same", "var(--text-muted)")
   if (!prev || Math.abs(prev) < 0.005) return pill("new", "var(--text-muted)")
@@ -81,9 +81,9 @@ function Delta({ now, prev, upGood, same }: { now: number; prev: number; upGood:
 const SPLIT = [
   { key: "cogs", label: "COGS", color: "#c7c9d1" },
   { key: "ad", label: "Ad spend", color: "#8b8cf8" },
-  { key: "fees", label: "Fees", color: "#6b7280" },
-  { key: "refunds", label: "Refunds", color: "#f87171" },
-  { key: "profit", label: "Profit", color: "#34d399" },
+  { key: "fees", label: "Fees", color: "#85858b" },
+  { key: "refunds", label: "Refunds", color: "#f2555a" },
+  { key: "profit", label: "Profit", color: "#4cc38a" },
 ] as const
 
 export default function ProfitLossPage() {
@@ -269,8 +269,8 @@ export default function ProfitLossPage() {
           ))}
           {total && (
             <tr style={{ borderTop: "2px solid rgba(255,255,255,0.12)" }}>
-              <td className={`${TD} font-bold`} style={{ color: "var(--text)" }}>{total.label}</td>
-              {cols.map((c) => <td key={c.key} className={`${TD} text-right font-bold tabular-nums`} style={{ color: c.color?.(total.line) || "var(--text)" }}>{c.fmt(total.line)}</td>)}
+              <td className={`${TD} font-semibold`} style={{ color: "var(--text)" }}>{total.label}</td>
+              {cols.map((c) => <td key={c.key} className={`${TD} text-right font-semibold tabular-nums`} style={{ color: c.color?.(total.line) || "var(--text)" }}>{c.fmt(total.line)}</td>)}
             </tr>
           )}
         </tbody>
@@ -326,7 +326,7 @@ export default function ProfitLossPage() {
             const part: Record<string, number> = { cogs: t.cogs, ad: t.ad, fees, refunds: t.refunds, profit: Math.max(0, t.profit) }
             const prevLabel = rangeLabel(pFrom, pToCapped)
             const big = "text-[24px] md:text-[28px] font-medium tracking-[-0.01em] tabular-nums leading-none"
-            const lab = "text-[11.5px] tracking-[0.06em] uppercase font-medium"
+            const lab = "text-[12px] font-medium"
             const kpis = [
               { label: "Orders", v: String(t.orders), d: <Delta now={t.orders} prev={prevTotal.orders} upGood same /> },
               { label: "Revenue", v: eur0(t.gross), d: <Delta now={t.gross} prev={prevTotal.gross} upGood /> },
@@ -351,7 +351,7 @@ export default function ProfitLossPage() {
                 <td className="px-4 py-3.5 text-right">{money(l.mb + l.txn)}</td>
                 <td className="px-4 py-3.5 text-right font-semibold" style={{ color: pc(l.profit) }}>{money(l.profit)}</td>
                 <td className="px-4 py-3.5 text-right">
-                  {l.profitPct === null ? "–" : <span className="inline-flex rounded-full px-2 py-[1px] text-[12px] font-medium" style={{ color: pc(l.profitPct), background: `color-mix(in srgb, ${pc(l.profitPct)} 14%, transparent)` }}>{pct(l.profitPct)}</span>}
+                  {l.profitPct === null ? "–" : <span className="inline-flex rounded-md px-2 py-[1px] text-[12px] font-medium" style={{ color: pc(l.profitPct), background: `color-mix(in srgb, ${pc(l.profitPct)} 14%, transparent)` }}>{pct(l.profitPct)}</span>}
                 </td>
                 <td className="px-4 py-3.5 text-right">{xr(l.roas) || "–"}</td>
               </>
@@ -369,7 +369,7 @@ export default function ProfitLossPage() {
                       </div>
                     )}
                   </div>
-                  <div className="text-[12px] rounded-full px-3 py-1" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}>% = vs {prevLabel}</div>
+                  <div className="text-[12px] rounded-lg px-3 py-1" style={{ color: "var(--text-muted)", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}>% = vs {prevLabel}</div>
                 </div>
                 {openInScope.length > 0 && (() => {
                   const per = Array.from(new Set(openInScope.map((o) => o.store))).map((st) => `${st} ${openOf(st)}`).join(" · ")

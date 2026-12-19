@@ -151,7 +151,7 @@ export default function DisputesPage() {
                   return (
                     <Fragment key={d.key}>
                       <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === d.key ? null : d.key); setDraft({ decision: d.decision, evidence: d.evidence || {}, note: d.note || "" }) }}>
-                        <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<OrderRefundBadge store={d.store} order={d.order_name} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{d.store}</div></td>
+                        <td className={TD}>{d.admin_url ? <a href={d.admin_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#85b3ee" }}>{d.order_name || "order"}</a> : d.order_name || "—"}<OrderRefundBadge store={d.store} order={d.order_name} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{d.store}</div></td>
                         <td className={TD}><Badge tone={/INQUIRY/i.test(d.type) ? "blue" : "red"}>{/INQUIRY/i.test(d.type) ? "Inquiry" : "Chargeback"}</Badge></td>
                         <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{d.reason ? label(d.reason) : "—"}</td>
                         <td className={`${TD} text-right tabular-nums`}>{money(d.amount, d.currency)}</td>
@@ -214,7 +214,7 @@ function WhopRiskPanel() {
   const accts = data.accounts || []
   if (!accts.length) return data.error ? <Notice tone="warning">Whop reserve risk: {data.error}</Notice> : null
   const pct = (n: number | null) => (n == null ? "—" : `${n.toFixed(2)}%`)
-  const tone = (n: number | null, red: number, amber: number) => (n == null ? "var(--text-muted)" : n >= red ? "var(--red)" : n >= amber ? "#fb923c" : "var(--green)")
+  const tone = (n: number | null, red: number, amber: number) => (n == null ? "var(--text-muted)" : n >= red ? "var(--red)" : n >= amber ? "#e88d55" : "var(--green)")
   const cur = (c: string) => (c === "usd" ? "$" : c === "gbp" ? "£" : c === "eur" ? "€" : c.toUpperCase() + " ")
   return (
     <Panel className="mb-4" pad={false} title="Whop reserve risk (new risk engine)"
@@ -236,7 +236,7 @@ function WhopRiskPanel() {
           <tbody>
             {accts.map((a) => (
               <tr key={a.account} style={ROW_BORDER} title={a.errors.length ? a.errors.join("\n") : undefined}>
-                <td className={TD}>{a.account}{a.errors.length ? <span className="text-[10.5px] ml-1" style={{ color: "var(--red)" }}>({a.errors.length} not readable: hover)</span> : null}</td>
+                <td className={TD}>{a.account}{a.errors.length ? <span className="text-[11.5px] ml-1" style={{ color: "var(--red)" }}>({a.errors.length} not readable: hover)</span> : null}</td>
                 <td className={`${TD} text-right tabular-nums`}>{a.w30.paid ?? "—"} / {a.w90.paid ?? "—"}</td>
                 <td className={`${TD} text-right tabular-nums`}>{a.w30.disputes ?? "—"} / {a.w90.disputes ?? "—"}{a.w90.inquiries ? <span style={{ color: "var(--text-dim)" }}> (+{a.w90.inquiries} inquiries)</span> : null}</td>
                 <td className={`${TD} text-right tabular-nums font-semibold`} style={{ color: tone(a.w90.dispute_rate, 0.7, 0.5) }}>{pct(a.w90.dispute_rate)}</td>

@@ -134,7 +134,7 @@ export default function RiskyProductsPage() {
                 {shown.map((r) => (
                   <Fragment key={r.key}>
                     <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => setOpen(open === r.key ? null : r.key)}>
-                      <td className={TD}><ProductLink store={r.store} name={r.product} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
+                      <td className={TD}><ProductLink store={r.store} name={r.product} maxWidth={280} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{r.store}</div></td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--red)" }}>{r.events.length}</td>
                       <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{Array.from(new Set(r.events.map((e) => e.reasonLabel))).join(", ")}</td>
                       <td className={`${TD} tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.last}</td>

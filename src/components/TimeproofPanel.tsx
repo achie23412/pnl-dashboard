@@ -119,7 +119,7 @@ export function TimeproofPanel() {
     <>
       <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="px-2 py-1 rounded-md text-[11.5px]" style={box} />
       <Button size="sm" variant={showImport ? "secondary" : "primary"} onClick={() => { setShowImport(!showImport); setMsg(null) }}>{showImport ? "Close" : "Import hours"}</Button>
-      <a href={OJ_WORKERS_URL} target="_blank" rel="noopener noreferrer" className="text-[11.5px] underline" style={{ color: "#64b5ff" }}>Open OnlineJobs.ph</a>
+      <a href={OJ_WORKERS_URL} target="_blank" rel="noopener noreferrer" className="text-[11.5px] underline" style={{ color: "#85b3ee" }}>Open OnlineJobs.ph</a>
     </>
   )
 
@@ -214,10 +214,10 @@ export function TimeproofPanel() {
                       <td className={TD} style={{ color: "var(--text-muted)" }}>{dayLabel(r.date)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{hm(r.oj)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{hs ? hm(r.hs) : "—"}</td>
-                      <td className={`${TD} text-right tabular-nums`} style={{ color: big ? "var(--amber, #fbbf24)" : "var(--text-dim)" }}>{diff == null ? "—" : `${diff > 0 ? "+" : diff < 0 ? "−" : ""}${fmtMinutes(Math.abs(diff))}`}</td>
+                      <td className={`${TD} text-right tabular-nums`} style={{ color: big ? "var(--amber, #e0b94a)" : "var(--text-dim)" }}>{diff == null ? "—" : `${diff > 0 ? "+" : diff < 0 ? "−" : ""}${fmtMinutes(Math.abs(diff))}`}</td>
                     </tr>
                     {week && (
-                      <tr style={{ ...ROW_BORDER, background: "rgba(100,181,255,0.06)" }}>
+                      <tr style={{ ...ROW_BORDER, background: "rgba(133,179,238,0.06)" }}>
                         <td className={`${TD} font-semibold`} style={{ color: "var(--text)" }}>{week.done ? `${weekName(week.w)}, pay ${dayName(week.w.payDay)}` : `Since ${dayName(week.w.start)}, pay ${dayName(week.w.payDay)}`}</td>
                         <td className={`${TD} text-right tabular-nums font-semibold`} style={{ color: "var(--text)" }}>{hm(week.oj)}</td>
                         <td className={`${TD} text-right tabular-nums font-semibold`} style={{ color: "var(--text)" }}>{hm(week.hs)}</td>

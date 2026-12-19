@@ -55,10 +55,10 @@ function Spark({ months, now }: { months: number[]; now: number }) {
     <div className="relative inline-flex items-center gap-2" onMouseLeave={() => setHi(null)}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={months.map((v, i) => `${MONTHS[i]} ${v.toLocaleString("en-GB")}`).join(", ")}>
         <line x1={x(now)} y1="0" x2={x(now)} y2={H} stroke="rgba(255,255,255,0.15)" strokeDasharray="2 2" />
-        <polyline points={pts} fill="none" stroke="#64b5ff" strokeWidth="1.5" />
+        <polyline points={pts} fill="none" stroke="#85b3ee" strokeWidth="1.5" />
         {months.map((v, i) => (
           <g key={i}>
-            <circle cx={x(i)} cy={y(v)} r={hi === i ? 3 : i === peak ? 2 : 0} fill={hi === i ? "#fff" : "#64b5ff"} />
+            <circle cx={x(i)} cy={y(v)} r={hi === i ? 3 : i === peak ? 2 : 0} fill={hi === i ? "#fff" : "#85b3ee"} />
             {/* hover zone per month */}
             <rect x={x(i) - (W - 6) / 22} y={0} width={(W - 6) / 11} height={H} fill="transparent" onMouseEnter={() => setHi(i)}>
               <title>{`${MONTHS[i]}: ${v.toLocaleString("en-GB")} searches`}</title>
@@ -74,7 +74,7 @@ function Spark({ months, now }: { months: number[]; now: number }) {
         ) : (
           <>
             {MONTHS[now]} {months[now].toLocaleString("en-GB")}
-            <span className="block text-[10.5px]">move mouse here for other months</span>
+            <span className="block text-[11.5px]">move mouse here for other months</span>
           </>
         )}
       </span>
@@ -301,10 +301,10 @@ export default function SeasonBoardPage() {
           {MONTHS.map((m, i) => (
             <button key={m} onClick={() => { setMonth(i); setPage(0) }} className="rounded-md py-1.5 text-[11.5px] font-medium" style={{
               borderTop: `3px solid ${SEASON_COLOR[seasonOfMonth(i, country)]}`,
-              background: i === month ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.03)",
+              background: i === month ? "rgba(79,143,230,0.25)" : "rgba(255,255,255,0.03)",
               color: i === month ? "#fff" : "var(--text-muted)",
             }}>
-              {m}{i === nowMonth && <div className="text-[9.5px] font-bold" style={{ color: "#64b5ff" }}>NOW</div>}
+              {m}{i === nowMonth && <div className="text-[11px] font-semibold" style={{ color: "#85b3ee" }}>NOW</div>}
             </button>
           ))}
         </div>
@@ -360,9 +360,9 @@ export default function SeasonBoardPage() {
                     {nextList.map((c) => (
                       <Fragment key={c.category}>
                         <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => setOpenCat(openCat === c.category ? null : c.category)}>
-                          <td className={TD}><span className="font-medium" style={{ color: "var(--text)" }}>{openCat === c.category ? "▾" : "▸"} {c.category}</span> <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{c.keywords.length} keywords</div></td>
-                          <td className={`${TD} tabular-nums`}><span className="inline-block h-1.5 rounded-full mr-2 align-middle" style={{ width: `${Math.max(4, c.priority * 0.6)}px`, background: "#64b5ff" }} />{c.priority}</td>
-                          <td className={`${TD} text-right tabular-nums`}>{k(c.now)} → <b>{k(c.next)}</b><div className="text-[10.5px]" style={{ color: c.growth >= 0 ? "var(--green)" : "#ff453a" }}>{c.growth >= 0 ? "+" : ""}{Math.round(c.growth * 100)}%</div></td>
+                          <td className={TD}><span className="font-medium" style={{ color: "var(--text)" }}>{openCat === c.category ? "▾" : "▸"} {c.category}</span> <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{c.keywords.length} keywords</div></td>
+                          <td className={`${TD} tabular-nums`}><span className="inline-block h-1.5 rounded-full mr-2 align-middle" style={{ width: `${Math.max(4, c.priority * 0.6)}px`, background: "#85b3ee" }} />{c.priority}</td>
+                          <td className={`${TD} text-right tabular-nums`}>{k(c.now)} → <b>{k(c.next)}</b><div className="text-[11.5px]" style={{ color: c.growth >= 0 ? "var(--green)" : "#f2555a" }}>{c.growth >= 0 ? "+" : ""}{Math.round(c.growth * 100)}%</div></td>
                           <td className={`${TD} text-right tabular-nums`}>{MONTHS[c.peakM]} · {k(c.peakV)}</td>
                           <td className={TD}><span className="flex flex-wrap gap-1">{c.perStore.map((p) => <Badge key={p.store} tone={p.add === 0 ? "grey" : p.add >= 20 ? "green" : "amber"} title={`${p.why} · ${p.live} live`}>{p.store}: {p.add ? `+${p.add}` : "stop"}</Badge>)}</span></td>
                         </tr>
@@ -392,7 +392,7 @@ export default function SeasonBoardPage() {
                     {(allListNow ? listNow : listNow.slice(0, 15)).map((r) => (
                       <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
                         <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}</td>
-                        <td className={TD} style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</td>
+                        <td className={TD} style={{ color: "#e0b94a" }}>{MONTHS[r.t.pushFrom]}</td>
                         <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
                         <td className={TD}><span className="flex flex-wrap gap-1">{r.covered.map((c) => <Badge key={c.store} tone={c.n ? "green" : "red"} title={c.n ? undefined : "That store has no product for it yet: add one before the season."}>{c.n ? `${c.store}: ${c.n} live` : `Missing: ${c.store}`}</Badge>)}</span></td>
                       </tr>
@@ -431,11 +431,11 @@ export default function SeasonBoardPage() {
                     const missing = r.covered.filter((c) => c.n === 0)
                     return (
                       <tr key={r.keyword} className="row-hover" style={ROW_BORDER}>
-                        <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}<div className="text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>{r.category}</div></td>
+                        <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{r.keyword}<div className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>{r.category}</div></td>
                         <td className={TD}><Spark months={r.months} now={month} /></td>
                         <td className={`${TD} text-right tabular-nums`}>{k(r.avg_monthly)}</td>
                         <td className={`${TD} text-right tabular-nums`}>{MONTHS[r.t.peak]} <span style={{ color: "var(--text-dim)" }}>{k(r.t.peakVol)}</span></td>
-                        <td className={TD}>{r.t.evergreen ? <span style={{ color: "var(--text-dim)" }}>year-round</span> : <>{MONTHS[r.t.listBy]} → <span style={{ color: "#fbbf24" }}>{MONTHS[r.t.pushFrom]}</span></>}</td>
+                        <td className={TD}>{r.t.evergreen ? <span style={{ color: "var(--text-dim)" }}>year-round</span> : <>{MONTHS[r.t.listBy]} → <span style={{ color: "#e0b94a" }}>{MONTHS[r.t.pushFrom]}</span></>}</td>
                         <td className={TD}><Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge></td>
                         <td className={TD}><span className="tabular-nums">{r.covered.filter((c) => c.n > 0).length}/{r.covered.length}</span> {missing.length > 0 && <Badge tone="red">Missing: {missing.map((c) => c.store).join(", ")}</Badge>}</td>
                       </tr>

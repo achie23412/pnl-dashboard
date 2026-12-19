@@ -56,11 +56,11 @@ interface RatedProduct extends CatalogProduct {
 
 // Badge colours follow STYLE.md: red = must fix, amber = check, green = good, blue = info, grey = no data.
 const VERDICT_META: Record<Verdict, { label: string; color: string; bg: string; tone: "green" | "blue" | "amber" | "red" | "grey" }> = {
-  scale: { label: "Scale", color: "#4ade80", bg: "rgba(74,222,128,0.12)", tone: "green" },
-  live: { label: "Live", color: "#60a5fa", bg: "rgba(96,165,250,0.12)", tone: "blue" },
-  review: { label: "Review", color: "#fbbf24", bg: "rgba(251,191,36,0.12)", tone: "amber" },
-  price: { label: "Raise price", color: "#fb923c", bg: "rgba(251,146,60,0.12)", tone: "amber" },
-  draft: { label: "Draft", color: "#ff453a", bg: "rgba(255,69,58,0.12)", tone: "red" },
+  scale: { label: "Scale", color: "#4cc38a", bg: "rgba(76,195,138,0.12)", tone: "green" },
+  live: { label: "Live", color: "#85b3ee", bg: "rgba(133,179,238,0.12)", tone: "blue" },
+  review: { label: "Review", color: "#e0b94a", bg: "rgba(224,185,74,0.12)", tone: "amber" },
+  price: { label: "Raise price", color: "#e88d55", bg: "rgba(232,141,85,0.12)", tone: "amber" },
+  draft: { label: "Draft", color: "#f2555a", bg: "rgba(242,85,90,0.12)", tone: "red" },
   new: { label: "New", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
   done: { label: "Done", color: "var(--text-muted)", bg: "rgba(255,255,255,0.05)", tone: "grey" },
 }
@@ -264,7 +264,7 @@ export function RulesTab() {
         { label: "Live products", value: loading ? "—" : String(count("live")) },
         { label: "To review", value: loading ? "—" : String(count("review")), color: !loading && count("review") > 0 ? "var(--orange)" : undefined },
         { label: "To draft", value: loading ? "—" : String(count("draft")), color: !loading && count("draft") > 0 ? "var(--red)" : undefined },
-        { label: "Raise price first", value: loading ? "—" : String(count("price")), color: !loading && count("price") > 0 ? "#fb923c" : undefined, sub: "On review (ROAS 1.9–2.2) and selling" },
+        { label: "Raise price first", value: loading ? "—" : String(count("price")), color: !loading && count("price") > 0 ? "#e88d55" : undefined, sub: "On review (ROAS 1.9–2.2) and selling" },
         { label: "Avg margin", value: loading ? "—" : avgMargin != null ? `${avgMargin.toFixed(1)}%` : "—" },
       ]}
     >
@@ -314,7 +314,7 @@ export function RulesTab() {
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${thStyle} text-left`} style={{ color: "var(--text-dim)" }} onClick={() => toggleSort("verdict")}>
                   Status<SortArrow k="verdict" />
-                  <button type="button" className="ml-2 underline normal-case" style={{ color: sortKey === "priority" ? "#4da3ff" : "var(--text-dim)" }} title={PRIORITY_HELP} onClick={(e) => { e.stopPropagation(); setSortKey("priority"); setSortDir("asc") }}>do first</button>
+                  <button type="button" className="ml-2 underline normal-case" style={{ color: sortKey === "priority" ? "#85b3ee" : "var(--text-dim)" }} title={PRIORITY_HELP} onClick={(e) => { e.stopPropagation(); setSortKey("priority"); setSortDir("asc") }}>do first</button>
                 </th>
                 <th className={`${thStyle} text-left`} style={{ color: "var(--text-dim)" }} onClick={() => toggleSort("product")}>
                   Product<SortArrow k="product" />
@@ -381,10 +381,10 @@ export function RulesTab() {
                           ) : p.product_name}
                         </span>
                         {isExpanded && (
-                          <span className="text-[10.5px] mt-0.5 whitespace-normal max-w-[420px]" style={{ color: vm.color }}>
+                          <span className="text-[11.5px] mt-0.5 whitespace-normal max-w-[420px]" style={{ color: vm.color }}>
                             {p.rule}
                             {p.verdict === "price" && (
-                              <> <Link href="/product-actions?tab=prices&show=high" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>Open Price Suggestions →</Link></>
+                              <> <Link href="/product-actions?tab=prices&show=high" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#85b3ee" }}>Open Price Suggestions →</Link></>
                             )}
                           </span>
                         )}
@@ -409,8 +409,8 @@ export function RulesTab() {
                       title={p.roas == null ? (p.ad_spend == null ? "No ad spend per product for this store (Meta/TikTok: only per store)" : "No ad spend on this product in this period, so no ROAS") : undefined}
                     >
                       {p.roas != null ? (
-                        <span className="inline-block px-2 py-[2px] rounded-full" style={{ background: `color-mix(in srgb, ${roasColor} 14%, transparent)` }}>{x(p.roas)}</span>
-                      ) : p.ad_spend === 0 ? <span className="text-[10.5px]">no spend</span> : "—"}
+                        <span className="inline-block px-2 py-[2px] rounded-md" style={{ background: `color-mix(in srgb, ${roasColor} 14%, transparent)` }}>{x(p.roas)}</span>
+                      ) : p.ad_spend === 0 ? <span className="text-[11.5px]">no spend</span> : "—"}
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
@@ -423,8 +423,8 @@ export function RulesTab() {
                             : "No sales in this period"
                       }
                     >
-                      {p.be_roas != null ? x(p.be_roas) : p.cogs_usd == null ? <span className="text-[10.5px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
-                      {p.cogs_source === "estimate" && <span className="text-[9.5px] ml-1" style={{ color: "var(--orange)" }}>est.</span>}
+                      {p.be_roas != null ? x(p.be_roas) : p.cogs_usd == null ? <span className="text-[11.5px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
+                      {p.cogs_source === "estimate" && <span className="text-[11px] ml-1" style={{ color: "var(--orange)" }}>est.</span>}
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
@@ -435,9 +435,9 @@ export function RulesTab() {
                           : `Profit ${p.eur?.profit != null ? money(p.eur.profit, "EUR") : money(p.profit!, STORE_CURRENCY[p.store] || "EUR")} on ${p.eur ? money(p.eur.revenue, "EUR") : money(p.sales_revenue, STORE_CURRENCY[p.store] || "EUR")} revenue${p.margin_basis === "before_ads" ? " (before ads: this store has no ad spend per product)" : ""}`
                       }
                     >
-                      {p.margin != null ? `${p.margin.toFixed(1)}%` : p.cogs_usd == null ? <span className="text-[10.5px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
-                      {p.cogs_source === "estimate" && <span className="text-[9.5px] ml-1" style={{ color: "var(--orange)" }}>est.</span>}
-                      {p.margin_basis === "before_ads" && <span className="text-[9.5px] ml-1" style={{ color: "var(--text-dim)" }}>pre-ads</span>}
+                      {p.margin != null ? `${p.margin.toFixed(1)}%` : p.cogs_usd == null ? <span className="text-[11.5px]" style={{ color: "var(--orange)" }}>no COGS</span> : "—"}
+                      {p.cogs_source === "estimate" && <span className="text-[11px] ml-1" style={{ color: "var(--orange)" }}>est.</span>}
+                      {p.margin_basis === "before_ads" && <span className="text-[11px] ml-1" style={{ color: "var(--text-dim)" }}>pre-ads</span>}
                     </td>
                   </tr>
                 )
@@ -456,7 +456,7 @@ export function RulesTab() {
           <div><span style={{ color: VERDICT_META.scale.color }} className="font-semibold">Scale</span>: ROAS above 2.2x with 3+ sales and spend above the threshold: add budget</div>
           <div><span style={{ color: VERDICT_META.live.color }} className="font-semibold">Live</span>: product is fine, nothing to do</div>
         </div>
-        <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
+        <div className="text-[11.5px] mt-2" style={{ color: "var(--text-dim)" }}>
           Google stores (Walsh &amp; Farley, Carter &amp; Collins, Susan &amp; Allen, Helen Downey) have ad spend per product from Google Shopping. The Meta store (LUMEGLASSES) only gets a status based on the whole store and on margin. Click a row to see the rule.
           {" "}Margin = (revenue − COGS − ad spend − media buyer fee − transaction fee) ÷ revenue, same as the profit sheet. Google stores: 6% transaction fee. Media buyer fee counts from its start date in Store Settings. Meta stores show margin before ads (pre-ads). Revenue, spend and profit are shown in EUR (ECB rate of the period&apos;s days). The rules themselves work in each store&apos;s own currency (€30 threshold converted). Green = above the 20% net profit rule (Simo), orange = 0–20%, red = losing money.
         </div>

@@ -208,13 +208,13 @@ export default function FulfillmentRisksPage() {
             },
           ].map((card) => (
             <div key={card.label} className="glass rounded-2xl p-3">
-              <div className="text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[12px] mb-1" style={{ color: "var(--text-dim)" }}>
                 {card.label}
               </div>
-              <div className="text-[18px] font-bold tabular-nums" style={{ color: card.color }}>
+              <div className="text-[18px] font-semibold tabular-nums" style={{ color: card.color }}>
                 {card.value}
               </div>
-              <div className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>
                 of {card.total} {card.label.startsWith("Active stores") ? "stores (30 days)" : "orders"}
               </div>
             </div>

@@ -49,8 +49,8 @@ export function UpdateWatcher() {
     <button
       onClick={() => window.location.reload()}
       title="A newer version of the dashboard is live. Your next page click opens it; this button updates this page now."
-      className="fixed bottom-4 right-4 z-[100] rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors"
-      style={{ background: "rgba(10,132,255,0.16)", color: "#64b5ff", border: "1px solid rgba(10,132,255,0.35)", backdropFilter: "blur(8px)" }}
+      className="fixed bottom-4 right-4 z-[100] rounded-lg px-3 py-1.5 text-[11.5px] font-medium transition-colors"
+      style={{ background: "var(--bg-elevated)", color: "var(--text)", border: "1px solid var(--border-light)" }}
     >
       Update ready · refresh
     </button>

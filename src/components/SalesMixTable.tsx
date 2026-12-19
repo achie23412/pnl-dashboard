@@ -14,7 +14,7 @@ export function SalesMixTable({ mix, days = 30, limit = 12 }: { mix: SalesMix; d
       more={<>Shopify orders of the period. Gender and type are read from the product title (same rules as Product Opportunities). &quot;Unisex / not in title&quot; = the title says neither men nor women.</>}>
       <div className="flex flex-wrap gap-2 mb-2 text-[12px]">
         {mix.genders.filter((g) => g.units > 0).map((g) => (
-          <span key={g.gender} className="px-2 py-0.5 rounded-md" style={{ background: g.gender === "men" ? "rgba(10,132,255,0.15)" : g.gender === "women" ? "rgba(255,55,95,0.15)" : "rgba(255,255,255,0.06)" }}>
+          <span key={g.gender} className="px-2 py-0.5 rounded-md" style={{ background: g.gender === "men" ? "rgba(79,143,230,0.15)" : g.gender === "women" ? "rgba(242,85,90,0.15)" : "rgba(255,255,255,0.06)" }}>
             {GENDER_LABEL[g.gender]}: <b>{pct(g.share)}</b> ({g.units}) · {eur(g.revenue)}
           </span>
         ))}
@@ -36,8 +36,8 @@ export function SalesMixTable({ mix, days = 30, limit = 12 }: { mix: SalesMix; d
             <tr key={`${r.gender}|${r.category}`} style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
               <td className="py-1 pr-2">{GENDER_LABEL[r.gender]}</td>
               <td className="py-1 px-2 font-medium">{r.category}</td>
-              <td className="py-1 px-2 text-right font-bold">{r.units}</td>
-              <td className="py-1 px-2 text-right" style={{ color: r.share >= 0.1 ? "#30d158" : undefined }}>{pct(r.share)}</td>
+              <td className="py-1 px-2 text-right font-semibold">{r.units}</td>
+              <td className="py-1 px-2 text-right" style={{ color: r.share >= 0.1 ? "#4cc38a" : undefined }}>{pct(r.share)}</td>
               <td className="py-1 px-2 text-right">{eur(r.revenue)}</td>
               <td className="py-1 px-2 text-right">{r.products}</td>
               <td className="py-1 pl-2 text-right">{r.roas != null ? `${r.roas.toFixed(1)}x` : "—"}</td>

@@ -345,7 +345,7 @@ export default function CompetitorsPage() {
       stats={[
         { label: "Tracked", value: String(competitors.length) },
         { label: "Scaling", value: String(scalingCount), color: "var(--green)" },
-        { label: "Watching", value: String(watchingCount), color: "var(--accent)" },
+        { label: "Watching", value: String(watchingCount), color: "var(--link)" },
         { label: "Fast growers", value: String(fastCount), color: "var(--green)", sub: `${fmt(FAST_MIN)}+ visits, up from <${fmt(FAST_FROM)} or doubled` },
         { label: "Total ads", value: fmt(competitors.reduce((s, c) => s + (c.active_ads || 0), 0)), color: "var(--orange)" },
       ]}
@@ -355,7 +355,7 @@ export default function CompetitorsPage() {
       <ResearchFlow />
       {syncInfo && wantMonth && (
         <div className="mb-3 px-3 py-2 rounded-xl text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1"
-          style={{ background: upToDate >= competitors.length * 0.9 ? "rgba(48,209,88,0.08)" : "rgba(255,159,10,0.08)", border: `1px solid ${upToDate >= competitors.length * 0.9 ? "rgba(48,209,88,0.25)" : "rgba(255,159,10,0.3)"}` }}>
+          style={{ background: upToDate >= competitors.length * 0.9 ? "rgba(76,195,138,0.08)" : "rgba(229,161,58,0.08)", border: `1px solid ${upToDate >= competitors.length * 0.9 ? "rgba(76,195,138,0.25)" : "rgba(229,161,58,0.3)"}` }}>
           <span className="font-medium" style={{ color: "var(--text)" }}>TrendTrack sync</span>
           <span style={{ color: "var(--text-muted)" }}>
             {monthName(wantMonth)} numbers in for <b style={{ color: "var(--text)" }}>{upToDate}</b> of {competitors.length} stores
@@ -541,12 +541,12 @@ function CompetitorRow({
       <tr className="group row-hover" style={ROW_BORDER}>
         <td className={TD}>
           <a href={safeHref(c.store_url || `https://${c.domain}`)} target="_blank" rel="noopener noreferrer"
-            className="hover:underline font-medium" style={{ color: "var(--accent)" }}>
+            className="hover:underline font-medium" style={{ color: "var(--link)" }}>
             {c.domain || c.store_name}
           </a>
           {isFastGrower(c) && (
-            <span className="ml-1.5 text-[10.5px] px-1.5 py-[1px] rounded-full align-middle" title={`${fmt(c.prior_month_visits)} → ${fmt(c.last_full_month_visits)} visits in a month`}
-              style={{ background: "rgba(48,209,88,0.14)", color: "var(--green)" }}>Fast grower</span>
+            <span className="ml-1.5 text-[11.5px] px-1.5 py-[1px] rounded-md align-middle" title={`${fmt(c.prior_month_visits)} → ${fmt(c.last_full_month_visits)} visits in a month`}
+              style={{ background: "rgba(76,195,138,0.14)", color: "var(--green)" }}>Fast grower</span>
           )}
           {c.niche && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{c.niche}</div>}
         </td>
@@ -596,7 +596,7 @@ function CompetitorRow({
             <a href={`https://www.trustpilot.com/review/${c.domain}`} target="_blank" rel="noopener noreferrer"
               className="hover:underline whitespace-nowrap" title={c.tp_checked ? `Trustpilot checked ${c.tp_checked}` : "Trustpilot"}>
               {c.tp_rating != null && (
-                <span style={{ color: c.tp_rating >= 4 ? "var(--green)" : c.tp_rating >= 3 ? "var(--amber, #fbbf24)" : "var(--red)" }}>
+                <span style={{ color: c.tp_rating >= 4 ? "var(--green)" : c.tp_rating >= 3 ? "var(--amber, #e0b94a)" : "var(--red)" }}>
                   {Number(c.tp_rating).toFixed(1)}★
                 </span>
               )}
@@ -613,7 +613,7 @@ function CompetitorRow({
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11.5px] transition-colors hover:opacity-80"
             style={{
               background: cov && cov.total > 0
-                ? cov.covered === cov.total ? "rgba(48,209,88,0.15)" : cov.covered > 0 ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.05)"
+                ? cov.covered === cov.total ? "rgba(76,195,138,0.15)" : cov.covered > 0 ? "rgba(224,185,74,0.15)" : "rgba(255,255,255,0.05)"
                 : "rgba(255,255,255,0.05)",
               color: cov && cov.total > 0
                 ? cov.covered === cov.total ? "var(--green)" : cov.covered > 0 ? "var(--orange)" : "var(--text-muted)"
@@ -733,7 +733,7 @@ function CoverageDetail({
                     onClick={() => onVerify(p.id, !cov.verified)}
                     className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11.5px] transition-colors"
                     style={{
-                      background: cov.verified ? "rgba(48,209,88,0.15)" : "rgba(255,255,255,0.05)",
+                      background: cov.verified ? "rgba(76,195,138,0.15)" : "rgba(255,255,255,0.05)",
                       color: cov.verified ? "var(--green)" : "var(--text-muted)",
                     }}
                     title={cov.verified ? "Checked. Click to undo." : "Click when you have checked this match is right"}

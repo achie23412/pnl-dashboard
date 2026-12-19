@@ -40,7 +40,7 @@ function TypedRows({ prefix, manual, onSave, onRemove, placeholder }: { prefix: 
             ) : (
               <span className="flex items-center gap-2">
                 <button className="tabular-nums hover:underline" title="Click to change" onClick={() => { setVal(String(r.balance)); setEdit(k) }}>{eur(r.balance)}</button>
-                <button className="text-[10.5px]" style={{ color: "var(--text-dim)" }} title="Remove" onClick={() => onRemove(k)}>✕</button>
+                <button className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="Remove" onClick={() => onRemove(k)}>✕</button>
               </span>
             )} />
         )
@@ -72,7 +72,7 @@ function Line({ label, value, sub, subWarn, live, parts }: { label: string; valu
     <div className="py-2 text-[13px]" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div style={{ color: "var(--text)" }}>{label}{live && <span className="ml-1.5 text-[10px]" style={{ color: "var(--green)" }}>live</span>}</div>
+          <div style={{ color: "var(--text)" }}>{label}{live && <span className="ml-1.5 text-[11px]" style={{ color: "var(--green)" }}>live</span>}</div>
           {sub && <div className="text-[11.5px] mt-0.5" style={{ color: subWarn ? "var(--orange)" : "var(--text-dim)" }}>{sub}</div>}
         </div>
         <div className="tabular-nums whitespace-nowrap" style={{ color: "var(--text)" }}>{value}</div>
@@ -148,7 +148,7 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRe
               <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{x.s}</div>
             </div>
           ))}
-          <div className="rounded-xl px-4 py-2" style={{ background: balance >= 0 ? "rgba(48,209,88,0.10)" : "rgba(255,69,58,0.10)" }}>
+          <div className="rounded-xl px-4 py-2" style={{ background: balance >= 0 ? "rgba(76,195,138,0.10)" : "rgba(242,85,90,0.10)" }}>
             <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Total balance</div>
             <div className="text-[30px] font-semibold tabular-nums leading-tight" style={{ color: balance >= 0 ? "var(--green)" : "var(--red)" }}>{eur(balance)}</div>
             <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>funds {eur(funds)}</div>

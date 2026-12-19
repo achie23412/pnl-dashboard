@@ -143,17 +143,17 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
           const run = runs[s.store]
           const pending = run ? Math.max(0, run.total - run.ok - run.failed) : 0
           const pendPct = s.hard ? Math.min(100 - pct, (pending / s.hard) * 100) : 0
-          const color = full ? "var(--red)" : past ? "#fb923c" : s.limit && s.changed >= s.limit * 0.75 ? "#fbbf24" : "var(--green)"
+          const color = full ? "var(--red)" : past ? "#e88d55" : s.limit && s.changed >= s.limit * 0.75 ? "#e0b94a" : "var(--green)"
           return (
             <div key={s.store} role="button" tabIndex={0} onClick={() => setOpenStore((o) => (o === s.store ? null : s.store))}
               className="cursor-pointer rounded-lg -mx-1.5 px-1.5 py-1 hover:bg-white/[0.03]"
-              style={openStore === s.store ? { background: "rgba(100,181,255,0.07)" } : undefined}
+              style={openStore === s.store ? { background: "rgba(133,179,238,0.07)" } : undefined}
               title={`${s.outside ? `${s.outside} of these were changed in Shopify outside the dashboard. ` : ""}Click to see what changed today`}>
               <div className="flex items-center justify-between text-[11.5px]">
                 <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text-muted)" }}>
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />{s.store}
                 </span>
-                <span className="tabular-nums px-2 py-[1px] rounded-full text-[11px] font-medium" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>
+                <span className="tabular-nums px-2 py-[1px] rounded-md text-[11px] font-medium" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>
                   {run ? `applying ${run.ok + run.failed} of ${run.total}` : !s.limit ? "—" : full ? "20% max reached" : past ? `target met · ${hardLeft} to max` : `${left} left`}
                 </span>
               </div>
@@ -162,12 +162,12 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                 {pending > 0 && <div className="absolute top-0 h-[6px] rounded-full animate-pulse" style={{ left: `${pct}%`, width: `${pendPct}%`, background: "rgba(255,255,255,0.45)", transition: "left .4s, width .4s" }} title={`${pending} applied, not confirmed by Shopify yet`} />}
                 {s.limit > 0 && <span className="absolute top-[-2px] h-[10px] w-[2px] rounded" style={{ left: `${targetAt}%`, background: "rgba(255,255,255,0.55)" }} title="15% target" />}
               </div>
-              <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
+              <div className="text-[11.5px] mt-1" style={{ color: "var(--text-dim)" }}>
                 {!s.limit ? "Limit shows after the first GMC sync" : full ? `${s.changed} changed: max reached, the rest waits until tomorrow` : past ? `${s.changed} changed: target met, only urgent ones up to ${s.hard}` : `${s.changed} of ${s.limit} changed`}
                 {s.limit ? ` · drafts ${s.drafts}/${s.max_drafts}` : ""}
               </div>
               {run && (
-                <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
                   Applying now: <b style={{ color: "var(--green)" }}>{run.ok} confirmed</b>{run.failed ? <>, <b style={{ color: "var(--red)" }}>{run.failed} failed</b></> : null}, <b style={{ color: "var(--text)" }}>{pending} not confirmed yet</b>
                 </div>
               )}
@@ -187,7 +187,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
               <b style={{ color: "var(--text)" }}>{openStore} today</b>
               <span style={{ color: "var(--text-dim)" }}>{list ? `${counted} product${counted === 1 ? "" : "s"} changed${live ? ` · ${live} went live (new products count too)` : ""}${missing ? ` · ${missing} not in Shopify (not counted)` : ""}` : logErr ? `couldn't load: ${logErr}` : "loading…"}</span>
               <span className="flex-1" />
-              <button onClick={(e) => { e.stopPropagation(); setOpenStore(null) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>
+              <button onClick={(e) => { e.stopPropagation(); setOpenStore(null) }} className="text-[11.5px]" style={{ color: "#85b3ee" }}>Close</button>
             </div>
             {list && list.length === 0 && <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing changed in this store today.</div>}
             {list && list.length > 0 && (
@@ -199,8 +199,8 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                       <span className="truncate block" style={{ color: "var(--text)" }} title={r.title}>{r.title || `Product ${r.product_id}`}</span>
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                         {r.changes.map((c, i) => (
-                          <span key={i}>{i ? " · " : ""}<span style={c.counted === false ? { textDecoration: "line-through" } : undefined}><b style={{ color: c.kind === "publish" ? "#30d158" : c.kind === "draft" ? "#ff9f0a" : "var(--text)" }}>{isRecrawl(c) ? "Fix listing" : KIND[c.kind] || c.kind}</b>{detail(c) ? ` ${detail(c)}` : ""}</span>
-                            {c.problem && <span style={{ color: c.counted === false ? "var(--red)" : "#fb923c" }}> ({c.counted === false ? "not in Shopify, not counted: " : "Shopify: "}{c.problem})</span>}</span>
+                          <span key={i}>{i ? " · " : ""}<span style={c.counted === false ? { textDecoration: "line-through" } : undefined}><b style={{ color: c.kind === "publish" ? "#4cc38a" : c.kind === "draft" ? "#e5a13a" : "var(--text)" }}>{isRecrawl(c) ? "Fix listing" : KIND[c.kind] || c.kind}</b>{detail(c) ? ` ${detail(c)}` : ""}</span>
+                            {c.problem && <span style={{ color: c.counted === false ? "var(--red)" : "#e88d55" }}> ({c.counted === false ? "not in Shopify, not counted: " : "Shopify: "}{c.problem})</span>}</span>
                         ))}
                       </span>
                     </span>

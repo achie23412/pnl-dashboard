@@ -42,7 +42,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
   const rate = (v: number | null, o: number, f: number) =>
     v == null ? "—" : (
       <span style={{ color: o >= rule.minOrders && f >= rule.minRefunds && v > rule.rate ? "var(--red)" : "var(--text-muted)" }}>
-        {v}% <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>({f}/{o})</span>
+        {v}% <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>({f}/{o})</span>
       </span>
     )
   return (
@@ -78,7 +78,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
                 <tr key={`${p.store}|${p.product_id || p.title}`} style={ROW_BORDER}>
                   <td className={TD}>
                     <ProductLink store={p.store} name={p.title} productId={p.product_id} maxWidth={280} noRiskBadge />
-                    <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
+                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.store}</div>
                   </td>
                   <td className={`${TD} text-right tabular-nums`}>{rate(p.rate_30, p.orders_30, p.refunded_30)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{rate(p.rate_all, p.orders_all, p.refunded_all)}</td>
@@ -94,7 +94,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
           </table>
         </div>
       )}
-      <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+      <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         Orders = ShipGoods orders with the product since {data.since}, plus USAdrop orders of the Google stores from their switch order (from Shopify), plus refunded orders that never shipped. Refunds come from the refund log (Shopify refunds are imported automatically; rejected ones don&apos;t count).
         Net loss = refund + COGS not recovered from ShipGoods on full refunds; a partial refund counts the refund only. USAdrop orders: COGS = USAdrop quote × quantity (store average until the product has a quote, an estimate); there is no data on money USAdrop pays back, so none is subtracted. All in EUR.
       </div>
