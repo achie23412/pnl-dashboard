@@ -1,7 +1,8 @@
 // Size chart labels: every letter size shows its market number (owner, 19 Dec 2026)
 import test from "node:test"
 import assert from "node:assert/strict"
-import { chartLabel, marketShoeLabels, letterSize, sizeFixFor, standardSize, SIZE_ORDER } from "../src/lib/size-format.ts"
+import { chartLabel, ownMarketLabels, letterSize, sizeFixFor, standardSize, SIZE_ORDER } from "../src/lib/size-format.ts"
+import { dropRepeatedColumns } from "../src/lib/chart-clean.ts"
 
 test("XS has its number in every store, like the other sizes", () => {
   assert.equal(chartLabel("Carter & Collins", "XS"), "XS (UK 6/8)")
@@ -50,7 +51,7 @@ test("a product's own numbers keep their value, in the store's style", () => {
 
 test("a shoe chart shows the store's own size next to the one on the button, only in the chart", () => {
   const cols = ["Foot Length", "UK", "EU"]
-  const one = (store, size, uk, c = cols) => marketShoeLabels(store, c, [[size, "24", uk, "38"]])[0][0]
+  const one = (store, size, uk, c = cols) => ownMarketLabels(store, c, [[size, "24", uk, "38"]])[0][0]
   assert.equal(one("Carter & Collins", "7", "5"), "7 (UK 5)")
   assert.equal(one("Carter & Collins", "AU 7.5", "5.5"), "AU 7.5 (UK 5.5)")
   assert.equal(one("Walsh & Farley", "US 4.5", "3.5"), "US 4.5 (UK 3.5)")
@@ -65,4 +66,20 @@ test("a shoe chart shows the store's own size next to the one on the button, onl
   // the Product Actions scan and a second save leave the new labels alone
   for (const l of ["7 (UK 5)", "AU 7.5 (UK 5.5)", "US 4.5 (UK 3.5)", "39 (UK 5)", "UK 6.5"]) assert.equal(chartLabel("Carter & Collins", l), l)
   assert.equal(sizeFixFor([{ name: "Size", values: ["5", "6", "7"] }]), null)
+})
+
+test("a letter size shows the competitor's own number for the market, and its column then goes", () => {
+  const fold = (store, cols, rows) => { const r = rows.map((x) => [chartLabel(store, x[0]), ...x.slice(1)]); return dropRepeatedColumns(cols, ownMarketLabels(store, cols, r)) }
+  const men = fold("Walsh & Farley", ["UK Size", "EU Size", "Chest"], [["S", "36–38", "46", "92"], ["M", "38-40", "48", "96"], ["XL", "44/46", "52", "104"]])
+  assert.deepEqual(men.columns, ["EU Size", "Chest"])
+  assert.deepEqual(men.rows.map((r) => r[0]), ["S (UK 36/38)", "M (UK 38/40)", "XL (UK 44/46)"])
+  const coat = fold("Carter & Collins", ["UK", "Bust"], [["S", "8–10", "96"], ["M", "12–14", "100"]])
+  assert.deepEqual(coat, { columns: ["Bust"], rows: [["S (UK 8/10)", "96"], ["M (UK 12/14)", "100"]], dropped: ["UK"] })
+  const us = fold("Susan & Allen", ["US", "Bust"], [["S", "4", "96"], ["M", "6", "100"]])
+  assert.deepEqual(us.rows, [["S (US 4)", "96"], ["M (US 6)", "100"]])
+  // another market's column, or a row without a number: our standard numbers, nothing dropped
+  assert.deepEqual(fold("Carter & Collins", ["US", "Bust"], [["S", "4", "96"], ["M", "6", "100"]]).rows[1], ["M (UK 10/12)", "6", "100"])
+  assert.deepEqual(fold("Carter & Collins", ["UK", "Bust"], [["S", "8", "96"], ["M", "-", "100"]]).dropped, [])
+  // a later check leaves these labels alone
+  for (const l of ["S (UK 36/38)", "M (UK 12)"]) { assert.equal(chartLabel("Walsh & Farley", l), l); assert.ok(letterSize(l)) }
 })

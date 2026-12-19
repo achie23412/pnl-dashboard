@@ -56,7 +56,7 @@ async function one(store: string, p: { id: string; url: string }, client: Anthro
   const has = await gql(store, `query($h: MetaobjectHandleInput!) { metaobjectByHandle(handle: $h) { id } }`, { h: { type: chartType(store), handle: prod.handle } }).catch(() => ({ metaobjectByHandle: null }))
   if (has.metaobjectByHandle?.id) return { productId: gid, handle: prod.handle, title: prod.title, status: "already has a chart" }
 
-  const chart = await readChart(client, p.url, sizeOpt.values)
+  const chart = await readChart(client, p.url, sizeOpt.values, store)
   const base = { productId: gid, source: p.url, handle: prod.handle, title: prod.title, sizes: sizeOpt.values }
   if (!chart) return { ...base, status: "no readable chart in source" }
   if (!write) return { ...base, chart, status: "would create" }
@@ -81,7 +81,7 @@ async function readFrom(store: string, list: { id: string; urls: string[]; also?
       const more = x.also ? (await Promise.all(given.slice(0, 2).map((u) => samePhotoLinks(u, store)))).flat() : []
       for (const url of Array.from(new Set([...given, ...more])).slice(0, 7)) {
         try {
-          const chart = await readChart(client, String(url), sizes)
+          const chart = await readChart(client, String(url), sizes, store)
           tried.push(`${new URL(url).hostname}: ${chart ? "chart" : "no chart"}`)
           if (chart) return { id, title: d.product.title, sizes, chart, url, tried }
         } catch (e) { tried.push(`${String(url).slice(0, 60)}: ${e instanceof Error ? e.message.slice(0, 80) : String(e)}`) }

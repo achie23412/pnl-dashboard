@@ -17,7 +17,8 @@ export function neutralNote(text: string): string {
 // 2. A column that repeats what the size label already says: SIZE "UK 3.5 / EU 36" next to an EU column "36".
 //    Dropped only when every row's label holds that same number.
 const MARKET_COL = /^(EU|UK|US)(?:\s+size)?$/i
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+// A range counts as the same however it is written: "S (UK 36/38)" and "36–38"
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s*[-–—/]\s*/g, "\\s*[-–—/]\\s*")
 
 export function dropRepeatedColumns(columns: string[], rows: string[][]): { columns: string[]; rows: string[][]; dropped: string[] } {
   const drop = new Set<number>()

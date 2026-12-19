@@ -64,7 +64,7 @@ function chartLetter(size: string): string | null {
 // and Irish store, "M (US 8-10)" in the US store; "US 2 (S)" → "S (US 2)"; "UK 6 / XS" → "XS (UK 6)".
 const CHART_LETTER = /^(\d?X{0,3}[SML]|\dX|P[SML])$/
 function ownNumber(store: string, size: string): string | null {
-  const mk = CHART[store] === UK ? "UK" : CHART[store] === US ? "US" : null
+  const mk = chartMarket(store)
   if (!mk) return null
   const u = size.trim().toUpperCase().replace(/\s*[–—~]\s*/g, "-")
   const letter = (x: string) => letterSize(x) || (CHART_LETTER.test(x) ? x : null)
@@ -101,15 +101,27 @@ export function chartLabel(store: string, size: string): string {
   return n ? `${l} (${n})` : l || size
 }
 
-// Shoe charts whose sizes are another market's (owner, 19 Dec 2026: "in the sizechart yes can be named uk"): the row shows
-// the store's own size next to the one on the button, from the chart's own UK / US column: button "5" with UK 3 → "5 (UK 3)",
-// "AU 7" with UK 5 → "AU 7 (UK 5)", "39 (5)" with UK 5 → "39 (UK 5)", "6.5" that is UK 6.5 → "UK 6.5". Only in the chart,
-// never on the product. Letter sizes and labels that already name the store's market stay as they are.
-export function marketShoeLabels(store: string, columns: string[], rows: string[][]): string[][] {
-  const mk = CHART[store] === UK ? "UK" : CHART[store] === US ? "US" : null
+// The market whose size numbers a store's chart labels use (Helen Downey's own labels are AU: none here)
+export const chartMarket = (store: string): "UK" | "US" | null => CHART[store] === UK ? "UK" : CHART[store] === US ? "US" : null
+
+// The size number the chart itself gives for the store's market, read from its own UK / US column:
+//  - Letter sizes (owner, 19 Dec 2026: "take exact competitor sizechart and sizeformat just in our wording"): the
+//    competitor's number wins over our standard one: M with UK 12-14 → "M (UK 12/14)", men's S with UK 36-38 → "S (UK 36/38)".
+//    Only when every row has a number; the column then repeats the label and goes (chart-clean.ts).
+//  - Shoes sold in another market's sizes (owner, 19 Dec 2026: "in the sizechart yes can be named uk"): button "5" with
+//    UK 3 → "5 (UK 3)", "AU 7" with UK 5 → "AU 7 (UK 5)", "39 (5)" with UK 5 → "39 (UK 5)", "6.5" that is UK 6.5 → "UK 6.5".
+// Only in the chart, never on the product.
+export function ownMarketLabels(store: string, columns: string[], rows: string[][]): string[][] {
+  const mk = chartMarket(store)
   if (!mk) return rows
   const k = columns.findIndex((c) => new RegExp(`^${mk}(\\s+size)?$`, "i").test(c.trim()))
   if (k < 0) return rows
+  const letters = rows.map((r) => chartLetter(r[0]))
+  if (rows.length && letters.every(Boolean)) {
+    const nums = rows.map((r) => (r[k + 1] || "").trim().replace(/\s*[-–—/]\s*/g, mk === "UK" ? "/" : "-"))
+    const ok = nums.every((n) => /^\d+([/-]\d+)?$/.test(n)) && new Set(nums).size > 1
+    return ok ? rows.map((r, i) => [`${letters[i]} (${mk} ${nums[i]})`, ...r.slice(1)]) : rows
+  }
   return rows.map((r) => {
     const size = r[0].trim()
     const own = (r[k + 1] || "").trim()
