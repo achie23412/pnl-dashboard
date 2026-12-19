@@ -220,18 +220,30 @@ export function sizeTodoAlerts(list: ListingInput[]): Alert[] {
   return list.filter((l) => l.sizeTodo).map((l) => {
     const t = l.sizeTodo!
     const span = (v: string[]) => `${v[0]} to ${v[v.length - 1]}`
+    const mk = t.kind === "numbers" ? t.to[0].slice(0, 2) : ""
+    const what = t.kind !== "remove" && t.clothes ? "sizes" : "shoe sizes"
     const base = { id: `sizes|${l.store}|${l.id}`, store: l.store, product: l.title, product_ids: [String(l.id)], action: { href: l.adminUrl, label: "Open in Shopify →" }, optional: t.optional }
     if (t.kind === "numbers") return {
       ...base,
       severity: (t.optional ? "warning" : "critical") as Severity,
       rule: RIGHT_NUMBER,
-      label: t.optional ? "Show UK sizes" : "Wrong shoe sizes",
-      issue: `${t.optional ? "Show UK sizes" : "Wrong shoe sizes"}: ${span(t.from)} → ${span(t.to)}`,
+      label: t.optional ? `Show ${mk} sizes` : `Wrong ${what}`,
+      issue: `${t.optional ? `Show ${mk} sizes` : `Wrong ${what}`}: ${span(t.from)} → ${span(t.to)}`,
       why: [t.why],
       fix: "Tick it and click the store's Approve and apply: only the size names change (and the size chart's rows with them), same variants and IDs. 1 feed change.",
       caveat: "Closes by itself once the live store shows the new sizes.",
       change: `Sizes ${t.from.join(", ")} → ${t.to.join(", ")}`,
       apply: { kind: "sizes" as const, size_map: t.map, rule: RIGHT_NUMBER },
+    } satisfies Alert
+    if (t.kind === "ask") return {
+      ...base,
+      severity: "warning" as Severity,
+      rule: RIGHT_NUMBER,
+      label: `Check ${what}`,
+      issue: `Check ${what}: ${span(t.from)}, country not proven`,
+      why: [t.why],
+      fix: "Look at the competitor's page or ask the supplier which country's sizes these are. Wrong here: rename them in Shopify (UK 5, US 7). Right: click Mark done.",
+      caveat: "The dashboard never guesses a size, so this one stays until you decide.",
     } satisfies Alert
     return {
       ...base,

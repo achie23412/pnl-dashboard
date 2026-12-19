@@ -148,3 +148,61 @@ export function renamedRow(label: string, map: Record<string, string>): string |
   for (const k of [label, base, base.replace(/^(UK|US|AU) /, "")]) if (map[k] != null) return map[k]
   return undefined
 }
+
+// ── The sizes a product shows, checked against the product it was copied from (owner, 19 Dec 2026: "make it so this never
+// goes wrong again"). On 5 Dec 2026 a hand conversion put "AU" in front of UK numbers on Helen Downey: the labels looked
+// right, so only the source's own sizes can show such a mistake. Used by the hourly size check, Put live and Back live.
+//   ok        every size is one the source sells, in this store's numbers
+//   wrong     the source proves another number: map = the rename · foreign = the label is true, but another country's (US 5
+//             on a UK store)
+//   unsure    the source doesn't prove which number is right: a person has a look, never a guess
+//   unproven  nothing to compare with (no source, or it only has EU sizes), and the labels name this store's country
+export type SizeCheck =
+  | { v: "ok" | "unproven" }
+  | { v: "wrong"; from: string[]; to: string[]; map: Record<string, string>; via: string; foreign: boolean }
+  | { v: "unsure"; why: string }
+export type SizeOptions = { name: string; values: string[] }[]
+export const sizeValues = (options: SizeOptions | undefined): string[] => (options || []).find((o) => SIZE_NAME.test(o.name || ""))?.values?.map(String) || []
+
+export function checkNumbers(store: string, title: string | string[], live: SizeOptions | undefined, source: { options?: SizeOptions } & SizeSource | null): SizeCheck | null {
+  const to = STORE_MARKET[store]
+  const ours = sizeValues(live)
+  const read = ours.map(readSize)
+  if (!to || !ours.length || read.some((r) => !r)) return null
+  const rs = read as Read[]
+  const named = rs.every((r) => r[to] != null)
+  const own = numberSizes(store, title, live, {})
+  const src = sizeValues(source?.options)
+  const srcRead = src.map(readSize)
+  if (!src.length || srcRead.some((r) => !r)) {
+    if (!own) return named && [title].flat().some(isShoe) ? { v: "unproven" } : null
+    return "unsure" in own ? { v: "unsure", why: own.unsure } : { v: "wrong", from: own.from, to: own.to, map: own.map, via: own.via, foreign: true }
+  }
+  const plan = numberSizes(store, title, source!.options, source!)
+  if (!plan && !own && !named) return null // waist, chest, belt: not a country's number
+  if (plan && "unsure" in plan) return named ? { v: "unsure", why: plan.unsure } : own && "unsure" in own ? { v: "unsure", why: own.unsure } : { v: "unsure", why: plan.unsure }
+  const right = plan ? plan.to : src
+  const r2 = right.map((x) => readSize(x)!)
+  // The source only shows EU sizes: a UK / US / AU number can't be proven from them
+  if (r2.every((r) => r[to] == null)) return rs.every((r) => r.EU != null && r2.some((x) => x.EU === r.EU)) ? { v: "ok" } : named ? { v: "unproven" } : { v: "unsure", why: "the source only shows EU sizes" }
+  const same = (a: Read, i: number) => (a[to] ?? a.bare) === r2[i][to] || (a[to] == null && a.bare == null && a.EU != null && a.EU === r2[i].EU)
+  if (rs.every((a) => r2.some((_, i) => same(a, i)))) return { v: "ok" }
+  // Which of the source's sizes is each of ours? The same label or number (copied), else the same place in a list that is
+  // equally long and off by one and the same amount (converted the wrong way). Anything else isn't proven.
+  const n = (r: Read) => r[to] ?? r.bare ?? r.UK ?? r.US ?? r.AU
+  const raw = srcRead as Read[]
+  const copied = rs.map((a, i) => src.indexOf(ours[i]) >= 0 ? src.indexOf(ours[i]) : raw.findIndex((b) => n(a) != null && n(a) === (b.bare ?? b.UK ?? b.US ?? b.AU)))
+  let at: number[] | null = copied.every((i) => i >= 0) ? copied : null
+  if (!at && rs.length === right.length && rs.every((a) => n(a) != null)) {
+    const order = (v: (number | undefined)[]) => v.map((x, i) => [x ?? 0, i]).sort((x, y) => x[0] - y[0]).map((x) => x[1])
+    const a = order(rs.map(n)), b = order(r2.map((r) => r[to]))
+    const off = a.map((x, k) => Math.round((r2[b[k]][to]! - n(rs[x])!) * 10) / 10)
+    if (new Set(off).size === 1 && Math.abs(off[0]) <= 3) { at = []; a.forEach((x, k) => { at![x] = b[k] }) }
+  }
+  if (!at || new Set(at).size !== at.length) return { v: "unsure", why: `here ${ours[0]} … ${ours[ours.length - 1]}, the source's sizes would be ${right[0]} … ${right[right.length - 1]}` }
+  const names = at.map((i) => right[i])
+  const map: Record<string, string> = {}
+  ours.forEach((x, i) => { if (names[i] !== x) map[x] = names[i] })
+  const foreign = rs.every((a) => a[to] == null && a.bare == null) && !!own && "to" in own && own.to.join() === names.join()
+  return { v: "wrong", from: ours, to: names, map, via: plan ? plan.via : "the source's sizes say the country", foreign }
+}

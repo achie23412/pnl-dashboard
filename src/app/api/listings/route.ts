@@ -1,5 +1,7 @@
 import { sizeFixFor, type SizeFix } from "@/lib/size-format"
 import { sizeTodoFor, type SizeTodo } from "@/lib/size-todo"
+import { foundSizes, foundTodo } from "@/lib/size-check"
+import { GOOGLE_STORES, fetchStore } from "@/lib/store-products"
 import { NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { checkLiveProduct, type LiveIssue } from "@/lib/gmc-check"
@@ -9,14 +11,6 @@ import { followCompareAt, alignedCompareAt, offPct, MAX_OFF } from "@/lib/sale-c
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
-
-// Live = published to the Online Store; read from each store's public products feed (no API key needed).
-const GOOGLE_STORES: Record<string, string> = {
-  "Walsh & Farley": "walshandfarley.com",
-  "Carter & Collins": "carterandcollins.com",
-  "Susan & Allen": "susanandallen.com",
-  "Helen Downey": "helendowney.com",
-}
 
 export type LiveListing = {
   id: number
@@ -39,7 +33,8 @@ export type LiveListing = {
   priceFix: PriceFix | null
   // Set when the size labels aren't in the store's one format (owner, 15 Dec 2026; lib/size-format.ts)
   sizeFix: SizeFix | null
-  // Checked size corrections: wrong shoe numbers, sizes the competitor doesn't sell (lib/size-todo.ts, 19 Dec 2026)
+  // Wrong shoe numbers, sizes the competitor doesn't sell: the checked list (lib/size-todo.ts) and what the hourly size
+  // check finds by itself (lib/size-check.ts), 19 Dec 2026
   sizeTodo: SizeTodo | null
 }
 
@@ -51,44 +46,6 @@ export type PriceFix = {
   compareAfter: number | null // highest compare-at after the fix
   compares?: (number | null)[] // set when the variants show different compare-at prices (null = no sale), low to high
   compareTarget?: number | null // the one compare-at every variant gets then
-}
-
-type RawProduct = {
-  id: number
-  title: string
-  handle: string
-  body_html: string | null
-  product_type: string
-  published_at: string
-  created_at?: string
-  images: { src: string }[]
-  variants: { price: string; compare_at_price: string | null; available: boolean }[]
-  options?: { name: string; values: string[] }[]
-}
-
-async function fetchStore(store: string, domain: string): Promise<{ products: RawProduct[]; error?: string; readAt?: string }> {
-  const products: RawProduct[] = []
-  let readAt: string | undefined
-  try {
-    for (let page = 1; page <= 40; page++) {
-      const res = await fetch(`https://${domain}/products.json?limit=250&page=${page}`, {
-        headers: { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard)" },
-        // 15 min cache, keeps us under Shopify's rate limit. Tagged so an applied Product Action refreshes it at once.
-        next: { revalidate: 900, tags: ["listings"] },
-      })
-      if (!res.ok) return { products, error: `${store}: feed returned ${res.status}` }
-      // When Shopify really sent this page (a cached copy keeps Shopify's own Date header): a fix applied after this
-      // time is not in these numbers yet, so Product Actions doesn't offer it again (owner, 15 Dec 2026)
-      const d = Date.parse(res.headers.get("date") || "")
-      if (isFinite(d) && (!readAt || new Date(d).toISOString() < readAt)) readAt = new Date(d).toISOString()
-      const batch: RawProduct[] = (await res.json()).products || []
-      products.push(...batch)
-      if (batch.length < 250) break
-    }
-    return { products, readAt }
-  } catch (e) {
-    return { products, readAt, error: `${store}: ${e instanceof Error ? e.message : String(e)}` }
-  }
 }
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
@@ -106,10 +63,11 @@ async function lastPrices(): Promise<Map<string, { price: number; at: string; ru
 }
 
 export async function GET() {
-  const [results, gmc, last] = await Promise.all([
+  const [results, gmc, last, found] = await Promise.all([
     Promise.all(Object.entries(GOOGLE_STORES).map(async ([store, domain]) => ({ store, domain, ...(await fetchStore(store, domain)) }))),
     disapprovedProducts().catch(() => [] as DisapprovedProduct[]),
     lastPrices().catch(() => new Map<string, { price: number; at: string; rule: string }>()),
+    foundSizes(),
   ])
   // Disapproved in Merchant Center = must fix, with the link to the fix on GMC Health
   const gmcBy = new Map(gmc.map((d) => [`${d.store}|${d.product_id}`, d]))
@@ -189,7 +147,7 @@ export async function GET() {
         alsoOn: Array.from(others),
         priceFix,
         sizeFix: sizeFixFor(p.options),
-        sizeTodo: sizeTodoFor(r.store, p.id, p.options),
+        sizeTodo: sizeTodoFor(r.store, p.id, p.options) || foundTodo(found, r.store, p.id, p.options),
       })
     }
   }

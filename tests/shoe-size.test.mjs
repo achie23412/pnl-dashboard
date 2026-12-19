@@ -67,3 +67,39 @@ test("Product Actions: wrong numbers go first, one-store sizes never go in the b
   assert.equal(onePerProduct([raise, wrong]).keep[0].id, wrong.id)
   assert.equal(planToday([wrong], { [HD]: { left: 5, used: 0, limit: 5, draftsLeft: 5, pct: 15 } }).get(wrong.id), "today")
 })
+
+// ── The standing check (owner, 19 Dec 2026: "make it so this never goes wrong again")
+import { checkNumbers } from "../src/lib/shoe-size.ts"
+const src = (values, currency, extra = {}) => ({ options: [{ name: "Size", values }], currency, ...extra })
+const chk = (store, title, live, source) => checkNumbers(store, title, opt(...live), source)
+
+test("a label that looks right is still caught: AU in front of the source's UK numbers", () => {
+  const r = chk(HD, "Women's Penny Loafers", ["AU 3", "AU 4", "AU 5"], src(["3", "4", "5"], "GBP"))
+  assert.equal(r.v, "wrong"); assert.equal(r.foreign, false)
+  assert.deepEqual(r.map, { "AU 3": "AU 5", "AU 4": "AU 6", "AU 5": "AU 7" })
+  assert.equal(chk(HD, "Women's Penny Loafers", ["AU 5", "AU 6", "AU 7"], src(["3", "4", "5"], "GBP")).v, "ok")
+})
+test("converted the wrong way: the whole list off by the same amount", () => {
+  const r = chk(HD, "Men's Suede Look Loafers", ["AU 5", "AU 6", "AU 7"], src(["6", "7", "8"], "GBP"))
+  assert.deepEqual(r.map, { "AU 5": "AU 6", "AU 6": "AU 7", "AU 7": "AU 8" })
+  assert.equal(chk(HD, "Men's Sneakers", ["AU 6", "AU 7"], src(["6", "7"], "USD")).map["AU 6"], "AU 5")
+})
+test("fewer sizes than the source is fine, a size it can't place is a question, never a guess", () => {
+  assert.equal(chk(SA, "Women's Ankle Boots", ["US 7", "US 8"], src(["4", "5", "6"], "GBP")).v, "ok")
+  assert.equal(chk(CC, "Men's Boots", ["UK 6", "UK 9.5"], src(["7", "8", "9"], "USD")).v, "unsure")
+  assert.equal(chk(CC, "Men's Boots", ["6", "7"], src(["6", "7"], "EUR")).v, "unsure")
+  assert.equal(chk(CC, "Men's Boots", ["6", "7"], null).v, "unsure")
+})
+test("another country's true label is foreign, EU-only sources prove nothing, letters and waists are left alone", () => {
+  const r = chk(CC, "Women's Side Zip Ankle Boots", ["US 5", "US 6"], src(["US 5", "US 6"], "USD"))
+  assert.equal(r.v, "wrong"); assert.equal(r.foreign, true); assert.equal(r.map["US 5"], "UK 3")
+  assert.equal(chk(HD, "Women's Flats", ["AU 5", "AU 6"], src(["36", "37"], "EUR")).v, "unproven")
+  assert.equal(chk(WF, "Men's Trainers", ["UK 5 / EU 38", "UK 6 / EU 39"], src(["5", "6"], "GBP")).v, "ok")
+  assert.equal(chk(HD, "Women's Wrap Dress", ["S", "M"], src(["S", "M"], "GBP")), null)
+  assert.equal(chk(SA, "Men's Jeans", ["30", "32"], src(["30", "32"], "GBP")), null)
+})
+test("a question shows in the list but is never ticked or applied by itself", () => {
+  const li = { id: 1, store: CC, title: "Men's Boots", adminUrl: "", issues: [], sizeTodo: { kind: "ask", from: ["6", "7"], why: "x", optional: true } }
+  const [a] = sizeTodoAlerts([li])
+  assert.equal(a.apply, undefined); assert.equal(batchNeeded(a), false); assert.match(a.issue, /^Check shoe sizes: 6 to 7/)
+})

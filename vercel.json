@@ -381,6 +381,10 @@
       "schedule": "35 * * * *"
     },
     {
+      "path": "/api/cron/size-check",
+      "schedule": "25 * * * *"
+    },
+    {
       "path": "/api/cron/pipeline",
       "schedule": "*/10 * * * *"
     }

@@ -4,6 +4,9 @@
 // then puts it live right away, because the owner approved it there (owner, 16 Dec 2026). The original is not touched.
 // A draft is not in the Google feed, so it uses no feed room until it is published. Run from Today's batch
 // (Approve and apply, kind "duplicate").
+import { SIZE_OPTION } from "@/lib/size-format"
+import { sizeTodoFor } from "@/lib/size-todo"
+import { foundSizes, foundTodo } from "@/lib/size-check"
 import { shopify } from "@/lib/gmc-health"
 import { findProductIds } from "@/lib/product-apply"
 import { generateListing, createDraftInShopify, adminUrl, type SourceProduct } from "@/lib/listing-workflow"
@@ -41,6 +44,13 @@ export async function createBestsellerDuplicate(store: string, product_name: str
     price: minPrice !== null && Number.isFinite(minPrice) ? minPrice : null,
   }
   src.images = (p.images || []).map((i) => i.src)
+  // The original still has wrong size numbers: the copy starts with the right ones (19 Dec 2026)
+  const todo = sizeTodoFor(store, ids[0], src.options) || foundTodo(await foundSizes(), store, ids[0], src.options)
+  if (todo?.kind === "numbers" && !todo.optional) {
+    const at = src.options.findIndex((o) => SIZE_OPTION.test(o.name))
+    src.options[at] = { ...src.options[at], values: src.options[at].values.map((v) => todo.map[v] || v) }
+    for (const v of src.variants) v.options[at] = todo.map[v.options[at]] || v.options[at]
+  }
   const notes = `This is a second listing of a product that already sells in this store, at a higher price. Write a clearly different title (other wording and word order, same product facts) and a different description from the current ones. Current title: "${p.title}".`
   const listing = await generateListing(src, store, notes)
   if (!listing.title || !/[a-z]{3}/i.test(listing.title)) throw new Error("No usable title came back from the listing prompt")

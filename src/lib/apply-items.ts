@@ -21,7 +21,9 @@ import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
 import { SIZE_OPTION, sortSizes, sizeFixFor } from "@/lib/size-format"
 import { relabelChart } from "@/lib/size-chart"
-import { sourceSizePlan } from "@/lib/source-sizes"
+import { checkSource, productSources } from "@/lib/source-sizes"
+import { numberSizes } from "@/lib/shoe-size"
+import { sizeTodoFor } from "@/lib/size-todo"
 
 export interface ApplyItem extends ApplyPayload { id: string; store: string; product: string | null; product_ids: string[] }
 export interface ApplyResult { id: string; ok: boolean; status: "applied" | "queued" | "failed"; msg: string }
@@ -94,6 +96,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       const room = await feedRoom(it.store, pid, "publish", "target")
       if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
     }
+    const sz = await fixDraftSizes(it.store, pid, it.product || null, true)
+    if (!sz.ok) return { id: it.id, ok: false, status: "failed", msg: `Sizes not right, so it stays a draft: ${sz.msg}` }
     await publishInShopify(it.store, gid)
     const st = await liveState(it.store, gid)
     if (st.status !== "ACTIVE" || !st.channels.length) return { id: it.id, ok: false, status: "failed", msg: `Read back: ${st.status.toLowerCase()}, on ${st.channels.length} channels` }
@@ -103,6 +107,9 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   if (it.kind === "republish") {
     const pid = ids[0]
     let note = ""
+    // Wrong sizes are put right while it is still a draft (19 Dec 2026): no extra feed change, never live with them again
+    const sz = await fixDraftSizes(it.store, pid, it.product || null, true)
+    if (!sz.ok) return { id: it.id, ok: false, status: "failed", msg: `Sizes not right, so it stays a draft: ${sz.msg}` }
     const oldP = Number(it.old_price), newP = Number(it.new_price)
     if (oldP > 0 && newP > 0) {
       if (google) {
@@ -246,34 +253,27 @@ async function recheckPage(it: ApplyItem, pid: string): Promise<ApplyResult> {
 // competitor's XXL / "S (UK 36)" / L, M, S order; the rule is "import right first time"). Only drafts: a live product's
 // size change is a feed change and goes through Product Actions. Same rename as below (variant IDs kept, chart relabelled,
 // read back). Nothing to do = ok.
-export async function fixDraftSizes(store: string, pid: string, title: string | null): Promise<{ ok: boolean; changed: boolean; msg: string }> {
+export async function fixDraftSizes(store: string, pid: string, title: string | null, backLive = false): Promise<{ ok: boolean; changed: boolean; msg: string }> {
   const gid = `gid://shopify/Product/${pid}`
   const d = (await gql(store, `query($id: ID!) { product(id: $id) { title status options { name values } } }`, { id: gid })) as { product: { title: string; status: string; options: { name: string; values: string[] }[] } | null }
   if (!d.product) return { ok: false, changed: false, msg: "product not found in Shopify" }
   if (d.product.status !== "DRAFT") return { ok: true, changed: false, msg: `not a draft (${d.product.status.toLowerCase()}): size changes go through Product Actions` }
   let fix: { map: Record<string, string> } | null = sizeFixFor(d.product.options)
+  const known = sizeTodoFor(store, pid, d.product.options)
+  if (known?.kind === "numbers" && !known.optional) fix = { map: known.map }
   if (!fix) {
-    // Shoes and other numbers: the store's own country, with the proof from the link this draft was made from
-    const src = await draftSource(pid)
-    const n = await sourceSizePlan(store, [title || "", d.product.title, src?.title || ""], d.product.options, { url: src?.url, about: src?.about })
-    if (n && "unsure" in n) return { ok: false, changed: false, msg: `${n.unsure}. Name the sizes with their country in Shopify (UK 5, US 7), then put it live again` }
-    fix = n
+    // Shoes and other numbers: the store's own country, proven with the sizes of the product this one was copied from
+    // (a label that already says AU can still be a UK number: 5 Dec 2026, 25 Helen Downey shoes)
+    const src = (await productSources(store, [pid])).get(pid) || null
+    const titles = [title || "", d.product.title, src?.title || ""]
+    const c = await checkSource(store, titles, d.product.options, src)
+    if (c?.v === "wrong" && !(c.foreign && backLive)) fix = { map: c.map }
+    // A person named the country on the sizes (what the message below asks for), or it was live before: that stands
+    else if (c?.v === "unsure" && !backLive && numberSizes(store, titles, d.product.options, {})) return { ok: false, changed: false, msg: `${c.why}. Name the sizes with their country in Shopify (UK 5, US 7), then put it live again` }
   }
   if (!fix) return { ok: true, changed: false, msg: "Sizes already in the store's format" }
   const r = await renameSizes({ id: `sizes|${store}|${pid}`, store, product: title, product_ids: [pid], kind: "sizes", size_map: fix.map, rule: "One size format" } as ApplyItem, pid, false)
   return { ok: r.ok, changed: r.ok, msg: r.msg }
-}
-
-// The competitor link a draft was made from (Product Launch or the Product Importer)
-async function draftSource(pid: string): Promise<{ url: string; title: string; about: string } | null> {
-  const ids = [pid, `gid://shopify/Product/${pid}`]
-  const db = getServiceClient()
-  const { data: l } = await db.from("listing_jobs").select("source_url,before").in("shopify_product_id", ids).limit(1)
-  const b = l?.[0]?.before as { title?: string; productType?: string; tags?: string[] } | null | undefined
-  if (l?.[0]?.source_url) return { url: l[0].source_url, title: b?.title || "", about: [b?.productType, ...(b?.tags || [])].join(" ") }
-  const { data: i } = await db.from("import_jobs").select("source_url,source_snapshot").in("shopify_product_id", ids).limit(1)
-  const s = i?.[0]?.source_snapshot as { title?: string; product_type?: string } | null | undefined
-  return i?.[0]?.source_url ? { url: i[0].source_url, title: s?.title || "", about: s?.product_type || "" } : null
 }
 
 // Takes sizes the competitor doesn't sell off a live product (owner, 19 Dec 2026). Shopify can't undo it, so first the

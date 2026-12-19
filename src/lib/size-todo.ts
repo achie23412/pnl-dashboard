@@ -7,8 +7,19 @@
 // A line is only offered while the live sizes are still the ones that were checked, so it closes by itself.
 // No imports, so the tests can load it.
 export type SizeTodo =
-  | { kind: "numbers"; from: string[]; to: string[]; map: Record<string, string>; why: string; optional: boolean }
+  | { kind: "numbers"; from: string[]; to: string[]; map: Record<string, string>; why: string; optional: boolean; clothes?: boolean }
   | { kind: "remove"; remove: string[]; from: string[]; to: string[]; why: string; stores: number; optional: boolean }
+  | { kind: "ask"; from: string[]; why: string; optional: true; clothes?: boolean } // not proven which country's sizes these are: by hand
+
+// Looked up by hand at the source (19 Dec 2026) and right: never asked again
+export const SIZES_RIGHT: Record<string, string> = {
+  "Walsh & Farley|15934565843270": "glphs: the foot lengths in its chart (8 = 26.0 cm) are UK sizes",
+  "Walsh & Farley|15935758500166": "the source sells in pounds: UK sizes",
+  "Walsh & Farley|15934867374406": "the source sells in pounds: UK sizes",
+  "Walsh & Farley|15934866456902": "unisex US sizes, labelled US",
+  "Carter & Collins|11768080302407": "the source sells in pounds: UK sizes",
+  "Carter & Collins|11772233908551": "39 (5) is UK 5",
+}
 
 // first = the first size live when it was checked; add = our number minus the one shown now
 type Numbers = { first: string; add: number; to: "AU" | "UK"; why: string; optional?: boolean }
@@ -77,6 +88,11 @@ const REMOVE: Record<string, { remove: string[]; stores: number }> = {
   "Walsh & Farley|15850041672006": { remove: ["3XL"], stores: 1 },
 }
 
+// Labelled, but a person found a reason to doubt it: asked until it is marked done
+const ASK: Record<string, { first: string; why: string }> = {
+  "Susan & Allen|11459631939926": { first: "US 5", why: "aldenyork sells what looks like the same shoe in 6 to 13 and ours are 5 to 12, but it isn't certain that it is this product." },
+}
+
 export function sizeTodoFor(store: string, id: string | number, options: { name: string; values: string[] }[] | undefined): SizeTodo | null {
   const from = (options || []).find((o) => /size/i.test(o.name || ""))?.values?.map(String) || []
   if (!from.length) return null
@@ -87,6 +103,8 @@ export function sizeTodoFor(store: string, id: string | number, options: { name:
     if (to.some((x) => !x) || new Set(to).size !== to.length) return null
     return { kind: "numbers", from, to, map: Object.fromEntries(from.map((x, i) => [x, to[i]])), why: n.why, optional: !!n.optional }
   }
+  const ask = ASK[`${store}|${id}`]
+  if (ask) return from[0] === ask.first ? { kind: "ask", from, why: ask.why, optional: true } : null
   const r = REMOVE[`${store}|${id}`]
   const remove = r ? r.remove.filter((x) => from.includes(x)) : []
   const to = from.filter((x) => !remove.includes(x))
