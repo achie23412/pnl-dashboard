@@ -10,11 +10,12 @@ test("XS has its number in every store, like the other sizes", () => {
   assert.equal(chartLabel("Walsh & Farley", "S"), "S (UK 8/10)")
   for (const st of ["Carter & Collins", "Walsh & Farley", "Susan & Allen"]) for (const l of SIZE_ORDER) assert.match(chartLabel(st, l), /^\w+ \((UK|US) \d/)
 })
-test("a label that is already right stays the same; other market numbers become the store's", () => {
+test("a label that is already right stays the same; a chest size in the name becomes the store's number", () => {
   for (const l of ["XS (UK 6/8)", "2XL (UK 16/18)"]) assert.equal(chartLabel("Carter & Collins", l), l)
   assert.equal(chartLabel("Susan & Allen", "XS (US 0-2)"), "XS (US 0-2)")
   assert.equal(chartLabel("Susan & Allen", "2XS (US 00)"), "2XS (US 00)")
-  assert.equal(chartLabel("Carter & Collins", "XS (UK 4–6 / US 0–2)"), "XS (UK 6/8)")
+  // The product's own numbers (an item that runs small) are kept
+  for (const l of ["XS (UK 4–6 / US 0–2)", "M (UK 8 / US 4)"]) assert.equal(chartLabel("Carter & Collins", l), l)
   assert.equal(chartLabel("Walsh & Farley", "S | 35 - 38"), "S (UK 8/10)")
   assert.equal(chartLabel("Walsh & Farley", "2XL / 48 - 52"), "2XL (UK 16/18)")
 })

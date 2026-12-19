@@ -26,8 +26,9 @@ export function letterSize(v: string): string | null {
   if (m) return letterSize(m[1])
   m = u.match(/^([0-9]?X{0,3}[SML]|[2-6]XL|XL)\s*[(\s]\s*(?:UK|US|EU)?\s*[\d/\-.]+\)?$/) // S (UK 8/10), S(4-6), XS (28-29)
   if (m) return letterSize(m[1])
-  // A letter with any market numbers behind it: S (UK 8–10 / US 4–6), XS | 32 - 34, M / 39 - 41
-  m = u.match(/^([0-9]?X{0,3}[SML]|[2-8]XL|XL)\s*[(|/]\s*(?=[^)]*\d)[\dUKSEA\s/–\-.,]+\)?$/)
+  // A letter with a chest size behind it: XS | 32 - 34, M / 39 - 41. A label with the product's own market numbers
+  // ("M (UK 8 / US 4)" on an item that runs small) is left as it is: the standard number would point to the wrong size
+  m = u.match(/^([0-9]?X{0,3}[SML]|[2-8]XL|XL)\s*[|/]\s*\d+\s*[-–]\s*\d+$/)
   if (m) return letterSize(m[1])
   m = u.match(/^(SMALL|MEDIUM|LARGE|X-LARGE)\s+[\d-]+$/) // Small 0-2
   if (m) return WORD[m[1]]
