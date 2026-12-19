@@ -7,7 +7,7 @@
 // Every letter size gets its number (owner, 19 Dec 2026: "xs should be XS (6/8) … for all"); the sizes below S and above
 // 5XL follow the same steps. Helen Downey's charts have their own AU column.
 export const SIZE_OPTION = /size|größe|maat|taille/i
-export const SIZE_ORDER = ["3XS", "2XS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL"]
+export const SIZE_ORDER = ["3XS", "2XS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"]
 const X: Record<string, string> = { XXXS: "3XS", XXS: "2XS", XXL: "2XL", XXXL: "3XL", XXXXL: "4XL", XXXXXL: "5XL" }
 const WORD: Record<string, string> = {
   "X-SMALL": "XS", XSMALL: "XS", "XX-SMALL": "2XS", SMALL: "S", MEDIUM: "M", LARGE: "L", "X-LARGE": "XL", XLARGE: "XL", "XX-LARGE": "2XL",
@@ -25,10 +25,6 @@ export function letterSize(v: string): string | null {
   let m = u.match(/^(?:UK\s*)?\d+(?:[/-]\d+)?\s*\(([A-Z0-9]+)\)$/) // 8/10 (S), UK 6/8 (S), 12-14 (L)
   if (m) return letterSize(m[1])
   m = u.match(/^([0-9]?X{0,3}[SML]|[2-6]XL|XL)\s*[(\s]\s*(?:UK|US|EU)?\s*[\d/\-.]+\)?$/) // S (UK 8/10), S(4-6), XS (28-29)
-  if (m) return letterSize(m[1])
-  // A letter with a chest size behind it: XS | 32 - 34, M / 39 - 41. A label with the product's own market numbers
-  // ("M (UK 8 / US 4)" on an item that runs small) is left as it is: the standard number would point to the wrong size
-  m = u.match(/^([0-9]?X{0,3}[SML]|[2-8]XL|XL)\s*[|/]\s*\d+\s*[-–]\s*\d+$/)
   if (m) return letterSize(m[1])
   m = u.match(/^(SMALL|MEDIUM|LARGE|X-LARGE)\s+[\d-]+$/) // Small 0-2
   if (m) return WORD[m[1]]
@@ -50,9 +46,22 @@ const UK: Record<string, string> = { "3XS": "UK 2/4", "2XS": "UK 4/6", XS: "UK 6
 const US: Record<string, string> = { "3XS": "US 000", "2XS": "US 00", XS: "US 0-2", S: "US 4-6", M: "US 8-10", L: "US 12-14", XL: "US 16-18", "2XL": "US 20-22", "3XL": "US 24-26", "4XL": "US 28-30", "5XL": "US 32-34", "6XL": "US 36-38", "7XL": "US 40-42", "8XL": "US 44-46" }
 const CHART: Record<string, Record<string, string>> = { "Walsh & Farley": UK, "Carter & Collins": UK, "Susan & Allen": US }
 
+// The letter of a size chart row. Reads a little more than letterSize does: 7XL, 8XL and a letter with a chest size behind
+// it ("XS | 32 - 34"). Only for the chart: the variant sizes on the product are never changed by these (owner, 19 Dec 2026:
+// "dont change the variant sizes on the product. only in the sizechart"). A label with the product's own market numbers
+// ("M (UK 8 / US 4)" on an item that runs small) is left as it is: the standard number would point to the wrong size.
+function chartLetter(size: string): string | null {
+  const l = letterSize(size)
+  if (l) return l
+  const u = size.trim().toUpperCase()
+  if (/^[78]XL$/.test(u)) return u
+  const m = u.match(/^([0-9]?X{0,3}[SML]|[2-8]XL|XL)\s*[|/]\s*\d+\s*[-–]\s*\d+$/)
+  return m ? letterSize(m[1]) : null
+}
+
 // Size chart row label: "S (UK 8/10)" for the UK / IE stores, "S (US 4-6)" for the US store; other labels unchanged
 export function chartLabel(store: string, size: string): string {
-  const l = letterSize(size)
+  const l = chartLetter(size)
   const n = l && CHART[store]?.[l]
   return n ? `${l} (${n})` : l || size
 }

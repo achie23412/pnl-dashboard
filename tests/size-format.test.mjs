@@ -1,7 +1,7 @@
 // Size chart labels: every letter size shows its market number (owner, 19 Dec 2026)
 import test from "node:test"
 import assert from "node:assert/strict"
-import { chartLabel, letterSize, SIZE_ORDER } from "../src/lib/size-format.ts"
+import { chartLabel, letterSize, sizeFixFor, standardSize, SIZE_ORDER } from "../src/lib/size-format.ts"
 
 test("XS has its number in every store, like the other sizes", () => {
   assert.equal(chartLabel("Carter & Collins", "XS"), "XS (UK 6/8)")
@@ -24,4 +24,13 @@ test("shoe, waist and double sizes are left alone", () => {
     assert.equal(letterSize(l), null, l)
     assert.equal(chartLabel("Carter & Collins", l), l)
   }
+})
+test("the chart rules never rename a variant size on the product", () => {
+  for (const l of ["XS | 32 - 34", "M / 39 - 41", "7XL", "8XL"]) {
+    assert.equal(standardSize(l), l)
+    assert.equal(sizeFixFor([{ name: "Size", values: [l, "S"] }]), null)
+  }
+  assert.equal(sizeFixFor([{ name: "Size", values: ["XS", "S", "M", "L", "XL", "2XL"] }]), null)
+  assert.equal(chartLabel("Walsh & Farley", "8XL"), "8XL (UK 28/30)")
+  assert.equal(chartLabel("Walsh & Farley", "XS | 32 - 34"), "XS (UK 6/8)")
 })
