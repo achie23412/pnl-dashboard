@@ -16,6 +16,7 @@ import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
 import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
+import { RECRAWL_REASON } from "@/lib/backcheck-rules"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
 import { SIZE_OPTION, sortSizes, sizeFixFor } from "@/lib/size-format"
@@ -203,7 +204,9 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
 // "Product page unavailable" in Google (owner, 15 Dec 2026). Nothing is sent unless every flagged variant's page works
 // now: it loads (200), stays on the product (no redirect to another page) and the variant is in stock. Then the
 // product is touched in Shopify (a tag added and removed again, nothing else changes) so the feed app sends it to
-// Google again and Google re-crawls the page. Not a feed change (no price, title, photo or status changes).
+// Google again and Google re-crawls the page. That is a feed change: the batch gives it a place in the store's 15%, so
+// it's checked against the 20% maximum first and logged after, like every other change (owner, 19 Dec 2026: "feed &
+// change is not working", the bar said 0 after 4 of these in Walsh & Farley).
 async function recheckPage(it: ApplyItem, pid: string): Promise<ApplyResult> {
   const fail = (msg: string): ApplyResult => ({ id: it.id, ok: false, status: "failed", msg })
   const domain = ISSUE_DOMAINS[it.store]
@@ -228,9 +231,12 @@ async function recheckPage(it: ApplyItem, pid: string): Promise<ApplyResult> {
     else if (!new URL(r.url).pathname.endsWith(`/products/${product.handle}`)) problems.push(`${sv.title}: page sends shoppers to ${new URL(r.url).pathname}`)
   }
   if (problems.length) return fail(`Not sent to Google, the page still has a problem: ${problems.join("; ")}`)
+  const room = await feedRoom(it.store, pid, "settings", "hard")
+  if (!room.ok) return fail(room.error)
   const tags = product.tags || ""
   await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), tags: [tags, "gmc-recheck"].filter(Boolean).join(", ") } } })
   await shopify(it.store, `products/${pid}.json`, { method: "PUT", body: { product: { id: Number(pid), tags } } })
+  await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "settings", old_value: `${vids.length} page${vids.length === 1 ? "" : "s"} unavailable in Google`, new_value: "sent to Google again (re-crawl)", reason: `${RECRAWL_REASON}${it.rule || "re-check product page with Google"}` }, BY)
   return { id: it.id, ok: true, status: "applied", msg: `All ${vids.length} flagged page${vids.length === 1 ? "" : "s"} load and are in stock; sent to Google again for a re-crawl (usually 1–3 days)` }
 }
 

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useLiveReload } from "@/lib/live"
 import { STORE_COLORS } from "@/lib/constants"
 import { EmbeddedShell } from "@/components/PageShell"
+import { isRecrawl } from "@/lib/backcheck-rules"
 import { useContext } from "react"
 
 type Usage = { store: string; limit: number; hard: number; changed: number; drafts: number; max_drafts: number; outside: number }
@@ -198,7 +199,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                       <span className="truncate block" style={{ color: "var(--text)" }} title={r.title}>{r.title || `Product ${r.product_id}`}</span>
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                         {r.changes.map((c, i) => (
-                          <span key={i}>{i ? " · " : ""}<span style={c.counted === false ? { textDecoration: "line-through" } : undefined}><b style={{ color: c.kind === "publish" ? "#30d158" : c.kind === "draft" ? "#ff9f0a" : "var(--text)" }}>{KIND[c.kind] || c.kind}</b>{detail(c) ? ` ${detail(c)}` : ""}</span>
+                          <span key={i}>{i ? " · " : ""}<span style={c.counted === false ? { textDecoration: "line-through" } : undefined}><b style={{ color: c.kind === "publish" ? "#30d158" : c.kind === "draft" ? "#ff9f0a" : "var(--text)" }}>{isRecrawl(c) ? "Fix listing" : KIND[c.kind] || c.kind}</b>{detail(c) ? ` ${detail(c)}` : ""}</span>
                             {c.problem && <span style={{ color: c.counted === false ? "var(--red)" : "#fb923c" }}> ({c.counted === false ? "not in Shopify, not counted: " : "Shopify: "}{c.problem})</span>}</span>
                         ))}
                       </span>

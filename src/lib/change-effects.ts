@@ -47,7 +47,8 @@ export function kindOf(c: ChangeRow): ChangeKind {
   if (c.kind === "draft") return "draft"
   if (c.kind === "publish") return "live"
   if (c.kind === "title") return /size/i.test(c.reason || "") ? "sizes" : "title"
-  if (c.kind === "settings") return "settings"
+  // A "Fix listing" re-crawl (RECRAWL_REASON in backcheck-rules.ts; no import so npm test can load this file) is no setting
+  if (c.kind === "settings") return (c.reason || "").startsWith("Fix listing: ") ? "other" : "settings"
   return "other"
 }
 

@@ -4,6 +4,11 @@
 export const SIZE_OPTION = /size|größe|maat|taille/i
 export const MAX_OFF = 0.7
 export const READ_BACK = "Read back from Shopify: "
+// "Fix listing" (Google couldn't open the product page, the product is sent to Google again): a feed change, logged as
+// kind "settings" because the feed_changes table allows no other kind, told apart by its reason (owner, 19 Dec 2026:
+// "feed & change is not working", 4 applied in Walsh & Farley and the bar said 0)
+export const RECRAWL_REASON = "Fix listing: "
+export const isRecrawl = (c: { kind: string; reason?: string | null }) => c.kind === "settings" && (c.reason || "").startsWith(RECRAWL_REASON)
 
 export type Change = { store: string; product_id: string; title: string | null; kind: string; new_value: string | null; reason: string | null; applied_at: string | null; created_by?: string | null }
 export type Live = { id: string; title: string; status: string; onlineStoreUrl: string | null; descriptionHtml: string | null; options: { name: string; values: string[] }[]; variants: { nodes: { price: string; compareAtPrice: string | null }[] } }

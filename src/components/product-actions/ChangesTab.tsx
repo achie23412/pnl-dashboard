@@ -9,12 +9,16 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY } from "@/lib/currency"
 import type { AppliedChange } from "@/app/api/product-actions/changes/route"
+import { isRecrawl } from "@/lib/backcheck-rules"
 
 const SIGN: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", AUD: "A$" }
 const KIND: Record<string, { label: string; tone: "red" | "green" | "amber" | "blue" | "grey" | "accent" }> = {
   draft: { label: "Drafted", tone: "red" }, publish: { label: "Published", tone: "green" }, price: { label: "Price", tone: "blue" },
   title: { label: "Title", tone: "accent" }, image: { label: "Image", tone: "amber" }, settings: { label: "Size settings", tone: "grey" },
+  recrawl: { label: "Fix listing", tone: "amber" },
 }
+// A "Fix listing" re-crawl is logged as kind settings (lib/backcheck-rules.ts)
+const kindKey = (r: AppliedChange) => (isRecrawl(r) ? "recrawl" : r.kind)
 const day = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }).format(new Date(iso))
 const time = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }).format(new Date(iso))
 
@@ -32,15 +36,15 @@ export function ChangesTab() {
   useLiveReload(() => load(true))
 
   const stores = useMemo(() => Array.from(new Set((rows || []).map((r) => r.store))).sort(), [rows])
-  const kinds = useMemo(() => Array.from(new Set((rows || []).map((r) => KIND[r.kind]?.label || r.kind))).sort(), [rows])
-  const shown = (rows || []).filter((r) => passes(fStore, r.store) && passes(fKind, KIND[r.kind]?.label || r.kind) && (!q || (r.product || "").toLowerCase().includes(q.toLowerCase())))
+  const kinds = useMemo(() => Array.from(new Set((rows || []).map((r) => KIND[kindKey(r)]?.label || r.kind))).sort(), [rows])
+  const shown = (rows || []).filter((r) => passes(fStore, r.store) && passes(fKind, KIND[kindKey(r)]?.label || r.kind) && (!q || (r.product || "").toLowerCase().includes(q.toLowerCase())))
   const groups = useMemo(() => {
     const m = new Map<string, AppliedChange[]>()
     for (const r of shown) { const d = day(r.at); if (!m.has(d)) m.set(d, []); m.get(d)!.push(r) }
     return Array.from(m.entries())
   }, [shown])
   const todayKey = day(new Date().toISOString())
-  const count = (k: string) => shown.filter((r) => r.kind === k).length
+  const count = (k: string) => shown.filter((r) => kindKey(r) === k).length
   const products = new Set(shown.map((r) => `${r.store}|${r.product_id || r.product}`)).size
 
   const value = (r: AppliedChange, v: string | null) => {
@@ -64,7 +68,7 @@ export function ChangesTab() {
         { label: "Changes", value: rows ? String(shown.length) : "—", sub: `Last ${days} days` },
         { label: "Products changed", value: rows ? String(products) : "—", sub: "Different products" },
         { label: "Today", value: rows ? String(shown.filter((r) => day(r.at) === todayKey).length) : "—", color: "var(--green)", sub: "Applied today" },
-        { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image")} listing fixes · ${count("settings")} size settings` },
+        { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image") + count("recrawl")} listing fixes · ${count("settings")} size settings` },
       ]}
     >
       {/* Refresh for the whole list on the right of the filter row (owner, 17 Dec 2026: every button in one place) */}
@@ -100,7 +104,7 @@ export function ChangesTab() {
                     <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{time(r.at)}</td>
                     <td className={`${TD} whitespace-nowrap`}>{r.store}</td>
                     <td className={TD}>{r.product ? <ProductLink store={r.store} name={r.product} productId={r.product_id || undefined} maxWidth={320} /> : <span style={{ color: "var(--text-muted)" }}>{r.product_id || "—"}</span>}</td>
-                    <td className={TD}><Badge tone={KIND[r.kind]?.tone || "grey"}>{KIND[r.kind]?.label || r.kind}</Badge></td>
+                    <td className={TD}><Badge tone={KIND[kindKey(r)]?.tone || "grey"}>{KIND[kindKey(r)]?.label || r.kind}</Badge></td>
                     <td className={`${TD} whitespace-nowrap`}>{r.old_value || r.new_value ? <>{value(r, r.old_value)} <span style={{ color: "var(--text-muted)" }}>→</span> {value(r, r.new_value)}</> : "—"}</td>
                     <td className={TD} style={{ color: "var(--text-muted)", maxWidth: 380 }}>{r.reason}</td>
                     <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.by || "—"}</td>

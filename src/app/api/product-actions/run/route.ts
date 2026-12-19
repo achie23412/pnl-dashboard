@@ -9,6 +9,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { amsterdamDay } from "@/lib/gmc-health"
+import { RECRAWL_REASON } from "@/lib/backcheck-rules"
+import type { ApplyItem } from "@/lib/apply-items"
 
 export const dynamic = "force-dynamic"
 const STALE_MS = 4 * 60 * 1000 // the background job saves after every item; one item (a duplicate) can take ~3 minutes
@@ -52,7 +54,35 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Only the owner" }, { status: 403 })
-  const b = await req.json().catch(() => null) as Partial<RunState> | null
+  const b = await req.json().catch(() => null) as (Partial<RunState> & { backfill?: string }) | null
+  // ONE-OFF, remove after 19 Dec 2026: the "Fix listing" re-crawls applied today before they were logged (Walsh &
+  // Farley, 4 at 09:31) go into today's feed log once, from the finished run's own items and results
+  if (b?.backfill === "fix-listing") {
+    const db = getServiceClient()
+    const today = amsterdamDay()
+    const [{ data: runs }, { data: have }] = await Promise.all([
+      db.from("sync_status").select("key,result").like("key", "apply-run:%"),
+      db.from("feed_changes").select("store,product_id").eq("planned_for", today).like("reason", `${RECRAWL_REASON}%`),
+    ])
+    const done = new Set((have || []).map((r) => `${r.store}|${r.product_id}`))
+    const added: string[] = []
+    for (const r of runs || []) {
+      const j = r.result as (RunState & { items?: ApplyItem[] }) | null
+      if (!j?.items || amsterdamDay(new Date(j.updated_at)) !== today) continue
+      for (const it of j.items) {
+        const pid = it.product_ids?.[0]
+        if (it.kind !== "recheck" || !pid || !j.results?.[it.id]?.ok || done.has(`${j.store}|${pid}`)) continue
+        const { error } = await db.from("feed_changes").insert({
+          store: j.store, product_id: pid, title: it.product, kind: "settings", old_value: "page unavailable in Google",
+          new_value: "sent to Google again (re-crawl)", reason: `${RECRAWL_REASON}${it.rule || "Re-check product page with Google"}`,
+          status: "applied", planned_for: today, applied_at: j.updated_at, created_by: "Product Actions (approved)",
+        })
+        if (error) return NextResponse.json({ error: error.message, added }, { status: 500 })
+        done.add(`${j.store}|${pid}`); added.push(`${j.store}: ${it.product}`)
+      }
+    }
+    return NextResponse.json({ ok: true, added })
+  }
   if (!b?.store || typeof b.total !== "number") return NextResponse.json({ error: "store and total needed" }, { status: 400 })
   const state: RunState = {
     store: b.store, total: b.total, ok: Number(b.ok) || 0, failed: Number(b.failed) || 0,

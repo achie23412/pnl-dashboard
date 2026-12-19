@@ -285,3 +285,15 @@ test("our take (review 18 Dec): cuts count, one sale from nothing isn't 'clearly
   r = storeReasons({ ...base, be: 1.06, now, base: prev, changes: priced(T(70, 100, 2), T(10, 12, 0)), prevDay: { label: "17 Dec", changes: priced(T(70, 100, 10), T(40, 60, 0)) } })
   assert.match(r.take.text, /^17 Dec: Likely our new prices: the 5 repriced products converted 0\.0 vs 10\.0/)
 })
+
+// Owner, 19 Dec 2026 ("feed & change is not working"): a "Fix listing" re-crawl is logged as kind settings with its own
+// reason; the Daily Report counts it as an other change, and the inline prefix matches backcheck-rules' RECRAWL_REASON
+test("fix listing re-crawl: other change, not a product setting", async () => {
+  const { RECRAWL_REASON, isRecrawl } = await import("../src/lib/backcheck-rules.ts")
+  const fix = ch("", "", "1", "settings", "2 pages unavailable in Google", "sent to Google again (re-crawl)", `${RECRAWL_REASON}Re-check product page with Google`)
+  assert.equal(kindOf(fix), "other")
+  assert.ok(isRecrawl(fix))
+  const sizes = ch("", "", "1", "settings", "3 size(s): charge taxes on", "charge taxes off, continue selling", "Product settings: charge taxes off")
+  assert.equal(kindOf(sizes), "settings")
+  assert.ok(!isRecrawl(sizes))
+})
