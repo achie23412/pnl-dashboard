@@ -14,13 +14,11 @@ test("a label that is already right stays the same; a chest size in the name bec
   for (const l of ["XS (UK 6/8)", "2XL (UK 16/18)"]) assert.equal(chartLabel("Carter & Collins", l), l)
   assert.equal(chartLabel("Susan & Allen", "XS (US 0-2)"), "XS (US 0-2)")
   assert.equal(chartLabel("Susan & Allen", "2XS (US 00)"), "2XS (US 00)")
-  // The product's own numbers (an item that runs small) are kept
-  for (const l of ["XS (UK 4–6 / US 0–2)", "M (UK 8 / US 4)"]) assert.equal(chartLabel("Carter & Collins", l), l)
   assert.equal(chartLabel("Walsh & Farley", "S | 35 - 38"), "S (UK 8/10)")
   assert.equal(chartLabel("Walsh & Farley", "2XL / 48 - 52"), "2XL (UK 16/18)")
 })
 test("shoe, waist and double sizes are left alone", () => {
-  for (const l of ["UK 6", "UK 6 / EU 39", "32", "36 Regular", "XS-S", "S/M", "39 (5)", "One Size", "1XL (US 18–20)"]) {
+  for (const l of ["UK 6", "UK 6 / EU 39", "32", "36 Regular", "S/M", "39 (5)", "One Size", "1XL (US 18–20)"]) {
     assert.equal(letterSize(l), null, l)
     assert.equal(chartLabel("Carter & Collins", l), l)
   }
@@ -33,4 +31,19 @@ test("the chart rules never rename a variant size on the product", () => {
   assert.equal(sizeFixFor([{ name: "Size", values: ["XS", "S", "M", "L", "XL", "2XL"] }]), null)
   assert.equal(chartLabel("Walsh & Farley", "8XL"), "8XL (UK 28/30)")
   assert.equal(chartLabel("Walsh & Farley", "XS | 32 - 34"), "XS (UK 6/8)")
+})
+test("a product's own numbers keep their value, in the store's style", () => {
+  const C = "Carter & Collins", S = "Susan & Allen"
+  const T = [
+    [C, "M (UK 12–14 / US 8–10)", "M (UK 12/14)"], [C, "XS (UK 4–6 / US 0–2)", "XS (UK 4/6)"], [C, "XL (UK 20 / US 16)", "XL (UK 20)"],
+    [C, "XXL (UK 20–22 / US 16–18)", "2XL (UK 20/22)"], [C, "UK 6 / US 2 (S)", "S (UK 6)"], [C, "UK 6 / XS", "XS (UK 6)"],
+    [C, "M (EU 48–50)", "M (UK 10/12)"], [C, "XS-S", "XS-S (UK 6/10)"],
+    [S, "XS-S", "XS-S (US 0-6)"], [S, "M (US 6-8 / UK 10-12 / EU 38-40)", "M (US 6-8)"], [S, "US 4~6 / UK 8~10 (S)", "S (US 4-6)"],
+    [S, "US 2 (S)", "S (US 2)"], [S, "Small (US 6)", "S (US 6)"], [S, "X-Large (US 16)", "XL (US 16)"], [S, "1XL (US 18–20)", "1XL (US 18-20)"],
+    [S, "1X (US 16–18)", "1X (US 16-18)"], [S, "PS (US 6–8)", "PS (US 6-8)"], [S, "XXS (US 0–2)", "2XS (US 0-2)"], [S, "XS (US 00–0)", "XS (US 00-0)"],
+    [S, "US 2 / AU 6 (XS)", "XS (US 2)"], [S, "S (UK 38)", "S (US 38)"], [S, "S / UK XS", "S (US 4-6)"],
+  ]
+  for (const [st, a, b] of T) { assert.equal(chartLabel(st, a), b, a); assert.equal(chartLabel(st, b), b, `${b} twice`) }
+  // Shoes, waists and suits stay as they are
+  for (const st of [C, S, "Walsh & Farley"]) for (const l of ["UK 5 / EU 38", "UK 5 / US 7", "US 7", "US Women 8 / Men 6", "32S/26W (slim)", "1W", "30", "36 Regular", "5 (US 7)"]) assert.equal(chartLabel(st, l), l)
 })

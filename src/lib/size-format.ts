@@ -59,8 +59,43 @@ function chartLetter(size: string): string | null {
   return m ? letterSize(m[1]) : null
 }
 
+// A chart label that already has the product's own market numbers in another style: the same number in the store's style
+// (owner, 19 Dec 2026: "all sizes should be good not just only xs"). "M (UK 12–14 / US 8–10)" → "M (UK 12/14)" in the UK
+// and Irish store, "M (US 8-10)" in the US store; "US 2 (S)" → "S (US 2)"; "UK 6 / XS" → "XS (UK 6)".
+const CHART_LETTER = /^(\d?X{0,3}[SML]|\dX|P[SML])$/
+function ownNumber(store: string, size: string): string | null {
+  const mk = CHART[store] === UK ? "UK" : CHART[store] === US ? "US" : null
+  if (!mk) return null
+  const u = size.trim().toUpperCase().replace(/\s*[–—~]\s*/g, "-")
+  const letter = (x: string) => letterSize(x) || (CHART_LETTER.test(x) ? x : null)
+  const span = (n: string) => `${mk} ${mk === "UK" ? n.replace("-", "/") : n}`
+  // XS-S: from the lowest number of the first size to the highest of the second
+  const two = u.match(/^(\d?X{0,3}[SML])-(\d?X{0,3}[SML])$/)
+  if (two && CHART[store][two[1]] && CHART[store][two[2]]) {
+    const n = (l: string) => CHART[store][l].match(/\d+/g) || []
+    return `${two[1]}-${two[2]} (${span(`${n(two[1])[0]}-${n(two[2]).at(-1)}`)})`
+  }
+  const us = u.match(/^(\S+) \/ UK (\S+)$/) // S / UK XS: the US letter first
+  if (us && mk === "US" && letterSize(us[1]) && letterSize(us[2])) return `${letterSize(us[1])} (${CHART[store][letterSize(us[1])!]})`
+  const m = u.match(/^(.+?)\s*\((.+)\)$/) || u.match(/^((?:UK|US) \d\S*)\s*\/\s*(\S+)$/)
+  if (!m) return null
+  const l = letter(m[1]) || letter(m[2])
+  if (!l) return null
+  const tokens = (letter(m[1]) ? m[2] : m[1]).split(/\s*\/\s*/)
+  const own = tokens.map((t) => t.match(/^(UK|US) ?(\d+(?:-\d+)?)$/)).filter(Boolean) as RegExpMatchArray[]
+  const hit = own.find((t) => t[1] === mk)
+  if (hit) return `${l} (${span(hit[2])})`
+  // Men's chest sizes in inches (34 and up) are the same number in the UK and the US
+  if (own.length === 1 && tokens.length === 1 && Number(own[0][2].split("-")[0]) >= 34) return `${l} (${span(own[0][2])})`
+  return /^(UK|US|EU|AU) ?\d/.test(tokens[0]) && CHART[store][l] ? `${l} (${CHART[store][l]})` : null
+}
+
 // Size chart row label: "S (UK 8/10)" for the UK / IE stores, "S (US 4-6)" for the US store; other labels unchanged
 export function chartLabel(store: string, size: string): string {
+  const mk = CHART[store] === UK ? /^[A-Z0-9-]+ \(UK \d+(\/\d+)?\)$/ : CHART[store] === US ? /^[A-Z0-9-]+ \(US \d+(-\d+)?\)$/ : null
+  if (mk?.test(size)) return size // already in the store's style
+  const own = /[A-Z]/i.test(size) ? ownNumber(store, size) : null
+  if (own) return own
   const l = chartLetter(size)
   const n = l && CHART[store]?.[l]
   return n ? `${l} (${n})` : l || size
