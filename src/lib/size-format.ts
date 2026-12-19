@@ -101,6 +101,25 @@ export function chartLabel(store: string, size: string): string {
   return n ? `${l} (${n})` : l || size
 }
 
+// Shoe charts whose sizes are another market's (owner, 19 Dec 2026: "in the sizechart yes can be named uk"): the row shows
+// the store's own size next to the one on the button, from the chart's own UK / US column: button "5" with UK 3 → "5 (UK 3)",
+// "AU 7" with UK 5 → "AU 7 (UK 5)", "39 (5)" with UK 5 → "39 (UK 5)", "6.5" that is UK 6.5 → "UK 6.5". Only in the chart,
+// never on the product. Letter sizes and labels that already name the store's market stay as they are.
+export function marketShoeLabels(store: string, columns: string[], rows: string[][]): string[][] {
+  const mk = CHART[store] === UK ? "UK" : CHART[store] === US ? "US" : null
+  if (!mk) return rows
+  const k = columns.findIndex((c) => new RegExp(`^${mk}(\\s+size)?$`, "i").test(c.trim()))
+  if (k < 0) return rows
+  return rows.map((r) => {
+    const size = r[0].trim()
+    const own = (r[k + 1] || "").trim()
+    if (!/^\d+(\.\d+)?$/.test(own) || letterSize(size) || new RegExp(`\\b${mk}\\b`, "i").test(size)) return r
+    if (size === own) return [`${mk} ${own}`, ...r.slice(1)]
+    const m = size.match(/^(\S+) \((\d+(?:\.\d+)?)\)$/)
+    return [`${m && m[2] === own ? m[1] : size} (${mk} ${own})`, ...r.slice(1)]
+  })
+}
+
 // What a product's size option needs to be in the store's one format, or null when it is already right or can't be
 // done safely (shoes and waist sizes keep their numbers; labels we can't read, or two sizes that would get the same
 // name, are left for the owner). Same rules as the 15 Dec 2026 list.

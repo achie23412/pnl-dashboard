@@ -1,7 +1,7 @@
 // Size chart labels: every letter size shows its market number (owner, 19 Dec 2026)
 import test from "node:test"
 import assert from "node:assert/strict"
-import { chartLabel, letterSize, sizeFixFor, standardSize, SIZE_ORDER } from "../src/lib/size-format.ts"
+import { chartLabel, marketShoeLabels, letterSize, sizeFixFor, standardSize, SIZE_ORDER } from "../src/lib/size-format.ts"
 
 test("XS has its number in every store, like the other sizes", () => {
   assert.equal(chartLabel("Carter & Collins", "XS"), "XS (UK 6/8)")
@@ -46,4 +46,23 @@ test("a product's own numbers keep their value, in the store's style", () => {
   for (const [st, a, b] of T) { assert.equal(chartLabel(st, a), b, a); assert.equal(chartLabel(st, b), b, `${b} twice`) }
   // Shoes, waists and suits stay as they are
   for (const st of [C, S, "Walsh & Farley"]) for (const l of ["UK 5 / EU 38", "UK 5 / US 7", "US 7", "US Women 8 / Men 6", "32S/26W (slim)", "1W", "30", "36 Regular", "5 (US 7)"]) assert.equal(chartLabel(st, l), l)
+})
+
+test("a shoe chart shows the store's own size next to the one on the button, only in the chart", () => {
+  const cols = ["Foot Length", "UK", "EU"]
+  const one = (store, size, uk, c = cols) => marketShoeLabels(store, c, [[size, "24", uk, "38"]])[0][0]
+  assert.equal(one("Carter & Collins", "7", "5"), "7 (UK 5)")
+  assert.equal(one("Carter & Collins", "AU 7.5", "5.5"), "AU 7.5 (UK 5.5)")
+  assert.equal(one("Walsh & Farley", "US 4.5", "3.5"), "US 4.5 (UK 3.5)")
+  assert.equal(one("Carter & Collins", "39 (5)", "5"), "39 (UK 5)")
+  assert.equal(one("Walsh & Farley", "6.5", "6.5"), "UK 6.5")
+  // already right, a letter, no number in the UK column, no such column, another market's store: unchanged
+  assert.equal(one("Carter & Collins", "UK 5", "5"), "UK 5")
+  assert.equal(one("Carter & Collins", "M", "10"), "M")
+  assert.equal(one("Carter & Collins", "7", "-"), "7")
+  assert.equal(one("Carter & Collins", "7", "5", ["Foot Length", "US", "EU"]), "7")
+  assert.equal(one("Helen Downey", "AU 7", "5"), "AU 7")
+  // the Product Actions scan and a second save leave the new labels alone
+  for (const l of ["7 (UK 5)", "AU 7.5 (UK 5.5)", "US 4.5 (UK 3.5)", "39 (UK 5)", "UK 6.5"]) assert.equal(chartLabel("Carter & Collins", l), l)
+  assert.equal(sizeFixFor([{ name: "Size", values: ["5", "6", "7"] }]), null)
 })
