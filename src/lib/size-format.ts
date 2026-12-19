@@ -38,7 +38,7 @@ export function standardSize(v: string): string {
 
 // Store's sizes in the standard order (letters first in SIZE_ORDER, anything else keeps its place after them)
 export function sortSizes(vals: string[]): string[] {
-  const r = (v: string) => { const i = SIZE_ORDER.indexOf(v); return i < 0 ? 99 : i }
+  const r = (v: string) => { const i = SIZE_ORDER.indexOf(v); return v === "1XL" ? SIZE_ORDER.indexOf("XL") + 0.5 : i < 0 ? 99 : i }
   return [...vals].sort((a, b) => r(a) - r(b))
 }
 
@@ -144,14 +144,29 @@ export function ownMarketLabels(store: string, columns: string[], rows: string[]
 // What a product's size option needs to be in the store's one format, or null when it is already right or can't be
 // done safely (shoes and waist sizes keep their numbers; labels we can't read, or two sizes that would get the same
 // name, are left for the owner). Same rules as the 15 Dec 2026 list.
+// Also reads three labels letterSize doesn't (owner, 19 Dec 2026: a change to the size buttons = Product Actions):
+//   "XS | 32 - 34" (the letter with its chest size) → XS
+//   "S / UK XS" (the US and the UK letter) → S in the US store, XS in the UK and Irish store
+//   1XL next to XL is its own size: it stays, between XL and 2XL
+function buttonLetter(v: string, store?: string): string | null {
+  const l = letterSize(v)
+  if (l) return l
+  const u = v.trim().toUpperCase()
+  if (u === "1XL") return u
+  const chest = u.match(/^(\S+)\s*[|/]\s*\d{2}\s*[-–]\s*\d{2}$/)
+  if (chest) return letterSize(chest[1])
+  const two = u.match(/^(\S+)\s*\/\s*UK\s+(\S+)$/)
+  const mk = store ? chartMarket(store) : null
+  return two && mk && letterSize(two[1]) && letterSize(two[2]) ? letterSize(mk === "US" ? two[1] : two[2]) : null
+}
 export type SizeFix = { option: string; from: string[]; to: string[]; map: Record<string, string>; reorder: boolean }
-export function sizeFixFor(options: { name: string; values: string[] }[] | undefined): SizeFix | null {
+export function sizeFixFor(options: { name: string; values: string[] }[] | undefined, store?: string): SizeFix | null {
   const o = (options || []).find((x) => SIZE_OPTION.test(x.name || ""))
   if (!o || !o.values?.length) return null
   const v = o.values.map((x) => String(x))
   if (v.some((x) => /^\d+(\.\d+)?$/.test(x.trim()) || (/^(UK|EU|US|AU)\s*\d/i.test(x.trim()) && !x.includes("(")))) return null
   if (v.some((x) => /^(one size|os)$/i.test(x.trim()))) return null
-  const mapped = v.map(letterSize)
+  const mapped = v.map((x) => buttonLetter(x, store))
   if (mapped.some((x) => !x)) return null
   const to = sortSizes(mapped as string[])
   if (new Set(to).size !== to.length) return null

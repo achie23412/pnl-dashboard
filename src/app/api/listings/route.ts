@@ -146,7 +146,7 @@ export async function GET() {
         issues,
         alsoOn: Array.from(others),
         priceFix,
-        sizeFix: sizeFixFor(p.options),
+        sizeFix: sizeFixFor(p.options, r.store),
         sizeTodo: sizeTodoFor(r.store, p.id, p.options) || foundTodo(found, r.store, p.id, p.options),
       })
     }

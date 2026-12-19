@@ -261,8 +261,8 @@ export async function createDraftInShopify(job: {
   // it can't be done safely (shoes and waist numbers, labels we can't read, two sizes that would get the same name).
   // Shoes and other numbers: the store's own country (owner, 19 Dec 2026: "make sure the conversion size is always
   // right"): a US 7 is UK 5 here. Country not known = the source's sizes stay and Put live stops (fixDraftSizes).
-  const numbers = sizeFixFor(srcOptions) ? null : await sourceSizePlan(job.store, [after.title, before.title], srcOptions, { url: before.url, currency: before.currency, about: [before.productType, ...(before.tags || [])].join(" ") }).catch(() => null)
-  const sz = sizeFixFor(srcOptions) || (numbers && !("unsure" in numbers) ? numbers : null)
+  const numbers = sizeFixFor(srcOptions, job.store) ? null : await sourceSizePlan(job.store, [after.title, before.title], srcOptions, { url: before.url, currency: before.currency, about: [before.productType, ...(before.tags || [])].join(" ") }).catch(() => null)
+  const sz = sizeFixFor(srcOptions, job.store) || (numbers && !("unsure" in numbers) ? numbers : null)
   const sizeVal = (name: string, v: string) => (sz && name === sz.option ? sz.map[v] || v : v)
   const options = sz ? srcOptions.map((o) => (o.name === sz.option ? { ...o, values: sz.to } : o)) : srcOptions
   const sizeAt = sz ? srcOptions.findIndex((o) => o.name === sz.option) : -1

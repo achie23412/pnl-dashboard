@@ -24,8 +24,21 @@ test("shoe, waist and double sizes are left alone", () => {
     assert.equal(chartLabel("Carter & Collins", l), l)
   }
 })
+test("size buttons with a chest size or two countries' letters get the plain letter, through Product Actions", () => {
+  const fix = (store, ...values) => sizeFixFor([{ name: "Size", values }], store)
+  assert.deepEqual(fix("Walsh & Farley", "XS | 32 - 34", "S | 35 - 38", "2XL | 48 - 52").to, ["XS", "S", "2XL"])
+  assert.deepEqual(fix("Susan & Allen", "S / UK XS", "M / UK S", "2XL / UK XL").to, ["S", "M", "2XL"])
+  assert.deepEqual(fix("Carter & Collins", "S / UK XS", "M / UK S", "2XL / UK XL").to, ["XS", "S", "XL"])
+  assert.equal(fix(undefined, "S / UK XS", "M / UK S"), null)
+  const w = fix("Susan & Allen", "Small", "Medium", "Large", "X-Large", "1XL", "2XL", "3XL")
+  assert.deepEqual(w.to, ["S", "M", "L", "XL", "1XL", "2XL", "3XL"]); assert.equal(w.reorder, false)
+  // Not readable for sure: left alone
+  assert.equal(fix("Susan & Allen", "XS", "S", "M", "L", "XL", "1X", "2X", "3X"), null)
+  assert.equal(fix("Carter & Collins", "XS-S", "S", "M", "L", "XL"), null)
+  assert.equal(fix("Susan & Allen", "34 Short", "36 Regular"), null)
+})
 test("the chart rules never rename a variant size on the product", () => {
-  for (const l of ["XS | 32 - 34", "M / 39 - 41", "7XL", "8XL"]) {
+  for (const l of ["7XL", "8XL"]) {
     assert.equal(standardSize(l), l)
     assert.equal(sizeFixFor([{ name: "Size", values: [l, "S"] }]), null)
   }

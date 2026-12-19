@@ -205,7 +205,7 @@ export async function POST(req: NextRequest) {
       else if (1 - num(prices[0]) / c0 > MAX_OFF + 0.005) problems.push(`${Math.round((1 - num(prices[0]) / c0) * 100)}% off, more than 70%`)
     }
     const size = p.options.find((o) => SIZE_OPTION.test(o.name))
-    const fix = sizeFixFor(p.options)
+    const fix = sizeFixFor(p.options, store)
     if (fix) problems.push(`sizes ${fix.from.join(", ")} are not in the store's format (${fix.to.join(", ")})`)
     const bad = listingProblem(p)
     if (bad) problems.push(bad)

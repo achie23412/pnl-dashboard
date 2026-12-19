@@ -258,7 +258,7 @@ export async function fixDraftSizes(store: string, pid: string, title: string | 
   const d = (await gql(store, `query($id: ID!) { product(id: $id) { title status options { name values } } }`, { id: gid })) as { product: { title: string; status: string; options: { name: string; values: string[] }[] } | null }
   if (!d.product) return { ok: false, changed: false, msg: "product not found in Shopify" }
   if (d.product.status !== "DRAFT") return { ok: true, changed: false, msg: `not a draft (${d.product.status.toLowerCase()}): size changes go through Product Actions` }
-  let fix: { map: Record<string, string> } | null = sizeFixFor(d.product.options)
+  let fix: { map: Record<string, string> } | null = sizeFixFor(d.product.options, store)
   const known = sizeTodoFor(store, pid, d.product.options)
   if (known?.kind === "numbers" && !known.optional) fix = { map: known.map }
   if (!fix) {
