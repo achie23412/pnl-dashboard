@@ -37,8 +37,8 @@ export async function productSources(store: string, pids: string[]): Promise<Map
   return out
 }
 
-// checkNumbers with the proof fetched only when the saved sizes don't settle it. `failed`: the source's page didn't open,
-// so "unsure" is not final
+// checkNumbers with the proof fetched only when the saved sizes don't settle it. `failed`: the source's page or currency didn't
+// come through, so "unsure" is not final
 export async function checkSource(store: string, titles: string[], live: SizeOptions | undefined, src: ProductSource | null): Promise<(SizeCheck & { failed?: string }) | null> {
   // No sizes saved with the link: bare numbers (6, 7, 8) are still the source's own
   if (src && !src.options.length && numberSizes(store, titles, live, {}) && live) src = { ...src, options: live }
@@ -46,5 +46,6 @@ export async function checkSource(store: string, titles: string[], live: SizeOpt
   if (quick?.v !== "unsure" || !src?.url || !src.options.length) return quick
   const [currency, page] = await Promise.all([src.currency || sourceCurrency(src.url), chartSources(src.url)])
   const full = checkNumbers(store, titles, live, { ...src, currency, tables: page.tables })
-  return full?.v === "unsure" && page.failed ? { ...full, failed: page.failed } : full
+  const failed = page.failed || (currency ? "" : "the shop's currency couldn't be read")
+  return full?.v === "unsure" && failed ? { ...full, failed } : full
 }

@@ -7,18 +7,18 @@
 import { getServiceClient } from "@/lib/supabase"
 import { GOOGLE_STORES, fetchStore, type RawProduct } from "@/lib/store-products"
 import { checkSource, productSources, type ProductSource } from "@/lib/source-sizes"
-import { isShoe, sizeValues, type SizeCheck, type SizeOptions } from "@/lib/shoe-size"
+import { checkNumbers, isShoe, sizeValues, type SizeCheck, type SizeOptions } from "@/lib/shoe-size"
 import { letterSize } from "@/lib/size-format"
 import { SIZES_RIGHT, type SizeTodo } from "@/lib/size-todo"
 
 const KEY = "size-check"
 const SINCE = "2026-12-19" // a shoe made after this without a saved competitor link is asked about; older ones are only counted
 const AGAIN = 30 * 86_400_000
-const RULES = 2 // raise it when shoe-size.ts changes what it decides: every remembered answer is worked out again
+const RULES = 3 // raise it when shoe-size.ts changes what it decides: every remembered answer is worked out again
 type Proof = { sig: string; at: number; check: SizeCheck }
 export type SizeCheckResult = {
   at: string
-  stores: Record<string, { products: number; numbered: number; right: number; no_link: number; found: number; error?: string }>
+  stores: Record<string, { products: number; numbered: number; right: number; no_link: number; unread: number; found: number; error?: string }>
   found: Record<string, { title: string; todo: SizeTodo }> // "store|product id"
   proof: Record<string, Proof> // answers that needed the source's page, so it isn't read every hour
 }
@@ -70,7 +70,7 @@ export async function runSizeCheck(budgetMs = 200_000): Promise<SizeCheckResult>
   const out: SizeCheckResult = { at: new Date().toISOString(), stores: {}, found: {}, proof: {} }
   await Promise.all(Object.entries(GOOGLE_STORES).map(async ([store, domain]) => {
     const { products, error } = await fetchStore(store, domain)
-    const s = (out.stores[store] = { products: products.length, numbered: 0, right: 0, no_link: 0, found: 0, ...(error ? { error } : {}) })
+    const s = (out.stores[store] = { products: products.length, numbered: 0, right: 0, no_link: 0, unread: 0, found: 0, ...(error ? { error } : {}) })
     const keep = (k: string) => { if (before?.found[k]) out.found[k] = before.found[k]; if (before?.proof[k]) out.proof[k] = before.proof[k] }
     // The store or the saved links couldn't be read: what was found before stays
     if (error) { for (const k of Object.keys(before?.found || {})) if (k.startsWith(`${store}|`)) keep(k); return }
@@ -89,7 +89,8 @@ export async function runSizeCheck(budgetMs = 200_000): Promise<SizeCheckResult>
         const full = await checkSource(store, [p.title, src?.title || ""], p.options, src)
         c = full
         // A page that didn't open is tried again next hour; until then it isn't an answer
-        if (full && "failed" in full && full.failed) { keep(k); if (out.found[k]) return; c = { v: "unproven" } }
+        // (a shop that was down for a minute would otherwise count as "nobody knows" for 30 days, 19 Dec 2026)
+        if (full && "failed" in full && full.failed) { s.unread++; keep(k); if (out.found[k]) { s.numbered++; s.found++; return } c = checkNumbers(store, [p.title, src?.title || ""], p.options, null) }
         else if (c && src && c.v !== "unproven") out.proof[k] = { sig, at: Date.now(), check: c }
       }
       if (c) { s.numbered++; if (c.v === "ok") s.right++; if (!src && [p.title].some(isShoe)) s.no_link++ }
