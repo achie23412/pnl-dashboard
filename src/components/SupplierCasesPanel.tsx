@@ -131,12 +131,12 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
                     {c.data.links?.shopify && <a href={c.data.links.shopify} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#64b5ff" }}>Shopify</a>}
                   </span>
                 </div>
-                <div className="mt-0.5 text-[12px]" style={{ color: "var(--text-dim)" }}>{SUP[c.supplier]} · {KIND[c.kind] || c.kind} · {ago(c.opened_at)} open{c.reminders ? ` · ${c.reminders} reminder${c.reminders > 1 ? "s" : ""}` : ""}{c.data.note ? ` · ${c.data.note}` : ""}</div>
-                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5" style={{ color: "var(--text-muted)" }}>
+                <div className="mt-0.5 text-[12px] [overflow-wrap:anywhere]" style={{ color: "var(--text-dim)" }}>{SUP[c.supplier]} · {KIND[c.kind] || c.kind} · {ago(c.opened_at)} open{c.reminders ? ` · ${c.reminders} reminder${c.reminders > 1 ? "s" : ""}` : ""}{c.data.note ? ` · ${c.data.note}` : ""}</div>
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 min-w-0 [overflow-wrap:anywhere]" style={{ color: "var(--text-muted)" }}>
                   {c.fields.filter((f) => f.k !== "Action required").map((f) => <span key={f.k}><span style={{ color: "var(--text-dim)" }}>{f.k}:</span> {f.v}</span>)}
                   {c.kind === "address" && c.data.email && <span><span style={{ color: "var(--text-dim)" }}>Email (dashboard only):</span> {String(c.data.email)}</span>}
                 </div>
-                {c.history.length > 1 && <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>Last: {c.history[c.history.length - 1].by}: {c.history[c.history.length - 1].text.slice(0, 200)}</div>}
+                {c.history.length > 1 && <div className="mt-1 text-[11.5px] [overflow-wrap:anywhere]" style={{ color: "var(--text-dim)" }}>Last: {c.history[c.history.length - 1].by}: {c.history[c.history.length - 1].text.slice(0, 200)}</div>}
                 <div className="mt-2 flex flex-wrap items-end gap-1.5">{buttons(c)}</div>
               </div>
             ))}

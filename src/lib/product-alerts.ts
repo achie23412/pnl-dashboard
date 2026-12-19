@@ -50,7 +50,18 @@ export interface AlertInput {
   // Applied changes of the last 30 days (Product Actions → changes): the price ones hold a review-rule draft for 7 days
   priceChanges?: PriceChangeInput[]
   now?: string // tests: the moment the 7-day wait is counted from (default: now)
+  incomplete?: Set<string> // stores whose sales could not all be read: no advice for them (incompleteStores)
 }
+
+// Stores whose Shopify sales are not complete in one of the windows the rules use. A window that did not load at all
+// counts for every store. Never guess (owner): no draft, price or "Back live" advice on half the sales (19 Dec 2026).
+export function incompleteStores(windows: ({ incomplete_sales?: string[] } | null | undefined)[], allStores: string[]): Set<string> {
+  const out = new Set<string>()
+  for (const w of windows) for (const s of w ? w.incomplete_sales || [] : allStores) out.add(s)
+  return out
+}
+export const incompleteText = (stores: string[]) =>
+  `Shopify didn't give all sales of ${stores.join(", ")} just now. No draft or price advice for ${stores.length === 1 ? "this store" : "these stores"} until they are complete; the page tries again by itself.`
 
 export interface PriceChangeInput { store: string; product_id: string | null; at: string; kind: string; old_value?: string | null; new_value?: string | null }
 
@@ -407,7 +418,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
   const pool = input.life && input.life.length ? input.life : input.d30
   for (const lp of pool) {
     const st = storeInfo.get(lp.store)
-    if (!st || !st.product_level_spend || lp.ad_spend == null) continue
+    if (!st || !st.product_level_spend || lp.ad_spend == null || input.incomplete?.has(lp.store)) continue
     const p = i30.get(lp) || zero(lp)
     const life = iLife ? (iLife.get(lp) || lp) : null
     const cur = st.currency
@@ -556,7 +567,7 @@ export function buildAlerts(input: AlertInput): Alert[] {
     const now = Date.now()
     for (const l of input.live) {
       const st = storeInfo.get(l.store)
-      if (!st || !st.product_level_spend || !l.publishedAt) continue
+      if (!st || !st.product_level_spend || !l.publishedAt || input.incomplete?.has(l.store)) continue
       const probe: WindowProduct = { product_name: l.title, store: l.store, units_sold: 0, sales_revenue: 0, ad_spend: 0, roas: null, be_roas: null, cogs_usd: null, product_ids: [String(l.id)] }
       const k = key(i30.get(probe) || probe)
       if (alerts.some((a) => a.store === l.store && a.product_ids.includes(String(l.id)) && /\|(r1|r4|r5|r12)$/.test(a.id))) continue
@@ -998,6 +1009,7 @@ export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string,
       out.set(k, { verdict: DRAFT.has(code) ? "draft" : "review", rule: `${a.rule.replace("Drafting SOP", "SOP")}: ${a.issue}`, alert: a })
       continue
     }
+    if (input.incomplete?.has(p.store)) { out.set(k, { verdict: "live", rule: "Waiting for all Shopify sales", alert: null }); continue }
     const st = storeInfo.get(p.store)
     const spend = p.ad_spend
     const roas30 = p.roas ?? (spend && spend > 0 ? p.sales_revenue / spend : null)

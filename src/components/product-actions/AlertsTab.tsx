@@ -18,7 +18,7 @@ const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
 import { isRecrawl } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
-import { buildAlerts, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -32,7 +32,7 @@ async function loadWindow(from: string, to: string) {
   const res = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
   const json = await res.json()
   if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
-  return json as { products: WindowProduct[]; stores: StoreWindow[]; errors?: string[] }
+  return json as { products: WindowProduct[]; stores: StoreWindow[]; errors?: string[]; incomplete_sales?: string[] }
 }
 
 function shopifyLink(a: Alert) {
@@ -316,16 +316,18 @@ export function AlertsTab() {
           const at = li.readAt.get(l.store)
           return !!at && ch.some((c) => c.store === l.store && c.product_id === String(l.id) && c.kind === "title" && c.at > at)
         }
-        const built = buildAlerts({ d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch })
+        // Half the sales = no advice: a store Shopify didn't answer fully for waits (owner, 19 Dec 2026)
+        const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90], d30.stores.map((s) => s.store))
+        const built = buildAlerts({ incomplete, d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch })
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch, d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store)))])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store)))])
         // Only products that are live (a drafted one isn't waiting for anything)
         const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
         setWaitingRows(waitingPrices(pr.suggestions || [], signOf).filter((w) => liveNow.has(waitKey(w.store, w.product)) || !li.some((l) => l.store === w.store)))
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
-        setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
+        setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders "))])
         setError(null)
       })
       .catch((e: unknown) => {
@@ -424,7 +426,7 @@ export function AlertsTab() {
 
       {error && <Notice tone="error">Could not load product data: {error}.</Notice>}
       {warnings.length > 0 && (
-        <Notice tone="warning">Some data did not load, so some alerts may be missing: {warnings.join("; ")}</Notice>
+        <Notice tone="warning">Some data did not load, so some alerts may be missing. {warnings.join(" ")}</Notice>
       )}
 
       <div id="alert-list" />

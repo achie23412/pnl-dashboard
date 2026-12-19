@@ -8,7 +8,7 @@ import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
 
-export const maxDuration = 30
+export const maxDuration = 60
 
 interface CatalogProduct {
   product_name: string
@@ -502,10 +502,13 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
 // The catalog behind this (Shopify orders, Windsor spend, ShipGoods, quote sheet) takes ~8 s and
 // only changes with the daily data, so the suggestions are saved for 30 minutes. The cookie is part
 // of the key because the catalog route needs the logged-in session.
+// A store whose Shopify sales are incomplete gets no price advice (a seller would look like "no sales" and jump straight to
+// its new price). That answer isn't saved, so the next page load tries again (owner, 19 Dec 2026).
+class Incomplete { constructor(public value: { suggestions: PriceSuggestion[]; duplicates: ReturnType<typeof bestsellerDuplicates>; period: unknown }) {} }
 const cachedSuggestions = unstable_cache(
   async (origin: string, cookie: string) => {
     const catalogRes = await fetch(`${origin}/api/product-catalog?store=all`, {
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(50000),
       headers: { cookie },
       cache: "no-store",
     })
@@ -521,9 +524,13 @@ const cachedSuggestions = unstable_cache(
     const { rows: quotedRows } = await loadUsadropPrices()
     const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
-    return { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp]), duplicates: bestsellerDuplicates(products, fx), period: catalog.period }
+    const skip = new Set<string>(catalog.incomplete_sales || [])
+    const all = (x: { store: string }) => !skip.has(x.store)
+    const out = { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp]).filter(all), duplicates: bestsellerDuplicates(products, fx).filter(all), period: catalog.period }
+    if (skip.size) throw new Incomplete(out)
+    return out
   },
-  ["price-suggestions-v19"], // v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
+  ["price-suggestions-v20"], // v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -533,7 +540,7 @@ export async function GET(req: NextRequest) {
   try {
     // Only the session cookie, so other cookies don't split the cache
     const session = req.cookies.get(SESSION_COOKIE)?.value
-    const base = await cachedSuggestions(origin, session ? `${SESSION_COOKIE}=${session}` : "")
+    const base = await cachedSuggestions(origin, session ? `${SESSION_COOKIE}=${session}` : "").catch((e) => { if (e instanceof Incomplete) return e.value; throw e })
     const suggestions: PriceSuggestion[] = base.suggestions.map((s) => ({ ...s }))
     const catalog = { period: base.period }
 

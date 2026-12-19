@@ -8,7 +8,7 @@ import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { checkLadder, catalogUnits, stepDates, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
 
-export const maxDuration = 30
+export const maxDuration = 60
 
 /*
   Supabase migration — run once in SQL editor:
@@ -66,7 +66,7 @@ async function fetchCatalog(
 ): Promise<{ products: CatalogProduct[]; period_days: number }> {
   try {
     const res = await fetch(`${origin}/api/product-catalog?store=all`, {
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(50000),
       headers: { cookie },
       cache: "no-store",
     })

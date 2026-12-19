@@ -10,7 +10,7 @@ import { More } from "@/components/Section"
 import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { useLiveReload } from "@/lib/live"
-import { buildAlerts, productStatuses, alertState, LIFE_FROM, type AlertInput, type PriceChangeInput, type ProductFacts } from "@/lib/product-alerts"
+import { buildAlerts, incompleteStores, incompleteText, productStatuses, alertState, LIFE_FROM, type AlertInput, type PriceChangeInput, type ProductFacts } from "@/lib/product-alerts"
 import { useChangeFacts, PriorityCell, whenByRoom, PRIORITY_HELP } from "@/components/ChangePriority"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 
@@ -81,7 +81,7 @@ async function loadWindow(from: string, to: string) {
   const res = await fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`)
   const json = await res.json()
   if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
-  return json as { products: CatalogProduct[]; stores: StoreSummary[]; errors?: string[] }
+  return json as { products: CatalogProduct[]; stores: StoreSummary[]; errors?: string[]; incomplete_sales?: string[] }
 }
 
 // Same rules and same answer as Product Alerts (shared in lib/product-alerts). An alert marked
@@ -169,10 +169,11 @@ export function RulesTab() {
       fetch("/api/product-actions/changes?days=30", { cache: "no-store" }).then((r) => r.json()).then((j) => (j.rows || []) as PriceChangeInput[]).catch(() => [] as PriceChangeInput[]),
     ])
       .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges]) => {
-        const extra = { life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges } as unknown as Partial<AlertInput>
+        const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90], d30.stores.map((s) => s.store))
+        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges } as unknown as Partial<AlertInput>
         const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips, extra)
         setProducts(rated)
-        setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
+        setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders "))])
       })
       .catch((e: unknown) => {
         if (!silent) setError(e instanceof Error ? e.message : String(e))
@@ -300,7 +301,7 @@ export function RulesTab() {
 
       {error && <Notice tone="error">Could not load product data: {error}.</Notice>}
       {warnings.length > 0 && (
-        <Notice tone="warning">Some data did not load, so some statuses may be wrong or missing: {warnings.join("; ")}</Notice>
+        <Notice tone="warning">Some data did not load, so some statuses may be missing. {warnings.join(" ")}</Notice>
       )}
 
       {loading ? (

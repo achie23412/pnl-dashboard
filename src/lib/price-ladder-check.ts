@@ -52,6 +52,7 @@ export function catalogUnits(origin: string, headers: Record<string, string>): U
       }).then(async (r) => {
         if (!r.ok) return null
         const d = await r.json()
+        if ((d.incomplete_sales || []).includes(store)) return null // half the orders would look like a drop (or a rise)
         const m = new Map<string, number>()
         for (const p of (d.products || []) as { product_name: string; store: string; units_sold: number }[]) {
           if (p.store === store) m.set(p.product_name, (m.get(p.product_name) || 0) + (Number(p.units_sold) || 0))

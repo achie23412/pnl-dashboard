@@ -16,6 +16,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
 import { fetchUsadropQuotes, usadropQuoteForHandle } from "@/lib/usadrop-cogs"
 import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
+import { shopifyOrdersPage } from "@/lib/shopify-orders"
 
 export const maxDuration = 60
 
@@ -327,21 +328,16 @@ async function fetchShipgoodsData(dateFrom: string, dateTo: string): Promise<Shi
   return { cogsByStore, cogsByIdByStore, salesByStore, error: errors.length > 0 ? errors.join("; ") : null }
 }
 
-async function fetchShopifySales(domain: string, token: string, dateFrom: string, dateTo: string): Promise<SalesMap> {
+// complete = every order of the period was read
+async function fetchShopifySales(domain: string, token: string, dateFrom: string, dateTo: string, deadline: number): Promise<{ sales: SalesMap; complete: boolean }> {
   const sales: SalesMap = new Map()
 
   let url: string | null = `https://${domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${dateFrom}T00:00:00Z&created_at_max=${dateTo}T23:59:59Z&limit=250&fields=id,created_at,line_items,cancelled_at,financial_status`
   let pages = 0
 
-  while (url && pages < 10) {
+  while (url && pages < 24) {
     pages++
-    const res: Response = await fetch(url, {
-      headers: { "X-Shopify-Access-Token": token },
-      signal: AbortSignal.timeout(15000),
-    })
-
-    if (!res.ok) throw new Error(`Shopify orders HTTP ${res.status}`)
-
+    const res: Response = await shopifyOrdersPage(url, token, deadline)
     const data = await res.json()
     const orders: ShopifyOrder[] = data.orders || []
 
@@ -362,7 +358,7 @@ async function fetchShopifySales(domain: string, token: string, dateFrom: string
     url = nextMatch ? nextMatch[1] : null
   }
 
-  return sales
+  return { sales, complete: !url }
 }
 
 interface CatalogProduct {
@@ -468,10 +464,11 @@ function findShipgoodsCogs(
 interface StoreBuildResult {
   products: CatalogProduct[]
   salesSource: "shopify" | "shipgoods" | "none"
+  salesComplete: boolean // false = Shopify didn't give every order of the period: no draft or price advice on these numbers
   errors: string[]
 }
 
-async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreContext, dateFrom: string, dateTo: string): Promise<StoreBuildResult> {
+async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreContext, dateFrom: string, dateTo: string, deadline: number): Promise<StoreBuildResult> {
   const errors: string[] = []
   const cogsProducts = await fetchCogsProducts(store)
   const sgKey = shipgoodsStoreKey(store)
@@ -483,12 +480,16 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
   let sales: SalesMap = new Map()
   let salesSource: StoreBuildResult["salesSource"] = "none"
   const shopifyConfig = SHOPIFY_STORES[store]
+  let salesComplete = !shopifyConfig
   if (shopifyConfig) {
     try {
       const token = await getShopifyToken(shopifyConfig.domain, shopifyConfig.envKey)
       if (token) {
-        sales = await fetchShopifySales(shopifyConfig.domain, token, dateFrom, dateTo)
+        const read = await fetchShopifySales(shopifyConfig.domain, token, dateFrom, dateTo, deadline)
+        sales = read.sales
+        salesComplete = read.complete
         salesSource = "shopify"
+        if (!read.complete) errors.push(`${store}: only part of the Shopify orders could be read`)
       } else {
         errors.push(`${store}: no Shopify token (${shopifyConfig.envKey} or client credentials)`)
       }
@@ -723,7 +724,7 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
     }
   }
 
-  return { products: catalog, salesSource, errors }
+  return { products: catalog, salesSource, salesComplete, errors }
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -764,6 +765,7 @@ interface StoreSummary {
 }
 
 async function buildResponse(req: Request) {
+  const deadline = Date.now() + 42_000 // last moment to ask Shopify again (the whole answer must fit in 60 s)
   const { searchParams } = new URL(req.url)
   const store = searchParams.get("store")
 
@@ -875,15 +877,19 @@ async function buildResponse(req: Request) {
   const salesSources: Record<string, StoreBuildResult["salesSource"]> = {}
   const stores: StoreSummary[] = []
 
+  const incompleteSales: string[] = [] // stores whose Shopify sales of this period aren't complete
+
   const contexts = storeNames.map(ctxFor)
-  const results = await Promise.allSettled(storeNames.map((s, i) => buildStoreProducts(s, sg, contexts[i], dateFrom, dateTo)))
+  const results = await Promise.allSettled(storeNames.map((s, i) => buildStoreProducts(s, sg, contexts[i], dateFrom, dateTo, deadline)))
   results.forEach((r, i) => {
     const s = storeNames[i]
     const ctx = contexts[i]
     if (r.status !== "fulfilled") {
       errors.push(`${s}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`)
+      incompleteSales.push(s)
       return
     }
+    if (!r.value.salesComplete) incompleteSales.push(s)
     const products = r.value.products
     errors.push(...r.value.errors)
     salesSources[s] = r.value.salesSource
@@ -1044,6 +1050,7 @@ async function buildResponse(req: Request) {
       : null,
     period: { from: dateFrom, to: dateTo },
     sales_sources: salesSources,
+    incomplete_sales: incompleteSales,
     errors,
     generated_at: new Date().toISOString(),
   }, { headers: { "Cache-Control": cacheHeader } })
@@ -1061,9 +1068,11 @@ const cachedCatalog = unstable_cache(
     // Failed requests are not saved. A partial result (e.g. ShipGoods slow) is: it lists its
     // errors, and the cache refreshes it in the background after 15 minutes.
     if (res.status !== 200) throw new NotCached(res.status, body)
+    // Shopify was too busy for a store's orders: never saved, so the last complete copy stays (owner, 19 Dec 2026)
+    if (body.incomplete_sales?.length && (body.errors || []).some((e: string) => /: Shopify orders /.test(e) && !/HTTP 40[0-4]/.test(e))) throw new NotCached(200, body)
     return body
   },
-  ["product-catalog-v4"],
+  ["product-catalog-v5"], // v5: complete Shopify sales only, incomplete_sales per store
   { revalidate: 900, tags: ["product-catalog"] },
 )
 
