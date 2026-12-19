@@ -16,7 +16,7 @@ export async function liveTitles(stores: string[]): Promise<{ store: string; tit
       try {
         const res = await fetch(`https://${domain}/products.json?limit=250&page=${page}`, {
           headers: { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard)" },
-          next: { revalidate: 900 },
+          cache: "no-store", // a page over 2 MB froze in the saved copy: see store-products.ts
         })
         if (!res.ok) break
         const batch: { title: string; product_type: string }[] = (await res.json()).products || []

@@ -65,7 +65,7 @@ async function storeProducts(domain: string): Promise<Map<string, Live>> {
     for (let page = 1; page <= 40; page++) {
       const res = await fetch(`https://${domain}/products.json?limit=250&page=${page}`, {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard)" },
-        next: { revalidate: 900 },
+        cache: "no-store", // a page over 2 MB froze in the saved copy: see store-products.ts
         signal: AbortSignal.timeout(15000),
       })
       if (!res.ok) break

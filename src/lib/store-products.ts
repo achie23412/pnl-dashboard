@@ -28,8 +28,9 @@ export async function fetchStore(store: string, domain: string): Promise<{ produ
     for (let page = 1; page <= 40; page++) {
       const res = await fetch(`https://${domain}/products.json?limit=250&page=${page}`, {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard)" },
-        // 15 min cache, keeps us under Shopify's rate limit. Tagged so an applied Product Action refreshes it at once.
-        next: { revalidate: 900, tags: ["listings"] },
+        // Never from the saved copy (19 Dec 2026): Vercel can't save a page over 2 MB, so once a store's second page grew past
+        // that, the last small copy was served for days (S&A from 17 Dec: 35 products missing, old prices)
+        cache: "no-store",
       })
       if (!res.ok) return { products, error: `${store}: feed returned ${res.status}` }
       // When Shopify really sent this page (a cached copy keeps Shopify's own Date header): a fix applied after this

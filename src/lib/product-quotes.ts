@@ -221,7 +221,7 @@ export async function fetchLiveProducts(store: string): Promise<{ products: Live
     for (let page = 1; page <= 40; page++) {
       const res = await fetch(`https://${domain}/products.json?limit=250&page=${page}`, {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; pnl-dashboard)" },
-        next: { revalidate: 900 },
+        cache: "no-store", // a page over 2 MB froze in the saved copy: see store-products.ts
       })
       if (!res.ok) return { products, error: `${store}: feed returned ${res.status}` }
       const batch = ((await res.json()).products || []) as { id: number; title: string; handle: string; images: { src: string }[]; variants: { title: string; price: string; compare_at_price: string | null }[] }[]
