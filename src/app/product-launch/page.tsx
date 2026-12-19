@@ -36,7 +36,7 @@ import { SelectionBar } from "@/components/Section"
 import { type Job } from "@/components/ListingWorkflow"
 import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { rankLaunch, byRank } from "@/lib/launch-rank"
+import { rankLaunch, byRank, mixedByRank } from "@/lib/launch-rank"
 import { near495 } from "@/lib/sale-cap"
 import type { MixProduct } from "@/lib/sales-mix"
 import type { CategorySeason } from "@/lib/season-keywords"
@@ -160,7 +160,8 @@ export default function ProductLaunchPage() {
     // Ranked best first (Product Ideas × own sales of the type × season)
     const ranks = rankLaunch({ store, items: open.map((j) => ({ id: j.id, title: titleOf(j), idea: j.idea })), catalog: rankData?.catalog ?? null, seasons: rankData?.seasons[store] ?? null })
     const sorted = open.slice().sort(byRank(ranks))
-    const ready = sorted.filter((j) => stepOf(j) === "ready")
+    // Ready: best first, mixed by type so the day's 10 aren't all one type (owner, 19 Dec 2026)
+    const ready = mixedByRank(sorted.filter((j) => stepOf(j) === "ready"), ranks)
     const coming = ORDER.filter((st) => st !== "ready").map((st) => ({ step: st, jobs: sorted.filter((j) => stepOf(j) === st) })).filter((g) => g.jobs.length)
     const lastPlanned = items.map((i) => i.date).filter((d) => d >= today).sort().pop() || null
     // A batch planned now can't be live today: the next batch is needed from the first empty day from tomorrow on
@@ -610,7 +611,7 @@ export default function ProductLaunchPage() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold" style={{ background: "rgba(48,209,88,0.2)", color: "#30d158" }}>7</span>
                 <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
-                <span className="text-[12px]" style={{ color: "var(--text-muted)" }} title="Best first: Product Ideas score × what sells in that store × season. Hover a tag for the numbers.">
+                <span className="text-[12px]" style={{ color: "var(--text-muted)" }} title={"Best first: Product Ideas score × this store's own results for the type (ROAS, what sells) × season. Hover a tag for the numbers.\nMixed: each next product of a type that's already higher up counts ×0.6 per earlier one, so the day's 10 spread over types."}>
                   {!s.left ? (s.feedCapped ? `The feed's ${s.room?.hardPct}% max is reached today. The next ones can go tomorrow.` : `Today's ${limit} are live. The next ones can go tomorrow.`) : `best first · max ${s.left} today${s.feedCapped ? " (feed max)" : ""}`}
                 </span>
               </div>

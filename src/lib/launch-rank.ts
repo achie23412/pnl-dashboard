@@ -4,15 +4,20 @@
 //  - the product idea (Product Ideas): commercial × evidence score, high priority ×1.5. Evidence = competitors selling
 //    it, best-seller collections, repeat sightings; commercial = launch timing, gap in our catalogue, market fit.
 //  - the store's own Google results for this product type, last 30 days (from €20 spend): ROAS ≥ 2.5 ×1.4,
-//    spend without a sale ×0.5, ROAS under 1.8 ×0.8 (OAK Google Ads SOP thresholds, as the planner)
+//    ROAS under 1.8 ×0.5, spend without a sale ×0.4 (OAK Google Ads SOP thresholds: 2.5 target, under 1.8 excluded).
+//    Was ×0.8 / ×0.5 (as the planner): season's ×1.6 then put types this store loses money on above types that sell
+//    (owner, 19 Dec 2026: "fix the most optimal ranking"; S&A tops at ROAS 1.3 above a jumper that sells)
 //  - what sells in the store: this gender + type's share of the store's units sold, last 30 days (sellsBoost ×1 to ×1.9,
 //    from 3 units)
 //  - season timing in the store's market (Seasons page: starts next month ×1.6, in season ×1.4, at peak ×0.7,
 //    off-season ×0.4, ending ×0.3)
+//  - then mixed (lib/launch-mix.ts): the next product of a type already higher up counts ×0.6 per earlier one, so the
+//    day's 10 aren't all jackets (owner, 19 Dec 2026: "still mix and match")
 // Missing data is left out, never guessed: a product without a Product Ideas record has no idea score and is ranked
 // after the ones that have one (by the other signals).
 import { salesMix, sellsBoost, productCategory, productGender, GENDER_LABEL, type MixProduct, type MixGender } from "@/lib/sales-mix"
 import { seasonWeight, type CategorySeason } from "@/lib/season-keywords"
+import { mixOrder } from "@/lib/launch-mix"
 
 export type LaunchIdea = {
   id: number; priority: "high" | "medium" | "low" | null; priority_reason: string | null
@@ -20,7 +25,7 @@ export type LaunchIdea = {
   category: string | null; gender: string | null; launch_by: string | null
 }
 // tag = the short word shown on Product Launch; text + tip = the numbers on hover
-export type LaunchRank = { idea: number | null; mult: number; score: number; why: { tag: string; text: string; tone: "up" | "down" | "flat"; tip?: string }[] }
+export type LaunchRank = { idea: number | null; mult: number; score: number; category: string; why: { tag: string; text: string; tone: "up" | "down" | "flat"; tip?: string }[] }
 
 const TARGET_ROAS = 2.5
 const x = (n: number) => `×${n.toFixed(1).replace(/\.0$/, "")}`
@@ -55,8 +60,8 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
     if (ow && ow.spend >= 20) {
       const roas = ow.spend > 0 ? ow.revenue / ow.spend : null
       if (roas != null && roas >= TARGET_ROAS) { mult *= 1.4; why.push({ tag: "Good ROAS here", text: `${category}: ROAS ${roas.toFixed(1)} here ${x(1.4)}`, tone: "up", tip: `Your Google results for ${category.toLowerCase()} in ${a.store}, last 30 days: ROAS ${roas.toFixed(2)} (target ${TARGET_ROAS})` }) }
-      else if (ow.revenue === 0) { mult *= 0.5; why.push({ tag: "No sales here", text: `${category}: €${Math.round(ow.spend)} spent, no sales ${x(0.5)}`, tone: "down", tip: `Last 30 days in ${a.store}` }) }
-      else if (roas != null && roas < 1.8) { mult *= 0.8; why.push({ tag: "Low ROAS here", text: `${category}: ROAS ${roas.toFixed(1)} here ${x(0.8)}`, tone: "down", tip: `Last 30 days in ${a.store}: under 1.8` }) }
+      else if (ow.revenue === 0) { mult *= 0.4; why.push({ tag: "No sales here", text: `${category}: €${Math.round(ow.spend)} spent, no sales ${x(0.4)}`, tone: "down", tip: `Last 30 days in ${a.store}` }) }
+      else if (roas != null && roas < 1.8) { mult *= 0.5; why.push({ tag: "Low ROAS here", text: `${category}: ROAS ${roas.toFixed(1)} here ${x(0.5)}`, tone: "down", tip: `Last 30 days in ${a.store}: under 1.8, the SOP's exclude line` }) }
     }
     const sold = mixRow.get(`${g}|${category}`)
     const boost = sellsBoost(sold)
@@ -66,7 +71,7 @@ export function rankLaunch(a: { store: string; items: { id: number; title: strin
       mult *= sw.mult
       if (sw.mult !== 1) why.push({ tag: sw.mult >= 1.6 ? "Season starts soon" : sw.mult > 1 ? "In season" : sw.mult >= 0.7 ? "Season at peak" : sw.mult >= 0.4 ? "Off-season" : "Season ending", text: `Season: ${sw.why} ${x(sw.mult)}`, tone: sw.mult > 1 ? "up" : "down", tip: `${category} in ${a.store}'s market (Seasons page)` })
     }
-    out.set(it.id, { idea, mult, score: (idea ?? 0) * mult, why })
+    out.set(it.id, { idea, mult, score: (idea ?? 0) * mult, category, why })
   }
   return out
 }
@@ -79,4 +84,14 @@ export function byRank(r: Map<number, LaunchRank>) {
     if ((x1.idea == null) !== (y1.idea == null)) return x1.idea == null ? 1 : -1
     return y1.score - x1.score || y1.mult - x1.mult || a.id - b.id
   }
+}
+
+// Best first and mixed: sorted by byRank, then the products with an idea score are mixed by type on score, and after
+// them the ones without, mixed on the other signals
+export function mixedByRank<T extends { id: number }>(list: T[], r: Map<number, LaunchRank>): T[] {
+  const sorted = list.slice().sort(byRank(r))
+  const type = (t: T) => r.get(t.id)?.category || "Other"
+  const withIdea = sorted.filter((t) => r.get(t.id)?.idea != null)
+  const without = sorted.filter((t) => r.get(t.id)?.idea == null)
+  return [...mixOrder(withIdea, (t) => r.get(t.id)!.score, type), ...mixOrder(without, (t) => r.get(t.id)?.mult ?? 0, type)]
 }
