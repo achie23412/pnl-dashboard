@@ -243,12 +243,11 @@ export function PricesTab() {
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-          <table id="suggestions-table" className="w-full text-[12.5px]">
+          <table id="suggestions-table" className="w-full text-[12.5px] table-tight">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`} title={PRIORITY_HELP}>Do first</th>
                 <th className={`${TH} text-left`}>Product</th>
-                <th className={`${TH} text-left`}>Store</th>
                 <th className={`${TH} text-left`}>Rule</th>
                 <th className={`${TH} text-right`}>Price now</th>
                 <th className={`${TH} text-right`}>New price</th>
@@ -286,9 +285,10 @@ export function PricesTab() {
                     </td>
                     <td className={TD}>
                       <div className="flex items-center gap-2">
-                        <Badge tone={pb.tone}>{pb.label}</Badge>
-                        <ProductLink store={s.store} name={s.product_name} maxWidth={220} />
+                        {s.priority === "high" && <Badge tone={pb.tone}>{pb.label}</Badge>}
+                        <ProductLink store={s.store} name={s.product_name} maxWidth={260} />
                       </div>
+                      <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(s.store)}</div>
                       {isExpanded && (
                         <div className="mt-2 p-2 rounded-lg text-[11.5px] leading-relaxed" style={{ background: "rgba(255,255,255,0.02)", color: "var(--text-muted)" }}>
                           <div className="mb-1">{s.reason}</div>
@@ -345,20 +345,16 @@ export function PricesTab() {
                         </div>
                       )}
                     </td>
-                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(s.store)}</td>
                     <td className={TD}>
-                      <Badge tone={ruleTone}>{s.rule}</Badge>
+                      {ruleTone === "red" ? <Badge tone="red">{s.rule}</Badge> : <span className="text-[12px] whitespace-nowrap" style={{ color: "var(--text-muted)" }}>{s.rule}</span>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{money(s.current_price, s.store)}</td>
-                    <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: s.change_pct > 0 ? "var(--green)" : "var(--blue)" }}>
+                    <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}
+                      title={[s.compare_at_note, s.steps_info].filter(Boolean).join("\n") || undefined}>
                       {money(s.suggested_price, s.store)}
-                      {s.compare_at_note && (
-                        <div className="text-[9.5px] font-normal" style={{ color: s.compare_at_now && !s.compare_at_new ? "#fbbf24" : "var(--text-dim)" }} title={s.compare_at_note}>
-                          {!s.compare_at_now ? "no compare-at" : s.compare_at_new ? `was ${money(s.compare_at_new, s.store)} (keep)` : `clear was ${money(s.compare_at_now, s.store)}`}
-                        </div>
-                      )}
-                      {s.steps_info && (
-                        <div className="text-[9.5px] font-normal" style={{ color: "var(--text-dim)" }}>{s.steps_info}</div>
+                      {/* Only a "was" price that has to go stays in view; steps and compare-at are in the hover and the opened row */}
+                      {s.compare_at_note && s.compare_at_now && !s.compare_at_new && (
+                        <div className="text-[10px] font-normal" style={{ color: "var(--orange)" }}>{`clear was ${money(s.compare_at_now, s.store)}`}</div>
                       )}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: s.change_pct > 0 ? "var(--green)" : "var(--blue)" }}>

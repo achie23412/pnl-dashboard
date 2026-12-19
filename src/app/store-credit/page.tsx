@@ -11,7 +11,7 @@ import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { Panel, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY } from "@/lib/currency"
-import { PICK_REASONS, GOODWILL_LADDER, reasonLabel, money, type CsStoreCredit, type OrderLookup } from "@/lib/cs-log"
+import { reasonShort, PICK_REASONS, GOODWILL_LADDER, money, type CsStoreCredit, type OrderLookup } from "@/lib/cs-log"
 
 const STORES = Object.keys(SHOPIFY_STORES)
 const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
@@ -192,8 +192,7 @@ export default function StoreCreditPage() {
       breadcrumb="Customer Service → Store Credit"
       description="Store credit we gave instead of a refund. 1. Make the credit (gift card or code) in Shopify. 2. Log it here."
       stats={[
-        { label: "Logged (last 30 days)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length) },
-        { label: "Value given (last 30 days)", value: loading ? "—" : sumBy(rows.filter((r) => r.issue_date >= since)) },
+        { label: "Logged (last 30 days)", value: loading ? "—" : String(rows.filter((r) => r.issue_date >= since).length), sub: loading ? undefined : sumBy(rows.filter((r) => r.issue_date >= since)) },
         { label: "Not used yet", value: loading ? "—" : String(open.length), sub: loading ? undefined : sumBy(open) },
         { label: "Used", value: loading ? "—" : String(rows.filter((r) => r.status === "used").length) },
       ]}
@@ -284,7 +283,7 @@ export default function StoreCreditPage() {
         </EmptyState>
       ) : (
         <Panel pad={false}>
-          <table className="w-full">
+          <table className="w-full table-tight">
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Date</th>
@@ -302,14 +301,14 @@ export default function StoreCreditPage() {
             <tbody>
               {filtered.map((r) => (
                 <tr key={r.id} className="row-hover" style={ROW_BORDER}>
-                  <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.issue_date)}</td>
-                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
+                  <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text)" }}>{fmtDay(r.issue_date)}</td>
+                  <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
                   <td className={TD} style={{ color: "var(--text)" }}>{r.order_number || "—"}</td>
-                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.customer_email || "—"}</td>
-                  <td className={TD} style={{ color: "var(--text)" }} title={r.reason_note || undefined}>{reasonLabel(r.reason)}</td>
+                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}><div className="truncate max-w-[170px]" title={r.customer_email || undefined}>{r.customer_email || "—"}</div></td>
+                  <td className={TD} style={{ color: "var(--text)" }} title={r.reason_note || undefined}>{reasonShort(r.reason)}</td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.percentage != null ? `${r.percentage}%` : "—"}</td>
                   <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>{money(Number(r.amount), r.currency)}</td>
-                  <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.code || "—"}</td>
+                  <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.code || "—"}</td>
                   <td className={TD}>
                     <PillSelect
                       value={r.status}

@@ -636,7 +636,7 @@ export default function WorkflowsPage() {
         <>
           <Panel title="Team workflows (workers use): do these in order" pad={false} className="mb-4">
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full table-stack">
                 <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Task and steps</th><th className={`${TH} text-left`}>When</th><th className={`${TH} text-left`}>Slack / who to tell</th></tr></thead>
                 <tbody>
                   {TEAM.map((w) => (
@@ -668,7 +668,7 @@ export default function WorkflowsPage() {
               </More>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full table-steps">
                 <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Email</th><th className={`${TH} text-left`}>AI (Commslayer)</th><th className={`${TH} text-left`}>Steps</th><th className={`${TH} text-left`}>Slack / who to tell</th></tr></thead>
                 <tbody>
                   {MAIL.map((m) => (
@@ -690,7 +690,7 @@ export default function WorkflowsPage() {
           <Panel title="Customer support: the full handbook" sub={<>Google stores (Susan & Allen, Carter & Collins, Walsh & Farley). Order of importance: the law first, then the store's published policy, then optional goodwill. Email templates (IDs like C1-transit, D2-S1): <a href={PLAYBOOK_URL} target="_blank" rel="noreferrer" className="font-semibold hover:underline" style={{ color: "#64b5ff" }}>CS playbook → Email templates</a>.</>} pad={false} className="mb-4">
             <div style={{ padding: "0 var(--space-card) 6px" }} className="text-[12.5px] font-semibold"><span style={{ color: "var(--text)" }}>1. What each store promises</span> <span className="font-normal" style={{ color: "var(--text-dim)" }}>(you may give more, never less)</span></div>
             <div className="overflow-x-auto mb-3">
-              <table className="w-full">
+              <table className="w-full table-steps">
                 <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Policy</th><th className={`${TH} text-left`}>Susan & Allen (US)</th><th className={`${TH} text-left`}>Carter & Collins (UK)</th><th className={`${TH} text-left`}>Walsh & Farley (IE)</th></tr></thead>
                 <tbody>
                   {CS_POLICY.map((r) => (
@@ -713,7 +713,7 @@ export default function WorkflowsPage() {
             </div>
             <div style={{ padding: "0 var(--space-card) 6px" }} className="text-[12.5px] font-semibold"><span style={{ color: "var(--text)" }}>3. What to do per question</span> <span className="font-normal" style={{ color: "var(--text-dim)" }}>(→ = then, after the customer's reply or a check · the codes are the email templates)</span></div>
             <div className="overflow-x-auto mb-3">
-              <table className="w-full">
+              <table className="w-full table-steps">
                 <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Customer asks</th><th className={`${TH} text-left`}>Check first</th><th className={`${TH} text-left`}>What you do</th><th className={`${TH} text-left`}>Done when</th></tr></thead>
                 <tbody>
                   {CS_FLOWS.map((g) => (
@@ -743,7 +743,7 @@ export default function WorkflowsPage() {
           <SlackThreadsPanel title="Old Slack threads (before the case system)" />
           <Panel title="Slack channels: how each chat works (SOP)" sub="One message per order (or product), every reply in its thread. Angel posts customer problems herself: order number · store – problem, like on WhatsApp. The bot posts only its automatic checks (no tracking after 3 days, stuck tracking, address errors, high cost, best sellers) and updates its own message when tracking appears. USAdrop = #usadrop-… (Google stores), ShipGoods = same name without usadrop- (Lumé). 8 chats each, no others. No emojis." right={<PinnedButton />} pad={false} className="mb-4">
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full table-steps">
                 <thead>
                   <tr style={{ color: "var(--text-dim)" }}>
                     <th className={`${TH} text-left`}>Channel</th>
@@ -788,7 +788,7 @@ export default function WorkflowsPage() {
           <div id="automatic-jobs" />
           <Panel title="Automatic jobs (the dashboard does these by itself)" pad={false} className="mb-4">
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full table-steps">
                 <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Job</th><th className={`${TH} text-left`}>When it runs</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-left`}>Last result</th></tr></thead>
                 <tbody>
                   {rows.map((w) => (

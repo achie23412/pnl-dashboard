@@ -4,6 +4,7 @@
 import { useState } from "react"
 import { Area, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid } from "recharts"
 import { DeltaPill, Panel } from "@/components/ui"
+import { SlidingTabs } from "@/components/motion"
 
 export type TrendMetric = "profit" | "revenue" | "spend"
 export type TrendDay = { date: string; profit: number; revenue: number; spend: number; orders: number }
@@ -71,21 +72,7 @@ export function TrendCard({
   const split = splits[metric]
 
   const tabs = (
-    <div className="inline-flex gap-0.5 p-[3px] rounded-full" style={{ background: "rgba(118,118,128,0.24)" }} role="tablist" aria-label="Number on the chart">
-      {METRICS.map((x) => (
-        <button
-          key={x.key}
-          type="button"
-          role="tab"
-          aria-selected={metric === x.key}
-          onClick={() => setMetric(x.key)}
-          className="px-3 py-[5px] rounded-full text-[12.5px] font-medium transition-colors duration-150"
-          style={{ background: metric === x.key ? "rgba(255,255,255,0.92)" : "transparent", color: metric === x.key ? "#0b0b0d" : "var(--text-muted)" }}
-        >
-          {x.label}
-        </button>
-      ))}
-    </div>
+    <SlidingTabs label="Number on the chart" value={metric} onChange={setMetric} tabs={METRICS.map((x) => ({ value: x.key, label: x.label }))} />
   )
 
   return (

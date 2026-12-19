@@ -7,7 +7,7 @@ import { TodoPanel } from "@/components/TodoPanel"
 export default function TodosPage() {
   return (
     <PageShell title="To-do" breadcrumb="Home → To-do">
-      <TodoPanel />
+      <TodoPanel progress />
     </PageShell>
   )
 }

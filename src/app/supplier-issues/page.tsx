@@ -15,6 +15,7 @@ import { More } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, oosTemplate, hasSimilar, OOS_TEXT, OOS_UNDO, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
+import { SlidingTabs } from "@/components/motion"
 
 type Product = { id: string; title: string; handle?: string; image: string | null; variants: string[] }
 type Tone = "red" | "amber" | "green" | "grey" | "blue"
@@ -169,7 +170,7 @@ export default function SupplierIssuesPage() {
                 const last = it.messages[it.messages.length - 1]
                 return (
                   <Fragment key={it.id}>
-                    <tr style={{ ...ROW_BORDER, background: open ? "rgba(255,255,255,0.03)" : it.status === mine ? "rgba(240,163,94,0.04)" : undefined }} className="row-hover cursor-pointer" onClick={() => setOpenId(open ? null : it.id)}>
+                    <tr style={{ ...ROW_BORDER, background: open ? "rgba(255,255,255,0.03)" : undefined }} className="row-hover cursor-pointer" onClick={() => setOpenId(open ? null : it.id)}>
                       <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text-dim)" }}>{day(it.created_at)}</td>
                       <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{storeLabel(it.store)}</td>
                       <td className={TD} style={{ minWidth: 260 }}>
@@ -335,7 +336,7 @@ function NewIssue({ onDone }: { onDone: (it: SupplierIssue) => void }) {
           <div className="mt-1"><PillSelect fullWidth value={problem} onChange={setProblem} options={[...PROBLEMS]} /></div>
         </label>
         {problem === "Out of stock" && (
-          <div className="md:col-span-2 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text)" }}>
+          <div className="md:col-span-2 callout text-[12.5px]">
             <b>Out of stock on an order:</b> tick the colour/size that is out of stock (type &ldquo;all&rdquo; if the whole product is out), add a <b>similar item</b> (photos and/or 1688 link, with its price in the comments) and write if it will be back soon. <b>Don&apos;t ship anything until Keano says yes</b>: Keano asks the customer first.
           </div>
         )}
@@ -384,7 +385,7 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
   return (
     <>
     {rejected && (
-      <div className="mb-3 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(244,67,54,0.08)", border: "1px solid rgba(244,67,54,0.35)", color: "var(--text)" }}>
+      <div className="mb-3 callout text-[12.5px]" style={{ color: "var(--text)" }}>
         <b style={{ color: "var(--red)" }}>Rejected.</b>{reason ? <> Keano: &ldquo;{reason}&rdquo;</> : null}{" "}
         {isOwner
           ? "Waiting for USAdrop's new option; it comes back to you to decide again."
@@ -509,7 +510,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
     if (j.asked) setAsked(j.asked)
     if (j.issue) onIssue(j.issue)
   }
-  const box = { background: "rgba(255,159,10,0.06)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text)" }
+  const box = { color: "var(--text)" }
   const now = step === "asked" ? "Keano is asking the customer. Hold the order."
     : step === "similar" ? "The customer took the similar item: USAdrop ships it."
     : step === "other" ? "The customer picked another product: USAdrop says stock and price, then Keano approves."
@@ -521,10 +522,10 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
       : step === "other" ? <>The customer picked another product (link in the messages). <b>Reply with stock and price</b>; don&apos;t ship it until Keano says yes.</>
       : step === "refund" ? <>The customer wants a refund: <b>cancel this order and don&apos;t ship it</b>. If you already billed it, take it off the next invoice. Then click Mark handled.</>
       : <>Add a <b>similar item</b> (Alternative photos and/or the 1688 link, price in a message). <b>Don&apos;t ship anything</b> until Keano says yes: Keano asks the customer first.</>
-    return <div className="mb-3 rounded-lg px-3 py-2 text-[12.5px]" style={box}><b>Out of stock on order {it.order_number}:</b> {todo}</div>
+    return <div className="mb-3 callout text-[12.5px]" style={box}><b>Out of stock on order {it.order_number}:</b> {todo}</div>
   }
   return (
-    <div className="mb-3 rounded-lg px-3 py-2.5 text-[12.5px]" style={box}>
+    <div className="mb-3 callout text-[12.5px]" style={box}>
       <div><b>Out of stock on order {it.order_number}</b>{it.variant ? ` (${it.variant})` : ""}: {now}</div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span className="font-semibold">1.</span>
@@ -593,10 +594,11 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
     <div className="mb-8">
     <Panel title="Fixes for our products (found in these issues)" sub="Only you see this.">
       <div className="flex flex-wrap items-center gap-1.5 mb-3">
-        {(["todo", "approved", "rejected"] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)}>{t === "todo" ? "To decide" : t === "approved" ? "Approved" : "Disapproved"} ({n(t)})</Button>)}
+        <SlidingTabs label="Fixes for our products" value={tab} onChange={setTab} tabs={[{ value: "todo", label: "To decide", count: n("todo") }, { value: "approved", label: "Approved", count: n("approved") }, { value: "rejected", label: "Disapproved", count: n("rejected") }]} />
         {notDone > 0 && <span className="text-[12px] ml-2" style={{ color: "#ff9f0a" }}>{notDone} approved but not in Shopify yet: see Approved</span>}
       </div>
       {!pick.length ? <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing here.</div> : (
+        <div className="overflow-x-auto">
         <table className="w-full text-left">
           <thead><tr>{["Store", "Product", "Fix", "Why", ""].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
           <tbody>
@@ -617,6 +619,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
             })}
           </tbody>
         </table>
+        </div>
       )}
       <More className="mt-3">Read from the problem, the variant and USAdrop&apos;s messages. Approve makes the change in Shopify right away and reads it back (offline, sold out size, size chart); photos, description and material are done by hand. Put back online undoes it.</More>
     </Panel>
@@ -650,7 +653,7 @@ function FixButtons({ it, f, st, patch }: { it: SupplierIssue; f: ProductFix; st
     ) : size ? (
       <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved", {}, `Mark size ${size} (every colour) as sold out in Shopify now?\n\n${where}\n\n"Put back online" undoes it.`)}>{busy ? "Working…" : `Approve: size ${size} sold out`}</Button>
     ) : sizes ? (
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col items-start gap-1.5">
         <div className={small} style={{ color: "var(--text-dim)" }}>Which supplier size is each of ours? Leave empty when there is none.</div>
         <div className="flex flex-wrap gap-x-2.5 gap-y-1">
           {sizes.ours.map((o) => (
@@ -664,14 +667,14 @@ function FixButtons({ it, f, st, patch }: { it: SupplierIssue; f: ProductFix; st
         </div>
         <Button size="sm" variant="primary" disabled={busy || picked < 2} title={picked < 2 ? "Pick at least 2 sizes" : ""}
           onClick={() => go("approved", { fix_mapping: map }, `Put the supplier's size chart on this product now?\n\n${where}\n\n${sizes.ours.map((o) => `${o} = ${map[o] || "no supplier size"}`).join("\n")}\n\nThe chart is read again from USAdrop's photo (numbers copied, never estimated). USAdrop gets this size mapping on the issue.`)}>
-          {busy ? "Reading the chart…" : "Approve: put this chart on the store"}
+          {busy ? "Reading the chart…" : "Approve: use this chart"}
         </Button>
       </div>
     ) : null
   )
 
   if (!st) return (
-    <div className="flex flex-col gap-1.5 items-start">
+    <div className="flex flex-wrap gap-1.5 items-center min-w-[260px]">
       {auto ? applyControls : <Button size="sm" variant="primary" disabled={busy} onClick={() => go("approved")}>Approve (done by hand)</Button>}
       <Button size="sm" variant="danger" disabled={busy} onClick={() => go("rejected")}>Disapprove</Button>
     </div>

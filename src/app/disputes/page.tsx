@@ -15,6 +15,7 @@ import type { Dispute } from "@/app/api/disputes/route"
 import { DisputeEvidence } from "@/components/DisputeEvidence"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 import type { WhopRisk } from "@/lib/whop-risk"
+import { tidyDay } from "@/lib/tidy-number"
 
 type StoreInfo = { store: string; source: string | null; orders90d: number | null; disputes90d: number; error: string | null }
 const EVIDENCE = [
@@ -86,7 +87,7 @@ export default function DisputesPage() {
   return (
     <PageShell
       title="Disputes / Chargebacks"
-      breadcrumb="Disputes & Chargebacks → Disputes / Chargebacks"
+      breadcrumb="Disputes → Disputes & Chargebacks"
       description="Bank disputes from Shopify Payments for every store, with the deadline to respond. Chargeback: do not refund. Send evidence before the deadline. Inquiry: a full refund closes it. The CS Manager decides (CS playbook E5)."
       stats={[
         { label: "Action needed", value: disputes ? String(toAct.length) : "—", color: toAct.length ? "var(--red)" : undefined, sub: urgent.length ? `${urgent.length} due within 3 days` : "need an answer from us" },
@@ -108,7 +109,7 @@ export default function DisputesPage() {
                 const rate = s.orders90d ? s.disputes90d / s.orders90d : null
                 return (
                   <tr key={s.store} className="row-hover" style={ROW_BORDER}>
-                    <td className={TD}>{storeLabel(s.store)}</td>
+                    <td className={`${TD} whitespace-nowrap`}>{storeLabel(s.store)}</td>
                     <td className={`${TD} text-right tabular-nums`}>{s.disputes90d}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{s.orders90d ?? "—"}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: rate != null && rate >= 0.0065 ? "var(--red)" : "var(--text)" }}>{rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}</td>
@@ -156,7 +157,7 @@ export default function DisputesPage() {
                         <td className={TD}><Badge tone={/INQUIRY/i.test(d.type) ? "blue" : "red"}>{/INQUIRY/i.test(d.type) ? "Inquiry" : "Chargeback"}</Badge></td>
                         <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{d.reason ? label(d.reason) : "—"}</td>
                         <td className={`${TD} text-right tabular-nums`}>{money(d.amount, d.currency)}</td>
-                        <td className={`${TD} tabular-nums`} style={{ color: left != null && left <= 3 && st === "act" ? "var(--red)" : "var(--text-muted)" }}>{d.evidence_due_by ? `${d.evidence_due_by.slice(0, 10)}${st === "act" && left != null ? ` · ${left}d left` : ""}` : "—"}</td>
+                        <td className={`${TD} tabular-nums`} style={{ color: left != null && left <= 3 && st === "act" ? "var(--red)" : "var(--text-muted)" }}>{d.evidence_due_by ? `${tidyDay(d.evidence_due_by)}${st === "act" && left != null ? ` · ${left}d left` : ""}` : "—"}</td>
                         <td className={TD}><Badge tone={st === "act" ? "red" : st === "won" ? "green" : st === "lost" ? "grey" : "amber"}>{st === "act" ? "Needs response" : st === "submitted" ? "Evidence sent" : label(d.status)}</Badge></td>
                         <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{d.decision === "fight" ? "Fight" : d.decision === "accept" ? "Accept" : d.decision === "refund_inquiry" ? "Refund inquiry" : "—"}</td>
                       </tr>
@@ -184,7 +185,7 @@ export default function DisputesPage() {
                             <input value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Note (what you sent, CommsLayer link…)" className="px-2 py-1 rounded-md text-[12.5px] flex-1 min-w-[220px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
                             <Button size="sm" onClick={() => save(d)}>Save</Button>
                             {st === "act" && <Button size="sm" variant="primary" onClick={() => save(d, true)}>Evidence sent</Button>}
-                            {d.submitted_at && <span className="text-[11.5px]">Sent {d.submitted_at.slice(0, 10)}</span>}
+                            {d.submitted_at && <span className="text-[11.5px]">Sent {tidyDay(d.submitted_at)}</span>}
                             {/* one place: the order number on the row opens the order in Shopify (owner, 17 Dec 2026) */}
                           </div>
                         </td></tr>
@@ -221,25 +222,25 @@ function WhopRiskPanel() {
     <Panel className="mb-4" pad={false} title="Whop reserve risk (new risk engine)"
       sub="Since 1 Dec 2026 Whop sets the reserve automatically and re-checks it every 6 hours from chargebacks, dispute alerts and fraud warnings compared with your orders. It comes down by itself when these drop, and goes back up just as fast. Dispute alerts are auto-refunded and not in the dispute rate, but they DO count toward the reserve. Whop's guide uses under 0.7% disputes over 90 days as a clean history.">
       <div className="overflow-x-auto">
-        <table className="w-full whitespace-nowrap">
+        <table className="w-full whitespace-nowrap table-tight">
           <thead><tr style={{ color: "var(--text-dim)" }}>
             <th className={`${TH} text-left`}>Whop account</th>
-            <th className={`${TH} text-right`}>Paid orders 30d / 90d</th>
+            <th className={`${TH} text-right`}>Orders 30d / 90d</th>
             <th className={`${TH} text-right`}>Chargebacks 30d / 90d</th>
             <th className={`${TH} text-right`}>Dispute rate 90d</th>
-            <th className={`${TH} text-right`}>Alerts + fraud 90d</th>
-            <th className={`${TH} text-right`}>All signals 30d / 90d</th>
-            <th className={`${TH} text-right`}>Refund rate 30d</th>
-            <th className={`${TH} text-right`}>Open disputes</th>
-            <th className={`${TH} text-right`}>Reserve held</th>
+            <th className={`${TH} text-right`} title="Dispute alerts + fraud warnings, last 90 days">Alerts + fraud</th>
+            <th className={`${TH} text-right`} title="Chargebacks, alerts and fraud together, as % of orders: last 30 days / last 90 days">All signals</th>
+            <th className={`${TH} text-right`} title="Last 30 days">Refund rate</th>
+            <th className={`${TH} text-right`} title="Open disputes">Open</th>
+            <th className={`${TH} text-right`} title="What Whop holds back now">Reserve</th>
             <th className={`${TH} text-right`}>Payouts 30d</th>
           </tr></thead>
           <tbody>
             {accts.map((a) => (
               <tr key={a.account} style={ROW_BORDER} title={a.errors.length ? a.errors.join("\n") : undefined}>
-                <td className={TD}>{a.account}{a.errors.length ? <span className="text-[10.5px] ml-1" style={{ color: "var(--red)" }}>({a.errors.length} not readable: hover)</span> : null}</td>
+                <td className={TD}>{a.account}{a.errors.length ? <span className="text-[10.5px] ml-1" style={{ color: "var(--red)" }}>({a.errors.length} not read)</span> : null}</td>
                 <td className={`${TD} text-right tabular-nums`}>{a.w30.paid ?? "—"} / {a.w90.paid ?? "—"}</td>
-                <td className={`${TD} text-right tabular-nums`}>{a.w30.disputes ?? "—"} / {a.w90.disputes ?? "—"}{a.w90.inquiries ? <span style={{ color: "var(--text-dim)" }}> (+{a.w90.inquiries} inquiries)</span> : null}</td>
+                <td className={`${TD} text-right tabular-nums`}>{a.w30.disputes ?? "—"} / {a.w90.disputes ?? "—"}{a.w90.inquiries ? <span style={{ color: "var(--text-dim)" }} title={`${a.w90.inquiries} inquiries (90 days)`}> +{a.w90.inquiries}</span> : null}</td>
                 <td className={`${TD} text-right tabular-nums font-semibold`} style={{ color: tone(a.w90.dispute_rate, 0.7, 0.5) }}>{pct(a.w90.dispute_rate)}</td>
                 <td className={`${TD} text-right tabular-nums`}>{a.w90.alerts ?? "—"} + {a.w90.fraud ?? "—"}</td>
                 <td className={`${TD} text-right tabular-nums`} style={{ color: tone(a.w30.signal_rate, 1, 0.7) }}>{pct(a.w30.signal_rate)} / {pct(a.w90.signal_rate)}</td>

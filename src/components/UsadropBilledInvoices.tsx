@@ -74,9 +74,9 @@ export function UsadropBilledInvoices({ storeFilter, onLoaded, onlyOffOutside }:
                 <Fragment key={k}>
                   <tr className="row-hover cursor-pointer" style={ROW_BORDER} onClick={() => setOpen(open === k ? null : k)}>
                     <td className={TD}>{day(o.paid_date || o.order_date)}</td>
-                    <td className={TD}>{storeLabel(o.store)}</td>
+                    <td className={`${TD} whitespace-nowrap`}>{storeLabel(o.store)}</td>
                     <td className={TD}>{o.order_name}</td>
-                    <td className={TD} style={{ color: "var(--text-muted)" }}>{o.lines.length ? `${o.lines.reduce((s, l) => s + l.qty, 0)} items` : "—"}</td>
+                    <td className={TD} style={{ color: "var(--text-muted)" }}>{o.lines.length ? ((n) => `${n} ${n === 1 ? "item" : "items"}`)(o.lines.reduce((s, l) => s + l.qty, 0)) : "—"}</td>
                     <td className={`${TD} text-right tabular-nums`}>{usd(o.billed_usd)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{usd(o.quoted_usd)}</td>
                     <td className={TD}><Badge tone={st.tone} title={st.why}>{st.label}</Badge></td>

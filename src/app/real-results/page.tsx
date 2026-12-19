@@ -392,10 +392,9 @@ function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled }: { li
         <div>{line.label}</div>
         {line.note && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{line.note}</div>}
         {line.auto && (
-          <label className="flex items-center gap-1.5 mt-1 text-[11.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
+          <label className="flex items-center gap-1.5 mt-1 text-[11.5px] cursor-pointer whitespace-nowrap" style={{ color: "var(--text-muted)" }} title={`From ${AUTO_LABEL[line.auto]}`}>
             <input type="checkbox" disabled={disabled} checked={!!line.useAuto} onChange={(e) => onChange({ ...line, useAuto: e.target.checked })} />
             Use dashboard: {dash !== null ? `€${dash.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "–"}
-            <span style={{ color: "var(--text-dim)" }}>({AUTO_LABEL[line.auto]})</span>
           </label>
         )}
       </td>

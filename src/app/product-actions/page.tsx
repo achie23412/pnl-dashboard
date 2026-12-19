@@ -13,6 +13,7 @@ import { NumbersTab } from "@/components/product-actions/NumbersTab"
 import { PricesTab } from "@/components/product-actions/PricesTab"
 import { ChangesTab } from "@/components/product-actions/ChangesTab"
 import { TrendTab } from "@/components/product-actions/TrendTab"
+import { SlidingTabs } from "@/components/motion"
 
 type Tab = "todo" | "changes" | "products" | "trend" | "prices" | "numbers"
 const TABS: { key: Tab; label: string; sub: string }[] = [
@@ -47,16 +48,7 @@ export default function ProductActionsPage() {
       <PageGuide />
       <FeedLimitBar force />
 
-      <div className="inline-flex gap-0.5 mb-4 p-[3px] rounded-[10px] overflow-x-auto max-w-full" role="tablist" aria-label="Product Actions tabs"
-        style={{ background: "rgba(118,118,128,0.24)", scrollbarWidth: "none" } as React.CSSProperties}>
-        {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => pick(t.key)} title={t.sub}
-            className="px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-all shrink-0"
-            style={{ background: tab === t.key ? "#636366" : "transparent", boxShadow: tab === t.key ? "0 1px 3px rgba(0,0,0,0.3)" : "none", color: tab === t.key ? "var(--text)" : "var(--text-muted)" }}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <div className="mb-4"><SlidingTabs label="Product Actions" value={tab} onChange={pick} tabs={TABS.map((t) => ({ value: t.key, label: t.label, title: t.sub }))} /></div>
 
       <EmbeddedShell.Provider value={true}>
         {tab === "todo" && (

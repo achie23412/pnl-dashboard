@@ -15,6 +15,7 @@ import { ProductLink } from "@/components/ProductLink"
 import { RefundRatePanel } from "@/components/RefundRatePanel"
 import { complaintEvents, riskyProducts, daysAgo, RISKY_COMPLAINTS, RISKY_DAYS, type ComplaintEvent } from "@/lib/product-complaints"
 import type { ProductFlag } from "@/app/api/product-flags/route"
+import { tidyDay } from "@/lib/tidy-number"
 
 const productKeyOf = (store: string, title: string) => `${store}|${title.trim().toLowerCase()}`
 
@@ -100,8 +101,8 @@ export default function RiskyProductsPage() {
       description={`Products that get refunded too often (refund rate and net loss per product). Also a warning list: products with ${RISKY_COMPLAINTS}+ complaints in ${RISKY_DAYS} days (from refunds and Inbox Queue complaint tickets). Tell the supplier the same day.`}
       stats={[
         // Numbers only (owner, 17 Dec 2026): "Risky now" / "Supplier told" are picked with "Show" in the filter row
-        { label: "Risky now", value: events ? String(riskyNow) : "—", color: riskyNow ? "var(--red)" : undefined },
-        { label: "Supplier told", value: String(told), sub: `of ${riskyNow} risky now` },
+        { label: "Many complaints now", value: events ? String(riskyNow) : "—", color: riskyNow ? "var(--red)" : undefined },
+        { label: "Supplier told", value: String(told), sub: `of ${riskyNow} with many complaints` },
         { label: "Cleared (last 30 days)", value: String(cleared30) },
         { label: "Warning limit", value: `${RISKY_COMPLAINTS}+ in ${RISKY_DAYS} days`, sub: "complaints per product" },
       ]}
@@ -112,7 +113,7 @@ export default function RiskyProductsPage() {
         <FilterSelect label="Store" options={stores.map((s) => ({ value: s, count: risky.filter((r) => r.store === s).length }))} value={fStore} onChange={setFStore} />
         {/* one place: this filter used to be the Risky now / Supplier told tiles (owner, 17 Dec 2026) */}
         <PillSelect label="Show" value={show} onChange={(v) => setShow(v === "risky" || v === "told" ? v : "all")}
-          options={[{ value: "all", label: "All products" }, { value: "risky", label: "Risky now", count: riskyNow }, { value: "told", label: "Supplier told", count: told }]} />
+          options={[{ value: "all", label: "All products" }, { value: "risky", label: "Many complaints now", count: riskyNow }, { value: "told", label: "Supplier told", count: told }]} />
       </FilterBar>
 
       <RefundRatePanel fStore={fStore} />
@@ -125,9 +126,9 @@ export default function RiskyProductsPage() {
         </EmptyState>
       )}
       {events && shown.length > 0 && (
-        <Panel pad={false} className="mb-4">
+        <Panel pad={false} className="mb-4" title="Complaints per product" icon="mail">
           <div className="overflow-x-auto">
-            <table className="w-full whitespace-nowrap">
+            <table className="w-full whitespace-nowrap table-tight">
               <thead><tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Product</th><th className={`${TH} text-right`}>Complaints ({RISKY_DAYS} days)</th><th className={`${TH} text-left`}>Reasons</th><th className={`${TH} text-left`}>Last complaint</th><th className={`${TH} text-left`}>Status</th><th className={`${TH} text-right`}></th>
               </tr></thead>
@@ -138,7 +139,7 @@ export default function RiskyProductsPage() {
                       <td className={TD}><ProductLink store={r.store} name={r.product} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--red)" }}>{r.events.length}</td>
                       <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{Array.from(new Set(r.events.map((e) => e.reasonLabel))).join(", ")}</td>
-                      <td className={`${TD} tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.last}</td>
+                      <td className={`${TD} tabular-nums`} style={{ color: "var(--text-muted)" }}>{tidyDay(r.last)}</td>
                       <td className={TD}>{!r.active ? <Badge tone="green">Cleared</Badge> : r.flag?.status === "supplier_told" ? <Badge tone="amber">Supplier told</Badge> : <Badge tone="red">Tell supplier</Badge>}</td>
                       <td className={`${TD} text-right`} onClick={(e) => e.stopPropagation()}>
                         <span className="inline-flex gap-1.5">
@@ -151,7 +152,7 @@ export default function RiskyProductsPage() {
                     {open === r.key && (
                       <tr><td colSpan={6} className="px-3 pb-3 whitespace-normal text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                         {r.events.map((e, i) => (
-                          <div key={i}>{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
+                          <div key={i}>{tidyDay(e.date)} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
                         ))}
                         {r.flag?.status === "supplier_told" && <div className="mt-1">Supplier told on {String(r.flag.data?.supplier_told_at || r.flag.updated_at).slice(0, 10)}. Follow up every week. No answer after 14 days? Pass it to the Supply Chain Manager (CS playbook 9.5).</div>}
                       </td></tr>

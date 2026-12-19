@@ -36,7 +36,8 @@ const STATUS_TONE: Record<Status, Tone> = {
   off_season: "grey",
   evergreen: "grey",
 }
-const EVENT_TONE: Record<string, Tone> = { prep: "blue", sale: "green", shipping: "amber", deadline: "red", launch: "accent" }
+const EVENT_STORE: Record<string, string> = { WF: "Walsh & Farley", CC: "Carter & Collins", SA: "Susan & Allen", HD: "Helen Downey" }
+const EVENT_DOT: Record<string, string> = { prep: "#0a84ff", sale: "#30d158", shipping: "#ff9f0a", deadline: "#ff453a", launch: "#64b5ff" }
 const COUNTRY_OPTIONS = COUNTRIES.map((c) => ({ value: c.code, label: c.label }))
 const k = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(Math.round(n)))
 const field = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
@@ -260,7 +261,7 @@ export default function SeasonBoardPage() {
       actions={
         <>
           <PillSelect label="Country" value={country} onChange={(v) => { setCountry(v); setSug((s) => ({ ...s, country: v })) }} options={COUNTRY_OPTIONS} align="right" />
-          <label className="inline-flex items-center px-3 py-1.5 rounded-lg text-[12.5px] font-medium cursor-pointer hover:opacity-90" style={{ background: "var(--accent)", color: "#fff", opacity: busy ? 0.5 : 1 }}>
+          <label className="inline-flex items-center h-[34px] px-4 rounded-full text-[13px] font-medium cursor-pointer hover:opacity-90" style={{ background: "var(--accent)", color: "#fff", opacity: busy ? 0.5 : 1 }}>
             {busy ? "Uploading…" : "Upload Keyword Planner file"}
             <input type="file" accept=".csv,.tsv,.txt" className="hidden" disabled={busy} onChange={(e) => { onFile(e.target.files?.[0] || null); e.currentTarget.value = "" }} />
           </label>
@@ -323,11 +324,13 @@ export default function SeasonBoardPage() {
           {monthEvents.length === 0 ? (
             <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing planned this month.</div>
           ) : (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
               {monthEvents.map((e, i) => (
-                <Badge key={i} tone={EVENT_TONE[e.type] || "grey"} title={e.note}>
-                  {Number(e.date.slice(8))} {MONTHS[month]} · {e.label}{e.store ? ` (${e.store})` : ""}
-                </Badge>
+                <span key={i} className="inline-flex items-baseline gap-2 text-[12.5px] w-full sm:w-[calc(50%-12px)] xl:w-[calc(33.333%-12px)]" title={e.note}>
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0 self-center" style={{ background: EVENT_DOT[e.type] || "#8e8e93" }} />
+                  <span className="tabular-nums shrink-0 w-12" style={{ color: "var(--text-dim)" }}>{Number(e.date.slice(8))} {MONTHS[month]}</span>
+                  <span className="truncate" style={{ color: "var(--text)" }}>{e.label}{e.store ? ` (${EVENT_STORE[e.store] || storeLabel(e.store)})` : ""}</span>
+                </span>
               ))}
             </div>
           )}
@@ -361,7 +364,7 @@ export default function SeasonBoardPage() {
                     {nextList.map((c) => (
                       <Fragment key={c.category}>
                         <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => setOpenCat(openCat === c.category ? null : c.category)}>
-                          <td className={TD}><span className="font-medium" style={{ color: "var(--text)" }}>{openCat === c.category ? "▾" : "▸"} {c.category}</span> <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{c.keywords.length} keywords</div></td>
+                          <td className={TD}><span className="font-medium" style={{ color: "var(--text)" }}>{openCat === c.category ? "▾" : "▸"} {c.category}</span> <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{c.keywords.length} {c.keywords.length === 1 ? "keyword" : "keywords"}</div></td>
                           <td className={`${TD} tabular-nums`}><span className="inline-block h-1.5 rounded-full mr-2 align-middle" style={{ width: `${Math.max(4, c.priority * 0.6)}px`, background: "#64b5ff" }} />{c.priority}</td>
                           <td className={`${TD} text-right tabular-nums`}>{k(c.now)} → <b>{k(c.next)}</b><div className="text-[10.5px]" style={{ color: c.growth >= 0 ? "var(--green)" : "#ff453a" }}>{c.growth >= 0 ? "+" : ""}{Math.round(c.growth * 100)}%</div></td>
                           <td className={`${TD} text-right tabular-nums`}>{MONTHS[c.peakM]} · {k(c.peakV)}</td>
@@ -479,7 +482,7 @@ export default function SeasonBoardPage() {
           {decidedSug.map((s) => (
             <div key={s.id} className="flex items-center gap-2 text-[11.5px] py-0.5" style={{ color: "var(--text-dim)" }}>
               <Badge tone={s.status === "approved" ? "green" : "red"}>{s.status === "approved" ? "Approved" : "Rejected"}</Badge>
-              <b style={{ color: "var(--text-muted)" }}>{s.keyword}</b> · {s.country} · {s.category}{s.note ? ` · "${s.note}"` : ""}
+              <b style={{ color: "var(--text-muted)" }}>{s.keyword}</b> · {s.country} · {s.category || categoryOf(s.keyword)}{s.note ? ` · "${s.note}"` : ""}
             </div>
           ))}
         </Panel>

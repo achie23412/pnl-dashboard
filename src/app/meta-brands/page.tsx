@@ -10,6 +10,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
 import { Panel, Button, Badge, Loading, EmptyState, Notice, TH, TD, ROW_BORDER } from "@/components/ui"
 import { FilterSelect, EMPTY_FILTER, passes, passesAny, type FilterValue } from "@/components/FilterSelect"
+import { tidyDay } from "@/lib/tidy-number"
 
 // A niche like "fashion dropship: Activewear, Men's Fashion" becomes the tags
 // "fashion dropship", "Activewear", "Men's Fashion", so the Niche filter lists short single tags
@@ -157,7 +158,7 @@ export default function MetaBrandsPage() {
   return (
     <PageShell
       title="Meta Brands"
-      breadcrumb="Front End"
+      breadcrumb="Front End → Meta Brands"
       description="Branded dropship stores running Meta ads that we take ideas from for our own stores: creatives, offers, product pages and branding. The Google Shopping stores are on the Competitors page."
       // Tiles are numbers only (owner, 17 Dec 2026): the Status filter is in the filter row
       stats={[
@@ -216,8 +217,7 @@ export default function MetaBrandsPage() {
                 const on = form.inspo.includes(t)
                 return (
                   <button key={t} type="button" onClick={() => setForm({ ...form, inspo: on ? form.inspo.filter((x) => x !== t) : [...form.inspo, t] })}
-                    className="text-[11.5px] px-2 py-0.5 rounded-full"
-                    style={{ border: "1px solid rgba(255,255,255,0.12)", background: on ? "rgba(96,165,250,0.18)" : "transparent", color: on ? "var(--text)" : "var(--text-dim)" }}>
+                    aria-pressed={on} className="chip">
                     {t}
                   </button>
                 )
@@ -237,7 +237,7 @@ export default function MetaBrandsPage() {
       ) : (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full table-tight">
               <thead>
                 <tr style={{ color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`}>Brand</th>
@@ -256,31 +256,31 @@ export default function MetaBrandsPage() {
                   <tr key={b.id} className="group" style={ROW_BORDER}>
                     <td className={TD}>
                       <a href={safeHref(`https://${b.domain}`)} target="_blank" rel="noreferrer" className="font-medium hover:underline">{b.store_name || b.domain}</a>
-                      <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{b.domain}{b.niche ? ` · ${b.niche}` : ""}</div>
+                      <div className="text-[11.5px] truncate max-w-[210px]" style={{ color: "var(--text-dim)" }} title={b.niche || undefined}>{b.domain}{b.niche ? ` · ${b.niche}` : ""}</div>
                     </td>
                     <td className={TD}>
                       <PillSelect value={b.for_store} onChange={(v) => b.id && patch(b.id, { for_store: v })} options={storeOptions} placeholder="—" />
                     </td>
                     <td className={TD}>
-                      <div className="flex flex-wrap gap-1 max-w-[220px]">
-                        {b.inspo.length ? b.inspo.map((t) => <Badge key={t} tone="blue">{t}</Badge>) : <span style={{ color: "var(--text-dim)" }}>—</span>}
+                      <div className="whitespace-nowrap" title={b.inspo.join(", ")}>
+                        {b.inspo.length ? <span style={{ color: "var(--text-muted)" }}>{b.inspo.slice(0, 2).join(", ")}{b.inspo.length > 2 ? ` +${b.inspo.length - 2}` : ""}</span> : <span style={{ color: "var(--text-dim)" }}>—</span>}
                       </div>
                     </td>
                     <td className={`${TD} text-right`}>
                       <a href={adLibrary(b.domain)} target="_blank" rel="noreferrer" className="hover:underline"
-                        title={b.ads_checked ? `Counted ${b.ads_checked} · open the Meta Ad Library` : "Open the Meta Ad Library"}>
+                        title={b.ads_checked ? `Counted ${tidyDay(b.ads_checked)} · open the Meta Ad Library` : "Open the Meta Ad Library"}>
                         {b.active_ads != null ? b.active_ads.toLocaleString() : "Ad Library ↗"}
                       </a>
                     </td>
                     <td className={`${TD} text-right`}>{fmt(b.monthly_visits)}</td>
                     <td className={`${TD} text-right whitespace-nowrap`}>
                       <a href={`https://www.trustpilot.com/review/${b.domain}`} target="_blank" rel="noreferrer" className="hover:underline"
-                        title={b.tp_checked ? `Trustpilot checked ${b.tp_checked}` : "Trustpilot"}>
+                        title={b.tp_checked ? `Trustpilot checked ${tidyDay(b.tp_checked)}` : "Trustpilot"}>
                         {b.tp_reviews != null ? `${fmt(b.tp_reviews)}${b.tp_rating != null ? ` (${b.tp_rating})` : ""}` : "—"}
                       </a>
                     </td>
                     <td className={`${TD} text-center text-[11.5px]`}>{b.markets.length ? b.markets.join(", ") : "—"}</td>
-                    <td className={`${TD} text-[12px]`} style={{ maxWidth: 280 }}>
+                    <td className={`${TD} text-[12px]`} style={{ maxWidth: 235 }}>
                       {editing === b.id ? (
                         <form onSubmit={(e) => { e.preventDefault(); if (b.id) patch(b.id, { notes: noteDraft.trim() }); setEditing(null) }}>
                           <input autoFocus value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} onBlur={() => setEditing(null)}
@@ -288,7 +288,7 @@ export default function MetaBrandsPage() {
                             className="w-full px-2 py-1 rounded text-[12px] outline-none" style={inputStyle} />
                         </form>
                       ) : (
-                        <button type="button" className="text-left w-full hover:underline" title="Click to edit"
+                        <button type="button" className="text-left w-full truncate hover:underline" title={b.notes ? `${b.notes}\n\nClick to edit` : "Click to add a note"}
                           style={{ color: b.notes ? "var(--text)" : "var(--text-dim)" }}
                           onClick={() => { setEditing(b.id ?? null); setNoteDraft(b.notes) }}>
                           {b.notes || "Add a note"}

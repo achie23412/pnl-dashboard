@@ -94,7 +94,7 @@ function Line({ label, value, sub, subWarn, live, parts }: { label: string; valu
 // Same card as every finance page (Panel): title + total on top, lines, total at the bottom
 function Block({ title, total, children, color }: { title: string; total: number; children: React.ReactNode; color?: string }) {
   return (
-    <Panel title={title} right={<span className="text-[15px] font-medium tabular-nums" style={{ color: color || "var(--text)" }}>{eur(total)}</span>} className="flex flex-col">
+    <Panel title={title} className="flex flex-col">
       <div className="flex-1">{children}</div>
       <div className="flex items-center justify-between pt-2.5 mt-1 text-[13px] font-semibold" style={{ borderTop: "1px solid rgba(255,255,255,0.12)" }}>
         <span>Total</span><span className="tabular-nums" style={{ color: color || "var(--text)" }}>{eur(total)}</span>
@@ -127,7 +127,7 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRe
   const rm = async (k: string) => { if (confirm(`Remove "${k.replace(/^[^:]+: /, "")}"?`)) await onRemove(k) }
 
   return (
-    <div className="space-y-std mb-4">
+    <div className="flex flex-col gap-std mb-4">
       {/* Kevin's sheet as ONE sum (owner, 14 Dec: four lookalike tiles above four blocks read as the same thing twice):
           liquid + non-liquid − open invoices = total balance. The blocks below are the lines behind each number. */}
       <Panel title="Total balance" sub={missing.length ? `Missing: ${missing.join(", ")} (not in the total)` : "Liquid + non-liquid − open invoices"}>
@@ -148,7 +148,7 @@ export function SimpleBalance({ liquid, nonLiquid, autoDue, manual, onSave, onRe
               <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>{x.s}</div>
             </div>
           ))}
-          <div className="rounded-xl px-4 py-2" style={{ background: balance >= 0 ? "rgba(48,209,88,0.10)" : "rgba(255,69,58,0.10)" }}>
+          <div>
             <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Total balance</div>
             <div className="text-[30px] font-semibold tabular-nums leading-tight" style={{ color: balance >= 0 ? "var(--green)" : "var(--red)" }}>{eur(balance)}</div>
             <div className="text-[11px]" style={{ color: "var(--text-dim)" }}>funds {eur(funds)}</div>

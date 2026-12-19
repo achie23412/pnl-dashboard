@@ -20,24 +20,27 @@ export function DraftedSpendPanel() {
   if (!res || (!res.error && !res.products.length)) return null
   const list = res.products
   return (
-    <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--card)", border: "1px solid color-mix(in srgb, var(--red) 45%, transparent)" }}>
-      <div className="text-[13px] font-semibold" style={{ color: list.length ? "var(--red)" : "var(--text)" }}>Google still spends on drafted products</div>
+    <div className="glass rounded-2xl px-6 py-5 mb-4">
+      <div className="text-[15px] font-medium flex items-center gap-2" style={{ color: "var(--text)" }}>{list.length > 0 && <span aria-hidden className="w-2 h-2 rounded-full" style={{ background: "var(--red)" }} />}Google still spends on drafted products</div>
       {res.error ? (
         <div className="text-[12px] mt-1" style={{ color: "var(--text-dim)" }}>Couldn&apos;t check: {res.error}</div>
       ) : (
         <>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-            {list.length} product{list.length === 1 ? "" : "s"}, {eur(res.total || 0)} Google spend after they became drafts in Shopify (last 7 days). A draft isn&apos;t on the Online Store, so these clicks can&apos;t buy.
+            {list.length} product{list.length === 1 ? "" : "s"}, {eur(res.total || 0)} in the last 7 days. These clicks can&apos;t buy.
           </div>
           <More label="What to do" className="mt-0.5">
-            Look the product up in Merchant Center (Products). If it&apos;s still active there, Shopify&apos;s Google channel didn&apos;t take it out: exclude it in the Google Ads campaign so the spend stops, and check it again here tomorrow. Spend on the day of the draft itself isn&apos;t counted (it was live for part of that day).
+            A draft isn&apos;t on the Online Store. Look the product up in Merchant Center (Products). If it&apos;s still active there, Shopify&apos;s Google channel didn&apos;t take it out: exclude it in the Google Ads campaign so the spend stops, and check it again here tomorrow. Spend on the day of the draft itself isn&apos;t counted (it was live for part of that day).
           </More>
           <div className="mt-2 text-[12px]">
             {list.map((p) => (
-              <div key={`${p.store}|${p.pid}`} className="py-1 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
-                <span style={{ color: STORE_COLORS[p.store] || "var(--text)" }}>●</span> {storeLabel(p.store)} · <span style={{ color: "var(--text)" }}>{p.title}</span>:{" "}
-                <b style={{ color: "var(--red)" }}>{eur(p.spend)}</b> on {p.days} day{p.days === 1 ? "" : "s"} after the draft (last {day(p.lastDay)}), {p.clicks} click{p.clicks === 1 ? "" : "s"}, {p.conversions > 0 ? `${+p.conversions.toFixed(1)} sale${p.conversions === 1 ? "" : "s"} in Google` : "no sale"}
-                <span style={{ color: "var(--text-dim)" }}> · {p.status} {p.sinceDay ? `since ${day(p.sinceDay)}` : "(date not known)"}</span>
+              <div key={`${p.store}|${p.pid}`} className="flex items-center gap-2.5 py-2 border-t" style={{ borderColor: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}
+                title={`Spent on ${p.days} day${p.days === 1 ? "" : "s"} after the draft (last ${day(p.lastDay)}), ${p.conversions > 0 ? `${+p.conversions.toFixed(1)} sale${p.conversions === 1 ? "" : "s"} in Google` : "no sale"}`}>
+                <span aria-hidden className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: STORE_COLORS[p.store] || "var(--text)" }} />
+                <span className="w-[120px] shrink-0 truncate">{storeLabel(p.store)}</span>
+                <span className="min-w-0 flex-1 truncate" style={{ color: "var(--text)" }}>{p.title}</span>
+                <span className="shrink-0 hidden sm:inline" style={{ color: "var(--text-dim)" }}>{p.clicks} click{p.clicks === 1 ? "" : "s"} · {p.status} {p.sinceDay ? `since ${day(p.sinceDay)}` : "(date not known)"}</span>
+                <span className="shrink-0 w-[64px] text-right tabular-nums" style={{ color: "var(--red)" }}>{eur(p.spend)}</span>
               </div>
             ))}
           </div>

@@ -21,50 +21,49 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/": {
     what: "The overview of all stores in one place: net profit, revenue, ad spend, ROAS, refunds and COGS, plus the one to-do to do first. Start every morning here.",
     steps: [
-      "Read the Next best action box at the top. It is the most urgent open to-do. Click Fix → to open the page where you fix it, or Done when it's handled. The full list is To-do in the sidebar.",
+      "Read Next best action at the top: the first row of your To-do list. Fix → opens the page where you fix it, Done ticks it, Why? shows the reason. \"N open\" is the same number as on To-do.",
       "Pick the period: Today, 7d, 30d (the default), 90d or 1Y. The date picker also has Yesterday, Last 14 days, This month, Last month, All time and your own dates.",
       "Pick one store in the store tabs, or leave it on Overall for all stores.",
-      "Read the Net profit card first, then Revenue, Ad spend, AOV, ROAS, Refund rate, CVR and COGS. The small pill is the change against the same number of days before. Click a card to open the page behind it.",
-      "In the Trend chart, switch between Net profit, Revenue and Ad spend. The dotted line is the period before. The row under the chart splits the number per store (or into its parts when one store is picked).",
-      "If a coloured ROAS bar shows (\"ROAS down …%\"), click Why? to see what changed and what to do. Click ✕ to hide it for today.",
+      "Read the Net profit card first, then Revenue, Ad spend, AOV, ROAS, Refund rate, CVR and COGS. The small pill is the change against the same number of days before.",
+      "In the Trend chart, switch between Net profit, Revenue and Ad spend. The dotted line is the period before.",
+      "If a line says \"ROAS down …%\", click Why? to see what changed and what to do. Click ✕ to hide it for today.",
       "Under Compare stores, see which store makes or loses money.",
-      "In Day by day, look for days where ROAS drops below BE ROAS or refunds jump. It shows the last 7 days; click \"Show N more days\" for the rest.",
+      "In Day by day, only numbers that need a look have a colour. It shows the last 7 days; click \"Show N more days\" for the rest.",
     ],
     parts: [
       {
         title: "The cards",
         steps: [
-          "Net profit: revenue − refunds − ad spend − COGS − fees. Click it to open Profit & Loss.",
-          "ROAS: green at or above break-even (shown under it), orange between 1x and break-even, red below 1x. Click it to open Google Ads Scaling.",
-          "Refund rate: green up to 3%, orange up to 5%, red above 5%. The target is under 5%. Click it to open Refunds.",
+          "Net profit: revenue − refunds − ad spend − COGS − fees.",
+          "ROAS: green at or above break-even (shown under it), orange between 1x and break-even, red below 1x.",
+          "Refund rate: green up to 3%, orange up to 5%, red above 5%. The target is under 5%.",
           "CVR: orders ÷ visits by real people (bots not counted). \"—\" means Shopify visits aren't in yet.",
-          "COGS: green \"ShipGoods\" means real supplier costs for every day. Orange \"Partial\" or red \"Estimated\" means some or all days use the store's average cost per order (\"~€… est.\"). Click it to open Supplier Costs.",
+          "COGS: only what the supplier billed or USAdrop quoted. An order without a USAdrop price counts €0 and is listed as missing, never estimated.",
         ],
       },
       {
-        title: "Boxes that can show at the top",
+        title: "Lines that can show at the top",
         steps: [
-          "Orange \"ShipGoods billed differently from the quote\": items were billed above or below their quote. COGS here use the quote. Click Message supplier → (opens COGS Invoices).",
-          "\"Peak starting\": a clothing type is starting its season (Rising or Peak soon). Click Open Seasons for the details.",
+          "\"Peak starting\": a clothing type is starting its season. Point at the line for the details; the full list is on Seasons.",
           "Blue box with How to fix: you came here from a to-do. Click Fix it → to pick that store for you.",
           "Orange \"Could not get today's ECB exchange rates\": backup rates are used, so amounts can be a little off.",
         ],
       },
       {
-        title: "The ROAS bars",
+        title: "The \"ROAS down\" lines",
         steps: [
-          "A bar shows when a store's ROAS over the last 3 full days is 30% or more below the 7 days before, with at least €30 spend in those 3 days.",
-          "Red: below break-even, losing money. Orange: close to break-even (less than 20% above it). Grey: dropped, but still profitable.",
-          "The bars ignore the period you picked. They always look at the last 10 full days.",
+          "A line shows when a store's ROAS over the last 3 full days is 30% or more below the 7 days before, with at least €30 spend in those 3 days.",
+          "Red dot: below break-even, losing money. Orange: close to break-even (less than 20% above it). Grey: dropped, but still profitable.",
+          "The lines ignore the period you picked. They always look at the last 10 full days.",
         ],
       },
     ],
     watch: [
-      "Today is still running. A range that includes today compares only the full days (the label says \"(full days)\"). Today's row in Day by day is faded and marked Live.",
-      "The Fees (profit sheet) switch is on by default. Switched off, profit leaves out the transaction fee and the media buyer fee, so it looks higher than it is.",
-      "\"Some COGS are estimated\" at the bottom means real supplier costs are missing for some days. The store average is used, so profit can still move.",
+      "Today is still running. A range that includes today compares only the full days. Today's row in Day by day is faded and marked Live.",
+      "The Include fees switch is on by default. Switched off, profit leaves out the transaction fee and the media buyer fee, so it looks higher than it is.",
+      "COGS is never estimated. While an order has no supplier cost yet it counts €0, so profit can still go down.",
       "ROAS alone is not profit. A store can have a fine ROAS and still lose money on refunds and COGS. Check Net profit and Profit & Loss.",
-      "Day by day colours ROAS by fixed steps (green 2.5x+, orange 1x+, red below 1x). Compare it with the BE ROAS column: that one is green when the day was above break-even.",
+      "Day by day colours ROAS by fixed steps (green 2.5x+, orange 1.5x+, red below 1.5x). Compare it with the break-even ROAS in the column next to it.",
       "All amounts are in EUR, converted at each day's ECB rate. The last data refresh time is under the greeting.",
     ],
     connects: [
@@ -78,12 +77,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/home-1.jpg",
         caption: "Home, top of the page.",
-        marks: [{ n: 1, x: 2.6, y: 24 }, { n: 2, x: 79.8, y: 12 }, { n: 3, x: 1.6, y: 49.2 }, { n: 4, x: 2.4, y: 60.6 }],
+        marks: [{ n: 1, x: 2.0, y: 23 }, { n: 2, x: 74.4, y: 8.6 }, { n: 3, x: 1.9, y: 36 }, { n: 4, x: 1.9, y: 44.7 }],
       },
       {
         src: "/guides/home-2.jpg",
         caption: "Home, scrolled down.",
-        marks: [{ n: 5, x: 4.7, y: 10.5 }, { n: 7, x: 1.3, y: 71.1 }],
+        marks: [{ n: 5, x: 80.2, y: 5.8 }, { n: 7, x: 10.2, y: 48.3 }, { n: 8, x: 8.4, y: 84.9 }],
       },
     ],
     when: "Every morning",
@@ -92,22 +91,22 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/todos": {
     what: "Everything that needs doing today, in one list. The must-dos come from our numbers, the SOPs, the Calendar and the other pages. Your own tasks sit next to them.",
     steps: [
-      "Check the count at the top right: \"Must-dos left: N\" in red, or \"All must-dos done\" in green.",
-      "Start at the top of Must do. Urgent ones have a red line on the left and come first.",
-      "Click a must-do to see Why, Fix and Rule (where the rule comes from).",
-      "Click Fix → to open the page where you fix it. A row that groups several products or stores opens a list, and each item has its own Fix →.",
-      "Tick the box when it's done. Ticking a grouped row ticks every item in it.",
-      "Wait for \"Checking refunds, disputes, supplier costs, orders, stock and inbox…\" to go away. Those must-dos load a little later.",
-      "Under My tasks, type a task, pick a date and a Store if you want, and click Add (or press Enter).",
-      "Tick your task when it's done, or click ✕ to delete it. \"Show done\" shows the ticked ones.",
+      "Read the blue card: how many must-dos are left and how far you are today.",
+      "Click a chip in the blue card (Ads, Products, Customers…) to see only that kind. Click it again for all of them.",
+      "Start in Urgent, then do Also today. Done holds everything you ticked today.",
+      "The first must-do is open. Click another one to see why it is there, what to do and which rule it comes from.",
+      "Click Fix → to open the page where you fix it. A row for several products or stores opens a list, and each item has its own Fix →.",
+      "Tick the circle when it's done. A row for several stores ticks them all. Wrong one? Click Undo at the bottom.",
+      "Under My tasks, type a task and press Enter. While you type you can add a date and a store.",
+      "Tick your task when it's done, or point at it and click ✕ to delete it. You have about 6 seconds to click Undo.",
     ],
     watch: [
       "The list is made fresh every day (Amsterdam time). Most must-dos are for today only: if the problem is still there tomorrow, it comes back.",
-      "The same issue in several stores is one row, with the stores next to it (for example W&F · C&C · S&A).",
+      "The same problem in several stores is one row, with the stores behind it (for example W&F · C&C · S&A). Home and the menu count these rows too.",
+      "\"Checking the other pages…\": the must-dos from refunds, disputes, suppliers, orders, stock and inbox load a little later.",
       "\"Could not check (did not load): …\" means some pages didn't answer. Those must-dos are missing, not done.",
-      "Only 8 must-dos show at first. Click \"Show N more\" to see the rest.",
       "A task with a later date shows \"Due …\" in blue and also appears on the Calendar. Red \"Overdue\" means its date has passed.",
-      "If a tick jumps back, it was not saved (for example, the coach login can only view).",
+      "\"Not saved\" means the tick or delete didn't go through (for example, the coach login can only view). The row comes back.",
       "\"Search 5 keywords for competitors\" ticks itself off after 5 searches on Find Competitors.",
     ],
     connects: [
@@ -120,7 +119,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/todos-1.jpg",
         caption: "To-do, top of the page.",
-        marks: [{ n: 1, x: 90.1, y: 20.8 }, { n: 2, x: 2.0, y: 24.1 }, { n: 3, x: 5.5, y: 30.1 }, { n: 4, x: 45.4, y: 30.1 }, { n: 5, x: 3.1, y: 34.1 }, { n: 6, x: 2.0, y: 26.8 }, { n: 7, x: 50.2, y: 27.6 }, { n: 8, x: 50.6, y: 32.4 }],
+        marks: [{ n: 1, x: 22.6, y: 27.4 }, { n: 2, x: 46.9, y: 25.1 }, { n: 3, x: 37.6, y: 38.1 }, { n: 4, x: 27.4, y: 44.1 }, { n: 5, x: 50.6, y: 44.1 }, { n: 6, x: 2.2, y: 59 }, { n: 7, x: 58.2, y: 43.5 }, { n: 8, x: 58.2, y: 53.9 }],
       },
     ],
     when: "Every morning, and during the day",
@@ -154,8 +153,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "Today is not over. Judge a store on a finished day: press ← once.",
-      "Days follow each store's own time zone. In the Amsterdam morning a US store is still on yesterday; its row is faded and says \"(day not over)\".",
-      "Orders the supplier hasn't billed yet count as €0 COGS here (no estimate), so profit looks too high until they're billed. Home fills them in at the store average, so Home's profit can be lower for the same day.",
+      "Days follow each store's own time zone. In the Amsterdam morning a US store is still on yesterday; its row is faded and says \"so far\".",
+      "Orders the supplier hasn't billed yet count as €0 COGS here (no estimate), so profit looks too high until they're billed. Home counts them the same way.",
       "Ranges longer than 31 days use the saved daily COGS instead of the cost per order. Ad results show at most the last 92 days.",
       "The Notes box is saved in this browser only. Someone else on another computer won't see it.",
       "\"No data\" for a day means the numbers aren't in yet. The data refreshes every hour and the open page reloads by itself.",
@@ -269,8 +268,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/calendar": {
     what: "What to do and when: must-do deadlines, sale peaks, last shipping dates, season markers and work to start early, with the same to-do list as the To-do page.",
     steps: [
-      "Read the legend: Must-do (red), Sale / peak (green), Prepare early (blue), Shipping (orange), Season (grey), Launch (light blue) and My task.",
-      "Work through the To-do box first. It's the same list as the To-do page, with today's calendar events and the must-do deadlines of the next 2 days.",
+      "Know the colours: Must-do (red), Sale / peak (green), Prepare early (blue), Shipping (orange), Season (grey), Launch (light blue) and My task. \"What the colours mean\" under the month shows them.",
+      "Work through Must do first. It's the same list as the To-do page, with today's calendar events and the must-do deadlines of the next 2 days.",
       "Look at the month. Today has a blue border. Each day shows 2 events; \"+N more\" means there are more.",
       "Click a day with events to see all of them with their notes. Close shuts it.",
       "Use ← Previous and Next → to change the month.",
@@ -279,9 +278,9 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "To delete an event you added, open its day and click Delete. Only events marked \"Added by us\" can be deleted.",
     ],
     watch: [
-      "Dated tasks from My tasks show on the calendar as My task (☐ open, ✓ done). Add those in the To-do box, not with Add event.",
+      "Dated tasks from My tasks show on the calendar as My task (☐ open, ✓ done). Add those under My tasks, not with Add event.",
       "Built-in dates and the season keyword tasks (\"List … season keywords\", \"Push budget on … season keywords\") come from the dashboard and can't be deleted.",
-      "Season keyword tasks stay on the to-do list for their whole month until you tick them.",
+      "Season keyword tasks stay on the to-do list for their whole month until you tick them. The countries share one row.",
       "Must-do and Shipping events are urgent on the to-do list.",
       "Store is free text (for example WF, CC, SA). Write it the same way every time.",
       "Past days are faded.",
@@ -295,12 +294,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/calendar-1.jpg",
         caption: "Calendar, top of the page.",
-        marks: [{ n: 1, x: 1.3, y: 25.4 }, { n: 2, x: 2.2, y: 31.5 }, { n: 7, x: 92.0, y: 9.7 }],
+        marks: [{ n: 2, x: 8.6, y: 21.9 }, { n: 7, x: 91.3, y: 9.7 }],
       },
       {
         src: "/guides/calendar-2.jpg",
         caption: "Calendar, scrolled down.",
-        marks: [{ n: 3, x: 42.7, y: 27.2 }, { n: 4, x: 2.4, y: 35 }, { n: 5, x: 2.3, y: 10.5 }, { n: 6, x: 2.0, y: 63.1 }],
+        marks: [{ n: 1, x: 13.2, y: 53.8 }, { n: 3, x: 70.2, y: 29.9 }, { n: 4, x: 84, y: 29.9 }, { n: 5, x: 2.4, y: 5.3 }, { n: 6, x: 10, y: 61.1 }],
       },
     ],
     when: "Every Monday, and when planning",
@@ -309,7 +308,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
 
   // ---- Front end ----
   "/competitors": {
-    what: "Step 1 of 5 in product research: who we watch. Every Google dropshipping competitor we follow, with their visitors, growth, ads, Trustpilot reviews and best-sellers. Product Ideas scans these stores every morning, so the more good stores here, the better the ideas.",
+    what: "Step 1 of 7 in product research: who we watch. Every Google dropshipping competitor we follow, with their visitors, growth, ads, Trustpilot reviews and best-sellers. Product Ideas scans these stores every morning, so the more good stores here, the better the ideas.",
     steps: [
       "Check the TrendTrack sync line at the top. Green: most stores have last month's numbers. Orange: TrendTrack is still updating, and the page checks again by itself.",
       "To see only Scaling or Watching stores, use the Status filter. For Fast growers (30K+ visits a month, up from under 10K or doubled), set Show to Fast growers.",
@@ -368,7 +367,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/keyword-maker": {
-    what: "Step 2 of 5 in product research: find more stores. It lists the fashion keywords people search for and shows how many of our tracked competitors sell each one. When too few do, there are stores out there we haven't found yet. Stores you add go to Competitors.",
+    what: "Step 2 of 7 in product research: find more stores. It lists the fashion keywords people search for and shows how many of our tracked competitors sell each one. When too few do, there are stores out there we haven't found yet. Stores you add go to Competitors.",
     steps: [
       "Pick the market at the top right, for example United States or United Kingdom.",
       "Start on Research first (the default). It puts the keywords we need most on top: our competitors sell it or something like it, but fewer stores than we want. \"Today #1\" and \"Today #2\" are today's picks.",
@@ -428,8 +427,31 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     when: "A few keywords every day (from the to-do)",
     who: "Owner",
   },
+  "/meta-brands": {
+    what: "Branded dropship stores that run Meta ads and that we take ideas from: creatives, offers, product pages, branding. Google Shopping stores are on the Competitors page.",
+    steps: [
+      "Use the filters: For (which of our stores it helps) and Take from it (creatives, offer, product page, and so on).",
+      "Click the number under Active ads to open the brand's ads in the Meta Ad Library. Hover it to see when it was counted.",
+      "Click a note to change it. Hover it to read all of it.",
+      "Change For or Status in the row itself. It saves at once.",
+      "New brand? Click Add brand and fill in at least the domain.",
+    ],
+    when: "When you need ideas for a new ad, offer or product page.",
+    connects: [{ label: "Competitors", href: "/competitors", why: "the stores on Google Shopping" }],
+  },
+  "/supplier-chats": {
+    what: "Every order or product problem that is with a supplier. The buttons here update the supplier's Slack message for you, so you never type a format in Slack.",
+    steps: [
+      "Start with the tab Needs us: those wait for you. Email the customer, fill in the correct address, resend or refund.",
+      "Then look at Overdue at supplier: they should have answered already.",
+      "Use the buttons on a case. The supplier sees the change in the case's own Slack thread.",
+      "Read the supplier's answer on the case itself. It comes in from Slack by itself.",
+    ],
+    when: "Every working day, after the Inbox Queue.",
+    connects: [{ label: "USAdrop Issues", href: "/supplier-issues", why: "size, stock and quality questions from USAdrop" }],
+  },
   "/season-board": {
-    what: "Step 3 of 5 in product research: when to list. Which clothing types to add this month, how many per store, and when to spend more or less. Product Ideas uses the same season rule to put in-season products first.",
+    what: "Step 3 of 7 in product research: when to list. Which clothing types to add this month, how many per store, and when to spend more or less. Product Ideas uses the same season rule to put in-season products first.",
     steps: [
       "Pick the Country at the top right: US (Susan & Allen), UK (Carter & Collins), IE (Walsh & Farley) or AU (Helen Downey).",
       "Check the orange Peak starting box if it shows: a clothing type is starting its season at our competitors. Click a line to see what to push.",
@@ -485,7 +507,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Owner",
   },
   "/opportunities": {
-    what: "Step 4 of 5 in product research: exactly what to list. Products our competitors sell that we don't have yet, with the season of each clothing type from Seasons. Plan the next upload picks the best mix for a store; you review, import as a draft, fix the listing and do a final check. Nothing goes live from this page.",
+    what: "Step 4 of 7 in product research: exactly what to list. Products our competitors sell that we don't have yet, with the season of each clothing type from Seasons. Plan the next upload picks the best mix for a store; you review, import as a draft, fix the listing and do a final check. Nothing goes live from this page.",
     steps: [
       "Check the line under the title: when the last scan ran and how many products it read. It scans by itself every morning at 06:30. Click Scan competitors only if you need it now.",
       "Open Plan the next upload. Pick a Store and Plan for (next 1, 3, 7 or 14 days) and click Build batch. In-season clothing types get more products, off-season ones fewer (see the Season column). Before the batch shows, every picked product's page is checked at the competitor: a product no competitor sells any more is left out, set to Rejected with the reason, and the next best one takes its place. Then click Select these ... for the store. Only that batch shows below: untick any you don't want and click Approve all and open Product Importer (it approves them and opens the Product Importer with them in the box). From Seasons, the Pick ... button opens this with the store and type filled in.",
@@ -618,7 +640,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Check the Google feed changes today bar at the top: each store may change at most 15% of its feed per day, and drafts count. \"Full\" means changes wait until tomorrow.",
       "To do (opens first): start with Today's batch per store. It is built from the numbers by itself, in this order: 1 Fix listing (Google rejected it), 2 urgent drafts (spending with no sales, or losing money), 3 Price Ladder steps due today, 4 other drafts, 5 price raises and lowers. Within each group the most euros per month at stake comes first, as many as each store's 15% feed room allows today. The store with the most euros at stake is first.",
       "Work each store's batch from the top. Each store is numbered 1, 2, 3… and its header shows how much of the feed that is (target 10–15% a day, never over 20%). One store at a time: tick its fixes (or Select all in that store) and click that store's Approve and apply: drafts, price changes and Price Ladder steps are made in Shopify in one go, after two checks. Prices change on every variant; the compare-at moves with the price so the % off stays the same (never over 70% off). Google rejections and listing fixes have no tick box: do those by hand and click Done. The rest moves into tomorrow's batch by itself.",
-      "Below the batches: All fixes, ranked. Each product shows only its biggest fix (a product you draft doesn't also need a price raise). Read Why (the numbers) and How to fix there; hover the #rank to see why it ranks there.",
+      "Below the batches: All fixes, ranked. Each product shows only its biggest fix (a product you draft doesn't also need a price raise). Click a fix to read Why (the numbers) and How to fix; hover the #rank to see why it ranks there.",
       "Keep an eye on (folded): products that need no change now, so they take no feed room.",
       "For a fix you do by hand: do it in Shopify (click the product name) or on the Prices tab, then click Mark done. A product drafted in Shopify turns Done by itself.",
       "Open Drafting rules and details per store (under the to-do list) for the Ascend rules and each product's spend, sales, ROAS and CPC over 7, 14 and 30 days.",
@@ -802,7 +824,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
         steps: [
           "Gross revenue: what customers paid, from Shopify. Net revenue: gross minus refunds.",
           "Refunds: on the day the refund was made. \"(€… pending)\" means Shopify still shows \"Refund pending\" (for example a Whop refund). It is counted already.",
-          "Cost of goods: from the supplier costs. A star (*) means part of it is an estimate (average COGS per order on a day without supplier costs).",
+          "Cost of goods: from the supplier costs. An orange ! means some orders have no USAdrop price yet and count $0.",
           "Media buyer fee: a % of ad spend, only from the start date set in Store Settings. Transaction fee: 6% of gross revenue for Google stores, 2.9% for LUMEGLASSES.",
           "Profit before refunds, then Profit: profit before refunds minus refunds.",
           "ROAS = net revenue ÷ ad spend. Gross ROAS = gross revenue ÷ ad spend. Profit % and COGS % are shares of gross revenue.",
@@ -811,7 +833,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "Revenue is not profit. A store can sell well and still lose money because its ads or refunds cost too much.",
-      "A star (*) on COGS means an estimate. The real cost is not in yet, so the profit can still change.",
+      "An orange ! on COGS means it isn't final: some orders have no USAdrop price yet (counted $0), so the profit can still go down.",
       "Today is not a full day yet. Yesterday is the first full day to judge.",
       "The sheet and this page can differ a little: we use the ECB rate of each day, and the full Google Ads day from Windsor.",
       "September 2026 only exists in the sheet. The note at the bottom of the page says when the dashboard data starts.",
@@ -1168,7 +1190,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         title: "The tiles and the list",
         steps: [
-          "Logged (last 30 days) and Value given (last 30 days): to see only those credits, set Period to Last 30 days.",
+          "Logged (last 30 days), with the total value under it: to see only those credits, set Period to Last 30 days.",
           "Not used yet: credits the customer still has, with their value. To see only those, use the Status filter.",
           "Used: credits the customer spent (Status filter: Used).",
           "Filter the list by Store or Status (Not used yet, Used, Expired). Change a credit's status with the pill in the Status column.",
@@ -1302,8 +1324,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/risky-products": {
     what: "The early warning for bad products. It lists products with 2 or more complaints in the last 7 days, and every product refunded too often. Tell the supplier the same day, before the product causes more refunds.",
     steps: [
-      "Read the tiles: Risky now, Supplier told, Cleared (last 30 days) and the Warning limit (2+ in 7 days).",
-      "To see only Risky now or Supplier told, use Show in the filter row. Filter by Store if you want.",
+      "Read the tiles: Many complaints now, Supplier told, Cleared (last 30 days) and the Warning limit (2+ in 7 days).",
+      "To see only Many complaints now or Supplier told, use Show in the filter row. Filter by Store if you want.",
       "Check the \"Refund rate per product\" table first: products where too many orders were refunded, sorted by money lost.",
       "In the warning list, start with the red \"Tell supplier\" rows. Click a row to see every complaint: date, reason, order, note and a link to the conversation.",
       "Click Copy supplier message and send it in the supplier WhatsApp group, with photos and order numbers.",
@@ -1361,7 +1383,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "No reply after 48 hours: a reminder goes into the thread.",
       "Prices here are cost prices in USD, not selling prices.",
       "Saving = (average cost − agreed price) × units in the last 30 days. It changes when sales change.",
-      "Units come from ShipGoods plus the USAdrop orders of W&F (from #1133), C&C (#1064), S&A (#51037) and Helen Downey (all). A USAdrop cost without a quote is the store average, marked \"estimate\". Blinky (stopped 26 Nov) is left out.",
+      "Units come from ShipGoods plus the USAdrop orders of W&F (from #1133), C&C (#1064), S&A (#51037) and Helen Downey (all). Units without a USAdrop price count $0 and are marked \"without a price\". Blinky (stopped 26 Nov) is left out.",
     ],
     connects: [
       { label: "Supplier Costs", href: "/supplier-costs", why: "the same units and costs, with the 20-unit volume discount alert" },
@@ -1788,8 +1810,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     watch: [
       "The USAdrop switch now: Walsh & Farley from #1133, Carter & Collins from #1064, Susan & Allen from #1037 (#51037 in Shopify; the dashboard matches both), Helen Downey all orders. Lumé stays on ShipGoods.",
-      "From the switch order on, COGS = USAdrop quote (product + shipping) × quantity, from the quote sheet. Products without a quote use the store average and show up as a to-do.",
-      "An orange line \"The USAdrop quote sheet isn't linked yet\" means every USAdrop order is costed at the store average.",
+      "From the switch order on, COGS = USAdrop invoice, or USAdrop price (product + shipping) × quantity. Products without a USAdrop price count $0 and show up as a to-do.",
       "The media buyer fee counts from the start date. Pick the date it really started: a date in the past also changes the profit of those past days.",
       "The fee shows on Daily Report, Home, Profit & Loss and in the break-even ROAS.",
       "The transaction fee can't be changed here: 6% of revenue for the Google stores, 2.9% for Lumé.",

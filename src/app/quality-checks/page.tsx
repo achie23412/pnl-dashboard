@@ -17,6 +17,8 @@ import {
 import type { ProductFlag } from "@/app/api/product-flags/route"
 import { QC_SALES, QC_STATUSES, QC_REPLY_HOURS, QC_MIN_PHOTOS, QC_MAX_REMINDERS, qcMissing, slackThreadUrl, QC_CHANNEL_SHIPGOODS, type QcProduct, type QcData } from "@/lib/qc-constants"
 import { STOPPED_STORES, storeLabel } from "@/lib/constants"
+import { SlidingTabs } from "@/components/motion"
+import { tidyDay } from "@/lib/tidy-number"
 
 // Where a 5-sales quality check stands, from its row in cs_product_flags (kind "qc") and the Slack sync
 type QcStage = "todo" | "waiting" | "late" | "replied" | "done" | "problem" | "drafted"
@@ -50,7 +52,7 @@ function qcStage(flag?: ProductFlag): { stage: QcStage; label: string; tone: "re
     if (hoursSince(since) > QC_REPLY_HOURS) return { stage: "late", label: `No reply after ${QC_REPLY_HOURS}h`, tone: "red", detail: `Posted ${ago(since)}.${reminderText || " A reminder goes into the thread on the next run."}`, link }
     return { stage: "waiting", label: "In Slack: waiting", tone: "amber", detail: link ? `Posted ${ago(since)} · reply due within ${Math.max(1, Math.ceil(QC_REPLY_HOURS - hoursSince(since)))}h` : "Asked outside Slack", link }
   }
-  return { stage: "todo", label: "Needs QC", tone: "red", detail: "Goes to the supplier's Slack automatically within 2 hours (08:30–20:30), or press Send", link: null }
+  return { stage: "todo", label: "Needs QC", tone: "red", detail: "Goes out by itself within 2 hours (08:30–20:30)", link: null }
 }
 
 type CatalogProduct = { product_name: string; store: string; units_sold: number; product_ids?: string[] }
@@ -230,12 +232,7 @@ export default function QualityChecksPage() {
       >
         {/* Row above the list: its tabs on the left, the tool for the whole list on the right (owner, 17 Dec 2026) */}
         <div className="flex flex-wrap items-center gap-1.5 px-4 pb-3">
-          {STAGE_TABS.map((t) => (
-            <button key={t.value} onClick={() => setQcTab(t.value)} className="text-[11.5px] px-2 py-[2px] rounded-full"
-              style={{ background: qcTab === t.value ? "rgba(100,181,255,0.18)" : "transparent", color: qcTab === t.value ? "#64b5ff" : "var(--text-dim)" }}>
-              {t.label} ({qcCount(t.stages)})
-            </button>
-          ))}
+          <SlidingTabs label="Quality checks" value={qcTab} onChange={setQcTab} tabs={STAGE_TABS.map((t) => ({ value: t.value, label: t.label, count: qcCount(t.stages) }))} />
           <div className="ml-auto flex items-center gap-2">
             <Button onClick={sendToSlack} disabled={sending || !qcTodo.length}>{sending ? "Sending…" : "Send next 8 now"}</Button>
           </div>
@@ -257,18 +254,16 @@ export default function QualityChecksPage() {
                     <tr key={`${r.store}${r.product_id}`} style={ROW_BORDER} className="row-hover">
                       <td className={TD}><ProductLink store={r.store} name={r.title} productId={r.product_id.startsWith("title:") ? undefined : r.product_id} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
                       <td className={`${TD} text-right tabular-nums`}>{r.orders}</td>
-                      <td className={TD} style={{ color: "var(--text-muted)" }}>{r.fifth_order || "—"}</td>
+                      <td className={TD} style={{ color: "var(--text-muted)" }}>{tidyDay(r.fifth_order) || "—"}</td>
                       <td className={TD}><Badge tone={r.st.tone}>{r.st.label}</Badge></td>
                       <td className={TD} style={{ color: "var(--text-muted)" }}>
-                        <div className="text-[11.5px] max-w-[340px] whitespace-normal">{r.st.detail}</div>
+                        <div className="text-[11.5px] max-w-[300px] truncate" title={r.st.detail}>{r.st.detail}</div>
                         {r.st.link && <a href={r.st.link} target="_blank" rel="noreferrer" className="text-[11.5px] hover:underline" style={{ color: "#64b5ff" }}>Open thread in Slack ↗</a>}
                       </td>
                       <td className={TD}>
                         <span className="inline-flex gap-1.5">
-                          {r.st.stage === "todo" && <Button onClick={() => sendOne(r)} disabled={!!sendingOne}>{sendingOne === `${r.store}|${r.title}` ? "Sending…" : "Send to Slack"}</Button>}
-                          {QC_STATUSES.filter((x) => x.value !== cur && x.value !== "requested").map((x) => (
-                            <Button key={x.value} onClick={() => setQcStatus(r, x.value)}>{x.label}</Button>
-                          ))}
+                          {r.st.stage === "todo" && <Button size="sm" onClick={() => sendOne(r)} disabled={!!sendingOne}>{sendingOne === `${r.store}|${r.title}` ? "Sending…" : "Send to Slack"}</Button>}
+                          <PillSelect value="" placeholder="Set to…" onChange={(v) => v && setQcStatus(r, v)} options={QC_STATUSES.filter((x) => x.value !== cur && x.value !== "requested").map((x) => ({ value: x.value, label: x.label }))} />
                         </span>
                       </td>
                     </tr>
@@ -325,7 +320,7 @@ export default function QualityChecksPage() {
                         </div>
                         <div className="space-y-0.5 mb-2">
                           {r.events.slice(0, 12).map((e, i) => (
-                            <div key={i} className="text-[11.5px]">{e.date} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
+                            <div key={i} className="text-[11.5px]">{tidyDay(e.date)} · {e.reasonLabel}{e.order ? ` · ${e.order}` : ""}{e.note ? ` · “${e.note}”` : ""}{e.url && <> · <a href={safeHref(e.url)} target="_blank" rel="noreferrer" className="underline">conversation</a></>}</div>
                           ))}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

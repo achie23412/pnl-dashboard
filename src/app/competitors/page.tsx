@@ -62,8 +62,8 @@ interface CoverageRow {
 
 function fmt(n: number | null): string {
   if (n == null) return "—"
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}K`
   return n.toLocaleString()
 }
 
@@ -354,8 +354,8 @@ export default function CompetitorsPage() {
     >
       <ResearchFlow />
       {syncInfo && wantMonth && (
-        <div className="mb-3 px-3 py-2 rounded-xl text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1"
-          style={{ background: upToDate >= competitors.length * 0.9 ? "rgba(48,209,88,0.08)" : "rgba(255,159,10,0.08)", border: `1px solid ${upToDate >= competitors.length * 0.9 ? "rgba(48,209,88,0.25)" : "rgba(255,159,10,0.3)"}` }}>
+        <div className="mb-3 text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: upToDate >= competitors.length * 0.9 ? "var(--green)" : "var(--orange)" }} />
           <span className="font-medium" style={{ color: "var(--text)" }}>TrendTrack sync</span>
           <span style={{ color: "var(--text-muted)" }}>
             {monthName(wantMonth)} numbers in for <b style={{ color: "var(--text)" }}>{upToDate}</b> of {competitors.length} stores
@@ -447,7 +447,7 @@ export default function CompetitorsPage() {
       ) : (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="w-full table-tight">
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Competitor</th>
@@ -545,7 +545,7 @@ function CompetitorRow({
             {c.domain || c.store_name}
           </a>
           {isFastGrower(c) && (
-            <span className="ml-1.5 text-[10.5px] px-1.5 py-[1px] rounded-full align-middle" title={`${fmt(c.prior_month_visits)} → ${fmt(c.last_full_month_visits)} visits in a month`}
+            <span className="ml-1.5 text-[10.5px] px-1.5 py-[1px] rounded-full align-middle whitespace-nowrap inline-block" title={`${fmt(c.prior_month_visits)} → ${fmt(c.last_full_month_visits)} visits in a month`}
               style={{ background: "rgba(48,209,88,0.14)", color: "var(--green)" }}>Fast grower</span>
           )}
           {c.niche && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{c.niche}</div>}
@@ -610,15 +610,7 @@ function CompetitorRow({
           <button
             type="button"
             onClick={onToggleExpand}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11.5px] transition-colors hover:opacity-80"
-            style={{
-              background: cov && cov.total > 0
-                ? cov.covered === cov.total ? "rgba(48,209,88,0.15)" : cov.covered > 0 ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.05)"
-                : "rgba(255,255,255,0.05)",
-              color: cov && cov.total > 0
-                ? cov.covered === cov.total ? "var(--green)" : cov.covered > 0 ? "var(--orange)" : "var(--text-muted)"
-                : "var(--text-muted)",
-            }}
+            className="chip"
           >
             {cov && cov.total > 0 ? `${cov.covered}/${cov.total}` : "—"}
             <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
@@ -731,7 +723,7 @@ function CoverageDetail({
                   <button
                     type="button"
                     onClick={() => onVerify(p.id, !cov.verified)}
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11.5px] transition-colors"
+                    className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] transition-colors"
                     style={{
                       background: cov.verified ? "rgba(48,209,88,0.15)" : "rgba(255,255,255,0.05)",
                       color: cov.verified ? "var(--green)" : "var(--text-muted)",

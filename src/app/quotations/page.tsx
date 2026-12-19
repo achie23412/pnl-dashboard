@@ -8,10 +8,11 @@
 import { storeLabel } from "@/lib/constants"
 import { More } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { SlidingTabs } from "@/components/motion"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
-import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER, StatTile } from "@/components/ui"
 import { downloadXlsx, type XlsxCell, type XlsxColumn } from "@/lib/xlsx-write"
 import { readSheetFile, type SheetRows } from "@/lib/xlsx-read"
 import { QUOTE_COUNTRIES, COUNTRY_NAME, countryColumns, type QuoteCountry } from "@/lib/quote-countries"
@@ -88,6 +89,8 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
   const [photos, setPhotos] = useState<string[]>(extra0.photos || [])
   const [charts, setCharts] = useState<string[]>(extra0.chart_images || [])
   const [busy, setBusy] = useState(false)
+  const [more, setMore] = useState(false)
+  const filled = [note, chart, photos.length, charts.length, ...others.map((c) => px[c])].filter(Boolean).length
   const same = (a: string[], b?: string[]) => a.join("|") === (b || []).join("|")
   const changed = unit !== (unit0 != null ? String(unit0) : "") || stock !== (stock0 !== false) || note !== (note0 || "") || chart !== (extra0.size_chart || "") || !same(photos, extra0.photos) || !same(charts, extra0.chart_images) || others.some((c) => px[c] !== px0[c]) || open
   const save = async () => {
@@ -101,35 +104,40 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
     setBusy(false)
   }
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="flex items-center gap-1">
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 min-w-[226px]">
+      <div className="flex items-center gap-1 w-full">
         <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>$</span>
         <input value={unit} onChange={(e) => setUnit(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="per item" inputMode="decimal" className="w-[78px] px-2 py-1 rounded-lg text-[13px]" style={input} title={country ? `Price per item incl. shipping to ${COUNTRY_NAME[country as QuoteCountry] || country} (USD)` : undefined} />
         {country && <span className="text-[11.5px] font-semibold">to {country}</span>}
       </div>
-      <label className="flex items-center gap-1 text-[12px] cursor-pointer">
+      <label className="flex items-center gap-1 text-[12px] whitespace-nowrap cursor-pointer">
         <input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} /> In stock
       </label>
-      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="w-[140px] px-2 py-1 rounded-lg text-[12px]" style={input} />
-      {country && (
-        <div className="flex flex-wrap items-center gap-2 w-full" title="Optional: the price per item incl. shipping (USD) to our other markets, so this product can be listed there too">
-          <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>Other countries (optional):</span>
-          {others.map((c) => (
-            <label key={c} className="flex items-center gap-1 text-[11.5px]">
-              <span style={{ color: "var(--text-muted)" }}>{c} $</span>
-              <input value={px[c] || ""} onChange={(e) => setPx({ ...px, [c]: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="–" className="w-[58px] px-2 py-0.5 rounded-lg text-[12px]" style={input} title={`Price per item incl. shipping to ${COUNTRY_NAME[c]} (USD)`} />
-            </label>
-          ))}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2 w-full">
-        <input value={chart} onChange={(e) => setChart(e.target.value)} placeholder="Size chart link (optional)" title="Link to your size chart, or the sizes as text" className="w-[170px] px-2 py-1 rounded-lg text-[12px]" style={input} />
-      </div>
-      <div className="flex flex-wrap items-center gap-3 w-full">
-        <ImageDrop label="Product photo" kind="product" paths={photos} onChange={setPhotos} onError={(m) => onSaved(m, true)} />
-        <ImageDrop label="Size chart" kind="size_chart" paths={charts} onChange={setCharts} onError={(m) => onSaved(m, true)} />
-      </div>
       <Button size="sm" variant={changed ? "primary" : "secondary"} disabled={busy || !changed} onClick={save}>{busy ? "Saving…" : open ? "Save quote" : "Update"}</Button>
+      <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="text-[12px] hover:underline" style={{ color: "#64b5ff" }} title={`Note, prices for other countries, size chart and photos (all optional)${filled ? `: ${filled} filled in` : ""}`}>
+        {more ? "Less" : filled ? `More (${filled})` : "More"}
+      </button>
+      {more && <div className="flex flex-wrap items-center gap-2 w-full">
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="w-[140px] px-2 py-1 rounded-lg text-[12px]" style={input} />
+        {country && (
+          <div className="flex flex-wrap items-center gap-2 w-full" title="Optional: the price per item incl. shipping (USD) to our other markets, so this product can be listed there too">
+            <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>Other countries (optional):</span>
+            {others.map((c) => (
+              <label key={c} className="flex items-center gap-1 text-[11.5px]">
+                <span style={{ color: "var(--text-muted)" }}>{c} $</span>
+                <input value={px[c] || ""} onChange={(e) => setPx({ ...px, [c]: e.target.value.replace(/[^0-9.]/g, "") })} inputMode="decimal" placeholder="–" className="w-[58px] px-2 py-0.5 rounded-lg text-[12px]" style={input} title={`Price per item incl. shipping to ${COUNTRY_NAME[c]} (USD)`} />
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2 w-full">
+          <input value={chart} onChange={(e) => setChart(e.target.value)} placeholder="Size chart link (optional)" title="Link to your size chart, or the sizes as text" className="w-[170px] px-2 py-1 rounded-lg text-[12px]" style={input} />
+        </div>
+        <div className="flex flex-wrap items-center gap-3 w-full">
+          <ImageDrop label="Product photo" kind="product" paths={photos} onChange={setPhotos} onError={(m) => onSaved(m, true)} />
+          <ImageDrop label="Size chart" kind="size_chart" paths={charts} onChange={setCharts} onError={(m) => onSaved(m, true)} />
+        </div>
+      </div>}
     </div>
   )
 }
@@ -265,7 +273,7 @@ function ExcelImport({ setMsg, onSaved }: { setMsg: (m: { tone: "success" | "err
   )
   return (
     <>
-      <label className="inline-flex items-center px-3 py-1.5 rounded-full text-[12.5px] font-medium cursor-pointer" style={{ background: "rgba(100,181,255,0.15)", color: "#64b5ff", opacity: busy ? 0.6 : 1 }}
+      <label className="inline-flex items-center h-[34px] px-4 rounded-full text-[13px] font-medium cursor-pointer hover:opacity-90" style={{ background: "rgba(120,120,128,0.24)", color: "var(--text)", opacity: busy ? 0.6 : 1 }}
         title="Download Excel, fill in the price per item incl. shipping (USD), In stock (Yes/No) and Note, then import the file here. You see what will be saved before anything is saved.">
         {busy === "check" ? "Reading the file…" : "Import filled-in Excel"}
         <input type="file" accept=".xlsx,.csv" className="hidden" disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) pick(f) }} />
@@ -341,17 +349,9 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
     <>
       {errors.map((e) => <Notice key={e} tone="warning">{e}</Notice>)}
       {/* Numbers only (owner, 17 Dec 2026): the status filter is the second pick in the filter row below */}
-      <div className="flex flex-wrap gap-2 mb-3">
-        {(["needs_quote", "has_price", "no_stock"] as const).map((s) => (
-          <div key={s} className="glass rounded-2xl px-4 py-2.5 text-left">
-            <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>{LIVE_STATUS[s].label}</div>
-            <div className="text-[18px] font-semibold">{n(s)}</div>
-          </div>
-        ))}
-        <div className="glass rounded-2xl px-4 py-2.5">
-          <div className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>Live products with a USAdrop price</div>
-          <div className="text-[18px] font-semibold">{total ? Math.round((done / total) * 100) : 0}% <span className="text-[12px] font-normal" style={{ color: "var(--text-muted)" }}>{done} of {total}</span></div>
-        </div>
+      <div className="grid gap-std mb-4 grid-cols-2 lg:grid-cols-4">
+        {(["needs_quote", "has_price", "no_stock"] as const).map((s) => <StatTile key={s} title={LIVE_STATUS[s].label} value={String(n(s))} />)}
+        <StatTile title="Live products with a price" value={`${total ? Math.round((done / total) * 100) : 0}%`} sub={`${done} of ${total}`} />
       </div>
       <FilterBar right={<Button size="sm" disabled={!list.length} title={DL_TIP} onClick={() => downloadLive(list, store)}>Download Excel ({list.length})</Button>}>
         <input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-full text-[13px]" style={input} />
@@ -362,7 +362,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
       {!list.length ? <EmptyState title={status === "needs_quote" && !q ? "Every live product has a USAdrop price" : "Nothing with these filters"} /> : (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full table-tight">
               <thead><tr>
                 <th className={TH + " text-left"}>Priority</th>
                 <th className={TH + " text-left"}>Date</th>
@@ -382,10 +382,10 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
                       <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{r.sales_30d ? `${r.sales_30d} sale${r.sales_30d === 1 ? "" : "s"}` : "no sales"}{!supplier && r.spend_30d ? ` · €${r.spend_30d.toFixed(0)} ads` : ""} · 30d</div>
                     </td>
                     <td className={TD + " whitespace-nowrap text-[12px]"} style={{ color: "var(--text-muted)" }} title={r.quoted_at ? `Quoted ${day(r.quoted_at)}${r.quoted_by ? ` by ${r.quoted_by}` : ""}` : "Not quoted yet"}>{r.quoted_at ? day(r.quoted_at) : "–"}</td>
-                    <td className={TD + " max-w-[220px]"}><a href={r.url} target="_blank" rel="noreferrer" className="text-[12px] hover:underline break-all" style={{ color: "#64b5ff" }}>{r.url.replace(/^https:\/\//, "")}</a></td>
+                    <td className={TD}><a href={r.url} target="_blank" rel="noreferrer" className="text-[12px] hover:underline whitespace-nowrap" style={{ color: "#64b5ff" }} title={r.url}>Open ↗</a></td>
                     <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</div></td>
                     <td className={TD}>
-                      <div className="flex items-center gap-3 min-w-[260px]">
+                      <div className="flex items-center gap-3 min-w-[210px]">
                         {r.image ? <img src={r.image} alt="" loading="lazy" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
                         <div className="min-w-0">
                           <a href={r.url} target="_blank" rel="noreferrer" className="font-medium hover:underline line-clamp-2">{r.title}</a>
@@ -495,7 +495,7 @@ export default function QuotationsPage() {
       ]}
       // one place: Add from Listing Workflow fills the New listings list, so it sits right above that list (owner, 17 Dec 2026)
       actions={owner ? (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {sheetUrl && <a href={sheetUrl} target="_blank" rel="noreferrer" className="text-[12px] underline self-center" style={{ color: "#7dd3fc" }}>USAdrop&apos;s sheet ↗</a>}
           <Button size="sm" disabled={!!busy} onClick={async () => {
             // USAdrop quotes in their Google Sheet (17 Dec 2026): their answers become the quotes here
@@ -528,11 +528,7 @@ export default function QuotationsPage() {
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {/* Row 1: tabs on the left, the tool for both lists (Import filled-in Excel) on the right */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="flex gap-1 p-1 rounded-full w-fit" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-          {([["live", `Live products${liveNeeds ? ` (${liveNeeds} need a quote)` : ""}`], ["new", `New listings${waiting ? ` (${waiting})` : ""}`]] as const).map(([k, label]) => (
-            <button key={k} onClick={() => { setTab(k); setStatus("All"); setStore("All") }} className="px-4 py-1.5 rounded-full text-[13px] font-medium" style={tab === k ? { background: "rgba(100,181,255,0.18)", color: "#64b5ff" } : { color: "var(--text-muted)" }}>{label}</button>
-          ))}
-        </div>
+        <SlidingTabs label="Ready for Quotation" value={tab} onChange={(k) => { setTab(k); setStatus("All"); setStore("All") }} tabs={[{ value: "live", label: "Live products", count: liveNeeds || 0, title: "Live products that still need a USAdrop price" }, { value: "new", label: "New listings", count: waiting, title: "New listings waiting for a quote" }]} />
         <span className="ml-auto" aria-hidden />
         {(owner || supplier) && <ExcelImport setMsg={setMsg} onSaved={() => { load(); setVer((v) => v + 1) }} />}
       </div>
@@ -570,7 +566,7 @@ export default function QuotationsPage() {
       ) : (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full table-tight">
               <thead><tr>
                 <th className={TH + " text-left"}>Product</th>
                 <th className={TH + " text-left"}>Ship to</th>
@@ -584,7 +580,7 @@ export default function QuotationsPage() {
                 {list.map((it) => (
                   <tr key={it.id} style={ROW_BORDER}>
                     <td className={TD}>
-                      <div className="flex items-center gap-3 min-w-[260px]">
+                      <div className="flex items-center gap-3 min-w-[210px]">
                         {it.image ? <img src={it.image} alt="" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
                         <div className="min-w-0">
                           <a href={it.source_url} target="_blank" rel="noreferrer" className="font-medium hover:underline line-clamp-2">{it.title}</a>
@@ -643,7 +639,7 @@ export default function QuotationsPage() {
         <Panel title={`Then: products already live that sold in the last 30 days (${soldShown.length})`} sub="Already for sale on our stores and sold, but no USAdrop price here yet. Quote these after the new listings above, most sales first. A price you set on an order in USAdrop comes in with our daily order sync." pad={false} className="mt-4"
           right={<Button size="sm" title={`${DL_TIP}. Only these ${soldShown.length} live products`} onClick={() => downloadLive(soldShown, store, "live-sold")}>Download Excel ({soldShown.length})</Button>}>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full table-tight">
               <thead><tr>
                 <th className={TH + " text-left"}>Product</th>
                 <th className={TH + " text-left"}>Ship to</th>
@@ -654,7 +650,7 @@ export default function QuotationsPage() {
                 {soldShown.map((r) => (
                   <tr key={`${r.store}|${r.id}`} style={ROW_BORDER}>
                     <td className={TD}>
-                      <div className="flex items-center gap-3 min-w-[260px]">
+                      <div className="flex items-center gap-3 min-w-[210px]">
                         {r.image ? <img src={r.image} alt="" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" /> : <div className="w-12 h-12 rounded-lg flex-shrink-0" style={{ background: "rgba(255,255,255,0.05)" }} />}
                         <div className="min-w-0">
                           <a href={r.url} target="_blank" rel="noreferrer" className="font-medium hover:underline line-clamp-2">{r.title}</a>

@@ -9,6 +9,9 @@ import { readCache, writeCache } from "@/lib/cached-state"
 export type TodoCalEvent = { date: string; label: string; type: string; note?: string; store?: string }
 const KEY = "cache:calendar-events:v1"
 
+// The fixed dates plus the last events this browser read: no request, for Home and the menu count
+export const savedCalendarEvents = (): TodoCalEvent[] => [...(HARDCODED_EVENTS as TodoCalEvent[]), ...(readCache<TodoCalEvent[]>(KEY) || [])]
+
 export function useCalendarEvents(): TodoCalEvent[] {
   const [extra, setExtra] = useState<TodoCalEvent[]>([])
   useEffect(() => { const c = readCache<TodoCalEvent[]>(KEY); if (c) setExtra(c) }, [])

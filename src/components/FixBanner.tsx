@@ -1,6 +1,8 @@
 "use client"
 import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
+import { Button } from "@/components/ui"
+import { IconChip } from "@/components/icons"
 
 export type FixContext = {
   title: string
@@ -46,11 +48,7 @@ export function FixBanner({ onApply }: { onApply?: (ctx: FixContext) => void }) 
 
   return (
     <div
-      className="rounded-xl p-4 mb-4 relative"
-      style={{
-        background: "linear-gradient(135deg, rgba(10,132,255,0.12), rgba(255,69,58,0.06))",
-        border: "1px solid rgba(10,132,255,0.25)",
-      }}
+      className="glass rounded-2xl card-pad mb-4 relative"
     >
       <button
         onClick={() => setDismissed(true)}
@@ -62,14 +60,9 @@ export function FixBanner({ onApply }: { onApply?: (ctx: FixContext) => void }) 
       </button>
 
       <div className="flex items-start gap-3 mb-3">
-        <div
-          className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-[14px]"
-          style={{ background: "rgba(10,132,255,0.2)" }}
-        >
-          🔧
-        </div>
+        <IconChip name="check" color="#4da3ff" />
         <div className="flex-1 min-w-0 pr-6">
-          <div className="text-[14.5px] font-bold" style={{ color: "var(--text)" }}>
+          <div className="text-[15px] font-semibold" style={{ color: "var(--text)" }}>
             {ctx.title}
           </div>
           {ctx.store && (
@@ -82,8 +75,8 @@ export function FixBanner({ onApply }: { onApply?: (ctx: FixContext) => void }) 
 
       {ctx.why && (
         <div
-          className="rounded-lg px-3 py-2 mb-3 text-[12.5px] leading-relaxed"
-          style={{ background: "rgba(0,0,0,0.15)", color: "var(--text-muted)" }}
+          className="mb-3 text-[12.5px] leading-relaxed"
+          style={{ color: "var(--text-muted)" }}
         >
           <span className="font-semibold" style={{ color: "var(--text)" }}>Why: </span>
           {ctx.why}
@@ -91,7 +84,7 @@ export function FixBanner({ onApply }: { onApply?: (ctx: FixContext) => void }) 
       )}
 
       <div className="mb-3">
-        <div className="text-[11.5px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: "#64b5ff" }}>
+        <div className="text-[12px] font-medium mb-1.5" style={{ color: "var(--text-dim)" }}>
           How to fix
         </div>
         <div className="space-y-1.5">
@@ -113,29 +106,21 @@ export function FixBanner({ onApply }: { onApply?: (ctx: FixContext) => void }) 
 
       <div className="flex items-center gap-2">
         {onApply && !applied && (
-          <button
-            onClick={() => {
+          <Button size="sm" variant="primary" onClick={() => {
               onApply(ctx)
               setApplied(true)
-            }}
-            className="px-4 py-1.5 rounded-lg text-[12.5px] font-semibold transition-all hover:brightness-110"
-            style={{ background: "var(--accent)", color: "#fff" }}
-          >
+            }}>
             Fix it →
-          </button>
+          </Button>
         )}
         {applied && (
-          <span className="px-4 py-1.5 rounded-lg text-[12.5px] font-semibold" style={{ background: "rgba(48,209,88,0.15)", color: "var(--green)" }}>
+          <span className="px-2 text-[12.5px] font-medium" style={{ color: "var(--green)" }}>
             ✓ Applied
           </span>
         )}
-        <button
-          onClick={() => setDismissed(true)}
-          className="px-3 py-1.5 rounded-lg text-[12.5px]"
-          style={{ color: "var(--text-dim)" }}
-        >
+        <Button size="sm" onClick={() => setDismissed(true)}>
           Close
-        </button>
+        </Button>
         <div className="ml-auto text-[10.5px]" style={{ color: "var(--text-dim)" }}>
           {ctx.source.split(":")[0]}
         </div>

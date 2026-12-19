@@ -1,6 +1,6 @@
 "use client"
 import { storeLabel } from "@/lib/constants"
-import { SelectionBar } from "@/components/Section"
+import { FoldPanel, SelectionBar } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -18,6 +18,8 @@ import { STATUS_LABEL as SEASON_LABEL, type CategorySeason } from "@/lib/season-
 import { Panel, Badge, Button, Notice, Loading, EmptyState } from "@/components/ui"
 import { FixBanner } from "@/components/FixBanner"
 import { UploadPlanner } from "@/components/UploadPlanner"
+import { SlidingTabs } from "@/components/motion"
+import { tidyDay } from "@/lib/tidy-number"
 
 interface Evidence {
   key: string
@@ -523,13 +525,12 @@ export default function OpportunitiesPage() {
         </Button>
       }
     >
-      <div className="text-[11.5px] -mt-2 mb-4" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[11.5px] -mt-2 mb-4" style={{ color: "var(--text-dim)" }} title="Every competitor is scanned by itself each day from 06:30 (in rounds of ~4 minutes until all are read). Season dates move to next year by themselves.">
         {scanInfo?.last_scan
-          ? `Last scan ${scanInfo.last_scan} · ${scanInfo.products_in_window.toLocaleString()} products from ${scanInfo.competitors_in_window} competitors (last 45 days)`
+          ? `Last scan ${tidyDay(scanInfo.last_scan)} · ${scanInfo.products_in_window.toLocaleString()} products from ${scanInfo.competitors_in_window} competitors (last 45 days) · scans by itself every morning`
           : "No scan yet."}
         {full?.running && ` · Full scan running on the server: batch ${full.round || 1} (the list updates when it's done)`}
         {full && !full.running && full.error && ` · Last full scan stopped: ${full.error}`}
-        {" · Every competitor is scanned by itself each day from 06:30 (in rounds of ~4 minutes until all are read). Season dates move to next year by themselves."}
       </div>
 
       {full?.running && <FullScanPanel full={full} tick={tick} onTick={() => setTick((x) => x + 1)} />}
@@ -558,7 +559,7 @@ export default function OpportunitiesPage() {
       )}
 
       {patterns.length > 0 && (
-        <Panel className="mb-4" title="What many competitors sell" sub="How many stores list it. Not sales numbers.">
+        <FoldPanel title="What many competitors sell" sub="How many stores list it. Not sales numbers.">
           <div className="space-y-1">
             {patterns.map((p) => (
               <div key={p.label} className="text-[11.5px]">
@@ -567,7 +568,25 @@ export default function OpportunitiesPage() {
               </div>
             ))}
           </div>
-        </Panel>
+        </FoldPanel>
+      )}
+
+      {gapKws.length > 0 && (
+        <FoldPanel title="Searched a lot, competitors sell it, we don't" sub="Click a keyword to see its product ideas below.">
+          <div className="space-y-1.5">
+            {gapKws.map((g) => (
+              <div key={g.market} className="text-[11.5px] leading-relaxed">
+                <span style={{ color: "var(--text-muted)" }}>{g.market}{g.stores.length ? ` (${g.stores.join(", ")})` : ""}: </span>
+                {g.list.map((k, i) => (
+                  <span key={k.keyword}>{i > 0 && " · "}
+                    <button type="button" onClick={() => { setKwq(k.keyword); setFMarket({ mode: "include", values: g.market === "UK" ? ["UK", "GB"] : [g.market] }) }} className="underline" style={{ color: kwq === k.keyword ? "var(--accent)" : "var(--text)" }} title={`${k.sellers} tracked competitor${k.sellers === 1 ? "" : "s"} sell it`}>{k.keyword}</button>
+                  </span>
+                ))}
+                <Link href={`/keyword-maker?market=${g.market}&show=notours`} className="ml-2 underline" style={{ color: "var(--text-dim)" }}>all</Link>
+              </div>
+            ))}
+          </div>
+        </FoldPanel>
       )}
 
       <UploadPlanner
@@ -594,20 +613,8 @@ export default function OpportunitiesPage() {
       )}
 
       {/* Tabs */}
-      <div className="glass rounded-2xl p-1.5 inline-flex gap-1 overflow-x-auto mb-4">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => {
-              setTab(t.key)
-              setSelected(new Set())
-            }}
-            className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold whitespace-nowrap"
-            style={{ background: tab === t.key ? "rgba(255,255,255,0.08)" : "transparent", color: tab === t.key ? "var(--text)" : "var(--text-dim)" }}
-          >
-            {t.label} <span style={{ color: "var(--text-dim)" }}>{(counts[t.key] || 0).toLocaleString()}</span>
-          </button>
-        ))}
+      <div className="mb-4">
+        <SlidingTabs label="Product ideas" value={tab} onChange={(t) => { setTab(t); setSelected(new Set()) }} tabs={TABS.map((t) => ({ value: t.key, label: t.label, count: counts[t.key] || 0 }))} />
       </div>
       {(hidden[tab] || 0) > 0 && (
         <div className="text-[11px] -mt-1 mb-3" style={{ color: "var(--text-muted)" }}>
@@ -616,24 +623,6 @@ export default function OpportunitiesPage() {
       )}
 
       {/* Filters */}
-      {gapKws.length > 0 && (
-        <Panel className="mb-4" title="Searched a lot, competitors sell it, we don't" sub="From Find Competitors: keywords with many searches that tracked competitors sell and our store in that market has no live product for. Click one to see the matching product ideas for that market below.">
-          <div className="space-y-1.5">
-            {gapKws.map((g) => (
-              <div key={g.market} className="text-[11.5px] leading-relaxed">
-                <span style={{ color: "var(--text-muted)" }}>{g.market}{g.stores.length ? ` (${g.stores.join(", ")})` : ""}: </span>
-                {g.list.map((k, i) => (
-                  <span key={k.keyword}>{i > 0 && " · "}
-                    <button type="button" onClick={() => { setKwq(k.keyword); setFMarket({ mode: "include", values: g.market === "UK" ? ["UK", "GB"] : [g.market] }) }} className="underline" style={{ color: kwq === k.keyword ? "var(--accent)" : "var(--text)" }} title={`${k.sellers} tracked competitor${k.sellers === 1 ? "" : "s"} sell it`}>{k.keyword}</button>
-                  </span>
-                ))}
-                <Link href={`/keyword-maker?market=${g.market}&show=notours`} className="ml-2 underline" style={{ color: "var(--text-dim)" }}>all</Link>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      )}
-
       <FilterBar>
         <input value={kwq} onChange={(e) => setKwq(e.target.value)} placeholder="Keyword, e.g. barn jacket" className="px-2.5 py-1 rounded-lg text-[11.5px] outline-none w-[180px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
         {kwq && <Button size="sm" variant="ghost" onClick={() => { setKwq(""); setFMarket(EMPTY_FILTER) }}>Clear keyword</Button>}
@@ -760,7 +749,7 @@ function OpportunityCard(props: {
 
   return (
     <div className="glass rounded-2xl p-3">
-      <div className="flex gap-3 items-start">
+      <div className="flex flex-wrap sm:flex-nowrap gap-3 items-start">
         <input type="checkbox" checked={props.selected} onChange={props.onSelect} className="mt-1" disabled={!["new", "under_review", "saved", "approved"].includes(o.status)} />
         {o.image ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -777,15 +766,15 @@ function OpportunityCard(props: {
             {o.priority && (
               <Badge tone={PRIORITY_TONE[o.priority]}>{PRIORITY_LABEL[o.priority]}</Badge>
             )}
-            <Badge tone={o.status === "failed" ? "red" : "grey"}>{STATUS_LABEL[o.status]}</Badge>
+            {o.status !== "new" && <Badge tone={o.status === "failed" ? "red" : "grey"}>{STATUS_LABEL[o.status]}</Badge>}
           </div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
             {[o.gender, o.category].filter(Boolean).join(" · ") || "No category"} · {o.competitor_count} competitor{o.competitor_count === 1 ? "" : "s"} · Evidence {o.evidence_score ?? "—"}/100 · Potential {o.commercial_score ?? "—"}/100
           </div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
             {o.event_label || o.season || "No season"}
-            {o.event_date ? ` (${o.event_date})` : ""}
-            {o.launch_by ? ` · launch by ${o.launch_by}${daysLeft != null ? ` (${daysLeft >= 0 ? `${daysLeft} days left` : `${-daysLeft} days late`}, ${tz})` : ""}` : ""}
+            {o.event_date ? ` (${tidyDay(o.event_date)})` : ""}
+            {o.launch_by ? ` · launch by ${tidyDay(o.launch_by)}${daysLeft != null ? ` (${Math.abs(daysLeft)} day${Math.abs(daysLeft) === 1 ? "" : "s"} ${daysLeft >= 0 ? "left" : "late"})` : ""}` : ""}
             {o.timing_source === "assumed" ? " · timing is a guess" : ""}
           </div>
           {props.season.length > 0 && (
@@ -799,7 +788,7 @@ function OpportunityCard(props: {
           )}
           {o.catalogue_match && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--orange)" }}>Possible duplicate: {o.catalogue_match}</div>}
         </div>
-        <div className="flex flex-col items-end gap-1.5">
+        <div className="flex flex-row-reverse sm:flex-col w-full sm:w-auto justify-between items-center sm:items-end gap-1.5">
           <PillSelect
             value={o.target_store || ""}
             disabled={lockedStore}
@@ -1000,14 +989,14 @@ function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: n
   const secs = full.run_started ? Math.max(0, Math.round((Date.now() - Date.parse(full.run_started)) / 1000)) : 0
   const el = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
   return (
-    <div className="rounded-2xl p-4 mb-4" style={{ background: "rgba(10,132,255,0.08)", border: "1px solid rgba(10,132,255,0.35)" }}>
+    <div className="glass rounded-2xl p-4 mb-4">
       <style>{`@keyframes scanslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}@keyframes scanpulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
       <div className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
         <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: "#0a84ff", animation: "scanpulse 1s ease-in-out infinite" }} />
         {(full as { rebuilding?: boolean }).rebuilding ? <>All stores read · now adding the new product ideas to To review{(full as { phase?: string }).phase ? ` · ${(full as { phase?: string }).phase}` : ""} · running {el}</> : (full as { waiting?: boolean }).waiting ? <>Scanning all competitors · starting the next batch · running {el}</> : <>Scanning all competitors · batch {full.round || 1} · running {el}</>}
       </div>
-      <div className="mt-2 h-2.5 rounded-full overflow-hidden relative" style={{ background: "rgba(255,255,255,0.08)" }}>
-        {pct != null && <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "linear-gradient(90deg,#0a84ff,#8b5cf6)", transition: "width .8s" }} />}
+      <div className="mt-3 h-1.5 rounded-full overflow-hidden relative" style={{ background: "rgba(255,255,255,0.08)" }}>
+        {pct != null && <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "#0a84ff", transition: "width .8s" }} />}
         <div className="absolute inset-y-0 w-1/3" style={{ background: "linear-gradient(90deg,transparent,rgba(255,255,255,0.35),transparent)", animation: "scanslide 1.4s linear infinite" }} />
       </div>
       <div className="mt-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>

@@ -513,12 +513,12 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     })
   }
 
-  // ---- USAdrop: products sold without a quote (costed at the store average for now) ----
+  // ---- USAdrop: products sold without a quote (counted at $0) ----
   for (const [store, xs] of Array.from(byStore(input.usadrop?.missing || []))) {
     out.push({
       key: keyOf("usadrop-quote", store, xs.map((m) => `${m.handle}|${m.variant}`)),
       title: `Add the USAdrop price for ${plural(xs.length, "product")}`,
-      why: `Sold without a USAdrop quote, so the P&L uses a guess: ${list(xs.map((m) => m.title))}.`,
+      why: `Sold without a USAdrop price, so the P&L counts their cost as $0: ${list(xs.map((m) => m.title))}.`,
       source: "USAdrop quotes (USAdrop dashboard)",
       priority: "normal",
       store,

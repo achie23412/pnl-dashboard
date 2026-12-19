@@ -11,7 +11,7 @@ import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
-import { reasonLabel, money, type CsRefund } from "@/lib/cs-log"
+import { reasonShort, money, type CsRefund } from "@/lib/cs-log"
 import { dropStopped, isHiddenRow, STORE_COLORS, storeLabel } from "@/lib/constants"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
@@ -159,7 +159,7 @@ export default function RefundReportPage() {
         { label: `Refund rate (${days} days)`, value: loading ? "—" : pct(totals.rate), color: rateTone, sub: `goal: under ${TARGET}% of revenue` },
         { label: `Refunded (${days} days)`, value: loading ? "—" : `€${Math.round(totals.refunded).toLocaleString("en-IE")}`, sub: `${refunds.length} refunds in Shopify` },
         { label: "Logged by CS", value: loading ? "—" : `${loggedTotal} / ${shopifyRefunds.length}`, sub: `refunds with a reason filled in · ${unlogged.length} without a reason` },
-        { label: "Top reason", value: loading ? "—" : byReason[0] ? reasonLabel(byReason[0][0]) : "—", sub: byReason[0] ? `${byReason[0][1].n} of ${loggedTotal} logged` : undefined },
+        { label: "Top reason", value: loading ? "—" : byReason[0] ? reasonShort(byReason[0][0]) : "—", sub: byReason[0] ? `${byReason[0][1].n} of ${loggedTotal} logged` : undefined },
       ]}
     >
       {/* Filters live in the filter row (owner, 17 Dec 2026): the period moved here from the title row */}
@@ -230,7 +230,7 @@ export default function RefundReportPage() {
                   <tbody>
                     {byReason.map(([k, v]) => (
                       <tr key={k} className="row-hover" style={ROW_BORDER}>
-                        <td className={TD} style={{ color: "var(--text)" }}>{reasonLabel(k)}</td>
+                        <td className={TD} style={{ color: "var(--text)" }}>{reasonShort(k)}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{v.n}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{pct((v.n / loggedTotal) * 100)}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{v.full}</td>
@@ -267,7 +267,7 @@ export default function RefundReportPage() {
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.refunds}</td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{p.qty}</td>
                           <td className={TD} style={{ color: "var(--text-muted)" }}>
-                            {reasons.length ? reasons.map(([k, n]) => <div key={k} className="text-[11.5px] whitespace-nowrap">{reasonLabel(k)}{n > 1 ? ` ×${n}` : ""}</div>) : "—"}
+                            {reasons.length ? reasons.map(([k, n]) => <div key={k} className="text-[11.5px] whitespace-nowrap">{reasonShort(k)}{n > 1 ? ` ×${n}` : ""}</div>) : "—"}
                           </td>
                         </tr>
                       )
@@ -308,9 +308,9 @@ export default function RefundReportPage() {
                     return (
                       <tr key={r.id} className="row-hover align-top" style={ROW_BORDER}>
                         <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.refund_date)}</td>
-                        <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)} · {r.order_number}</td>
+                        <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)} · {r.order_number}</td>
                         <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)", maxWidth: 220 }}>{(r.items || []).map((i) => i.title).join(", ") || "—"}</td>
-                        <td className={`${TD} text-[11.5px] whitespace-nowrap`}>{reasonLabel(r.reason)}{r.refund_type === "partial" ? " · partial" : ""}</td>
+                        <td className={`${TD} text-[11.5px] whitespace-nowrap`}>{reasonShort(r.reason)}{r.refund_type === "partial" ? " · partial" : ""}</td>
                         <td className={`${TD} text-[12px]`} style={{ color: bad ? "var(--orange)" : "var(--text)", maxWidth: 420 }}>
                           {note || "nothing written"}
                           {bad && <> · <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order=${encodeURIComponent(r.order_number)}`} className="underline" style={{ color: "var(--accent)" }}>make it specific</Link></>}
@@ -344,7 +344,7 @@ export default function RefundReportPage() {
                   {unlogged.slice(0, 50).map((r, i) => (
                     <tr key={i} className="row-hover" style={ROW_BORDER}>
                       <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.date)}</td>
-                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
+                      <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
                       <td className={`${TD} text-[11.5px] tabular-nums`} style={{ color: "var(--text-muted)" }}>{digits(r.order_id)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{money(Number(r.amount), cur(r.store))}</td>
                       <td className={`${TD} text-right`}>

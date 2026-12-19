@@ -45,8 +45,8 @@ export function GoogleAdsConnect() {
         <div className="flex flex-wrap items-center gap-3">
           <a
             href="/api/google-ads/connect"
-            className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold"
-            style={{ background: "rgba(10,132,255,0.9)", color: "#fff" }}
+            className="px-4 py-1.5 rounded-full text-[12.5px] font-medium"
+            style={{ background: "var(--accent)", color: "#fff" }}
           >
             {st.connected ? "Reconnect Google Ads" : "Connect Google Ads"}
           </a>

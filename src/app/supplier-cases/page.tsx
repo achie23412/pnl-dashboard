@@ -228,7 +228,7 @@ export default function SupplierCasesPage() {
       <FilterBar
         right={
           <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            {filtered.length} cases
+            {filtered.length} {filtered.length === 1 ? "case" : "cases"}
           </span>
         }
       >
@@ -246,7 +246,7 @@ export default function SupplierCasesPage() {
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Priority</th>
-                <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Type</th>
+                <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Type</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Store</th>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Problem</th>
                 <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Affected</th>
@@ -258,14 +258,12 @@ export default function SupplierCasesPage() {
                 <tr key={i} style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
                   <td className={`${TD} text-center`}>
                     <Badge tone={c.severity === "high" ? "red" : c.severity === "medium" ? "amber" : "green"}>
-                      {c.severity}
+                      {c.severity === "high" ? "High" : c.severity === "medium" ? "Medium" : "Low"}
                     </Badge>
                   </td>
-                  <td className={`${TD} text-center`}>
-                    <Badge tone={CASE_BADGE[c.type].tone}>{CASE_BADGE[c.type].label}</Badge>
-                  </td>
+                  <td className={TD} style={{ color: "var(--text-muted)" }}>{CASE_BADGE[c.type].label}</td>
                   <td className={TD}>
-                    <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text)" }}>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" style={{ color: "var(--text)" }}>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[c.store] || "#666" }} />
                       {storeLabel(c.store)}
                     </span>
@@ -312,13 +310,13 @@ export default function SupplierCasesPage() {
                     <div className="max-w-[250px] truncate">{p.title}</div>
                   </td>
                   <td className={TD}>
-                    <span className="inline-flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                    <span className="inline-flex items-center gap-1.5 text-[11.5px] whitespace-nowrap" style={{ color: "var(--text-muted)" }}>
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[p.store] || "#666" }} />
                       {storeLabel(p.store)}
                     </span>
                   </td>
-                  <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--red)" }}>
-                    ${p.avg_cost.toFixed(2)}
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: p.quote_price != null && p.avg_cost > p.quote_price + 0.005 ? "var(--red)" : "var(--text)" }} title={p.avg_cost > 0 ? undefined : "No price yet"}>
+                    {p.avg_cost > 0 ? `$${p.avg_cost.toFixed(2)}` : "—"}
                   </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
                     {p.quote_price != null ? `$${p.quote_price.toFixed(2)}` : "—"}

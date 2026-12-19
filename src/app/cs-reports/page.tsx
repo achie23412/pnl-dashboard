@@ -12,7 +12,8 @@ import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/componen
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
-import { reasonLabel, money, type CsRefund, type CsStoreCredit } from "@/lib/cs-log"
+import { reasonLabel, reasonShort, money, type CsRefund, type CsStoreCredit } from "@/lib/cs-log"
+import { storeLabel } from "@/lib/constants"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
 const supabase = db
@@ -63,7 +64,7 @@ function Breakdown({ title, sub, rows, label }: { title: string; sub?: string; r
       {rows.length === 0 ? (
         <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing logged in this period.</div>
       ) : (
-        <table className="w-full">
+        <table className="w-full table-tight">
           <thead>
             <tr style={{ color: "var(--text-dim)" }}>
               <th className={`${TH} text-left`}></th>
@@ -73,7 +74,7 @@ function Breakdown({ title, sub, rows, label }: { title: string; sub?: string; r
               <th className={`${TH} text-right`} title="Store credit">Credit</th>
               <th className={`${TH} text-right`} title="Refunded in Shopify, but CS did not log a reason yet">No reason</th>
               <th className={`${TH} text-right`} title="Customer took store credit or a partial refund, not a full refund">Kept sale</th>
-              <th className={`${TH} text-right`}>Value (EUR)</th>
+              <th className={`${TH} text-right`} title="In EUR">Value</th>
             </tr>
           </thead>
           <tbody>
@@ -244,7 +245,7 @@ export default function CSReportsPage() {
       stats={[
         { label: `Cases (last ${days} days)`, value: loading ? "—" : String(cases.length), sub: unloggedN ? `${unloggedN} without a reason yet` : "all logged by CS" },
         { label: "Kept the sale", value: loading ? "—" : loggedCases ? pct(kept, loggedCases) : "—", sub: loggedCases ? `${kept} of ${loggedCases} logged cases` : "needs logged cases", color: loggedCases ? (kept / loggedCases >= 0.5 ? "var(--green)" : "var(--orange)") : undefined },
-        { label: "Most common reason", value: loading ? "—" : topLogged ? reasonLabel(topLogged.key) : "—", sub: topLogged ? `${topLogged.cases} cases` : "needs logged cases" },
+        { label: "Most common reason", value: loading ? "—" : topLogged ? reasonShort(topLogged.key) : "—", sub: topLogged ? `${topLogged.cases} cases` : "needs logged cases" },
         { label: "Store credit used", value: loading ? "—" : creditsInPeriod.length ? `${used} / ${creditsInPeriod.length}` : "—", sub: "of the credits given in this period" },
       ]}
     >
@@ -285,7 +286,7 @@ export default function CSReportsPage() {
           </Panel>
           <div className="grid lg:grid-cols-2 mb-4 gap-std">
             <Breakdown title="By reason" rows={byReason} label={reasonName} />
-            <Breakdown title="By store" sub="Refunds as a % of revenue: see the Refund Report." rows={byStore} label={(k) => k} />
+            <Breakdown title="By store" sub="Refunds as a % of revenue: see the Refund Report." rows={byStore} label={storeLabel} />
           </div>
           <div className="grid lg:grid-cols-2 gap-std">
             <Breakdown title="By product type" sub="Based on the products ticked on each refund." rows={byType} label={(k) => k.charAt(0).toUpperCase() + k.slice(1)} />

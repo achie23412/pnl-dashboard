@@ -1,7 +1,7 @@
 // Builds the "Must do" list for a day from the dashboard data and the user's SOPs.
 // Every task carries `why` (the numbers that triggered it), `source` (which rule it comes from),
 // `fix` (what to do) and `href` (the dashboard page where you do it).
-import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, breakEvenRoas } from "@/lib/constants"
+import { AVG_COGS_PER_ORDER, TRANSACTION_FEE_RATE, breakEvenRoas, storeLabel } from "@/lib/constants"
 import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, toEur, type EurRates } from "@/lib/currency"
 import type { RevenueRow, SpendRow, CogsRow } from "@/lib/types"
@@ -115,9 +115,9 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         priority: "high",
         title: isGoogle
           ? drop >= 50
-            ? `${s}: cut 15%, run exclusions`
-            : `${s}: run exclusions, hold budget`
-          : `${s}: kill bad tests, no scaling`,
+            ? `${storeLabel(s)}: cut 15%, run exclusions`
+            : `${storeLabel(s)}: run exclusions, hold budget`
+          : `${storeLabel(s)}: kill bad tests, no scaling`,
         why: numbers,
         source: isGoogle
           ? "OAK × Ascend Google Ads SOP: 50%+ dip → scale back 15%; exclude products with $25 spent + ROAS < 1.8"
@@ -133,7 +133,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         key: `roas-drop:${s}:${today}`,
         store: s,
         priority: "normal",
-        title: `${s}: ROAS −${drop.toFixed(0)}%, hold budget`,
+        title: `${storeLabel(s)}: ROAS −${drop.toFixed(0)}%, hold budget`,
         why: numbers,
         source: isGoogle
           ? "OAK × Ascend Google Ads SOP: only scale after 2–3 days in a row on target ROAS (2.5)"
@@ -151,7 +151,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         key: `winners:${s}:${block}`,
         store: s,
         priority: "normal",
-        title: `${s}: add to winner campaign`,
+        title: `${storeLabel(s)}: add to winner campaign`,
         why: `Spend is ${eur(rSpend / 3)}/day over the last 3 days (threshold ~250/day).`,
         source: "OAK × Ascend Google Ads SOP step 7: ROAS ≥ 2.2, ≥ 3 conversions in 14 days; add new winners every 4 days",
         fix: "Pick products with ROAS ≥ 2.2 and 3+ sales in 14 days on Product Actions → Numbers (last 14 days), then add them to the winner campaign in Google Ads.",
@@ -166,7 +166,8 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
     todos.push({
       key: `exclusions:${today}`,
       priority: "normal",
-      title: `Run product exclusions (${activeGoogle.join(", ")})`,
+      title: "Run product exclusions", // the stores show behind it
+      store: activeGoogle.join(", "),
       why: `These stores had Google spend in the last 3 days. Also re-check the excluded list and remove exclusions that are back above target with sales.`,
       source: "OAK × Ascend Google Ads SOP steps 5–6: check daily, exclude every 2 days ($25 + ROAS < 1.8, or CPC > $1.50 after $5)",
       fix: "On Product Performance (last 30 days), sort by ad spend: products with $25+ spend and ROAS under 1.8 go on the exclusion list in Google Ads.",
@@ -190,7 +191,8 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
     todos.push({
       key: `simo-midnight:${today}`,
       priority: "normal",
-      title: `Midnight scale check (${activeMeta.join(", ")})`,
+      title: "Midnight scale check",
+      store: activeMeta.join(", "),
       why: `These stores had Meta/TikTok spend in the last 3 days.`,
       source: "Simo: 4 gates (spend >$60, total, today and yesterday net profit >20%) → double at midnight, compare over 72h",
       fix: "Check each campaign against the 4 gates. Only if all 4 pass, double its budget at midnight; otherwise leave it.",
@@ -276,7 +278,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         priority: lr.status === "error" ? "high" : "normal",
         title: lr.status === "error" ? "Data refresh failed" : "Data refresh had errors",
         why: (lr.error || "No error text").slice(0, 220),
-        source: "refresh_log (last run)",
+        source: "Data refresh (last run)",
         fix: "Read the error: a missing/expired token or API key must be renewed in Vercel → Settings → Environment Variables, then redeploy. Data fills in on the next hourly run.",
         href: null,
       })
@@ -286,7 +288,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
         priority: "high",
         title: "Data refresh stale (3h+)",
         why: lr.completed_at ? `Last completed run: ${lr.completed_at.slice(0, 16).replace("T", " ")} UTC.` : "No completed run found.",
-        source: "refresh_log (hourly cron)",
+        source: "Data refresh (every hour)",
         fix: "In Vercel → the project → Cron Jobs, check the last run of /api/cron/refresh and run it again. If it times out, tell Claude to look at the logs.",
         href: null,
       })
@@ -333,7 +335,7 @@ export function buildAutoTodos(input: TodoInput): AutoTodo[] {
     todos.push({
       key: `finder-search-5:${today}`,
       priority: "normal",
-      title: input.finderTop?.length ? `Search 5 keywords for competitors: ${input.finderTop.map((k) => k.keyword).join(", ")}` : "Search 5 keywords that need more competitors",
+      title: "Search 5 keywords for competitors", // which ones is in `why`: a row is one short line
       why: `${input.finderTop?.length ? `Highest research need today: ${input.finderTop.map((k) => `${k.keyword} (${k.market}, ${k.volume ? `${Math.round(k.volume / 1000)}K` : "?"} searches, ${k.sellers}/${k.want} stores${k.rising ? ", rising" : ""})`).join("; ")}. ` : ""}Find Competitors lists keywords with many searches but fewer tracked stores than we want (5 for 50K+ searches, 3 for 5K+, 2 below). ${n ? `${n} searched today.` : "None searched yet today."}`,
       source: "Find Competitors (own rule: stores wanted per keyword)",
       fix: "Open Find Competitors → Find stores (Research first, the list is sorted most needed on top; rows marked Today #1–2). Open Shopping or Shopify stores for those 5 keywords, paste the stores you find in step 2, check them and add the good ones. Ticks itself off after 5 searches.",

@@ -19,17 +19,15 @@ const STEPS = [
 export function ResearchFlow() {
   const path = usePathname() || ""
   return (
-    <nav aria-label="Product steps" className="flex flex-wrap items-center gap-1.5 mb-4 text-[12px]">
+    <nav aria-label="Product steps" className="steps">
       {STEPS.map((s, i) => {
         const here = path === s.href
         return (
-          <span key={s.href} className="inline-flex items-center gap-1.5">
-            {i > 0 && <span aria-hidden style={{ color: "var(--text-dim)" }}>→</span>}
-            <Link href={s.href} aria-current={here ? "page" : undefined} title={`${s.label}: ${s.job}`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:opacity-90"
-              style={here ? { background: "rgba(10,132,255,0.2)", color: "#fff", border: "1px solid rgba(10,132,255,0.5)" } : { background: "rgba(255,255,255,0.04)", color: "var(--text-muted)", border: "1px solid rgba(255,255,255,0.08)" }}>
-              <span className="w-4 h-4 rounded-full grid place-items-center text-[10px] font-bold" style={{ background: here ? "#0a84ff" : "rgba(255,255,255,0.1)", color: "#fff" }}>{i + 1}</span>
-              <span className="font-semibold">{s.label}</span>
+          <span key={s.href} className="inline-flex items-center gap-0.5">
+            {i > 0 && <i aria-hidden>›</i>}
+            <Link href={s.href} aria-current={here ? "page" : undefined} title={`${s.label}: ${s.job}`}>
+              <span>{i + 1}</span>
+              <span>{s.label}</span>
             </Link>
           </span>
         )

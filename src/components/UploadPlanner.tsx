@@ -17,6 +17,7 @@ import { seasonWeight, STATUS_LABEL, type CategorySeason } from "@/lib/season-ke
 import { salesMix, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sales-mix"
 import { SalesMixTable } from "@/components/SalesMixTable"
 import { Section } from "@/components/Section"
+import { Button, Notice } from "@/components/ui"
 
 export type PlannerOpp = {
   id: number
@@ -149,11 +150,11 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
   const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
 
   return (
-    <div className="glass rounded-2xl p-4 mb-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
+    <div className="glass rounded-2xl mb-4" style={{ padding: "14px var(--space-card)" }}>
       <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between text-left" aria-expanded={open}>
         <div>
-          <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Plan the next upload</div>
-          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+          <div className="text-[14px] font-medium" style={{ color: "var(--text)" }}>Plan the next upload</div>
+          <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>
             Picks the next products from your sales and the competitors. Nothing is approved until you click Approve.
           </div>
         </div>
@@ -168,18 +169,17 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
             <div className="flex items-center gap-1">
               <span style={{ color: "var(--text-dim)" }}>Batches:</span>
               {[1, 2, 3, 4, 5, 7, 10, 14].map((n) => (
-                <button key={n} onClick={() => { setDays(n); setPlan(null) }}
-                  className="px-2.5 py-1 rounded-md font-semibold" style={{ background: days === n ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.04)", color: days === n ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${days === n ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` }}>
+                <button type="button" className="chip" aria-pressed={days === n} key={n} onClick={() => { setDays(n); setPlan(null) }}>
                   {n}
                 </button>
               ))}
               <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="One batch a day from today">× {PUBLISH_PER_DAY} a day</span>
             </div>
-            <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
+            <Button size="sm" variant="primary" onClick={build} disabled={busy}>
               {busy ? busyText || "Reading your data… (~20s)" : "Build batch"}
-            </button>
+            </Button>
           </div>
-          {err && <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
+          {err && <div className="mt-3"><Notice tone="error">{err}</Notice></div>}
 
           {plan && (
             <>
@@ -264,16 +264,15 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
 
               {plan.picks.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <button onClick={async () => {
+                  <Button size="sm" variant="primary" onClick={async () => {
                     onApply(plan.picks.map((p) => p.id), plan.store)
                     const sched = spreadOver(plan.picks, publishDates(start, days, weekdays), plan.pipeline)
                     const items = sched.days.flatMap((d) => d.items.map((o) => ({ opp_id: o.id, title: o.title, date: d.date })))
                     const r = await fetch("/api/upload-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: plan.store, items }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
                     setSaved(r.error ? `Schedule not saved: ${r.error}` : `Saved: ${r.saved} products, ${dayLabel(sched.days[0].date)} to ${dayLabel(sched.days[sched.days.length - 1].date)}.`)
-                  }} className="px-4 py-2 rounded-lg font-semibold" style={{ background: "#10b981", color: "#fff" }}
-                    title="Shows only this batch in the list below, with the store filled in. Untick any you don't want, then click Approve and open Product Importer in the bar above the list.">
+                  }} title="Shows only this batch in the list below, with the store filled in. Untick any you don't want, then click Approve and open Product Importer in the bar above the list.">
                     Select these {plan.picks.length} + save the days
-                  </button>
+                  </Button>
                   {saved && <span style={{ color: saved.startsWith("Schedule not") ? "#ff453a" : "#30d158" }}>{saved}</span>}
                 </div>
               ) : (
@@ -377,7 +376,7 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
   const available = cands.length
   const amount = a.amount != null ? Math.max(0, Math.min(a.amount, available)) : Math.max(0, Math.min(capacity - pipeline, available))
   if (a.amount != null) { if (available < a.amount) notes.push(`Only ${available} strong candidates for ${store}, ${a.amount} wanted. Run a new competitor scan to find more.`) }
-  else if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day(s) at ${PUBLISH_PER_DAY}/day. Finish those first.`)
+  else if (pipeline >= capacity) notes.push(`${pipeline} products for ${store} are approved but not live yet. That fills the next ${days} day${days === 1 ? "" : "s"} at ${PUBLISH_PER_DAY}/day. Finish those first.`)
   if (a.amount == null && available < capacity - pipeline) notes.push(`Only ${available} strong candidates for ${store}. Low-priority ones are left out on purpose. Run a new competitor scan to find more.`)
 
   // Your own results per category (last 30 days)

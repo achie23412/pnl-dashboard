@@ -15,6 +15,7 @@ import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { pickChecked, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, PIPELINE, type PlannerOpp } from "@/components/UploadPlanner"
 import { useLiveReload } from "@/lib/live"
+import { Button, Notice } from "@/components/ui"
 
 type ItemState = "waiting" | "writing" | "draft" | "approved" | "needs_check" | "error"
 type Item = { opp_id: number; store: string; url: string; title: string; date?: string; job_id?: number; state: ItemState; note?: string }
@@ -160,32 +161,31 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
   const count = (st: string, s: ItemState[]) => (run?.items || []).filter((i) => i.store === st && s.includes(i.state)).length
   const problems = (run?.items || []).filter((i) => i.state === "error" || i.state === "needs_check" || i.state === "approved")
   const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
-  const chip = (on: boolean) => ({ background: on ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.04)", color: on ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${on ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` })
   const showRun = run && (active || planning || (run.id !== hidden && run.finished_at && Date.now() - Date.parse(run.finished_at) < 24 * 3_600_000))
 
   return (
-    <div ref={box0} className="glass rounded-2xl p-4 mb-4 scroll-mt-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
+    <div ref={box0} className="glass rounded-2xl mb-4 scroll-mt-4" style={{ padding: "14px var(--space-card)" }}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-2">
-          <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Full process: steps 3 to 7</div>
-          <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Picks, writes, checks and drafts new products for every store you tick. Nothing goes live until you Put live below.</div>
+          <div className="text-[14px] font-medium" style={{ color: "var(--text)" }}>Full process: steps 3 to 7</div>
+          <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>Picks, writes, checks and drafts new products for every store you tick. Nothing goes live until you Put live below.</div>
         </div>
         <span className="flex-1" />
         {!active && !planning && <button onClick={() => setOpen(!open)} className="text-[12.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</button>}
-        {active && !planning && <button onClick={stop} className="text-[12px] px-2.5 py-1 rounded-md" style={{ color: "#ff9f0a", border: "1px solid rgba(255,159,10,0.4)" }} title="Stops after the listings being written now; drafts already made stay">Stop</button>}
+        {active && !planning && <Button size="sm" onClick={stop} title="Stops after the listings being written now; drafts already made stay">Stop</Button>}
       </div>
 
       {open && !active && !planning && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
           <span style={{ color: "var(--text-dim)" }}>Stores:</span>
           {STORES.map((s) => (
-            <button key={s} onClick={() => setStores((xs) => (xs.includes(s) ? xs.filter((x) => x !== s) : [...xs, s]))} className="px-2.5 py-1 rounded-md font-semibold" style={chip(stores.includes(s))}>{s}</button>
+            <button type="button" className="chip" aria-pressed={stores.includes(s)} key={s} onClick={() => setStores((xs) => (xs.includes(s) ? xs.filter((x) => x !== s) : [...xs, s]))}>{s}</button>
           ))}
           <span className="ml-2" style={{ color: "var(--text-dim)" }}>Batches:</span>
-          {BATCHES.map((n) => <button key={n} onClick={() => setBatches(n)} className="px-2.5 py-1 rounded-md font-semibold" style={chip(batches === n)}>{n}</button>)}
-          <button onClick={() => start(false)} disabled={!stores.length || !coming} title={coming ? undefined : "Loading the store counts…"} className="ml-auto px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
+          {BATCHES.map((n) => <button type="button" className="chip" aria-pressed={batches === n} key={n} onClick={() => setBatches(n)}>{n}</button>)}
+          <Button size="sm" variant="primary" className="ml-auto" onClick={() => start(false)} disabled={!stores.length || !coming} title={coming ? undefined : "Loading the store counts…"}>
             Run the full process
-          </button>
+          </Button>
           {/* What each store gets: always ends on a round 10/20/30 (coming → coming + new) */}
           <div className="basis-full text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {!coming ? "Loading the store counts…" : <>Makes {stores.map((st) => { const n = newFor(st, false) || 0; return `${st} ${n} new (${coming[st]} → ${coming[st] + n})` }).join(" · ")}. Always ends on a round 10.</>}
@@ -194,12 +194,12 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
             <div className="basis-full flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               <span>Round up only:</span>
               <span>{toRound.length ? toRound.map((st) => `${st} +${newFor(st, true)} (${coming[st]} → ${coming[st] + (newFor(st, true) || 0)})`).join(" · ") : "every ticked store is already on a round 10"}</span>
-              <button onClick={() => start(true)} disabled={!toRound.length} className="px-3 py-1 rounded-md font-semibold disabled:opacity-40" style={{ color: "#64b5ff", border: "1px solid rgba(100,181,255,0.4)" }} title="Only fills each store's last half-full day, so it's on a round 10/20/30">Round up</button>
+              <Button size="sm" onClick={() => start(true)} disabled={!toRound.length} title="Only fills each store's last half-full day, so it's on a round 10/20/30">Round up</Button>
             </div>
           )}
         </div>
       )}
-      {err && <div className="rounded-lg px-3 py-2 mt-2 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
+      {err && <div className="mt-3"><Notice tone="error">{err}</Notice></div>}
 
       {showRun && run && (() => {
         const made = run.items.filter((i) => i.state === "draft").length
@@ -217,8 +217,8 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           : { tone: "#ff9f0a", tag: "Done, nothing made", text: `Finished at ${at(run.finished_at)}, but no new drafts were made: see each store below.${total ? "" : " Run it again to make new products."}` }
         return (
           <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
-            <div className="flex flex-wrap items-start gap-2 rounded-lg px-3 py-2 mb-2" style={{ background: `${s.tone}14`, border: `1px solid ${s.tone}55` }}>
-              <span className="px-2 py-0.5 rounded-md text-[11.5px] font-bold whitespace-nowrap" style={{ background: `${s.tone}33`, color: s.tone }}>{s.tag}</span>
+            <div className="callout flex flex-wrap items-start gap-3 mb-2">
+              <span className="px-2 py-[2px] rounded-full text-[11.5px] font-medium whitespace-nowrap" style={{ background: `${s.tone}26`, color: s.tone }}>{s.tag}</span>
               <span className="flex-1 min-w-[240px]">{s.text}{run.sheet?.error ? <span style={{ color: "#ff9f0a" }}> USAdrop&apos;s sheet: {run.sheet.error}</span> : null}</span>
               {!active && !planning && <button onClick={() => { try { localStorage.setItem("fullprocess-hidden", run.id) } catch { /* private mode */ } setHidden(run.id) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Hide result</button>}
             </div>

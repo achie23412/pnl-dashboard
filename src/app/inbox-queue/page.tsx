@@ -12,6 +12,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { withDetails, sortInbox, type InboxRow, type ConvDetails } from "@/lib/commslayer"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 import { More } from "@/components/Section"
+import { storeLabel } from "@/lib/constants"
 
 type Data = { configured: boolean; rows?: InboxRow[]; resolvedToday?: number; slaHours?: number; errors?: string[]; fetchedAt?: string; pending?: number; contactsPending?: number; retryAfter?: number | null; rateLimited?: boolean; error?: string }
 type Contact = { name: string | null; email: string | null }
@@ -229,16 +230,14 @@ export default function InboxQueuePage() {
                       <td className={TD}><div style={{ color: "var(--text)" }}>{r.customer || "—"}</div><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.email}</div></td>
                       <td className={TD}>
                         <div className="max-w-[360px] truncate" style={{ color: "var(--text)" }} title={r.last_customer_message}>{r.subject}</div>
-                        <div className="flex flex-wrap gap-1 mt-0.5">
-                          {r.reason && <Badge tone="blue">{r.reason}</Badge>}
-                          {r.labels.slice(0, 3).map((l) => <Badge key={l}>{l}</Badge>)}
-                          {r.order_number && <Badge tone="accent">{r.order_number}</Badge>}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+                          <span className="max-w-[300px] truncate" title={[r.order_number, r.reason, ...r.labels].filter(Boolean).join(" · ")}>{[r.order_number, r.reason, ...r.labels.slice(0, 3)].filter(Boolean).join(" · ")}</span>
                           {r.order_number && <OrderRefundBadge store={r.store} order={r.order_number} />}
                           {r.complaint && <Badge tone="red">Product complaint</Badge>}
                         </div>
                       </td>
-                      <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.store || r.inbox}</td>
-                      <td className={TD}><Badge tone={P_TONE[r.priority]}>{r.priority}{r.priority_source === "manual" ? " ·set" : ""}</Badge></td>
+                      <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.store ? storeLabel(r.store) : r.inbox}</td>
+                      <td className={TD}><Badge tone={P_TONE[r.priority]}>{r.priority}</Badge>{r.priority_source === "manual" && <span className="ml-1.5 text-[11px]" style={{ color: "var(--text-dim)" }} title="Priority set by hand">set</span>}</td>
                       <td className={`${TD} text-right tabular-nums whitespace-nowrap`} style={{ color: r.sla_breached ? "var(--red)" : r.waiting_on_us ? "#fbbf24" : "var(--text-dim)" }}>{r.waiting_on_us ? ago(r.waiting_since) : r.details === "pending" ? "checking…" : r.status === "open" ? "replied" : r.status}</td>
                       <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.owner || "—"}</td>
                     </tr>

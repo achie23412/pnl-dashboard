@@ -13,6 +13,22 @@ One look, one way of working, one voice on every page.
   - A number is shown once per page. Big amounts in whole euros, cents on hover (`exact` on `StatTile`); AOV keeps its cents.
   - In a table, colour is only for what needs a look: ROAS, net profit, COGS over 35%, refunds over 5%. The rest is grey or white.
   - Headings in normal letters. Small grey text uses `--text-dim` / `--text-muted`, never darker.
+- The same calm look on every page (owner, 19 Dec 2026: "fix full dashboard", "Put it live" after before/after pictures):
+  - No coloured boxes, borders or row tints around normal text. A quiet box = `.callout`; a message = `Notice`, where only the
+    icon has a colour; a list of warnings = plain lines with a coloured dot.
+  - One coloured label per row at most, the one that says what to do. Type, store, age and tier are plain grey text.
+  - Tabs = `SlidingTabs` with the count behind the name. Small choices in a row = `.chip`. Product steps = `ResearchFlow`.
+  - Long parts that are only needed sometimes start closed: `FoldPanel`, or "More" in the row.
+  - Number cards next to each other have the same height and an icon. A long value goes in the small line, not in the big number.
+  - Movement (`components/motion.tsx`) is our own code, short, and off when the device asks for less movement. No code or
+    packages copied from other sites.
+
+## Tables and phone (owner, 19 Dec 2026)
+- Store names, dates and codes never break over lines (`whitespace-nowrap`). Long product names and emails are cut, full on hover.
+- Many columns: `.table-tight`. Too many still: put the store under the product name before adding sideways scrolling.
+- A table always sits in an `overflow-x-auto` box, so only the table scrolls on a phone, never the page.
+- On a phone: header buttons wrap, buttons of a row go under its text, long step texts use `.table-stack`.
+- Check a changed page at 390 px and 1440 px wide: nothing sticks out on the right.
 
 ## Page layout
 - Page title = the sidebar label exactly; breadcrumb = "Section → Title" (e.g. "Finance → COGS Invoices").

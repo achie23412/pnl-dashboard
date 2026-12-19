@@ -366,11 +366,10 @@ export default function PriceLadderPage() {
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
           <div className="overflow-x-auto">
-            <table className="w-full text-[12.5px]">
+            <table className="w-full text-[12.5px] table-tight">
               <thead>
                 <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", color: "var(--text-dim)" }}>
                   <th className={`${TH} text-left`}>Product</th>
-                  <th className={`${TH} text-left`}>Store</th>
                   <th className={`${TH} text-center`}>Step</th>
                   <th className={`${TH} text-right`}>Price now</th>
                   <th className={`${TH} text-right`}>Next price</th>
@@ -410,10 +409,11 @@ export default function PriceLadderPage() {
                       <td className={TD}>
                         <div className="flex items-center gap-2">
                           <Badge tone={statusTone(l.status)} title={l.advance_reason}>
-                            {l.status === "active" ? (l.can_advance && !l.is_last ? "Ready" : l.is_last ? "Done" : "Wait") : l.status}
+                            {l.status === "active" ? (l.can_advance && !l.is_last ? "Ready" : l.is_last ? "Done" : "Wait") : l.status.charAt(0).toUpperCase() + l.status.slice(1)}
                           </Badge>
                           <span className="truncate max-w-[200px]" style={{ color: "var(--text)" }} title={l.product_name}>
                             {l.product_name}
+                            <span className="block text-[10.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(l.store)}</span>
                           </span>
                         </div>
                         {isExpanded && (
@@ -446,7 +446,7 @@ export default function PriceLadderPage() {
                               {l.last_step_date && (
                                 <span> · Last step: {new Date(l.last_step_date).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} ({l.days_on_step} full day{l.days_on_step === 1 ? "" : "s"} ago)</span>
                               )}
-                              {l.cogs_estimated && <span> · COGS% is an estimate (store average cost per order)</span>}
+                              {l.cogs_estimated && <span> · No USAdrop price yet, so no COGS%</span>}
                               {l.max_drop_pct !== 15 && <span> · Max drop allowed: {l.max_drop_pct}%</span>}
                             </div>
                             {l.status === "active" && !l.is_last && (
@@ -472,20 +472,15 @@ export default function PriceLadderPage() {
                           </div>
                         )}
                       </td>
-                      <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(l.store)}</td>
                       <td className={`${TD} text-center tabular-nums`} style={{ color: "var(--text-muted)" }}>
                         {l.current_step + 1}/{l.total_steps}
                       </td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
                         {money(l.current_price, l.store)}
                       </td>
-                      <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: l.next_price ? "var(--accent)" : "var(--text-dim)" }}>
+                      <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: l.next_price ? "var(--text)" : "var(--text-dim)" }}
+                        title={l.compare_at_note && l.status === "active" && !l.is_last ? l.compare_at_note : undefined}>
                         {l.next_price ? money(l.next_price, l.store) : "—"}
-                        {l.compare_at_note && l.status === "active" && !l.is_last && (
-                          <div className="text-[9.5px] font-normal max-w-[180px] ml-auto" style={{ color: "var(--text-dim)" }} title={l.compare_at_note}>
-                            {l.compare_at_note.split(" (")[0]}
-                          </div>
-                        )}
                       </td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-dim)" }}>
                         {money(l.target_price, l.store)}
@@ -523,12 +518,8 @@ export default function PriceLadderPage() {
                           >
                             {acting === l.id ? "…" : "Next step"}
                           </Button>
-                        ) : l.is_last ? (
-                          <Badge tone="green">Target</Badge>
-                        ) : l.status === "active" ? (
-                          <Badge tone="amber" title={l.advance_reason}>Wait</Badge>
                         ) : (
-                          <Badge tone="grey">{l.status}</Badge>
+                          <span className="text-[12px]" style={{ color: "var(--text-dim)" }} title={l.advance_reason}>{l.is_last ? "At the target" : "—"}</span>
                         )}
                       </td>
                     </tr>

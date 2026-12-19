@@ -32,8 +32,8 @@ export function UnpaidCogsBanner({ rows }: { rows: Row[] | null | undefined }) {
   if (closed === sig) return null
   const close = () => { try { localStorage.setItem(HIDE_KEY, sig) } catch { /* no storage */ } setClosed(sig) }
   return (
-    <div className="relative mb-4 max-w-4xl rounded-xl pl-3 pr-8 py-2 text-[12px] leading-relaxed" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text-dim)" }}>
-      <button onClick={close} className="absolute top-1.5 right-2 w-5 h-5 rounded-md text-[13px] leading-none hover:bg-white/10" style={{ color: "var(--text-dim)" }} title="Close. It shows again when the unpaid orders change." aria-label="Close">✕</button>
+    <div className="notice relative" style={{ paddingRight: 40, display: "block" }}>
+      <button onClick={close} className="absolute top-2.5 right-3 w-6 h-6 rounded-full text-[13px] leading-none hover:bg-white/10" style={{ color: "var(--text-dim)" }} title="Close. It shows again when the unpaid orders change." aria-label="Close">✕</button>
       <span className="font-semibold" style={{ color: "var(--orange)" }}>Not quoted by USAdrop yet: </span>
       {total} order{total === 1 ? "" : "s"} in this period {total === 1 ? "isn't" : "aren't"} on an uploaded invoice.{" "}
       {Array.from(by.entries()).map(([store, c]) => (

@@ -13,6 +13,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { TRANSACTION_FEE_RATE, breakEvenRoas, storeLabel } from "@/lib/constants"
 import { mediaBuyerRateNow, type FeeSettings } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
+import { tidyDay } from "@/lib/tidy-number"
 
 // Breakeven ROAS for one product: (1 + media buyer fee) / (1 − COGS% − transaction fee).
 // Same formula as Product Performance and the Ascend profit sheet.
@@ -275,7 +276,7 @@ export default function SupplierCostsPage() {
       description="COGS (what we pay the supplier) per product. Google stores: the USAdrop price against today's live price (the same as Product Actions); Lumé: ShipGoods. Goal: COGS is 28–32% of the price. Check the alerts below and act on them."
       stats={[
         { label: "Products", value: summary ? String(summary.products_tracked) : "—" },
-        { label: "Avg COGS per unit (USD)", value: summary ? usd(summary.avg_cogs_unit) : "—" },
+        { label: "Avg COGS per unit", value: summary ? usd(summary.avg_cogs_unit) : "—", sub: "in USD" },
         { label: "COGS% on target", value: loading ? "—" : `${inRange}/${products.filter((p) => p.cogs_pct !== null).length}` },
         { label: "COGS% alerts", value: loading ? "—" : String(cogsAlerts), color: cogsAlerts > 0 ? "var(--red)" : undefined },
         { label: "Break-even ROAS (avg)", value: loading ? "—" : fmtBe(avgBe), sub: "products that sell more count more" },
@@ -299,8 +300,8 @@ export default function SupplierCostsPage() {
         >
           {unquoted.length > 0 && (
             <div
-              className="rounded-lg px-3 py-1.5 mb-1.5 text-[12px] whitespace-nowrap overflow-hidden text-ellipsis"
-              style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.25)", color: "var(--text-muted)" }}
+              className="py-1 text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis"
+              style={{ color: "var(--text-muted)" }}
               title={unquoted.map((p) => `${p.title.trim()} (${p.store})`).join("\n")}
             >
               <b style={{ color: "var(--text)" }}>{unquoted.length} Google {unquoted.length === 1 ? "product has" : "products have"} no USAdrop price</b>: no COGS% yet, so no raise. Hover to see them.
@@ -322,13 +323,13 @@ export default function SupplierCostsPage() {
             const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
             const parts = [onLadder ? `${onLadder} on a Price Ladder` : "", now ? `${now} ready now` : "", ...Array.from(when.entries()).sort().map(([d, n]) => `${n} on ${day(d)}`)].filter(Boolean)
             return (
-              <div className="rounded-lg px-3 py-1.5 mb-1.5 text-[12px] whitespace-nowrap overflow-hidden text-ellipsis" style={{ background: "rgba(100,181,255,0.07)", border: "1px solid rgba(100,181,255,0.25)", color: "var(--text-muted)" }}>
-                <b style={{ color: "var(--orange)" }}>{google.length - none} being fixed</b>{none ? <> · <b style={{ color: "#ff453a" }}>{none} not yet</b></> : ""} · {parts.join(" · ")} ·{" "}
+              <div className="py-1 mb-1.5 text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis" style={{ color: "var(--text-muted)" }}>
+                <b style={{ color: "var(--text)" }}>{google.length - none} being fixed</b>{none ? <> · <b style={{ color: "var(--text)" }}>{none} not yet</b></> : ""} · {parts.join(" · ")} ·{" "}
                 <Link href="/product-actions" className="hover:underline" style={{ color: "#64b5ff" }}>Product Actions →</Link>
               </div>
             )
           })()}
-          <div className="space-y-1">
+          <div>
             {[...openIssues, ...(showDoneIssues ? doneIssues : [])].map((i) => {
               const done = doneKeys.has(i.key)
               const name = i.title.replace(/^COGS [\d.]+%:\s*/, "")
@@ -350,8 +351,8 @@ export default function SupplierCostsPage() {
               return (
                 <div
                   key={i.key}
-                  className="rounded-md px-2.5 py-1 flex items-center gap-2 whitespace-nowrap text-[12px]"
-                  style={{ background: tone === "red" ? "rgba(255,69,58,0.06)" : tone === "orange" ? "rgba(255,159,10,0.05)" : "rgba(255,255,255,0.02)", borderLeft: `2px solid ${tone ? color : "rgba(255,255,255,0.08)"}`, opacity: done ? 0.5 : 1 }}
+                  className="py-2 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap text-[12.5px]"
+                  style={{ ...ROW_BORDER, opacity: done ? 0.5 : 1 }}
                   title={`${i.why}${ld && ld.target_price != null ? ` Price Ladder ends at ${ld.target_price.toFixed(2)}.` : ""}`}
                 >
                   <button
@@ -374,12 +375,14 @@ export default function SupplierCostsPage() {
                   ) : (
                     <span className="min-w-0 flex-1 overflow-hidden text-ellipsis font-medium" style={{ color: "var(--text)", textDecoration: done ? "line-through" : undefined }}>{name}</span>
                   )}
+                  <span className="order-last sm:order-none w-full sm:w-auto pl-[76px] sm:pl-0 flex flex-wrap sm:flex-nowrap items-center gap-x-3 sm:shrink-0">
                   <span className="shrink-0 text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(i.store)}</span>
                   {ld || sg ? (
-                    <Link href={ld ? "/price-ladder" : "/product-actions?tab=prices"} className="shrink-0 font-medium hover:underline tabular-nums" style={{ color }}>{status} →</Link>
+                    <Link href={ld ? "/price-ladder" : "/product-actions?tab=prices"} className="shrink-0 font-medium hover:underline tabular-nums" style={{ color: "var(--text-muted)" }}>{status} →</Link>
                   ) : (
-                    <span className="shrink-0 tabular-nums" style={{ color }}>{status}</span>
+                    <span className="shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }}>{status}</span>
                   )}
+                  </span>
                   {!done && i.store && (
                     <button type="button" onClick={() => showIssue(i.store!)} className="shrink-0 text-[11.5px] font-semibold" style={{ color: "#64b5ff" }}>
                       Show
@@ -400,22 +403,12 @@ export default function SupplierCostsPage() {
       {!loading && alertCount > 0 && (
         // one place: these labels no longer filter; the Alerts filter in the filter row does (owner, 17 Dec 2026)
         <Panel title={`${alertCount} ${alertCount !== 1 ? "products need" : "product needs"} action`} sub="Use the Alerts filter below to see only these." className="mb-4">
-          <div className="flex flex-wrap gap-2">
-            {cogsAlerts > 0 && (
-              <Badge tone="red">
-                {summary?.cogs_above_32 ?? 0} product{summary?.cogs_above_32 === 1 ? "" : "s"} above 32% · {summary?.cogs_below_28 ?? 0} below 28%: check the price
-              </Badge>
-            )}
-            {priceAlerts > 0 && (
-              <Badge tone="amber">
-                {priceAlerts} price{priceAlerts !== 1 ? "s" : ""} not matching the quote: ask the supplier
-              </Badge>
-            )}
-            {negotiateAlerts > 0 && (
-              <Badge tone="blue">
-                {negotiateAlerts} product{negotiateAlerts !== 1 ? "s" : ""}: ask for a volume discount
-              </Badge>
-            )}
+          <div className="space-y-1.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
+            {[
+              cogsAlerts > 0 && ["var(--red)", `${summary?.cogs_above_32 ?? 0} product${summary?.cogs_above_32 === 1 ? "" : "s"} above 32% · ${summary?.cogs_below_28 ?? 0} below 28%: check the price`],
+              priceAlerts > 0 && ["var(--orange)", `${priceAlerts} price${priceAlerts !== 1 ? "s" : ""} not matching the quote: ask the supplier`],
+              negotiateAlerts > 0 && ["var(--blue)", `${negotiateAlerts} product${negotiateAlerts !== 1 ? "s" : ""}: ask for a volume discount`],
+            ].map((l) => l && <div key={l[1]} className="flex items-center gap-2.5"><span aria-hidden className="w-2 h-2 rounded-full shrink-0" style={{ background: l[0] }} />{l[1]}</div>)}
           </div>
         </Panel>
       )}
@@ -471,7 +464,7 @@ export default function SupplierCostsPage() {
       {/* Product cost table */}
       {!loading && filtered.length > 0 && (
         <Panel pad={false}>
-          <table className="w-full text-[12.5px]">
+          <table className="w-full text-[12.5px] table-tight">
             <thead>
               <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
                 <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Product</th>
@@ -503,7 +496,7 @@ export default function SupplierCostsPage() {
                     style={ROW_BORDER}
                     onClick={() => setExpanded(isExpanded ? null : key)}>
                     <td className={TD}>
-                      <div><ProductLink store={p.store} name={p.title} maxWidth={220} /></div>
+                      <div><ProductLink store={p.store} name={p.title} maxWidth={290} /></div>
                       {p.variant_title && <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.variant_title}</div>}
                       {isExpanded && (
                         <div className="mt-2 p-2 rounded-lg text-[11.5px] space-y-1" style={{ background: "rgba(255,255,255,0.02)" }}>
@@ -515,32 +508,32 @@ export default function SupplierCostsPage() {
                           <div className="flex gap-4" style={{ color: "var(--text-dim)" }}>
                             <span>Lowest – highest cost: {usd(p.min_cost)} – {usd(p.max_cost)}</span>
                             {p.quote_price !== null && <span>Quoted price: {usd(p.quote_price)}</span>}
-                            <span>Last order: {p.last_order_date}</span>
+                            <span>Last order: {tidyDay(p.last_order_date)}</span>
                           </div>
                           {p.cogs_alert && (
-                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(255,69,58,0.08)", color: "var(--red)" }}>
+                            <div className="mt-1" style={{ color: "var(--red)" }}>
                               {p.cogs_alert}
                             </div>
                           )}
                           {p.cogs_action && (
-                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(10,132,255,0.08)", color: "var(--accent)" }}>
+                            <div className="mt-1" style={{ color: "var(--accent)" }}>
                               Next step: {p.cogs_action}
                             </div>
                           )}
                           {p.price_alert && (
-                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(250,204,21,0.08)", color: "var(--orange)" }}>
+                            <div className="mt-1" style={{ color: "var(--orange)" }}>
                               {p.price_alert}
                             </div>
                           )}
                           {p.negotiation_alert && (
-                            <div className="mt-1 px-2 py-1 rounded" style={{ background: "rgba(10,132,255,0.08)", color: "var(--accent)" }}>
+                            <div className="mt-1" style={{ color: "var(--accent)" }}>
                               {p.negotiation_alert}
                             </div>
                           )}
                         </div>
                       )}
                     </td>
-                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(p.store)}</td>
+                    <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{storeLabel(p.store)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.total_qty}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
                       {(p.price_now ?? p.sale_price) > 0 ? `${p.sale_currency === "GBP" ? "£" : p.sale_currency === "EUR" ? "€" : p.sale_currency === "AUD" ? "A$" : "$"}${(p.price_now ?? p.sale_price).toFixed(2)}` : "—"}

@@ -26,7 +26,6 @@
 // and its one action; products get short tags (numbers on hover); the products on the way are folded away.
 import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
@@ -267,7 +266,7 @@ export default function ProductLaunchPage() {
         if (/published today/.test(String(r.error))) break // the store's 10 for today are used
       } else ok++
     }
-    setMsg({ text: `${ok} ${action === "publish" ? "put live" : "Shopify draft(s) made"}${fails.length ? `. Not done: ${fails.join(" · ")}` : "."}`, error: fails.length > 0 && !ok })
+    setMsg({ text: `${ok} ${action === "publish" ? "put live" : `Shopify draft${ok === 1 ? "" : "s"} made`}${fails.length ? `. Not done: ${fails.join(" · ")}` : "."}`, error: fails.length > 0 && !ok })
     setBusy(null)
     load()
   }
@@ -433,7 +432,7 @@ export default function ProductLaunchPage() {
   return (
     <PageShell
       title="Product Launch"
-      breadcrumb="Front end"
+      breadcrumb="Front End → Product Launch"
       description="Per store: does it have enough products coming, what is each product still waiting for, and where you fix that. Every line links to the page that does it."
       actions={<Button size="sm" onClick={checkQuotes} disabled={!!busy} title="Reads USAdrop's quote sheet now, then lists every draft (and every product put live before its quote) whose price must change to the quote. Nothing changes until you set them.">{busy === "check" ? "Checking quotes…" : "Check all quotes"}</Button>}
       stats={[
@@ -469,7 +468,7 @@ export default function ProductLaunchPage() {
                 const cmp = (c: number | null) => (c ? <span className="ml-1 line-through" style={{ color: "var(--text-dim)" }}>{money(c, r.currency)}</span> : null)
                 return [
                   <div key={`${r.id}t`} className="py-1 pr-3 truncate" style={{ color: "var(--text)", borderTop: "1px solid rgba(255,255,255,0.04)" }} title={r.title}>
-                    {r.store !== priceRun.label && <span style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)} · </span>}{r.live && <span className="mr-1 px-1 rounded text-[10px]" style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }}>live</span>}{r.title}
+                    {r.store !== priceRun.label && <span style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)} · </span>}{r.live && <span className="mr-1 px-1.5 rounded-full text-[10px]" style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }}>live</span>}{r.title}
                   </div>,
                   <div key={`${r.id}b`} className="py-1 pr-2 tabular-nums" style={{ color: "var(--text-muted)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>{money(r.before, r.currency)}{cmp(r.beforeCmp)}</div>,
                   <div key={`${r.id}a`} className="py-1 pr-2" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.04)" }}>→</div>,
@@ -495,7 +494,7 @@ export default function ProductLaunchPage() {
         const sh = check.sheet
         const cur = (st: string) => STORE_CURRENCY[st] || "USD"
         return (
-          <div className="rounded-xl px-3 py-2.5 mb-3" style={{ background: "rgba(250,204,21,0.04)", border: "1px solid rgba(250,204,21,0.2)" }}>
+          <div className="callout mb-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1">
               <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>
                 Quotes checked · {change.length} price{change.length === 1 ? "" : "s"} to change · {matches.length} already at the quote · {waitingQ.length} still waiting for USAdrop
@@ -514,7 +513,7 @@ export default function ProductLaunchPage() {
             {change.map((r) => (
               <div key={r.id} className="flex items-center gap-3 py-1 text-[12px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
                 <span className="w-28 flex-shrink-0 truncate" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</span>
-                {r.live && <span className="px-1 rounded text-[10px] flex-shrink-0" style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }} title="Put live before USAdrop's quote: the new price counts toward the feed %">live</span>}
+                {r.live && <span className="px-1.5 rounded-full text-[10px] flex-shrink-0" style={{ background: "rgba(48,209,88,0.12)", color: "#30d158" }} title="Put live before USAdrop's quote: the new price counts toward the feed %">live</span>}
                 <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={r.title}>{r.title}</span>
                 <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(r.now_price, cur(r.store))} → <span className="font-semibold" style={{ color: "#64b5ff" }}>{money(r.new_price, cur(r.store))}</span></span>
               </div>
@@ -551,7 +550,7 @@ export default function ProductLaunchPage() {
         const store = encodeURIComponent(s.store)
         const link = { color: "#64b5ff" }
         const go = (href: string, label: string) => (
-          <Link href={href} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap hover:opacity-90" style={{ background: "rgba(100,181,255,0.12)", color: "#64b5ff" }}>{label} →</Link>
+          <Button size="sm" variant="ghost" href={href}>{label} →</Button>
         )
 
         // What to do, in the order of the flow (the step number matches the bar at the top)
@@ -575,7 +574,7 @@ export default function ProductLaunchPage() {
         return (
         <Panel key={s.store} title={s.store}
           sub={<span><span title="New listings from the Product Importer put live in this store: today, the last 7 days, and all that are live now" style={{ color: s.liveToday >= limit ? "#30d158" : undefined }}>New live today: {s.liveToday}/{limit} · 7 days: {s.recent.length} · live in all: {s.liveTotal}</span>{s.room && <> · <span title={`Feed changes today in ${s.store} (going live, price, title, draft, image and size-setting changes on live products). Target ${s.room.pct}% = ${s.room.limit} products, never over ${s.room.hardPct}% = ${s.room.hard}.`} style={{ color: s.room.used >= s.room.hard ? "#ff6961" : s.room.used >= s.room.limit ? "#ff9f0a" : undefined }}>Feed today: {s.room.used} of {s.room.limit} ({s.room.pct}%), max {s.room.hard} ({s.room.hardPct}%)</span></>}</span>}
-          right={<span className="text-[12.5px] font-semibold px-2.5 py-1 rounded-full" style={{ background: `${TONE[sup.tone]}1f`, color: TONE[sup.tone] }}>
+          right={<span className="text-[12.5px] inline-flex items-center gap-2" style={{ color: "var(--text-muted)" }}><span className="w-1.5 h-1.5 rounded-full" style={{ background: TONE[sup.tone] }} />
             {!sup.n ? "Nothing left to put live" : sup.days === 0 ? `Not a full day left · ${sup.n} product${sup.n === 1 ? "" : "s"}` : `${sup.days} day${sup.days === 1 ? "" : "s"} of products left`}{sup.n ? ` · ${s.ready.length} ready${sup.n - s.ready.length > 0 ? ` + ${sup.n - s.ready.length} in the works` : ""}` : ""}
           </span>}>
 
@@ -618,7 +617,7 @@ export default function ProductLaunchPage() {
                       <div className="truncate" style={{ color: "var(--text)" }} title={x.title}>{x.title}</div>
                       {x.detail && <div className="text-[11px]" style={{ color: x.state === "failed" ? "#ff6961" : "var(--text-muted)" }}>{x.detail}</div>}
                     </div>
-                    <span className="px-1.5 py-px rounded text-[10.5px] font-medium flex-shrink-0" style={{ background: `${x.state === "waiting" ? "rgba(255,255,255,0.06)" : `${C[x.state]}1f`}`, color: C[x.state] }}>{L[x.state]}</span>
+                    <span className="px-2 py-px rounded-full text-[10.5px] font-medium flex-shrink-0" style={{ background: `${x.state === "waiting" ? "rgba(255,255,255,0.06)" : `${C[x.state]}1f`}`, color: C[x.state] }}>{L[x.state]}</span>
                   </div>
                 ))}
               </div>
@@ -626,9 +625,9 @@ export default function ProductLaunchPage() {
           })()}
           {/* Go live today */}
           {s.ready.length > 0 && (
-            <div className="rounded-xl px-3 py-2.5" style={{ background: "rgba(48,209,88,0.04)", border: "1px solid rgba(48,209,88,0.15)" }}>
+            <div className="pt-3" style={{ borderTop: "1px solid var(--border)" }}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold" style={{ background: "rgba(48,209,88,0.2)", color: "#30d158" }}>7</span>
+                <span className="w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-muted)" }} title="Step in the bar at the top">7</span>
                 <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
                 <span className="text-[12px]" style={{ color: "var(--text-muted)" }} title={"Best first: Product Ideas score × this store's own results for the type (ROAS, what sells) × season. Hover a tag for the numbers.\nMixed: each next product of a type that's already higher up counts ×0.6 per earlier one, so the day's 10 spread over types."}>
                   {!s.left ? (s.feedCapped ? `The feed's ${s.room?.hardPct}% max is reached today. The next ones can go tomorrow.` : `Today's ${limit} are live. The next ones can go tomorrow.`) : `best first · max ${s.left} today${s.feedCapped ? " (feed max)" : ""}`}
@@ -650,13 +649,13 @@ export default function ProductLaunchPage() {
                 const unq = pub.filter(noQuote).length
                 const room = s.room
                 return (
-                  <div className="mt-2 rounded-lg px-3 py-2.5" style={{ background: "rgba(48,209,88,0.06)", border: "1px solid rgba(48,209,88,0.3)" }}>
+                  <div className="mt-2 callout">
                     <div className="text-[13px] font-semibold mb-1" style={{ color: "var(--text)" }}>Put {pub.length === 1 ? "this product" : `these ${pub.length} products`} live in {s.store}?</div>
                     {pub.map((j, i) => (
                       <div key={j.id} className="flex items-center gap-2 py-0.5 text-[12px]">
                         <span className="w-5 text-right tabular-nums flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
-                        {noQuote(j) && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}>No quote yet</span>}
+                        {noQuote(j) && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}>No quote yet</span>}
                         <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{money(priceNow(j), s.currency)}</span>
                       </div>
                     ))}
@@ -678,28 +677,28 @@ export default function ProductLaunchPage() {
                   const locked = !!busy || (running && liveRun?.store === s.store)
                   return (
                     <div key={j.id} style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
-                    <div className="flex items-center gap-3 py-1.5 text-[12.5px]">
+                    <div className="flex flex-wrap md:flex-nowrap items-center gap-x-3 gap-y-1 py-1.5 text-[12.5px]">
                       <input type="checkbox" className="flex-shrink-0" checked={on} disabled={!!busy || full || (running && liveRun?.store === s.store)} onChange={() => toggle(s, j.id)}
                         title={full ? (s.left ? `${s.left} ticked: that's today's ${limit}. Untick one to pick this.` : `${limit} live today already`) : "Put this one live today"} />
                       <span className="w-5 text-right tabular-nums text-[11px] flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}</span>
                       <ZoomThumb images={j.before?.images} title={titleOf(j)} />
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 basis-[55%] md:basis-0">
                         <div className="truncate" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</div>
                         <div className="flex flex-wrap gap-1 mt-0.5">
                           {(s.ranks.get(j.id)?.why || []).map((w, k) => (
-                            <span key={k} title={`${w.text}${w.tip ? `\n${w.tip}` : ""}`} className="px-1.5 py-px rounded text-[10.5px]"
-                              style={{ background: w.tone === "up" ? "rgba(48,209,88,0.12)" : w.tone === "down" ? "rgba(255,159,10,0.12)" : "rgba(255,255,255,0.06)", color: w.tone === "up" ? "#30d158" : w.tone === "down" ? "#ff9f0a" : "var(--text-dim)" }}>{w.tag}</span>
+                            <span key={k} title={`${w.text}${w.tip ? `\n${w.tip}` : ""}`} className="px-2 py-px rounded-full text-[10.5px]"
+                              style={{ background: "rgba(255,255,255,0.05)", color: w.tone === "down" ? "var(--orange)" : "var(--text-muted)" }}>{w.tag}</span>
                           ))}
                         </div>
                       </div>
-                      {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
+                      {colMissing(j).length > 0 && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
                       {/* Ready = the Shopify draft has USAdrop's quote price (read from Shopify on this load), or no quote yet */}
                       {noQuote(j) ? (
-                        <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}
+                        <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={{ background: "rgba(250,204,21,0.12)", color: "#facc15" }}
                           title={`Not quoted by USAdrop yet: it goes live at the price it has now (competitor's price${j.shop_price ? `, ${money(j.shop_price.min, s.currency)} read from Shopify` : ""}). Once USAdrop answers, Check all quotes sets the quote price (28-32% COGS); on a live product that counts toward the feed %.`}>
                           No quote yet
                         </span>
-                      ) : <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={j.shop_price ? { background: "rgba(48,209,88,0.12)", color: "#30d158" } : { background: "rgba(255,255,255,0.06)", color: "var(--text-dim)" }}
+                      ) : <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={j.shop_price ? { background: "rgba(255,255,255,0.05)", color: "var(--text-muted)" } : { background: "rgba(255,255,255,0.06)", color: "var(--text-dim)" }}
                         title={`USAdrop quote $${j.quote?.unit_usd ?? "?"} → sale price ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).\n${j.shop_price ? `The Shopify draft has ${money(j.shop_price.min, s.currency)} (read from Shopify on this load).` : "Shopify couldn't be read just now: this is the price the dashboard last set."}`}>
                         {j.shop_price ? "USAdrop price" : "USAdrop price (not read from Shopify)"}
                       </span>}
@@ -757,7 +756,7 @@ export default function ProductLaunchPage() {
                       <div key={j.id} className="flex items-center gap-3 py-1 text-[12px]">
                         <ZoomThumb images={j.before?.images} title={titleOf(j)} size="w-7 h-7" />
                         <span className="truncate flex-1 min-w-0" style={{ color: "var(--text)" }} title={titleOf(j)}>{titleOf(j)}</span>
-                        {colMissing(j).length > 0 && <span className="px-1.5 py-px rounded text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
+                        {colMissing(j).length > 0 && <span className="px-2 py-px rounded-full text-[10.5px] flex-shrink-0" style={{ background: "rgba(255,105,97,0.12)", color: "#ff6961" }} title={colTip(j)}>{colLabel(colMissing(j))}</span>}
                         <span className="text-[11.5px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>
                           {g.step === "price" ? <span title={`In Shopify now: ${money(priceNow(j), s.currency)}${j.shop_price && j.shop_price.max - j.shop_price.min >= 0.005 ? ` to ${money(j.shop_price.max, s.currency)} (variants differ)` : ""}. USAdrop quote $${j.quote?.unit_usd ?? "?"} → ${money(j.quote?.sale, s.currency)} (${j.quote?.cogs_pct ?? "?"}% COGS).`}>{money(priceNow(j), s.currency)} → <span style={{ color: "#64b5ff" }}>{money(j.quote?.sale, s.currency)}</span></span> : money(priceNow(j), s.currency)}
                         </span>

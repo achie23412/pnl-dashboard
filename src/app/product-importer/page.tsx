@@ -9,6 +9,7 @@ import { KopyImporter } from "@/components/KopyImporter"
 import { GmcScanner } from "@/components/GmcScanner"
 import { Panel, Badge, Button, Notice } from "@/components/ui"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
+import { SlidingTabs } from "@/components/motion"
 
 interface ParsedListing {
   title: string
@@ -112,23 +113,7 @@ export default function ProductImporterPage() {
       <ResearchFlow />
       <FeedLimitBar />
       {/* Tab bar */}
-      <div className="flex gap-1 mb-4 p-1 rounded-xl" style={{ background: "rgba(255,255,255,0.03)" }}>
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            title={t.desc}
-            className="flex-1 px-4 py-2 rounded-lg text-[12.5px] font-medium transition-all"
-            style={{
-              background: tab === t.key ? "rgba(10,132,255,0.15)" : "transparent",
-              color: tab === t.key ? "#cfe6ff" : "var(--text-muted)",
-              border: tab === t.key ? "1px solid rgba(10,132,255,0.3)" : "1px solid transparent",
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <div className="mb-4"><SlidingTabs label="Product Importer" value={tab} onChange={setTab} tabs={TABS.map((t) => ({ value: t.key, label: t.label, title: t.desc }))} /></div>
 
       {/* New Listings tab */}
       {tab === "listings" && <div id="listing-workflow"><ListingWorkflow /></div>}
@@ -145,7 +130,7 @@ export default function ProductImporterPage() {
           <div id="redo-listing">
           <Panel title="Generate listing (Ascend SOP)" right={<Badge tone="accent">AI</Badge>} className="mb-4">
             {fromOpportunity && (
-              <div className="rounded-lg px-3 py-2 mb-3 text-[11.5px]" style={{ background: "rgba(10,132,255,0.12)", color: "var(--text)" }}>
+              <div className="callout mb-3 text-[12px]">
                 Rewriting <b>{fromOpportunity.title}</b> (opportunity #{fromOpportunity.id}).
                 {fromOpportunity.adminUrl && <> Draft: <a href={fromOpportunity.adminUrl} target="_blank" rel="noreferrer" className="underline">open in Shopify</a>.</>}{" "}
                 Paste the results into the draft. Then tick the listing checks on <Link href="/opportunities" className="underline">Product Ideas</Link>.

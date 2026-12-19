@@ -59,7 +59,7 @@ export function UsadropSwitchPanel() {
               const on = !!r?.usadrop_from_order
               return (
                 <tr key={s} style={ROW_BORDER}>
-                  <td className={TD} style={{ color: "var(--text)" }}>{s}</td>
+                  <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text)" }}>{s}</td>
                   <td className={TD}>
                     {on ? <Badge tone="green">{r!.usadrop_from_date === "2000-01-01" ? "USAdrop: all orders" : `USAdrop from ${r!.usadrop_from_order}${r!.usadrop_from_date ? ` (${nice(r!.usadrop_from_date)})` : ""}`}</Badge> : <Badge tone="grey">ShipGoods</Badge>}
                   </td>
@@ -81,9 +81,8 @@ export function UsadropSwitchPanel() {
         </table>
       </div>
       <div className="px-3 py-2 text-[11px] space-y-1" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        <div>From that order on: cost of goods = USAdrop quote (product + shipping) × quantity, from the USAdrop quote sheet. Items without a quote use the store average and show up as a to-do. Slack: quality checks go to #usadrop-quality-check and price changes to #usadrop-price-deductions. Orders before it keep their ShipGoods costs; if ShipGoods still bills an order after the switch, that real bill counts instead (never both). ShipGoods overcharges stay in #supplier-payments. Lumé stays ShipGoods (Blinky stopped on 26 Nov 2026).</div>
+        <div>From that order on: cost of goods = USAdrop invoice, or USAdrop price (product + shipping) × quantity. Never an estimate: items without a USAdrop price count $0 and show up as a to-do. Slack: quality checks go to #usadrop-quality-check and price changes to #usadrop-price-deductions. Orders before it keep their ShipGoods costs; if ShipGoods still bills an order after the switch, that real bill counts instead (never both). ShipGoods overcharges stay in #supplier-payments. Lumé stays ShipGoods (Blinky stopped on 26 Nov 2026).</div>
         <div>Type the first USAdrop order number. It may be the next order that isn&apos;t placed yet. Type <b>all</b> for a store where every order is USAdrop.</div>
-        {sheet === null && <div style={{ color: "#ff9f0a" }}>The USAdrop quote sheet isn&apos;t linked yet: until it is, every USAdrop order is costed at the store average.</div>}
         {sheet && <div>Quote sheet: <a href={sheet} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>open</a></div>}
       </div>
     </Panel>

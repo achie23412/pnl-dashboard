@@ -23,9 +23,9 @@ const STEPS = [
 ]
 
 const LEVEL: Record<Level, { tone: "green" | "red" | "amber" | "grey"; label: string }> = {
-  do: { tone: "green", label: "DO" },
-  warn: { tone: "red", label: "CHECK" },
-  wait: { tone: "amber", label: "WAIT" },
+  do: { tone: "green", label: "Do" },
+  warn: { tone: "red", label: "Check" },
+  wait: { tone: "amber", label: "Wait" },
   ok: { tone: "grey", label: "OK" },
 }
 
@@ -140,15 +140,14 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
     <div className="space-y-4">
       {/* 1. What to do today */}
       <Panel title="Do this today" sub={`${s.store} · ${s.stage} · you make every change yourself in Google Ads`}>
-        <div className="space-y-2">
+        <div>
           {s.actions.map((a, i) => (
-            <div key={i} className="rounded-lg p-3" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)" }}>
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge tone={LEVEL[a.level].tone}>{LEVEL[a.level].label}</Badge>
-                <span className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>{a.title}</span>
+            <div key={i} className="flex items-start gap-3 py-2.5" style={i ? ROW_BORDER : undefined} title={a.rule}>
+              <span className="w-[58px] shrink-0 pt-[1px]"><Badge tone={LEVEL[a.level].tone}>{LEVEL[a.level].label}</Badge></span>
+              <div className="min-w-0 flex-1">
+                <span className="text-[13.5px] font-medium" style={{ color: "var(--text)" }}>{a.title}</span>
+                <div className="text-[12.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>{a.detail}</div>
               </div>
-              <div className="text-[12.5px] mt-1.5" style={{ color: "var(--text-muted)" }}>{a.detail}</div>
-              <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{a.rule}</div>
             </div>
           ))}
         </div>
@@ -156,14 +155,14 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
 
       {/* 2. Where you are in the SOP */}
       <Panel title="Where you are in the SOP">
-        <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+        <div className="grid gap-2 grid-cols-2 lg:grid-cols-4">
           {STEPS.map((st) => {
             // Step 1 is only done when the tracking check passes, whatever stage the campaigns are in
             const failing = st.n === 1 && trackingBad
             const current = st.n === s.stageStep
             const done = st.n < s.stageStep && !failing
             return (
-              <div key={st.n} className="rounded-lg p-2.5" style={{ border: `1px solid ${failing ? "rgba(255,69,58,0.5)" : current ? "rgba(10,132,255,0.6)" : "rgba(255,255,255,0.06)"}`, background: failing ? "rgba(255,69,58,0.1)" : current ? "rgba(10,132,255,0.12)" : "transparent", opacity: done ? 0.6 : 1 }}>
+              <div key={st.n} className="rounded-xl p-3" style={{ border: `1px solid ${failing ? "rgba(255,69,58,0.5)" : current ? "rgba(10,132,255,0.6)" : "rgba(255,255,255,0.06)"}`, background: failing ? "rgba(255,69,58,0.1)" : current ? "rgba(10,132,255,0.12)" : "transparent", opacity: done ? 0.6 : 1 }}>
                 <div className="text-[11.5px] font-semibold" style={{ color: failing ? "#ff453a" : current ? "#cfe6ff" : "var(--text)" }}>{failing ? "! " : done ? "✓ " : ""}{st.n}. {st.title}{failing ? ": not confirmed" : ""}</div>
                 <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>{st.text}</div>
                 {st.video && <a href={safeHref(st.video)} target="_blank" rel="noreferrer" className="text-[10.5px] underline mt-1 inline-block" style={{ color: "var(--text-muted)" }}>Video ▶</a>}
@@ -172,7 +171,7 @@ function StoreView({ s, th, today }: { s: StoreScaling; th: ScalingData["thresho
           })}
         </div>
         <div className="text-[11.5px] mt-3" style={{ color: "var(--text-dim)" }}>
-          Tracking check (last 3 full days): Google counted {s.tracking.googleConv} conversions, Shopify has {s.tracking.shopifyOrders} orders. Merchant Center: {s.gmc.error ? "last sync failed" : s.gmc.lastSync ? `synced ${new Date(s.gmc.lastSync).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "not synced"} · {s.gmc.disapproved} disapproved item(s) (see GMC Health).
+          Tracking check (last 3 full days): Google counted {s.tracking.googleConv} conversions, Shopify has {s.tracking.shopifyOrders} orders. Merchant Center: {s.gmc.error ? "last sync failed" : s.gmc.lastSync ? `synced ${new Date(s.gmc.lastSync).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "not synced"} · {s.gmc.disapproved} disapproved item{s.gmc.disapproved === 1 ? "" : "s"} (see GMC Health).
         </div>
       </Panel>
 
@@ -348,7 +347,7 @@ export default function GoogleScalingPage() {
   return (
     <PageShell
       title="Google Ads Scaling"
-      breadcrumb="Home → Front End → Google Ads Scaling"
+      breadcrumb="Front End → Google Ads Scaling"
       description="What to do today in each Google store's ad account. Follows the OAK Media × Ascend SOP: tracking, test campaign, PMax, budget, exclusions, winners and brand search. Data comes live from Google Ads, Shopify and Merchant Center. This page changes nothing. You make every change in Google Ads yourself."
       stats={s ? [
         { label: "Stage", value: s.stage || "—", sub: `SOP step ${s.stageStep} of 8` },

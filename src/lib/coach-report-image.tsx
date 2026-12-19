@@ -64,7 +64,7 @@ export function renderStoreImage(r: CoachReport, s: StoreReport): ImageResponse 
           <Row label="Month to date" line={s.total} bold />
         </div>
         <div style={{ display: "flex", fontSize: 12, color: C.dim, marginTop: 12 }}>
-          Profit = gross − cost of goods − ad spend − media buyer fee − transaction fee (6%) − refunds · ROAS = net ÷ ad spend · * includes an estimated COGS
+          Profit = gross − cost of goods − ad spend − media buyer fee − transaction fee (6%) − refunds · ROAS = net ÷ ad spend
         </div>
       </div>
     ),
@@ -326,7 +326,7 @@ export function renderPnlImage(r: CoachReport, label = "Google stores"): ImageRe
           <PnlRow name="Month to date" sub={`1 – ${new Date(r.lastDay + "T00:00:00Z").getUTCDate()} ${new Date(r.lastDay + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`} line={mtd} bold />
         </div>
         <div style={{ display: "flex", fontSize: 12, color: C.dim, marginTop: 14 }}>
-          Profit = revenue − COGS − ad spend − fees (media buyer + 6% transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · COGS % = COGS ÷ revenue · * includes an estimated COGS
+          Profit = revenue − COGS − ad spend − fees (media buyer + 6% transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · COGS % = COGS ÷ revenue
         </div>
       </div>
     ),

@@ -10,6 +10,8 @@ import { fetchSourceProduct, listCollectionProducts } from "@/lib/competitor-sca
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
 import { PillSelect } from "@/components/PillSelect"
 import { SelectionBar } from "@/components/Section"
+import { SlidingTabs } from "@/components/motion"
+import { Button } from "@/components/ui"
 
 // Google stores only (Kopy-style relisting from Google Shopping competitors; Lumé is a Meta store)
 const STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
@@ -28,7 +30,6 @@ interface Row {
 
 const field = "bg-transparent border rounded-lg px-3 py-2 text-[12.5px]"
 const border = { borderColor: "rgba(255,255,255,0.08)", color: "var(--text)" }
-const btn = "px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
 
 export function KopyImporter() {
   const [mode, setMode] = useState<Mode>("single")
@@ -137,12 +138,8 @@ export function KopyImporter() {
           <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Import products (Kopy-style)</div>
           <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Products always come in as <b>draft</b>. You publish them yourself in Shopify.</div>
         </div>
-        <div className="flex flex-wrap gap-1 mb-3">
-          {([["single", "Single product"], ["multiple", "Multiple product links"], ["collection", "Store or collection"]] as [Mode, string][]).map(([m, label]) => (
-            <button key={m} onClick={() => { setMode(m); setRows([]); setError(null) }} className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold" style={{ background: mode === m ? "rgba(255,255,255,0.08)" : "transparent", color: mode === m ? "#fff" : "var(--text-dim)" }}>
-              {label}
-            </button>
-          ))}
+        <div className="mb-3">
+          <SlidingTabs label="What to import" value={mode} onChange={(m) => { setMode(m); setRows([]); setError(null) }} tabs={[{ value: "single", label: "Single product" }, { value: "multiple", label: "Multiple product links" }, { value: "collection", label: "Store or collection" }]} />
         </div>
         <div className="grid md:grid-cols-[1fr_200px_auto] items-end gap-std">
           <div>
@@ -165,9 +162,9 @@ export function KopyImporter() {
               </div>
             )}
           </div>
-          <button disabled={busy || !input.trim()} onClick={load} className={btn} style={{ background: "rgba(255,255,255,0.08)", color: "var(--text)", opacity: busy || !input.trim() ? 0.5 : 1 }}>
+          <Button size="md" disabled={busy || !input.trim()} onClick={load}>
             {busy && rows.length === 0 ? "Loading…" : "Load products"}
-          </button>
+          </Button>
         </div>
         {error && <div className="text-[12.5px] mt-2" style={{ color: "var(--red)" }}>{error}</div>}
 
@@ -191,9 +188,9 @@ export function KopyImporter() {
               left={mode === "collection" ? (
                 <button className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }} onClick={() => setRows((rs) => rs.map((r) => ({ ...r, selected: !rs.every((x) => x.selected) })))}>select all / none</button>
               ) : undefined}>
-              <button disabled={busy || selectedCount === 0} onClick={importSelected} className={btn} style={{ background: "var(--accent)", color: "#fff", opacity: busy || selectedCount === 0 ? 0.5 : 1 }}>
+              <Button size="sm" variant="primary" disabled={busy || selectedCount === 0} onClick={importSelected}>
                 {busy ? "Importing…" : `Import ${selectedCount} as draft into ${store}`}
-              </button>
+              </Button>
             </SelectionBar>
             <div className="max-h-[360px] overflow-y-auto space-y-1">
               {rows.map((r, i) => (

@@ -5,8 +5,9 @@
 import { storeLabel } from "@/lib/constants"
 import { useLiveReload } from "@/lib/live"
 import { useEffect, useRef, useState } from "react"
-import { Panel, Notice, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
+import { Button, Panel, Notice, Badge, TH, TD, ROW_BORDER } from "@/components/ui"
 import { daysWaiting } from "@/components/UnpaidOrdersModal"
+import { tidyDay } from "@/lib/tidy-number"
 
 type Order = { store: string; order_name: string; order_date: string | null; paid_date?: string | null; billed_usd: number; billed_eur: number | null; currency: string; products?: string }
 type Problem = { order: string; reason: string }
@@ -171,11 +172,11 @@ export function UsadropInvoiceUpload() {
                 </div>
               </div>
               <div className="flex gap-2">
-                <button onClick={() => { reset(); setMsg(null) }} disabled={!!busy} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)" }}>Cancel</button>
+                <Button size="sm" onClick={() => { reset(); setMsg(null) }} disabled={!!busy}>Cancel</Button>
                 {preview.orders.length > 0 ? (
-                  <button onClick={save} disabled={!!busy} className="px-4 py-1.5 rounded-lg text-[12.5px] font-semibold" style={{ background: "var(--green)", color: "#fff", opacity: busy ? 0.6 : 1 }}>
+                  <Button size="sm" variant="primary" onClick={save} disabled={!!busy}>
                     {busy === "saving" ? "Saving…" : `Save ${preview.orders.length} as paid · $${total.toFixed(2)}`}
-                  </button>
+                  </Button>
                 ) : (
                   <span className="px-3 py-1.5 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing new to save</span>
                 )}
@@ -199,7 +200,7 @@ export function UsadropInvoiceUpload() {
                     <tbody>
                       {preview.duplicates.map((d) => (
                         <tr key={d.store + d.order_name} style={ROW_BORDER}>
-                          <td className={TD}>{storeLabel(d.store)}</td>
+                          <td className={`${TD} whitespace-nowrap`}>{storeLabel(d.store)}</td>
                           <td className={TD}>{d.order_name}</td>
                           <td className={TD} style={{ color: "var(--text-dim)" }}>{d.first_file} · {fmtWhen(d.first_uploaded)}</td>
                           <td className={`${TD} text-right`}>${d.first_usd.toFixed(2)}</td>
@@ -219,7 +220,7 @@ export function UsadropInvoiceUpload() {
                   <tbody>
                     {preview.orders.map((o) => (
                       <tr key={o.store + o.order_name} style={ROW_BORDER}>
-                        <td className={TD}>{storeLabel(o.store)}</td>
+                        <td className={`${TD} whitespace-nowrap`}>{storeLabel(o.store)}</td>
                         <td className={TD}>{o.order_name}</td>
                         <td className={TD}>{o.order_date || "—"}</td>
                         <td className={TD} style={{ color: "var(--text-dim)", maxWidth: 380 }}><div className="truncate" title={o.products}>{o.products}</div></td>
@@ -243,11 +244,11 @@ export function UsadropInvoiceUpload() {
             <div className="mt-2">
               <textarea value={qText} onChange={(e) => { setQText(e.target.value); setQPreview(null) }} rows={6} placeholder="Select the orders on USAdrop's Orders page, copy and paste them here" className="w-full rounded-lg p-2 text-[12px]" style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.12)" }} />
               <div className="flex gap-2 mt-2 items-center">
-                <button onClick={readQuotes} disabled={!qText.trim() || !!qBusy} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", opacity: !qText.trim() || qBusy ? 0.5 : 1 }}>{qBusy === "reading" ? "Reading…" : "Check"}</button>
+                <Button size="sm" onClick={readQuotes} disabled={!qText.trim() || !!qBusy}>{qBusy === "reading" ? "Reading…" : "Check"}</Button>
                 {qPreview && qPreview.orders.length > 0 && (
-                  <button onClick={saveQuotes} disabled={!!qBusy} className="px-4 py-1.5 rounded-lg text-[12.5px] font-semibold" style={{ background: "var(--green)", color: "#fff", opacity: qBusy ? 0.6 : 1 }}>
+                  <Button size="sm" variant="primary" onClick={saveQuotes} disabled={!!qBusy}>
                     {qBusy === "saving" ? "Saving…" : `Save ${qPreview.orders.length} quoted orders · $${qPreview.orders.reduce((s, o) => s + o.amount_usd, 0).toFixed(2)}`}
-                  </button>
+                  </Button>
                 )}
               </div>
               {qMsg && <div className="mt-2"><Notice tone={qMsg.tone}>{qMsg.text}</Notice></div>}
@@ -261,7 +262,7 @@ export function UsadropInvoiceUpload() {
                     <tbody>
                       {qPreview.orders.map((o) => (
                         <tr key={o.store + o.order} style={ROW_BORDER}>
-                          <td className={TD}>{storeLabel(o.store)}</td>
+                          <td className={`${TD} whitespace-nowrap`}>{storeLabel(o.store)}</td>
                           <td className={TD}>{o.order}</td>
                           <td className={TD}>{o.date || "—"}</td>
                           <td className={TD} style={{ color: "var(--text-dim)" }}>{o.lines.map((l, i) => <div key={i} className="truncate max-w-[520px]" title={l.title}>{l.qty}× {l.title.slice(0, 48)}{l.variant ? ` (${l.variant})` : ""} · ${l.unit_usd.toFixed(2)}{l.product_id ? "" : " · product not found"}</div>)}</td>
@@ -282,9 +283,9 @@ export function UsadropInvoiceUpload() {
             <span style={{ color: "var(--text)" }}>{open.length} USAdrop {open.length === 1 ? "order isn't" : "orders aren't"} paid yet</span> (not on an invoice) · {open.filter((o) => o.shipped).length} with tracking (USAdrop ships only after payment) · oldest waiting {oldest} {oldest === 1 ? "day" : "days"}.{" "}
             <button className="underline" style={{ color: "#64b5ff" }} onClick={() => setShowOpen((v) => !v)}>{showOpen ? "Hide" : "Show"} them</button>
             {open.some((o) => o.quote_order) && (
-              <button className="ml-3 px-2.5 py-1 rounded-lg text-[12px] font-semibold" style={{ background: "var(--green)", color: "#fff", opacity: paying ? 0.6 : 1 }} disabled={!!paying} onClick={() => markPaid("all")}>
+              <Button size="sm" variant="primary" className="ml-3" disabled={!!paying} onClick={() => markPaid("all")}>
                 {paying === "all" ? "Marking…" : `Mark ${open.filter((o) => o.quote_order).length} quoted orders paid`}
-              </button>
+              </Button>
             )}
             {showOpen && (
               <div className="overflow-x-auto mt-2 max-h-[420px]">
@@ -294,9 +295,9 @@ export function UsadropInvoiceUpload() {
                     {open.map((o) => (
                       <tr key={o.store + o.order} style={ROW_BORDER}>
                         <td className={`${TD} font-semibold`} style={{ color: waitColor(o.days) }}>{o.days === 0 ? "today" : `${o.days} ${o.days === 1 ? "day" : "days"}`}</td>
-                        <td className={TD}>{storeLabel(o.store)}</td>
+                        <td className={`${TD} whitespace-nowrap`}>{storeLabel(o.store)}</td>
                         <td className={TD}>{o.order}</td>
-                        <td className={TD}>{o.date}</td>
+                        <td className={TD}>{tidyDay(o.date)}</td>
                         <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? "Added (not shipped until paid)" : "No tracking yet"}</td>
                         <td className={`${TD} text-right`}>${o.estimate_usd.toFixed(2)}</td>
                         <td className={TD} style={{ color: "var(--text-dim)" }}>{o.quote_order ? "USAdrop's quote for this order" : o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price ($0)` : "USAdrop prices"}</td>

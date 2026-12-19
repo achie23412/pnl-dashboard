@@ -252,6 +252,15 @@ a {
 @media (min-width: 768px) { .stat-grid-wide { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important; } }
 .page-pad { padding: var(--space-page); padding-top: 64px; } /* phone: room for the menu button above the title */
 @media (min-width: 768px) { .page-pad { padding-top: calc(var(--space-page) + 8px); } }
+/* Computer: every row of number cards fills the width, so there is never an empty hole at the end */
+@media (min-width: 1024px) {
+  .stat-grid-wide { display: flex; flex-wrap: wrap; }
+  .stat-grid-wide > .stat-card { height: auto; } /* all cards of a row as tall as the tallest */
+  .stat-grid-wide > * { flex: 1 1 calc((100% - (var(--per-row, 4) - 1) * var(--space-gap)) / var(--per-row, 4) - 1px); min-width: 0; }
+}
+/* A number never breaks over two lines ("−" above "€1,522") */
+:where(td).text-right.tabular-nums { white-space: nowrap; }
+
 /* Phone: an odd last number card takes the full row instead of leaving a hole */
 @media (max-width: 767px) {
   .stat-grid-wide > :last-child:nth-child(odd), .kpi-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
@@ -342,3 +351,106 @@ th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
   html[data-menu="folded"] .side-nav .nav-dot { position: absolute; top: 2px; right: 2px; margin: 0; padding: 0 3px; font-size: 9px; }
   html[data-menu="folded"] .side-nav .nav-dot.w-1\.5 { top: 4px; right: 4px; padding: 0; }
 }
+
+/* One-line message: neutral card, only the icon has a colour */
+.notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 18px; margin-bottom: 16px; border-radius: 18px; font-size: 13px; line-height: 1.45; color: var(--text-muted); background: rgba(255, 255, 255, 0.035); border: 1px solid var(--border); }
+.notice b, .notice strong { color: var(--text); font-weight: 600; }
+
+/* Cards under each other never touch: the same space below each one (a card's own mb-... still wins) */
+:where(.page-body) > :where(.glass, .grid) { margin-bottom: 16px; }
+
+/* A table that starts at the top of a card: its header follows the card's round corners */
+.glass > table:first-child th:first-child, .glass > div:first-child > table:first-child th:first-child { border-top-left-radius: var(--radius-card); }
+.glass > table:first-child th:last-child, .glass > div:first-child > table:first-child th:last-child { border-top-right-radius: var(--radius-card); }
+
+/* Cards next to each other shrink with the screen; they never stick out on the right */
+:where(.page-body .grid) > * { min-width: 0; }
+
+/* Phone: a table with many columns scrolls sideways, so its words stay on one or two lines; the product steps show only the name of the page you are on */
+@media (max-width: 767px) {
+  .overflow-x-auto > table:has(tr > :nth-child(5)) { min-width: 720px; }
+  .overflow-x-auto > table:has(tr > :nth-child(7)) { min-width: 880px; }
+  .table-steps { min-width: 640px; }
+  .table-stack, .table-stack tbody, .table-stack tr, .table-stack td { display: block; min-width: 0; }
+  .table-stack thead { display: none; }
+  .table-stack td + td { padding-top: 0; }
+  .steps { flex-wrap: nowrap; gap: 0; }
+  .steps a:not([aria-current]) > span:last-child { display: none; }
+  .steps a:not([aria-current]) { padding-inline: 9px; }
+}
+
+/* A table with many columns in half a page: less space between them */
+.table-tight :is(th, td) { padding-inline: 9px; }
+.table-tight :is(th, td):first-child { padding-left: 16px; }
+.table-tight :is(th, td):last-child { padding-right: 16px; }
+
+/* A quiet box inside a card (no colours: the text says what it is) */
+.callout { padding: 10px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.035); color: var(--text-muted); }
+
+/* Small choice in a row ("Batches: 1 2 3"); the chosen one is blue */
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--text-muted); background: rgba(255, 255, 255, 0.05); transition: background 0.15s ease, color 0.15s ease; }
+.chip:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+.chip[aria-pressed="true"] { background: rgba(10, 132, 255, 0.24); color: #cfe6ff; }
+
+/* The product steps (ResearchFlow): one quiet row, only the page you are on stands out */
+.steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 16px; font-size: 12.5px; }
+.steps a { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; font-weight: 500; color: var(--text-dim); transition: color 0.2s ease, background 0.2s ease; }
+.steps a:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.steps a[aria-current] { color: var(--text); background: rgba(10, 132, 255, 0.2); }
+.steps a > span:first-child { font-size: 11px; font-variant-numeric: tabular-nums; opacity: 0.7; }
+.steps i { margin-inline: 3px; color: var(--text-dim); opacity: 0.6; font-style: normal; }
+
+/* ---- Moving parts (components/motion.tsx) ---- */
+.check-circle { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; border: 1.5px solid rgba(235, 235, 245, 0.34); color: #06210e; transition: background 0.18s ease, border-color 0.18s ease; position: relative; }
+.check-circle::before { content: ""; position: absolute; inset: -10px; } /* easier to hit than it looks */
+.check-circle:hover { border-color: var(--green); }
+.check-circle svg { width: 72%; height: 72%; }
+.check-circle path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s; }
+.check-circle[data-done] { background: var(--green); border-color: var(--green); animation: check-pop 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
+.check-circle[data-done] path { stroke-dashoffset: 0; }
+@keyframes check-pop { 0% { transform: scale(0.8); } 55% { transform: scale(1.14); } 100% { transform: scale(1); } }
+
+.ring-value { transition: stroke-dasharray 0.9s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.4s ease; }
+
+.sliding-tabs { position: relative; display: inline-flex; max-width: 100%; overflow-x: auto; padding: 3px; border-radius: 999px; background: rgba(118, 118, 128, 0.2); scrollbar-width: none; }
+.sliding-tabs::-webkit-scrollbar { display: none; }
+.sliding-tabs button { position: relative; display: inline-flex; gap: 6px; align-items: center; padding: 5px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; color: var(--text-muted); transition: color 0.2s ease; }
+.sliding-tabs button[aria-selected="true"] { color: #0b0b0d; }
+.sliding-pill { position: absolute; top: 3px; bottom: 3px; left: 0; border-radius: 999px; background: #f5f5f7; transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+
+.fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+.fold[data-open] { grid-template-rows: 1fr; }
+.fold > div { overflow: hidden; min-height: 0; }
+
+.undo-toast { zoom: var(--ui-zoom); position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 9000; display: flex; align-items: center; gap: 16px; max-width: min(520px, calc(100vw - 32px)); padding: 11px 18px; border-radius: 999px; font-size: 13.5px; background: rgba(38, 38, 42, 0.96); border: 1px solid var(--border-light); box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5); animation: toast-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.undo-toast button { color: #64b5ff; font-weight: 600; flex-shrink: 0; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+.spot { position: relative; }
+.spot::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; opacity: 0; transition: opacity 0.35s ease; background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 0%), rgba(120, 180, 255, 0.75), transparent 70%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+@media (hover: hover) { .spot:hover::before { opacity: 1; } }
+
+/* To-do rows */
+.todo-row { border-top: 1px solid var(--border); transition: background 0.15s ease; }
+.todo-row:first-child { border-top: 0; }
+@media (hover: hover) { .todo-row:hover { background: rgba(255, 255, 255, 0.025); } .todo-row .on-hover { opacity: 0; } .todo-row:hover .on-hover, .todo-row:focus-within .on-hover { opacity: 1; } }
+.todo-row .on-hover { transition: opacity 0.15s ease; }
+.todo-title { background: linear-gradient(currentColor, currentColor) no-repeat 0 54% / 0 1.5px; transition: background-size 0.32s ease 0.08s, color 0.3s ease; }
+.todo-title[data-done] { background-size: 100% 1.5px; color: var(--text-dim); }
+.todo-leave { animation: todo-leave 0.34s cubic-bezier(0.4, 0, 0.2, 1) 0.7s both; overflow: hidden; }
+@keyframes todo-leave { from { max-height: 76px; opacity: 1; } to { max-height: 0; opacity: 0; } }
+.todo-new { animation: rise 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .check-circle[data-done], .undo-toast, .todo-new { animation: none; }
+  .check-circle path, .ring-value, .sliding-pill, .sliding-tabs button, .fold, .todo-title { transition: none; }
+  .todo-leave { animation-duration: 0.01s; }
+}
+.todo-details { padding-inline: var(--space-card); }
+@media (min-width: 640px) { .todo-details { padding-left: calc(var(--space-card) + 72px); } }
+.task-add { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 40px; border-radius: 999px; background: rgba(255, 255, 255, 0.045); border: 1px solid var(--border-light); color: var(--text-dim); transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.task-add:focus-within { border-color: rgba(10, 132, 255, 0.6); box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.14); }
+.task-add input, .task-add input:focus-visible { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; font-size: 14px; color: var(--text); }
+.area-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 500; color: var(--hero-text); background: rgba(255, 255, 255, 0.5); transition: background 0.2s ease, color 0.2s ease; }
+.area-chip:hover { background: rgba(255, 255, 255, 0.8); }
+.area-chip[aria-pressed="true"] { background: var(--hero-text); color: #fff; }

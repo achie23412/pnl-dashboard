@@ -14,7 +14,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD
 import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { db } from "@/lib/db-client"
-import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
+import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, reasonShort, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
 import { RefundDetail } from "@/components/RefundDetail"
 import { RefundSop } from "@/components/RefundSop"
 import { RefundStoreTable } from "@/components/RefundStoreTable"
@@ -476,7 +476,7 @@ export default function RefundsPage() {
       stats={[
         { label: "Not refunded in Shopify yet", value: loading ? "—" : String(notDone.length), sub: notDone.length ? undefined : "Nothing to refund right now", color: notDone.length ? "var(--red)" : undefined },
         { label: "Refunded (last 30 days)", value: loading ? "—" : last30Eur > 0 ? money(last30Eur, "EUR") : Object.entries(byCur).map(([c, v]) => money(v, c)).join(" · ") || "—", sub: `${last30.length} refunds · refund rate ${rev30Eur && rev30Eur > 0 ? `${((last30Eur / rev30Eur) * 100).toFixed(1)}% of revenue (goal under 5%)` : "—"}`, color: rev30Eur && rev30Eur > 0 ? (last30Eur / rev30Eur) * 100 > 5 ? "var(--red)" : undefined : undefined },
-        { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonLabel(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
+        { label: "Most common reason (30 days)", value: loading ? "—" : topReason ? reasonShort(topReason[0]) : "—", sub: topReason ? `${topReason[1]} refunds` : undefined },
       ]}
       actions={
         <span className="inline-flex items-center gap-2">
@@ -591,7 +591,7 @@ export default function RefundsPage() {
         const missing = rows.filter((r) => r.shopify_status === "not_refunded" && !r.refund_confirmed_by)
         return missing.length > 0 ? (
           <Notice tone="error">
-            {missing.length} logged refund{missing.length !== 1 ? "s are" : " is"} not refunded in Shopify yet: {missing.slice(0, 4).map((r) => `${r.order_number} (${r.store})${r.approval_status === "flagged" ? " THREAT" : ""}`).join(", ")}
+            {missing.length} logged refund{missing.length !== 1 ? "s are" : " is"} not refunded in Shopify yet: {missing.slice(0, 4).map((r) => `${r.order_number} (${storeLabel(r.store)})${r.approval_status === "flagged" ? " THREAT" : ""}`).join(", ")}
             {missing.length > 4 ? "…" : ""}. Owner: refund {missing.length !== 1 ? "them" : "it"} in Shopify, or fix the log.
           </Notice>
         ) : null
@@ -817,7 +817,7 @@ export default function RefundsPage() {
                 <Fragment key={r.id}>
                   <tr style={{ ...ROW_BORDER, cursor: "pointer" }} onClick={() => setOpenId(openId === r.id ? null : r.id)}>
                     <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.refund_date)}</td>
-                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
+                    <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
                     <td className={TD} style={{ color: "var(--text)" }}>{r.order_number}</td>
                     <td className={`${TD} max-w-[260px] whitespace-normal break-words`} style={{ color: "var(--text-muted)" }}>
                       {r.items.length ? r.items.map((i) => `${i.qty}× ${i.title}${i.variant ? ` (${i.variant})` : ""}`).join(", ") : loss[r.id]?.items.length ? loss[r.id].items.map((i) => `${i.qty}× ${i.title}`).join(", ") : "—"}
@@ -885,7 +885,7 @@ export default function RefundsPage() {
                                 {loss[r.id].items.map((i, k) => (
                                   <span key={k}>{i.qty}× {i.title} (${i.cost_usd.toFixed(2)})</span>
                                 ))}
-                                <span>COGS ${loss[r.id].cogs_usd.toFixed(2)} = €{loss[r.id].cogs_eur.toFixed(2)}{loss[r.id].source === "usadrop" ? (loss[r.id].cogs_estimated ? " (estimate: USAdrop quote × qty, store average where there is no quote yet)" : " (USAdrop quote × qty, shipping included)") : ""}</span>
+                                <span>COGS ${loss[r.id].cogs_usd.toFixed(2)} = €{loss[r.id].cogs_eur.toFixed(2)}{loss[r.id].source === "usadrop" ? (loss[r.id].cogs_estimated ? " (USAdrop price × qty; items without a price count $0)" : " (USAdrop quote × qty, shipping included)") : ""}</span>
                                 {loss[r.id].source !== "usadrop" && <span>Shipping ${loss[r.id].shipping_usd.toFixed(2)} = €{loss[r.id].shipping_eur.toFixed(2)}</span>}
                                 {loss[r.id].recovered_usd > 0 && <span>Recovered from ShipGoods ${loss[r.id].recovered_usd.toFixed(2)}</span>}
                               </>

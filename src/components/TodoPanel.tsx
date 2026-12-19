@@ -1,9 +1,14 @@
 "use client"
+// The To-do list: must-dos from the data and our own tasks. Calm version (owner, 19 Dec 2026): tabs instead of red rows,
+// the first one open, ticks that draw themselves, and Undo after a tick or a delete.
 import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useLiveReload } from "@/lib/live"
-import type { AutoTodo } from "@/lib/todo-rules"
+import { calendarMustDos, groupMustDos, sortMustDos, type MustDo, type TodoArea, type TodoGroup } from "@/lib/todo-group"
+import { CheckCircle, Fold, ProgressRing, SlidingTabs, UndoToast, spotlight, type Toast } from "@/components/motion"
+import { LineIcon } from "@/components/icons"
+import { Button } from "@/components/ui"
 import { todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
 import { calendarAction } from "@/lib/todo-actions"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
@@ -26,70 +31,29 @@ type CalEvent = { date: string; label: string; type: string; note?: string; stor
 type Props = {
   events?: CalEvent[] // Calendar page passes its events; elsewhere the panel loads them itself
   onCustomChange?: (todos: CustomTodo[]) => void
+  progress?: boolean // the blue "left today" card on top (To-do page only)
 }
-
-type MustDo = AutoTodo & { done: boolean; due?: string }
 
 const STORES = ["LUMEGLASSES", "Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
-const inputStyle = { background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
-
-const addDays = (d: string, n: number) => {
-  const x = new Date(d + "T00:00:00Z")
-  x.setUTCDate(x.getUTCDate() + n)
-  return x.toISOString().slice(0, 10)
-}
 const shortDate = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })
-
-// Same issue in several stores (e.g. "4 products with COGS above 32%" per store) = one row.
-const STORE_SHORT: Record<string, string> = {
-  LUMEGLASSES: "Lumé",
-  Blinky: "Blinky",
-  "Walsh & Farley": "W&F",
-  "Carter & Collins": "C&C",
-  "Susan & Allen": "S&A",
-  "Helen Downey": "HD",
+const AREAS: Record<TodoArea, { label: string; icon: string }> = {
+  ads: { label: "Ads", icon: "trend" },
+  products: { label: "Products", icon: "tag" },
+  customers: { label: "Customers", icon: "users" },
+  orders: { label: "Orders", icon: "truck" },
+  money: { label: "Money", icon: "receipt" },
+  season: { label: "Planning", icon: "calendar" },
+  system: { label: "Dashboard", icon: "clock" },
 }
-// Each store once ("W&F · C&C · S&A"), not once per item
-const storesOf = (items: MustDo[]) => Array.from(new Set(items.map((i) => (i.store ? STORE_SHORT[i.store] || i.store : null)).filter(Boolean))).join(" · ")
-type Group = { id: string; title: string; items: MustDo[]; done: boolean; high: boolean; first: MustDo }
-// The first number in a title, and the title with that number taken out ("Fix the address on # orders")
-const numIn = (t: string) => {
-  const m = t.match(/\d+/)
-  return m ? { n: Number(m[0]), tpl: t.replace(/\d+/, "#").replace(/\b(order|invoice|product|customer|refund|dispute|ticket)s?\b/, "$1s") } : null
-}
-const PLURAL_FIX = (t: string, n: number) => (n === 1 ? t.replace(/\b(order|invoice|product|customer|refund|dispute|ticket)s\b/, "$1") : t)
-function groupMustDos(list: MustDo[]): Group[] {
-  const map = new Map<string, MustDo[]>()
-  for (const m of list) {
-    const type = m.key.startsWith("issue:") ? m.key.split(":")[1] : null
-    const id = type ? `issue:${type}:${m.done ? "done" : "open"}` : m.key
-    map.set(id, [...(map.get(id) || []), m])
-  }
-  return Array.from(map.entries()).map(([id, items]) => {
-    const first = items[0]
-    let title = first.title
-    if (items.length > 1 && first.group && items.every((i) => i.group === first.group)) {
-      title = PLURAL_FIX(first.group.replace("#", String(items.length)), items.length)
-    } else if (items.length > 1) {
-      const parts = items.map((i) => numIn(i.title))
-      if (parts.every((x) => x && x.tpl === parts[0]!.tpl)) {
-        const n = parts.reduce((a, x) => a + x!.n, 0)
-        title = PLURAL_FIX(parts[0]!.tpl.replace("#", String(n)), n)
-      } else title = `${first.title} (+${items.length - 1} more)`
-    }
-    return { id, title, items, done: items.every((i) => i.done), high: items.some((i) => i.priority === "high"), first }
-  })
-}
-const fixHref = (m: MustDo) => todoFixHref(m)
-const SHOW = 8
 
 // Last full list, so the panel shows everything at once and then refreshes quietly
+type MustTab = "urgent" | "rest" | "done"
 const CACHE_KEY = "cache:todos:v1"
 type Snapshot = { today: string; auto: MustDo[]; custom: CustomTodo[]; doneKeys: string[]; issues: MustDo[]; issuesMissing: string[] }
 const amsterdamDay = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
 
-export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
+export function TodoPanel({ events: eventsProp, onCustomChange, progress = false }: Props) {
   const ownEvents = useCalendarEvents()
   const events = eventsProp ?? ownEvents
   const [today, setToday] = useState<string | null>(null)
@@ -98,12 +62,20 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
   const [doneKeys, setDoneKeys] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [openWhy, setOpenWhy] = useState<string | null>(null)
+  // undefined = nothing clicked yet: the first must-do is open by itself
+  const [openWhy, setOpenWhy] = useState<string | null | undefined>(undefined)
   const [form, setForm] = useState({ label: "", date: "", store: "" })
+  const [adding, setAdding] = useState(false) // date, store and Add show once you start typing
   const [saving, setSaving] = useState(false)
-  const [showDone, setShowDone] = useState(false)
-  const [showAllMust, setShowAllMust] = useState(false)
-  const [showMustDone, setShowMustDone] = useState(false)
+  const [mustTab, setMustTab] = useState<MustTab | null>(null) // null = not picked: urgent while there are any
+  const [area, setArea] = useState<TodoArea | null>(null) // picked in the blue card: only that kind of must-do
+  const [taskTab, setTaskTab] = useState<"open" | "done">("open")
+  // Rows just ticked stay in place for a second (the tick draws, the row folds away)
+  const [leaving, setLeaving] = useState<{ id: string; at: number; tab: string; group?: TodoGroup; task?: CustomTodo }[]>([])
+  const [toast, setToast] = useState<Toast | null>(null)
+  // A deleted task is only really deleted when its Undo is gone
+  const pendingDelete = useRef<CustomTodo | null>(null)
+  const [hidden, setHidden] = useState<Set<number>>(new Set())
   // Issues flagged on the other pages (refunds, disputes, supplier, orders, stock, inbox) — loaded separately (slower)
   const [issues, setIssues] = useState<MustDo[]>([])
   const [issuesState, setIssuesState] = useState<"loading" | "done" | "error">("loading")
@@ -155,7 +127,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
       setCustom(data.custom)
       setDoneKeys(keys)
       setError(null)
-      onCustomChange?.(data.custom)
+      onCustomChange?.((data.custom as CustomTodo[]).filter((c) => c.id !== pendingDelete.current?.id))
     } catch (e) {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
     }
@@ -186,8 +158,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
   // Save the latest full list for next time
   useEffect(() => {
     if (!today || refreshing) return
-    writeCache(CACHE_KEY, { today, auto, custom, doneKeys: Array.from(doneKeys), issues, issuesMissing } satisfies Snapshot)
-  }, [today, auto, custom, doneKeys, issues, issuesMissing, refreshing])
+    writeCache(CACHE_KEY, { today, auto, custom: custom.filter((c) => !hidden.has(c.id)), doneKeys: Array.from(doneKeys), issues, issuesMissing } satisfies Snapshot)
+  }, [today, auto, custom, hidden, doneKeys, issues, issuesMissing, refreshing])
   useLiveReload(() => Promise.all([load(true), loadIssues(true)]))
   const trackWrite = async <T,>(p: Promise<T>): Promise<T> => {
     writing.current++
@@ -195,33 +167,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
     try { return await p } finally { writing.current-- }
   }
 
-  // Calendar must-dos: today's events (not plain season markers) + must-do deadlines in the next 2 days
-  const calendarTodos: MustDo[] = today
-    ? events
-        .filter((e) =>
-          (e.date === today && e.type !== "season") ||
-          (e.type === "deadline" && e.date > today && e.date <= addDays(today, 2)) ||
-          // Season Board keyword tasks stay open for their whole month
-          (/season keywords/i.test(e.label) && e.date < today && e.date.slice(0, 7) === today.slice(0, 7)))
-        .map((e) => {
-          const key = `cal:${e.date}:${e.label}`
-          return {
-            key,
-            title: e.date === today ? e.label : `${e.label} (in ${Math.round((Date.parse(e.date) - Date.parse(today)) / 86400000)} days)`,
-            why: e.note || "",
-            source: "Calendar",
-            ...calendarAction(e),
-            priority: e.type === "deadline" || e.type === "shipping" ? "high" : "normal",
-            store: e.store,
-            done: doneKeys.has(key),
-            due: e.date,
-          } as MustDo
-        })
-    : []
-
-  const mustDos = [...auto, ...issues.map((t) => ({ ...t, done: t.done || doneKeys.has(t.key) })), ...calendarTodos].sort(
-    (a, b) => Number(a.done) - Number(b.done) || (a.priority === "high" ? 0 : 1) - (b.priority === "high" ? 0 : 1),
-  )
+  const calendarTodos = today ? calendarMustDos(events, today, doneKeys, calendarAction) : []
+  const mustDos = sortMustDos([...auto, ...issues.map((t) => ({ ...t, done: t.done || doneKeys.has(t.key) })), ...calendarTodos])
 
   // Tell the menu which pages still have open to-dos (grey dots)
   const pageCounts = JSON.stringify(todoPageCounts(mustDos))
@@ -243,9 +190,11 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
       return n
     })
   }
-  const toggleAuto = async (t: MustDo) => {
+  // `after`: an Undo waits for the tick it undoes, so the two saves can't swap
+  const toggleAuto = async (t: MustDo, after?: Promise<unknown>): Promise<boolean> => {
     const next = !t.done
     setTick(t.key, next)
+    await after
     // Not saved (e.g. the coach login can only view, or the database failed): show the real state again
     const ok = await trackWrite(fetch("/api/todos", {
       method: "PATCH",
@@ -253,284 +202,353 @@ export function TodoPanel({ events: eventsProp, onCustomChange }: Props) {
       body: JSON.stringify({ auto_key: t.key, label: t.title, done: next }),
     }).then((r) => r.ok).catch(() => false))
     if (!ok) setTick(t.key, !next)
+    return ok
   }
 
-  const toggleCustom = async (t: CustomTodo) => {
-    const next = !t.done
-    const updated = custom.map((x) => (x.id === t.id ? { ...x, done: next, done_at: next ? new Date().toISOString() : null } : x))
-    setCustom(updated)
-    onCustomChange?.(updated)
-    await trackWrite(fetch("/api/todos", {
+  // One message at a time; a waiting delete goes through before the next one shows
+  const say = (text: string, undo?: () => void, bad?: boolean) => {
+    commitDelete()
+    setToast({ id: Date.now(), text, undo, bad })
+  }
+  const leave = (row: { id: string; at: number; tab: string; group?: TodoGroup; task?: CustomTodo }) => {
+    setLeaving((xs) => [...xs.filter((x) => x.id !== row.id), row])
+    setTimeout(() => setLeaving((xs) => xs.filter((x) => x !== row)), 1060)
+  }
+
+  // Ticks every item of the row that isn't in that state yet
+  const toggleGroup = async (g: TodoGroup, at: number, tab: string) => {
+    const items = g.items.filter((i) => i.done === g.done)
+    const saved = Promise.all(items.map((i) => toggleAuto(i)))
+    if (!g.done) {
+      leave({ id: g.id, at, tab, group: { ...g, done: true } })
+      if (openWhy === g.id) setOpenWhy(undefined)
+      say(`Done: ${g.title}`, () => {
+        setToast(null)
+        setLeaving((xs) => xs.filter((x) => x.id !== g.id))
+        items.forEach((i) => toggleAuto({ ...i, done: true }, saved))
+      })
+    }
+    if ((await saved).includes(false)) {
+      setLeaving((xs) => xs.filter((x) => x.id !== g.id))
+      say(`Not saved, still ${g.done ? "done" : "open"}: ${g.title}`, undefined, true)
+    }
+  }
+
+  // One item inside a row (one store): the same message and Undo
+  const itemTitle = (i: MustDo) => `${i.store && !i.store.includes(", ") && !i.title.startsWith(storeLabel(i.store)) ? `${storeLabel(i.store)}: ` : ""}${i.title}`
+  const toggleItem = async (i: MustDo) => {
+    const saved = toggleAuto(i)
+    if (!i.done) say(`Done: ${itemTitle(i)}`, () => { setToast(null); toggleAuto({ ...i, done: true }, saved) })
+    if (!(await saved)) say(`Not saved, still ${i.done ? "done" : "open"}: ${itemTitle(i)}`, undefined, true)
+  }
+
+  const latest = useRef(custom)
+  latest.current = custom
+  const setTask = async (t: CustomTodo, next: boolean, after?: Promise<unknown>) => {
+    const put = (done: boolean) => {
+      latest.current = latest.current.map((x) => (x.id === t.id ? { ...x, done, done_at: done ? new Date().toISOString() : null } : x))
+      setCustom(latest.current)
+      onCustomChange?.(latest.current)
+    }
+    put(next)
+    await after
+    const ok = await trackWrite(fetch("/api/todos", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: t.id, done: next }),
-    }))
+    }).then((r) => r.ok).catch(() => false))
+    if (!ok) {
+      put(!next)
+      setLeaving((xs) => xs.filter((x) => x.id !== `task:${t.id}`))
+      say(`Not saved, still ${next ? "open" : "done"}: ${t.label}`, undefined, true)
+    }
+  }
+  const toggleCustom = (t: CustomTodo, at: number) => {
+    const saved = setTask(t, !t.done)
+    if (!t.done) {
+      leave({ id: `task:${t.id}`, at, tab: "open", task: { ...t, done: true } })
+      say(`Done: ${t.label}`, () => {
+        setToast(null)
+        setLeaving((xs) => xs.filter((x) => x.id !== `task:${t.id}`))
+        setTask(t, false, saved)
+      })
+    }
   }
 
-  const removeCustom = async (t: CustomTodo) => {
-    const updated = custom.filter((x) => x.id !== t.id)
-    setCustom(updated)
-    onCustomChange?.(updated)
-    await trackWrite(fetch(`/api/todos?id=${t.id}`, { method: "DELETE" }))
+  // Delete: gone from the list at once, from the database when the Undo message leaves (or the page is closed)
+  const show = (t: CustomTodo) => setHidden((s) => new Set(Array.from(s).filter((id) => id !== t.id)))
+  const commitDelete = () => {
+    const t = pendingDelete.current
+    if (!t) return
+    pendingDelete.current = null
+    trackWrite(fetch(`/api/todos?id=${t.id}`, { method: "DELETE", keepalive: true }).then((r) => r.ok).catch(() => false)).then((ok) => {
+      if (ok) setCustom((xs) => xs.filter((x) => x.id !== t.id))
+      else {
+        show(t)
+        setToast({ id: Date.now(), text: `Not deleted: ${t.label}`, bad: true })
+      }
+    })
   }
+  const removeCustom = (t: CustomTodo) => {
+    say(`Deleted: ${t.label}`, () => {
+      pendingDelete.current = null
+      setToast(null)
+      show(t)
+      onCustomChange?.(custom)
+    })
+    pendingDelete.current = t
+    setHidden((s) => new Set([...Array.from(s), t.id]))
+    onCustomChange?.(custom.filter((x) => x.id !== t.id))
+  }
+  const commitRef = useRef(commitDelete)
+  commitRef.current = commitDelete
+  useEffect(() => {
+    const flush = () => commitRef.current()
+    window.addEventListener("pagehide", flush)
+    return () => { window.removeEventListener("pagehide", flush); flush() }
+  }, [])
 
   const addCustom = async () => {
     if (!form.label.trim()) return
     setSaving(true)
-    try {
-      const res = await fetch("/api/todos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: form.label.trim(), date: form.date || null, store: form.store || null }),
-      })
-      if (res.ok) {
-        setForm({ label: "", date: "", store: "" })
-        await load()
-      } else {
-        const d = await res.json().catch(() => ({}))
-        setError(d.error || `HTTP ${res.status}`)
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
+    const ok = await fetch("/api/todos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label: form.label.trim(), date: form.date || null, store: form.store || null }),
+    }).then((r) => r.ok).catch(() => false)
+    if (ok) {
+      setForm({ label: "", date: "", store: "" })
+      setAdding(false)
+      await load()
+    } else say(`Not added, try again: ${form.label.trim()}`, undefined, true) // what you typed stays in the field
     setSaving(false)
   }
 
   const t = today || ""
-  const openCustom = custom.filter((c) => !c.done && (!c.date || c.date <= t))
-  const laterCustom = custom.filter((c) => !c.done && c.date && c.date > t).sort((a, b) => a.date!.localeCompare(b.date!))
-  const doneCustom = custom.filter((c) => c.done)
-  const openMust = groupMustDos(mustDos).filter((g) => !g.done).length
+  const tasks = custom.filter((c) => !hidden.has(c.id))
+  const openTasks = [
+    ...tasks.filter((c) => !c.done && (!c.date || c.date <= t)),
+    ...tasks.filter((c) => !c.done && c.date && c.date > t).sort((a, b) => a.date!.localeCompare(b.date!)),
+  ]
+  const doneTasks = tasks.filter((c) => c.done)
+  const groups = groupMustDos(mustDos)
+  const doneCount = groups.filter((g) => g.done).length
+  const left = groups.length - doneCount
+  const areas = (Object.keys(AREAS) as TodoArea[]).map((a) => ({ a, ...AREAS[a], n: groups.filter((g) => !g.done && g.area === a).length })).filter((x) => x.n)
+  const picked = areas.some((x) => x.a === area) ? area : null // its last one done = all of them again
+  const shown = picked ? groups.filter((g) => g.area === picked) : groups
+  const rows: Record<MustTab, TodoGroup[]> = {
+    urgent: shown.filter((g) => !g.done && g.high),
+    rest: shown.filter((g) => !g.done && !g.high),
+    done: shown.filter((g) => g.done),
+  }
+  const tab: MustTab = mustTab || (rows.urgent.length || leaving.some((x) => x.tab === "urgent") ? "urgent" : "rest")
+  // Rows that were just ticked keep their place until they have folded away
+  const withLeaving = <T,>(list: T[], of: string, pick: (x: (typeof leaving)[number]) => T | undefined): { row: T; ghost: boolean }[] => {
+    const out = list.map((row) => ({ row, ghost: false }))
+    for (const x of leaving) {
+      const row = x.tab === of ? pick(x) : undefined
+      if (row) out.splice(Math.min(x.at, out.length), 0, { row, ghost: true })
+    }
+    return out
+  }
+  const mustRows = withLeaving(rows[tab], tab, (x) => x.group)
+  const taskRows = taskTab === "open" ? withLeaving(openTasks, "open", (x) => x.task) : doneTasks.map((row) => ({ row, ghost: false }))
+  const firstOpen = tab === "done" ? undefined : mustRows.find((r) => !r.ghost)?.row.id
+  const state = issuesState === "loading" ? "Checking the other pages…" : refreshing ? "Updating…" : null
 
-  const Check = ({ done, onClick, label }: { done: boolean; onClick: () => void; label: string }) => (
-    <button
-      onClick={onClick}
-      aria-label={done ? `Mark "${label}" as not done` : `Mark "${label}" as done`}
-      className="shrink-0 w-4 h-4 mt-[1px] rounded flex items-center justify-center transition-all"
-      style={{
-        border: `1.5px solid ${done ? "var(--green)" : "rgba(255,255,255,0.25)"}`,
-        background: done ? "rgba(48,209,88,0.2)" : "transparent",
-      }}
-    >
-      {done && (
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      )}
-    </button>
+  const mustRow = ({ row: g, ghost }: { row: TodoGroup; ghost: boolean }, at: number) => {
+    const many = g.items.length > 1
+    // A group of per-product issues opens the page's own issue list, not just the first one
+    const href = many ? g.href : todoFixHref(g.first)
+    const isOpen = !ghost && (openWhy === undefined ? g.id === firstOpen : openWhy === g.id)
+    // Per-product issues have their own why/fix: shown per item behind "Fix →"
+    const own = !(many && g.first.group)
+    return (
+      <div key={`${g.id}${ghost ? ":leaving" : ""}`} className={`todo-row ${ghost ? "todo-leave" : ""}`}>
+        <div className="flex items-center gap-3 min-h-[52px] py-2" style={{ paddingInline: "var(--space-card)" }}>
+          <CheckCircle done={g.done} onClick={() => { if (!ghost) toggleGroup(g, at, tab) }} label={g.title} />
+          <button type="button" className="flex-1 min-w-0 text-left flex items-center gap-3" onClick={() => setOpenWhy(isOpen ? null : g.id)} aria-expanded={isOpen} title={`${AREAS[g.area].label} · click to see why and how to fix`}>
+            <span className="hidden sm:inline-flex shrink-0 items-center justify-center w-7 h-7 rounded-[9px]" style={{ background: "rgba(77,163,255,0.12)", color: g.done ? "var(--text-dim)" : "#64b5ff" }}>
+              <LineIcon name={AREAS[g.area].icon} size={15} />
+            </span>
+            <span className="min-w-0 flex flex-col sm:flex-row sm:items-baseline gap-x-2.5">
+              <span className="todo-title text-[14px] font-medium tracking-[-0.01em] sm:truncate" data-done={g.done || undefined} style={g.done ? undefined : { color: "var(--text)" }}>{g.title}</span>
+              {g.where && <span className="shrink-0 text-[12px]" style={{ color: "var(--text-dim)" }}>{g.where}</span>}
+            </span>
+          </button>
+          {href && !g.done && (
+            <Button size="sm" variant={isOpen ? "primary" : "ghost"} href={href}>Fix →</Button>
+          )}
+        </div>
+        <Fold open={isOpen}>
+          <div className="text-[13px] leading-relaxed pb-4 space-y-1 max-w-3xl todo-details" style={{ color: "var(--text-muted)" }}>
+            {own && g.first.why && <p>{g.first.why}</p>}
+            {own && g.first.fix && <p style={{ color: "var(--text)" }}>{g.first.fix}</p>}
+            {many && (
+              <div className="space-y-1.5 py-1">
+                {g.items.map((i) => {
+                  const h = todoFixHref(i)
+                  return (
+                    <div key={i.key} className="flex items-center gap-2.5">
+                      <CheckCircle done={i.done} onClick={() => toggleItem(i)} label={i.title} size={16} />
+                      <span className="flex-1 truncate" style={{ textDecoration: i.done ? "line-through" : undefined }} title={i.why || undefined}>
+                        {itemTitle(i)}
+                      </span>
+                      {h && !i.done && <Link href={h} className="text-[12px] font-medium shrink-0" style={{ color: "#64b5ff" }}>Fix →</Link>}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <p className="text-[12px]" style={{ color: "var(--text-dim)" }}>Rule: {g.first.source}</p>
+          </div>
+        </Fold>
+      </div>
+    )
+  }
+
+  const taskRow = ({ row: c, ghost }: { row: CustomTodo; ghost: boolean }, at: number) => {
+    const overdue = !c.done && c.date && c.date < t
+    const later = !c.done && c.date && c.date > t
+    const meta = [c.date && (c.done ? shortDate(c.date) : overdue ? `Overdue · ${shortDate(c.date)}` : later ? `Due ${shortDate(c.date)}` : "Today"), storeLabel(c.store)].filter(Boolean).join(" · ")
+    return (
+      <div key={`${c.id}${ghost ? ":leaving" : ""}`} className={`todo-row ${ghost ? "todo-leave" : "todo-new"}`}>
+        <div className="flex items-center gap-3 min-h-[46px] py-2" style={{ paddingInline: "var(--space-card)" }}>
+          <CheckCircle done={c.done} onClick={() => { if (!ghost) toggleCustom(c, at) }} label={c.label} />
+          <span className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-baseline gap-x-2.5">
+            <span className="todo-title text-[14px] tracking-[-0.01em] sm:truncate" data-done={c.done || undefined} style={c.done ? undefined : { color: "var(--text)" }} title={c.note || undefined}>{c.label}</span>
+            {meta && <span className="shrink-0 text-[12px]" style={{ color: overdue ? "var(--red)" : later ? "#64b5ff" : "var(--text-dim)" }}>{meta}</span>}
+          </span>
+          {!ghost && (
+            <button type="button" onClick={() => removeCustom(c)} aria-label={`Delete "${c.label}"`} title="Delete" className="on-hover shrink-0 w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/10" style={{ color: "var(--text-dim)" }}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M5 5l14 14M19 5L5 19" /></svg>
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  const empty = (text: string) => (
+    <div className="flex items-center gap-3 text-[13.5px] py-5" style={{ paddingInline: "var(--space-card)", color: "var(--text-muted)" }}>
+      <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: "rgba(48,209,88,0.14)", color: "var(--green)" }}><LineIcon name="check" size={15} /></span>
+      {text}
+    </div>
   )
+  const head = "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pb-3"
+  const headStyle = { paddingInline: "var(--space-card)", paddingTop: "calc(var(--space-card) - 4px)" }
 
   return (
-    <div className="glass rounded-2xl p-4 mb-4">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-[14.5px] font-bold" style={{ color: "var(--text)" }}>
-          To-do {today && <span className="font-normal text-[12.5px]" style={{ color: "var(--text-dim)" }}>· {shortDate(today)}</span>}
-        </h3>
-        {!loading && !error && (
-          <span className="text-[11.5px]" style={{ color: openMust ? "#ff453a" : "var(--green)" }}>
-            {openMust ? `Must-dos left: ${openMust}` : "All must-dos done"}
-          </span>
-        )}
-      </div>
-
+    <div className="mb-4">
       {error && (
-        <div className="rounded-lg px-3 py-2 mb-3 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>
+        <div className="rounded-xl px-4 py-2.5 mb-4 text-[13px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff8a80" }}>
           Could not load the to-do list: {error}
         </div>
       )}
-      {loading && <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Loading…</div>}
+      {loading && !error && (
+        <div className="grid lg:grid-cols-[1.35fr_1fr] gap-std" aria-label="Loading the to-do list">
+          {[6, 5].map((n, i) => (
+            <div key={i} className="glass rounded-2xl card-pad space-y-5">
+              {Array.from({ length: n }, (_, k) => <div key={k} className="loading-pulse h-4 rounded-full" style={{ background: "rgba(255,255,255,0.07)", width: `${82 - ((k * 13) % 34)}%` }} />)}
+            </div>
+          ))}
+        </div>
+      )}
 
       {!loading && !error && (
-        <div className="grid lg:grid-cols-2 gap-std">
-          {/* Must do */}
-          <div>
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "#ff453a" }}>
-              Must do · from your data, SOPs and other pages
-            </div>
-            {issuesState === "loading" && (
-              <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-dim)" }}>Checking refunds, disputes, supplier costs, orders, stock and inbox…</div>
-            )}
-            {issuesState === "done" && refreshing && (
-              <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-dim)" }}>Updating…</div>
-            )}
-            {issuesState === "error" && (
-              <div className="text-[11.5px] mb-1.5" style={{ color: "var(--amber)" }}>Could not check the other pages right now. Try again later.</div>
-            )}
-            {issuesState === "done" && issuesMissing.length > 0 && (
-              <div className="text-[11.5px] mb-1.5" style={{ color: "var(--text-dim)" }}>Could not check (did not load): {issuesMissing.join(", ")}.</div>
-            )}
-            <div className="space-y-1">
-              {mustDos.length === 0 && (
-                <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>{issuesState === "loading" ? "Nothing yet…" : "Nothing to do today."}</div>
-              )}
-              {(() => {
-                const groups = groupMustDos(mustDos)
-                const open = groups.filter((g) => !g.done)
-                const done = groups.filter((g) => g.done)
-                const shown = showAllMust ? open : open.slice(0, SHOW)
-                const row = (g: Group) => {
-                  // A group of per-product issues opens the page's own issue list, not just the first one
-                  const href = g.items.length > 1 && g.first.group ? g.first.href : fixHref(g.first)
-                  const isOpen = openWhy === g.id
-                  return (
-                    <div
-                      key={g.id}
-                      className="rounded-lg px-2.5 py-1.5"
-                      style={{
-                        background: g.high && !g.done ? "rgba(255,69,58,0.06)" : "rgba(255,255,255,0.02)",
-                        borderLeft: `2px solid ${g.high && !g.done ? "#ff453a" : "rgba(255,255,255,0.08)"}`,
-                        opacity: g.done ? 0.5 : 1,
-                      }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Check done={g.done} onClick={() => g.items.filter((i) => i.done === g.done).forEach((i) => toggleAuto(i))} label={g.title} />
-                        <button className="flex-1 min-w-0 text-left flex items-center gap-2" onClick={() => setOpenWhy(isOpen ? null : g.id)} aria-expanded={isOpen} title="Click to see why and how to fix">
-                          <span className="truncate min-w-[40%] text-[12.5px] font-medium" style={{ color: "var(--text)", textDecoration: g.done ? "line-through" : undefined }}>{g.title}</span>
-                          <span className="shrink-0 max-w-[40%] truncate text-[10.5px]" style={{ color: "var(--text-dim)" }}>
-                            {g.items.length > 1 ? storesOf(g.items) : g.first.store ? STORE_SHORT[g.first.store] || g.first.store : g.first.source.split(":")[0]}
-                          </span>
-                        </button>
-                        {href && !g.done && (
-                          <Link href={href} className="shrink-0 text-[11.5px] font-semibold whitespace-nowrap px-2 py-0.5 rounded-md" style={{ background: "rgba(10,132,255,0.15)", color: "#64b5ff" }} title={g.first.hrefLabel ? `Open ${g.first.hrefLabel}` : "Open"}>
-                            Fix →
-                          </Link>
-                        )}
-                      </div>
-                      {isOpen && (
-                        <div className="mt-1.5 pl-6 text-[11.5px] leading-relaxed space-y-0.5">
-                          {/* Per-product issues have their own why/fix: shown per item behind "Fix →" */}
-                          {g.first.why && !(g.items.length > 1 && g.first.group) && <div style={{ color: "var(--text-muted)" }}><b>Why:</b> {g.first.why}</div>}
-                          {g.first.fix && !(g.items.length > 1 && g.first.group) && <div style={{ color: "var(--text)" }}><b>Fix:</b> {g.first.fix}</div>}
-                          <div style={{ color: "var(--text-dim)" }}><b>Rule:</b> {g.first.source}</div>
-                          {g.items.length > 1 && (
-                            <div className="pt-1 space-y-1">
-                              {g.items.map((i) => {
-                                const h = fixHref(i)
-                                return (
-                                  <div key={i.key} className="flex items-center gap-2">
-                                    <Check done={i.done} onClick={() => toggleAuto(i)} label={i.title} />
-                                    <span className="flex-1 truncate" style={{ color: "var(--text-muted)", textDecoration: i.done ? "line-through" : undefined }}>
-                                      {i.store ? `${i.store}: ` : ""}{i.title}
-                                    </span>
-                                    {h && !i.done && <Link href={h} className="text-[11.5px] font-semibold" style={{ color: "#64b5ff" }}>Fix →</Link>}
-                                  </div>
-                                )
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )
-                }
-                return (
-                  <>
-                    {shown.map(row)}
-                    {open.length > SHOW && (
-                      <button className="text-[11.5px] font-medium px-1" style={{ color: "#64b5ff" }} onClick={() => setShowAllMust(!showAllMust)}>
-                        {showAllMust ? "Show fewer" : `Show ${open.length - SHOW} more`}
-                      </button>
+        <>
+          {progress && (
+            <div className="hero-card mb-4">
+              <div className="relative z-[1] flex flex-wrap items-center gap-x-6 gap-y-4" style={{ padding: "calc(var(--space-card) - 2px) var(--space-card)" }}>
+                <ProgressRing value={groups.length ? doneCount / groups.length : 1} color={left ? "#0a5fd0" : "#138a3a"}>
+                  {left ? (
+                    <span className="text-[17px] font-semibold tabular-nums tracking-[-0.02em]">{Math.round((doneCount / groups.length) * 100)}%</span>
+                  ) : (
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#138a3a" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5.5 12.5l4.2 4.2 8.8-9.6" /></svg>
+                  )}
+                </ProgressRing>
+                <div>
+                  <div className="text-[13.5px]" style={{ opacity: 0.72 }}>Today{today ? ` · ${shortDate(today)}` : ""}</div>
+                  <div className="mt-1.5 flex items-baseline gap-2">
+                    {left ? (
+                      <><span className="num-big text-[clamp(34px,3vw,46px)]">{left}</span><span className="text-[17px] tracking-[-0.01em]">must-{left === 1 ? "do" : "dos"} left</span></>
+                    ) : (
+                      <span className="text-[24px] font-semibold tracking-[-0.02em]">{issuesState === "loading" ? "Nothing yet" : "All must-dos done"}</span>
                     )}
-                    {done.length > 0 && (
-                      <button className="block text-[11.5px] px-1" style={{ color: "var(--text-dim)" }} onClick={() => setShowMustDone(!showMustDone)}>
-                        {showMustDone ? "Hide done" : `${done.length} done`}
-                      </button>
-                    )}
-                    {showMustDone && done.map(row)}
-                  </>
-                )
-              })()}
-            </div>
-          </div>
-
-          {/* My tasks */}
-          <div>
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider mb-2" style={{ color: "#409cff" }}>My tasks</div>
-            <div className="flex flex-wrap gap-2 mb-2">
-              <input
-                type="text"
-                placeholder="Add a task…"
-                value={form.label}
-                onChange={(e) => setForm({ ...form, label: e.target.value })}
-                onKeyDown={(e) => { if (e.key === "Enter") addCustom() }}
-                className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[12.5px]"
-                style={inputStyle}
-              />
-              <SingleDatePicker value={form.date} onChange={(date) => setForm({ ...form, date })} />
-              <PillSelect
-                label="Store"
-                value={form.store}
-                onChange={(v) => setForm({ ...form, store: v })}
-                options={[{ value: "", label: "any" }, ...STORES]}
-              />
-              <button
-                onClick={addCustom}
-                disabled={saving || !form.label.trim()}
-                className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
-                style={{
-                  background: form.label.trim() ? "var(--accent)" : "rgba(255,255,255,0.05)",
-                  color: form.label.trim() ? "#fff" : "var(--text-dim)",
-                  opacity: saving ? 0.5 : 1,
-                }}
-              >
-                {saving ? "Adding…" : "Add"}
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              {openCustom.length === 0 && laterCustom.length === 0 && (
-                <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>No open tasks. Add one above. Give it a date to show it on the calendar.</div>
-              )}
-              {[...openCustom, ...laterCustom].map((c) => {
-                const overdue = c.date && c.date < t
-                const later = c.date && c.date > t
-                return (
-                  <div key={c.id} className="group rounded-lg px-3 py-2 flex items-start gap-2" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}>
-                    <Check done={c.done} onClick={() => toggleCustom(c)} label={c.label} />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[12.5px]" style={{ color: "var(--text)" }}>{c.label}</div>
-                      {(c.date || c.store) && (
-                        <div className="text-[10.5px] mt-0.5" style={{ color: overdue ? "#ff453a" : later ? "#409cff" : "var(--text-dim)" }}>
-                          {c.date && (overdue ? `Overdue · ${shortDate(c.date)}` : later ? `Due ${shortDate(c.date)}` : "Today")}
-                          {c.date && c.store ? " · " : ""}
-                          {storeLabel(c.store)}
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      onClick={() => removeCustom(c)}
-                      aria-label={`Delete "${c.label}"`}
-                      className="shrink-0 text-[11.5px] px-1.5 rounded opacity-50 hover:opacity-100"
-                      style={{ color: "#ff453a" }}
-                    >
-                      ✕
-                    </button>
                   </div>
-                )
-              })}
-            </div>
-
-            {doneCustom.length > 0 && (
-              <div className="mt-2">
-                <button onClick={() => setShowDone(!showDone)} className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                  {showDone ? "Hide" : "Show"} done ({doneCustom.length})
-                </button>
-                {showDone && (
-                  <div className="space-y-1.5 mt-1.5">
-                    {doneCustom.map((c) => (
-                      <div key={c.id} className="rounded-lg px-3 py-1.5 flex items-start gap-2" style={{ opacity: 0.5 }}>
-                        <Check done onClick={() => toggleCustom(c)} label={c.label} />
-                        <div className="flex-1 text-[12.5px] line-through" style={{ color: "var(--text)" }}>{c.label}</div>
-                        <button onClick={() => removeCustom(c)} aria-label={`Delete "${c.label}"`} className="text-[11.5px] px-1.5" style={{ color: "#ff453a" }}>✕</button>
-                      </div>
+                </div>
+                {areas.length > 0 && (
+                  <div className="flex flex-wrap gap-2 lg:ml-auto lg:justify-end" role="group" aria-label="Show one kind of must-do">
+                    {areas.map((x) => (
+                      <button key={x.a} type="button" className="area-chip" aria-pressed={picked === x.a} title={picked === x.a ? "Show all must-dos" : `Show only ${x.label.toLowerCase()}`}
+                        onClick={() => { setArea(picked === x.a ? null : x.a); setMustTab(null); setOpenWhy(undefined) }}>
+                        <LineIcon name={x.icon} size={13} />{x.label}<span className="tabular-nums" style={{ opacity: 0.6 }}>{x.n}</span>
+                      </button>
                     ))}
                   </div>
                 )}
               </div>
-            )}
+            </div>
+          )}
+
+          <div className="grid lg:grid-cols-[1.35fr_1fr] gap-std items-start">
+            <section className="glass rounded-2xl spot" {...spotlight} aria-label="Must do">
+              <div className={head} style={headStyle}>
+                <h3 className="text-[16px] font-medium tracking-[-0.01em]" style={{ color: "var(--text)" }}>
+                  Must do{state && <span className="ml-2.5 text-[12px] font-normal loading-pulse" style={{ color: "var(--text-dim)" }}>{state}</span>}
+                </h3>
+                <SlidingTabs<MustTab> label="Must-dos" value={tab} onChange={(v) => { setMustTab(v); setOpenWhy(undefined) }}
+                  tabs={[{ value: "urgent", label: "Urgent", count: rows.urgent.length }, { value: "rest", label: "Also today", count: rows.rest.length }, { value: "done", label: "Done", count: rows.done.length }]} />
+              </div>
+              {(issuesState === "error" || issuesMissing.length > 0) && (
+                <div className="text-[12px] pb-2" style={{ paddingInline: "var(--space-card)", color: "var(--orange)" }}>
+                  {issuesState === "error" ? "Could not check the other pages right now. Try again later." : `Could not check (did not load): ${issuesMissing.join(", ")}.`}
+                </div>
+              )}
+              <div className="pb-2">
+                {mustRows.map(mustRow)}
+                {mustRows.length === 0 && empty(tab === "done" ? "Nothing ticked yet today." : tab === "urgent" ? "Nothing urgent left." : issuesState === "loading" ? "Nothing yet." : "Nothing left here.")}
+              </div>
+            </section>
+
+            <section className="glass rounded-2xl spot" {...spotlight} aria-label="My tasks">
+              <div className={head} style={headStyle}>
+                <h3 className="text-[16px] font-medium tracking-[-0.01em]" style={{ color: "var(--text)" }}>My tasks</h3>
+                <SlidingTabs label="My tasks" value={taskTab} onChange={setTaskTab} tabs={[{ value: "open", label: "Open", count: openTasks.length }, { value: "done", label: "Done", count: doneTasks.length }]} />
+              </div>
+              {taskTab === "open" && (
+                <div className="pb-2" style={{ paddingInline: "var(--space-card)" }}>
+                  <div className="task-add">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+                    <input
+                      type="text"
+                      placeholder="Add a task…"
+                      aria-label="Add a task"
+                      value={form.label}
+                      onFocus={() => setAdding(true)}
+                      onChange={(e) => { setAdding(true); setForm({ ...form, label: e.target.value }) }}
+                      onKeyDown={(e) => { if (e.key === "Enter") addCustom() }}
+                    />
+                  </div>
+                  <Fold open={adding}>
+                    <div className="flex flex-wrap items-center gap-2 pt-2.5 pb-1">
+                      <SingleDatePicker value={form.date} onChange={(date) => setForm({ ...form, date })} align="left" />
+                      <PillSelect label="Store" value={form.store} onChange={(v) => setForm({ ...form, store: v })} options={[{ value: "", label: "any" }, ...STORES]} />
+                      <span className="ml-auto"><Button size="sm" variant="primary" onClick={addCustom} disabled={saving || !form.label.trim()}>{saving ? "Adding…" : "Add"}</Button></span>
+                    </div>
+                  </Fold>
+                </div>
+              )}
+              <div className="pb-2">
+                {taskRows.map(taskRow)}
+                {taskRows.length === 0 && empty(taskTab === "open" ? "No open tasks. Give a task a date to show it on the calendar." : "Nothing done yet.")}
+              </div>
+            </section>
           </div>
-        </div>
+        </>
       )}
+      <UndoToast toast={toast} onEnd={() => { setToast(null); commitDelete() }} />
     </div>
   )
 }

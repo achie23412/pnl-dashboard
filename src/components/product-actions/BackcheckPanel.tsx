@@ -41,16 +41,16 @@ export function BackcheckPanel() {
   const total = res?.rows.length || 0
   const allGood = res && !problems.length && !res.errors.length
   return (
-    <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+    <div className="glass rounded-2xl px-6 py-5 mb-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <div className="text-[13px] font-semibold">Back-check: did today&apos;s fixes really go through?</div>
+          <div className="text-[15px] font-medium">Back-check: did today&apos;s fixes really go through?</div>
           <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>
-            Every product changed today, read live from Shopify. Checks again by itself after every change. Read only.
+            Every product changed today, read live from Shopify.
           </div>
           {/* What is checked: folded (owner, 17 Dec 2026: "to many text") */}
           <More label="What is checked" className="mt-0.5">
-            Price on every variant, one compare-at above the price (max 70% off), size names and order, size chart labels (S (UK 8/10) / S (US 4-6)), draft / live status (live = on the Online Store), a clean title and description. Approved fixes that failed or never ran count as problems too, and so does anything that couldn&apos;t be read.
+            It checks again by itself after every change and only reads. Price on every variant, one compare-at above the price (max 70% off), size names and order, size chart labels (S (UK 8/10) / S (US 4-6)), draft / live status (live = on the Online Store), a clean title and description. Approved fixes that failed or never ran count as problems too, and so does anything that couldn&apos;t be read.
           </More>
         </div>
         <Button size="sm" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check again"}</Button>
@@ -60,8 +60,8 @@ export function BackcheckPanel() {
         <>
           <div className="flex flex-wrap gap-2 mt-3">
             {Object.entries(res.stores).map(([s, v]) => (
-              <span key={s} className="text-[12px] rounded-lg px-2.5 py-1" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                <span style={{ color: STORE_COLORS[s] || "var(--text)" }}>●</span> {s}: <b style={{ color: v.problems ? "var(--red)" : "var(--green)" }}>{v.ok} of {v.checked} OK</b>{v.problems ? ` · ${v.problems} problem${v.problems === 1 ? "" : "s"}` : ""}
+              <span key={s} className="callout inline-flex items-center gap-2 text-[12px]" style={{ color: "var(--text-muted)" }} title={v.problems ? `${v.problems} problem${v.problems === 1 ? "" : "s"}` : "Everything went through"}>
+                <span aria-hidden className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s] || "var(--text)" }} />{storeLabel(s)} <span className="tabular-nums" style={{ color: v.problems ? "var(--red)" : "var(--green)" }}>{v.ok} of {v.checked} OK</span>
               </span>
             ))}
             {!total && <span className="text-[12px]" style={{ color: "var(--text-dim)" }}>Nothing applied today yet.</span>}
@@ -70,10 +70,13 @@ export function BackcheckPanel() {
           {res.errors.map((e) => <div key={e} className="text-[12px] mt-2" style={{ color: "var(--red)" }}>Couldn&apos;t read {e}</div>)}
           {problems.length > 0 && (
             <div className="mt-3 text-[12px]">
-              <div className="font-semibold mb-1" style={{ color: "var(--red)" }}>{problems.length} not right: fix these</div>
+              <div className="font-medium mb-1" style={{ color: "var(--text)" }}>{problems.length} not right: fix these</div>
               {problems.map((r) => (
-                <div key={`${r.store}|${r.product_id}|${r.kind}|${r.title}|${r.problem}`} className="py-1 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
-                  <span style={{ color: STORE_COLORS[r.store] || "var(--text)" }}>●</span> {storeLabel(r.store)} · {KIND[r.kind] || r.kind} · {r.title}: <span style={{ color: "var(--red)" }}>{r.problem}</span>
+                <div key={`${r.store}|${r.product_id}|${r.kind}|${r.title}|${r.problem}`} className="flex flex-wrap items-center gap-x-2.5 py-2 border-t" style={{ borderColor: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>
+                  <span aria-hidden className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: STORE_COLORS[r.store] || "var(--text)" }} />
+                  <span className="w-[120px] shrink-0 truncate">{storeLabel(r.store)}</span>
+                  <span style={{ color: "var(--text)" }}>{r.title}</span>
+                  <span>{KIND[r.kind] || r.kind}: <span style={{ color: "var(--red)" }}>{r.problem}</span></span>
                 </div>
               ))}
             </div>
@@ -84,11 +87,11 @@ export function BackcheckPanel() {
           {showOk && (
             <div className="mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               {res.rows.filter((r) => r.ok).map((r) => (
-                <div key={`${r.store}|${r.product_id}|${r.kind}`}>✓ {r.store} · {KIND[r.kind] || r.kind} · {r.title} · live: {r.live}</div>
+                <div key={`${r.store}|${r.product_id}|${r.kind}`}>✓ {storeLabel(r.store)} · {KIND[r.kind] || r.kind} · {r.title} · live: {r.live}</div>
               ))}
             </div>
           )}
-          <div className="text-[11px] mt-2" style={{ color: "var(--text-dim)" }}>Checked {new Date(res.checked_at).toLocaleTimeString("en-GB", { timeZone: "Europe/Amsterdam" })}</div>
+          <div className="text-[11px] mt-2" style={{ color: "var(--text-dim)" }}>Checked {new Date(res.checked_at).toLocaleTimeString("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" })}</div>
         </>
       )}
     </div>

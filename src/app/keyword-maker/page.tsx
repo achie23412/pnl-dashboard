@@ -3,7 +3,7 @@
 // tracked competitors sell it. Step 2: search it (Google Shopping, Shopify stores,
 // Meta / Google ads) in that market. Step 3: paste the stores you found, check them,
 // add the good ones to the Competitor Tracker.
-import { useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
@@ -14,6 +14,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import type { FinderKeyword, StoreCheck } from "@/lib/competitor-finder"
 import { KeywordResearchView } from "@/components/KeywordResearchView"
 import { wanted, needsMore, ideasHref, researchScore } from "@/lib/keyword-coverage"
+import { SlidingTabs } from "@/components/motion"
 
 const MARKETS = [
   { code: "US", label: "United States", gl: "us", google: "www.google.com", ads: "US" },
@@ -233,16 +234,16 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
   return (
     <PageShell
       title="Find Competitors"
-      breadcrumb="Front End → Find Competitors → Find stores"
+      breadcrumb="Front End → Find Competitors"
       description="Find stores we don't track yet. 1. Pick a keyword with many searches but few tracked competitors. 2. Search it. 3. Paste the stores you find, check them and add them."
       // Tiles are numbers only (owner, 17 Dec 2026): the same lists are in the Show filter above the keyword list
       stats={[
         { label: "Keywords", value: data ? String(data.keywords.length) : "—", sub: m.label },
-        { label: "Research first", value: data ? String(researchN) : "—", sub: "keywords that need more competitors, most needed on top" },
+        { label: "Research first", value: data ? String(researchN) : "—", sub: "need more competitors" },
         { label: "Not covered yet", value: data ? String(gaps) : "—", sub: "no tracked competitor sells it" },
-        { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", sub: `in ${market} · they sell ${covered} of ${data ? data.keywords.length : "—"} keywords · ${improve} need more stores` },
-        { label: "Rising now", value: data ? String(risingN) : "—", sub: "season starting or searches trending up" },
-        { label: "We don't sell yet", value: data ? String(notOurs) : "—", sub: `competitors sell it, ${(data?.ourStores || []).join(", ") || "our store"} doesn't` },
+        { label: "Tracked competitors", value: data ? String(data.competitorsInMarket) : "—", sub: `in ${market} · ${improve} keywords need more stores` },
+        { label: "Rising now", value: data ? String(risingN) : "—", sub: "searches going up" },
+        { label: "We don't sell yet", value: data ? String(notOurs) : "—", sub: "competitors do" },
         { label: "Searched", value: String(searchedN), sub: "keywords you already opened" },
       ]}
       actions={<>{switcher}<PillSelect label="Market" value={market} onChange={(v) => { setMarket(v); setLimit(60) }} options={MARKETS.map((x) => ({ value: x.code, label: x.label }))} align="right" /></>}
@@ -291,7 +292,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
             ) : "Change the filters or pick another market."}
           </EmptyState></div>
         ) : (
-          <table className="w-full">
+          <table className="w-full table-tight">
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}><SortHead k="keyword" label="Keyword" sort={sort} dir={dir} onSort={sortBy} /></th>
@@ -312,12 +313,16 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                   <tr key={k.keyword} style={{ ...ROW_BORDER, background: activeKw === k.keyword ? "rgba(10,132,255,0.08)" : undefined }}>
                     <td className={TD}>
                       <span style={{ color: done ? "var(--text-muted)" : "var(--text)" }}>{k.keyword}</span>
-                      {done && <span className="ml-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>searched</span>}
-                      {k.bestsellerHits > 0 && <span className="ml-2"><Badge tone="green">best-seller ×{k.bestsellerHits}</Badge></span>}
-                      {todayTop.has(k.keyword) && <span className="ml-2" title="Today's pick for this market (highest need: many searches, too few tracked stores, rising, we don't sell it). The To-do list has the 5 best over all 4 markets, max 2 per market."><Badge tone="amber">Today #{todayTop.get(k.keyword)}</Badge></span>}
-                      {!k.brand && k.sellers === 0 && k.near === 0 && <span className="ml-2" title="None of our tracked competitors sell anything like this, so it's probably not our niche. Left out of Research first and the daily to-do."><Badge tone="grey">not our niche?</Badge></span>}
-                      {k.rising && <span className="ml-2" title={`${k.rising}. Moved up the list: find its sellers before the demand peaks.`}><Badge tone="blue">rising</Badge></span>}
-                      {k.brand && <span className="ml-2" title="A word in this search isn't used by any tracked store: most likely a brand name. Dropshippers can't sell other brands, so it's moved down."><Badge tone="grey">brand search</Badge></span>}
+                      <div className="text-[11px] whitespace-nowrap" style={{ color: "var(--text-dim)" }}>
+                        {[
+                          todayTop.has(k.keyword) && <span key="t" style={{ color: "var(--orange)" }} title="Today's pick for this market (highest need: many searches, too few tracked stores, rising, we don't sell it). The To-do list has the 5 best over all 4 markets, max 2 per market.">Today #{todayTop.get(k.keyword)}</span>,
+                          k.rising && <span key="r" style={{ color: "#64b5ff" }} title={`${k.rising}. Moved up the list: find its sellers before the demand peaks.`}>rising</span>,
+                          k.bestsellerHits > 0 && <span key="b" title="How many tracked stores have it as a best-seller">best-seller in {k.bestsellerHits}</span>,
+                          !k.brand && k.sellers === 0 && k.near === 0 && <span key="n" title="None of our tracked competitors sell anything like this, so it's probably not our niche. Left out of Research first and the daily to-do.">not our niche?</span>,
+                          k.brand && <span key="x" title="A word in this search isn't used by any tracked store: most likely a brand name. Dropshippers can't sell other brands, so it's moved down.">brand search</span>,
+                          done && <span key="s">searched</span>,
+                        ].filter(Boolean).map((x, i) => <Fragment key={i}>{i > 0 && " · "}{x}</Fragment>)}
+                      </div>
                       {openKw === k.keyword && (
                         <div className="mt-2 text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
                           {k.sellers > 0 && (
@@ -362,7 +367,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
                           </span>
                         )}
                     </td>
-                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{k.sources.map((s) => SOURCE_LABEL[s]).join(", ")}</td>
+                    <td className={`${TD} text-[11.5px] max-w-[110px] truncate`} style={{ color: "var(--text-dim)" }} title={k.sources.map((s) => SOURCE_LABEL[s]).join(", ")}>{k.sources.map((s) => SOURCE_LABEL[s]).join(", ")}</td>
                     <td className={`${TD} text-right whitespace-nowrap`}>
                       <span className="inline-flex gap-1">
                         <a href={l.shopping} target="_blank" rel="noreferrer" onClick={() => markSearched(k.keyword)}><Button size="sm" variant="primary">Shopping</Button></a>
@@ -407,7 +412,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
           </>}
           pad={false}
         >
-          <table className="w-full">
+          <table className="w-full table-tight">
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} text-left`}>Store</th>
@@ -474,10 +479,7 @@ function CompetitorFinderView({ switcher }: { switcher: React.ReactNode }) {
 type Tab = "find" | "keywords"
 function TabSwitch({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
   return (
-    <span className="inline-flex gap-1">
-      <Button size="sm" variant={tab === "find" ? "primary" : "secondary"} onClick={() => onChange("find")}>Find stores</Button>
-      <Button size="sm" variant={tab === "keywords" ? "primary" : "secondary"} onClick={() => onChange("keywords")}>All keywords</Button>
-    </span>
+    <SlidingTabs label="Find Competitors" value={tab} onChange={onChange} tabs={[{ value: "find", label: "Find stores" }, { value: "keywords", label: "All keywords" }]} />
   )
 }
 

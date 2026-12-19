@@ -2,6 +2,8 @@
 // Find an order (owner, 17 Dec 2026, Slack findings 9): order number, email or name → store, supplier, which Slack chat,
 // and the cases on it with their status. Reads only (api/order-lookup).
 import { useEffect, useRef, useState } from "react"
+import { Button } from "@/components/ui"
+import { storeLabel } from "@/lib/constants"
 
 type Chat = { name: string; link: string | null }
 type Result = {
@@ -48,9 +50,9 @@ export function OrderLookup() {
         <span className="text-[13.5px] font-semibold mr-1" style={{ color: "var(--text)" }}>Find an order</span>
         <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go() }} placeholder="#1197, 51096, email or customer name"
           className="flex-1 min-w-[220px] rounded-lg px-3 py-1.5 text-[13px]" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }} />
-        <button onClick={() => go()} disabled={busy || q.trim().length < 3} className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold disabled:opacity-50" style={{ background: "rgba(10,132,255,0.25)", color: "#cfe6ff" }}>
+        <Button size="sm" variant="primary" onClick={() => go()} disabled={busy || q.trim().length < 3}>
           {busy ? "Looking…" : "Find"}
-        </button>
+        </Button>
       </div>
       {err && <div className="mt-2 text-[12.5px]" style={{ color: "#ff453a" }}>{err}</div>}
       {res && !res.length && <div className="mt-2 text-[12.5px]" style={{ color: "var(--text-dim)" }}>No order found in Walsh & Farley, Carter & Collins, Susan & Allen, Helen Downey or Lumé.</div>}
@@ -59,7 +61,7 @@ export function OrderLookup() {
           {res.map((r) => (
             <div key={`${r.store}${r.order}`} className="rounded-lg p-3 text-[12.5px]" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", color: "var(--text)" }}>
               <div className="flex flex-wrap items-baseline gap-x-3">
-                <span className="font-semibold">{r.order} · {r.store}</span>
+                <span className="font-semibold">{r.order} · {storeLabel(r.store)}</span>
                 <span style={{ color: "var(--text-dim)" }}>{day(r.created_at)}{r.customer ? ` · ${r.customer}` : ""}{r.email ? ` · ${r.email}` : ""}</span>
                 <span style={{ color: r.cancelled ? "#ff453a" : r.fulfilled ? "#30d158" : "#facc15" }}>{r.cancelled ? "cancelled" : r.fulfilled ? "shipped" : "not shipped"}</span>
                 {r.admin && <a href={r.admin} target="_blank" rel="noreferrer" className="ml-auto" style={{ color: "#64b5ff" }}>Open in Shopify</a>}

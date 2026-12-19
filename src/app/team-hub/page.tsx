@@ -8,6 +8,7 @@ import { TimeproofPanel } from "@/components/TimeproofPanel"
 import { More } from "@/components/Section"
 import { useLiveReload } from "@/lib/live"
 import { dayName, weekName, type PayWeek } from "@/lib/pay-week"
+import { SlidingTabs } from "@/components/motion"
 
 interface Member {
   user_id: number
@@ -252,24 +253,7 @@ export default function TeamHubPage() {
         <>
           {/* Tab switcher */}
           <div id="team-members" />
-          <div
-            className="flex gap-0.5 p-0.5 rounded-lg w-fit"
-            style={{ background: "rgba(255,255,255,0.04)" }}
-          >
-            {(["members", "tasks"] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                className="px-3 py-1 rounded-md text-[12.5px] font-medium transition-colors capitalize"
-                style={{
-                  background: tab === t ? "rgba(255,255,255,0.08)" : "transparent",
-                  color: tab === t ? "var(--text)" : "var(--text-dim)",
-                }}
-              >
-                {t === "members" ? `Members (${members.length})` : `Tasks (${tasks.length})`}
-              </button>
-            ))}
-          </div>
+          <div className="mb-4"><SlidingTabs label="Team Hub" value={tab} onChange={setTab} tabs={[{ value: "members", label: "Members", count: members.length }, { value: "tasks", label: "Tasks", count: tasks.length }]} /></div>
 
           {/* Members tab */}
           {tab === "members" && (
@@ -277,7 +261,7 @@ export default function TeamHubPage() {
               <FilterBar
                 right={
                   <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    {filteredMembers.length} members
+                    {filteredMembers.length} {filteredMembers.length === 1 ? "member" : "members"}
                   </span>
                 }
               >

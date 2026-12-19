@@ -253,7 +253,7 @@ export default function ProfitLossPage() {
 
   const table = (head: string, rows: { label: string; line: Line; dim?: boolean }[], total?: { label: string; line: Line }) => (
     <div className="overflow-x-auto">
-      <table className="w-full text-[12.5px] whitespace-nowrap">
+      <table className="w-full text-[12.5px] whitespace-nowrap table-tight">
         <thead>
           <tr style={{ color: "var(--text-dim)" }}>
             <th className={`${TH} text-left`}>{head}</th>
@@ -443,8 +443,8 @@ export default function ProfitLossPage() {
                   </table>
                 </div>
                 {/* Owner, 17 Dec 2026 ("to many text"): the legend opens on a click */}
-                <More label="What * and ! mean" className="mt-4">
-                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · * includes an estimated COGS · ! COGS not final (USAdrop orders without a quote count $0)
+                <More label="What ! means, and how profit is worked out" className="mt-4">
+                  Profit = revenue − COGS − ad spend − fees (media buyer + transaction) − refunds · ROAS = (revenue − refunds) ÷ ad spend · ! = COGS not final: some orders have no USAdrop price yet and count $0
                 </More>
               </div>
             )
@@ -468,7 +468,7 @@ export default function ProfitLossPage() {
             {storesInScope.length > 1 && (
               <div className="overflow-x-auto mt-4">
                 <SectionLabel>Profit by store</SectionLabel>
-                <table className="w-full text-[12.5px] whitespace-nowrap">
+                <table className="w-full text-[12.5px] whitespace-nowrap table-tight">
                   <thead>
                     <tr style={{ color: "var(--text-dim)" }}>
                       <th className={`${TH} text-left`}>Month</th>
@@ -499,9 +499,9 @@ export default function ProfitLossPage() {
           {/* Owner, 17 Dec 2026 ("to many text"): how it's worked out opens on a click */}
           <More label="How we calculate">
             <div>How we calculate (same as the Ascend profit sheet): net revenue = gross − refunds · profit before refunds = gross − cost of goods − ad spend − media buyer fee − transaction fee · profit = profit before refunds − refunds · ROAS = net ÷ ad spend · gross ROAS = gross ÷ ad spend.</div>
-            <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. LUMEGLASSES (and Blinky until it stopped on 26 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
+            <div>Fees: Google stores pay a 6% transaction fee on gross revenue (Setup tab). The media buyer fee is a % of ad spend. It only counts from the start date set in Store Settings. Lumé (and Blinky until it stopped on 26 Nov) pay a {(FEES.LUMEGLASSES.txn * 100).toFixed(1)}% transaction fee.</div>
             <div>Refunds &quot;(€… pending)&quot;: part of the refunds is still &quot;Refund pending&quot; in Shopify (e.g. a Whop refund that is processing). It counts on the day the refund was made and loses the &quot;pending&quot; by itself once Shopify finishes it.</div>
-            <div>* A star on cost of goods means part of it is an estimate. Cost of goods comes from the supplier: what ShipGoods billed, or for USAdrop stores (from their switch order in Store Settings) the USAdrop quote × quantity (the store&apos;s average COGS per order while there is no quote sheet). Days without any supplier COGS yet use the store&apos;s average COGS per order. The sheet uses a flat 30% for now.</div>
+            <div>Cost of goods comes from the supplier: what ShipGoods billed, or for USAdrop stores (from their switch order in Store Settings) the USAdrop invoice or price × quantity. Never an estimate: an item without a USAdrop price counts $0 and is marked with !. The sheet uses a flat 30% for now.</div>
             <div>Differences with the sheet: 1. We use the ECB exchange rate of each day. The sheet uses one rate per month. 2. Ad spend is the full Google Ads day from Windsor. In the sheet the daily split is typed by hand. 3. Dashboard data starts {firstData ? new Date(firstData + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "late Oct 2026"}, so September only exists in the sheet.</div>
           </More>
         </>

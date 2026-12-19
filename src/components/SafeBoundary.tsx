@@ -3,6 +3,7 @@
 // (owner, 11 Dec 2026: "make all pages work bulletproof"). Shows what broke with Try again; after a new deploy an
 // old page can ask for code files that no longer exist (ChunkLoadError): then the page reloads itself once.
 import React from "react"
+import { Button } from "@/components/ui"
 
 const isStaleDeploy = (e: unknown) => /ChunkLoadError|Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed/i.test(String((e as Error)?.name || "") + String((e as Error)?.message || e))
 
@@ -19,12 +20,12 @@ export function reloadOnceForStaleDeploy(e: unknown): boolean {
 export function ErrorCard({ error, onRetry, label }: { error: unknown; onRetry: () => void; label?: string }) {
   const msg = error instanceof Error ? error.message : String(error)
   return (
-    <div className="rounded-2xl p-5 my-4" style={{ background: "rgba(255,69,58,0.08)", border: "1px solid rgba(255,69,58,0.3)" }}>
-      <div className="text-[14px] font-semibold mb-1" style={{ color: "var(--text)" }}>{label ? `${label} hit a problem` : "This part of the page hit a problem"}</div>
+    <div className="glass rounded-2xl card-pad my-4" role="alert">
+      <div className="text-[15px] font-medium mb-1 flex items-center gap-2" style={{ color: "var(--text)" }}><span className="w-2 h-2 rounded-full" style={{ background: "var(--red)" }} />{label ? `${label} hit a problem` : "This part of the page hit a problem"}</div>
       <div className="text-[12.5px] mb-3" style={{ color: "var(--text-muted)" }}>The rest of the dashboard still works. Try again, or reload the page. If it keeps happening, send this line: <code style={{ color: "var(--text)" }}>{msg.slice(0, 300)}</code></div>
       <div className="flex gap-2">
-        <button onClick={onRetry} className="h-8 px-3 rounded-lg text-[12.5px] font-medium" style={{ background: "#636366", color: "var(--text)" }}>Try again</button>
-        <button onClick={() => window.location.reload()} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Reload page</button>
+        <Button size="sm" variant="primary" onClick={onRetry}>Try again</Button>
+        <Button size="sm" onClick={() => window.location.reload()}>Reload page</Button>
       </div>
     </div>
   )

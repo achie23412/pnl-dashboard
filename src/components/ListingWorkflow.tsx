@@ -1,6 +1,7 @@
 "use client"
 import { storeLabel } from "@/lib/constants"
 import Link from "next/link"
+import { SlidingTabs } from "@/components/motion"
 import { More } from "@/components/Section"
 import type { LaunchIdea } from "@/lib/launch-rank"
 import { useLiveReload } from "@/lib/live"
@@ -10,6 +11,7 @@ import { checkListing, isReady, type GmcIssue } from "@/lib/gmc-check"
 import type { SourceProduct, GeneratedListing } from "@/lib/listing-workflow"
 import { PillSelect } from "@/components/PillSelect"
 import { pickChecked, type PlannerOpp } from "@/components/UploadPlanner"
+import { Badge, Button, Notice } from "@/components/ui"
 
 export type Job = {
   id: number
@@ -43,14 +45,14 @@ const STAGES: { key: string; label: string; statuses: Job["status"][] }[] = [
   { key: "approved", label: "Approved", statuses: ["approved"] },
   { key: "rejected", label: "Rejected", statuses: ["rejected"] },
 ]
-const STATUS_STYLE: Record<Job["status"], { label: string; color: string }> = {
-  working: { label: "Working…", color: "#409cff" },
-  review: { label: "Ready to check", color: "#facc15" },
-  approved: { label: "Approved", color: "#30d158" },
-  rejected: { label: "Rejected", color: "#94a3b8" },
-  in_shopify: { label: "Draft in Shopify", color: "#0ea5e9" },
-  published: { label: "Live", color: "#22c55e" },
-  error: { label: "Error", color: "#ff453a" },
+const STATUS_STYLE: Record<Job["status"], { label: string; tone: "blue" | "amber" | "green" | "grey" | "red" }> = {
+  working: { label: "Working…", tone: "blue" },
+  review: { label: "Ready to check", tone: "amber" },
+  approved: { label: "Approved", tone: "green" },
+  rejected: { label: "Rejected", tone: "grey" },
+  in_shopify: { label: "Draft in Shopify", tone: "grey" },
+  published: { label: "Live", tone: "green" },
+  error: { label: "Error", tone: "red" },
 }
 const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
 const input = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
@@ -316,11 +318,6 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
   }
   const pickedReady = picked.filter(gmcReady).length
   const pickedDeletable = picked.filter((j) => DELETABLE.includes(j.status)).length
-  const chip = (active: boolean) => ({
-    background: active ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.04)",
-    color: active ? "#cfe6ff" : "var(--text-muted)",
-    border: `1px solid ${active ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.08)"}`,
-  })
 
   return (
     <div className="space-y-4">
@@ -328,26 +325,23 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       <div className="glass rounded-2xl p-4">
         <div className="text-[13.5px] font-semibold mb-2" style={{ color: "var(--text)" }}>New products</div>
         {Object.entries(short).filter(([, x]) => x.items.length).map(([st, x]) => (
-          <div key={st} className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.35)", color: "var(--text-muted)" }}>
+          <div key={st} className="callout mb-2 text-[12.5px] flex flex-wrap items-center gap-2">
             <span><b style={{ color: "var(--text)" }}>{st} batch: {x.items.length} of {x.wanted} dropped out</b> ({x.items.map((g) => `${g.title.slice(0, 40)}: ${g.why}`).join(" · ")})</span>
-            <button onClick={() => refill(st)} disabled={!!refilling || !!running}
-              title={`Picks ${x.items.length} new product${x.items.length === 1 ? "" : "s"} for ${st} with the batch planner's rules (links checked live), on the same go-live days, and writes the listings.`}
-              className="px-3 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "#ff9f0a", color: "#111" }}>
+            <Button size="sm" onClick={() => refill(st)} disabled={!!refilling || !!running} title={`Picks ${x.items.length} new product${x.items.length === 1 ? "" : "s"} for ${st} with the batch planner's rules (links checked live), on the same go-live days, and writes the listings.`}>
               {refilling === st ? "Refilling…" : `Refill ${x.items.length}`}
-            </button>
+            </Button>
           </div>
         ))}
         {refillMsg && (
-          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px]" style={{ background: refillMsg.error ? "rgba(255,69,58,0.08)" : "rgba(48,209,88,0.08)", border: `1px solid ${refillMsg.error ? "rgba(255,69,58,0.35)" : "rgba(48,209,88,0.3)"}`, color: refillMsg.error ? "#ff6961" : "var(--text-muted)" }}>
+          <div className="callout mb-2 text-[12.5px]" style={refillMsg.error ? { color: "#ff6961" } : undefined}>
             {storeLabel(refillMsg.store)}: {refillMsg.text}
           </div>
         )}
         {Object.keys(waiting).length > 0 && (
-          <div className="rounded-lg px-3 py-2 mb-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "rgba(48,209,88,0.08)", border: "1px solid rgba(48,209,88,0.3)", color: "var(--text-muted)" }}>
+          <div className="callout mb-2 text-[12.5px] flex flex-wrap items-center gap-2">
             <span>From Product Ideas:</span>
             {Object.entries(waiting).map(([st, items]) => (
-              <button key={st} onClick={() => { setStore(st); setUrls(items.map((x) => x.url).join("\n")) }} title="Puts them in the box below; then click Write listings. One store at a time."
-                className="px-2.5 py-1 rounded-md font-semibold" style={{ background: store === st && urls ? "rgba(48,209,88,0.25)" : "rgba(255,255,255,0.06)", color: "var(--text)" }}>
+              <button type="button" className="chip" aria-pressed={store === st && !!urls} key={st} onClick={() => { setStore(st); setUrls(items.map((x) => x.url).join("\n")) }} title="Puts them in the box below; then click Write listings. One store at a time.">
                 {items.length} for {st}
               </button>
             ))}
@@ -370,14 +364,9 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             className="flex-1 min-w-[200px] px-3 py-2 rounded-lg text-[12.5px]"
             style={input}
           />
-          <button
-            onClick={() => run()}
-            disabled={!!running || !urls.trim()}
-            className="px-4 py-2 rounded-lg text-[12.5px] font-semibold disabled:opacity-50"
-            style={{ background: "linear-gradient(135deg, #0a84ff, #8b5cf6)", color: "#fff" }}
-          >
+          <Button size="md" variant="primary" onClick={() => run()} disabled={!!running || !urls.trim()}>
             {running ? `Working… ${running.done}/${running.total}` : "Write listings"}
-          </button>
+          </Button>
         </div>
         <More className="mt-2">
           <div>Steps: 1. Paste product links. 2. Write the new listing (GMC SEO prompt). 3. GMC check and auto-fix. 4. You compare before and after. 5. Shopify draft. 6. Publish (max {limit} a day per store).</div>
@@ -386,34 +375,18 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
       </div>
 
       {loadError && (
-        <div className="rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>
-          Could not load the list: {loadError}
-        </div>
+        <Notice tone="error">Could not load the list: {loadError}</Notice>
       )}
 
       {/* Queue */}
       <div className="glass rounded-2xl p-4">
         <div className="flex flex-wrap items-center gap-1.5 mb-3">
-          {STAGES.map((s) => (
-            <button
-              key={s.key}
-              onClick={() => setStage(s.key)}
-              className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium"
-              style={{
-                background: stage === s.key ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.03)",
-                color: stage === s.key ? "#cfe6ff" : "var(--text-muted)",
-                border: `1px solid ${stage === s.key ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.06)"}`,
-              }}
-            >
-              {s.label} <span style={{ opacity: 0.6 }}>{counts[s.key]}</span>
-            </button>
-          ))}
+          <SlidingTabs label="Listings" value={stage} onChange={setStage} tabs={STAGES.map((s) => ({ value: s.key, label: s.label, count: counts[s.key] }))} />
           <div className="ml-auto flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
             {syncMsg && <span className="max-w-[340px] truncate" title={syncMsg}>{syncMsg.replace(/^Checked with Shopify/, "Shopify checked")}</span>}
-            <button onClick={syncNow} disabled={syncing} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
-              title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
+            <Button size="sm" onClick={syncNow} disabled={syncing} title="Check every product here against its real status in Shopify (live, draft, archived or deleted). It also checks by itself every time the list loads, every 3 minutes while this page is open, and every hour in the background.">
               {syncing ? "Checking Shopify…" : "Sync with Shopify"}
-            </button>
+            </Button>
             {stage === "approved" && resync.button}
           </div>
         </div>
@@ -427,18 +400,18 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
             </label>
             <span style={{ color: "var(--text-dim)" }}>or pick:</span>
             {storesHere.length > 1 && storesHere.map((s) => (
-              <button key={s} onClick={() => pick((j) => j.store === s)} className="px-2 py-0.5 rounded-md" style={chip(false)}>
+              <button type="button" className="chip" key={s} onClick={() => pick((j) => j.store === s)}>
                 {s} ({visible.filter((j) => j.store === s).length})
               </button>
             ))}
             {stage === "review" && (
               <>
-                <button onClick={() => pick(gmcReady)} className="px-2 py-0.5 rounded-md" style={chip(false)}>GMC ok ({visible.filter(gmcReady).length})</button>
-                <button onClick={() => pick((j) => !gmcReady(j))} className="px-2 py-0.5 rounded-md" style={chip(false)}>To fix / errors ({visible.filter((j) => !gmcReady(j)).length})</button>
+                <button type="button" className="chip" onClick={() => pick(gmcReady)}>GMC ok ({visible.filter(gmcReady).length})</button>
+                <button type="button" className="chip" onClick={() => pick((j) => !gmcReady(j))}>To fix / errors ({visible.filter((j) => !gmcReady(j)).length})</button>
               </>
             )}
             {picked.length > 0 && (
-              <button onClick={() => setSelected(new Set())} className="px-2 py-0.5 rounded-md" style={chip(false)}>Clear</button>
+              <button type="button" className="chip" onClick={() => setSelected(new Set())}>Clear</button>
             )}
             {stage === "approved" && (unquotedDraftable > 0 || approvedJobs.length > draftable.length) && (
               <span className="text-[11.5px]" style={{ color: "#facc15" }}
@@ -456,27 +429,27 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
                 <>
                   {stage === "review" && (
                     <>
-                      <button onClick={() => runSelected("approve", "Approving + Shopify drafts", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected products pass the GMC check and have a price" : "Approves them and puts each in Shopify as a draft (not live)"} className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "#10b981", color: "#fff" }}>
+                      <Button size="sm" variant="primary" onClick={() => runSelected("approve", "Approving + Shopify drafts", "Approved", gmcReady)} disabled={!pickedReady} title={!pickedReady ? "None of the selected products pass the GMC check and have a price" : "Approves them and puts each in Shopify as a draft (not live)"}>
                         Approve ({pickedReady})
-                      </button>
-                      <button onClick={() => runSelected("reject", "Rejecting", "Rejected")} className="px-3 py-1 rounded-lg font-medium" style={{ background: "rgba(148,163,184,0.12)", color: "#cbd5e1" }}>
+                      </Button>
+                      <Button size="sm" variant="danger" onClick={() => runSelected("reject", "Rejecting", "Rejected")}>
                         Reject ({picked.length})
-                      </button>
+                      </Button>
                     </>
                   )}
                   {stage === "approved" && (
-                    <button onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft", draftReady)} className="px-3 py-1 rounded-lg font-semibold" style={{ background: "#0ea5e9", color: "#fff" }}>
+                    <Button size="sm" variant="primary" onClick={() => runSelected("draft", "Pushing", "Put in Shopify as draft", draftReady)}>
                       Put in Shopify as draft ({picked.filter(draftReady).length})
-                    </button>
+                    </Button>
                   )}
                   {(stage === "approved" || stage === "rejected") && (
-                    <button onClick={() => runSelected("reopen", "Moving", "Moved back to Check")} className="px-3 py-1 rounded-lg font-medium" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}>
+                    <Button size="sm" onClick={() => runSelected("reopen", "Moving", "Moved back to Check")}>
                       Back to check ({picked.length})
-                    </button>
+                    </Button>
                   )}
-                  <button onClick={deleteSelected} disabled={!pickedDeletable} title="Only removes them from this list. Nothing changes in Shopify." className="px-3 py-1 rounded-lg font-semibold disabled:opacity-40" style={{ background: "rgba(255,69,58,0.15)", color: "#ff453a", border: "1px solid rgba(255,69,58,0.3)" }}>
+                  <Button size="sm" variant="danger" onClick={deleteSelected} disabled={!pickedDeletable} title="Only removes them from this list. Nothing changes in Shopify.">
                     Delete ({pickedDeletable})
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -528,10 +501,9 @@ export function useQuoteResync(onDone: () => void) {
   const changes = res?.rows.filter((r) => r.status === "change") || []
   const f = (n: number | null) => (n == null ? "none" : n.toFixed(2))
   const button = (
-    <button onClick={() => call()} disabled={!!busy} className="px-2.5 py-1 rounded-md font-semibold disabled:opacity-50" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}
-      title="Reads USAdrop's quotes again: approved products take the quote price, drafts made here are compared with their quote (changes are shown first)">
+    <Button size="sm" onClick={() => call()} disabled={!!busy} title="Reads USAdrop's quotes again: approved products take the quote price, drafts made here are compared with their quote (changes are shown first)">
       {busy === "check" ? "Reading USAdrop's quotes…" : "Resync USAdrop quotes"}
-    </button>
+    </Button>
   )
   const panel = (err || res) ? (
     <div className="mb-3">
@@ -549,9 +521,9 @@ export function useQuoteResync(onDone: () => void) {
             </div>
           ))}
           {changes.length > 0 && (
-            <button onClick={() => call(changes.map((r) => r.id))} disabled={!!busy} className="mt-2 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "#0ea5e9", color: "#fff" }}>
+            <Button size="sm" variant="primary" onClick={() => call(changes.map((r) => r.id))} disabled={!!busy}>
               {busy === "apply" ? "Changing drafts…" : `Apply the quote price to these ${changes.length} draft${changes.length === 1 ? "" : "s"}`}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -596,13 +568,13 @@ function QuotePrice({ job }: { job: Job }) {
   const q = job.quote
   const c0 = SYMBOL[STORE_CUR[job.store] || ""] || ""
   // Before USAdrop quotes: the competitor's price in our currency, …4.95/9.95 (job.price)
-  const launch = job.price ? <span style={{ color: "#30d158" }}>price {c0}{job.price.toFixed(2)}{job.launch_compare_at ? ` (was ${c0}${job.launch_compare_at.toFixed(2)}, ${offOf(job.price, job.launch_compare_at)}% off)` : " (no compare-at)"}</span> : <span style={{ color: "#facc15" }}>no price (competitor currency unknown)</span>
-  if (q?.status === "no_stock") return <span style={{ color: "#ff453a" }}>USAdrop: not in stock</span>
+  const launch = job.price ? <span style={{ color: "var(--text-muted)" }}>{c0}{job.price.toFixed(2)}{job.launch_compare_at ? ` (was ${c0}${job.launch_compare_at.toFixed(2)}, ${offOf(job.price, job.launch_compare_at)}% off)` : " (no compare-at)"}</span> : <span style={{ color: "var(--orange)" }}>no price (competitor currency unknown)</span>
+  if (q?.status === "no_stock") return <span style={{ color: "var(--red)" }}>USAdrop: not in stock</span>
   if (!q || q.status === "waiting" || q.sale == null) return <>{launch}{q?.status === "waiting" ? <span> · USAdrop quote pending</span> : null}</>
   const c = SYMBOL[q.currency || ""] || ""
   return (
-    <span style={{ color: "#30d158" }}>
-      price {c}{q.sale.toFixed(2)}{q.compare_at ? ` (was ${c}${q.compare_at.toFixed(2)}, ${offOf(q.sale, q.compare_at)}% off)` : " (no compare-at)"} · {q.cogs_pct}% COGS
+    <span style={{ color: "var(--text-muted)" }}>
+      {c}{q.sale.toFixed(2)}{q.compare_at ? ` (was ${c}${q.compare_at.toFixed(2)}, ${offOf(q.sale, q.compare_at)}% off)` : " (no compare-at)"} · {q.cogs_pct}% COGS
     </span>
   )
 }
@@ -621,7 +593,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
   const warnings = issues.length - critical
 
   return (
-    <div className="rounded-xl" style={{ ...box, ...(checked ? { border: "1px solid rgba(10,132,255,0.45)", background: "rgba(10,132,255,0.06)" } : {}) }}>
+    <div className="rounded-2xl" style={{ ...box, ...(checked ? { border: "1px solid rgba(10,132,255,0.45)", background: "rgba(10,132,255,0.06)" } : {}) }}>
       <div className="flex items-center">
       {checked !== undefined && (
         <label className="pl-3 py-3 cursor-pointer flex items-center" title="Select">
@@ -643,14 +615,10 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
           </div>
         </div>
         {job.after && (
-          <span className="text-[11.5px] px-2 py-0.5 rounded-full shrink-0" style={{
-            background: critical ? "rgba(255,69,58,0.15)" : "rgba(48,209,88,0.12)",
-            color: critical ? "#ff453a" : "#30d158",
-          }}>
-            {critical ? `GMC: ${critical} to fix` : warnings ? `GMC ok · ${warnings} tips` : "GMC ok"}
-          </span>
+          critical ? <Badge tone="red" title="Google would turn this listing down: open the row to fix it">{critical} to fix for Google</Badge>
+            : <span className="text-[11.5px] shrink-0 hidden sm:block" style={{ color: "var(--text-dim)" }} title={warnings ? `No problems for Google, ${warnings} tips: open the row to read them` : "No problems for Google"}>Google OK</span>
         )}
-        <span className="text-[11.5px] px-2 py-0.5 rounded-full shrink-0" style={{ background: `${st.color}22`, color: st.color }}>{st.label}</span>
+        <span className="shrink-0"><Badge tone={st.tone}>{st.label}</Badge></span>
       </button>
       </div>
       {open && <JobDetail job={job} issues={issues} onChange={onChange} onReload={onReload} />}
@@ -730,13 +698,12 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
 
   const b = job.before
   const field = "text-[10.5px] font-semibold uppercase tracking-wider mb-1"
-  const btn = (bg: string, color: string) => ({ background: bg, color })
 
   return (
     <div className="px-3 pb-3 text-[12.5px]" style={{ color: "var(--text)" }}>
-      {err && <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
+      {err && <Notice tone="error">{err}</Notice>}
       {closedSource && (
-        <div className="rounded-lg px-3 py-2 mb-3" style={{ background: "rgba(10,132,255,0.07)", border: "1px solid rgba(10,132,255,0.25)" }}>
+        <div className="callout mb-3">
           {alts === null ? (
             <span style={{ color: "var(--text-dim)" }}>Looking for the same product on stores that are online…</span>
           ) : alts.length === 0 ? (
@@ -746,14 +713,9 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
               <div className="mb-1.5" style={{ color: "var(--text-muted)" }}>Same product on stores that are online (competitor scan). Pick one: the listing is written again from it and its price sets ours.</div>
               {alts.map((a) => (
                 <div key={a.url} className="flex flex-wrap items-center gap-2 py-1">
-                  <button
-                    onClick={() => { setPicked(a.url); act("use_link", { url: a.url }) }}
-                    disabled={!!busy}
-                    className="px-2.5 py-1 rounded-lg font-medium"
-                    style={btn("rgba(10,132,255,0.2)", "#cfe6ff")}
-                  >
+                  <Button size="sm" onClick={() => { setPicked(a.url); act("use_link", { url: a.url }) }} disabled={!!busy}>
                     {busy === "use_link" && picked === a.url ? "Writing…" : "Use this link"}
-                  </button>
+                  </Button>
                   <a href={safeHref(a.url)} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--text)" }}>{a.domain}</a>
                   <span style={{ color: "var(--text-dim)" }}>{a.title} · {a.price != null ? `${a.price.toFixed(2)} ${a.currency || ""}` : "no price"}</span>
                 </div>
@@ -790,7 +752,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
               </div>
             </div>
 
-            <div className="rounded-lg p-3" style={{ ...box, border: "1px solid rgba(10,132,255,0.3)" }}>
+            <div className="rounded-lg p-3" style={box}>
               <div className={field} style={{ color: "#64b5ff" }}>After · Ascend SOP {editable ? "(you can edit)" : ""}</div>
               {job.after ? (
                 <>
@@ -816,7 +778,7 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
 
           {/* GMC check */}
           {job.after && (
-            <div className="rounded-lg p-3 mb-3" style={{ ...box, border: `1px solid ${ready ? "rgba(48,209,88,0.25)" : "rgba(255,69,58,0.3)"}` }}>
+            <div className="rounded-lg p-3 mb-3" style={box}>
               <div className={field} style={{ color: ready ? "#30d158" : "#ff453a" }}>
                 GMC check before launch · {ready ? "ready to list" : "fix the red items before you approve"}
               </div>
@@ -844,53 +806,45 @@ function JobDetail({ job, issues, onChange, onReload }: { job: Job; issues: GmcI
       {/* Actions */}
       <div className="flex flex-wrap items-center gap-2">
         {job.status === "error" && (
-          <button onClick={() => act("retry")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(10,132,255,0.2)", "#cfe6ff")}>
+          <Button size="sm" variant="primary" onClick={() => act("retry")} disabled={!!busy}>
             {busy === "retry" ? "Retrying…" : "Retry"}
-          </button>
+          </Button>
         )}
         {editable && (
           <>
-            <button onClick={save} disabled={!dirty || !!busy} className="px-3 py-1.5 rounded-lg font-medium disabled:opacity-40" style={btn("rgba(255,255,255,0.06)", "var(--text)")}>
+            <Button size="sm" onClick={save} disabled={!dirty || !!busy}>
               {busy === "save" ? "Saving…" : "Save edits"}
-            </button>
+            </Button>
             <input value={regenNotes} onChange={(e) => setRegenNotes(e.target.value)} placeholder="What to change (optional)" className="px-2 py-1.5 rounded-lg min-w-[160px]" style={input} />
-            <button onClick={() => act("regenerate", { notes: regenNotes || undefined })} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(139,92,246,0.15)", "#c4b5fd")}>
+            <Button size="sm" onClick={() => act("regenerate", { notes: regenNotes || undefined })} disabled={!!busy}>
               {busy === "regenerate" ? "Rewriting…" : "Rewrite"}
-            </button>
+            </Button>
           </>
         )}
         {job.status === "review" && (
           <>
-            <button onClick={() => act("reject")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(148,163,184,0.12)", "#cbd5e1")}>Reject</button>
-            <button
-              onClick={() => saveThen("approve")}
-              disabled={!!busy || !ready || !price}
-              title={!ready ? "Fix the red GMC items first" : !price ? "Set a price first" : "Approves it and puts it in Shopify as a draft (not live)"}
-              className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-40"
-              style={btn("#10b981", "#fff")}
-            >
+            <Button size="sm" variant="danger" onClick={() => act("reject")} disabled={!!busy}>Reject</Button>
+            <Button size="sm" variant="primary" onClick={() => saveThen("approve")} disabled={!!busy || !ready || !price} title={!ready ? "Fix the red GMC items first" : !price ? "Set a price first" : "Approves it and puts it in Shopify as a draft (not live)"}>
               {busy === "approve" ? "Approving + Shopify draft…" : "Approve"}
-            </button>
+            </Button>
           </>
         )}
         {job.status === "approved" && (
           <>
-            <button onClick={() => act("reopen")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(255,255,255,0.06)", "var(--text)")}>Back to check</button>
-            <button onClick={() => saveThen("draft")} disabled={!!busy || !draftReady(job)} title={quoteReady(job) ? "At USAdrop's quote price (28-32% COGS)" : draftReady(job) ? "Not quoted yet: at the competitor's price. Once USAdrop quotes it, the quote is its COGS and Check all quotes (Product Launch) sets the quote price. It can go live before the quote." : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : "Set a price first"} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#0ea5e9", "#fff")}>
+            <Button size="sm" onClick={() => act("reopen")} disabled={!!busy}>Back to check</Button>
+            <Button size="sm" variant="primary" onClick={() => saveThen("draft")} disabled={!!busy || !draftReady(job)} title={quoteReady(job) ? "At USAdrop's quote price (28-32% COGS)" : draftReady(job) ? "Not quoted yet: at the competitor's price. Once USAdrop quotes it, the quote is its COGS and Check all quotes (Product Launch) sets the quote price. It can go live before the quote." : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : "Set a price first"}>
               {busy === "draft" ? "Creating…" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : quoteReady(job) ? "Put in Shopify as draft" : "Put in Shopify as draft (competitor price)"}
-            </button>
+            </Button>
           </>
         )}
-        {err && <span className="text-[12px] px-2 py-1 rounded-md" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</span>}
+        {err && <span className="text-[12px]" style={{ color: "var(--red)" }}>{err}</span>}
         {job.status === "in_shopify" && (
-          <button onClick={() => act("publish")} disabled={!!busy || job.quote?.status === "waiting" || job.quote?.status === "no_stock"}
-            title={job.quote?.status === "waiting" ? "Waiting for USAdrop's quote: it goes live once quoted (Resync USAdrop quotes → Apply puts the quote price on the draft first)" : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : ""}
-            className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={btn("#22c55e", "#fff")}>
+          <Button size="sm" variant="primary" onClick={() => act("publish")} disabled={!!busy || job.quote?.status === "waiting" || job.quote?.status === "no_stock"} title={job.quote?.status === "waiting" ? "Waiting for USAdrop's quote: it goes live once quoted (Resync USAdrop quotes → Apply puts the quote price on the draft first)" : job.quote?.status === "no_stock" ? "USAdrop says it's not in stock" : ""}>
             {busy === "publish" ? "Publishing…" : job.quote?.status === "waiting" ? "Publish once quoted" : job.quote?.status === "no_stock" ? "USAdrop: not in stock" : "Publish (put live)"}
-          </button>
+          </Button>
         )}
         {job.status === "rejected" && (
-          <button onClick={() => act("reopen")} disabled={!!busy} className="px-3 py-1.5 rounded-lg font-medium" style={btn("rgba(255,255,255,0.06)", "var(--text)")}>Back to check</button>
+          <Button size="sm" onClick={() => act("reopen")} disabled={!!busy}>Back to check</Button>
         )}
         {job.shopify_admin_url && (
           <a href={job.shopify_admin_url} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg font-medium underline" style={{ color: "#7dd3fc" }}>

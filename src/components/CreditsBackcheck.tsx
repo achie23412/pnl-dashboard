@@ -70,7 +70,7 @@ export function CreditsBackcheck() {
               return (
                 <Fragment key={c.id}>
                   <tr className="row-hover cursor-pointer" style={ROW_BORDER} onClick={() => setOpen(open === c.id ? null : c.id)}>
-                    <td className={TD}>{c.title} <span style={{ color: "var(--text-dim)" }}>({(c.data.items || []).length} lines)</span></td>
+                    <td className={TD}>{c.title} <span style={{ color: "var(--text-dim)" }}>({(c.data.items || []).length} {(c.data.items || []).length === 1 ? "line" : "lines"})</span></td>
                     <td className={TD}>{SUP[c.supplier]}</td>
                     <td className={`${TD} text-right tabular-nums`}>{owed ? usd(owed) : "—"}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: seen >= owed - 0.5 && owed ? "var(--green)" : seen ? "var(--orange)" : "var(--text-dim)" }}>

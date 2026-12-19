@@ -128,7 +128,7 @@ export default function OrderIssuesPage() {
     <PageShell
       title="Order Issues"
       breadcrumb="Supply Chain → Order Issues"
-      description="ShipGoods orders with a problem: wrong address, stuck in processing, or waiting for a price quote. Only LUMEGLASSES ships through ShipGoods now (Blinky stopped on 26 Nov 2026)."
+      description="ShipGoods orders with a problem: wrong address, stuck in processing, or waiting for a price quote. Only Lumé ships through ShipGoods now (Blinky stopped on 26 Nov 2026)."
       stats={[
         { label: "Open issues", value: summary ? String(orders.length) : "—" },
         { label: "Address errors", value: summary ? String(addressCount) : "—" },
@@ -151,7 +151,7 @@ export default function OrderIssuesPage() {
       <FilterBar
         right={
           <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-            {filtered.length} issues
+            {filtered.length} {filtered.length === 1 ? "issue" : "issues"}
           </span>
         }
       >
@@ -206,7 +206,7 @@ export default function OrderIssuesPage() {
                     </td>
                     <td
                       className={`${TD} text-right tabular-nums`}
-                      style={{ color: o.age_hours > 72 ? "var(--red)" : o.age_hours > 48 ? "var(--orange)" : "var(--text-muted)" }}
+                      style={{ color: o.status === "trace_added" ? "var(--text-muted)" : o.age_hours > 72 ? "var(--red)" : o.age_hours > 48 ? "var(--orange)" : "var(--text-muted)" }}
                     >
                       {ageLabel(o.age_hours)}
                     </td>
@@ -247,7 +247,7 @@ export default function OrderIssuesPage() {
                     <td className={TD}>
                       <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text)" }}>
                         <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[store] || "#666" }} />
-                        {store}
+                        {storeLabel(store)}
                       </span>
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.total}</td>

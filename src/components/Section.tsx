@@ -55,3 +55,21 @@ export function SelectionBar({ left, count, children, className = "mb-3" }: { le
     </div>
   )
 }
+
+// A card that starts closed: title + one line, "Open" shows the rest. For things you look up now and then, so the
+// page starts with the list you work in (owner, 19 Dec 2026: "more calm, clear").
+export function FoldPanel({ title, sub, children, className = "mb-4" }: { title: string; sub?: string; children: React.ReactNode; className?: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className={`glass rounded-2xl ${className}`} style={{ padding: "14px var(--space-card)" }}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center justify-between gap-3 text-left">
+        <span className="min-w-0">
+          <span className="block text-[14px] font-medium" style={{ color: "var(--text)" }}>{title}</span>
+          {sub && <span className="block text-[12px] truncate" style={{ color: "var(--text-dim)" }} title={sub}>{sub}</span>}
+        </span>
+        <span className="text-[12.5px] shrink-0" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</span>
+      </button>
+      {open && <div className="mt-3">{children}</div>}
+    </div>
+  )
+}

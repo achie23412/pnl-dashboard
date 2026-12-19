@@ -239,7 +239,7 @@ export default function CashflowPage() {
     .map((p): string => p.processor)
   if (!bankRows.length) missingBal.push("bank")
   if (whopEur != null) for (const st of data?.whop_uncovered || []) missingBal.push(`Whop ${st}`)
-  for (const s of data?.stores || []) if (s.source !== "live") missingBal.push(`${s.store} Shopify (30-day estimate)`)
+  for (const s of data?.stores || []) if (s.source !== "live") missingBal.push(`${storeLabel(s.store)} Shopify (30-day estimate)`)
   // Whop → bank: every Whop payout of the last 60 days in EUR, with where the money is now
   const FAILED = new Set(["failed", "reversed", "canceled", "denied"])
   const whopPayouts = (data?.whop_balance?.recent_payouts || []).map((p) => {
@@ -545,7 +545,7 @@ export default function CashflowPage() {
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1">
                 {data.payouts.map((p, i) => (
                   <div key={i} className="flex items-center justify-between text-[11.5px]">
-                    <span style={{ color: "var(--text-muted)" }}>{fmtDay(p.date)} · {p.store}</span>
+                    <span style={{ color: "var(--text-muted)" }}>{fmtDay(p.date)} · {storeLabel(p.store)}</span>
                     <span className="tabular-nums" style={{ color: p.status === "PAID" ? "var(--green)" : "var(--orange)" }}>
                       {p.currency === "EUR" ? "€" : p.currency + " "}{p.amount.toLocaleString("en-IE")} {p.status !== "PAID" ? `(${p.status.toLowerCase()})` : ""}
                     </span>

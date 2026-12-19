@@ -173,7 +173,7 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
                 <td className={`${TD} text-right`}>
                   {p.open > 0
                     ? <button onClick={() => onShowStoreOpen(p.store)}><Badge tone="red">{p.open} to do →</Badge></button>
-                    : <Badge tone="green">✓ none</Badge>}
+                    : <span style={{ color: "var(--text-dim)" }}>None</span>}
                 </td>
               </tr>
             ))}

@@ -5,7 +5,7 @@ import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { More } from "@/components/Section"
-import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { Panel, StatTile, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 
@@ -182,44 +182,10 @@ export default function FulfillmentRisksPage() {
       {/* Risk overview cards */}
       {summary && !loading && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
-          {[
-            {
-              label: "Address errors",
-              value: summary.address_errors,
-              total: summary.total_orders,
-              color: summary.address_errors > 0 ? "var(--red)" : "var(--green)",
-            },
-            {
-              label: "Waiting to be processed",
-              value: summary.waiting_process,
-              total: summary.total_orders,
-              color: summary.waiting_process > 3 ? "var(--red)" : summary.waiting_process > 0 ? "var(--orange)" : "var(--green)",
-            },
-            {
-              label: "Waiting for quote",
-              value: summary.quote_pending,
-              total: summary.total_orders,
-              color: summary.quote_pending > 0 ? "var(--orange)" : "var(--green)",
-            },
-            {
-              label: "Active stores (last 7 days)",
-              value: activeStores,
-              total: totalStores,
-              color: "var(--text)",
-            },
-          ].map((card) => (
-            <div key={card.label} className="glass rounded-2xl p-3">
-              <div className="text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>
-                {card.label}
-              </div>
-              <div className="text-[18px] font-bold tabular-nums" style={{ color: card.color }}>
-                {card.value}
-              </div>
-              <div className="text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>
-                of {card.total} {card.label.startsWith("Active stores") ? "stores (30 days)" : "orders"}
-              </div>
-            </div>
-          ))}
+          <StatTile title="Address errors" value={String(summary.address_errors)} sub={`of ${summary.total_orders} orders`} valueColor={summary.address_errors > 0 ? "var(--red)" : undefined} />
+          <StatTile title="Waiting to be processed" value={String(summary.waiting_process)} sub={`of ${summary.total_orders} orders`} valueColor={summary.waiting_process > 3 ? "var(--red)" : summary.waiting_process > 0 ? "var(--orange)" : undefined} />
+          <StatTile title="Waiting for quote" value={String(summary.quote_pending)} sub={`of ${summary.total_orders} orders`} valueColor={summary.quote_pending > 0 ? "var(--orange)" : undefined} />
+          <StatTile title="Active stores" value={`${activeStores} / ${totalStores}`} sub="with orders in the last 7 / 30 days" />
         </div>
       )}
 
@@ -247,7 +213,7 @@ export default function FulfillmentRisksPage() {
                   return (
                     <Fragment key={store}>
                     <tr className="row-hover" style={ROW_BORDER}>
-                      <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{storeLabel(store)}</td>
+                      <td className={`${TD} font-medium whitespace-nowrap`} style={{ color: "var(--text)" }}>{storeLabel(store)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{s.total}</td>
                       <td className={`${TD} text-right tabular-nums`}>
                         {s.issues > 0 ? (
@@ -279,7 +245,7 @@ export default function FulfillmentRisksPage() {
                           <td colSpan={6} className="px-3 pb-3">
                             <div className="rounded-lg p-3 mt-1" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
                               <div className="text-[11.5px] font-medium mb-2" style={{ color: "var(--text-muted)" }}>
-                                {storeIssues.length} issue{storeIssues.length !== 1 ? "s" : ""} for {store}
+                                {storeIssues.length} issue{storeIssues.length !== 1 ? "s" : ""} for {storeLabel(store)}
                               </div>
                               {storeIssues.length === 0 ? (
                                 <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>No details for these issues.</div>
@@ -376,7 +342,7 @@ export default function FulfillmentRisksPage() {
                 {filtered.slice(0, 50).map((p, i) => (
                   <tr key={i} style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
                     <td className={`${TD} text-center`}>
-                      <Badge tone={RISK_BADGE[p.risk].tone}>{p.risk}</Badge>
+                      <Badge tone={RISK_BADGE[p.risk].tone}>{p.risk === "high" ? "High" : p.risk === "medium" ? "Medium" : "Low"}</Badge>
                     </td>
                     <td className={TD}>
                       <div className="max-w-[200px] truncate" style={{ color: "var(--text)" }}>{p.name}</div>

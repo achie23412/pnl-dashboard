@@ -3,7 +3,7 @@ import { SafeBoundary } from "@/components/SafeBoundary"
 import { PageGuide } from "@/components/PageGuide"
 import { StatTile, DeltaPill } from "@/components/ui"
 import { More } from "@/components/Section"
-import { createContext, useContext } from "react"
+import { Fragment, createContext, useContext, type CSSProperties } from "react"
 
 // Inside a page with tabs (Product Actions) a tab's own PageShell shows no breadcrumb, title or guide:
 // the host page shows those once.
@@ -19,39 +19,38 @@ interface StatCard {
   delta?: { pct: number; good: boolean } | null // green/red % pill vs the previous period
 }
 
+function StatRow({ stats }: { stats?: StatCard[] }) {
+  if (!stats?.length) return null
+  const tile = (s: StatCard) => <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
+  return (
+    <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", "--per-row": stats.length <= 5 ? stats.length : Math.min(5, Math.ceil(stats.length / 2)) } as CSSProperties}>
+      {stats.map((s) => s.onClick ? (
+        <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-transform hover:scale-[1.01]"
+          style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title="Click to show these in the list below">{tile(s)}</button>
+      ) : <Fragment key={s.label}>{tile(s)}</Fragment>)}
+    </div>
+  )
+}
+
 interface PageShellProps {
   title: string
   breadcrumb: string
   description?: string
   stats?: StatCard[]
-  tabs?: { label: string; count?: number; active?: boolean }[]
   filters?: boolean // unused: pages put their own filters in a FilterBar
   actions?: React.ReactNode // buttons/pickers on the right of the title
   children?: React.ReactNode
 }
 
-export function PageShell({ title, breadcrumb, description, stats, tabs, actions, children }: PageShellProps) {
+export function PageShell({ title, breadcrumb, description, stats, actions, children }: PageShellProps) {
   const embedded = useContext(EmbeddedShell)
   if (embedded) {
     return (
       <div>
         {actions && <div className="flex flex-wrap items-center justify-end gap-2 mb-3">{actions}</div>}
         {description && <More label="More detail" className="mb-3">{description}</More>}
-        {stats && stats.length > 0 && (
-          <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
-            {stats.map((s) => (
-              s.onClick ? (
-                <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-transform hover:scale-[1.01]"
-                  style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title="Click to show these in the list below">
-                  <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
-                </button>
-              ) : (
-                <StatTile key={s.label} title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
-              )
-            ))}
-          </div>
-        )}
-        <SafeBoundary label={title}>{children}</SafeBoundary>
+        <StatRow stats={stats} />
+        <div className="page-body"><SafeBoundary label={title}>{children}</SafeBoundary></div>
       </div>
     )
   }
@@ -74,54 +73,11 @@ export function PageShell({ title, breadcrumb, description, stats, tabs, actions
       <PageGuide description={description} />
 
       {/* Stats row — 2 cols on phone, 3 on tablet, full row on desktop */}
-      {stats && stats.length > 0 && (
-        <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
-          {stats.map((s) => (
-            s.onClick ? (
-              <button key={s.label} type="button" onClick={s.onClick} className="text-left transition-transform hover:scale-[1.01]"
-                style={{ borderRadius: "var(--radius-card)", outline: s.active ? "2px solid #0a84ff" : "none", outlineOffset: 3 }} title="Click to show these in the list below">
-                <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
-              </button>
-            ) : (
-              <StatTile key={s.label} title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
-            )
-          ))}
-        </div>
-      )}
-
-      {/* Tabs — horizontally scrollable on mobile */}
-      {tabs && tabs.length > 0 && (
-        <div className="inline-flex gap-0.5 mb-4 p-[3px] rounded-[10px] overflow-x-auto max-w-full" style={{ background: "rgba(118,118,128,0.24)", scrollbarWidth: "none" } as React.CSSProperties}>
-          {tabs.map((t) => (
-            <button
-              key={t.label}
-              className="px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-all shrink-0"
-              style={{
-                background: t.active ? "#636366" : "transparent",
-                boxShadow: t.active ? "0 1px 3px rgba(0,0,0,0.3)" : "none",
-                color: t.active ? "var(--text)" : "var(--text-muted)",
-              }}
-            >
-              {t.label}
-              {t.count !== undefined && (
-                <span
-                  className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10.5px]"
-                  style={{
-                    background: t.active ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.05)",
-                    color: t.active ? "#0a84ff" : "var(--text-dim)",
-                  }}
-                >
-                  {t.count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
+      <StatRow stats={stats} />
 
       {/* Content: pages put their own Panels here; placeholder pages get one box. */}
       {children ? (
-        <div><SafeBoundary label={title}>{children}</SafeBoundary></div>
+        <div className="page-body"><SafeBoundary label={title}>{children}</SafeBoundary></div>
       ) : (
         <div className="glass rounded-2xl">
           <PlaceholderTable />

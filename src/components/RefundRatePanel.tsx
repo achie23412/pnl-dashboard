@@ -6,9 +6,11 @@ import { useEffect, useState } from "react"
 import { useLiveReload } from "@/lib/live"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { ProductLink } from "@/components/ProductLink"
-import { reasonLabel } from "@/lib/cs-log"
+import { reasonShort } from "@/lib/cs-log"
 import { passes, type FilterValue } from "@/components/FilterSelect"
 import type { ProductRisk } from "@/lib/refund-loss"
+import { tidyDay } from "@/lib/tidy-number"
+import { More } from "@/components/Section"
 
 type Data = { products: ProductRisk[]; since: string; rule: { rate: number; minOrders: number; minRefunds: number }; error?: string }
 
@@ -84,7 +86,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
                   <td className={`${TD} text-right tabular-nums`}>{rate(p.rate_30, p.orders_30, p.refunded_30)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{rate(p.rate_all, p.orders_all, p.refunded_all)}</td>
                   <td className={`${TD} text-[11.5px] whitespace-normal`} style={{ color: "var(--text-muted)" }}>
-                    {Object.entries(p.reasons).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${reasonLabel(r)} ${n}`).join(", ")}
+                    {Object.entries(p.reasons).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${reasonShort(r)} ${n}`).join(", ")}
                   </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: p.net_loss_30_eur > 0 ? "var(--red)" : "var(--text-dim)" }}>€{p.net_loss_30_eur.toFixed(0)}</td>
                   <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--red)" }}>€{p.net_loss_eur.toFixed(0)}</td>
@@ -95,10 +97,10 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
           </table>
         </div>
       )}
-      <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        Orders = ShipGoods orders with the product since {data.since}, plus USAdrop orders of the Google stores from their switch order (from Shopify), plus refunded orders that never shipped. Refunds come from the refund log (Shopify refunds are imported automatically; rejected ones don&apos;t count).
-        Net loss = refund + COGS not recovered from ShipGoods on full refunds; a partial refund counts the refund only. USAdrop orders: COGS = USAdrop quote × quantity (store average until the product has a quote, an estimate); there is no data on money USAdrop pays back, so none is subtracted. All in EUR.
-      </div>
+      <More className="px-4 py-3" label="How it's worked out">
+        Orders = ShipGoods orders with the product since {tidyDay(data.since)}, plus USAdrop orders of the Google stores from their switch order (from Shopify), plus refunded orders that never shipped. Refunds come from the refund log (Shopify refunds are imported automatically; rejected ones don&apos;t count).
+        Net loss = refund + COGS not recovered from ShipGoods on full refunds; a partial refund counts the refund only. USAdrop orders: COGS = USAdrop price × quantity (no price yet = $0); there is no data on money USAdrop pays back, so none is subtracted. All in EUR.
+      </More>
     </Panel>
   )
 }

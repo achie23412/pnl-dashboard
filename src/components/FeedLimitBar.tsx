@@ -148,13 +148,13 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
             <div key={s.store} role="button" tabIndex={0} onClick={() => setOpenStore((o) => (o === s.store ? null : s.store))}
               className="cursor-pointer rounded-lg -mx-1.5 px-1.5 py-1 hover:bg-white/[0.03]"
               style={openStore === s.store ? { background: "rgba(100,181,255,0.07)" } : undefined}
-              title={`${s.outside ? `${s.outside} of these were changed in Shopify outside the dashboard. ` : ""}Click to see what changed today`}>
+              title={`${past && !full ? `${hardLeft} more until the 20% maximum. ` : ""}${s.outside ? `${s.outside} of these were changed in Shopify outside the dashboard. ` : ""}Click to see what changed today`}>
               <div className="flex items-center justify-between text-[11.5px]">
                 <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text-muted)" }}>
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />{storeLabel(s.store)}
                 </span>
                 <span className="tabular-nums px-2 py-[1px] rounded-full text-[11px] font-medium" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>
-                  {run ? `applying ${run.ok + run.failed} of ${run.total}` : !s.limit ? "—" : full ? "20% max reached" : past ? `target met · ${hardLeft} to max` : `${left} left`}
+                  {run ? `applying ${run.ok + run.failed} of ${run.total}` : !s.limit ? "—" : full ? "20% max reached" : past ? `target met` : `${left} left`}
                 </span>
               </div>
               <div className="relative h-[6px] rounded-full mt-1.5" style={{ background: "rgba(255,255,255,0.06)" }}>
@@ -163,7 +163,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
                 {s.limit > 0 && <span className="absolute top-[-2px] h-[10px] w-[2px] rounded" style={{ left: `${targetAt}%`, background: "rgba(255,255,255,0.55)" }} title="15% target" />}
               </div>
               <div className="text-[10.5px] mt-1" style={{ color: "var(--text-dim)" }}>
-                {!s.limit ? "Limit shows after the first GMC sync" : full ? `${s.changed} changed: max reached, the rest waits until tomorrow` : past ? `${s.changed} changed: target met, only urgent ones up to ${s.hard}` : `${s.changed} of ${s.limit} changed`}
+                {!s.limit ? "Limit shows after the first GMC sync" : full ? `${s.changed} changed · the rest waits until tomorrow` : past ? `${s.changed} changed · only urgent ones up to ${s.hard}` : `${s.changed} of ${s.limit} changed`}
                 {s.limit ? ` · drafts ${s.drafts}/${s.max_drafts}` : ""}
               </div>
               {run && (
@@ -184,7 +184,7 @@ function FeedLimitBarInner({ className = "mb-4" }: { className?: string }) {
         return (
           <div className="mt-3 rounded-xl px-3 py-2.5" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
             <div className="flex items-center gap-2 text-[12px] mb-1.5">
-              <b style={{ color: "var(--text)" }}>{openStore} today</b>
+              <b style={{ color: "var(--text)" }}>{storeLabel(openStore)} today</b>
               <span style={{ color: "var(--text-dim)" }}>{list ? `${counted} product${counted === 1 ? "" : "s"} changed${live ? ` · ${live} went live (new products count too)` : ""}${missing ? ` · ${missing} not in Shopify (not counted)` : ""}` : logErr ? `couldn't load: ${logErr}` : "loading…"}</span>
               <span className="flex-1" />
               <button onClick={(e) => { e.stopPropagation(); setOpenStore(null) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Close</button>

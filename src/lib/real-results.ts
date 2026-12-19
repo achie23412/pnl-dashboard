@@ -63,7 +63,7 @@ export type Scope = string[] | null
 
 export const INCOME_STORES = ["Susan & Allen", "Walsh & Farley", "Carter & Collins", "Helen Downey", "LUMEGLASSES", "Blinky"]
 export const GOOGLE_STORES = ["Susan & Allen", "Walsh & Farley", "Carter & Collins", "Helen Downey"]
-export const STORE_LABEL: Record<string, string> = { LUMEGLASSES: "Lumeglasses" }
+export const STORE_LABEL: Record<string, string> = { LUMEGLASSES: "Lumé" }
 
 // ---- Sorting a bill into the right department (first rule that matches wins) ----
 const RULES: [RegExp, DeptKey][] = [

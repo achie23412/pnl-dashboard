@@ -199,13 +199,13 @@ export default function PriceDeductionsPage() {
                         <td className={TD}>
                           <div className="flex items-center gap-2">
                             <div className="w-24 h-1.5 rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}><div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: r.tier ? "var(--green)" : r.near ? "#fbbf24" : "#64b5ff" }} /></div>
-                            <Badge tone={r.tier === 2 ? "green" : r.tier === 1 ? "green" : r.near ? "amber" : "grey"}>{r.tier === 2 ? "Tier 2" : r.tier === 1 ? `Tier 1 · ${TIERS[1] - r.qty} to tier 2` : `${target - r.qty} to tier 1`}</Badge>
+                            <span className="text-[12px] whitespace-nowrap" style={{ color: "var(--text-muted)" }}>{r.tier === 2 ? "Tier 2" : r.tier === 1 ? `Tier 1 · ${TIERS[1] - r.qty} to tier 2` : `${target - r.qty} to tier 1`}</span>
                           </div>
                         </td>
-                        <td className={`${TD} text-right tabular-nums`} title={r.estQty > 0 ? `${r.estQty} USAdrop unit${r.estQty === 1 ? "" : "s"} without a quote: costed at the store average` : undefined}>{usd(r.avg)}{r.estQty > 0 && <div className="text-[10px]" style={{ color: "#ff9f0a" }}>estimate</div>}</td>
+                        <td className={`${TD} text-right tabular-nums`} title={r.estQty > 0 ? `${r.estQty} USAdrop unit${r.estQty === 1 ? "" : "s"} without a USAdrop price: counted at $0, so the average is too low` : undefined}>{r.avg > 0 ? usd(r.avg) : "—"}{r.estQty > 0 && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>{r.estQty} without a price</div>}</td>
                         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{r.quote != null ? usd(r.quote) : "—"}</td>
                         <td className={TD}>
-                          {meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="red">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
+                          {meta ? <Badge tone={meta.tone}>{meta.label}{r.agreed ? ` ${usd(r.agreed)}` : ""}</Badge> : r.tier ? <Badge tone="grey">Ask supplier</Badge> : <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>}
                           {pd(r).slack_ts && pd(r).slack_channel && (
                             <a href={slackThreadUrl(pd(r).slack_channel!, pd(r).slack_ts!)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="ml-2 text-[11px] underline" style={{ color: "#64b5ff" }}>
                               {pd(r).replies ? `Slack · ${pd(r).replies} ${pd(r).replies === 1 ? "reply" : "replies"}` : "Slack · waiting"} ↗
@@ -247,7 +247,7 @@ export default function PriceDeductionsPage() {
       )}
       {/* Owner, 17 Dec 2026 ("to many text"): how it's worked out opens on a click */}
       <More>
-        Units and costs come from ShipGoods order costs (USD), last 30 days (same data as Supplier Costs), plus the Google stores&apos; USAdrop orders from Shopify: cost = USAdrop quote × quantity, or the store average until the product has a quote (marked &quot;estimate&quot;). Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days. Products at {TIERS[0]}+ and {TIERS[1]}+ units are posted in the supplier&apos;s #price-deductions Slack channel by themselves; a reply in the thread as &quot;Old price | New price | Supplier | Valid from&quot; sets the status to Agreed with the new price.
+        Units and costs come from ShipGoods order costs (USD), last 30 days (same data as Supplier Costs), plus the Google stores&apos; USAdrop orders from Shopify: cost = USAdrop price × quantity. Units without a USAdrop price count $0 and are marked &quot;without a price&quot;. Tiers: {TIERS[0]} units (the &quot;ask for a volume discount&quot; point on Supplier Costs) and {TIERS[1]} units. Saving = (average cost − agreed price) × units in the last 30 days. Products at {TIERS[0]}+ and {TIERS[1]}+ units are posted in the supplier&apos;s #price-deductions Slack channel by themselves; a reply in the thread as &quot;Old price | New price | Supplier | Valid from&quot; sets the status to Agreed with the new price.
       </More>
     </PageShell>
   )

@@ -12,6 +12,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { productHref } from "@/components/ProductLink"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { SelectionBar, More } from "@/components/Section"
+import { SlidingTabs } from "@/components/motion"
 
 interface Stats { spend: number; units: number; revenue_eur: number }
 interface StoreRow {
@@ -331,7 +332,7 @@ export default function GmcHealthPage() {
               </ol>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 {stores.map((s) => (
-                  <div key={s.store} className="rounded-lg p-2" style={{ border: "1px solid rgba(255,255,255,0.08)" }}>
+                  <div key={s.store} className="rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
                     <div className="text-[12.5px] font-semibold mb-1" style={{ color: "var(--text)" }}>{storeLabel(s.store)}</div>
                     <div className="flex gap-1 mb-1">
                       <input value={ids[s.store] || ""} onChange={(e) => setIds({ ...ids, [s.store]: e.target.value })} placeholder="Merchant Center ID" disabled={!owner} className="flex-1 min-w-0 px-2 py-1 rounded-md text-[11.5px]" style={box} />
@@ -355,48 +356,19 @@ export default function GmcHealthPage() {
             </Panel>
           )}
 
-          {/* Feed change limit per store */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-3">
-            {stores.map((s) => {
-              const full = s.limit > 0 && s.changed >= s.limit
-              return (
-                <div key={s.store} className="glass rounded-2xl p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>{storeLabel(s.store)}</span>
-                    {full ? <Badge tone="red">Limit reached</Badge> : s.queued > 0 ? <Badge tone="amber">{s.queued} queued</Badge> : null}
-                  </div>
-                  <div className="text-[18px] font-bold tabular-nums mt-1" style={{ color: full ? "var(--red)" : "var(--text)" }}>
-                    {s.limit ? `${s.changed} / ${s.limit}` : "— / —"}
-                  </div>
-                  <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                    {s.limit ? `feed changes used today (${s.feed_change_pct}% of ${s.feed_products} products)` : "limit shows after the first sync"}
-                    {" · "}drafts {s.drafts} / {s.max_drafts_per_day}
-                    {s.outside > 0 && <>{" · "}incl. {s.outside} published in Shopify directly (e.g. Kopy drafts)</>}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 mb-3">
-            {([
-              ["disapproved", `Disapproved (${disapprovedProducts} product${disapprovedProducts === 1 ? "" : "s"} · ${issues.length} variant${issues.length === 1 ? "" : "s"})`],
-              ["draft", `Draft now (${counterfeit.filter(draftable).length})`],
-              ["price", `Price suggestions (${inStore(data.price_rows).filter((p) => p.status === "ok").length} OK)`],
-              ["log", `Change log (${changes.length})`],
-            ] as [Tab, string][]).map(([k, label]) => (
-              <Button key={k} size="sm" variant={tab === k ? "primary" : "secondary"} onClick={() => setTab(k)}>{label}</Button>
-            ))}
+          {/* The feed changes per store sit once, in the bar at the top (FeedLimitBar) */}
+          <div className="mb-4">
+            <SlidingTabs label="GMC Health" value={tab} onChange={setTab} tabs={[
+              { value: "disapproved", label: "Disapproved", count: disapprovedProducts, title: `${disapprovedProducts} products, ${issues.length.toLocaleString("en-GB")} variants` },
+              { value: "draft", label: "Draft now", count: counterfeit.filter(draftable).length },
+              { value: "price", label: "Price suggestions", count: inStore(data.price_rows).filter((p) => p.status === "ok").length, title: "Prices that are OK to apply" },
+              { value: "log", label: "Change log", count: changes.length },
+            ]} />
           </div>
           {/* Filter row (owner, 17 Dec 2026: filters in one row above the list). Per store (owner, 11 Dec 2026: "able
               to sort per store like before"): one click per store, with its count */}
           <FilterBar right={tab === "disapproved" ? (
-            <span className="flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-              Sort:
-              {(["fix", "store"] as const).map((k) => (
-                <button key={k} onClick={() => setSortBy(k)} className="px-2 py-0.5 rounded" style={{ background: sortBy === k ? "rgba(255,255,255,0.12)" : "transparent", color: sortBy === k ? "var(--text)" : "var(--text-muted)" }}>{k === "fix" ? "Fix first" : "Store"}</button>
-              ))}
-            </span>
+            <PillSelect label="Sort" value={sortBy} onChange={(v) => setSortBy(v as typeof sortBy)} options={[{ value: "fix", label: "Fix first" }, { value: "store", label: "Store" }]} align="right" />
           ) : undefined}>
             {[{ store: "all" }, ...stores].map((s) => {
               const n = new Set((data.issues || []).filter((i) => s.store === "all" || i.store === s.store).map((i) => `${i.store}|${i.product_id || i.offer_id}`)).size
@@ -415,9 +387,14 @@ export default function GmcHealthPage() {
                 options={[{ value: "all", label: "All" }, { value: "ok", label: "OK to apply" }, { value: "blocked", label: "Blocked" }, { value: "no_cogs", label: "No COGS" }]} />
             )}
           </FilterBar>
+          {stores.some((s) => s.queued > 0) && (
+            <div className="mb-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              Queued until there is room in the daily limit: {stores.filter((s) => s.queued > 0).map((s) => `${storeLabel(s.store)} ${s.queued}`).join(" · ")}.
+            </div>
+          )}
           {stores.some((s) => (s.pending_review || 0) > 0) && (
-            <div className="mb-3 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-              Waiting for Google&apos;s first review (not rejected, nothing to do): {stores.filter((s) => (s.pending_review || 0) > 0).map((s) => `${s.store} ${s.pending_review} product${s.pending_review === 1 ? "" : "s"}`).join(" · ")}. Google takes up to 3 business days.
+            <div className="mb-2 text-[11.5px]" style={{ color: "var(--text-muted)" }} title="Not rejected, nothing to do. Google takes up to 3 business days.">
+              Waiting for Google&apos;s first review: {stores.filter((s) => (s.pending_review || 0) > 0).map((s) => `${s.store} ${s.pending_review} product${s.pending_review === 1 ? "" : "s"}`).join(" · ")}
             </div>
           )}
 
@@ -443,8 +420,8 @@ export default function GmcHealthPage() {
                 return (
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                     {data.stats_error ? <Badge tone="amber">Sales did not load, so nothing is marked 0 sales</Badge> : <>
-                      <Badge tone="red" title="Coach Kevin: disapproved and 0 sales → draft it, never delete">{zero} to draft (0 sales)</Badge><Badge tone="blue" title="Coach Kevin: has sales → fix the photo">{withSales} to fix (has sales)</Badge>
-                      {accProducts > 0 && <Badge tone="amber" title="Google rejected the store itself, not single products: fixed at account level (see the account problem notice below), not by drafting">{accProducts} in {accStores}: account problem</Badge>}
+                      <span title="Coach Kevin: disapproved and 0 sales → draft it, never delete"><b style={{ color: "var(--text)" }}>{zero}</b> to draft (0 sales)</span><span aria-hidden>·</span><span title="Coach Kevin: has sales → fix the photo"><b style={{ color: "var(--text)" }}>{withSales}</b> to fix (has sales)</span>
+                      {accProducts > 0 && <><span aria-hidden>·</span><span title="Google rejected the store itself, not single products: fixed at account level (see the account problem notice below), not by drafting"><b style={{ color: "var(--orange)" }}>{accProducts}</b> in {accStores}: account problem</span></>}
                       {owner && zero > 0 && <span className="ml-auto"><Button size="sm" onClick={() => draftZero(issues.filter((r) => !r.counterfeit))} disabled={!!busy}>{busy === "draft0" ? "Drafting…" : `Draft all ${zero} with 0 sales`}</Button></span>}
                     </>}
                   </div>
@@ -454,22 +431,24 @@ export default function GmcHealthPage() {
               {groups.length === 0 ? <EmptyState title={stores.some((s) => s.last_sync_at) ? "No disapproved products" : "Not synced yet"}>{stores.some((s) => s.last_sync_at) ? "Merchant Center has no disapproved products for these stores." : "Finish the setup above, then click Sync now."}</EmptyState> : groups.map((g) => {
                 const first = g.rows[0]
                 const spend = g.rows.reduce((a, r) => a + (r.stats?.spend || 0), 0)
+                const mixed = g.rows.some((r) => (r.description || r.issue_code) !== (first.description || first.issue_code))
                 return (
-                  <Panel key={g.code} title={<span>{first.description || g.code} <span style={{ color: "var(--text-dim)", fontWeight: 400 }}>· {g.rows.length} item{g.rows.length > 1 ? "s" : ""} · {eur(spend)} spend</span></span>} sub={g.code} className="mb-3" pad={false}>
-                    <div className="px-4 pb-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                  <Panel key={g.code} title={<span>{first.description || g.code} <span style={{ color: "var(--text-dim)", fontWeight: 400 }}>· {g.rows.length} item{g.rows.length > 1 ? "s" : ""} · {eur(spend)} spend</span></span>} className="mb-3" pad={false}>
+                    <div className="px-6 pb-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
                       {g.rows.some((r) => r.account) && (
                         <div className="mb-2"><Notice tone="warning">
                           <b>Account problem in {Array.from(new Set(g.rows.filter((r) => r.account).map((r) => r.store))).join(", ")}:</b> this hits most of the store, so Google rejected the store itself, not single products. Drafting won&apos;t fix it and would take the store offline, so there&apos;s no Draft button here. Fix the store (contact page, address, returns and shipping policy, about us, no claims Google can&apos;t check), then request a review in Merchant Center.
                         </Notice></div>
                       )}
-                      <div><b style={{ color: "var(--text)" }}>How to fix:</b> {first.fix}</div>
-                      {first.resolution && <div className="mt-0.5">Google: {first.resolution}{first.detail ? ` – ${first.detail}` : ""}</div>}
-                      {first.documentation && <a href={first.documentation} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>Google help page</a>}
+                      {/* One line; what Google itself says is in the hover */}
+                      <div title={[first.resolution ? `Google: ${first.resolution}` : "", first.detail || "", g.code].filter(Boolean).join("\n")}>
+                        How to fix: {first.fix}{first.documentation && <> · <a href={first.documentation} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#64b5ff" }}>Google help page ↗</a></>}
+                      </div>
                     </div>
                     <div className="overflow-x-auto">
-                      <table className="w-full">
+                      <table className="w-full table-tight">
                         <thead><tr style={{ color: "var(--text-dim)" }}>
-                          <th className={`${TH} text-left`} title={PRIORITY_HELP}>Fix first</th><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th><th className={`${TH} text-left`}>Issue</th><th className={`${TH} text-left`}>Since</th>
+                          <th className={`${TH} text-left`} title={PRIORITY_HELP}>Fix first</th><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th>{mixed && <th className={`${TH} text-left`}>Issue</th>}<th className={`${TH} text-left`}>Since</th>
                           <th className={`${TH} text-left`}>Countries</th><th className={`${TH} text-right`}>Spend 30d</th><th className={`${TH} text-right`}>Sales 30d</th>
                           <th className={`${TH} text-left`}>How to fix this one</th>
                         </tr></thead>
@@ -482,28 +461,30 @@ export default function GmcHealthPage() {
                               <tr key={`${r.store}|${r.offer_id}`} className="row-hover" style={ROW_BORDER}>
                                 <td className={TD}>{pr.eur > 0 ? <PriorityCell rank={ri + 1} p={pr} /> : <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>no sales</span>}</td>
                                 <td className={TD}>{short(r.store)}</td>
-                                <td className={TD} style={{ color: "var(--text)" }}>{r.title || r.offer_id}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.offer_id}</div></td>
-                                <td className={TD}><div className="text-[11.5px]" style={{ color: "var(--text)" }}>{r.description || r.issue_code}</div><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.issue_code}{r.attribute ? ` · ${r.attribute}` : ""}</div></td>
-                                <td className={TD}>{atFirstSync ? `on or before ${dayLabel(r.first_seen)}` : dayLabel(r.first_seen)} {r.first_seen >= data.monday && !atFirstSync && <Badge tone="blue">New this week</Badge>}</td>
+                                <td className={TD} style={{ color: "var(--text)" }} title={[r.title, r.offer_id, r.issue_code, r.attribute].filter(Boolean).join("\n")}><div className="truncate max-w-[250px]">{r.title || r.offer_id}</div></td>
+                                {mixed && <td className={TD} style={{ color: "var(--text-muted)" }} title={`${r.issue_code}${r.attribute ? ` · ${r.attribute}` : ""}`}><div className="truncate max-w-[180px]">{r.description || r.issue_code}</div></td>}
+                                <td className={`${TD} whitespace-nowrap`}>{atFirstSync ? `on or before ${dayLabel(r.first_seen)}` : dayLabel(r.first_seen)} {r.first_seen >= data.monday && !atFirstSync && <Badge tone="blue">New this week</Badge>}</td>
                                 <td className={TD}>{(r.countries || []).join(", ") || "—"}</td>
                                 <td className={`${TD} text-right tabular-nums`}>{r.stats ? eur(r.stats.spend) : "—"}</td>
                                 <td className={`${TD} text-right tabular-nums`}>{r.stats ? `${r.stats.units} · ${eur(r.stats.revenue_eur)}` : "—"}</td>
-                                <td className={`${TD} min-w-[260px] max-w-[380px]`}>
+                                <td className={TD}>
                                   {(() => {
                                     const f = fixFor(r)
                                     const name = (r.title || "").split(" / ")[0]
-                                    const btn = "inline-flex items-center rounded-md px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap"
-                                    const btnStyle = { background: "rgba(10,132,255,0.18)", color: "#cfe6ff" }
+                                    // Same look as every other small button on the dashboard (components/ui.tsx)
+                                    const btn = "inline-flex items-center rounded-full px-3 py-1 text-[12px] font-medium whitespace-nowrap hover:brightness-110 disabled:opacity-40"
+                                    const btnStyle = { background: "rgba(120,120,128,0.24)", color: "var(--text)" }
+                                    const step = `${f.to !== "draft" && zeroSales(r) ? "No sales in the last 30 days → draft it (coach Kevin: don't fix it, don't delete it). It leaves Google Shopping." : f.to !== "draft" && f.photo ? `Has sales → fix the photo. ${f.step}` : f.step}`
                                     return (
                                       <div className="text-[11.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
-                                        <div className="mb-1">{f.to !== "draft" && zeroSales(r) ? "No sales in the last 30 days → draft it (coach Kevin: don't fix it, don't delete it). It leaves Google Shopping." : f.to !== "draft" && f.photo ? `Has sales → fix the photo. ${f.step}` : f.step}{r.detail && f.to !== "draft" ? <span style={{ color: "var(--text-dim)" }}> Google: {r.detail}</span> : null}</div>
+                                        <div className="mb-1.5 truncate max-w-[270px]" title={`${step}${r.detail && f.to !== "draft" ? `\nGoogle: ${r.detail}` : ""}`}>{step}</div>
                                         <span className="inline-flex flex-wrap gap-1.5">
                                           {f.to !== "draft" && zeroSales(r) && (() => {
                                             const d = draftLog(r)
                                             return d ? (
                                               <Badge tone="green">{d.status === "queued" ? `Draft queued for ${dayLabel(d.planned_for)}` : "Drafted · leaves Google"}</Badge>
                                             ) : owner ? (
-                                              <button className={btn} style={{ background: "rgba(255,69,58,0.2)", color: "#fecaca" }} onClick={() => draftZero([r])} disabled={!!busy}
+                                              <button className={btn} style={{ background: "rgba(255,69,58,0.14)", color: "var(--red)" }} onClick={() => draftZero([r])} disabled={!!busy}
                                                 title="Coach Kevin: disapproved with 0 sales → draft it (never delete). We only fix the photo of products with sales.">
                                                 {busy === "draft0" ? "Drafting…" : "Draft (0 sales)"}
                                               </button>
@@ -514,25 +495,25 @@ export default function GmcHealthPage() {
                                             return done ? (
                                               <>
                                                 <Badge tone="green">New photo {done.applied_at ? dayLabel(done.applied_at.slice(0, 10)) : ""} · waiting for Google</Badge>
-                                                <button className={btn} style={{ color: "var(--text-dim)", border: "1px solid rgba(255,255,255,0.1)" }} onClick={() => uploadPhoto(r)} disabled={!!busy}>Upload again</button>
+                                                <button className={btn} style={{ color: "var(--text-muted)" }} onClick={() => uploadPhoto(r)} disabled={!!busy}>Upload again</button>
                                               </>
                                             ) : (
                                               <>
                                                 {noAuto[`${r.store}|${r.product_id}`] ? (
                                                   <>
                                                     <Badge tone="amber" title={noAuto[`${r.store}|${r.product_id}`]}>Needs a new photo</Badge>
-                                                    <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => generatePhoto(r)} disabled={!!busy}
+                                                    <button className={btn} style={{ background: "var(--accent)", color: "#fff" }} onClick={() => generatePhoto(r)} disabled={!!busy}
                                                       title="Pick a photo you own (sample shot or your supplier's clean photo). Gemini makes a studio photo on a model in this colour. You see a preview first.">
                                                       {busy === `gen-${r.offer_id}` ? "Generating…" : "Generate photo"}
                                                     </button>
                                                   </>
                                                 ) : (
-                                                  <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => autoFix(r)} disabled={!!busy}
+                                                  <button className={btn} style={{ background: "var(--accent)", color: "#fff" }} onClick={() => autoFix(r)} disabled={!!busy}
                                                     title="Claude checks the photo and cuts off supplier codes, promo text, badges or borders. You see a preview first. Brand watermarks are never removed.">
                                                     {busy === `auto-${r.offer_id}` ? "Checking photo…" : "Fix automatically"}
                                                   </button>
                                                 )}
-                                                <button className={btn} style={{ background: "rgba(10,132,255,0.18)", color: "#cfe6ff" }} onClick={() => uploadPhoto(r)} disabled={!!busy}
+                                                <button className={btn} style={btnStyle} onClick={() => uploadPhoto(r)} disabled={!!busy}
                                                   title="Pick a clean photo. It goes on every variant that shows the flagged photo. The flagged photo is deleted.">
                                                   {busy === `img-${r.offer_id}` ? "Uploading…" : "Upload clean photo"}
                                                 </button>
@@ -547,7 +528,7 @@ export default function GmcHealthPage() {
                                             <a className={btn} style={btnStyle} href={productHref(r.store, name, r.product_id, f.to === "admin")} target="_blank" rel="noreferrer">{f.label}</a>
                                           )}
                                           {f.to !== "gmc" && (
-                                            <a className={btn} style={{ color: "var(--text-dim)", border: "1px solid rgba(255,255,255,0.1)" }} href={gmcLink(st?.merchant_id)} target="_blank" rel="noreferrer" onClick={() => navigator.clipboard?.writeText(r.offer_id)} title="Opens Merchant Center. The item ID is copied, so you can paste it in the search.">GMC</a>
+                                            <a className={btn} style={{ color: "var(--text-muted)" }} href={gmcLink(st?.merchant_id)} target="_blank" rel="noreferrer" onClick={() => navigator.clipboard?.writeText(r.offer_id)} title="Opens Merchant Center. The item ID is copied, so you can paste it in the search.">GMC</a>
                                           )}
                                         </span>
                                       </div>
@@ -559,7 +540,7 @@ export default function GmcHealthPage() {
                           })}
                         </tbody>
                       </table>
-                      {g.rows.length > shown(`g:${g.code}`) && <div className="px-4 py-3"><button onClick={() => showMore(`g:${g.code}`)} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, g.rows.length - shown(`g:${g.code}`))} more ({g.rows.length - shown(`g:${g.code}`)} left)</button></div>}
+                      {g.rows.length > shown(`g:${g.code}`) && <div className="px-4 py-3"><Button size="sm" onClick={() => showMore(`g:${g.code}`)}>Show {Math.min(STEP, g.rows.length - shown(`g:${g.code}`))} more ({g.rows.length - shown(`g:${g.code}`)} left)</Button></div>}
                     </div>
                   </Panel>
                 )
@@ -589,7 +570,7 @@ export default function GmcHealthPage() {
                     </div>
                   )}
                   <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="w-full table-tight">
                       <thead><tr style={{ color: "var(--text-dim)" }}>
                         <th className={TH}></th><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th><th className={`${TH} text-left`}>Since</th>
                         <th className={`${TH} text-left`}>Shopify</th><th className={`${TH} text-right`}>Spend 30d</th><th className={`${TH} text-right`}>Sales 30d</th><th className={`${TH} text-left`}>Draft</th>
@@ -612,7 +593,7 @@ export default function GmcHealthPage() {
                         })}
                       </tbody>
                     </table>
-                    {counterfeit.length > shown("counterfeit") && <div className="px-4 py-3"><button onClick={() => showMore("counterfeit")} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, counterfeit.length - shown("counterfeit"))} more ({counterfeit.length - shown("counterfeit")} left)</button></div>}
+                    {counterfeit.length > shown("counterfeit") && <div className="px-4 py-3"><Button size="sm" onClick={() => showMore("counterfeit")}>Show {Math.min(STEP, counterfeit.length - shown("counterfeit"))} more ({counterfeit.length - shown("counterfeit")} left)</Button></div>}
                   </div>
                 </>
               )}
@@ -640,7 +621,7 @@ export default function GmcHealthPage() {
                     </div>
                   )}
                   <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="w-full table-tight">
                       <thead><tr style={{ color: "var(--text-dim)" }}>
                         <th className={TH}></th><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th>
                         <th className={`${TH} text-right`}>Price → suggested</th><th className={`${TH} text-right`}>COGS</th><th className={`${TH} text-right`}>COG% now → new</th>
@@ -670,7 +651,7 @@ export default function GmcHealthPage() {
                         })}
                       </tbody>
                     </table>
-                    {prices.length > shown("prices") && <div className="px-4 py-3"><button onClick={() => showMore("prices")} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, prices.length - shown("prices"))} more ({prices.length - shown("prices")} left)</button></div>}
+                    {prices.length > shown("prices") && <div className="px-4 py-3"><Button size="sm" onClick={() => showMore("prices")}>Show {Math.min(STEP, prices.length - shown("prices"))} more ({prices.length - shown("prices")} left)</Button></div>}
                   </div>
                 </>
               )}
@@ -681,7 +662,7 @@ export default function GmcHealthPage() {
             <Panel title="Feed change log (last 14 days)" sub="Every price, title, draft and publish change made from the dashboard. Queued = over the daily limit. It runs the next morning." pad={false}>
               {changes.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>No changes yet.</div> : (
                 <div className="overflow-x-auto">
-                  <table className="w-full">
+                  <table className="w-full table-tight">
                     <thead><tr style={{ color: "var(--text-dim)" }}>
                       <th className={`${TH} text-left`}>Date</th><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-left`}>Product</th>
                       <th className={`${TH} text-left`}>Change</th><th className={`${TH} text-left`}>Reason</th><th className={`${TH} text-left`}>Status</th><th className={TH}></th>
@@ -700,7 +681,7 @@ export default function GmcHealthPage() {
                       ))}
                     </tbody>
                   </table>
-                  {changes.length > shown("changes") && <div className="px-4 py-3"><button onClick={() => showMore("changes")} className="h-8 px-3 rounded-lg text-[12.5px]" style={{ border: "1px solid rgba(255,255,255,0.15)", color: "var(--text)" }}>Show {Math.min(STEP, changes.length - shown("changes"))} more ({changes.length - shown("changes")} left)</button></div>}
+                  {changes.length > shown("changes") && <div className="px-4 py-3"><Button size="sm" onClick={() => showMore("changes")}>Show {Math.min(STEP, changes.length - shown("changes"))} more ({changes.length - shown("changes")} left)</Button></div>}
                 </div>
               )}
             </Panel>

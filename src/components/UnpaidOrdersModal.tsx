@@ -7,6 +7,7 @@ import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Badge, TH, TD, ROW_BORDER } from "@/components/ui"
+import { tidyDay } from "@/lib/tidy-number"
 
 export type UnpaidOrder = { store: string; date: string; order: string; cogs_usd: number; unquoted: number; invoiced: boolean; quote_order?: boolean; shipped?: boolean; needs_quote?: boolean }
 // Owner, 14 Dec 2026: the one rule for "not quoted" (same as the server's needs_quote)
@@ -126,9 +127,9 @@ export function UnpaidOrdersModal({ open, onClose, periodOrders, periodLabel, st
                 {rows.map((o) => (
                   <tr key={o.store + o.order} style={ROW_BORDER}>
                     <td className={`${TD} font-semibold`} style={{ color: waitColor(o.days) }}>{o.days === 0 ? "today" : `${o.days} ${o.days === 1 ? "day" : "days"}`}</td>
-                    <td className={TD}>{storeLabel(o.store)}</td>
+                    <td className={`${TD} whitespace-nowrap`}>{storeLabel(o.store)}</td>
                     <td className={TD}>{o.order}</td>
-                    <td className={TD}>{o.date}</td>
+                    <td className={TD}>{tidyDay(o.date)}</td>
                     <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? "Added (not shipped until paid)" : "No tracking yet"}</td>
                     <td className={`${TD} text-right`}>${o.cogs_usd.toFixed(2)}</td>
                     <td className={TD} style={{ color: "var(--text-dim)" }}>{o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price ($0)` : "USAdrop prices"}</td>

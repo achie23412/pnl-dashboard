@@ -4,6 +4,7 @@
 import { useState } from "react"
 import { fetchSourceProduct } from "@/lib/competitor-scan"
 import { PillSelect } from "@/components/PillSelect"
+import { Button } from "@/components/ui"
 
 export interface ImportJob {
   id: number
@@ -101,18 +102,18 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
           ]}
         />
         {rule !== "keep" && <input className={`${field} w-16`} style={border} value={value} onChange={(e) => setValue(e.target.value)} />}
-        <button disabled={busy} onClick={runImport} className="px-2.5 py-1 rounded-md text-[11.5px] font-semibold" style={{ background: "var(--accent)", color: "#fff", opacity: busy ? 0.5 : 1 }}>
+        <Button size="sm" variant="primary" disabled={busy} onClick={runImport}>
           {busy ? "Working…" : job.status === "failed" ? "Retry import (draft)" : "Import now (draft)"}
-        </button>
+        </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <a href="https://app.kopy.app/" target="_blank" rel="noreferrer" className="text-[11.5px] underline" style={{ color: "var(--text-muted)" }}>
           or import in Kopy
         </a>
         <input className={`${field} flex-1 min-w-[200px]`} style={border} placeholder="then paste the Shopify admin product link" value={adminUrl} onChange={(e) => setAdminUrl(e.target.value)} />
-        <button disabled={busy || !adminUrl.trim()} onClick={markKopy} className="px-2.5 py-1 rounded-md text-[11.5px] font-medium" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text)", opacity: busy || !adminUrl.trim() ? 0.5 : 1 }}>
+        <Button size="sm" disabled={busy || !adminUrl.trim()} onClick={markKopy}>
           Mark imported
-        </button>
+        </Button>
       </div>
       {msg && <div className="text-[11.5px]" style={{ color: "var(--red)" }}>{msg}</div>}
     </div>

@@ -12,6 +12,7 @@ import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoic
 import { UsadropBilledInvoices } from "@/components/UsadropBilledInvoices"
 import { CreditsBackcheck } from "@/components/CreditsBackcheck"
 import type { BilledOrder } from "@/lib/usadrop-invoice-prices"
+import { tidyDay } from "@/lib/tidy-number"
 
 interface LineItem {
   quoted_unit?: number | null
@@ -260,7 +261,7 @@ export default function CogsInvoicesPage() {
                         className="tabular-nums"
                         style={{ color: "var(--text)" }}
                       >
-                        {inv.date}
+                        {tidyDay(inv.date)}
                       </div>
                       {isExpanded && inv.items.length > 0 && (
                         <div

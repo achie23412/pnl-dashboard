@@ -113,12 +113,7 @@ export default function AdvisorPage() {
                   </p>
                   {s.action && (
                     <div
-                      className="text-[12.5px] px-3 py-2 rounded-lg mb-2"
-                      style={{
-                        background: "rgba(10,132,255,0.08)",
-                        border: "1px solid rgba(10,132,255,0.15)",
-                        color: "var(--text-muted)",
-                      }}
+                      className="text-[12.5px] callout mb-2"
                     >
                       <span className="font-semibold" style={{ color: "var(--text)" }}>
                         What to do:

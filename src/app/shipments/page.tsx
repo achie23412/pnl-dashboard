@@ -204,7 +204,7 @@ export default function ShipmentsPage() {
                       )}
                     </td>
                     <td className={TD}>
-                      <Badge tone="green">{primary?.carrier || "—"}</Badge>
+                      <span style={{ color: "var(--text-muted)" }}>{primary?.carrier || "—"}</span>
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
                       {o.trackings.reduce((a, t) => a + t.item_count, 0)}

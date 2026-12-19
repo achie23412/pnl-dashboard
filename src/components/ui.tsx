@@ -4,6 +4,8 @@
 import Link from "next/link"
 import { useState } from "react"
 import { IconChip, autoIconName } from "@/components/icons"
+import { tidyMoney, tidyNumber } from "@/lib/tidy-number"
+import { spotlight } from "@/components/motion"
 
 type Tone = "red" | "green" | "amber" | "blue" | "grey" | "accent"
 
@@ -45,7 +47,7 @@ export function Panel({
         >
           <div className="min-w-0">
             {title && (() => {
-              const name = icon === false ? null : icon || (typeof title === "string" ? autoIconName(title) : null)
+              const name = icon === false ? null : icon || (typeof title === "string" ? autoIconName(title) || "chart" : null)
               return (
                 <div className="flex items-center gap-2 min-w-0">
                   {name && <IconChip name={name} color="#c7c7cc" size={24} />}
@@ -56,7 +58,7 @@ export function Panel({
             {sub && <PanelSub sub={sub} />}
           </div>
           {(right || href) && (
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
               {right}
               {href && <CardArrow href={href} />}
             </div>
@@ -80,11 +82,11 @@ function PanelSub({ sub }: { sub: React.ReactNode }) {
   )
 }
 
+// A soft tinted label: no outline and no dot, so a column of them stays quiet (owner, 19 Dec 2026: "more calm")
 export function Badge({ tone = "grey", children, title }: { tone?: Tone; children: React.ReactNode; title?: string }) {
   const t = TONE[tone]
   return (
-    <span title={title} className="inline-flex items-center gap-1.5 px-2 py-[2px] rounded-full text-[11px] font-medium tracking-[-0.005em] whitespace-nowrap" style={{ background: t.bg, color: t.fg, border: `1px solid ${t.border}` }}>
-      {tone !== "grey" && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: t.fg }} />}
+    <span title={title} className="inline-flex items-center gap-1.5 px-2 py-[3px] rounded-full text-[11px] font-medium tracking-[-0.005em] whitespace-nowrap" style={{ background: t.bg, color: t.fg }}>
       {children}
     </span>
   )
@@ -128,12 +130,13 @@ export function Button({
 }
 
 // One-line message above content. error = something failed, warning = data may be incomplete,
-// info = how something works, success = an action worked.
+// info = how something works, success = an action worked. Only the small icon has the colour (owner, 19 Dec 2026:
+// no filled orange / red boxes).
 export function Notice({ tone = "info", children }: { tone?: "error" | "warning" | "info" | "success"; children: React.ReactNode }) {
   const t = TONE[tone === "error" ? "red" : tone === "warning" ? "amber" : tone === "success" ? "green" : "blue"]
   return (
-    <div className="rounded-2xl px-4 py-3 mb-4 text-[13px] leading-snug flex items-start gap-2.5" style={{ background: t.bg, color: t.fg, border: `1px solid ${t.border}` }}>
-      <span className="shrink-0 mt-[1px]"><LineIconSmall tone={tone} /></span>
+    <div className="notice" role={tone === "error" ? "alert" : undefined}>
+      <span className="shrink-0 mt-[1px]" style={{ color: t.fg }}><LineIconSmall tone={tone} /></span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   )
@@ -244,23 +247,26 @@ export function StatTile({
   delta?: React.ReactNode
   href?: string
 }) {
+  // A reason or a name is not a number: smaller, so a long one doesn't fill the card
+  const words = value.length > 16 && /[a-z]{3}/i.test(value)
   const body = (
     <>
-      <div className="flex items-center justify-between gap-3 h-8">
+      <div className="flex items-center justify-between gap-3 h-7">
         <div className="flex items-center gap-2 min-w-0">
-          {icon ?? (() => { const n = autoIconName(title); return n ? <IconChip name={n} color={valueColor && !valueColor.startsWith("var(--text") ? valueColor : "#4da3ff"} /> : null })()}
+          {icon ?? <IconChip name={autoIconName(title) || "chart"} color={valueColor && !valueColor.startsWith("var(--text") ? valueColor : "#4da3ff"} />}
           <span className="text-[15px] tracking-[-0.01em] truncate" style={{ color: "var(--text)" }}>{title}</span>
         </div>
         {delta && <span className="shrink-0 hidden sm:block">{delta}</span>}
         {href && <CardArrow />}
       </div>
-      <div className="pt-5" title={exact}>
-        <BigNumber value={value} className="block text-[clamp(26px,2.1vw,32px)]" style={{ color: valueColor || "var(--text)" }} />
+      <div className="pt-4" title={exact || (words ? value : undefined)}>
+        {words ? <div className="text-[17px] leading-[22px] font-medium tracking-[-0.015em] line-clamp-2" style={{ color: valueColor || "var(--text)" }}>{value}</div>
+          : <BigNumber value={tidyNumber(value)} className="block text-[clamp(26px,2.1vw,32px)]" style={{ color: valueColor || "var(--text)" }} />}
         {(sub || subHtml) && <div className="flex items-start gap-2 mt-2.5">
           {subHtml ? (
             <span className="text-[12px] leading-[17px] line-clamp-2" style={{ color: "var(--text-dim)" }} dangerouslySetInnerHTML={{ __html: subHtml }} />
           ) : sub ? (
-            <span className="text-[12px] leading-[17px] line-clamp-2" style={{ color: "var(--text-dim)" }}>{sub}</span>
+            <span className="text-[12px] leading-[17px] line-clamp-2" style={{ color: "var(--text-dim)" }}>{typeof sub === "string" ? tidyMoney(sub) : sub}</span>
           ) : null}
         </div>}
         {/* Phone: the change goes under the number, so the title is never cut off */}
@@ -268,10 +274,10 @@ export function StatTile({
       </div>
     </>
   )
-  const cls = "glass stat-card card-pad flex flex-col h-full group"
+  const cls = "glass stat-card spot card-pad flex flex-col h-full group"
   return href ? (
-    <Link href={href} className={cls} style={{ textDecoration: "none", color: "inherit" }}>{body}</Link>
+    <Link href={href} className={cls} {...spotlight} style={{ textDecoration: "none", color: "inherit" }}>{body}</Link>
   ) : (
-    <div className={cls}>{body}</div>
+    <div className={cls} {...spotlight}>{body}</div>
   )
 }

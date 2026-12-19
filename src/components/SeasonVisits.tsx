@@ -68,16 +68,16 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
     )
   }
   return (
-    <div className="glass rounded-2xl p-3 mb-4" style={{ border: "1px solid rgba(251,191,36,0.35)", background: "rgba(251,191,36,0.06)" }}>
+    <div className="glass rounded-2xl mb-4" style={{ padding: "14px var(--space-card)" }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-        <span className="text-[13.5px] font-semibold" style={{ color: "var(--orange)" }}>Peak starting · {list.length}</span>
+        <span className="text-[14px] font-medium" style={{ color: "var(--text)" }}>Peak starting <span className="tabular-nums" style={{ color: "var(--text-dim)" }}>{list.length}</span></span>
       </div>
       {list.slice(0, 20).map((a) => {
         const key = `${a.market}|${a.category}`
         return (
           <div key={key} className="py-1.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
             <div className="flex flex-wrap items-center gap-2 cursor-pointer" onClick={() => setOpen(open === key ? null : key)}>
-              <Badge tone={a.kind === "rising" ? "red" : "amber"}>{a.kind === "rising" ? "Rising" : "Peak soon"}</Badge>
+              <Badge tone={a.kind === "rising" ? "green" : "amber"}>{a.kind === "rising" ? "Rising" : "Peak soon"}</Badge>
               <span className="font-medium" style={{ color: "var(--text)" }}>{a.category} · {a.market}</span>
               <span style={{ color: "var(--text-muted)" }}>{a.why}</span>
               <span style={{ color: "var(--text-dim)" }}>

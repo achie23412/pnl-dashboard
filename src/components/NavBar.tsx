@@ -1,6 +1,9 @@
 "use client"
 import { readCache, writeCache } from "@/lib/cached-state"
 import { todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
+import { calendarMustDos, type MustDo } from "@/lib/todo-group"
+import { calendarAction } from "@/lib/todo-actions"
+import { savedCalendarEvents } from "@/lib/use-calendar-events"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useState, useEffect, useRef } from "react"
@@ -11,7 +14,7 @@ import { fireLive, isUserEditing, liveListenerCount, isChangeRequest } from "@/l
 import type { CronState } from "@/lib/cron-health"
 import { useStoreSearch } from "@/lib/use-store-search"
 import { productsFirst } from "@/lib/search-rank"
-import { STORE_COLORS } from "@/lib/constants"
+import { STORE_COLORS, storeLabel } from "@/lib/constants"
 
 // Pages re-read their saved data every 3 minutes, the same as the fastest sync (Shopify), so nothing new is missed; a save
 // in any tab still reloads at once. Was every minute (Supabase disk IO + egress over the free plan, 15 Dec 2026).
@@ -523,7 +526,7 @@ export function NavBar() {
       if (!res.ok) throw new Error(j.error || `Refresh failed (${res.status})`)
       const { data } = await db.from("refresh_log").select("completed_at").order("completed_at", { ascending: false }).limit(1)
       if (data?.[0]?.completed_at) setLastRefresh(data[0].completed_at)
-      setRefreshMsg({ ok: true, text: j.errors?.length ? `Done, with ${j.errors.length} warning(s)` : "All data refreshed" })
+      setRefreshMsg({ ok: true, text: j.errors?.length ? `Done, with ${j.errors.length} warning${j.errors.length === 1 ? "" : "s"}` : "All data refreshed" })
       setLock(Date.now())
       window.dispatchEvent(new Event("pnl-refreshed"))
       fireLive("sync")
@@ -757,15 +760,13 @@ export function NavBar() {
             .then(([t, i]) => {
               if (!t?.today) return
               const done = new Set<string>(t.doneKeys || [])
-              type Item = { key: string; href: string | null; done: boolean }
+              // The calendar's must-dos count too, so the menu, Home and the To-do page say the same number
               const items = [
-                ...((t.auto || []) as Item[]),
-                ...((i?.auto || []) as Item[]).map((x) => ({ ...x, done: x.done || done.has(x.key) })),
+                ...((t.auto || []) as MustDo[]),
+                ...((i?.auto || []) as MustDo[]).map((x) => ({ ...x, done: x.done || done.has(x.key) })),
+                ...calendarMustDos(savedCalendarEvents(), t.today, done, calendarAction),
               ]
-              // Keep pages only the To-do list itself knows (calendar items) if it was opened today
-              const prev = readCache<TodoPages>(TODO_PAGES_CACHE)
               const counts = todoPageCounts(items)
-              if (prev && prev.today === t.today && (prev.counts["/todos"] || 0) > (counts["/todos"] || 0)) return
               const v: TodoPages = { today: t.today, counts }
               writeCache(TODO_PAGES_CACHE, v)
               setTodoCounts(counts)
@@ -1019,7 +1020,7 @@ export function NavBar() {
             <div className="text-[11px] font-semibold px-2.5 mb-1 mt-4" style={{ color: "var(--text-dim)" }}>{goodsFirst ? "Orders with it" : "Orders"}</div>
             {orderHits.map((o, i) => (
               <button key={`${o.store}${o.order}`} type="button" onClick={() => openOrder(o.order, o.store)}
-                title={`${o.order} · ${o.store}${o.customer ? ` · ${o.customer}` : ""} · ${new Date(o.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · ${o.status}`}
+                title={`${o.order} · ${storeLabel(o.store)}${o.customer ? ` · ${o.customer}` : ""} · ${new Date(o.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · ${o.status}`}
                 className="w-full text-left flex items-center gap-2 px-2.5 py-[6px] rounded-[8px] text-[13px] mb-px transition-colors hover:bg-white/[0.05]"
                 style={{ background: pick === ordersAt + i ? "rgba(10,132,255,0.14)" : undefined, color: "var(--text)" }}>
                 <span className="shrink-0 tabular-nums">{o.order}</span>

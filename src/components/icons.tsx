@@ -26,6 +26,7 @@ const P: Record<string, string> = {
   chart: "M18 20V10 M12 20V4 M6 20v-6",
   calendar: "M3 4h18v18H3z M16 2v4 M8 2v4 M3 10h18",
   feed: "M4 11a9 9 0 0 1 9 9 M4 4a16 16 0 0 1 16 16 M5 19h.01",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4",
   receipt: "M4 2v20l3-2 3 2 3-2 3 2 3-2 3 2V2l-3 2-3-2-3 2-3-2-3 2z M8 9h8 M8 13h6",
 }
 
@@ -38,20 +39,22 @@ const RULES: [RegExp, string][] = [
   [/money out|spend|cost|fee|outgoing|cogs|expense/i, "moneyOut"],
   [/refund|return|chargeback|dispute/i, "refund"],
   [/minus|net|profit|result/i, "scale"],
-  [/bank|cash|balance|payments? per|payout/i, "bank"],
+  [/bank|cash|balance|funds|payments? per|payout/i, "bank"],
   [/whop|paypal|processor|wallet|credit/i, "wallet"],
   [/margin|%|rate|cvr|share/i, "percent"],
   [/decrease|down|lower|cheaper/i, "trendDown"],
-  [/scale|roas|increase|growth|trend|up\b|raise/i, "trend"],
-  [/price|suggestion|tag/i, "tag"],
+  [/scal(e|ing)|roas|increase|growth|grower|rising|trend|up\b|raise/i, "trend"],
+  [/budget|spend/i, "moneyOut"],
+  [/price|suggestion|tag|tier|aov/i, "tag"],
   [/priority|high|urgent/i, "zap"],
-  [/done|completed|agreed|fixed/i, "check"],
+  [/done|completed|agreed|fixed|resolved|cleared|won\b|used\b/i, "check"],
+  [/keyword|searched|research|covered|tracked/i, "search"],
   [/order|unit|sold/i, "bag"],
   [/inbox|message|mail|ticket|conversation/i, "mail"],
-  [/customer|team|people|competitor/i, "users"],
-  [/store/i, "store"],
+  [/customer|team|people|competitor|online|brand/i, "users"],
+  [/store|susan & allen|carter & collins|walsh & farley|helen downey|lum[eé]/i, "store"],
   [/ship|deliver|fulfil|transit/i, "truck"],
-  [/day|today|week|month|time|age|hour/i, "clock"],
+  [/day|today|week|month|time|age|hour|waiting|pending|stuck|not used/i, "clock"],
   [/feed|gmc|listing/i, "feed"],
   [/invoice|quote|supplier/i, "receipt"],
   [/calendar|date/i, "calendar"],
@@ -70,7 +73,8 @@ export function LineIcon({ name, size = 14 }: { name: string; size?: number }) {
 }
 
 export function autoIconName(text: string): string | null {
-  for (const [re, name] of RULES) if (re.test(text)) return name
+  const t = text.replace(/\([^)]*\)/g, "") // "Invoices (30 days)" is about invoices, not about time
+  for (const [re, name] of RULES) if (re.test(t)) return name
   return null
 }
 
