@@ -162,13 +162,21 @@ export async function fetchDailyActivities(
     "date[stop]": dateStop,
   })
   if (userIds?.length) params.set("user_ids", userIds.join(","))
-  const res = await fetch(
-    `${BASE}/organizations/${orgId}/activities/daily?${params}`,
-    { headers: await headers() }
-  )
-  if (!res.ok) throw new Error(`Hubstaff daily: ${res.status}`)
-  const json = await res.json()
-  return json.daily_activities || []
+  // Every page: hours are paid from this, so a longer list may never be cut off
+  const out: HubstaffDailyActivity[] = []
+  for (let page = 0; page < 20; page++) {
+    const res = await fetch(
+      `${BASE}/organizations/${orgId}/activities/daily?${params}`,
+      { headers: await headers() }
+    )
+    if (!res.ok) throw new Error(`Hubstaff daily: ${res.status}`)
+    const json = await res.json()
+    out.push(...(json.daily_activities || []))
+    const next = json.pagination?.next_page_start_id
+    if (!next) return out
+    params.set("page_start_id", String(next))
+  }
+  throw new Error("Hubstaff daily: too many pages")
 }
 
 export async function fetchLastActivities(

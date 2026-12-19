@@ -10,6 +10,7 @@ import {
   isHiddenMember,
 } from "@/lib/hubstaff"
 import { cl, commslayerTokens } from "@/lib/commslayer"
+import { payWeeks, type PayWeek } from "@/lib/pay-week"
 
 // CommsLayer reply times per team member (owner, 18 Dec 2026: "Wat is de response time en avg response time?"). The
 // agents report (reports:read): first response = median time from a new conversation (or the AI agent handing it over)
@@ -55,6 +56,9 @@ function day(offset: number) {
   return new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 }
 
+// Pay weeks follow the owner's calendar (he pays on Saturday, his time)
+const amsterdamToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date())
+
 function fmtSeconds(s: number) {
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
@@ -71,8 +75,9 @@ interface MemberRow {
   last_active: string | null
   today_tracked: { hours: number; minutes: number; display: string }
   today_activity_pct: number
-  week_tracked: { hours: number; minutes: number; display: string }
-  week_activity_pct: number
+  // Pay weeks, Saturday to Friday (lib/pay-week.ts); null = Hubstaff didn't answer, never shown as 0 hours
+  week_tracked: string | null
+  pay_tracked: string | null
   active_tasks: number
   // CommsLayer reply times (seconds); null = not linked to a CommsLayer agent or the report didn't load
   replies: { today: ReplyTimes | null; week: ReplyTimes | null } | null
@@ -95,10 +100,12 @@ interface TeamHubData {
     total_members: number
     online_now: number
     total_hours_today: string
-    total_hours_week: string
+    total_hours_week: string | null
+    total_hours_pay: string | null
     active_tasks: number
     avg_activity_today: number
   }
+  pay: { current: PayWeek; last: PayWeek }
   generated_at: string
 }
 
@@ -118,14 +125,16 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
   const orgName = orgs.find((o) => o.id === orgId)?.name || `Org #${orgId}`
 
   const today = day(0)
-  const weekStart = day(6)
+  const weekStart = day(6) // reply times: last 7 days
+  const payToday = amsterdamToday()
+  const pay = payWeeks(payToday)
 
-  const [members, lastActivities, dailyToday, dailyWeek, tasks, projects, csToday, csWeek] =
+  const [members, lastActivities, dailyToday, dailyPay, tasks, projects, csToday, csWeek] =
     await Promise.all([
       fetchMembers(orgId),
       fetchLastActivities(orgId).catch(() => []),
       fetchDailyActivities(orgId, today, today).catch(() => []),
-      fetchDailyActivities(orgId, weekStart, today).catch(() => []),
+      fetchDailyActivities(orgId, pay.last.start, payToday).catch(() => null),
       fetchTasks(orgId).catch(() => []),
       fetchProjects(orgId).catch(() => []),
       replyTimes(today, today).catch(() => null),
@@ -139,14 +148,8 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
     todayByUser.set(a.user_id, { tracked: a.tracked, overall: a.overall })
   }
 
-  const weekByUser = new Map<number, { tracked: number; overall: number }>()
-  for (const a of dailyWeek) {
-    const prev = weekByUser.get(a.user_id) || { tracked: 0, overall: 0 }
-    weekByUser.set(a.user_id, {
-      tracked: prev.tracked + a.tracked,
-      overall: prev.overall + a.overall,
-    })
-  }
+  const secondsIn = (w: PayWeek, userId: number) =>
+    (dailyPay || []).reduce((s, a) => s + (a.user_id === userId && a.date >= w.start && a.date <= w.end ? a.tracked : 0), 0)
 
   // Former team members still in Hubstaff are left out (src/lib/hubstaff.ts)
   const hiddenIds = new Set(members.filter((m) => isHiddenMember(m.user?.name)).map((m) => m.user_id))
@@ -164,14 +167,9 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
     .map((m) => {
       const last = lastMap.get(m.user_id)
       const todayData = todayByUser.get(m.user_id) || { tracked: 0, overall: 0 }
-      const weekData = weekByUser.get(m.user_id) || { tracked: 0, overall: 0 }
       const activityPctToday =
         todayData.tracked > 0
           ? Math.round((todayData.overall / todayData.tracked) * 100)
-          : 0
-      const activityPctWeek =
-        weekData.tracked > 0
-          ? Math.round((weekData.overall / weekData.tracked) * 100)
           : 0
 
       return {
@@ -184,8 +182,8 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
         last_active: last?.last_activity_at || m.last_client_activity || null,
         today_tracked: fmtSeconds(todayData.tracked),
         today_activity_pct: activityPctToday,
-        week_tracked: fmtSeconds(weekData.tracked),
-        week_activity_pct: activityPctWeek,
+        week_tracked: dailyPay && fmtSeconds(secondsIn(pay.current, m.user_id)).display,
+        pay_tracked: dailyPay && fmtSeconds(secondsIn(pay.last, m.user_id)).display,
         active_tasks: tasksByUser.get(m.user_id) || 0,
         replies: CS_AGENT_MAP[m.user_id]
           ? { today: csToday?.get(CS_AGENT_MAP[m.user_id]) || null, week: csWeek?.get(CS_AGENT_MAP[m.user_id]) || null }
@@ -198,10 +196,7 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
     (a, m) => a + m.today_tracked.hours * 3600 + m.today_tracked.minutes * 60,
     0
   )
-  const totalTrackedWeek = rows.reduce(
-    (a, m) => a + m.week_tracked.hours * 3600 + m.week_tracked.minutes * 60,
-    0
-  )
+  const totalIn = (w: PayWeek) => dailyPay && fmtSeconds(rows.reduce((s, m) => s + secondsIn(w, m.user_id), 0)).display
   const avgActivity =
     rows.length > 0
       ? Math.round(rows.reduce((a, m) => a + m.today_activity_pct, 0) / rows.length)
@@ -224,15 +219,17 @@ async function buildTeamHub(): Promise<TeamHubData | { connected: false; reason:
       total_members: rows.length,
       online_now: rows.filter((m) => m.online).length,
       total_hours_today: fmtSeconds(totalTrackedToday).display,
-      total_hours_week: fmtSeconds(totalTrackedWeek).display,
+      total_hours_week: totalIn(pay.current),
+      total_hours_pay: totalIn(pay.last),
       active_tasks: visibleTasks.length,
       avg_activity_today: avgActivity,
     },
+    pay,
     generated_at: new Date().toISOString(),
   }
 }
 
-const cached = unstable_cache(buildTeamHub, ["team-hub"], { revalidate: 300 })
+const cached = unstable_cache(buildTeamHub, ["team-hub-pay-week"], { revalidate: 300 })
 
 export async function GET(req: Request) {
   try {

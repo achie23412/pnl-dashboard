@@ -1,12 +1,13 @@
 "use client"
 // Team Hub: OnlineJobs.ph Timeproof hours next to Hubstaff, per day. OnlineJobs.ph has no API,
 // so the hours come from the worker's Timeproof calendar, copied and pasted here.
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { Panel, Badge, Button, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
 import { PillSelect } from "@/components/PillSelect"
 import { fmtMinutes } from "@/lib/timeproof"
 import { useLiveReload } from "@/lib/live"
+import { addDays, dayName, payWeekOf, weekName } from "@/lib/pay-week"
 
 interface Data {
   month: string
@@ -29,7 +30,8 @@ const OJ_WORKERS_URL = "https://v2.onlinejobs.ph/myaccount"
 const box = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 const amsterdamMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date()).slice(0, 7)
 const firstName = (s: string) => s.trim().split(/\s+/)[0]?.toLowerCase() || ""
-const hm = (m: number | undefined) => (m == null ? "—" : fmtMinutes(m))
+// Whole minutes, rounded down like the tiles (Hubstaff's days come in with seconds)
+const hm = (m: number | undefined) => (m == null ? "—" : fmtMinutes(Math.floor(m + 1e-6)))
 const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
 
 export function TimeproofPanel() {
@@ -77,8 +79,16 @@ export function TimeproofPanel() {
     }
     return out
   }, [data, activeWorker, hs])
+  // Total of a pay week, Saturday to Friday, also the days before the 1st; OnlineJobs.ph only when all its days are in
+  const weekTotal = (last: string) => {
+    const w = payWeekOf(last)
+    const days = Array.from({ length: 7 }, (_, i) => addDays(w.start, i)).filter((d) => d <= last)
+    const oj = days.map((d) => data?.workers[activeWorker]?.days[d])
+    return { w, done: last === w.end, oj: oj.every((m) => m != null) ? oj.reduce<number>((a, m) => a + (m || 0), 0) : undefined, hs: hs ? days.reduce((a, d) => a + (hs.days[d] || 0), 0) : undefined }
+  }
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date())
   const totOj = rows.reduce((a, r) => a + (r.oj || 0), 0)
-  const totHs = rows.reduce((a, r) => a + (r.hs || 0), 0)
+  const totHs = Math.floor(rows.reduce((a, r) => a + (r.hs || 0), 0) + 1e-6)
   const missingDays = rows.filter((r) => r.oj == null).length
 
   const read = async () => {
@@ -194,15 +204,27 @@ export function TimeproofPanel() {
               </tr></thead>
               <tbody>
                 {rows.map((r) => {
-                  const diff = r.oj != null && r.hs != null ? r.oj - r.hs : null
+                  const diff = r.oj != null && r.hs != null ? r.oj - Math.floor(r.hs + 1e-6) : null
                   const big = diff != null && Math.abs(diff) > 30
+                  // Under every Friday (and under today): the pay week's total
+                  const week = payWeekOf(r.date).end === r.date || r.date === today ? weekTotal(r.date) : null
                   return (
-                    <tr key={r.date} style={ROW_BORDER}>
+                    <Fragment key={r.date}>
+                    <tr style={ROW_BORDER}>
                       <td className={TD} style={{ color: "var(--text-muted)" }}>{dayLabel(r.date)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{hm(r.oj)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{hs ? hm(r.hs) : "—"}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: big ? "var(--amber, #fbbf24)" : "var(--text-dim)" }}>{diff == null ? "—" : `${diff > 0 ? "+" : diff < 0 ? "−" : ""}${fmtMinutes(Math.abs(diff))}`}</td>
                     </tr>
+                    {week && (
+                      <tr style={{ ...ROW_BORDER, background: "rgba(100,181,255,0.06)" }}>
+                        <td className={`${TD} font-semibold`} style={{ color: "var(--text)" }}>{week.done ? `${weekName(week.w)}, pay ${dayName(week.w.payDay)}` : `Since ${dayName(week.w.start)}, pay ${dayName(week.w.payDay)}`}</td>
+                        <td className={`${TD} text-right tabular-nums font-semibold`} style={{ color: "var(--text)" }}>{hm(week.oj)}</td>
+                        <td className={`${TD} text-right tabular-nums font-semibold`} style={{ color: "var(--text)" }}>{hm(week.hs)}</td>
+                        <td className={TD} />
+                      </tr>
+                    )}
+                    </Fragment>
                   )
                 })}
                 <tr style={{ borderTop: "1px solid rgba(255,255,255,0.12)" }}>

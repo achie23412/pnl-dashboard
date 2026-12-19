@@ -1684,11 +1684,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/team-hub": {
     what: "Who is working, how many hours, how active they are and their tasks, from Hubstaff. Plus the OnlineJobs.ph Timeproof hours next to Hubstaff, to check the hours we pay for.",
     steps: [
-      "Read the tiles: Online now, Hours today and Hours this week. To see only the people online, use the Status filter.",
+      "Read the tiles: Online now, Hours today, Hours this week and To pay. To see only the people online, use the Status filter.",
+      "Every Saturday: pay the hours in To pay. That is the finished week, Saturday to Friday. The hours of that Saturday itself count for the next week.",
       "In Members, filter by Role or Status (online or offline).",
-      "Read a row: Status, Role, Today (hours), Activity %, This week, Tasks and Last active.",
+      "Read a row: Status, Role, Today (hours), Activity %, This week, To pay, Tasks and Last active.",
       "Open Tasks to see the open Hubstaff tasks with project, who it's assigned to, status and due date. The projects are listed below them.",
-      "Scroll to OnlineJobs.ph Timeproof. Pick the month (and the worker), and compare the OnlineJobs.ph hours per day with Hubstaff.",
+      "Scroll to OnlineJobs.ph Timeproof. Pick the month (and the worker), and compare the OnlineJobs.ph hours per day with Hubstaff. Every pay week has its own total.",
       "No hours for a month? Click Import hours and follow the 3 steps: copy the Timeproof page, click Read paste, check the days, type the Worker name and click Save.",
       "Click Refresh to load the newest Hubstaff data now.",
     ],

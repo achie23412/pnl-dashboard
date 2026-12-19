@@ -7,6 +7,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { TimeproofPanel } from "@/components/TimeproofPanel"
 import { More } from "@/components/Section"
 import { useLiveReload } from "@/lib/live"
+import { dayName, weekName, type PayWeek } from "@/lib/pay-week"
 
 interface Member {
   user_id: number
@@ -18,8 +19,9 @@ interface Member {
   last_active: string | null
   today_tracked: { hours: number; minutes: number; display: string }
   today_activity_pct: number
-  week_tracked: { hours: number; minutes: number; display: string }
-  week_activity_pct: number
+  // Pay weeks, Saturday to Friday (lib/pay-week.ts); null = Hubstaff didn't answer
+  week_tracked: string | null
+  pay_tracked: string | null
   active_tasks: number
   // CommsLayer reply times in seconds (api/team-hub): null = not linked to a CommsLayer agent
   replies: { today: ReplyTimes | null; week: ReplyTimes | null } | null
@@ -50,10 +52,12 @@ interface TeamData {
     total_members: number
     online_now: number
     total_hours_today: string
-    total_hours_week: string
+    total_hours_week: string | null
+    total_hours_pay: string | null
     active_tasks: number
     avg_activity_today: number
   }
+  pay: { current: PayWeek; last: PayWeek }
   generated_at: string
 }
 
@@ -198,7 +202,14 @@ export default function TeamHubPage() {
         },
         {
           label: "Hours this week",
-          value: teamData ? teamData.stats.total_hours_week : "—",
+          value: teamData?.stats.total_hours_week ?? "—",
+          sub: teamData ? `from ${dayName(teamData.pay.current.start)}, pay on ${dayName(teamData.pay.current.payDay)}` : undefined,
+        },
+        // Paid every Saturday for the Saturday-to-Friday week before it (owner, 19 Dec 2026)
+        {
+          label: teamData ? `To pay ${dayName(teamData.pay.last.payDay)}` : "To pay",
+          value: teamData?.stats.total_hours_pay ?? "—",
+          sub: teamData ? weekName(teamData.pay.last) : undefined,
         },
       ]}
       actions={
@@ -284,7 +295,8 @@ export default function TeamHubPage() {
                         <th className={`${TH} text-left`} style={{ color: "var(--text-dim)" }}>Role</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Today</th>
                         <th className={`${TH} text-center`} style={{ color: "var(--text-dim)" }}>Activity %</th>
-                        <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>This week</th>
+                        <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title={`Since ${dayName(teamData.pay.current.start)}, pay on ${dayName(teamData.pay.current.payDay)}`}>This week</th>
+                        <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title={`${weekName(teamData.pay.last)}, pay on ${dayName(teamData.pay.last.payDay)}`}>To pay</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="CommsLayer, last 7 days: median time from a new email (or the AI agent handing it over) to the first reply">First reply</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }} title="CommsLayer, last 7 days: average time from every customer message to the next reply">Avg reply</th>
                         <th className={`${TH} text-right`} style={{ color: "var(--text-dim)" }}>Tasks</th>
@@ -334,7 +346,10 @@ export default function TeamHubPage() {
                             <ActivityBar pct={m.today_activity_pct} />
                           </td>
                           <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
-                            {m.week_tracked.display}
+                            {m.week_tracked ?? "—"}
+                          </td>
+                          <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: "var(--text)" }}>
+                            {m.pay_tracked ?? "—"}
                           </td>
                           <td className={`${TD} text-right`}><ReplyCell r={m.replies} k="first" /></td>
                           <td className={`${TD} text-right`}><ReplyCell r={m.replies} k="avg" /></td>
@@ -466,7 +481,7 @@ export default function TeamHubPage() {
           {/* OnlineJobs.ph Timeproof */}
           <TimeproofPanel />
 
-          <More>Data comes from Hubstaff and updates every 5 minutes. Activity % = time with mouse or keyboard use ÷ tracked time. First reply and Avg reply come from CommsLayer (last 7 days, today below): first reply = median time from a new email (or the AI agent handing it over) to the first reply; avg reply = average time from every customer message to the next reply. Clock time, so nights and weekends count.</More>
+          <More>Data comes from Hubstaff and updates every 5 minutes. A pay week runs from Saturday to Friday and is paid the Saturday after; that Saturday's own hours count for the next week. Activity % = time with mouse or keyboard use ÷ tracked time. First reply and Avg reply come from CommsLayer (last 7 days, today below): first reply = median time from a new email (or the AI agent handing it over) to the first reply; avg reply = average time from every customer message to the next reply. Clock time, so nights and weekends count.</More>
         </>
       )}
     </PageShell>

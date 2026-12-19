@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
 import { parseTimeproof } from "@/lib/timeproof"
+import { payWeekOf } from "@/lib/pay-week"
 import { fetchOrganizations, fetchMembers, fetchDailyActivities, isHiddenMember } from "@/lib/hubstaff"
 
 export const dynamic = "force-dynamic"
@@ -20,10 +21,13 @@ export async function GET(req: NextRequest) {
   const from = `${month}-01`
   const lastDate = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`
   const to = lastDate < today ? lastDate : today
+  // The pay week (Saturday to Friday) the 1st falls in can start in the month before: those days are read too, for the
+  // week total only (the list and the month total still start on the 1st)
+  const weekFrom = payWeekOf(from).start
 
   const db = getServiceClient()
   const { data, error } = await db.from("timeproof_hours").select("worker,work_date,minutes,imported_at")
-    .gte("work_date", from).lte("work_date", lastDate).order("work_date")
+    .gte("work_date", weekFrom).lte("work_date", lastDate).order("work_date")
   if (error) {
     const missing = /timeproof_hours/.test(error.message) && /not find|does not exist|schema cache/i.test(error.message)
     return NextResponse.json({ error: missing ? "The timeproof_hours table doesn't exist yet. Run supabase/timeproof-hours.sql in Supabase." : error.message }, { status: 500 })
@@ -44,11 +48,11 @@ export async function GET(req: NextRequest) {
       const orgs = await fetchOrganizations()
       const orgId = process.env.HUBSTAFF_ORG_ID ? Number(process.env.HUBSTAFF_ORG_ID) : orgs[0]?.id
       if (orgId) {
-        const [members, daily] = await Promise.all([fetchMembers(orgId), fetchDailyActivities(orgId, from, to)])
+        const [members, daily] = await Promise.all([fetchMembers(orgId), fetchDailyActivities(orgId, weekFrom, to)])
         const byUser = new Map<number, Record<string, number>>()
         for (const a of daily) {
           const d = byUser.get(a.user_id) || {}
-          d[a.date] = (d[a.date] || 0) + Math.round(a.tracked / 60)
+          d[a.date] = (d[a.date] || 0) + a.tracked / 60 // not rounded per day: a week adds up to the same as the tiles
           byUser.set(a.user_id, d)
         }
         hubstaff = members.filter((x) => (x.membership_status === "active" || byUser.has(x.user_id)) && !isHiddenMember(x.user?.name))
