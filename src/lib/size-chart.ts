@@ -6,7 +6,7 @@
 // /api/size-charts and the Product Importer.
 import Anthropic from "@anthropic-ai/sdk"
 import { fetchSourceJson, gql } from "@/lib/variant-images"
-import { chartLabel, chartMarket, ownMarketLabels } from "@/lib/size-format"
+import { auLabel, chartLabel, chartMarket, ownMarketLabels } from "@/lib/size-format"
 import { neutralNote, dropRepeatedColumns } from "@/lib/chart-clean"
 import { pageTables, chartImages, kiwiParams, kiwiTables, scaleChartParams, scaleChartTables, tablesText, sizeSystemClear, type SourceTable } from "@/lib/chart-sources"
 
@@ -199,6 +199,7 @@ export async function writeChart(store: string, gid: string, handle: string, tit
   chart = { ...chart, rows: chart.rows.map((r) => r.map((c) => c.replace(/\s*\|\s*/g, " / "))) }
   if (advice) advice = neutralNote(advice)
   if (useMetafield(store)) {
+    chart = { ...chart, rows: chart.rows.map((r) => [auLabel(title, r[0]), ...r.slice(1)]) }
     const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
     const m = await gql(store, `mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { id } userErrors { field message } } }`, {
       m: [{ ownerId: gid, namespace: "custom", key: "hd_size_chart", type: "json", value }],

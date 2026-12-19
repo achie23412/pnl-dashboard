@@ -1,7 +1,7 @@
 // Size chart labels: every letter size shows its market number (owner, 19 Dec 2026)
 import test from "node:test"
 import assert from "node:assert/strict"
-import { chartLabel, ownMarketLabels, letterSize, sizeFixFor, standardSize, SIZE_ORDER } from "../src/lib/size-format.ts"
+import { auLabel, chartLabel, ownMarketLabels, letterSize, sizeFixFor, standardSize, SIZE_ORDER } from "../src/lib/size-format.ts"
 import { dropRepeatedColumns } from "../src/lib/chart-clean.ts"
 
 test("XS has its number in every store, like the other sizes", () => {
@@ -82,4 +82,15 @@ test("a letter size shows the competitor's own number for the market, and its co
   assert.deepEqual(fold("Carter & Collins", ["UK", "Bust"], [["S", "8", "96"], ["M", "-", "100"]]).dropped, [])
   // a later check leaves these labels alone
   for (const l of ["S (UK 36/38)", "M (UK 12)"]) { assert.equal(chartLabel("Walsh & Farley", l), l); assert.ok(letterSize(l)) }
+})
+
+test("Helen Downey's women's chart rows get the AU number, men's stay the letter", () => {
+  const one = (t, s) => auLabel(t, chartLabel("Helen Downey", s))
+  assert.equal(one("Women’s Floral Midi Dress", "S"), "S (AU 8)")
+  assert.equal(one("Women's Floral Midi Dress", "3XL"), "3XL (AU 18)")
+  assert.equal(one("Men's Polo", "S"), "S")
+  assert.equal(one("Women's Suede Loafers", "AU 7"), "AU 7")
+  // a second save and the Product Actions scan leave it alone
+  assert.equal(one("Women's Floral Midi Dress", "S (AU 8)"), "S (AU 8)")
+  assert.equal(chartLabel("Helen Downey", "S (AU 8)"), "S (AU 8)")
 })

@@ -92,6 +92,7 @@ function ownNumber(store: string, size: string): string | null {
 
 // Size chart row label: "S (UK 8/10)" for the UK / IE stores, "S (US 4-6)" for the US store; other labels unchanged
 export function chartLabel(store: string, size: string): string {
+  if (/^[A-Z0-9]+ \(AU \d+\)$/.test(size)) return size // Helen Downey's own style, auLabel below
   const mk = CHART[store] === UK ? /^[A-Z0-9-]+ \(UK \d+(\/\d+)?\)$/ : CHART[store] === US ? /^[A-Z0-9-]+ \(US \d+(-\d+)?\)$/ : null
   if (mk?.test(size)) return size // already in the store's style
   const own = /[A-Z]/i.test(size) ? ownNumber(store, size) : null
@@ -99,6 +100,14 @@ export function chartLabel(store: string, size: string): string {
   const l = chartLetter(size)
   const n = l && CHART[store]?.[l]
   return n ? `${l} (${n})` : l || size
+}
+
+// Helen Downey's chart labels, as her general charts in the theme have them: women's letters with the AU number,
+// "S (AU 8)"; men's and unknown stay the plain letter (owner, 19 Dec 2026: the competitor's own chart in our formatting).
+const AU: Record<string, string> = { "2XS": "4", XS: "6", S: "8", M: "10", L: "12", XL: "14", "2XL": "16", "3XL": "18", "4XL": "20", "5XL": "22", "6XL": "24" }
+export function auLabel(title: string, size: string): string {
+  const l = letterSize(size)
+  return /\bwomen/i.test(title) && l && AU[l] && !/\(/.test(size) ? `${size.trim()} (AU ${AU[l]})` : size
 }
 
 // The market whose size numbers a store's chart labels use (Helen Downey's own labels are AU: none here)
