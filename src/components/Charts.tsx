@@ -4,7 +4,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from "recharts"
 import type { DailyPnL, SpendRow, RevenueRow } from "@/lib/types"
-import { STORE_COLORS, CHANNEL_COLORS } from "@/lib/constants"
+import { STORE_COLORS, CHANNEL_COLORS, storeLabel } from "@/lib/constants"
 
 const tooltipStyle = {
   contentStyle: {
@@ -144,6 +144,7 @@ export function RevenueByStoreChart({ data }: { data: RevenueRow[] }) {
             <Bar
               key={s}
               dataKey={s}
+              name={storeLabel(s)}
               stackId="a"
               fill={STORE_COLORS[s] || "#666"}
               radius={i === stores.length - 1 ? [2, 2, 0, 0] : [0, 0, 0, 0]}
