@@ -105,6 +105,14 @@ test("unisex shoes are never converted, also when the source's tags say women", 
   const r = chk(CC, "Women's Boots", ["US 5", "US 6"], src(["5", "6"], "GBP"))
   assert.equal(r.v, "wrong"); assert.equal(r.foreign, false); assert.equal(r.map["US 5"], "UK 5")
 })
+test("unisex at the source, women's here: UK numbers convert, US numbers don't", () => {
+  const t = ["Women's Double Buckle Sandals", "Unisex Double Strap Sandals"]
+  const r = chk(HD, t, ["AU 3", "AU 4"], src(["3", "4"], "GBP"))
+  assert.equal(r.v, "wrong"); assert.deepEqual(r.map, { "AU 3": "AU 5", "AU 4": "AU 6" })
+  assert.equal(chk(HD, t, ["AU 5", "AU 6"], src(["3", "4"], "GBP")).v, "ok")
+  assert.equal(chk(HD, t, ["AU 5", "AU 6"], src(["5", "6"], "USD")).v, "unsure")
+  assert.equal(chk(HD, ["Unisex Sandals"], ["AU 5", "AU 6"], src(["3", "4"], "GBP")).v, "unsure")
+})
 test("a question shows in the list but is never ticked or applied by itself", () => {
   const li = { id: 1, store: CC, title: "Men's Boots", adminUrl: "", issues: [], sizeTodo: { kind: "ask", from: ["6", "7"], why: "x", optional: true } }
   const [a] = sizeTodoAlerts([li])

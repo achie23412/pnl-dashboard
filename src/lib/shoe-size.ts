@@ -92,6 +92,8 @@ export function numberSizes(store: string, title: string | string[], options: { 
   const rs = read as Read[]
   // Unisex stays unisex, whatever the source's tags say: women's and men's numbers differ, so it is never converted
   const g = titles.some((t) => /\bunisex\b/i.test(t)) ? null : [...titles, src.about || ""].map(genderOf).find(Boolean) ?? null
+  // UK numbers are the same for women and men, so from UK our own title is enough ("unisex" at the source, women's here)
+  const own = genderOf(titles[0] || "")
   const onlyEU = rs.every((r) => r.EU != null && r.bare == null && r.UK == null && r.US == null && r.AU == null)
   const clothes = titles.some((t) => CLOTHES.test(t))
   if (!shoe) {
@@ -122,8 +124,9 @@ export function numberSizes(store: string, title: string | string[], options: { 
     const n = k ? r[k]! : r.bare
     const mk = k || market
     if (n == null || !mk) return { option: o.name, unsure: `${from[i]}: no UK, US or AU number` }
-    if (mk !== to && !g) return { option: o.name, unsure: `${mk} ${n}: the title doesn't say women's or men's, so the ${to} size isn't sure` }
-    const c = mk === to ? n : convert(n, mk, to, g!, shoe)
+    const who = g || (mk === "UK" ? own : null)
+    if (mk !== to && !who) return { option: o.name, unsure: `${mk} ${n}: the title doesn't say women's or men's, so the ${to} size isn't sure` }
+    const c = mk === to ? n : convert(n, mk, to, who!, shoe)
     if (c < 0) return { option: o.name, unsure: `${mk} ${n} has no ${to} size` }
     names.push(`${to} ${c}${eu}`)
   }

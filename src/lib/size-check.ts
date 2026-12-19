@@ -14,7 +14,7 @@ import { SIZES_RIGHT, type SizeTodo } from "@/lib/size-todo"
 const KEY = "size-check"
 const SINCE = "2026-12-19" // a shoe made after this without a saved competitor link is asked about; older ones are only counted
 const AGAIN = 30 * 86_400_000
-const RULES = 3 // raise it when shoe-size.ts changes what it decides: every remembered answer is worked out again
+const RULES = 4 // raise it when shoe-size.ts changes what it decides: every remembered answer is worked out again
 type Proof = { sig: string; at: number; check: SizeCheck }
 export type SizeCheckResult = {
   at: string
