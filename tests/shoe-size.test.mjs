@@ -98,6 +98,13 @@ test("another country's true label is foreign, EU-only sources prove nothing, le
   assert.equal(chk(HD, "Women's Wrap Dress", ["S", "M"], src(["S", "M"], "GBP")), null)
   assert.equal(chk(SA, "Men's Jeans", ["30", "32"], src(["30", "32"], "GBP")), null)
 })
+test("unisex shoes are never converted, also when the source's tags say women", () => {
+  assert.equal(to(WF, "Unisex Snow Boots", opt("US 5", "US 6"), { about: "Women's Boots" }), "unsure")
+  assert.equal(chk(WF, "Unisex Snow Boots", ["US 5", "US 6"], src(["US 5", "US 6"], "USD", { about: "women" })).v, "unsure")
+  // A label of another country that isn't what the source says is wrong, not just foreign
+  const r = chk(CC, "Women's Boots", ["US 5", "US 6"], src(["5", "6"], "GBP"))
+  assert.equal(r.v, "wrong"); assert.equal(r.foreign, false); assert.equal(r.map["US 5"], "UK 5")
+})
 test("a question shows in the list but is never ticked or applied by itself", () => {
   const li = { id: 1, store: CC, title: "Men's Boots", adminUrl: "", issues: [], sizeTodo: { kind: "ask", from: ["6", "7"], why: "x", optional: true } }
   const [a] = sizeTodoAlerts([li])

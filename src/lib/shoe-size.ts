@@ -90,7 +90,8 @@ export function numberSizes(store: string, title: string | string[], options: { 
   const read = from.map(readSize)
   if (read.some((r) => !r)) return null
   const rs = read as Read[]
-  const g = [...titles, src.about || ""].map(genderOf).find(Boolean) ?? null
+  // Unisex stays unisex, whatever the source's tags say: women's and men's numbers differ, so it is never converted
+  const g = titles.some((t) => /\bunisex\b/i.test(t)) ? null : [...titles, src.about || ""].map(genderOf).find(Boolean) ?? null
   const onlyEU = rs.every((r) => r.EU != null && r.bare == null && r.UK == null && r.US == null && r.AU == null)
   const clothes = titles.some((t) => CLOTHES.test(t))
   if (!shoe) {
@@ -203,6 +204,11 @@ export function checkNumbers(store: string, title: string | string[], live: Size
   const names = at.map((i) => right[i])
   const map: Record<string, string> = {}
   ours.forEach((x, i) => { if (names[i] !== x) map[x] = names[i] })
-  const foreign = rs.every((a) => a[to] == null && a.bare == null) && !!own && "to" in own && own.to.join() === names.join()
+  // True label, other country: "US 5" here and US 5 at the source
+  const foreign = rs.every((a, i) => {
+    const k = (["UK", "US", "AU"] as Market[]).find((x) => x !== to && a[x] != null)
+    const b = raw[at![i]]
+    return a[to] == null && !!k && (b[k] ?? (plan?.market === k ? b.bare : undefined)) === a[k]
+  })
   return { v: "wrong", from: ours, to: names, map, via: plan ? plan.via : "the source's sizes say the country", foreign }
 }
