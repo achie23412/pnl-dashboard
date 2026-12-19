@@ -191,6 +191,9 @@ export async function writeChart(store: string, gid: string, handle: string, tit
   // No column that repeats the size label, no note that names one unit (chart-clean.ts, 18 Dec 2026)
   const dedup = dropRepeatedColumns(chart.columns, chart.rows)
   chart = { ...chart, columns: dedup.columns, rows: dedup.rows }
+  // Rows are stored as "size|value|value": a size name with its own "|" ("XS | 32 - 34") would move every number one
+  // column over (19 Dec 2026)
+  chart = { ...chart, rows: chart.rows.map((r) => r.map((c) => c.replace(/\s*\|\s*/g, " / "))) }
   if (advice) advice = neutralNote(advice)
   if (useMetafield(store)) {
     const value = JSON.stringify({ unit: chart.unit, columns: chart.columns, rows: chart.rows.map((r) => ({ size: r[0], values: r.slice(1) })) })
