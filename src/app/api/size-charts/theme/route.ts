@@ -2,10 +2,11 @@
 // where the size_chart metaobjects belong to another app (owner, 14 Dec 2026: supplier charts go on automatically).
 //   GET ?store=Susan%20%26%20Allen → the app's scopes, the main theme and the theme files that render the chart
 //   POST { store, confirm: true } → gives the live theme's chart block the fixed CM/IN switch, then reads it back
+//        openIn: "cm" → makes the charts open in cm instead (not for Susan & Allen, the US store)
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { gql } from "@/lib/variant-images"
-import { CHART_BLOCK, fixUnitSwitch } from "@/lib/size-chart-unit-switch"
+import { CHART_BLOCK, fixUnitSwitch, openInCm } from "@/lib/size-chart-unit-switch"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// One file, one fixed set of edits (size-chart-unit-switch.ts): nothing else in a theme can be written from here
+// One file, two fixed sets of edits (size-chart-unit-switch.ts): nothing else in a theme can be written from here
 export async function POST(req: NextRequest) {
   if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
   try {
@@ -58,7 +59,8 @@ export async function POST(req: NextRequest) {
       return { id: t?.id as string, name: t?.name as string, content: (t?.files.nodes[0]?.body?.content || "") as string }
     }
     const theme = await read()
-    const fixed = fixUnitSwitch(theme.content)
+    if (body.openIn === "cm" && store === "Susan & Allen") return NextResponse.json({ error: "Susan & Allen is the US store: its charts open in inches" }, { status: 400 })
+    const fixed = body.openIn === "cm" ? openInCm(theme.content) : fixUnitSwitch(theme.content)
     if ("error" in fixed) return NextResponse.json({ store, theme: theme.name, error: fixed.error }, { status: 409 })
     if (body.confirm !== true) return NextResponse.json({ store, theme: theme.name, ready: true, written: false })
     const r = await gql(store, `mutation($id: ID!, $files: [OnlineStoreThemeFilesUpsertFileInput!]!) {

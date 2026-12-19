@@ -57,13 +57,43 @@ const EDITS: [string, string][] = [
   ],
 ]
 
-export function fixUnitSwitch(content: string): { content: string } | { error: string } {
-  if (content.includes("var isSizeCol")) return { error: "already has the fixed switch" }
+// Walsh & Farley's copy came from the USA theme, so its charts opened in inches with IN first (owner, 19 Dec 2026: "open
+// in cm"). Susan & Allen is the US store and stays in inches.
+const OPEN_IN_CM: [string, string][] = [
+  [
+    `            <button type="button" class="kr-sizechart__unit-btn is-active" data-unit="in">IN</button>
+            <button type="button" class="kr-sizechart__unit-btn" data-unit="cm">CM</button>
+`,
+    `            <button type="button" class="kr-sizechart__unit-btn is-active" data-unit="cm">CM</button>
+            <button type="button" class="kr-sizechart__unit-btn" data-unit="in">IN</button>
+`,
+  ],
+  [
+    `    // USA store: the chart opens in inches; CM shows the stored values.
+    var initialUnit = 'in';
+`,
+    `    // The chart opens in cm, the stored values; IN converts.
+    var initialUnit = 'cm';
+`,
+  ],
+]
+
+type Result = { content: string } | { error: string }
+
+function apply(content: string, edits: [string, string][]): Result {
   let out = content
-  for (const [from, to] of EDITS) {
+  for (const [from, to] of edits) {
     const n = out.split(from).length - 1
     if (n !== 1) return { error: `theme file differs (${n} matches for: ${from.trim().slice(0, 50)})` }
     out = out.replace(from, () => to)
   }
   return { content: out }
+}
+
+export function fixUnitSwitch(content: string): Result {
+  return content.includes("var isSizeCol") ? { error: "already has the fixed switch" } : apply(content, EDITS)
+}
+
+export function openInCm(content: string): Result {
+  return content.includes("var initialUnit = 'cm'") ? { error: "already opens in cm" } : apply(content, OPEN_IN_CM)
 }

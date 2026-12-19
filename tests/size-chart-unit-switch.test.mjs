@@ -1,7 +1,7 @@
 // The theme's CM/IN switch (size-chart-unit-switch.ts), run on the part of the block it changes
 import test from "node:test"
 import assert from "node:assert/strict"
-import { fixUnitSwitch } from "../src/lib/size-chart-unit-switch.ts"
+import { fixUnitSwitch, openInCm } from "../src/lib/size-chart-unit-switch.ts"
 
 const OLD = `    var sourceUnit = chart.unit === 'in' ? 'in' : 'cm';
 
@@ -57,4 +57,16 @@ test("a chart with only EU sizes hides the switch", () => {
 test("a fixed or hand-edited theme file is left alone", () => {
   assert.ok(fixUnitSwitch(fixed.content).error)
   assert.ok(fixUnitSwitch(OLD.replace("if (toggle) {", "if (toggle && x) {")).error)
+})
+test("open in cm: CM first and active, starts in cm; a second run changes nothing", () => {
+  const IN = `            <button type="button" class="kr-sizechart__unit-btn is-active" data-unit="in">IN</button>
+            <button type="button" class="kr-sizechart__unit-btn" data-unit="cm">CM</button>
+    // USA store: the chart opens in inches; CM shows the stored values.
+    var initialUnit = 'in';
+`
+  const out = openInCm(IN).content
+  assert.match(out, /is-active" data-unit="cm">CM[\s\S]*unit-btn" data-unit="in">IN/)
+  assert.ok(out.includes("var initialUnit = 'cm';") && !out.includes("'in'"))
+  assert.ok(openInCm(out).error)
+  assert.ok(openInCm(OLD).error)
 })
