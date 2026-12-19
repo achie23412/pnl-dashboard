@@ -14,6 +14,7 @@ import { SIZES_RIGHT, type SizeTodo } from "@/lib/size-todo"
 const KEY = "size-check"
 const SINCE = "2026-12-19" // a shoe made after this without a saved competitor link is asked about; older ones are only counted
 const AGAIN = 30 * 86_400_000
+const RULES = 2 // raise it when shoe-size.ts changes what it decides: every remembered answer is worked out again
 type Proof = { sig: string; at: number; check: SizeCheck }
 export type SizeCheckResult = {
   at: string
@@ -79,7 +80,7 @@ export async function runSizeCheck(budgetMs = 200_000): Promise<SizeCheckResult>
       const live = sizeValues(p.options)
       if (!live.length) return
       const src = sources.get(String(p.id)) || null
-      const sig = `${live.join(",")}|${src?.url || ""}|${sizeValues(src?.options).join(",")}`
+      const sig = `${RULES}|${live.join(",")}|${src?.url || ""}|${sizeValues(src?.options).join(",")}`
       const old = before?.proof[k]
       let c: SizeCheck | null
       if (old && old.sig === sig && Date.now() - old.at < AGAIN) { c = old.check; out.proof[k] = old }
