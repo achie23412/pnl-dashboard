@@ -7,7 +7,9 @@
 //        &ids=123,456                              → only these products (e.g. drafts the Product Importer gave no chart)
 //   GET  ?store=…&gaps=1                             → every live and draft product with its chart, or none (chart-gaps.ts)
 //   POST { store, read: [{ id, urls: [...] }] }     → the chart each product would get from these competitor pages of the
-//        exact same product (the first page with a readable chart wins); nothing written
+//        exact same product (the first page with a readable chart wins; also: true on an item = then the same photo at
+//        other stores); nothing written
+//   POST { store, saved: [["words","of","a","title"]] } → saved competitor products with those words; nothing written
 //   POST { store, confirm: true, offset, limit }    → creates the definition if missing, then the charts
 // Products that already have a chart are skipped. Batches keep each call under the 60 s limit.
 import { NextRequest, NextResponse } from "next/server"
@@ -15,8 +17,8 @@ import Anthropic from "@anthropic-ai/sdk"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getRole } from "@/lib/auth-role"
 import { fetchSourceJson, gql, importedProducts } from "@/lib/variant-images"
-import { chartStates } from "@/lib/chart-gaps"
-import { type Chart, type Item, SIZE, chartType, useMetafield, validate, readChart, ensureDefinition, writeChart } from "@/lib/size-chart"
+import { chartStates, savedProducts } from "@/lib/chart-gaps"
+import { type Chart, type Item, SIZE, chartType, useMetafield, validate, readChart, samePhotoLinks, ensureDefinition, writeChart } from "@/lib/size-chart"
 
 export const maxDuration = 300
 export const dynamic = "force-dynamic"
@@ -64,7 +66,8 @@ async function one(store: string, p: { id: string; url: string }, client: Anthro
 }
 
 // Preview only: each product's chart from the given competitor pages, tried one after the other
-async function readFrom(store: string, list: { id: string; urls: string[] }[]) {
+// also: true = then the same item (same photo) at other stores in our scans
+async function readFrom(store: string, list: { id: string; urls: string[]; also?: boolean }[]) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set")
   const client = new Anthropic()
   return Promise.all(list.slice(0, 8).map(async (x) => {
@@ -74,7 +77,9 @@ async function readFrom(store: string, list: { id: string; urls: string[] }[]) {
       const d = await gql(store, `query($id: ID!) { product(id: $id) { title options { name values } } }`, { id: `gid://shopify/Product/${id}` })
       const sizes = (d.product?.options as { name: string; values: string[] }[] | undefined)?.find((o) => SIZE.test(o.name.trim()))?.values
       if (!sizes) return { id, chart: null, tried, error: d.product ? "no size option" : "product not found" }
-      for (const url of (Array.isArray(x.urls) ? x.urls : []).slice(0, 5)) {
+      const given = (Array.isArray(x.urls) ? x.urls : []).slice(0, 5).map(String)
+      const more = x.also ? (await Promise.all(given.slice(0, 2).map((u) => samePhotoLinks(u, store)))).flat() : []
+      for (const url of Array.from(new Set([...given, ...more])).slice(0, 7)) {
         try {
           const chart = await readChart(client, String(url), sizes)
           tried.push(`${new URL(url).hostname}: ${chart ? "chart" : "no chart"}`)
@@ -136,6 +141,11 @@ export async function POST(req: NextRequest) {
     if (Array.isArray(body.read)) {
       if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
       return NextResponse.json({ results: await readFrom(params(body.store, 0, 1).store, body.read) })
+    }
+    // Read-only: saved competitor products by title words, to compare photos with
+    if (Array.isArray(body.saved)) {
+      if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+      return NextResponse.json({ results: await Promise.all((body.saved as string[][]).slice(0, 10).map((w) => savedProducts(w).catch(() => []))) })
     }
     if (body.confirm !== true) return NextResponse.json({ error: "Send confirm: true to write. GET is the preview." }, { status: 400 })
     const p = params(body.store, body.offset, body.limit)

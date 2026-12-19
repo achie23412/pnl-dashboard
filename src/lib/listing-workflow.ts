@@ -105,7 +105,7 @@ export async function checkProductLink(url: string): Promise<{ state: LinkState;
 // The same product on competitor stores that are online: same photo file, or the same title once the shop's own name
 // ("Winifred | …") and words like "Women's" are left out. From the daily competitor scan (stores read in the last
 // 2 days whose last read worked). Used when the link's store is closed or the product is gone; the owner picks one.
-export type SameProduct = { url: string; domain: string; title: string; price: number | null; currency: string | null; last_seen: string }
+export type SameProduct = { url: string; domain: string; title: string; price: number | null; currency: string | null; last_seen: string; photo: boolean /* the very same product photo, not only the same title */ }
 const coreTitle = (t: string) => (t.split("|").pop() || "").toLowerCase().replace(/[’`]/g, "'")
   .replace(/\b(women's|womens|women|ladies|men's|mens|men)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim()
 export async function sameProductElsewhere(url: string, store?: string): Promise<SameProduct[]> {
@@ -139,7 +139,7 @@ export async function sameProductElsewhere(url: string, store?: string): Promise
   return rows
     .filter((r) => ok.has(r.competitor_domain) && r.url && !seen.has(r.competitor_domain) && (seen.add(r.competitor_domain), true))
     .slice(0, 5)
-    .map((r) => ({ url: r.url, domain: r.competitor_domain, title: r.title, price: r.price != null ? Number(r.price) : null, currency: r.currency, last_seen: r.last_seen }))
+    .map((r) => ({ url: r.url, domain: r.competitor_domain, title: r.title, price: r.price != null ? Number(r.price) : null, currency: r.currency, last_seen: r.last_seen, photo: imageHit.has(r.url) }))
 }
 
 // ── 2. After: Ascend listing SOP via Claude (first 4 images are sent so attributes come from what's visible)

@@ -66,8 +66,9 @@ export function validate(raw: unknown, ours: string[]): Chart | null {
 
 // Everything on the competitor's product page that can hold its size chart, besides the description and photos:
 // the page's own HTML (tables, chart pictures), Kiwi Sizing and ScaleChart (public APIs the apps' scripts call).
-// Never throws: a source that doesn't answer is left out.
-export async function chartSources(url: string): Promise<{ tables: SourceTable[]; images: string[] }> {
+// Never throws: a source that doesn't answer is left out, and a page that didn't open is reported in `failed`
+// (19 Dec 2026: a store that limits requests (429) used to count as "no chart").
+export async function chartSources(url: string): Promise<{ tables: SourceTable[]; images: string[]; failed?: string }> {
   const get = async (u: string, ms: number) => {
     const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", Accept: "text/html,application/json", "Accept-Language": "en-US,en;q=0.9" }, cache: "no-store", signal: AbortSignal.timeout(ms) })
     if (!r.ok) throw new Error(String(r.status))
@@ -78,7 +79,12 @@ export async function chartSources(url: string): Promise<{ tables: SourceTable[]
     const parts = u.pathname.split("/")
     const handle = parts[parts.indexOf("products") + 1]?.replace(/\.(json|js)$/, "")
     if (!handle || parts.indexOf("products") < 0) return { tables: [], images: [] }
-    const html = (await get(`${u.origin}/products/${handle}`, 15000)).slice(0, 4_000_000)
+    const page = `${u.origin}/products/${handle}`
+    const html = (await get(page, 15000).catch(async (e) => {
+      if (!/^4(29|30)$/.test(e instanceof Error ? e.message : "")) throw e
+      await new Promise((r) => setTimeout(r, 8000)) // the store limits requests: wait, then ask once more
+      return get(page, 15000)
+    })).slice(0, 4_000_000)
     const kp = kiwiParams(html)
     const sp = scaleChartParams(html)
     const json = (t: string) => { try { return JSON.parse(t) } catch { return null } }
@@ -89,15 +95,25 @@ export async function chartSources(url: string): Promise<{ tables: SourceTable[]
         .then((t) => scaleChartTables(json(t))).catch(() => [] as SourceTable[]) : Promise.resolve([] as SourceTable[]),
     ])
     return { tables: [...kiwi, ...scale, ...pageTables(html)].slice(0, 8), images: chartImages(html, u.origin) }
-  } catch {
-    return { tables: [], images: [] }
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e)
+    return { tables: [], images: [], failed: /^\d{3}$/.test(m) ? `error ${m}` : m.slice(0, 80) }
   }
 }
 
-// The competitor's chart for this product, from every source above (one Claude call). null = no chart found.
+// The competitor's chart for this product, from every source above (one Claude call). null = the page opened and shows
+// no chart. Throws when the page didn't open and the photos and description show no chart either: that is not "no chart".
 export async function readChart(client: Anthropic, url: string, ours: string[]): Promise<Chart | null> {
   const [src, more] = await Promise.all([fetchSourceJson(url), chartSources(url)])
-  return extract(client, src, ours, more)
+  const chart = await extract(client, src, ours, more)
+  if (!chart && more.failed) throw new Error(`the competitor's page did not open (${more.failed})`)
+  return chart
+}
+
+// The same item at other competitor stores (same product photo in our scans, never on a title alone)
+export async function samePhotoLinks(url: string, store: string): Promise<string[]> {
+  const { sameProductElsewhere } = await import("@/lib/listing-workflow")
+  return (await sameProductElsewhere(url, store).catch(() => [])).filter((x) => x.photo).map((x) => x.url)
 }
 
 export async function extract(client: Anthropic, src: Awaited<ReturnType<typeof fetchSourceJson>>, ours: string[], more: { tables: SourceTable[]; images: string[] } = { tables: [], images: [] }) {
@@ -220,11 +236,23 @@ export async function addSizeChart(store: string, productGid: string, sourceUrl:
     const sizeOpt = prod && (prod.options as { name: string; values: string[] }[]).find((o) => SIZE.test(o.name.trim()))
     if (!prod) return "no size chart: product not found"
     if (!sizeOpt) return "no size chart: no size option"
-    const chart = await readChart(new Anthropic(), sourceUrl, sizeOpt.values)
-    if (!chart) return "no size chart: the competitor shows no readable chart for this product (checked size-chart apps, page tables, description and photos)"
+    // The source store first; shows it none, then the same item (same photo) at other stores (owner, 19 Dec 2026: "all
+    // products need sizecharts all stores")
+    const client = new Anthropic()
+    const start = Date.now() // the import has 120 s in all: no new store after 50 s
+    let why = ""
+    let from = ""
+    const read = (u: string) => readChart(client, u, sizeOpt.values).catch((e) => { why = why || (e instanceof Error ? e.message : String(e)); return null })
+    let chart = await read(sourceUrl)
+    if (!chart) for (const u of (await samePhotoLinks(sourceUrl, store)).slice(0, 3)) {
+      if (Date.now() - start > 50000) break
+      chart = await read(u)
+      if (chart) { from = new URL(u).hostname.replace(/^www\./, ""); break }
+    }
+    if (!chart) return `no size chart: ${why || "the competitor shows no readable chart for this product (checked size-chart apps, page tables, description and photos, and other stores with the same photo)"}`.slice(0, 260)
     if (!useMetafield(store)) await ensureDefinition(store)
     await writeChart(store, productGid, prod.handle, prod.title, chart)
-    return `size chart added (${chart.rows.length} sizes: ${chart.columns.join(", ")}, cm${chart.source ? `; copied from ${chart.source}` : ""})`
+    return `size chart added (${chart.rows.length} sizes: ${chart.columns.join(", ")}, cm${chart.source ? `; copied from ${chart.source}` : ""}${from ? ` at ${from}, same photo` : ""})`
   } catch (e) {
     return `no size chart: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
   }

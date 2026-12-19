@@ -3,6 +3,7 @@
 // handle, Helen Downey's custom.hd_size_chart, the supplier's chart), and a chart that exists under another handle (the
 // product's handle changed, so the theme can't find it). Read-only.
 import { gql, importedProducts } from "@/lib/variant-images"
+import { getServiceClient } from "@/lib/supabase"
 import { SIZE, SUPPLIER_FIELD, chartType } from "@/lib/size-chart"
 
 export type SavedChart = { columns: string[]; rows: string[][] }
@@ -65,4 +66,15 @@ export async function chartStates(store: string): Promise<{ products: ChartState
     after = d.products.pageInfo.endCursor
   }
   return { products, noSize, chartsRead }
+}
+
+// Saved competitor products whose title holds all these words (read-only, from our own scans: no competitor site is
+// opened). Candidates for a photo comparison, never a match by themselves.
+export async function savedProducts(words: string[]): Promise<{ url: string; title: string; image: string }[]> {
+  const w = words.map((x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((x) => x.length > 2).slice(0, 6)
+  if (w.length < 2) return []
+  const since = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10)
+  const { data, error } = await w.reduce((q, x) => q.ilike("title", `%${x}%`), getServiceClient().from("competitor_products").select("url,title,image").gte("last_seen", since).not("image", "is", null)).limit(1000)
+  if (error) throw new Error(error.message)
+  return (data || []) as { url: string; title: string; image: string }[]
 }
