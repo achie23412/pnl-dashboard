@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { addSizeChart } from "@/lib/size-chart"
 import { getServiceClient } from "@/lib/supabase"
 import {
-  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, shopifyPrices, addToCollections, draftCollections, checkPhotos,
+  WORKFLOW_STORES, fetchSourceProduct, sameProductElsewhere, createDraftInShopify, listingHtml, publishInShopify, writeAndCheckListing, adminUrl, shopifyStatuses, shopifyPrices, addToCollections, draftCollections, checkPhotos,
   PRODUCT_GONE, STORE_CLOSED, type SourceProduct, type GeneratedListing,
 } from "@/lib/listing-workflow"
 import { linksOf, normLink } from "@/lib/opportunity-links"
@@ -557,6 +557,59 @@ export async function PATCH(req: NextRequest) {
       const cmps = Array.from(new Set((after?.variants.nodes || []).map((v) => Number(v.compareAtPrice) || 0)))
       await db.from("listing_jobs").update({ price, updated_at: new Date().toISOString() }).eq("id", j.id)
       return NextResponse.json({ ok: true, price, old, compare_at: cmps.length === 1 && cmps[0] > 0 ? cmps[0] : null, variants: ps.length })
+    } catch (x) {
+      return NextResponse.json({ error: x instanceof Error ? x.message : String(x) }, { status: 500 })
+    }
+  }
+  // Product Launch, per ready product (owner, 19 Dec 2026: "make me able to change the product in here also and still
+  // delete also"). Only Shopify DRAFTS (not in the Google feed, so no feed change); a live product goes through Product
+  // Actions. Both read back from Shopify.
+  //   { action: "edit_draft", id, after: { title, description, features } }: the listing text, in the Shopify draft too
+  //     (title, description + key features, the same layout as when the draft was made)
+  //   { action: "remove_draft", id }: Delete = the Shopify draft is ARCHIVED (it can be restored in Shopify; nothing is
+  //     lost) and the listing is rejected, so it leaves Product Launch; the same as archiving it in Shopify by hand
+  if (body.action === "edit_draft" || body.action === "remove_draft") {
+    const db = getServiceClient()
+    const { data: job, error: e } = await db.from("listing_jobs").select("*").eq("id", Number(body.id)).single()
+    if (e || !job) return NextResponse.json({ error: "Listing not found" }, { status: 404 })
+    const j = job as Job
+    if (j.status !== "in_shopify" || !j.shopify_product_id) return NextResponse.json({ error: "Not a Shopify draft (any more): reload the page" }, { status: 409 })
+    const gid = j.shopify_product_id.startsWith("gid://") ? j.shopify_product_id : `gid://shopify/Product/${j.shopify_product_id}`
+    type P = { status: string; title: string; descriptionHtml: string } | null
+    const read = async (): Promise<P> => (await shopifyGql<{ product: P }>(j.store, `query($id: ID!) { product(id: $id) { status title descriptionHtml } }`, { id: gid })).product
+    const update = async (product: Record<string, unknown>) => {
+      const d = await shopifyGql<{ productUpdate: { userErrors: { message: string }[] } }>(j.store,
+        `mutation($product: ProductUpdateInput!) { productUpdate(product: $product) { userErrors { message } } }`, { product: { id: gid, ...product } })
+      if (d.productUpdate.userErrors.length) throw new Error(`Shopify: ${d.productUpdate.userErrors.map((x) => x.message).join("; ").slice(0, 200)}`)
+    }
+    try {
+      const now = await read()
+      if (!now) return NextResponse.json({ error: "Not in Shopify any more: reload the page" }, { status: 409 })
+      if (now.status !== "DRAFT") return NextResponse.json({ error: `It is ${now.status.toLowerCase()} in Shopify, not a draft: change a live product on Product Actions (it counts toward the feed %)` }, { status: 409 })
+      if (body.action === "remove_draft") {
+        await update({ status: "ARCHIVED" })
+        const after = await read()
+        if (after?.status !== "ARCHIVED") return NextResponse.json({ error: `Read back from Shopify: still ${String(after?.status || "unknown").toLowerCase()}` }, { status: 500 })
+        const { data, error: ue } = await db.from("listing_jobs").update({ status: "rejected", error: "Deleted on Product Launch: archived in Shopify (restore it there if needed).", updated_at: new Date().toISOString() }).eq("id", j.id).select().single()
+        if (ue) return NextResponse.json({ error: ue.message }, { status: 500 })
+        return NextResponse.json(data)
+      }
+      const a = (body.after || {}) as { title?: unknown; description?: unknown; features?: unknown }
+      const title = String(a.title ?? "").replace(/\s+/g, " ").trim()
+      const description = String(a.description ?? "").trim()
+      const features = (Array.isArray(a.features) ? a.features : []).map((f) => String(f).trim()).filter(Boolean).slice(0, 15)
+      if (title.length < 5) return NextResponse.json({ error: "The title is too short" }, { status: 400 })
+      if (title.length > 150) return NextResponse.json({ error: `The title is ${title.length} characters: Google shows at most 150` }, { status: 400 })
+      if (!description) return NextResponse.json({ error: "The description is empty" }, { status: 400 })
+      const next: GeneratedListing = { ...(j.after as GeneratedListing), title, description, features }
+      const html = listingHtml(next)
+      await update({ title, descriptionHtml: html })
+      const back = await read()
+      if (back?.title !== title) return NextResponse.json({ error: `Read back from Shopify: the title is "${back?.title ?? "?"}"` }, { status: 500 })
+      const gmc = j.before ? gmcFor(j.before, next, j.price) : j.gmc
+      const { data, error: ue } = await db.from("listing_jobs").update({ after: next, gmc, updated_at: new Date().toISOString() }).eq("id", j.id).select().single()
+      if (ue) return NextResponse.json({ error: ue.message }, { status: 500 })
+      return NextResponse.json(data)
     } catch (x) {
       return NextResponse.json({ error: x instanceof Error ? x.message : String(x) }, { status: 500 })
     }

@@ -234,6 +234,11 @@ export function adminUrl(store: string, productGid: string) {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 
 // ── 3. Create in Shopify as DRAFT (Drafting SOP: import new products as draft)
+// The product page text: the description, then the key features as a list (also when it's edited on Product Launch)
+export const listingHtml = (after: Pick<GeneratedListing, "description" | "features">) =>
+  `<p>${esc(after.description)}</p>` +
+  (after.features.length ? `<ul>${after.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : "")
+
 export async function createDraftInShopify(job: {
   store: string
   before: SourceProduct
@@ -243,9 +248,7 @@ export async function createDraftInShopify(job: {
   onePrice?: boolean
 }): Promise<{ id: string; handle: string }> {
   const { before, after, price } = job
-  const descriptionHtml =
-    `<p>${esc(after.description)}</p>` +
-    (after.features.length ? `<ul>${after.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : "")
+  const descriptionHtml = listingHtml(after)
 
   // Variant prices: keep the source's relative price differences, anchored on the chosen price
   const minSrc = before.price || 0

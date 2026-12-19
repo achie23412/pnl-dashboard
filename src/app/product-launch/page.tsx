@@ -39,6 +39,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 import { rankLaunch, byRank, mixedByRank } from "@/lib/launch-rank"
 import { near495 } from "@/lib/sale-cap"
 import { ZoomThumb } from "@/components/PhotoZoom"
+import { checkListing } from "@/lib/gmc-check"
 import type { MixProduct } from "@/lib/sales-mix"
 import type { CategorySeason } from "@/lib/season-keywords"
 
@@ -384,6 +385,22 @@ export default function ProductLaunchPage() {
   // Change the price of a draft that isn't quoted yet (owner, 19 Dec 2026: "make me be able to change pricing"). Click the
   // price, type, Enter: the Shopify draft gets it at the nearest 4.95/9.95 (one price for every size, compare-at at the
   // same % off, max 70%), read back from Shopify. The ranking doesn't use the price, so the list stays best first.
+  // Edit / Delete a ready product (owner, 19 Dec 2026: "make me able to change the product in here also and still delete
+  // also"): one panel open at a time, under its row. Delete archives the Shopify draft (restorable) and the listing leaves
+  // the list; the server reads both back from Shopify.
+  const [rowOpen, setRowOpen] = useState<{ id: number; mode: "edit" | "delete" } | null>(null)
+  const [removing, setRemoving] = useState<number | null>(null)
+  const removeDraft = async (j: Job) => {
+    setRemoving(j.id)
+    const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove_draft", id: j.id }) })
+      .then((x) => x.json()).catch((x) => ({ error: String(x) }))
+    setRemoving(null)
+    if (r?.error) { setMsg({ text: `Not deleted: ${r.error}`, error: true }); return }
+    setRowOpen(null)
+    setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, status: "rejected", error: r.error ?? x.error } : x)))
+    setPicks((p) => (p[j.store] ? { ...p, [j.store]: p[j.store].filter((id) => id !== j.id) } : p))
+    setMsg({ text: `Deleted: ${titleOf(j)} (archived in Shopify; restore it there if needed)` })
+  }
   const [priceEdit, setPriceEdit] = useState<{ id: number; value: string } | null>(null)
   const [priceSaving, setPriceSaving] = useState<number | null>(null)
   const [priceNote, setPriceNote] = useState<Record<number, { text: string; error?: boolean }>>({})
@@ -657,8 +674,10 @@ export default function ProductLaunchPage() {
                 {s.ready.map((j, i) => {
                   const on = picked.includes(j.id)
                   const full = !on && picked.length >= s.left
+                  const locked = !!busy || (running && liveRun?.store === s.store)
                   return (
-                    <div key={j.id} className="flex items-center gap-3 py-1.5 text-[12.5px]" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                    <div key={j.id} style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                    <div className="flex items-center gap-3 py-1.5 text-[12.5px]">
                       <input type="checkbox" className="flex-shrink-0" checked={on} disabled={!!busy || full || (running && liveRun?.store === s.store)} onChange={() => toggle(s, j.id)}
                         title={full ? (s.left ? `${s.left} ticked: that's today's ${limit}. Untick one to pick this.` : `${limit} live today already`) : "Put this one live today"} />
                       <span className="w-5 text-right tabular-nums text-[11px] flex-shrink-0" style={{ color: "var(--text-dim)" }}>{i + 1}</span>
@@ -702,6 +721,20 @@ export default function ProductLaunchPage() {
                         </button>
                       ) : <span className="text-[12px] flex-shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }} title="USAdrop quoted it: the quote sets the price (28-32% COGS)">{money(priceNow(j), s.currency)}</span>}
                       {j.shopify_admin_url && <a href={j.shopify_admin_url} target="_blank" rel="noreferrer" className="text-[11.5px] flex-shrink-0" style={link}>Shopify ↗</a>}
+                      <button onClick={() => setRowOpen(rowOpen?.id === j.id && rowOpen.mode === "edit" ? null : { id: j.id, mode: "edit" })} disabled={locked} className="text-[11.5px] flex-shrink-0 disabled:opacity-40" style={link} title="Change the title, description and key features (in the Shopify draft too)">Edit</button>
+                      <button onClick={() => setRowOpen(rowOpen?.id === j.id && rowOpen.mode === "delete" ? null : { id: j.id, mode: "delete" })} disabled={locked} className="text-[11.5px] flex-shrink-0 disabled:opacity-40" style={{ color: "#ff6961" }} title="Take it off this list: the Shopify draft is archived (you can restore it in Shopify)">Delete</button>
+                    </div>
+                    {rowOpen?.id === j.id && rowOpen.mode === "edit" && (
+                      <DraftEditor job={j} onCancel={() => setRowOpen(null)}
+                        onSaved={(r) => { setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, after: r.after } : x))); setRowOpen(null); setMsg({ text: `Saved in the Shopify draft (read back): ${r.after?.title || ""}` }) }} />
+                    )}
+                    {rowOpen?.id === j.id && rowOpen.mode === "delete" && (
+                      <div className="mb-2 ml-8 rounded-lg px-3 py-2 text-[12px] flex flex-wrap items-center gap-2" style={{ background: "rgba(255,105,97,0.06)", border: "1px solid rgba(255,105,97,0.3)" }}>
+                        <span style={{ color: "var(--text)" }}>Delete this product? The Shopify draft is archived (you can restore it in Shopify) and it leaves this list.</span>
+                        <Button size="sm" onClick={() => removeDraft(j)} disabled={removing === j.id}>{removing === j.id ? "Deleting…" : "Yes, delete"}</Button>
+                        <button onClick={() => setRowOpen(null)} disabled={removing === j.id} className="text-[12px]" style={link}>Cancel</button>
+                      </div>
+                    )}
                     </div>
                   )
                 })}
@@ -785,5 +818,55 @@ export default function ProductLaunchPage() {
         </details>
       )}
     </PageShell>
+  )
+}
+
+// Edit a ready product's listing text (owner, 19 Dec 2026): title, description, key features (one per line), with the
+// same GMC check as the Product Importer while you type. Saved in the Shopify draft and read back by the server.
+function DraftEditor({ job, onSaved, onCancel }: { job: Job; onSaved: (j: Job) => void; onCancel: () => void }) {
+  const [title, setTitle] = useState(job.after?.title || job.before?.title || "")
+  const [description, setDescription] = useState(job.after?.description || "")
+  const [features, setFeatures] = useState((job.after?.features || []).join("\n"))
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const feats = features.split("\n").map((f) => f.trim()).filter(Boolean)
+  const issues = job.before ? checkListing({ title, description, features: feats, fileNames: job.after?.fileNames || [], price: job.price, images: job.before.images, variants: job.before.variants },
+    `${job.before.title} ${job.before.description} ${job.before.productType} ${job.before.tags.join(" ")}`) : []
+  const critical = issues.filter((i) => i.level === "critical")
+  const save = async () => {
+    setSaving(true); setErr(null)
+    const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "edit_draft", id: job.id, after: { title, description, features: feats } }) })
+      .then((x) => x.json()).catch((x) => ({ error: String(x) }))
+    setSaving(false)
+    if (r?.error) { setErr(r.error); return }
+    onSaved(r as Job)
+  }
+  const field = { background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", color: "var(--text)" }
+  const link = { color: "#64b5ff" }
+  return (
+    <div className="mb-2 ml-8 rounded-lg px-3 py-2.5 text-[12px] space-y-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(100,181,255,0.3)" }}>
+      <label className="block">
+        <span className="flex justify-between" style={{ color: "var(--text-muted)" }}>Title <span className="tabular-nums" style={{ color: title.length > 150 ? "#ff6961" : "var(--text-dim)" }}>{title.length}/150</span></span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-0.5 w-full px-2 py-1 rounded" style={field} />
+      </label>
+      <label className="block">
+        <span style={{ color: "var(--text-muted)" }}>Description</span>
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className="mt-0.5 w-full px-2 py-1 rounded" style={field} />
+      </label>
+      <label className="block">
+        <span style={{ color: "var(--text-muted)" }}>Key features (one per line)</span>
+        <textarea value={features} onChange={(e) => setFeatures(e.target.value)} rows={Math.min(8, Math.max(3, feats.length + 1))} className="mt-0.5 w-full px-2 py-1 rounded" style={field} />
+      </label>
+      {issues.length > 0 && (
+        <div className="text-[11.5px]" style={{ color: critical.length ? "#ff6961" : "var(--text-dim)" }} title={issues.map((i) => `${i.level === "critical" ? "Fix" : "Tip"}: ${i.message}`).join("\n")}>
+          {critical.length ? `GMC: ${critical.length} to fix: ${critical.map((i) => i.message).join(" · ").slice(0, 220)}` : `GMC ok · ${issues.length} tip${issues.length === 1 ? "" : "s"} (hover)`}
+        </div>
+      )}
+      {err && <div className="text-[11.5px]" style={{ color: "#ff6961" }}>{err}</div>}
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="primary" onClick={save} disabled={saving || critical.length > 0} title={critical.length ? "Fix the GMC problems first" : "Save in the Shopify draft (read back)"}>{saving ? "Saving…" : "Save"}</Button>
+        <button onClick={onCancel} disabled={saving} className="text-[12px]" style={link}>Cancel</button>
+      </div>
+    </div>
   )
 }
