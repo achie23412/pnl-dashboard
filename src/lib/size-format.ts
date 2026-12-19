@@ -2,11 +2,12 @@
 // 3XL, 4XL, 5XL (never XXL / XXXL, never "8/10 (S)", never mixed), in that order. Matches the top competitors in
 // every market. Shoes and waist sizes (UK 8, 30, 32…) keep their numbers.
 // The size chart (not the variant) shows the market's number next to the letter (owner, 15 Dec 2026):
-//   UK and Ireland: S (UK 8/10), M (UK 10/12) … 5XL (UK 22/24)
-//   US:             S (US 4-6), M (US 8-10) … 5XL (US 32-34)
-// Sizes the owner gave no number for (XS, 2XS, 3XS, 6XL) and Helen Downey keep the plain letter in the chart.
+//   UK and Ireland: XS (UK 6/8), S (UK 8/10), M (UK 10/12) … 5XL (UK 22/24)
+//   US:             XS (US 0-2), S (US 4-6), M (US 8-10) … 5XL (US 32-34)
+// Every letter size gets its number (owner, 19 Dec 2026: "xs should be XS (6/8) … for all"); the sizes below S and above
+// 5XL follow the same steps. Helen Downey's charts have their own AU column.
 export const SIZE_OPTION = /size|größe|maat|taille/i
-export const SIZE_ORDER = ["3XS", "2XS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"]
+export const SIZE_ORDER = ["3XS", "2XS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL"]
 const X: Record<string, string> = { XXXS: "3XS", XXS: "2XS", XXL: "2XL", XXXL: "3XL", XXXXL: "4XL", XXXXXL: "5XL" }
 const WORD: Record<string, string> = {
   "X-SMALL": "XS", XSMALL: "XS", "XX-SMALL": "2XS", SMALL: "S", MEDIUM: "M", LARGE: "L", "X-LARGE": "XL", XLARGE: "XL", "XX-LARGE": "2XL",
@@ -25,6 +26,9 @@ export function letterSize(v: string): string | null {
   if (m) return letterSize(m[1])
   m = u.match(/^([0-9]?X{0,3}[SML]|[2-6]XL|XL)\s*[(\s]\s*(?:UK|US|EU)?\s*[\d/\-.]+\)?$/) // S (UK 8/10), S(4-6), XS (28-29)
   if (m) return letterSize(m[1])
+  // A letter with any market numbers behind it: S (UK 8–10 / US 4–6), XS | 32 - 34, M / 39 - 41
+  m = u.match(/^([0-9]?X{0,3}[SML]|[2-8]XL|XL)\s*[(|/]\s*(?=[^)]*\d)[\dUKSEA\s/–\-.,]+\)?$/)
+  if (m) return letterSize(m[1])
   m = u.match(/^(SMALL|MEDIUM|LARGE|X-LARGE)\s+[\d-]+$/) // Small 0-2
   if (m) return WORD[m[1]]
   return null
@@ -41,8 +45,8 @@ export function sortSizes(vals: string[]): string[] {
   return [...vals].sort((a, b) => r(a) - r(b))
 }
 
-const UK: Record<string, string> = { S: "UK 8/10", M: "UK 10/12", L: "UK 12/14", XL: "UK 14/16", "2XL": "UK 16/18", "3XL": "UK 18/20", "4XL": "UK 20/22", "5XL": "UK 22/24" }
-const US: Record<string, string> = { S: "US 4-6", M: "US 8-10", L: "US 12-14", XL: "US 16-18", "2XL": "US 20-22", "3XL": "US 24-26", "4XL": "US 28-30", "5XL": "US 32-34" }
+const UK: Record<string, string> = { "3XS": "UK 2/4", "2XS": "UK 4/6", XS: "UK 6/8", S: "UK 8/10", M: "UK 10/12", L: "UK 12/14", XL: "UK 14/16", "2XL": "UK 16/18", "3XL": "UK 18/20", "4XL": "UK 20/22", "5XL": "UK 22/24", "6XL": "UK 24/26", "7XL": "UK 26/28", "8XL": "UK 28/30" }
+const US: Record<string, string> = { "3XS": "US 000", "2XS": "US 00", XS: "US 0-2", S: "US 4-6", M: "US 8-10", L: "US 12-14", XL: "US 16-18", "2XL": "US 20-22", "3XL": "US 24-26", "4XL": "US 28-30", "5XL": "US 32-34", "6XL": "US 36-38", "7XL": "US 40-42", "8XL": "US 44-46" }
 const CHART: Record<string, Record<string, string>> = { "Walsh & Farley": UK, "Carter & Collins": UK, "Susan & Allen": US }
 
 // Size chart row label: "S (UK 8/10)" for the UK / IE stores, "S (US 4-6)" for the US store; other labels unchanged
