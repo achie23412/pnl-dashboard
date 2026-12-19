@@ -84,8 +84,8 @@ export function AlertsTab() {
   // it keeps going; several stores run side by side. Progress counts only what Shopify confirmed.
   type SharedRun = { store: string; total: number; ok: number; failed: number; busy: string[]; queued: string[]; results: Record<string, { ok: boolean; msg: string }>; stale?: boolean; finished?: boolean; updated_at?: string }
   type ChangedRow = { product_id: string; title: string | null; kind: string; old_value: string | null; new_value: string | null; reason: string | null; applied_at: string | null }
-  const [shared, setShared] = useState<{ runs: SharedRun[]; changed: Record<string, ChangedRow[]>; charts?: Record<string, number> }>({ runs: [], changed: {} })
-  const loadShared = () => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setShared({ runs: j.runs || [], changed: j.changed || {}, charts: j.charts || {} }) }).catch(() => {})
+  const [shared, setShared] = useState<{ runs: SharedRun[]; changed: Record<string, ChangedRow[]> }>({ runs: [], changed: {} })
+  const loadShared = () => fetch("/api/product-actions/run", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setShared({ runs: j.runs || [], changed: j.changed || {} }) }).catch(() => {})
   const running = shared.runs.filter((r) => !r.stale && !r.finished)
   const anyRunning = running.length > 0
   useEffect(() => {
@@ -376,8 +376,8 @@ export function AlertsTab() {
   // Today's batch per store: every feed change (draft, fix, raise) in rank order until the store's 15% room is used
   // Today's 30 (override) counts what already changed today, so a finished store doesn't refill
   // Only needed fixes get a place; optional ones never use the store's room
-  // Size chart fixes fill the room the feed changes leave, minus the ones already applied today (server count)
-  const plan = planToday(open.filter(batchNeeded), room, appliedOk, (store) => shared.charts?.[store] || 0)
+  // Size chart labels are no feed change: always today, without a place in the 15%
+  const plan = planToday(open.filter(batchNeeded), room, appliedOk)
   const inBatch = (a: Alert) => batchNeeded(a) && plan.get(a.id) !== "tomorrow"
   const batchStores = Array.from(new Set(open.map((a) => a.store))).sort((x, y) =>
     open.filter((a) => a.store === y && inBatch(a)).reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
@@ -397,7 +397,7 @@ export function AlertsTab() {
         // bottom of the list, the Numbers tab is in the tab bar
         { label: "Fixes to do", value: loading ? "—" : String(open.length) },
         { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
-        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: "Fit in today's 15% in all stores (size charts fill the room left)" },
+        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: "Fit in today's 15% in all stores (size charts don't count)" },
         { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by itself (drafted in Shopify)` : undefined },
         { label: "Products with metrics", value: loading ? "—" : liveTotal ? `${monitored} of ${liveTotal.toLocaleString("en-GB")} live` : String(monitored), sub: "Sales or ad spend in the last 30 days" },
       ]}
@@ -447,7 +447,7 @@ export function AlertsTab() {
             {batchStores.map((store) => {
               const today = open.filter((a) => a.store === store && inBatch(a))
               // Everything in the batch counts toward the store's 15%, duplicates included (owner, 10 Dec 2026); size charts
-              // aren't feed changes but only fill the room left, so the batch never exceeds the room (owner, 18 Dec 2026)
+              // aren't feed changes and use none of it (owner, 19 Dec 2026)
               const chartsToday = today.filter((a) => actionOf(a) === "chart").length
               const feedToday = today.length - chartsToday
               const dupToday = today.filter((a) => actionOf(a) === "duplicate").length

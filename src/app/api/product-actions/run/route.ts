@@ -21,10 +21,9 @@ export async function GET() {
   const role = await getRole()
   if (role !== "owner" && role !== "coach") return NextResponse.json({ error: "Not allowed" }, { status: 403 })
   const db = getServiceClient()
-  const [runs, changed, chartRows] = await Promise.all([
+  const [runs, changed] = await Promise.all([
     db.from("sync_status").select("key,ran_at,result").like("key", "apply-run:%"),
     db.from("feed_changes").select("store,product_id,title,kind,old_value,new_value,reason,applied_at,created_by").eq("status", "applied").eq("planned_for", amsterdamDay()).order("applied_at", { ascending: false }).limit(1000),
-    db.from("sync_status").select("key,result").like("key", "charts-applied:%"),
   ])
   const now = Date.now()
   const active: RunState[] = []
@@ -41,13 +40,7 @@ export async function GET() {
   }
   const byStore: Record<string, ChangedRow[]> = {}
   for (const c of changed.data || []) (byStore[c.store] ||= []).push({ product_id: c.product_id, title: c.title, kind: c.kind, old_value: c.old_value, new_value: c.new_value, reason: c.reason, applied_at: c.applied_at, by: c.created_by })
-  // Size chart label fixes applied today per store (they aren't feed changes; capped per day in planToday)
-  const charts: Record<string, number> = {}
-  for (const r of chartRows.data || []) {
-    const v = r.result as { day?: string; n?: number } | null
-    if (v?.day === amsterdamDay()) charts[r.key.replace("charts-applied:", "")] = v.n || 0
-  }
-  return NextResponse.json({ runs: active, changed: byStore, charts })
+  return NextResponse.json({ runs: active, changed: byStore })
 }
 
 export async function POST(req: NextRequest) {

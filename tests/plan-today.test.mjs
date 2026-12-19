@@ -1,6 +1,5 @@
 // Today's batch per store on Product Actions (planToday in src/lib/product-alerts.ts). Run: npm test
-// Owner, 18 Dec 2026 ("fix this so it always between how many we have left for feed % change"): W&F showed 9 feed
-// changes, 33 room left and +158 size chart fixes; the batch may never hold more than the room left.
+// Owner, 19 Dec 2026: a size chart label is no feed change, so it never takes a place in the store's 15% and never waits.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { planToday } from "../src/lib/product-alerts.ts"
@@ -10,25 +9,21 @@ const charts = (n, store = "Walsh & Farley") => Array.from({ length: n }, (_, i)
 const room = (left, used = 0) => ({ "Walsh & Farley": { left, used, limit: left + used, draftsLeft: 50, pct: 15 } })
 const count = (plan, prefix) => [...plan.entries()].filter(([id, d]) => id.startsWith(prefix) && d === "today").length
 
-test("size chart fixes fill the room the feed changes leave: 9 feed + 24 charts = 33", () => {
+test("size chart labels all go today and take no place: 9 feed + 158 charts with 33 room", () => {
   const plan = planToday([...charts(158), ...feed(9)], room(33, 10))
   assert.equal(count(plan, "price-up|"), 9)
-  assert.equal(count(plan, "chart|"), 24)
-  assert.equal([...plan.values()].filter((d) => d === "tomorrow").length, 134)
+  assert.equal(count(plan, "chart|"), 158)
 })
 
-test("chart fixes applied today use places too: the batch shrinks, never refills past the room", () => {
-  const plan = planToday([...feed(9), ...charts(158)], room(33, 10), () => 0, () => 20)
-  assert.equal(count(plan, "chart|"), 4)
-})
-
-test("more feed changes than room: no chart today, feed changes fill the room", () => {
-  const plan = planToday([...feed(40), ...charts(5)], room(33))
+test("more feed changes than room: the feed changes stop at the room, the charts still go", () => {
+  const plan = planToday([...charts(5), ...feed(40)], room(33))
   assert.equal(count(plan, "price-up|"), 33)
-  assert.equal(count(plan, "chart|"), 0)
+  assert.equal(count(plan, "chart|"), 5)
 })
 
-test("a store with only chart fixes gets as many as its room; unknown room = none today", () => {
-  assert.equal(count(planToday(charts(50), room(37)), "chart|"), 37)
-  assert.equal(count(planToday(charts(5), {}), "chart|"), 0)
+test("no room left, or room unknown: charts go, feed changes don't", () => {
+  const full = planToday([...feed(3), ...charts(5)], room(0, 49))
+  assert.equal(count(full, "price-up|"), 0)
+  assert.equal(count(full, "chart|"), 5)
+  assert.equal(count(planToday(charts(5), {}), "chart|"), 5)
 })
