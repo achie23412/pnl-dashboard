@@ -2,7 +2,7 @@
 // "fix these via product actions", "make sure the conversion size is always right"). Only what was proven at the source,
 // product by product. Two kinds:
 //   numbers: the product kept the competitor's UK / US / AU number (shoe-size.ts now converts new products by itself)
-//   remove:  sizes the competitor doesn't sell. One store checked, or a shoe that only shows another country's number =
+//   remove:  sizes the competitor doesn't sell. One store checked, or a shoe whose label names another country (US 5) =
 //            optional: in the list, never in the batch by itself.
 // A line is only offered while the live sizes are still the ones that were checked, so it closes by itself.
 // No imports, so the tests can load it.
@@ -30,7 +30,8 @@ const WILSON = uk("wilsoncarter-london.com: UK shop, the foot lengths in its cha
 const MAYFAIR = uk("mayfairandfinch.co.uk: its own size chart says UK")
 const OLIVA = uk("olivamode.com: sells in pounds, 10 of our other shoes from this shop were UK too")
 const hd = (first: string, add: number, why: string): Numbers => ({ first, add, to: "AU", why })
-const cc = (first: string, add: number, why: string): Numbers => ({ first, add, to: "UK", why, optional: true })
+// Says US / AU on the label = true, only another country's number: optional. A plain number = a UK customer gets the wrong size: needed
+const cc = (first: string, add: number, why: string): Numbers => ({ first, add, to: "UK", why, optional: /^(US|AU) /.test(first) })
 const NUMBERS: Record<string, Numbers> = {
   "Helen Downey|16321558085935": hd("AU 2", 2, WILSON),
   "Helen Downey|16321557692719": hd("AU 3.5", 2, WILSON),
@@ -60,7 +61,7 @@ const NUMBERS: Record<string, Numbers> = {
   "Carter & Collins|11772228370759": cc("6", -1, "The numbers are US sizes (our own size chart: 6 is UK 5), without saying so. A UK customer who picks 8 gets a UK 7."),
   "Carter & Collins|11772236955975": cc("4", -2, "The numbers are US sizes (oliverandblake, sells in dollars), without saying so. A UK customer who picks 6 gets a UK 4."),
   "Carter & Collins|11768075977031": cc("5", -2, "The numbers are AU sizes (our own size chart: 5 is UK 3), without saying so. A UK customer who picks 7 gets a UK 5."),
-  "Carter & Collins|11768079024455": cc("3", -2, "The numbers are most likely AU sizes: the shop sells in Australian dollars, its page doesn't say more."),
+  "Carter & Collins|11768079024455": cc("3", -2, "The numbers are AU sizes (stellamelbourne, sells in Australian dollars), without saying so. A UK customer who picks 6 gets a UK 4."),
   "Carter & Collins|11783015596359": cc("US 5", -2, "The sizes say US on a UK store. Same shoe sizes, shown as UK."),
   "Carter & Collins|11772215722311": cc("US 6", -2, "The sizes say US on a UK store. Same shoe sizes, shown as UK."),
   "Carter & Collins|11783013400903": cc("AU 5", -2, "The sizes say AU on a UK store. Same shoe sizes, shown as UK."),
