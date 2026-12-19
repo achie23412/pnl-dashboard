@@ -5,15 +5,20 @@
 // product whose source has no readable chart gets no chart.
 //   GET  ?store=Helen%20Downey&offset=0&limit=3    → preview: the charts it would create, nothing written
 //        &ids=123,456                              → only these products (e.g. drafts the Product Importer gave no chart)
+//   GET  ?store=…&gaps=1                             → every live and draft product with its chart, or none (chart-gaps.ts)
+//   POST { store, read: [{ id, urls: [...] }] }     → the chart each product would get from these competitor pages of the
+//        exact same product (the first page with a readable chart wins); nothing written
 //   POST { store, confirm: true, offset, limit }    → creates the definition if missing, then the charts
 // Products that already have a chart are skipped. Batches keep each call under the 60 s limit.
 import { NextRequest, NextResponse } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
 import { SHOPIFY_STORES } from "@/lib/constants"
+import { getRole } from "@/lib/auth-role"
 import { fetchSourceJson, gql, importedProducts } from "@/lib/variant-images"
+import { chartStates } from "@/lib/chart-gaps"
 import { type Chart, type Item, SIZE, chartType, useMetafield, validate, readChart, ensureDefinition, writeChart } from "@/lib/size-chart"
 
-export const maxDuration = 60
+export const maxDuration = 300
 export const dynamic = "force-dynamic"
 
 // Charts read from the source page in a browser (the size-chart pop-up), as the other stores were done.
@@ -58,6 +63,31 @@ async function one(store: string, p: { id: string; url: string }, client: Anthro
   return { ...base, chart, status: "created" }
 }
 
+// Preview only: each product's chart from the given competitor pages, tried one after the other
+async function readFrom(store: string, list: { id: string; urls: string[] }[]) {
+  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set")
+  const client = new Anthropic()
+  return Promise.all(list.slice(0, 8).map(async (x) => {
+    const id = String(x.id)
+    const tried: string[] = []
+    try {
+      const d = await gql(store, `query($id: ID!) { product(id: $id) { title options { name values } } }`, { id: `gid://shopify/Product/${id}` })
+      const sizes = (d.product?.options as { name: string; values: string[] }[] | undefined)?.find((o) => SIZE.test(o.name.trim()))?.values
+      if (!sizes) return { id, chart: null, tried, error: d.product ? "no size option" : "product not found" }
+      for (const url of (Array.isArray(x.urls) ? x.urls : []).slice(0, 5)) {
+        try {
+          const chart = await readChart(client, String(url), sizes)
+          tried.push(`${new URL(url).hostname}: ${chart ? "chart" : "no chart"}`)
+          if (chart) return { id, title: d.product.title, sizes, chart, url, tried }
+        } catch (e) { tried.push(`${String(url).slice(0, 60)}: ${e instanceof Error ? e.message.slice(0, 80) : String(e)}`) }
+      }
+      return { id, title: d.product.title, sizes, chart: null, tried }
+    } catch (e) {
+      return { id, chart: null, tried, error: e instanceof Error ? e.message : String(e) }
+    }
+  }))
+}
+
 async function run(store: string, offset: number, limit: number, write: boolean, ids?: Set<string>) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set")
   const definition = write && !useMetafield(store) ? await ensureDefinition(store) : undefined
@@ -87,6 +117,10 @@ export async function GET(req: NextRequest) {
   try {
     const q = req.nextUrl.searchParams
     const p = params(q.get("store"), q.get("offset"), q.get("limit"))
+    if (q.get("gaps")) {
+      if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+      return NextResponse.json({ store: p.store, ...(await chartStates(p.store)) })
+    }
     // list=1: every imported product with its source link (no AI, no Shopify calls)
     if (q.get("list") === "1") return NextResponse.json({ products: await importedProducts(p.store) })
     const ids = q.get("ids") ? new Set(String(q.get("ids")).split(",").map((x) => x.trim().split("/").pop() || "").filter(Boolean)) : undefined
@@ -99,6 +133,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}))
+    if (Array.isArray(body.read)) {
+      if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+      return NextResponse.json({ results: await readFrom(params(body.store, 0, 1).store, body.read) })
+    }
     if (body.confirm !== true) return NextResponse.json({ error: "Send confirm: true to write. GET is the preview." }, { status: 400 })
     const p = params(body.store, body.offset, body.limit)
     if (Array.isArray(body.charts)) return NextResponse.json(await saveCharts(p.store, body.charts))
