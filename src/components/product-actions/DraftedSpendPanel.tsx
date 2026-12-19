@@ -20,7 +20,7 @@ export function DraftedSpendPanel() {
   if (!res || (!res.error && !res.products.length)) return null
   const list = res.products
   return (
-    <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--bg-elevated)", border: "1px solid color-mix(in srgb, var(--red) 45%, transparent)" }}>
+    <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--card)", border: "1px solid color-mix(in srgb, var(--red) 45%, transparent)" }}>
       <div className="text-[13px] font-semibold" style={{ color: list.length ? "var(--red)" : "var(--text)" }}>Google still spends on drafted products</div>
       {res.error ? (
         <div className="text-[12px] mt-1" style={{ color: "var(--text-dim)" }}>Couldn&apos;t check: {res.error}</div>

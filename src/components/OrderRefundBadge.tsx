@@ -40,7 +40,7 @@ export function OrderRefundBadge({ store, order }: { store?: string | null; orde
   const state = st.every((s) => s === "refunded")
     ? { icon: "✓", color: "var(--green)", text: "refunded in Shopify" }
     : st.some((s) => s === "pending") || list.some((r) => r.refund_confirmed_by)
-      ? { icon: "⏳", color: "#e5a13a", text: "refund pending / being verified" }
+      ? { icon: "⏳", color: "#ff9f0a", text: "refund pending / being verified" }
       : st.some((s) => s === "not_refunded" || s === "partial")
         ? { icon: "✗", color: "var(--red)", text: "still to refund" }
         : { icon: "…", color: "var(--text-dim)", text: "being checked in Shopify" }
@@ -51,7 +51,7 @@ export function OrderRefundBadge({ store, order }: { store?: string | null; orde
       href={`/refunds?${q.toString()}`}
       onClick={(e) => e.stopPropagation()}
       title={`${list.length} refund${list.length !== 1 ? "s" : ""} logged · ${money(total, list[0].currency)} · ${state.text}. Click to open.`}
-      className="inline-flex items-center gap-0.5 ml-1.5 px-1 rounded text-[11.5px] whitespace-nowrap align-middle hover:underline"
+      className="inline-flex items-center gap-0.5 ml-1.5 px-1 rounded text-[10.5px] whitespace-nowrap align-middle hover:underline"
       style={{ background: "rgba(118,118,128,0.18)", color: state.color }}
     >
       ↩ {money(total, list[0].currency)} {state.icon}

@@ -17,7 +17,7 @@ const METRICS: { key: TrendMetric; label: string; good: "up" | "down" }[] = [
 
 const eur = (n: number, dec = 0) =>
   `${n < 0 ? "−" : ""}€${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec })}`
-const short = (n: number) => `${n < 0 ? "−" : ""}€${Math.abs(n) >= 1000 ? `${(Math.abs(n) / 1000).toFixed(1)}k` : Math.round(Math.abs(n))}`
+const short = (n: number) => `${n < 0 ? "−" : ""}€${Math.abs(n) >= 1000 ? `${(Math.abs(n) / 1000).toFixed(1)}K` : Math.round(Math.abs(n))}`
 const dayLabel = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })
 
 function eachDay(from: string, to: string): string[] {
@@ -75,12 +75,12 @@ export function TrendCard({
   const cmpTotal = days.filter((d) => d.date <= cmpTo).reduce((a, d) => a + d[metric], 0)
   const prevTotal = prevDays.reduce((a, d) => a + d[metric], 0)
   const pct = showPrev && prevTotal !== 0 ? ((cmpTotal - prevTotal) / Math.abs(prevTotal)) * 100 : null
-  const color = metric === "profit" ? (total >= 0 ? "#4cc38a" : "#f2555a") : metric === "spend" ? "#b08d1e" : "#4f8fe6"
+  const color = metric === "profit" ? (total >= 0 ? "#30d158" : "#ff453a") : metric === "spend" ? "#ff6482" : "#0a84ff"
   const last = data.length - 1
   const split = splits[metric]
 
   const tabs = (
-    <div className="inline-flex gap-0.5 p-[3px] rounded-[10px]" style={{ background: "var(--bg-elevated)" }} role="tablist" aria-label="Number on the chart">
+    <div className="inline-flex gap-0.5 p-[3px] rounded-full" style={{ background: "rgba(118,118,128,0.24)" }} role="tablist" aria-label="Number on the chart">
       {METRICS.map((x) => (
         <button
           key={x.key}
@@ -88,8 +88,8 @@ export function TrendCard({
           role="tab"
           aria-selected={metric === x.key}
           onClick={() => setMetric(x.key)}
-          className="px-3 py-[5px] rounded-[7px] text-[12.5px] font-medium transition-colors duration-150"
-          style={{ background: metric === x.key ? "var(--text)" : "transparent", color: metric === x.key ? "var(--bg)" : "var(--text-muted)" }}
+          className="px-3 py-[5px] rounded-full text-[12.5px] font-medium transition-colors duration-150"
+          style={{ background: metric === x.key ? "rgba(255,255,255,0.92)" : "transparent", color: metric === x.key ? "#0b0b0d" : "var(--text-muted)" }}
         >
           {x.label}
         </button>
@@ -105,7 +105,7 @@ export function TrendCard({
           <Change pct={pct} good={m.good} />
           {pct !== null && <span className="text-[12px]" style={{ color: "var(--text-dim)" }}>{cmpLabel}</span>}
           {extra[metric] && (
-            <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>
+            <span className="text-[11.5px] font-medium px-2 py-[3px] rounded-full" style={{ background: "rgba(48,209,88,0.12)", color: "var(--green)" }}>
               {extra[metric]}
             </span>
           )}
@@ -117,16 +117,16 @@ export function TrendCard({
           <ComposedChart data={data} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={color} stopOpacity={0.12} />
+                <stop offset="0%" stopColor={color} stopOpacity={0.28} />
                 <stop offset="100%" stopColor={color} stopOpacity={0} />
               </linearGradient>
             </defs>
             <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-            <XAxis dataKey="date" tickFormatter={dayLabel} tick={{ fontSize: 11, fill: "#85858b" }} axisLine={false} tickLine={false} minTickGap={28} />
-            <YAxis tickFormatter={short} tick={{ fontSize: 11, fill: "#85858b" }} axisLine={false} tickLine={false} width={52} />
+            <XAxis dataKey="date" tickFormatter={dayLabel} tick={{ fontSize: 11, fill: "rgba(235,235,245,0.35)" }} axisLine={false} tickLine={false} minTickGap={28} />
+            <YAxis tickFormatter={short} tick={{ fontSize: 11, fill: "rgba(235,235,245,0.35)" }} axisLine={false} tickLine={false} width={52} />
             <Tooltip
               cursor={{ stroke: "rgba(255,255,255,0.15)" }}
-              contentStyle={{ background: "#232325", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, fontSize: 12, padding: "8px 12px" }}
+              contentStyle={{ background: "rgba(28,28,30,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, fontSize: 12, padding: "8px 12px" }}
               labelStyle={{ color: "rgba(235,235,245,0.6)", marginBottom: 4 }}
               labelFormatter={(d: string) => dayLabel(d)}
               formatter={(v: number, name: string, p: { payload?: { prevDate?: string | null } }) =>
@@ -147,7 +147,8 @@ export function TrendCard({
               dot={(p: { index?: number; cx?: number; cy?: number }) =>
                 p.index === last && p.cx != null && p.cy != null ? (
                   <g key="live">
-                    <circle cx={p.cx} cy={p.cy} r={4} fill={color} stroke="#19191b" strokeWidth={2} />
+                    <circle cx={p.cx} cy={p.cy} r={9} fill={color} opacity={0.22} />
+                    <circle cx={p.cx} cy={p.cy} r={4} fill={color} stroke="#0b0b0d" strokeWidth={1.5} />
                   </g>
                 ) : (
                   <g key={`d${p.index}`} />
@@ -160,7 +161,7 @@ export function TrendCard({
 
       {split.items.length > 0 && (
         <div className="mt-4 pt-4" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-          <div className="text-[13px] mb-3" style={{ color: "var(--text-muted)" }}>{split.title}</div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] mb-3" style={{ color: "var(--text-dim)" }}>{split.title}</div>
           <div className="grid gap-std" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
             {split.items.map((it) => (
               <div key={it.label} className="min-w-0">

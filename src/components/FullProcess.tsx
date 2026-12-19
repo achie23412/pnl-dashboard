@@ -160,19 +160,19 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
   const count = (st: string, s: ItemState[]) => (run?.items || []).filter((i) => i.store === st && s.includes(i.state)).length
   const problems = (run?.items || []).filter((i) => i.state === "error" || i.state === "needs_check" || i.state === "approved")
   const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
-  const chip = (on: boolean) => ({ background: on ? "rgba(79,143,230,0.25)" : "rgba(255,255,255,0.04)", color: on ? "#cfe0f7" : "var(--text-dim)", border: `1px solid ${on ? "rgba(79,143,230,0.5)" : "rgba(255,255,255,0.08)"}` })
+  const chip = (on: boolean) => ({ background: on ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.04)", color: on ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${on ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` })
   const showRun = run && (active || planning || (run.id !== hidden && run.finished_at && Date.now() - Date.parse(run.finished_at) < 24 * 3_600_000))
 
   return (
-    <div ref={box0} className="glass rounded-2xl p-4 mb-4 scroll-mt-4">
+    <div ref={box0} className="glass rounded-2xl p-4 mb-4 scroll-mt-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-2">
           <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Full process: steps 3 to 7</div>
           <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Picks, writes, checks and drafts new products for every store you tick. Nothing goes live until you Put live below.</div>
         </div>
         <span className="flex-1" />
-        {!active && !planning && <button onClick={() => setOpen(!open)} className="text-[12.5px]" style={{ color: "#85b3ee" }}>{open ? "Hide" : "Open"}</button>}
-        {active && !planning && <button onClick={stop} className="text-[12px] px-2.5 py-1 rounded-md" style={{ color: "#e5a13a", border: "1px solid rgba(229,161,58,0.4)" }} title="Stops after the listings being written now; drafts already made stay">Stop</button>}
+        {!active && !planning && <button onClick={() => setOpen(!open)} className="text-[12.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</button>}
+        {active && !planning && <button onClick={stop} className="text-[12px] px-2.5 py-1 rounded-md" style={{ color: "#ff9f0a", border: "1px solid rgba(255,159,10,0.4)" }} title="Stops after the listings being written now; drafts already made stay">Stop</button>}
       </div>
 
       {open && !active && !planning && (
@@ -183,7 +183,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           ))}
           <span className="ml-2" style={{ color: "var(--text-dim)" }}>Batches:</span>
           {BATCHES.map((n) => <button key={n} onClick={() => setBatches(n)} className="px-2.5 py-1 rounded-md font-semibold" style={chip(batches === n)}>{n}</button>)}
-          <button onClick={() => start(false)} disabled={!stores.length || !coming} title={coming ? undefined : "Loading the store counts…"} className="ml-auto px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "var(--accent)", color: "#fff" }}>
+          <button onClick={() => start(false)} disabled={!stores.length || !coming} title={coming ? undefined : "Loading the store counts…"} className="ml-auto px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
             Run the full process
           </button>
           {/* What each store gets: always ends on a round 10/20/30 (coming → coming + new) */}
@@ -194,12 +194,12 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
             <div className="basis-full flex flex-wrap items-center gap-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
               <span>Round up only:</span>
               <span>{toRound.length ? toRound.map((st) => `${st} +${newFor(st, true)} (${coming[st]} → ${coming[st] + (newFor(st, true) || 0)})`).join(" · ") : "every ticked store is already on a round 10"}</span>
-              <button onClick={() => start(true)} disabled={!toRound.length} className="px-3 py-1 rounded-md font-semibold disabled:opacity-40" style={{ color: "#85b3ee", border: "1px solid rgba(133,179,238,0.4)" }} title="Only fills each store's last half-full day, so it's on a round 10/20/30">Round up</button>
+              <button onClick={() => start(true)} disabled={!toRound.length} className="px-3 py-1 rounded-md font-semibold disabled:opacity-40" style={{ color: "#64b5ff", border: "1px solid rgba(100,181,255,0.4)" }} title="Only fills each store's last half-full day, so it's on a round 10/20/30">Round up</button>
             </div>
           )}
         </div>
       )}
-      {err && <div className="rounded-lg px-3 py-2 mt-2 text-[12.5px]" style={{ background: "rgba(242,85,90,0.1)", color: "#f2555a" }}>{err}</div>}
+      {err && <div className="rounded-lg px-3 py-2 mt-2 text-[12.5px]" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
 
       {showRun && run && (() => {
         const made = run.items.filter((i) => i.state === "draft").length
@@ -209,18 +209,18 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
         const at = (iso?: string) => new Date(iso || run.started_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
         const perStore = run.stores.map((st) => `${st} ${count(st, ["draft"])}`).join(" · ")
         // One status line that says plainly where it is: planning, running, done (with what it made), nothing made, stopped
-        const s = planning ? { tone: "#85b3ee", tag: "Planning", text: `${planning} Keep this page open until it says Running (about a minute per store).` }
-          : run.phase === "planning" ? { tone: "#85b3ee", tag: "Planning", text: "Planning in another tab or window." }
-          : run.phase === "working" ? { tone: "#85b3ee", tag: "Running", text: `${made} of ${total} drafts made, ${left} still being written and checked (${perStore}). It runs on the server: you can close this page.` }
-          : run.phase === "stopped" ? { tone: "#a1a1a6", tag: "Stopped", text: `Stopped at ${at(run.finished_at)}: ${made} drafts made. The rest stays on the Product Importer.` }
-          : made > 0 ? { tone: "#4cc38a", tag: "Done", text: `Finished at ${at(run.finished_at)}: ${made} new Shopify draft${made === 1 ? "" : "s"} made (${perStore})${look ? `, ${look} need a look (below)` : ""}.${run.sheet?.added ? ` ${run.sheet.added} put in USAdrop's quote sheet.` : ""} Next: Put live in the store cards below, 10 a day.` }
-          : { tone: "#e5a13a", tag: "Done, nothing made", text: `Finished at ${at(run.finished_at)}, but no new drafts were made: see each store below.${total ? "" : " Run it again to make new products."}` }
+        const s = planning ? { tone: "#64b5ff", tag: "Planning", text: `${planning} Keep this page open until it says Running (about a minute per store).` }
+          : run.phase === "planning" ? { tone: "#64b5ff", tag: "Planning", text: "Planning in another tab or window." }
+          : run.phase === "working" ? { tone: "#64b5ff", tag: "Running", text: `${made} of ${total} drafts made, ${left} still being written and checked (${perStore}). It runs on the server: you can close this page.` }
+          : run.phase === "stopped" ? { tone: "#98989d", tag: "Stopped", text: `Stopped at ${at(run.finished_at)}: ${made} drafts made. The rest stays on the Product Importer.` }
+          : made > 0 ? { tone: "#30d158", tag: "Done", text: `Finished at ${at(run.finished_at)}: ${made} new Shopify draft${made === 1 ? "" : "s"} made (${perStore})${look ? `, ${look} need a look (below)` : ""}.${run.sheet?.added ? ` ${run.sheet.added} put in USAdrop's quote sheet.` : ""} Next: Put live in the store cards below, 10 a day.` }
+          : { tone: "#ff9f0a", tag: "Done, nothing made", text: `Finished at ${at(run.finished_at)}, but no new drafts were made: see each store below.${total ? "" : " Run it again to make new products."}` }
         return (
           <div className="mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
-            <div className="flex flex-wrap items-start gap-2 rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
-              <span className="px-2 py-0.5 rounded-md text-[11.5px] font-semibold whitespace-nowrap" style={{ background: `${s.tone}33`, color: s.tone }}>{s.tag}</span>
-              <span className="flex-1 min-w-[240px]">{s.text}{run.sheet?.error ? <span style={{ color: "#e5a13a" }}> USAdrop&apos;s sheet: {run.sheet.error}</span> : null}</span>
-              {!active && !planning && <button onClick={() => { try { localStorage.setItem("fullprocess-hidden", run.id) } catch { /* private mode */ } setHidden(run.id) }} className="text-[11.5px]" style={{ color: "#85b3ee" }}>Hide result</button>}
+            <div className="flex flex-wrap items-start gap-2 rounded-lg px-3 py-2 mb-2" style={{ background: `${s.tone}14`, border: `1px solid ${s.tone}55` }}>
+              <span className="px-2 py-0.5 rounded-md text-[11.5px] font-bold whitespace-nowrap" style={{ background: `${s.tone}33`, color: s.tone }}>{s.tag}</span>
+              <span className="flex-1 min-w-[240px]">{s.text}{run.sheet?.error ? <span style={{ color: "#ff9f0a" }}> USAdrop&apos;s sheet: {run.sheet.error}</span> : null}</span>
+              {!active && !planning && <button onClick={() => { try { localStorage.setItem("fullprocess-hidden", run.id) } catch { /* private mode */ } setHidden(run.id) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Hide result</button>}
             </div>
             <div className="grid gap-2 md:grid-cols-4">
               {run.stores.map((st) => {
@@ -232,18 +232,18 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
                   <div key={st} className="rounded-lg p-3" style={box}>
                     <div className="font-semibold">{st}</div>
                     {!p ? <div style={{ color: "var(--text-dim)" }}>{planning ? "waiting to be planned" : "not planned"}</div>
-                      : p.error ? <div style={{ color: "#f2555a" }}>Not done: {p.error}</div>
-                      : !n ? <div style={{ color: p.wanted === 0 ? "var(--text-dim)" : "#e5a13a" }}>{p.note || "Nothing new made."}</div>
+                      : p.error ? <div style={{ color: "#ff453a" }}>Not done: {p.error}</div>
+                      : !n ? <div style={{ color: p.wanted === 0 ? "var(--text-dim)" : "#ff9f0a" }}>{p.note || "Nothing new made."}</div>
                       : <>
-                        <div className="text-[18px] font-semibold" style={{ color: doneStore ? "#4cc38a" : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? ": done" : ""}</span></div>
+                        <div className="text-[18px] font-bold" style={{ color: doneStore ? "#30d158" : "var(--text)" }}>{d} <span className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>of {n} new drafts made{doneStore ? ": done" : ""}</span></div>
                         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
                           {p.waiting ? `${p.waiting} were already waiting` : ""}
                           {count(st, ["writing"]) ? `${count(st, ["writing"])} being written · ` : ""}{count(st, ["waiting"]) ? `${count(st, ["waiting"])} in the queue · ` : ""}
-                          {count(st, ["needs_check"]) ? <span style={{ color: "#e5a13a" }}>{count(st, ["needs_check"])} to check · </span> : null}
-                          {count(st, ["approved"]) ? <span style={{ color: "#e0b94a" }}>{count(st, ["approved"])} approved, no draft yet · </span> : null}
-                          {count(st, ["error"]) ? <span style={{ color: "#f2555a" }}>{count(st, ["error"])} failed</span> : null}
+                          {count(st, ["needs_check"]) ? <span style={{ color: "#ff9f0a" }}>{count(st, ["needs_check"])} to check · </span> : null}
+                          {count(st, ["approved"]) ? <span style={{ color: "#facc15" }}>{count(st, ["approved"])} approved, no draft yet · </span> : null}
+                          {count(st, ["error"]) ? <span style={{ color: "#ff453a" }}>{count(st, ["error"])} failed</span> : null}
                         </div>
-                        {p.wanted && n < p.wanted ? <div className="text-[11.5px] mt-0.5" style={{ color: "#e5a13a" }}>{n} of {p.wanted} wanted: {p.note || "not enough strong candidates"}</div> : null}
+                        {p.wanted && n < p.wanted ? <div className="text-[11.5px] mt-0.5" style={{ color: "#ff9f0a" }}>{n} of {p.wanted} wanted: {p.note || "not enough strong candidates"}</div> : null}
                       </>}
                   </div>
                 )
@@ -251,11 +251,11 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
             </div>
           {problems.length > 0 && (
             <details className="mt-2">
-              <summary className="cursor-pointer text-[12px]" style={{ color: "#e5a13a" }}>{problems.length} need{problems.length === 1 ? "s" : ""} a look</summary>
+              <summary className="cursor-pointer text-[12px]" style={{ color: "#ff9f0a" }}>{problems.length} need{problems.length === 1 ? "s" : ""} a look</summary>
               <div className="mt-1 space-y-0.5 text-[12px]">
                 {problems.map((i) => (
-                  <div key={`${i.store}|${i.opp_id}`}><span style={{ color: "var(--text-dim)" }}>{storeLabel(i.store)} · </span>{i.title.slice(0, 70)}: <span style={{ color: i.state === "error" ? "#f2555a" : "#e0b94a" }}>{i.note || i.state}</span>
-                    {i.state === "needs_check" && <a href="/product-importer" className="ml-1" style={{ color: "#85b3ee" }}>open →</a>}</div>
+                  <div key={`${i.store}|${i.opp_id}`}><span style={{ color: "var(--text-dim)" }}>{storeLabel(i.store)} · </span>{i.title.slice(0, 70)}: <span style={{ color: i.state === "error" ? "#ff453a" : "#facc15" }}>{i.note || i.state}</span>
+                    {i.state === "needs_check" && <a href="/product-importer" className="ml-1" style={{ color: "#64b5ff" }}>open →</a>}</div>
                 ))}
               </div>
             </details>

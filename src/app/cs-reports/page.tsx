@@ -271,13 +271,13 @@ export default function CSReportsPage() {
             <div className="flex items-end gap-2 h-[110px]">
               {weeks.map((w) => (
                 <div key={w.label} className="flex-1 flex flex-col items-center gap-1">
-                  <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-muted)" }}>{w.n || ""}</span>
+                  <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-muted)" }}>{w.n || ""}</span>
                   <div className="w-full rounded-t flex flex-col justify-end overflow-hidden" style={{ height: `${(w.n / maxWeek) * 70}px` }}>
                     <div style={{ height: `${w.n ? (w.unlogged / w.n) * 100 : 0}%`, background: "#8e8e93" }} />
                     <div style={{ height: `${w.n ? ((w.n - w.unlogged - w.kept) / w.n) * 100 : 0}%`, background: "#b4505a" }} />
                     <div style={{ height: `${w.n ? (w.kept / w.n) * 100 : 0}%`, background: "#3fae6a" }} />
                   </div>
-                  <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{w.label}</span>
+                  <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{w.label}</span>
                 </div>
               ))}
             </div>

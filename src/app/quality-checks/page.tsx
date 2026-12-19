@@ -231,8 +231,8 @@ export default function QualityChecksPage() {
         {/* Row above the list: its tabs on the left, the tool for the whole list on the right (owner, 17 Dec 2026) */}
         <div className="flex flex-wrap items-center gap-1.5 px-4 pb-3">
           {STAGE_TABS.map((t) => (
-            <button key={t.value} onClick={() => setQcTab(t.value)} className="text-[11.5px] px-2 py-[2px] rounded-md"
-              style={{ background: qcTab === t.value ? "rgba(133,179,238,0.18)" : "transparent", color: qcTab === t.value ? "#85b3ee" : "var(--text-dim)" }}>
+            <button key={t.value} onClick={() => setQcTab(t.value)} className="text-[11.5px] px-2 py-[2px] rounded-full"
+              style={{ background: qcTab === t.value ? "rgba(100,181,255,0.18)" : "transparent", color: qcTab === t.value ? "#64b5ff" : "var(--text-dim)" }}>
               {t.label} ({qcCount(t.stages)})
             </button>
           ))}
@@ -240,8 +240,8 @@ export default function QualityChecksPage() {
             <Button onClick={sendToSlack} disabled={sending || !qcTodo.length}>{sending ? "Sending…" : "Send next 8 now"}</Button>
           </div>
         </div>
-        {qcErr && <div className="px-4 pb-2 text-[12px]" style={{ color: "var(--amber, #e0b94a)" }}>Some stores didn&apos;t load: {qcErr}</div>}
-        {slackNote && <div className="px-4 pb-2 text-[12px]" style={{ color: "var(--amber, #e0b94a)" }}>{slackNote}</div>}
+        {qcErr && <div className="px-4 pb-2 text-[12px]" style={{ color: "var(--amber, #ffb340)" }}>Some stores didn&apos;t load: {qcErr}</div>}
+        {slackNote && <div className="px-4 pb-2 text-[12px]" style={{ color: "var(--amber, #ffb340)" }}>{slackNote}</div>}
         {!qc && !qcErr && <div className="px-4 pb-4"><Loading>Counting sales per product in Shopify…</Loading></div>}
         {qc && qcShown.length === 0 && <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing in this tab.</div>}
         {qc && qcShown.length > 0 && (
@@ -255,13 +255,13 @@ export default function QualityChecksPage() {
                   const cur = r.flag?.status || "open"
                   return (
                     <tr key={`${r.store}${r.product_id}`} style={ROW_BORDER} className="row-hover">
-                      <td className={TD}><ProductLink store={r.store} name={r.title} productId={r.product_id.startsWith("title:") ? undefined : r.product_id} maxWidth={280} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
+                      <td className={TD}><ProductLink store={r.store} name={r.title} productId={r.product_id.startsWith("title:") ? undefined : r.product_id} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
                       <td className={`${TD} text-right tabular-nums`}>{r.orders}</td>
                       <td className={TD} style={{ color: "var(--text-muted)" }}>{r.fifth_order || "—"}</td>
                       <td className={TD}><Badge tone={r.st.tone}>{r.st.label}</Badge></td>
                       <td className={TD} style={{ color: "var(--text-muted)" }}>
                         <div className="text-[11.5px] max-w-[340px] whitespace-normal">{r.st.detail}</div>
-                        {r.st.link && <a href={r.st.link} target="_blank" rel="noreferrer" className="text-[11.5px] hover:underline" style={{ color: "#85b3ee" }}>Open thread in Slack ↗</a>}
+                        {r.st.link && <a href={r.st.link} target="_blank" rel="noreferrer" className="text-[11.5px] hover:underline" style={{ color: "#64b5ff" }}>Open thread in Slack ↗</a>}
                       </td>
                       <td className={TD}>
                         <span className="inline-flex gap-1.5">
@@ -306,7 +306,7 @@ export default function QualityChecksPage() {
                 {shown.map((r) => (
                   <Fragment key={r.key}>
                     <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => { setOpen(open === r.key ? null : r.key); setNoteDraft(r.flag?.note || "") }}>
-                      <td className={TD}><ProductLink store={r.store} name={r.product} productId={r.productId} maxWidth={280} /><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
+                      <td className={TD}><ProductLink store={r.store} name={r.product} productId={r.productId} maxWidth={280} /><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(r.store)}</div></td>
                       <td className={`${TD} text-right tabular-nums`}>{r.sold || "—"}</td>
                       <td className={`${TD} text-right tabular-nums`}>{r.quality}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: r.level === "flag" ? "var(--red)" : r.level === "watch" ? "var(--orange)" : "var(--text-muted)" }}>{r.rate != null ? `${(r.rate * 100).toFixed(1)}%` : "—"}</td>

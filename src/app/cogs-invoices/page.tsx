@@ -368,7 +368,7 @@ export default function CogsInvoicesPage() {
                         <>
                           {usd(inv.charged_quoted_lines)}
                           {Math.abs(inv.charged_quoted_lines - inv.amount) > 0.01 && (
-                            <div className="text-[11.5px] font-normal" style={{ color: "var(--text-dim)" }}>
+                            <div className="text-[10.5px] font-normal" style={{ color: "var(--text-dim)" }}>
                               of {usd(inv.amount)} invoice
                             </div>
                           )}

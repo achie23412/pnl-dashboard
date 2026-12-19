@@ -85,7 +85,7 @@ export function ImportJobActions({ job, onDone }: { job: ImportJob; onDone: (mes
   return (
     <div className="space-y-2">
       {job.status === "failed" && job.error && (
-        <div className="text-[11.5px] rounded-md px-2 py-1" style={{ background: "rgba(242,85,90,0.1)", color: "var(--red)" }}>
+        <div className="text-[11.5px] rounded-md px-2 py-1" style={{ background: "rgba(255,69,58,0.1)", color: "var(--red)" }}>
           Last attempt failed ({job.attempts}×): {job.error}
         </div>
       )}

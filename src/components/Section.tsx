@@ -9,7 +9,7 @@ export function More({ label = "How it works", children, className = "" }: { lab
   const [open, setOpen] = useState(false)
   return (
     <div className={`text-[11.5px] ${className}`}>
-      <button type="button" onClick={() => setOpen(!open)} className="hover:underline" style={{ color: "#85b3ee" }} aria-expanded={open}>
+      <button type="button" onClick={() => setOpen(!open)} className="hover:underline" style={{ color: "#64b5ff" }} aria-expanded={open}>
         {open ? "Hide" : `ⓘ ${label}`}
       </button>
       {open && <div className="mt-1.5 space-y-1 leading-relaxed max-w-4xl" style={{ color: "var(--text-dim)" }}>{children}</div>}
@@ -49,7 +49,7 @@ export function SelectionBar({ left, count, children, className = "mb-3" }: { le
     <div className={`rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 text-[12.5px] ${className}`} style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", color: "var(--text)" }}>
       {left}
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        <span style={{ color: count ? "#cfe0f7" : "var(--text-dim)" }}>{count} selected</span>
+        <span style={{ color: count ? "#cfe6ff" : "var(--text-dim)" }}>{count} selected</span>
         {children}
       </div>
     </div>

@@ -10,7 +10,7 @@ const QUICK = [
 
 export function RangeButtons({ preset, onChange }: { preset: string; onChange: (p: string) => void }) {
   return (
-    <div className="inline-flex gap-0.5 p-[3px] rounded-[10px]" style={{ background: "var(--bg-elevated)" }} role="group" aria-label="Date range">
+    <div className="inline-flex gap-0.5 p-[3px] rounded-full" style={{ background: "rgba(118,118,128,0.24)" }} role="group" aria-label="Date range">
       {QUICK.map((q) => {
         const on = preset === q.value
         return (
@@ -19,8 +19,8 @@ export function RangeButtons({ preset, onChange }: { preset: string; onChange: (
             type="button"
             onClick={() => onChange(q.value)}
             aria-pressed={on}
-            className="px-3 py-[5px] rounded-lg text-[12.5px] font-medium tabular-nums transition-colors duration-150"
-            style={{ background: on ? "var(--text)" : "transparent", color: on ? "var(--bg)" : "var(--text-muted)" }}
+            className="px-3 py-[5px] rounded-full text-[12.5px] font-medium tabular-nums transition-colors duration-150"
+            style={{ background: on ? "rgba(255,255,255,0.92)" : "transparent", color: on ? "#0b0b0d" : "var(--text-muted)" }}
           >
             {q.label}
           </button>

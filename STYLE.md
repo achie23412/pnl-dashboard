@@ -2,17 +2,11 @@
 
 One look, one way of working, one voice on every page.
 
-## Look (owner, 19 Dec 2026: "unslop": it must not look AI-made)
-- One grey ramp (page #111112, card #19191b, raised #232325), one blue, and colour only where it says something: red = act,
-  amber = check, green = good. Costs, counts and normal values are plain text. Use the variables in `globals.css`, no new hex.
-- No gradients, glows, blur, hover-lift, coloured boxes around a message, or tiles behind icons. A card is a lighter grey
-  with a thin line.
-- Never capital-letter labels; sentence case, 12px or bigger. Weights 400 and 500, 600 only inside dense lists.
-- Corners: card 16, button and field 8, tag 6. Round only for dots, switches and avatars.
-- One light card in the whole dashboard: net profit on Home. Don't add a second one.
-- Charts: `STORE_COLORS` / `CHANNEL_COLORS` only (checked for colour-blind readers), no vertical grid lines, dates as
-  "19 Dec". Show the store name with `storeLabel()` ("Lumé", not "LUMEGLASSES").
-- The rules come from the free "unslop" skill by Damir Sokolovsky (@heydamir, CC BY 4.0), applied to our own pages.
+## Look (owner, 19 Dec 2026: "this from before was way better")
+- The look stays: near-black page with a soft blue light, rounded glass cards, the light-blue net profit card, tinted change
+  pills, coloured numbers (ROAS and refund rate green, COGS orange), and the menu with the D tile, blue icons, blue active row
+  and the stores / updates box. A flat grey version was tried on 19 Dec and turned down: don't restyle without showing it first.
+- New parts use the same blocks and colours. Show store names with `storeLabel()` ("Lumé", not "LUMEGLASSES").
 
 ## Page layout
 - Page title = the sidebar label exactly; breadcrumb = "Section → Title" (e.g. "Finance → COGS Invoices").
@@ -51,7 +45,7 @@ One look, one way of working, one voice on every page.
 - Tables: `TH` / `TD` / `ROW_BORDER` from `ui.tsx`. Numbers right-aligned with `tabular-nums`.
 
 ## Voice
-- Plain, short English. Sentence case everywhere except page titles (those match the sidebar) ("Price suggestions", not "PRICE SUGGESTIONS" or "Price Suggestions" in body text).
+- Plain, short English. Sentence case everywhere except page titles (those match the sidebar) ("Price suggestions", not "PRICE SUGGESTIONS" or "Price Suggestions" in body text). Small uppercase labels only via `SectionLabel` / `TH`.
 - No emoji in the UI.
 - Say what it means and what to do: "3 products below breakeven. Lower the bid or draft them." not "Warning!!".
 - Errors: "Couldn't load <what>: <reason>." plus the fix if we know it.

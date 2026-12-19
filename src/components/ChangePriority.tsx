@@ -41,7 +41,7 @@ export function PriorityCell({ rank, p, when }: { rank: number; p: Priority; whe
     <div className="inline-flex items-center gap-1.5 whitespace-nowrap" title={`Why #${rank}:\n• ${p.reasons.join("\n• ")}`}>
       <span
         className="inline-flex items-center justify-center rounded-full text-[11px] font-semibold tabular-nums"
-        style={{ minWidth: 26, height: 20, padding: "0 6px", background: top ? "rgba(79,143,230,0.2)" : "rgba(255,255,255,0.06)", color: top ? "#85b3ee" : "var(--text-muted)", border: `1px solid ${top ? "rgba(79,143,230,0.45)" : "rgba(255,255,255,0.1)"}` }}
+        style={{ minWidth: 26, height: 20, padding: "0 6px", background: top ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.06)", color: top ? "#4da3ff" : "var(--text-muted)", border: `1px solid ${top ? "rgba(10,132,255,0.45)" : "rgba(255,255,255,0.1)"}` }}
       >
         #{rank}
       </span>
@@ -49,7 +49,7 @@ export function PriorityCell({ rank, p, when }: { rank: number; p: Priority; whe
       {p.trend === "worse" && <span className="text-[11px]" style={{ color: "var(--red)" }} title="Getting worse (7 days vs 30 days)">▼</span>}
       {p.trend === "better" && <span className="text-[11px]" style={{ color: "var(--green)" }} title="Improving (7 days vs 30 days)">▲</span>}
       {when && (
-        <span className="text-[11.5px] px-1.5 py-[1px] rounded-md" style={when === "today" ? { background: "rgba(76,195,138,0.14)", color: "var(--green)" } : { background: "rgba(229,161,58,0.12)", color: "var(--orange)" }}>
+        <span className="text-[10.5px] px-1.5 py-[1px] rounded-full" style={when === "today" ? { background: "rgba(48,209,88,0.14)", color: "var(--green)" } : { background: "rgba(255,159,10,0.12)", color: "var(--orange)" }}>
           {when === "today" ? "Today" : "Tomorrow"}
         </span>
       )}

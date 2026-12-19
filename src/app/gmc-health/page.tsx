@@ -312,7 +312,7 @@ export default function GmcHealthPage() {
                   {preview.before && <div><div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>{preview.generated ? "Your photo (source)" : "Now (disapproved)"}</div><img src={preview.before} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>}
                   <div><div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>New photo for Google</div><img src={preview.after} alt="" className="w-full max-h-[55vh] object-contain rounded-md" style={{ background: "#fff" }} /></div>
                 </div>
-                <div className="text-[11.5px] mt-2" style={{ color: "var(--text-dim)" }}>When you apply: we check for text, logos and watermarks, save it as &quot;{fileFor(preview.r, preview.title)}&quot; and put it on every variant of this colour. The flagged photo is deleted and Google checks again.</div>
+                <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>When you apply: we check for text, logos and watermarks, save it as &quot;{fileFor(preview.r, preview.title)}&quot; and put it on every variant of this colour. The flagged photo is deleted and Google checks again.</div>
                 <div className="flex justify-end gap-2 mt-3">
                   <Button size="sm" variant="ghost" onClick={() => setPreview(null)}>Cancel</Button>
                   <Button size="sm" onClick={applyPreview}>Apply: swap photo in Shopify</Button>
@@ -343,7 +343,7 @@ export default function GmcHealthPage() {
                     <div className="text-[11.5px] mt-1" style={{ color: s.last_sync_error ? "var(--red)" : "var(--text-dim)" }}>
                       {s.last_sync_error ? s.last_sync_error : s.last_sync_at ? `Last sync ${new Date(s.last_sync_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "Not synced yet"}
                     </div>
-                    {s.write_products === false && <div className="text-[11.5px] mt-1" style={{ color: "var(--amber, #e0b94a)" }}>The Shopify app has no write_products permission. So drafts and prices can&apos;t be changed yet.</div>}
+                    {s.write_products === false && <div className="text-[11.5px] mt-1" style={{ color: "var(--amber, #fbbf24)" }}>The Shopify app has no write_products permission. So drafts and prices can&apos;t be changed yet.</div>}
                   </div>
                 ))}
               </div>
@@ -365,7 +365,7 @@ export default function GmcHealthPage() {
                     <span className="text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>{storeLabel(s.store)}</span>
                     {full ? <Badge tone="red">Limit reached</Badge> : s.queued > 0 ? <Badge tone="amber">{s.queued} queued</Badge> : null}
                   </div>
-                  <div className="text-[18px] font-semibold tabular-nums mt-1" style={{ color: full ? "var(--red)" : "var(--text)" }}>
+                  <div className="text-[18px] font-bold tabular-nums mt-1" style={{ color: full ? "var(--red)" : "var(--text)" }}>
                     {s.limit ? `${s.changed} / ${s.limit}` : "— / —"}
                   </div>
                   <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>
@@ -402,7 +402,7 @@ export default function GmcHealthPage() {
               const n = new Set((data.issues || []).filter((i) => s.store === "all" || i.store === s.store).map((i) => `${i.store}|${i.product_id || i.offer_id}`)).size
               const on = storeFilter === s.store
               return (
-                <button key={s.store} onClick={() => setStoreFilter(s.store)} className="px-2.5 py-1 rounded-md text-[11.5px] flex items-center gap-1.5"
+                <button key={s.store} onClick={() => setStoreFilter(s.store)} className="px-2.5 py-1 rounded-full text-[11.5px] flex items-center gap-1.5"
                   style={{ background: on ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.04)", border: `1px solid ${on ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.08)"}`, color: on ? "var(--text)" : "var(--text-muted)" }}>
                   {s.store !== "all" && <span className="w-1.5 h-1.5 rounded-full" style={{ background: STORE_COLORS[s.store] || "#666" }} />}
                   {s.store === "all" ? "All stores" : s.store} <span style={{ color: "var(--text-dim)" }}>{n}</span>
@@ -464,7 +464,7 @@ export default function GmcHealthPage() {
                       )}
                       <div><b style={{ color: "var(--text)" }}>How to fix:</b> {first.fix}</div>
                       {first.resolution && <div className="mt-0.5">Google: {first.resolution}{first.detail ? ` – ${first.detail}` : ""}</div>}
-                      {first.documentation && <a href={first.documentation} target="_blank" rel="noreferrer" className="underline" style={{ color: "#85b3ee" }}>Google help page</a>}
+                      {first.documentation && <a href={first.documentation} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>Google help page</a>}
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full">
@@ -482,8 +482,8 @@ export default function GmcHealthPage() {
                               <tr key={`${r.store}|${r.offer_id}`} className="row-hover" style={ROW_BORDER}>
                                 <td className={TD}>{pr.eur > 0 ? <PriorityCell rank={ri + 1} p={pr} /> : <span className="text-[11px]" style={{ color: "var(--text-dim)" }}>no sales</span>}</td>
                                 <td className={TD}>{short(r.store)}</td>
-                                <td className={TD} style={{ color: "var(--text)" }}>{r.title || r.offer_id}<div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{r.offer_id}</div></td>
-                                <td className={TD}><div className="text-[11.5px]" style={{ color: "var(--text)" }}>{r.description || r.issue_code}</div><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{r.issue_code}{r.attribute ? ` · ${r.attribute}` : ""}</div></td>
+                                <td className={TD} style={{ color: "var(--text)" }}>{r.title || r.offer_id}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.offer_id}</div></td>
+                                <td className={TD}><div className="text-[11.5px]" style={{ color: "var(--text)" }}>{r.description || r.issue_code}</div><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.issue_code}{r.attribute ? ` · ${r.attribute}` : ""}</div></td>
                                 <td className={TD}>{atFirstSync ? `on or before ${dayLabel(r.first_seen)}` : dayLabel(r.first_seen)} {r.first_seen >= data.monday && !atFirstSync && <Badge tone="blue">New this week</Badge>}</td>
                                 <td className={TD}>{(r.countries || []).join(", ") || "—"}</td>
                                 <td className={`${TD} text-right tabular-nums`}>{r.stats ? eur(r.stats.spend) : "—"}</td>
@@ -493,7 +493,7 @@ export default function GmcHealthPage() {
                                     const f = fixFor(r)
                                     const name = (r.title || "").split(" / ")[0]
                                     const btn = "inline-flex items-center rounded-md px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap"
-                                    const btnStyle = { background: "rgba(79,143,230,0.18)", color: "#cfe0f7" }
+                                    const btnStyle = { background: "rgba(10,132,255,0.18)", color: "#cfe6ff" }
                                     return (
                                       <div className="text-[11.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
                                         <div className="mb-1">{f.to !== "draft" && zeroSales(r) ? "No sales in the last 30 days → draft it (coach Kevin: don't fix it, don't delete it). It leaves Google Shopping." : f.to !== "draft" && f.photo ? `Has sales → fix the photo. ${f.step}` : f.step}{r.detail && f.to !== "draft" ? <span style={{ color: "var(--text-dim)" }}> Google: {r.detail}</span> : null}</div>
@@ -503,7 +503,7 @@ export default function GmcHealthPage() {
                                             return d ? (
                                               <Badge tone="green">{d.status === "queued" ? `Draft queued for ${dayLabel(d.planned_for)}` : "Drafted · leaves Google"}</Badge>
                                             ) : owner ? (
-                                              <button className={btn} style={{ background: "rgba(242,85,90,0.2)", color: "#fecaca" }} onClick={() => draftZero([r])} disabled={!!busy}
+                                              <button className={btn} style={{ background: "rgba(255,69,58,0.2)", color: "#fecaca" }} onClick={() => draftZero([r])} disabled={!!busy}
                                                 title="Coach Kevin: disapproved with 0 sales → draft it (never delete). We only fix the photo of products with sales.">
                                                 {busy === "draft0" ? "Drafting…" : "Draft (0 sales)"}
                                               </button>
@@ -521,18 +521,18 @@ export default function GmcHealthPage() {
                                                 {noAuto[`${r.store}|${r.product_id}`] ? (
                                                   <>
                                                     <Badge tone="amber" title={noAuto[`${r.store}|${r.product_id}`]}>Needs a new photo</Badge>
-                                                    <button className={btn} style={{ background: "rgba(76,195,138,0.25)", color: "#bbf7d0" }} onClick={() => generatePhoto(r)} disabled={!!busy}
+                                                    <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => generatePhoto(r)} disabled={!!busy}
                                                       title="Pick a photo you own (sample shot or your supplier's clean photo). Gemini makes a studio photo on a model in this colour. You see a preview first.">
                                                       {busy === `gen-${r.offer_id}` ? "Generating…" : "Generate photo"}
                                                     </button>
                                                   </>
                                                 ) : (
-                                                  <button className={btn} style={{ background: "rgba(76,195,138,0.25)", color: "#bbf7d0" }} onClick={() => autoFix(r)} disabled={!!busy}
+                                                  <button className={btn} style={{ background: "rgba(34,197,94,0.25)", color: "#bbf7d0" }} onClick={() => autoFix(r)} disabled={!!busy}
                                                     title="Claude checks the photo and cuts off supplier codes, promo text, badges or borders. You see a preview first. Brand watermarks are never removed.">
                                                     {busy === `auto-${r.offer_id}` ? "Checking photo…" : "Fix automatically"}
                                                   </button>
                                                 )}
-                                                <button className={btn} style={{ background: "rgba(79,143,230,0.18)", color: "#cfe0f7" }} onClick={() => uploadPhoto(r)} disabled={!!busy}
+                                                <button className={btn} style={{ background: "rgba(10,132,255,0.18)", color: "#cfe6ff" }} onClick={() => uploadPhoto(r)} disabled={!!busy}
                                                   title="Pick a clean photo. It goes on every variant that shows the flagged photo. The flagged photo is deleted.">
                                                   {busy === `img-${r.offer_id}` ? "Uploading…" : "Upload clean photo"}
                                                 </button>
@@ -601,7 +601,7 @@ export default function GmcHealthPage() {
                             <tr key={k} className="row-hover" style={ROW_BORDER}>
                               <td className={TD}>{owner && draftable(c) && <input type="checkbox" checked={!!selDraft[k]} onChange={(e) => setSelDraft({ ...selDraft, [k]: e.target.checked })} />}</td>
                               <td className={TD}>{short(c.store)}</td>
-                              <td className={TD} style={{ color: "var(--text)" }}>{c.title || c.product_id}<div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{c.offers.length} feed item{c.offers.length > 1 ? "s" : ""}</div></td>
+                              <td className={TD} style={{ color: "var(--text)" }}>{c.title || c.product_id}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{c.offers.length} feed item{c.offers.length > 1 ? "s" : ""}</div></td>
                               <td className={TD}>{dayLabel(c.first_seen)}</td>
                               <td className={TD}><Badge tone={c.shopify_status === "active" ? "green" : "grey"}>{c.shopify_status || "unknown"}</Badge></td>
                               <td className={`${TD} text-right tabular-nums`}>{c.stats ? eur(c.stats.spend) : "—"}</td>
@@ -654,9 +654,9 @@ export default function GmcHealthPage() {
                             <tr key={k} className="row-hover" style={ROW_BORDER}>
                               <td className={TD}>{owner && p.status === "ok" && p.variant_id && !logged && <input type="checkbox" checked={!!selPrice[k]} onChange={(e) => setSelPrice({ ...selPrice, [k]: e.target.checked })} />}</td>
                               <td className={TD}>{short(p.store)}</td>
-                              <td className={TD} style={{ color: "var(--text)" }}>{p.title || p.offer_id}<div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.offer_id}</div></td>
-                              <td className={`${TD} text-right tabular-nums`}>{money(p.price, p.currency)} → <b style={{ color: "var(--text)" }}>{money(p.suggested_price, p.currency)}</b><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{Math.round(((p.suggested_price - p.price) / p.price) * 100)}%</div></td>
-                              <td className={`${TD} text-right tabular-nums`}>{p.cogs_local != null ? money(p.cogs_local, p.currency) : "—"}{p.cogs_source && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.cogs_source}</div>}</td>
+                              <td className={TD} style={{ color: "var(--text)" }}>{p.title || p.offer_id}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.offer_id}</div></td>
+                              <td className={`${TD} text-right tabular-nums`}>{money(p.price, p.currency)} → <b style={{ color: "var(--text)" }}>{money(p.suggested_price, p.currency)}</b><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{Math.round(((p.suggested_price - p.price) / p.price) * 100)}%</div></td>
+                              <td className={`${TD} text-right tabular-nums`}>{p.cogs_local != null ? money(p.cogs_local, p.currency) : "—"}{p.cogs_source && <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.cogs_source}</div>}</td>
                               <td className={`${TD} text-right tabular-nums`}>{p.cog_pct_now != null ? `${p.cog_pct_now}% → ${p.cog_pct_new}%` : "—"}</td>
                               <td className={`${TD} text-right tabular-nums`}>{pct(p.clicks)} / {pct(p.conversions)}</td>
                               <td className={TD}>
@@ -694,7 +694,7 @@ export default function GmcHealthPage() {
                           <td className={TD} style={{ color: "var(--text)" }}>{c.title || c.product_id}</td>
                           <td className={TD}>{c.kind}{c.old_value || c.new_value ? `: ${c.old_value ?? "?"} → ${c.new_value ?? "?"}` : ""}</td>
                           <td className={TD}>{c.reason || "—"}</td>
-                          <td className={TD}><Badge tone={c.status === "applied" ? "green" : c.status === "queued" ? "amber" : c.status === "failed" ? "red" : "grey"}>{c.status}</Badge>{c.error && <div className="text-[11.5px]" style={{ color: "var(--red)" }}>{c.error}</div>}</td>
+                          <td className={TD}><Badge tone={c.status === "applied" ? "green" : c.status === "queued" ? "amber" : c.status === "failed" ? "red" : "grey"}>{c.status}</Badge>{c.error && <div className="text-[10.5px]" style={{ color: "var(--red)" }}>{c.error}</div>}</td>
                           <td className={TD}>{owner && c.status === "queued" && <Button size="sm" variant="ghost" onClick={() => post(`cancel-${c.id}`, { action: "cancel", id: c.id }, () => "Cancelled.")} disabled={!!busy}>Cancel</Button>}</td>
                         </tr>
                       ))}

@@ -75,7 +75,13 @@ export function autoIconName(text: string): string | null {
 }
 
 // Tinted square with an icon in it. color = the tile's number colour (or the accent blue).
-// One line icon before a title: always the same quiet grey and size. Colour is kept for numbers that need attention.
-export function IconChip({ name }: { name: string; color?: string; size?: number }) {
-  return <span className="shrink-0 inline-flex" style={{ color: "var(--text-dim)" }}><LineIcon name={name} size={16} /></span>
+export function IconChip({ name, color = "#4da3ff", size = 24 }: { name: string; color?: string; size?: number }) {
+  return (
+    <span
+      className="shrink-0 inline-flex items-center justify-center rounded-[7px]"
+      style={{ width: size, height: size, color, background: `color-mix(in srgb, ${color} 16%, transparent)` }}
+    >
+      <LineIcon name={name} size={Math.round(size * 0.58)} />
+    </span>
+  )
 }

@@ -546,7 +546,7 @@ export default function OpportunitiesPage() {
         </div>
       )}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-lg px-4 py-2 text-[12.5px]" style={{ background: "#232325", color: "#fff", border: "1px solid rgba(255,255,255,0.1)" }}>
+        <div className="fixed bottom-5 right-5 z-50 rounded-lg px-4 py-2 text-[12.5px]" style={{ background: "#2c2c2e", color: "#fff", border: "1px solid rgba(255,255,255,0.1)" }}>
           {toast}
         </div>
       )}
@@ -714,7 +714,7 @@ export default function OpportunitiesPage() {
           )}
         </div>
       )}
-      <div className="text-[11.5px] mt-4" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[10.5px] mt-4" style={{ color: "var(--text-dim)" }}>
         * = currency is a guess, based on the competitor&apos;s country. Evidence = what the scan found. Potential = our guess from timing, missing products in our store and market fit. A rejected product only comes back if 2 or more extra competitors start selling it.
       </div>
     </PageShell>
@@ -772,7 +772,7 @@ function OpportunityCard(props: {
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={props.onExpand} className="text-[13.5px] font-semibold text-left truncate max-w-[520px]" style={{ color: "var(--text)" }}>{o.title}</button>
             {(o.source_url || o.first_source_url) && (
-              <a href={safeHref(o.source_url || o.first_source_url)} target="_blank" rel="noreferrer" title="Open the competitor's product page" className="text-[11.5px] opacity-60 hover:opacity-100" style={{ color: "var(--link)" }}>↗</a>
+              <a href={safeHref(o.source_url || o.first_source_url)} target="_blank" rel="noreferrer" title="Open the competitor's product page" className="text-[11.5px] opacity-60 hover:opacity-100" style={{ color: "var(--accent)" }}>↗</a>
             )}
             {o.priority && (
               <Badge tone={PRIORITY_TONE[o.priority]}>{PRIORITY_LABEL[o.priority]}</Badge>
@@ -1000,14 +1000,14 @@ function FullScanPanel({ full, onTick }: { full: { round?: number; remaining?: n
   const secs = full.run_started ? Math.max(0, Math.round((Date.now() - Date.parse(full.run_started)) / 1000)) : 0
   const el = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
   return (
-    <div className="rounded-2xl p-4 mb-4" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)" }}>
+    <div className="rounded-2xl p-4 mb-4" style={{ background: "rgba(10,132,255,0.08)", border: "1px solid rgba(10,132,255,0.35)" }}>
       <style>{`@keyframes scanslide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}@keyframes scanpulse{0%,100%{opacity:1}50%{opacity:.35}}`}</style>
       <div className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
-        <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: "#2f6fd6", animation: "scanpulse 1s ease-in-out infinite" }} />
+        <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: "#0a84ff", animation: "scanpulse 1s ease-in-out infinite" }} />
         {(full as { rebuilding?: boolean }).rebuilding ? <>All stores read · now adding the new product ideas to To review{(full as { phase?: string }).phase ? ` · ${(full as { phase?: string }).phase}` : ""} · running {el}</> : (full as { waiting?: boolean }).waiting ? <>Scanning all competitors · starting the next batch · running {el}</> : <>Scanning all competitors · batch {full.round || 1} · running {el}</>}
       </div>
       <div className="mt-2 h-2.5 rounded-full overflow-hidden relative" style={{ background: "rgba(255,255,255,0.08)" }}>
-        {pct != null && <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "var(--accent-line)", transition: "width .8s" }} />}
+        {pct != null && <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "linear-gradient(90deg,#0a84ff,#8b5cf6)", transition: "width .8s" }} />}
         <div className="absolute inset-y-0 w-1/3" style={{ background: "linear-gradient(90deg,transparent,rgba(255,255,255,0.35),transparent)", animation: "scanslide 1.4s linear infinite" }} />
       </div>
       <div className="mt-2 text-[12.5px]" style={{ color: "var(--text-muted)" }}>

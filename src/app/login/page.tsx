@@ -36,11 +36,11 @@ export default function LoginPage() {
       <div className="page-enter w-full max-w-[380px] text-center">
         <div
           className="mx-auto mb-6 w-16 h-16 rounded-[18px] flex items-center justify-center text-[26px] font-semibold"
-          style={{ background: "var(--bg-elevated)", color: "var(--text)", border: "1px solid var(--border)" }}
+          style={{ background: "linear-gradient(180deg, #3a3a3c, #1c1c1e)", color: "#f5f5f7", boxShadow: "0 0 0 0.5px rgba(255,255,255,0.18) inset, 0 10px 30px rgba(0,0,0,0.5)" }}
         >
           D
         </div>
-        <h1 className="text-[28px] font-medium tracking-[-0.02em]">Sign in to Dashboard</h1>
+        <h1 className="text-[28px] font-semibold tracking-[-0.025em]">Sign in to Dashboard</h1>
         <p className="text-[15px] mt-1.5 mb-8" style={{ color: "var(--text-muted)" }}>Profit, stores and team in one place.</p>
 
         <form onSubmit={handleSubmit} className="space-y-3 text-left">
@@ -77,7 +77,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 py-3 rounded-xl text-[15px] font-medium transition-colors hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+            className="w-full mt-2 py-3 rounded-xl text-[15px] font-medium transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
             style={{ background: "var(--accent)", color: "#fff" }}
           >
             {loading ? "Signing in…" : "Sign in"}

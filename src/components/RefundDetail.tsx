@@ -215,7 +215,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
                 <Badge tone={order.fulfillment_status === "fulfilled" ? "amber" : "grey"}>{order.fulfillment_status === "fulfilled" ? "shipped" : order.fulfillment_status === "partial" ? "partly shipped" : "not shipped yet"}</Badge>
                 {/* one place: the row above already links this order in Shopify; only a different order found here gets its own link (owner, 17 Dec 2026) */}
                 {!(row.shopify_order_id && SHOPIFY_STORES[row.store] && String(order.shopify_order_id) === String(row.shopify_order_id)) && (
-                  <a href={order.admin_url} target="_blank" rel="noreferrer" className="ml-auto underline text-[11.5px]" style={{ color: "var(--link)" }}>Open order in Shopify ↗</a>
+                  <a href={order.admin_url} target="_blank" rel="noreferrer" className="ml-auto underline text-[11.5px]" style={{ color: "var(--accent)" }}>Open order in Shopify ↗</a>
                 )}
               </>
             )}
@@ -243,11 +243,11 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
                   ? <span>Full refund = the order total {money(order.total, order.currency)}</span>
                   : picked.length
                     ? <span>Ticked: {`${picked.map((p) => `${p.refundQty}× ${money(p.price, order.currency)}`).join(" + ")} = `}<b style={{ color: "var(--text)" }}>{money(base, order.currency)}</b> (price paid)</span>
-                    : <span style={{ color: "#e5a13a" }}>No product ticked yet{(row.items || []).length ? ` (logged as: ${itemsText(row.items)})` : ""}: tick the one(s) this refund is for.</span>}
+                    : <span style={{ color: "#ff9f0a" }}>No product ticked yet{(row.items || []).length ? ` (logged as: ${itemsText(row.items)})` : ""}: tick the one(s) this refund is for.</span>}
                 {base > 0 && Math.abs((parseFloat(form.amount) || 0) - base) > 0.009 && (
                   <>
-                    <span style={{ color: (parseFloat(form.amount) || 0) > base ? "#e5a13a" : "var(--text-dim)" }}>· the refund amount is {money(parseFloat(form.amount) || 0, order.currency)} ({pctFor(parseFloat(form.amount) || 0)}% of that{(parseFloat(form.amount) || 0) > base ? ": more than the customer paid for it" : ""})</span>
-                    <button type="button" onClick={() => useAmount(base)} className="underline text-[11.5px]" style={{ color: "var(--link)" }}>Use {money(base, order.currency)}</button>
+                    <span style={{ color: (parseFloat(form.amount) || 0) > base ? "#ff9f0a" : "var(--text-dim)" }}>· the refund amount is {money(parseFloat(form.amount) || 0, order.currency)} ({pctFor(parseFloat(form.amount) || 0)}% of that{(parseFloat(form.amount) || 0) > base ? ": more than the customer paid for it" : ""})</span>
+                    <button type="button" onClick={() => useAmount(base)} className="underline text-[11.5px]" style={{ color: "var(--accent)" }}>Use {money(base, order.currency)}</button>
                   </>
                 )}
               </div>
@@ -284,7 +284,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
           <div className="flex flex-wrap items-center gap-2">
             {row.attachments.map((a) => (
               <span key={a.path} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px]" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                <a href={`/api/cs-evidence?path=${encodeURIComponent(a.path)}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--link)" }}>{a.name}</a>
+                <a href={`/api/cs-evidence?path=${encodeURIComponent(a.path)}`} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--accent)" }}>{a.name}</a>
                 <span style={{ color: "var(--text-dim)" }}>{Math.round(a.size / 1024)} KB</span>
                 <button type="button" onClick={() => removeFile(a.path)} style={{ color: "var(--text-dim)" }} title="Remove file">×</button>
               </span>

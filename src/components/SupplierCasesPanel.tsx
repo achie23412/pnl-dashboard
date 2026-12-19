@@ -105,12 +105,12 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
           </span>
         )}
       </div>
-      {err && <div className="px-4 pb-2 text-[12px]" style={{ color: "#f2555a" }}>{err}</div>}
+      {err && <div className="px-4 pb-2 text-[12px]" style={{ color: "#ff6b6b" }}>{err}</div>}
       {!r && !err && <div className="px-4 pb-3 text-[12px]" style={{ color: "var(--text-dim)" }}>Loading…</div>}
       {r && (
         <>
           {r.holidays.filter((h) => h.to >= new Date().toISOString().slice(0, 10)).map((h, i) => (
-            <div key={i} className="mx-4 mb-2 rounded-md px-3 py-1.5 text-[12px]" style={{ background: "rgba(224,185,74,0.1)", color: "var(--text)" }}>{SUP[h.supplier] || h.supplier} holiday {h.from} – {h.to}{h.note ? `: ${h.note}` : ""}. Deadlines are paused these days.</div>
+            <div key={i} className="mx-4 mb-2 rounded-md px-3 py-1.5 text-[12px]" style={{ background: "rgba(255,193,7,0.1)", color: "var(--text)" }}>{SUP[h.supplier] || h.supplier} holiday {h.from} – {h.to}{h.note ? `: ${h.note}` : ""}. Deadlines are paused these days.</div>
           ))}
           <div className="flex gap-1 px-4 pb-2 text-[11.5px]">
             {([["us", `Needs us (${lists.us.length})`], ["overdue", `Overdue at supplier (${lists.overdue.length})`], ["supplier", `Waiting on supplier (${lists.supplier.length})`], ["closed", `Closed, 7 days (${lists.closed.length})`]] as const).map(([k, label]) => (
@@ -130,8 +130,8 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
                   {c.needs_look && <Badge tone="amber">reply to read</Badge>}
                   {!c.ts && !c.closed_at && <Badge tone="grey">not in Slack yet</Badge>}
                   <span className="ml-auto flex gap-2">
-                    {slackUrl(c) && <a href={slackUrl(c)!} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#85b3ee" }}>Slack</a>}
-                    {c.data.links?.shopify && <a href={c.data.links.shopify} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#85b3ee" }}>Shopify</a>}
+                    {slackUrl(c) && <a href={slackUrl(c)!} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#64b5ff" }}>Slack</a>}
+                    {c.data.links?.shopify && <a href={c.data.links.shopify} target="_blank" rel="noreferrer" className="hover:underline" style={{ color: "#64b5ff" }}>Shopify</a>}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5" style={{ color: "var(--text-muted)" }}>

@@ -7,10 +7,10 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { PAGE_GUIDES } from "@/lib/page-guides"
 
-const HEAD = "text-[12px] font-medium"
+const HEAD = "text-[11px] font-semibold uppercase tracking-[0.06em]"
 
-const RED = { background: "#f2555a", color: "#fff" }
-const BLUE = { background: "rgba(79,143,230,0.18)", color: "#85b3ee" }
+const RED = { background: "#e5484d", color: "#fff" }
+const BLUE = { background: "rgba(10,132,255,0.18)", color: "#64b5ff" }
 
 function Steps({ items, red }: { items: string[]; red?: Set<number> }) {
   return (
@@ -39,7 +39,7 @@ export function PageGuide({ description }: { description?: string }) {
   const toggle = () => setHidden((h) => !h)
   if (hidden) {
     return (
-      <button onClick={toggle} className="text-[11.5px] mb-3 hover:underline" style={{ color: "#85b3ee" }}>
+      <button onClick={toggle} className="text-[11.5px] mb-3 hover:underline" style={{ color: "#64b5ff" }}>
         ⓘ {guide ? "How to use this page" : "More detail"}
       </button>
     )
@@ -80,7 +80,7 @@ export function PageGuide({ description }: { description?: string }) {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={shot.src} alt={shot.caption} className="block w-full h-auto" loading="lazy" />
                 {shot.marks.map((m) => (
-                  <span key={`${m.n}-${m.x}-${m.y}`} className="absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full grid place-items-center text-[13px] font-semibold tabular-nums"
+                  <span key={`${m.n}-${m.x}-${m.y}`} className="absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full grid place-items-center text-[13px] font-bold tabular-nums"
                     style={{ left: `${m.x}%`, top: `${m.y}%`, ...RED, boxShadow: "0 0 0 2px rgba(255,255,255,0.9), 0 2px 6px rgba(0,0,0,0.5)" }}>{m.n}</span>
                 ))}
               </a>
@@ -126,7 +126,7 @@ export function PageGuide({ description }: { description?: string }) {
                 <ul className="mt-2 space-y-1.5">
                   {guide.connects.map((c) => (
                     <li key={c.href} className="text-[13.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
-                      <Link href={c.href} className="font-medium hover:underline" style={{ color: "var(--link)" }}>{c.label} →</Link>{" "}
+                      <Link href={c.href} className="font-medium hover:underline" style={{ color: "var(--accent)" }}>{c.label} →</Link>{" "}
                       <span>{c.why}</span>
                     </li>
                   ))}
@@ -138,8 +138,8 @@ export function PageGuide({ description }: { description?: string }) {
       </div>
 
       <div className="flex flex-wrap gap-2 mt-4 text-[12px]">
-        <span className="px-2.5 py-[3px] rounded-md" style={{ background: "rgba(118,118,128,0.24)", color: "var(--text-muted)" }}>When: {guide.when}</span>
-        {guide.who && <span className="px-2.5 py-[3px] rounded-md" style={{ background: "rgba(118,118,128,0.24)", color: "var(--text-muted)" }}>Who: {guide.who}</span>}
+        <span className="px-2.5 py-[3px] rounded-full" style={{ background: "rgba(118,118,128,0.24)", color: "var(--text-muted)" }}>When: {guide.when}</span>
+        {guide.who && <span className="px-2.5 py-[3px] rounded-full" style={{ background: "rgba(118,118,128,0.24)", color: "var(--text-muted)" }}>Who: {guide.who}</span>}
       </div>
     </div>
   )

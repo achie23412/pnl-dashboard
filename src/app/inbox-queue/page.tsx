@@ -225,8 +225,8 @@ export default function InboxQueuePage() {
                 {shown.map((r) => (
                   <Fragment key={r.key}>
                     <tr style={ROW_BORDER} className="row-hover cursor-pointer hover:bg-white/[0.02]" onClick={() => openRow(r)}>
-                      <td className={`${TD} whitespace-nowrap`}><a href={safeHref(r.url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#85b3ee" }}>#{r.display_id}</a></td>
-                      <td className={TD}><div style={{ color: "var(--text)" }}>{r.customer || "—"}</div><div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{r.email}</div></td>
+                      <td className={`${TD} whitespace-nowrap`}><a href={safeHref(r.url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="underline" style={{ color: "#64b5ff" }}>#{r.display_id}</a></td>
+                      <td className={TD}><div style={{ color: "var(--text)" }}>{r.customer || "—"}</div><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{r.email}</div></td>
                       <td className={TD}>
                         <div className="max-w-[360px] truncate" style={{ color: "var(--text)" }} title={r.last_customer_message}>{r.subject}</div>
                         <div className="flex flex-wrap gap-1 mt-0.5">
@@ -239,7 +239,7 @@ export default function InboxQueuePage() {
                       </td>
                       <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{r.store || r.inbox}</td>
                       <td className={TD}><Badge tone={P_TONE[r.priority]}>{r.priority}{r.priority_source === "manual" ? " ·set" : ""}</Badge></td>
-                      <td className={`${TD} text-right tabular-nums whitespace-nowrap`} style={{ color: r.sla_breached ? "var(--red)" : r.waiting_on_us ? "#e0b94a" : "var(--text-dim)" }}>{r.waiting_on_us ? ago(r.waiting_since) : r.details === "pending" ? "checking…" : r.status === "open" ? "replied" : r.status}</td>
+                      <td className={`${TD} text-right tabular-nums whitespace-nowrap`} style={{ color: r.sla_breached ? "var(--red)" : r.waiting_on_us ? "#fbbf24" : "var(--text-dim)" }}>{r.waiting_on_us ? ago(r.waiting_since) : r.details === "pending" ? "checking…" : r.status === "open" ? "replied" : r.status}</td>
                       <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-muted)" }}>{r.owner || "—"}</td>
                     </tr>
                     {open === r.key && (

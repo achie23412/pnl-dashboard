@@ -131,7 +131,7 @@ function RuleRow({ id, situation, action, extra, actionTone }: {
 }) {
   return (
     <tr style={ROW_BORDER} className="row-hover hover:bg-white/[0.02] transition-colors">
-      <td className={`${TD} text-center tabular-nums font-semibold`} style={{ color: "var(--text-dim)", width: 40 }}>
+      <td className={`${TD} text-center tabular-nums font-bold`} style={{ color: "var(--text-dim)", width: 40 }}>
         {id}
       </td>
       <td className={TD}>
@@ -162,7 +162,7 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
       >
         <td className={`${TD} whitespace-nowrap`} style={{ width: 150 }}>
           {c.rank && c.priority ? <PriorityCell rank={c.rank} p={c.priority} /> : null}
-          <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>rule {c.rule_number}</div>
+          <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>rule {c.rule_number}</div>
         </td>
         <td className={TD}>
           <div className="text-[12.5px] font-medium" style={{ color: "var(--text)" }}>
@@ -174,8 +174,8 @@ function ProductRow({ c }: { c: DraftingCandidate }) {
         </td>
         <td className={`${TD} text-center`} style={{ width: 90 }}>
           <Badge tone={actionTone}>{actionLabel}</Badge>
-          {c.when === "today" && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--green)" }}>today</div>}
-          {c.when === "tomorrow" && <div className="text-[11.5px] mt-0.5" style={{ color: "#e5a13a" }} title="Today's 15% feed change room is used (changes made in Shopify count too)">tomorrow (15% used)</div>}
+          {c.when === "today" && <div className="text-[10.5px] mt-0.5" style={{ color: "var(--green)" }}>today</div>}
+          {c.when === "tomorrow" && <div className="text-[10.5px] mt-0.5" style={{ color: "#ff9f0a" }} title="Today's 15% feed change room is used (changes made in Shopify count too)">tomorrow (15% used)</div>}
         </td>
         <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)", width: 80 }}>
           €{m.spend_30d.toFixed(0)}
@@ -294,7 +294,7 @@ export function DraftingTab() {
             </div>
             {Object.entries(data.by_store).map(([store, candidates]) => (
               <div key={store}>
-                <div className="px-3 py-1.5 text-[11.5px] font-medium flex flex-wrap gap-x-3" style={{ color: "var(--link)", background: "rgba(255,255,255,0.02)" }}>
+                <div className="px-3 py-1.5 text-[11.5px] font-medium flex flex-wrap gap-x-3" style={{ color: "var(--accent)", background: "rgba(255,255,255,0.02)" }}>
                   <span>{store} ({candidates.length})</span>
                   {data.feed_room?.[store]?.limit ? (
                     <span style={{ color: "var(--text-dim)" }}>
@@ -329,7 +329,7 @@ export function DraftingTab() {
             )}
             {data.errors.length > 0 && (
               <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
-                {data.errors.map((e, i) => <div key={i}>{e}</div>)}
+                {data.errors.map((e, i) => <div key={i}>⚠ {e}</div>)}
               </div>
             )}
             {data.notes.length > 0 && (
@@ -552,7 +552,7 @@ export function DraftingTab() {
         </div>
       </Panel>
 
-      <div className="text-[11.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
+      <div className="text-[10.5px] space-y-0.5" style={{ color: "var(--text-dim)" }}>
         <div>• Two rules: decide on numbers, not on feeling. Write down the reason for every draft or exception.</div>
         <div>• Check rules top to bottom. The first rule that matches decides. Stop there.</div>
         <div>• Source: Ascend E-commerce, Drafting System SOP.</div>

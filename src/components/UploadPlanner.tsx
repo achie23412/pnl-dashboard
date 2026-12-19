@@ -149,7 +149,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
   const box = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }
 
   return (
-    <div className="glass rounded-2xl p-4 mb-4" style={{ border: "1px solid rgba(79,143,230,0.25)" }}>
+    <div className="glass rounded-2xl p-4 mb-4" style={{ border: "1px solid rgba(10,132,255,0.25)" }}>
       <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between text-left" aria-expanded={open}>
         <div>
           <div className="text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>Plan the next upload</div>
@@ -157,7 +157,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
             Picks the next products from your sales and the competitors. Nothing is approved until you click Approve.
           </div>
         </div>
-        <span className="text-[12.5px]" style={{ color: "#85b3ee" }}>{open ? "Hide" : "Open"}</span>
+        <span className="text-[12.5px]" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</span>
       </button>
 
       {open && (
@@ -169,17 +169,17 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
               <span style={{ color: "var(--text-dim)" }}>Batches:</span>
               {[1, 2, 3, 4, 5, 7, 10, 14].map((n) => (
                 <button key={n} onClick={() => { setDays(n); setPlan(null) }}
-                  className="px-2.5 py-1 rounded-md font-semibold" style={{ background: days === n ? "rgba(79,143,230,0.25)" : "rgba(255,255,255,0.04)", color: days === n ? "#cfe0f7" : "var(--text-dim)", border: `1px solid ${days === n ? "rgba(79,143,230,0.5)" : "rgba(255,255,255,0.08)"}` }}>
+                  className="px-2.5 py-1 rounded-md font-semibold" style={{ background: days === n ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.04)", color: days === n ? "#cfe6ff" : "var(--text-dim)", border: `1px solid ${days === n ? "rgba(10,132,255,0.5)" : "rgba(255,255,255,0.08)"}` }}>
                   {n}
                 </button>
               ))}
               <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="One batch a day from today">× {PUBLISH_PER_DAY} a day</span>
             </div>
-            <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "var(--accent)", color: "#fff" }}>
+            <button onClick={build} disabled={busy} className="px-4 py-1.5 rounded-lg font-semibold disabled:opacity-50" style={{ background: "linear-gradient(135deg,#0a84ff,#8b5cf6)", color: "#fff" }}>
               {busy ? busyText || "Reading your data… (~20s)" : "Build batch"}
             </button>
           </div>
-          {err && <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(242,85,90,0.1)", color: "#f2555a" }}>{err}</div>}
+          {err && <div className="rounded-lg px-3 py-2 mb-2" style={{ background: "rgba(255,69,58,0.1)", color: "#ff453a" }}>{err}</div>}
 
           {plan && (
             <>
@@ -191,9 +191,9 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                   { l: "Good candidates", v: String(plan.available), s: "not in the store yet" },
                 ].map((k) => (
                   <div key={k.l} className="rounded-lg p-3" style={box}>
-                    <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>{k.l}</div>
-                    <div className="text-[18px] font-semibold">{k.v}</div>
-                    <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{k.s}</div>
+                    <div className="text-[10.5px] uppercase tracking-wider" style={{ color: "var(--text-dim)" }}>{k.l}</div>
+                    <div className="text-[18px] font-bold">{k.v}</div>
+                    <div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{k.s}</div>
                   </div>
                 ))}
               </div>
@@ -224,10 +224,10 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     <tbody>
                       {plan.cats.filter((c) => c.slots > 0).map((c) => (
                         <tr key={`${c.category}|${c.gender || ""}`} title={c.why.join(" · ")} style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
-                          <td className="py-1.5 pr-2 font-medium" style={focusCategory === c.category ? { color: "#85b3ee" } : undefined}>{c.category}{c.gender && c.gender !== "unknown" ? ` (${GENDER_LABEL[c.gender].toLowerCase()})` : ""}</td>
-                          <td className="py-1.5 px-2" style={{ color: c.season?.inSeason ? "#4cc38a" : "var(--text-dim)" }}>{c.season ? STATUS_LABEL[c.season.status] : "—"}</td>
-                          <td className="py-1.5 px-2 text-right font-semibold" style={{ color: c.slots ? "#4cc38a" : "var(--text-dim)" }}>{c.slots}</td>
-                          <td className="py-1.5 px-2 text-right">{c.candidates}{c.urgent ? <span style={{ color: "#e88d55" }}> ({c.urgent} deadline)</span> : ""}</td>
+                          <td className="py-1.5 pr-2 font-medium" style={focusCategory === c.category ? { color: "#64b5ff" } : undefined}>{c.category}{c.gender && c.gender !== "unknown" ? ` (${GENDER_LABEL[c.gender].toLowerCase()})` : ""}</td>
+                          <td className="py-1.5 px-2" style={{ color: c.season?.inSeason ? "#30d158" : "var(--text-dim)" }}>{c.season ? STATUS_LABEL[c.season.status] : "—"}</td>
+                          <td className="py-1.5 px-2 text-right font-bold" style={{ color: c.slots ? "#30d158" : "var(--text-dim)" }}>{c.slots}</td>
+                          <td className="py-1.5 px-2 text-right">{c.candidates}{c.urgent ? <span style={{ color: "#f97316" }}> ({c.urgent} deadline)</span> : ""}</td>
                           <td className="py-1.5 px-2 text-right">{c.live}</td>
                           <td className="py-1.5 pl-2 text-right">{c.ownSpend > 0 ? `${eur(c.ownSpend)} → ${eur(c.ownRevenue)}${c.ownRoas !== null ? ` (${c.ownRoas.toFixed(1)}x)` : ""}` : "—"}</td>
                         </tr>
@@ -249,9 +249,9 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                             <td className="py-1.5 pr-3 align-top whitespace-nowrap font-medium">{dayLabel(d.date)}</td>
                             <td className="py-1.5 pr-3 align-top text-right whitespace-nowrap" style={{ color: "var(--text-dim)" }}>{d.items.length + d.pipeline}</td>
                             <td className="py-1.5 align-top" style={{ color: "var(--text-muted)" }}>
-                              {d.pipeline > 0 && <span style={{ color: "#e0b94a" }}>{d.pipeline} already approved, not live yet{d.items.length ? " · " : ""}</span>}
+                              {d.pipeline > 0 && <span style={{ color: "#facc15" }}>{d.pipeline} already approved, not live yet{d.items.length ? " · " : ""}</span>}
                               {d.items.map((o, i) => (
-                                <span key={o.id}>{i ? " · " : ""}{o.title.split(/\s+[–—-]\s+/)[0].slice(0, 45)}{o.launch_by && o.launch_by < d.date ? <span style={{ color: "#f2555a" }}> (after its season deadline {o.launch_by})</span> : o.launch_by && o.launch_by <= sched.days[sched.days.length - 1].date ? <span style={{ color: "#e88d55" }}> (deadline {o.launch_by})</span> : null}</span>
+                                <span key={o.id}>{i ? " · " : ""}{o.title.split(/\s+[–—-]\s+/)[0].slice(0, 45)}{o.launch_by && o.launch_by < d.date ? <span style={{ color: "#ff453a" }}> (after its season deadline {o.launch_by})</span> : o.launch_by && o.launch_by <= sched.days[sched.days.length - 1].date ? <span style={{ color: "#f97316" }}> (deadline {o.launch_by})</span> : null}</span>
                               ))}
                             </td>
                           </tr>
@@ -270,11 +270,11 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
                     const items = sched.days.flatMap((d) => d.items.map((o) => ({ opp_id: o.id, title: o.title, date: d.date })))
                     const r = await fetch("/api/upload-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: plan.store, items }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
                     setSaved(r.error ? `Schedule not saved: ${r.error}` : `Saved: ${r.saved} products, ${dayLabel(sched.days[0].date)} to ${dayLabel(sched.days[sched.days.length - 1].date)}.`)
-                  }} className="px-4 py-2 rounded-lg font-semibold" style={{ background: "#4cc38a", color: "#fff" }}
+                  }} className="px-4 py-2 rounded-lg font-semibold" style={{ background: "#10b981", color: "#fff" }}
                     title="Shows only this batch in the list below, with the store filled in. Untick any you don't want, then click Approve and open Product Importer in the bar above the list.">
                     Select these {plan.picks.length} + save the days
                   </button>
-                  {saved && <span style={{ color: saved.startsWith("Schedule not") ? "#f2555a" : "#4cc38a" }}>{saved}</span>}
+                  {saved && <span style={{ color: saved.startsWith("Schedule not") ? "#ff453a" : "#30d158" }}>{saved}</span>}
                 </div>
               ) : (
                 <div style={{ color: "var(--text-dim)" }}>Nothing to upload right now for {plan.store}.</div>

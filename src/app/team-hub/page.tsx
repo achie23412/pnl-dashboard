@@ -92,9 +92,9 @@ function fmtTime(iso: string | null) {
 }
 
 function activityColor(pct: number) {
-  if (pct >= 70) return "var(--green, #4cc38a)"
-  if (pct >= 40) return "var(--amber, #e0b94a)"
-  if (pct > 0) return "var(--red, #f2555a)"
+  if (pct >= 70) return "var(--green, #4ade80)"
+  if (pct >= 40) return "var(--amber, #fbbf24)"
+  if (pct > 0) return "var(--red, #ff453a)"
   return "var(--text-dim)"
 }
 
@@ -322,14 +322,14 @@ export default function TeamHubPage() {
                                 className="w-2 h-2 rounded-full"
                                 style={{
                                   background: m.online
-                                    ? "var(--green, #4cc38a)"
+                                    ? "var(--green, #4ade80)"
                                     : "rgba(255,255,255,0.15)",
                                 }}
                               />
                               <span
                                 className="text-[11.5px]"
                                 style={{
-                                  color: m.online ? "var(--green, #4cc38a)" : "var(--text-dim)",
+                                  color: m.online ? "var(--green, #4ade80)" : "var(--text-dim)",
                                 }}
                               >
                                 {m.online ? "Online" : "Offline"}

@@ -137,7 +137,14 @@ export function DatePicker({
       </button>
 
       {open && (
-        <FloatingMenu anchor={ref} menuRef={menuRef} align="right" gap={8} className="rounded-2xl overflow-hidden" style={{ width: 340, boxShadow: "var(--shadow-float)" }}>
+        <FloatingMenu anchor={ref} menuRef={menuRef} align="right" gap={8} className="rounded-2xl overflow-hidden" style={{ width: 340, boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
+          {/* Top glow accent */}
+          <div style={{
+            height: 3,
+            background: "linear-gradient(90deg, transparent 20%, rgba(10,132,255,0.6) 50%, transparent 80%)",
+            borderRadius: "2px 2px 0 0",
+          }} />
+
           {/* Presets row */}
           <div className="flex flex-wrap gap-1 p-3 pb-2">
             {DATE_PRESETS.map((p) => (
@@ -149,9 +156,9 @@ export function DatePicker({
                 }}
                 className="px-2.5 py-1 rounded-lg text-[12.5px] font-medium transition-colors"
                 style={{
-                  background: preset === p.value ? "rgba(79,143,230,0.2)" : "rgba(255,255,255,0.04)",
-                  color: preset === p.value ? "#85b3ee" : "var(--text-muted)",
-                  border: `1px solid ${preset === p.value ? "rgba(79,143,230,0.3)" : "transparent"}`,
+                  background: preset === p.value ? "rgba(10,132,255,0.2)" : "rgba(255,255,255,0.04)",
+                  color: preset === p.value ? "#64b5ff" : "var(--text-muted)",
+                  border: `1px solid ${preset === p.value ? "rgba(10,132,255,0.3)" : "transparent"}`,
                 }}
               >
                 {p.label}
@@ -189,7 +196,7 @@ export function DatePicker({
           {/* Day headers */}
           <div className="grid grid-cols-7 px-3">
             {DAYS.map((d) => (
-              <div key={d} className="text-center text-[12px] font-medium py-1" style={{ color: "var(--text-dim)" }}>
+              <div key={d} className="text-center text-[11.5px] font-medium uppercase tracking-wider py-1" style={{ color: "var(--text-dim)" }}>
                 {d}
               </div>
             ))}
@@ -210,19 +217,19 @@ export function DatePicker({
                   onClick={() => handleDayClick(cell.iso)}
                   onMouseEnter={() => setHoveredDate(cell.iso)}
                   onMouseLeave={() => setHoveredDate(null)}
-                  className="relative h-9 flex items-center justify-center text-[14.5px] transition-colors"
+                  className="relative h-9 flex items-center justify-center text-[14.5px] transition-all"
                   style={{
                     color: isSelected
                       ? "#fff"
                       : !cell.current
                       ? "rgba(255,255,255,0.15)"
                       : isToday
-                      ? "#85b3ee"
+                      ? "#64b5ff"
                       : inRange
-                      ? "#cfe0f7"
+                      ? "#cfe6ff"
                       : "var(--text-muted)",
                     fontWeight: isSelected || isToday ? 600 : 400,
-                    background: inRange && !isSelected ? "rgba(79,143,230,0.08)" : "transparent",
+                    background: inRange && !isSelected ? "rgba(10,132,255,0.08)" : "transparent",
                     borderRadius: isRangeStart ? "8px 0 0 8px" : isRangeEnd ? "0 8px 8px 0" : "0",
                   }}
                 >
@@ -230,7 +237,8 @@ export function DatePicker({
                     <div
                       className="absolute inset-0 m-auto w-8 h-8 rounded-full"
                       style={{
-                        background: "var(--accent)"
+                        background: "rgba(10,132,255,0.9)",
+                        boxShadow: "0 0 16px rgba(10,132,255,0.4), 0 0 4px rgba(10,132,255,0.3)",
                       }}
                     />
                   )}

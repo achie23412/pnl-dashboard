@@ -143,7 +143,7 @@ export function UsadropInvoiceUpload() {
             onDrop={(e) => { e.preventDefault(); setDrag(false); if (!busy) pick(e.dataTransfer.files?.[0] || null) }}
             onClick={() => !busy && fileRef.current?.click()}
             className="rounded-xl px-5 py-7 text-center cursor-pointer transition-colors"
-            style={{ border: `1.5px dashed ${drag ? "var(--green)" : "rgba(255,255,255,0.18)"}`, background: drag ? "rgba(76,195,138,0.06)" : "rgba(255,255,255,0.02)" }}
+            style={{ border: `1.5px dashed ${drag ? "var(--green)" : "rgba(255,255,255,0.18)"}`, background: drag ? "rgba(52,199,89,0.06)" : "rgba(255,255,255,0.02)" }}
           >
             <input ref={fileRef} type="file" accept=".xlsx,.csv" className="hidden" disabled={!!busy} onChange={(e) => pick(e.target.files?.[0] || null)} />
             <div className="text-[14px] font-semibold">{busy === "reading" ? `Reading ${file?.name || "invoice"}…` : "Drop today's USAdrop invoice here"}</div>
@@ -192,7 +192,7 @@ export function UsadropInvoiceUpload() {
             {preview.duplicates.length > 0 && (
               <div className="text-[12px] mb-2" style={{ color: "var(--text-dim)" }}>
                 {preview.duplicates.length} {preview.duplicates.length === 1 ? "order is" : "orders are"} already on an earlier invoice, so {preview.duplicates.length === 1 ? "it's" : "they're"} skipped and the first amount stays.{" "}
-                <button className="underline" style={{ color: "#85b3ee" }} onClick={() => setShowDupes((v) => !v)}>{showDupes ? "Hide" : "Show"}</button>
+                <button className="underline" style={{ color: "#64b5ff" }} onClick={() => setShowDupes((v) => !v)}>{showDupes ? "Hide" : "Show"}</button>
                 {showDupes && (
                   <table className="w-full text-[12px] mt-2">
                     <thead><tr><th className={TH}>Store</th><th className={TH}>Order</th><th className={TH}>First invoice</th><th className={`${TH} text-right`}>Kept (first)</th><th className={`${TH} text-right`}>On this file</th></tr></thead>
@@ -280,7 +280,7 @@ export function UsadropInvoiceUpload() {
         {open.length > 0 && (
           <div className="mt-4 text-[12px]" style={{ color: "var(--text-dim)" }}>
             <span style={{ color: "var(--text)" }}>{open.length} USAdrop {open.length === 1 ? "order isn't" : "orders aren't"} paid yet</span> (not on an invoice) · {open.filter((o) => o.shipped).length} with tracking (USAdrop ships only after payment) · oldest waiting {oldest} {oldest === 1 ? "day" : "days"}.{" "}
-            <button className="underline" style={{ color: "#85b3ee" }} onClick={() => setShowOpen((v) => !v)}>{showOpen ? "Hide" : "Show"} them</button>
+            <button className="underline" style={{ color: "#64b5ff" }} onClick={() => setShowOpen((v) => !v)}>{showOpen ? "Hide" : "Show"} them</button>
             {open.some((o) => o.quote_order) && (
               <button className="ml-3 px-2.5 py-1 rounded-lg text-[12px] font-semibold" style={{ background: "var(--green)", color: "#fff", opacity: paying ? 0.6 : 1 }} disabled={!!paying} onClick={() => markPaid("all")}>
                 {paying === "all" ? "Marking…" : `Mark ${open.filter((o) => o.quote_order).length} quoted orders paid`}
@@ -300,7 +300,7 @@ export function UsadropInvoiceUpload() {
                         <td className={TD} style={{ color: o.shipped ? "var(--orange)" : "var(--text-dim)" }}>{o.shipped ? "Added (not shipped until paid)" : "No tracking yet"}</td>
                         <td className={`${TD} text-right`}>${o.estimate_usd.toFixed(2)}</td>
                         <td className={TD} style={{ color: "var(--text-dim)" }}>{o.quote_order ? "USAdrop's quote for this order" : o.unquoted ? `${o.unquoted} item${o.unquoted === 1 ? "" : "s"} without a USAdrop price ($0)` : "USAdrop prices"}</td>
-                        <td className={TD}>{o.quote_order && <button className="underline" style={{ color: "#85b3ee" }} disabled={!!paying} onClick={() => markPaid([`${o.store}|${o.order.replace(/\D/g, "")}`])}>{paying === `${o.store}|${o.order.replace(/\D/g, "")}` ? "…" : "Mark paid"}</button>}</td>
+                        <td className={TD}>{o.quote_order && <button className="underline" style={{ color: "#64b5ff" }} disabled={!!paying} onClick={() => markPaid([`${o.store}|${o.order.replace(/\D/g, "")}`])}>{paying === `${o.store}|${o.order.replace(/\D/g, "")}` ? "…" : "Mark paid"}</button>}</td>
                       </tr>
                     ))}
                   </tbody>

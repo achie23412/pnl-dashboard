@@ -2,9 +2,9 @@
 // Kopy-style importer: single product, multiple product links, or a whole
 // store/collection -> chosen store, always as DRAFT. Plus the import queue fed
 // by approved Product Opportunities.
+import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
-import { storeLabel } from "@/lib/constants"
 import Link from "next/link"
 import { fetchSourceProduct, listCollectionProducts } from "@/lib/competitor-scan"
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"

@@ -101,9 +101,9 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
           <summary className="cursor-pointer" style={{ color: "var(--text)" }}>Customer emails in CommsLayer ({pack.comms.threads.reduce((a, t) => a + t.messages.length, 0)} messages)</summary>
           {pack.comms.threads.map((t) => (
             <div key={t.url} className="mt-1.5 pl-2" style={{ borderLeft: "2px solid rgba(255,255,255,0.08)" }}>
-              <a href={safeHref(t.url)} target="_blank" rel="noreferrer" className="underline text-[11.5px]" style={{ color: "#85b3ee" }}>{t.subject || "Conversation"} · {t.createdAt.slice(0, 10)}</a>
+              <a href={safeHref(t.url)} target="_blank" rel="noreferrer" className="underline text-[11.5px]" style={{ color: "#64b5ff" }}>{t.subject || "Conversation"} · {t.createdAt.slice(0, 10)}</a>
               {t.messages.map((m, i) => (
-                <div key={i} className="text-[11.5px] mt-0.5"><span style={{ color: m.from === "customer" ? "#e0b94a" : "var(--text-dim)" }}>{m.at.slice(0, 10)} {m.from === "customer" ? "customer" : "us"}:</span> {m.text}</div>
+                <div key={i} className="text-[11.5px] mt-0.5"><span style={{ color: m.from === "customer" ? "#fbbf24" : "var(--text-dim)" }}>{m.at.slice(0, 10)} {m.from === "customer" ? "customer" : "us"}:</span> {m.text}</div>
               ))}
             </div>
           ))}

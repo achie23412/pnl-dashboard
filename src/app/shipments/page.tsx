@@ -176,7 +176,7 @@ export default function ShipmentsPage() {
                           target="_blank"
                           rel="noopener noreferrer"
                           className="hover:underline tabular-nums"
-                          style={{ color: "var(--blue, #85b3ee)" }}
+                          style={{ color: "var(--blue, #60a5fa)" }}
                           onClick={(e) => e.stopPropagation()}
                         >
                           {primary.tracking_number}
@@ -193,7 +193,7 @@ export default function ShipmentsPage() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="hover:underline tabular-nums text-[11.5px]"
-                                style={{ color: "var(--blue, #85b3ee)" }}
+                                style={{ color: "var(--blue, #60a5fa)" }}
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 {t.tracking_number}

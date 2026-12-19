@@ -8,7 +8,7 @@ import { useLiveReload } from "@/lib/live"
 import { STORE_CURRENCY, toEur, type EurRates } from "@/lib/currency"
 import { pctChange, sameTime, type StoreTimes } from "@/lib/same-time"
 
-const NOW = "var(--accent-line)", BEFORE = "#57575c"
+const NOW = "#0a84ff", BEFORE = "#5c5c61"
 const eur = (n: number) => `€${Math.round(n).toLocaleString("en-US")}`
 const clock = (minute: number) => new Date(minute * 60000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })
 
@@ -71,11 +71,11 @@ export function TodayCard({ store, rates }: { store: string; rates: EurRates }) 
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={bars} barGap={2} barCategoryGap="18%" margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-                <XAxis dataKey="label" interval={2} tick={{ fontSize: 11, fill: "#85858b" }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} domain={[0, max]} width={24} tickCount={3} tick={{ fontSize: 11, fill: "#85858b" }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="label" interval={2} tick={{ fontSize: 11, fill: "rgba(235,235,245,0.4)" }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} domain={[0, max]} width={24} tickCount={3} tick={{ fontSize: 11, fill: "rgba(235,235,245,0.4)" }} axisLine={false} tickLine={false} />
                 <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }}
-                  contentStyle={{ background: "#232325", border: "1px solid rgba(237,237,237,0.1)", borderRadius: 10, fontSize: 12, padding: "8px 12px" }}
-                  labelStyle={{ color: "#a1a1a6", marginBottom: 4 }} itemStyle={{ color: "#ededed", padding: 0 }}
+                  contentStyle={{ background: "rgba(28,28,30,0.95)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12, padding: "8px 12px" }}
+                  labelStyle={{ color: "#98989d", marginBottom: 4 }} itemStyle={{ color: "#f5f5f7", padding: 0 }}
                   labelFormatter={(l: string) => `${l} to ${l.slice(0, 2)}:59`}
                   formatter={(v: number, name: string) => [`${v} order${v === 1 ? "" : "s"}`, name === "now" ? "Last 24 hours" : "24 hours before"]} />
                 <Bar dataKey="before" fill={BEFORE} radius={[3, 3, 0, 0]} maxBarSize={12} isAnimationActive={false} />

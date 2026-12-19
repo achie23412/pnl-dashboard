@@ -134,7 +134,7 @@ export function RefundStoreTable({ rows, stores, openByStore, onShowStoreOpen }:
           <FilterSelect label="Reason" options={REFUND_REASONS.map((r) => ({ value: r.value, label: r.label, count: list.filter((x) => x.reason === r.value).length }))} value={fReason} onChange={setFReason} />
           <FilterSelect label="Type" options={REFUND_TYPES.map((t) => ({ value: t.value, label: t.label }))} value={fType} onChange={setFType} />
           {filtered && (
-            <button type="button" onClick={() => { setFReason(EMPTY_FILTER); setFType(EMPTY_FILTER) }} className="text-[11.5px] underline" style={{ color: "#85b3ee" }}>clear filters</button>
+            <button type="button" onClick={() => { setFReason(EMPTY_FILTER); setFType(EMPTY_FILTER) }} className="text-[11.5px] underline" style={{ color: "#64b5ff" }}>clear filters</button>
           )}
         </FilterBar>
       </div>

@@ -111,8 +111,8 @@ export function SingleDatePicker({
         onClick={() => setOpen((o) => !o)}
         className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] whitespace-nowrap transition-colors ${fullWidth ? "w-full" : ""}`}
         style={{
-          background: open ? "rgba(79,143,230,0.12)" : "rgba(255,255,255,0.05)",
-          border: `1px solid ${open ? "rgba(79,143,230,0.4)" : "rgba(255,255,255,0.1)"}`,
+          background: open ? "rgba(10,132,255,0.12)" : "rgba(255,255,255,0.05)",
+          border: `1px solid ${open ? "rgba(10,132,255,0.4)" : "rgba(255,255,255,0.1)"}`,
           color: value ? "var(--text)" : "var(--text-dim)",
         }}
         aria-haspopup="dialog"
@@ -140,8 +140,8 @@ export function SingleDatePicker({
                   onClick={() => pick(q.v)}
                   className="px-2 py-1 rounded-md text-[11.5px] font-medium transition-colors"
                   style={{
-                    background: active ? "rgba(79,143,230,0.25)" : "rgba(255,255,255,0.05)",
-                    color: active ? "#cfe0f7" : "var(--text-muted)",
+                    background: active ? "rgba(10,132,255,0.25)" : "rgba(255,255,255,0.05)",
+                    color: active ? "#cfe6ff" : "var(--text-muted)",
                   }}
                 >
                   {q.label}
@@ -158,7 +158,7 @@ export function SingleDatePicker({
 
           <div className="grid grid-cols-7 gap-0.5 mb-1">
             {DAYS.map((d) => (
-              <div key={d} className="text-center text-[12px] font-medium" style={{ color: "var(--text-dim)" }}>{d}</div>
+              <div key={d} className="text-center text-[10.5px] font-semibold uppercase" style={{ color: "var(--text-dim)" }}>{d}</div>
             ))}
           </div>
           <div className="grid grid-cols-7 gap-0.5">
@@ -174,10 +174,10 @@ export function SingleDatePicker({
                   onClick={() => pick(c)}
                   className="h-7 rounded-md text-[11.5px] tabular-nums transition-colors hover:bg-[rgba(255,255,255,0.08)]"
                   style={{
-                    background: selected ? "#2f6fd6" : "transparent",
+                    background: selected ? "#0a84ff" : "transparent",
                     color: selected ? "#fff" : past ? "var(--text-dim)" : "var(--text)",
                     fontWeight: selected || isToday ? 600 : 400,
-                    boxShadow: isToday && !selected ? "inset 0 0 0 1px rgba(79,143,230,0.6)" : undefined,
+                    boxShadow: isToday && !selected ? "inset 0 0 0 1px rgba(10,132,255,0.6)" : undefined,
                   }}
                   aria-label={fromIso(c).toDateString()}
                   aria-pressed={selected}

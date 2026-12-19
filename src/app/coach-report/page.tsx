@@ -80,11 +80,11 @@ export default function CoachReportPage() {
   const logFor = (part: string) => data?.log?.find((l) => l.part === part)
   const statusLine = (part: string) => {
     if (!data || data.log === undefined) return null
-    if (data.log === null) return { tone: "#e5a13a", text: "Send log off: run supabase/coach-report-log.sql in Supabase" }
+    if (data.log === null) return { tone: "#ff9f0a", text: "Send log off: run supabase/coach-report-log.sql in Supabase" }
     const l = logFor(part)
     if (!l) return { tone: "var(--text-dim)", text: "Not sent yet today" }
     if (l.status === "sent") return { tone: "var(--green)", text: `✓ Sent ${time(l.finished_at)}` }
-    if (l.status === "sending") return { tone: "#85b3ee", text: `Sending… (started ${time(l.started_at)})` }
+    if (l.status === "sending") return { tone: "#64b5ff", text: `Sending… (started ${time(l.started_at)})` }
     return { tone: "var(--red)", text: `✗ Failed ${time(l.finished_at)} (try ${l.attempts} of 3): ${l.error || "unknown error"}` }
   }
 

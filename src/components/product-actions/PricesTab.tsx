@@ -255,11 +255,11 @@ export function PricesTab() {
                 <th className={`${TH} text-right`}>Change</th>
                 <th className={`${TH} text-right`}>
                   <div>COGS%</div>
-                  <div className="text-[11px] font-normal normal-case">now</div>
+                  <div className="text-[9.5px] font-normal normal-case">now</div>
                 </th>
                 <th className={`${TH} text-right`}>
                   <div>COGS%</div>
-                  <div className="text-[11px] font-normal normal-case">after</div>
+                  <div className="text-[9.5px] font-normal normal-case">after</div>
                 </th>
                 <th className={`${TH} text-right`}>ROAS</th>
                 <th className={`${TH} text-center`}>Action</th>
@@ -293,7 +293,7 @@ export function PricesTab() {
                         <div className="mt-2 p-2 rounded-lg text-[11.5px] leading-relaxed" style={{ background: "rgba(255,255,255,0.02)", color: "var(--text-muted)" }}>
                           <div className="mb-1">{s.reason}</div>
                           {s.compare_at_note && <div className="mb-1"><b>Compare-at:</b> {s.compare_at_note}</div>}
-                          <div className="flex flex-wrap gap-4 mt-1 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+                          <div className="flex flex-wrap gap-4 mt-1 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
                             <span>Sold: {s.metrics.units_sold}</span>
                             <span>Spend: {eur(s.metrics.ad_spend)}</span>
                             {s.metrics.be_roas && <span>BE ROAS: {s.metrics.be_roas.toFixed(2)}x</span>}
@@ -309,13 +309,13 @@ export function PricesTab() {
                               </div>
                               <div className="flex flex-col gap-0">
                                 {/* Start: current price */}
-                                <div className="flex items-center gap-2 text-[11.5px] py-0.5">
+                                <div className="flex items-center gap-2 text-[10.5px] py-0.5">
                                   <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: "var(--text-dim)", border: "2px solid var(--text-muted)" }} />
                                   <span className="tabular-nums" style={{ color: "var(--text-muted)", minWidth: 48 }}>Now</span>
                                   <span className="tabular-nums font-medium" style={{ color: "var(--text)" }}>{money(s.current_price, s.store)}</span>
                                 </div>
                                 {s.all_steps.map((step, si) => (
-                                  <div key={si} className="flex items-center gap-2 text-[11.5px] py-0.5">
+                                  <div key={si} className="flex items-center gap-2 text-[10.5px] py-0.5">
                                     <span className="w-3 h-3 rounded-full flex-shrink-0" style={{
                                       background: si === s.all_steps.length - 1 ? "var(--green)" : "var(--orange)",
                                       border: si === s.all_steps.length - 1 ? "2px solid var(--green)" : "2px solid var(--orange)",
@@ -332,7 +332,7 @@ export function PricesTab() {
                                   </div>
                                 ))}
                               </div>
-                              <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-dim)" }}>
+                              <div className="mt-1.5 text-[9.5px]" style={{ color: "var(--text-dim)" }}>
                                 Each step waits 7 days, then moves to the next. Max +10% per step.
                               </div>
                             </div>
@@ -353,12 +353,12 @@ export function PricesTab() {
                     <td className={`${TD} text-right tabular-nums font-medium`} style={{ color: s.change_pct > 0 ? "var(--green)" : "var(--blue)" }}>
                       {money(s.suggested_price, s.store)}
                       {s.compare_at_note && (
-                        <div className="text-[11px] font-normal" style={{ color: s.compare_at_now && !s.compare_at_new ? "#e0b94a" : "var(--text-dim)" }} title={s.compare_at_note}>
+                        <div className="text-[9.5px] font-normal" style={{ color: s.compare_at_now && !s.compare_at_new ? "#fbbf24" : "var(--text-dim)" }} title={s.compare_at_note}>
                           {!s.compare_at_now ? "no compare-at" : s.compare_at_new ? `was ${money(s.compare_at_new, s.store)} (keep)` : `clear was ${money(s.compare_at_now, s.store)}`}
                         </div>
                       )}
                       {s.steps_info && (
-                        <div className="text-[11px] font-normal" style={{ color: "var(--text-dim)" }}>{s.steps_info}</div>
+                        <div className="text-[9.5px] font-normal" style={{ color: "var(--text-dim)" }}>{s.steps_info}</div>
                       )}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: s.change_pct > 0 ? "var(--green)" : "var(--blue)" }}>

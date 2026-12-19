@@ -134,7 +134,7 @@ export default function SupplierIssuesPage() {
       description="Order and supplier problems from USAdrop (colour difference, other style, size…), with their photos and the alternative they suggest. Keano approves or rejects; USAdrop ticks it as handled. Replaces the shared Google Sheet."
       // one place: the tiles are numbers only, the "Show" filter in the filter row does the filtering (owner, 17 Dec 2026)
       stats={[
-        { label: "Waiting on Keano", value: loading ? "—" : String(count("waiting_owner")), color: count("waiting_owner") ? "#e88d55" : undefined, sub: "USAdrop asked or suggested something" },
+        { label: "Waiting on Keano", value: loading ? "—" : String(count("waiting_owner")), color: count("waiting_owner") ? "#f0a35e" : undefined, sub: "USAdrop asked or suggested something" },
         { label: "Waiting on USAdrop", value: loading ? "—" : String(count("waiting_supplier")), sub: "Keano answered or decided" },
         { label: "Waiting on the customer", value: loading ? "—" : String(count("waiting_customer")), sub: "Out of stock: Keano asked the customer" },
         { label: "Resolved", value: loading ? "—" : String(count("resolved")), sub: "Closed issues" },
@@ -144,7 +144,7 @@ export default function SupplierIssuesPage() {
       {error && <Notice tone="error">{error}</Notice>}
       {adding && <NewIssue onDone={(it) => { setIssues((xs) => [it, ...xs]); setAdding(false); setOpenId(it.id) }} />}
 
-      <FilterBar right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product, order #, variant…" className="px-3 py-1.5 rounded-lg text-[12.5px] w-[240px]" style={input} />}>
+      <FilterBar right={<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search product, order #, variant…" className="px-3 py-1.5 rounded-full text-[12.5px] w-[240px]" style={input} />}>
         <PillSelect label="Show" value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: "open", label: "Open" }, { value: "waiting_owner", label: "Waiting on Keano" }, { value: "waiting_supplier", label: "Waiting on USAdrop" }, { value: "waiting_customer", label: "Waiting on the customer" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All" }]} />
         <PillSelect label="Store" value={fStore || "all"} onChange={(v) => setFStore(v === "all" ? "" : v)} options={[{ value: "all", label: "All stores" }, ...ISSUE_STORES.map((s) => ({ value: s, count: issues.filter((i) => i.store === s && i.status !== "resolved").length }))]} />
       </FilterBar>
@@ -169,11 +169,11 @@ export default function SupplierIssuesPage() {
                 const last = it.messages[it.messages.length - 1]
                 return (
                   <Fragment key={it.id}>
-                    <tr style={{ ...ROW_BORDER, background: open ? "rgba(255,255,255,0.03)" : it.status === mine ? "rgba(232,141,85,0.04)" : undefined }} className="row-hover cursor-pointer" onClick={() => setOpenId(open ? null : it.id)}>
+                    <tr style={{ ...ROW_BORDER, background: open ? "rgba(255,255,255,0.03)" : it.status === mine ? "rgba(240,163,94,0.04)" : undefined }} className="row-hover cursor-pointer" onClick={() => setOpenId(open ? null : it.id)}>
                       <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text-dim)" }}>{day(it.created_at)}</td>
                       <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{storeLabel(it.store)}</td>
                       <td className={TD} style={{ minWidth: 260 }}>
-                        <div>{(() => { const u = storeUrl(it, links); return u ? <a href={u} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="hover:underline" style={{ color: "var(--text)" }} title="Open on the store">{it.product_name} <span style={{ color: "#85b3ee" }}>↗</span></a> : <span style={{ color: "var(--text)" }}>{it.product_name}</span> })()}</div>
+                        <div>{(() => { const u = storeUrl(it, links); return u ? <a href={u} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="hover:underline" style={{ color: "var(--text)" }} title="Open on the store">{it.product_name} <span style={{ color: "#64b5ff" }}>↗</span></a> : <span style={{ color: "var(--text)" }}>{it.product_name}</span> })()}</div>
                         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{last ? ` · ${last.by}: ${last.text.slice(0, 60)}${last.text.length > 60 ? "…" : ""}` : ""}</div>
                       </td>
                       <td className={`${TD} whitespace-nowrap`}><Badge tone="amber">{it.problem}</Badge></td>
@@ -182,7 +182,7 @@ export default function SupplierIssuesPage() {
                       <td className={TD}>
                         <div className="flex items-center gap-1.5">
                           <Thumbs list={alts} />
-                          {it.alt_link ? <a href={it.alt_link} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-[12px] underline whitespace-nowrap" style={{ color: "#85b3ee" }}>1688 link</a> : !alts.length ? <span style={{ color: "var(--text-dim)" }}>—</span> : null}
+                          {it.alt_link ? <a href={it.alt_link} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-[12px] underline whitespace-nowrap" style={{ color: "#64b5ff" }}>1688 link</a> : !alts.length ? <span style={{ color: "var(--text-dim)" }}>—</span> : null}
                         </div>
                       </td>
                       <td className={`${TD} whitespace-nowrap`}><Badge tone={(DECISION[it.decision] || DECISION.pending).tone}>{(DECISION[it.decision] || DECISION.pending).label}</Badge></td>
@@ -230,7 +230,7 @@ function PhotoBox({ title, hint, list, canEdit, busy, onAdd, onRemove }: { title
       onDragLeave={() => setOver(false)}
       onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setOver(false); const f = imagesFrom(e.dataTransfer?.files); if (f.length) onAdd(f) }}
       className="rounded-xl p-3 outline-none focus:ring-1"
-      style={{ border: `1px dashed ${over ? "#85b3ee" : "rgba(255,255,255,0.14)"}`, background: over ? "rgba(133,179,238,0.06)" : undefined }}
+      style={{ border: `1px dashed ${over ? "#64b5ff" : "rgba(255,255,255,0.14)"}`, background: over ? "rgba(100,181,255,0.06)" : undefined }}
     >
       <div className="text-[12px] font-semibold" style={{ color: "var(--text)" }}>{title}</div>
       <div className="text-[11px] mb-2" style={{ color: "var(--text-dim)" }}>{hint}{canEdit ? " · click +, paste (Cmd+V) or drop photos here" : ""}</div>
@@ -315,7 +315,7 @@ function NewIssue({ onDone }: { onDone: (it: SupplierIssue) => void }) {
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {product.variants.map((v) => {
                     const on = variants.includes(v)
-                    return <button key={v} type="button" onClick={() => setVariants((xs) => (on ? xs.filter((x) => x !== v) : [...xs, v]))} className="px-2 py-1 rounded-md text-[11.5px]" style={{ border: `1px solid ${on ? "#85b3ee" : "rgba(255,255,255,0.12)"}`, background: on ? "rgba(133,179,238,0.15)" : undefined, color: on ? "#fff" : "var(--text-dim)" }}>{v}</button>
+                    return <button key={v} type="button" onClick={() => setVariants((xs) => (on ? xs.filter((x) => x !== v) : [...xs, v]))} className="px-2 py-1 rounded-full text-[11.5px]" style={{ border: `1px solid ${on ? "#64b5ff" : "rgba(255,255,255,0.12)"}`, background: on ? "rgba(100,181,255,0.15)" : undefined, color: on ? "#fff" : "var(--text-dim)" }}>{v}</button>
                   })}
                 </div>
               )}
@@ -335,7 +335,7 @@ function NewIssue({ onDone }: { onDone: (it: SupplierIssue) => void }) {
           <div className="mt-1"><PillSelect fullWidth value={problem} onChange={setProblem} options={[...PROBLEMS]} /></div>
         </label>
         {problem === "Out of stock" && (
-          <div className="md:col-span-2 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text)" }}>
+          <div className="md:col-span-2 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text)" }}>
             <b>Out of stock on an order:</b> tick the colour/size that is out of stock (type &ldquo;all&rdquo; if the whole product is out), add a <b>similar item</b> (photos and/or 1688 link, with its price in the comments) and write if it will be back soon. <b>Don&apos;t ship anything until Keano says yes</b>: Keano asks the customer first.
           </div>
         )}
@@ -384,7 +384,7 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
   return (
     <>
     {rejected && (
-      <div className="mb-3 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text)" }}>
+      <div className="mb-3 rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "rgba(244,67,54,0.08)", border: "1px solid rgba(244,67,54,0.35)", color: "var(--text)" }}>
         <b style={{ color: "var(--red)" }}>Rejected.</b>{reason ? <> Keano: &ldquo;{reason}&rdquo;</> : null}{" "}
         {isOwner
           ? "Waiting for USAdrop's new option; it comes back to you to decide again."
@@ -402,7 +402,7 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
         <PhotoBox title={rejected ? "New alternative photos" : "Alternative photos"} hint={rejected ? "The new option USAdrop suggests" : "The option USAdrop suggests"} list={alts} canEdit={canEdit} busy={busy === "alternative"} onAdd={(f) => add(f, "alternative")} onRemove={(i) => remove(alts[i])} />
         {old.length > 0 && <PhotoBox title="Earlier options (rejected)" hint="Kept for the history" list={old} canEdit={false} onAdd={() => {}} onRemove={() => {}} />}
         <div className="text-[12.5px]">
-          Alternative link: {it.alt_link ? <a href={it.alt_link} target="_blank" rel="noopener noreferrer" className="underline break-all" style={{ color: "#85b3ee" }}>{it.alt_link}</a> : <span style={{ color: "var(--text-dim)" }}>none yet</span>}
+          Alternative link: {it.alt_link ? <a href={it.alt_link} target="_blank" rel="noopener noreferrer" className="underline break-all" style={{ color: "#64b5ff" }}>{it.alt_link}</a> : <span style={{ color: "var(--text-dim)" }}>none yet</span>}
           {canEdit && <button className="ml-2 text-[11.5px] underline" style={{ color: "var(--text-dim)" }} onClick={() => { const l = window.prompt("1688 link for the alternative (empty = remove):", it.alt_link || ""); if (l !== null) send({ alt_link: l }) }}>{it.alt_link ? "change" : "add"}</button>}
         </div>
         {canEdit && (
@@ -420,7 +420,7 @@ function IssueDetail({ it, me, isOwner, canEdit, patch, replace }: { it: Supplie
         <div className="flex flex-col gap-1.5 max-h-[320px] overflow-y-auto">
           {it.messages.length === 0 && <div className="text-[12px]" style={{ color: "var(--text-dim)" }}>No messages yet.</div>}
           {it.messages.map((m, i) => (
-            <div key={i} className="text-[12.5px] rounded-lg px-3 py-2" style={{ background: m.by === "USAdrop" ? "rgba(133,179,238,0.08)" : "rgba(255,255,255,0.05)", marginLeft: m.by === me ? 24 : 0, marginRight: m.by === me ? 0 : 24 }}>
+            <div key={i} className="text-[12.5px] rounded-lg px-3 py-2" style={{ background: m.by === "USAdrop" ? "rgba(100,181,255,0.08)" : "rgba(255,255,255,0.05)", marginLeft: m.by === me ? 24 : 0, marginRight: m.by === me ? 0 : 24 }}>
               <span className="font-semibold" style={{ color: "var(--text)" }}>{m.by}</span>
               <span className="ml-2 text-[11px]" style={{ color: "var(--text-dim)" }}>{when(m.at)}</span>
               <div className="mt-0.5 whitespace-pre-wrap" style={{ color: "var(--text)" }}>{m.text}</div>
@@ -509,7 +509,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
     if (j.asked) setAsked(j.asked)
     if (j.issue) onIssue(j.issue)
   }
-  const box = { background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", color: "var(--text)" }
+  const box = { background: "rgba(255,159,10,0.06)", border: "1px solid rgba(255,159,10,0.3)", color: "var(--text)" }
   const now = step === "asked" ? "Keano is asking the customer. Hold the order."
     : step === "similar" ? "The customer took the similar item: USAdrop ships it."
     : step === "other" ? "The customer picked another product: USAdrop says stock and price, then Keano approves."
@@ -541,8 +541,8 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
           </>
         )}
       </div>
-      {!sent && !asked && pv && (blocked || mailErr) && <div className="mt-1 text-[11.5px]" style={{ color: "#e5a13a" }}>{mailErr || blocked}</div>}
-      {asked && mailErr && <div className="mt-1 text-[11.5px]" style={{ color: "#e5a13a" }}>{mailErr}</div>}
+      {!sent && !asked && pv && (blocked || mailErr) && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>{mailErr || blocked}</div>}
+      {asked && mailErr && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>{mailErr}</div>}
       {!sent && !asked && (
         <details className="mt-1"><summary className="cursor-pointer text-[11.5px]" style={{ color: "var(--text-dim)" }}>{pv && !pv.missing.length ? "See or edit the email" : "See the email"}</summary>
           {pv && !pv.missing.length ? (
@@ -569,7 +569,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
             <Button size="sm" disabled={busy} onClick={() => { const l = window.prompt("Link of the product the customer picked (same value, from our store):", ""); if (l && l.trim()) send({ oos: "other", link: l.trim() }) }}>Another product</Button>
             <Button size="sm" variant="danger" disabled={busy} onClick={() => { if (window.confirm(`Tell USAdrop to cancel order ${it.order_number} and not ship it?\n\nYou refund the customer in Shopify yourself, then send CS playbook T03-cancelled.`)) send({ oos: "refund" }) }}>Refund</Button>
           </div>
-          {step === "refund" && <div className="mt-2 text-[11.5px]" style={{ color: "#e5a13a" }}>Your part: refund the customer in Shopify and send T03-cancelled. If USAdrop already billed the order, the credit is asked on the weekly Supplier credits post once the order is cancelled in Shopify.</div>}
+          {step === "refund" && <div className="mt-2 text-[11.5px]" style={{ color: "#ff9f0a" }}>Your part: refund the customer in Shopify and send T03-cancelled. If USAdrop already billed the order, the credit is asked on the weekly Supplier credits post once the order is cancelled in Shopify.</div>}
           <More label="What USAdrop gets" className="mt-2">What USAdrop gets: &ldquo;{OOS_TEXT.asked}&rdquo; then the customer&apos;s answer. Out of stock for longer? Use &ldquo;Take this product (or variant) offline&rdquo; below.</More>
         </>
       )}
@@ -594,7 +594,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
     <Panel title="Fixes for our products (found in these issues)" sub="Only you see this.">
       <div className="flex flex-wrap items-center gap-1.5 mb-3">
         {(["todo", "approved", "rejected"] as const).map((t) => <Button key={t} size="sm" variant={tab === t ? "primary" : "secondary"} onClick={() => setTab(t)}>{t === "todo" ? "To decide" : t === "approved" ? "Approved" : "Disapproved"} ({n(t)})</Button>)}
-        {notDone > 0 && <span className="text-[12px] ml-2" style={{ color: "#e5a13a" }}>{notDone} approved but not in Shopify yet: see Approved</span>}
+        {notDone > 0 && <span className="text-[12px] ml-2" style={{ color: "#ff9f0a" }}>{notDone} approved but not in Shopify yet: see Approved</span>}
       </div>
       {!pick.length ? <div className="text-[12.5px]" style={{ color: "var(--text-dim)" }}>Nothing here.</div> : (
         <table className="w-full text-left">
@@ -606,7 +606,7 @@ function FixesPanel({ issues, links, patch, open }: { issues: SupplierIssue[]; l
                 <tr key={`${it.id}-${f.key}`} style={ROW_BORDER}>
                   <td className={`${TD} whitespace-nowrap`}><span className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: STORE_COLORS[it.store] || "#888" }} />{storeLabel(it.store)}</td>
                   <td className={TD} style={{ minWidth: 220 }}>
-                    {u ? <a href={u} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: "var(--text)" }}>{it.product_name} <span style={{ color: "#85b3ee" }}>↗</span></a> : it.product_name}
+                    {u ? <a href={u} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: "var(--text)" }}>{it.product_name} <span style={{ color: "#64b5ff" }}>↗</span></a> : it.product_name}
                     <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{it.variant || "—"}{it.order_number ? ` · ${it.order_number}` : ""} · <button className="underline" onClick={() => open(it.id)}>open issue</button>{it.status === "resolved" ? " (closed)" : ""}</div>
                   </td>
                   <td className={TD} style={{ color: "var(--text)" }}>{f.title}</td>
@@ -691,7 +691,7 @@ function FixButtons({ it, f, st, patch }: { it: SupplierIssue; f: ProductFix; st
   return (
     <div className="flex flex-col gap-1.5 items-start">
       <Badge tone="amber">Approved, not in Shopify yet</Badge>
-      {st.error && <div className={small} style={{ color: "#f2555a" }}>Not done: {st.error}</div>}
+      {st.error && <div className={small} style={{ color: "#ff6961" }}>Not done: {st.error}</div>}
       {!st.error && <div className={small} style={{ color: "var(--text-dim)" }}>Approved before this was automatic. Pick below to do it now.</div>}
       {applyControls}
       <Button size="sm" disabled={busy} onClick={() => go(null)}>Undo approval</Button>

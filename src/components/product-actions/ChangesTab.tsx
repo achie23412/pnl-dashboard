@@ -68,7 +68,7 @@ export function ChangesTab() {
       stats={[
         { label: "Changes", value: rows ? String(shown.length) : "—", sub: `Last ${days} days` },
         { label: "Products changed", value: rows ? String(products) : "—", sub: "Different products" },
-        { label: "Today", value: rows ? String(shown.filter((r) => day(r.at) === todayKey).length) : "—", sub: "Applied today" },
+        { label: "Today", value: rows ? String(shown.filter((r) => day(r.at) === todayKey).length) : "—", color: "var(--green)", sub: "Applied today" },
         { label: "Prices · Drafts", value: rows ? `${count("price")} · ${count("draft")}` : "—", sub: `${count("publish")} published · ${count("title") + count("image") + count("recrawl")} listing fixes · ${count("settings")} size settings` },
       ]}
     >

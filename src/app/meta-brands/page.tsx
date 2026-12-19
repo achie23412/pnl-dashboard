@@ -162,7 +162,7 @@ export default function MetaBrandsPage() {
       // Tiles are numbers only (owner, 17 Dec 2026): the Status filter is in the filter row
       stats={[
         { label: "Brands", value: String(brands.length), sub: "On this list" },
-        { label: "Scaling", value: String(count("scaling")) },
+        { label: "Scaling", value: String(count("scaling")), color: "var(--green)" },
         { label: "Watching", value: String(count("watching")) },
         { label: "Dead", value: String(count("dead")) },
       ]}
@@ -216,8 +216,8 @@ export default function MetaBrandsPage() {
                 const on = form.inspo.includes(t)
                 return (
                   <button key={t} type="button" onClick={() => setForm({ ...form, inspo: on ? form.inspo.filter((x) => x !== t) : [...form.inspo, t] })}
-                    className="text-[11.5px] px-2 py-0.5 rounded-md"
-                    style={{ border: "1px solid rgba(255,255,255,0.12)", background: on ? "rgba(133,179,238,0.18)" : "transparent", color: on ? "var(--text)" : "var(--text-dim)" }}>
+                    className="text-[11.5px] px-2 py-0.5 rounded-full"
+                    style={{ border: "1px solid rgba(255,255,255,0.12)", background: on ? "rgba(96,165,250,0.18)" : "transparent", color: on ? "var(--text)" : "var(--text-dim)" }}>
                     {t}
                   </button>
                 )

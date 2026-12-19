@@ -32,7 +32,7 @@ export function PhotoZoom({ images, title, start = 0, onClose }: { images: strin
       {n > 1 && (
         <div className="flex gap-1.5 overflow-x-auto max-w-[92vw] pb-1" onClick={(e) => e.stopPropagation()}>
           {images.map((src, k) => (
-            <button key={k} onClick={() => setI(k)} className="flex-shrink-0 rounded" style={{ outline: k === i ? "2px solid #85b3ee" : "1px solid rgba(255,255,255,0.15)" }}>
+            <button key={k} onClick={() => setI(k)} className="flex-shrink-0 rounded" style={{ outline: k === i ? "2px solid #64b5ff" : "1px solid rgba(255,255,255,0.15)" }}>
               <img src={src} alt="" className="w-12 h-12 rounded object-cover" />
             </button>
           ))}

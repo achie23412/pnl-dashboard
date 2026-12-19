@@ -50,9 +50,9 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
   const list = data.alerts.filter((a) => !market || a.market === market)
   if (!list.length) return null
   return (
-    <div className="glass rounded-2xl card-pad mb-4">
+    <div className="glass rounded-2xl p-3 mb-4" style={{ border: "1px solid rgba(251,191,36,0.35)", background: "rgba(251,191,36,0.06)" }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-        <span className="text-[15px] font-medium" style={{ color: "var(--text)" }}>Peak starting · {list.length}</span>
+        <span className="text-[13.5px] font-semibold" style={{ color: "var(--orange)" }}>Peak starting · {list.length}</span>
       </div>
       {list.slice(0, compact ? 4 : 20).map((a) => {
         const key = `${a.market}|${a.category}`
@@ -99,7 +99,7 @@ export function PeakAlerts({ data, market, compact }: { data: SeasonVisitsData |
 // Small trend line per row, on its own scale (so a small category isn't flat next to "All fashion")
 function Spark({ points }: { points: { month: string; visits: number }[] }) {
   const W = 90, H = 22
-  if (points.length < 2) return <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>—</span>
+  if (points.length < 2) return <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>—</span>
   const max = Math.max(...points.map((p) => p.visits)), min = Math.min(...points.map((p) => p.visits))
   const y = (v: number) => 2 + (max === min ? 0.5 : 1 - (v - min) / (max - min)) * (H - 4)
   const up = points[points.length - 1].visits >= points[0].visits
@@ -185,7 +185,7 @@ export function VisitorLinesPanel({ data, error, market, onReload }: { data: Sea
               })}
             </tbody>
           </table>
-          <div className="px-4 py-2 text-[11.5px]" style={{ color: "var(--text-dim)" }}>
+          <div className="px-4 py-2 text-[10.5px]" style={{ color: "var(--text-dim)" }}>
             A store&apos;s clothing type comes from its niche on Competitors (general stores only count in All fashion). Hover a trend line for every month. Peak starting alerts = visitors up {rise}%+ month-over-month (at least {k(data?.rule.minVisits || 0)} visits, {data?.rule.minStores} stores) or within {data?.rule.peakWeeks} weeks of last year&apos;s peak month.
           </div>
         </div>

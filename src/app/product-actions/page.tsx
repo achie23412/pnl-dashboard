@@ -43,16 +43,16 @@ export default function ProductActionsPage() {
   return (
     <div className="page-enter page-pad min-h-screen">
       <div className="text-[12px] font-medium mb-1.5" style={{ color: "var(--text-dim)" }}>Front End → Product Actions</div>
-      <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-medium tracking-[-0.02em] mb-6" style={{ color: "var(--text)" }}>Product Actions</h1>
+      <h1 className="text-[clamp(26px,2.6vw,40px)] leading-[1.1] font-semibold tracking-[-0.025em] mb-6" style={{ color: "var(--text)" }}>Product Actions</h1>
       <PageGuide />
       <FeedLimitBar force />
 
       <div className="inline-flex gap-0.5 mb-4 p-[3px] rounded-[10px] overflow-x-auto max-w-full" role="tablist" aria-label="Product Actions tabs"
-        style={{ background: "var(--bg-elevated)", scrollbarWidth: "none" } as React.CSSProperties}>
+        style={{ background: "rgba(118,118,128,0.24)", scrollbarWidth: "none" } as React.CSSProperties}>
         {TABS.map((t) => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => pick(t.key)} title={t.sub}
-            className="px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-colors shrink-0"
-            style={{ background: tab === t.key ? "#3a3a3d" : "transparent", boxShadow: tab === t.key ? "0 1px 3px rgba(0,0,0,0.3)" : "none", color: tab === t.key ? "var(--text)" : "var(--text-muted)" }}>
+            className="px-3.5 py-1.5 rounded-[8px] text-[13px] font-medium transition-all shrink-0"
+            style={{ background: tab === t.key ? "#636366" : "transparent", boxShadow: tab === t.key ? "0 1px 3px rgba(0,0,0,0.3)" : "none", color: tab === t.key ? "var(--text)" : "var(--text-muted)" }}>
             {t.label}
           </button>
         ))}

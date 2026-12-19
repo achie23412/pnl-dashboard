@@ -430,7 +430,7 @@ function BillSwitch({ on, onToggle, disabled, title }: { on: boolean; onToggle: 
       onClick={(e) => { e.stopPropagation(); onToggle() }}
       className="relative shrink-0 w-[30px] h-[18px] rounded-full transition-colors disabled:cursor-default"
       style={{ background: on ? "var(--green)" : "rgba(118,118,128,0.32)" }}>
-      <span className="absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-colors" style={{ left: on ? 14 : 2 }} />
+      <span className="absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all" style={{ left: on ? 14 : 2 }} />
     </button>
   )
 }

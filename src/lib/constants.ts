@@ -30,24 +30,22 @@ export function stoppedWithData(...lists: { store?: string | null }[][]): string
   return Object.keys(STOPPED_STORES).filter((s) => lists.some((l) => l.some((r) => r.store === s)))
 }
 
-// One colour per store, everywhere. Checked on the dark card so every pair stays apart, also when colour-blind (19 Dec
-// 2026: coral and gold were too close). Charts stack the stores in this order; change a colour only with a new check.
 export const STORE_COLORS: Record<string, string> = {
-  LUMEGLASSES: "#4f7fd0",
-  "Walsh & Farley": "#2f9e74",
-  "Carter & Collins": "#9a6fd0",
-  "Susan & Allen": "#e0694a",
-  "Helen Downey": "#2a9dbd",
-  Blinky: "#7d7d84", // stopped
+  LUMEGLASSES: "#4E6AA7",
+  Blinky: "#5B9EC7",
+  "Walsh & Farley": "#4CA082",
+  "Carter & Collins": "#8B6BB0",
+  "Susan & Allen": "#D47B6A",
+  "Helen Downey": "#C9A24D",
 }
 
 // The name to show: Shopify calls the Lumé store "LUMEGLASSES"
 export const storeLabel = (store: string | null | undefined): string => (store === "LUMEGLASSES" ? "Lumé" : store || "")
 
 export const CHANNEL_COLORS: Record<string, string> = {
-  Meta: "#4f7fd0",
-  TikTok: "#d6567c",
-  Google: "#b08d1e", // was green: green next to TikTok's pink looks the same when colour-blind
+  Meta: "#4E6AA7",
+  TikTok: "#E8456B",
+  Google: "#34A853",
 }
 
 export const WINDSOR_ACCOUNT_MAP: Record<string, { channel: string; store: string }> = {

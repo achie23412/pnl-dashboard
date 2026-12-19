@@ -113,7 +113,7 @@ export function TrendTab() {
       stats={[
         { label: "Stopped", value: rows ? String(count("stopped")) : "—", color: "var(--red)", sub: "Raise the price or draft" },
         { label: "Dropping", value: rows ? String(count("dropping")) : "—", color: "var(--orange)", sub: "Do nothing yet" },
-        { label: "Rising", value: rows ? String(count("rising")) : "—", sub: "ROAS going up" },
+        { label: "Rising", value: rows ? String(count("rising")) : "—", color: "var(--green)", sub: "ROAS going up" },
         { label: "Products", value: rows ? String(shown.length) : "—", sub: "With ad spend" },
       ]}
     >

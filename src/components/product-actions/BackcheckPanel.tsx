@@ -41,7 +41,7 @@ export function BackcheckPanel() {
   const total = res?.rows.length || 0
   const allGood = res && !problems.length && !res.errors.length
   return (
-    <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
+    <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <div className="text-[13px] font-semibold">Back-check: did today&apos;s fixes really go through?</div>

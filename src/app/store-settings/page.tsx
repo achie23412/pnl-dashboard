@@ -132,7 +132,7 @@ export default function StoreSettingsPage() {
               </tbody>
             </table>
           </div>
-          <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
             Only the Owner can save. Days before the start date stay at €0 media buyer fee. A start date in the past changes past profit too.
           </div>
         </Panel>

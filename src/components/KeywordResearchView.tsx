@@ -172,7 +172,7 @@ export function KeywordResearchView({ switcher }: { switcher: React.ReactNode })
       description="6,938 fashion keywords with UK and US searches (Google Keyword Planner). Click a country code next to a keyword. It opens Google Shopping or the Ads Library, so you can find competitors. Tick up to 5 keywords to compare them."
       stats={loading ? undefined : [
         { label: "Keywords", value: filtered.length.toLocaleString("en-GB") },
-        { label: "Rising", value: String(risingCount), sub: "UK or US trend above +10%" },
+        { label: "Rising", value: String(risingCount), sub: "UK or US trend above +10%", color: "var(--green)" },
         { label: "Falling", value: String(fallingCount), sub: "UK or US trend below −10%", color: "var(--red)" },
       ]}
     >
@@ -232,8 +232,8 @@ export function KeywordResearchView({ switcher }: { switcher: React.ReactNode })
             {Array.from(selected).map((kw) => (
               <span
                 key={kw}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-medium"
-                style={{ background: "rgba(79,143,230,0.18)", color: "#cfe0f7" }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium"
+                style={{ background: "rgba(10,132,255,0.18)", color: "#cfe6ff" }}
               >
                 {kw}
                 <button onClick={() => removeSelected(kw)} className="opacity-80 hover:opacity-100 ml-0.5" aria-label={`Remove ${kw}`}>×</button>
@@ -300,7 +300,7 @@ export function KeywordResearchView({ switcher }: { switcher: React.ReactNode })
                   return (
                     <tr
                       key={d.k}
-                      style={{ ...ROW_BORDER, background: isSelected ? "rgba(79,143,230,0.08)" : undefined }}
+                      style={{ ...ROW_BORDER, background: isSelected ? "rgba(10,132,255,0.08)" : undefined }}
                       className="hover:bg-white/[0.02]"
                     >
                       <td className={`${TD} text-center`}>
@@ -397,7 +397,7 @@ function KeywordLink({ keyword, geo, mode }: { keyword: string; geo: string; mod
       href={getKeywordUrl(keyword, geo, mode)}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-block px-1.5 py-0.5 rounded text-[11.5px] font-semibold transition-colors hover:!text-[var(--accent)] hover:!border-[var(--accent)]"
+      className="inline-block px-1.5 py-0.5 rounded text-[10.5px] font-semibold transition-colors hover:!text-[var(--accent)] hover:!border-[var(--accent)]"
       style={{ border: "1px solid rgba(255,255,255,0.1)", color: "var(--text-muted)", textDecoration: "none" }}
     >
       {geo}

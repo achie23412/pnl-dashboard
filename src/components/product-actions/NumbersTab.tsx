@@ -263,7 +263,7 @@ export function NumbersTab() {
         { label: "With sales", value: loading ? "—" : summary.withSales.toString() },
         { label: "With COGS", value: loading ? "—" : summary.withCogs.toString() },
         { label: "Units sold", value: loading ? "—" : fmt(summary.totalUnits) },
-        { label: "Product revenue", value: loading ? "—" : eur(summary.totalRevenue), sub: "All stores, in EUR" },
+        { label: "Product revenue", value: loading ? "—" : eur(summary.totalRevenue), sub: "All stores, in EUR", color: "var(--green)" },
       ]}
       actions={
         <>
@@ -418,7 +418,7 @@ export function NumbersTab() {
                     >
                       <td className={`${TD} max-w-[200px]`}>
                         <ProductLink store={p.store} name={p.product_name} productId={p.product_ids?.[0]} className="text-[12.5px] font-medium" maxWidth={200} />
-                        {p.category && <span className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>{p.category}</span>}
+                        {p.category && <span className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.category}</span>}
                       </td>
                       <td className={TD}>
                         <span className="inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
@@ -444,7 +444,7 @@ export function NumbersTab() {
                         {margin != null ? `${margin.toFixed(1)}%` : "—"}
                       </td>
                       <td className={`${TD} text-right whitespace-nowrap`}>
-                        <button className="text-[11.5px] underline mr-1.5" style={{ color: "#85b3ee" }} disabled={!!usaBusy} title="Set this product's USAdrop price (USD): it becomes the COGS" onClick={() => setUsadropPrice(p)}>{usaBusy === `${p.store}|${p.product_ids?.[0]}` ? "Saving…" : p.cogs_source === "usadrop" ? `$${p.cogs_usd?.toFixed(2)}` : "USAdrop $"}</button>
+                        <button className="text-[10.5px] underline mr-1.5" style={{ color: "#64b5ff" }} disabled={!!usaBusy} title="Set this product's USAdrop price (USD): it becomes the COGS" onClick={() => setUsadropPrice(p)}>{usaBusy === `${p.store}|${p.product_ids?.[0]}` ? "Saving…" : p.cogs_source === "usadrop" ? `$${p.cogs_usd?.toFixed(2)}` : "USAdrop $"}</button>
                         {p.cogs_source === "usadrop" ? <Badge tone="green">USAdrop</Badge> : p.cogs_source === "shipgoods" ? <Badge tone="green">SG</Badge> : p.cogs_source === "sheet" ? <Badge tone="amber">Sheet</Badge> : p.cogs_source === "quote" ? <Badge tone="blue">Quote</Badge> : p.cogs_source === "catalog" ? <Badge tone="blue">SG catalog</Badge> : p.cogs_source === "estimate" ? <Badge tone="amber">Estimate</Badge> : <Badge tone="grey">None</Badge>}
                       </td>
                     </tr>
@@ -453,7 +453,7 @@ export function NumbersTab() {
               </tbody>
             </table>
           </div>
-          <div className="px-3 py-2 text-[11.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <div className="px-3 py-2 text-[10.5px]" style={{ color: "var(--text-dim)", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
             {filtered.length} products · all amounts in EUR
             {/* How the numbers are worked out: folded (owner, 17 Dec 2026: "to many text") */}
             <More label="How the numbers work" className="mt-1">
