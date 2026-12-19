@@ -18,7 +18,7 @@ const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
 import { isRecrawl } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
-import { buildAlerts, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -50,6 +50,7 @@ const fmtWhen = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(
 export function AlertsTab() {
   const [alerts, setAlerts] = useState<Alert[]>([])
   const [monitored, setMonitored] = useState(0)
+  const [waitingRows, setWaitingRows] = useState<WaitingPrice[]>([]) // price fixes still in their 7-day wait
   // All live products (Shopify, all stores), so the card shows "723 of 1,184 live"
   const [liveTotal, setLiveTotal] = useState<number | null>(null)
   useEffect(() => {
@@ -320,6 +321,9 @@ export function AlertsTab() {
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
         setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch, d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store)))])
+        // Only products that are live (a drafted one isn't waiting for anything)
+        const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
+        setWaitingRows(waitingPrices(pr.suggestions || [], signOf).filter((w) => liveNow.has(waitKey(w.store, w.product)) || !li.some((l) => l.store === w.store)))
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)
@@ -381,7 +385,7 @@ export function AlertsTab() {
   // Size chart labels are no feed change: always today, without a place in the 15%
   const plan = planToday(open.filter(batchNeeded), room, appliedOk)
   const inBatch = (a: Alert) => batchNeeded(a) && plan.get(a.id) !== "tomorrow"
-  const batchStores = Array.from(new Set(open.map((a) => a.store))).sort((x, y) =>
+  const batchStores = Array.from(new Set([...open, ...waitingRows].map((a) => a.store))).sort((x, y) =>
     open.filter((a) => a.store === y && inBatch(a)).reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0) -
     open.filter((a) => a.store === x && inBatch(a)).reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0))
   const matchesFilters = (a: Alert) => passes(fStore, a.store) && passes(fSev, a.severity)
@@ -630,6 +634,25 @@ export function AlertsTab() {
                             <ol className="space-y-1">{optional.map((a, i) => renderRow(a, i))}</ol>
                           </BatchSection>
                         )}
+                        {waitingRows.some((w) => w.store === store) && (() => {
+                          const rows = waitingRows.filter((w) => w.store === store)
+                          return (
+                            <BatchSection tone="var(--text-muted)" title="Waiting" sub="7 days after the last price change, then in To apply by itself" n={rows.length} closed={rows.length > 8}>
+                              <ol className="space-y-1">
+                                {rows.map((w, i) => (
+                                  <li key={`w-${w.product}`} className="text-[12px] flex items-center gap-2 rounded px-1 -mx-1 min-h-[22px]" title={w.why}>
+                                    <span className="w-[13px] shrink-0" />
+                                    <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
+                                    <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{w.up ? "Raise price" : "Lower price"}</span>
+                                    <span className="truncate" style={{ color: "var(--text)" }}>{w.product}</span>
+                                    <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>{w.change}</span>
+                                    <span className="ml-auto shrink-0 text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>from {new Date(w.ready).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}</span>
+                                  </li>
+                                ))}
+                              </ol>
+                            </BatchSection>
+                          )
+                        })()}
                         {today.length === 0 && nDone === 0 && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Nothing planned for this store today.</div>}
                       </>
                     )

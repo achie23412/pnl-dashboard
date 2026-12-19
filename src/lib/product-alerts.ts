@@ -709,6 +709,15 @@ function priceChange(c: string, from: number, to: number, steps: { price: number
   const then = rest.length ? ` Then ${rest.map((x) => money2(c, x.price)).join(" → ")}, one step every 7 days by itself if orders hold.` : ""
   return `${money2(c, from)} → ${money2(c, to)} (${pct > 0 ? "+" : ""}${pct}%) on every variant.${then}${compareNote ? ` ${compareNote}` : ""}`
 }
+// The price fixes priceAlerts leaves out because the price changed less than 7 days ago: shown as "Waiting" under the
+// store's batch with the moment they open (owner, 19 Dec 2026: "i dont see them in product actions"). First one first.
+export interface WaitingPrice { store: string; product: string; up: boolean; change: string; ready: string; why: string }
+export function waitingPrices(list: PriceSuggestionInput[], sign: (store: string) => string, nowIso = new Date().toISOString()): WaitingPrice[] {
+  return list
+    .filter((p) => !losesMoney(p) && p.change_pct !== 0 && !!p.cooldown_until && p.cooldown_until > nowIso)
+    .map((p) => ({ store: p.store, product: p.product_name, up: p.change_pct > 0, change: `${money2(sign(p.store), p.current_price)} → ${money2(sign(p.store), p.suggested_price)}`, ready: p.cooldown_until!, why: p.reason }))
+    .sort((x, y) => x.ready.localeCompare(y.ready))
+}
 export function priceAlerts(list: PriceSuggestionInput[], sign: (store: string) => string): Alert[] {
   const now = new Date().toISOString()
   return list.filter((p) => (losesMoney(p) || !(p.cooldown_until && p.cooldown_until > now)) && p.change_pct !== 0).map((p) => {
