@@ -1,9 +1,11 @@
 // Owner only. Shows how a store's live theme renders the size chart, so the dashboard can write charts itself
 // where the size_chart metaobjects belong to another app (owner, 14 Dec 2026: supplier charts go on automatically).
 //   GET ?store=Susan%20%26%20Allen → the app's scopes, the main theme and the theme files that render the chart
+//   POST { store, confirm: true } → gives the live theme's chart block the fixed CM/IN switch, then reads it back
 import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { gql } from "@/lib/variant-images"
+import { CHART_BLOCK, fixUnitSwitch } from "@/lib/size-chart-unit-switch"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -40,5 +42,33 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ store, scopes, theme, files: files.theme.files.nodes })
   } catch (e) {
     return NextResponse.json({ store, error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+  }
+}
+
+// One file, one fixed set of edits (size-chart-unit-switch.ts): nothing else in a theme can be written from here
+export async function POST(req: NextRequest) {
+  if ((await getRole()) !== "owner") return NextResponse.json({ error: "Owner only" }, { status: 403 })
+  try {
+    const body = await req.json().catch(() => ({}))
+    const store = String(body.store || "")
+    const read = async () => {
+      const d = await gql(store, `query($f: [String!]) { themes(first: 1, roles: [MAIN]) { nodes { id name files(first: 1, filenames: $f) {
+          nodes { body { ... on OnlineStoreThemeFileBodyText { content } } } } } } }`, { f: [CHART_BLOCK] })
+      const t = d.themes.nodes[0]
+      return { id: t?.id as string, name: t?.name as string, content: (t?.files.nodes[0]?.body?.content || "") as string }
+    }
+    const theme = await read()
+    const fixed = fixUnitSwitch(theme.content)
+    if ("error" in fixed) return NextResponse.json({ store, theme: theme.name, error: fixed.error }, { status: 409 })
+    if (body.confirm !== true) return NextResponse.json({ store, theme: theme.name, ready: true, written: false })
+    const r = await gql(store, `mutation($id: ID!, $files: [OnlineStoreThemeFilesUpsertFileInput!]!) {
+        themeFilesUpsert(themeId: $id, files: $files) { upsertedThemeFiles { filename } userErrors { field message } }
+      }`, { id: theme.id, files: [{ filename: CHART_BLOCK, body: { type: "TEXT", value: fixed.content } }] })
+    const errs = r.themeFilesUpsert.userErrors as { message: string }[]
+    if (errs?.length) throw new Error(errs.map((e) => e.message).join("; "))
+    const after = await read()
+    return NextResponse.json({ store, theme: after.name, written: true, verified: after.id === theme.id && after.content === fixed.content })
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
 }
