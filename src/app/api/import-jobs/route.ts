@@ -15,6 +15,7 @@ import {
 import { near495, launchCompareAt } from "@/lib/sale-cap"
 import { loadQuotes, quoteKey, usdRates, priceFromQuote, sourceCurrency } from "@/lib/product-quotes"
 import { STORE_CURRENCY } from "@/lib/currency"
+import { sourceSizePlan } from "@/lib/source-sizes"
 
 // Launch price (owner, 15 Dec 2026: new products go in right in one go). One price and one compare-at for every
 // variant. USAdrop quoted it: 30% COGS (28-32%, ends in 4.95 / 9.95). Not quoted yet: the competitor's lowest variant
@@ -215,7 +216,12 @@ export async function POST(req: NextRequest) {
     try {
       const tags = ["dashboard-import", ...(job.opportunity_id ? [`opportunity-${job.opportunity_id}`] : [])]
       const lp = await launchPrice(job.store, job.source_url, body.product, rule)
-      const res = await importToShopify(job.store, body.product, rule, tags, lp.launch)
+      // Shoe numbers in the store's own country; not sure which country the source's numbers are = not imported, never
+      // a guess (owner, 19 Dec 2026: UK 5 went into Helen Downey as AU 5)
+      const about = [body.product.product_type, ...([] as string[]).concat(body.product.tags || [])].join(" ")
+      const plan = await sourceSizePlan(job.store, [body.product.title], body.product.options, { url: job.source_url, about })
+      if (plan && "unsure" in plan) throw new Error(`Sizes ${plan.unsure}. Not imported: use the same product at another store`)
+      const res = await importToShopify(job.store, body.product, rule, tags, lp.launch, plan?.map)
       // Quoted: the quote becomes this product's USAdrop price, so COGS is right from the first order
       if (!res.existed && lp.unitUsd) await db.from("usadrop_prices").upsert({ store: job.store, product_id: res.productId, title: body.product.title, price_usd: lp.unitUsd, updated_at: new Date().toISOString(), updated_by: "import-quote" }, { onConflict: "store,product_id" }).then(() => null, () => null)
       // Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the import.

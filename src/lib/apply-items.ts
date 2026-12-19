@@ -15,12 +15,13 @@ import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
-import { RECHECK_CODES, type ApplyPayload } from "@/lib/product-alerts"
+import { RECHECK_CODES, RIGHT_NUMBER, type ApplyPayload } from "@/lib/product-alerts"
 import { RECRAWL_REASON } from "@/lib/backcheck-rules"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
 import { SIZE_OPTION, sortSizes, sizeFixFor } from "@/lib/size-format"
 import { relabelChart } from "@/lib/size-chart"
+import { sourceSizePlan } from "@/lib/source-sizes"
 
 export interface ApplyItem extends ApplyPayload { id: string; store: string; product: string | null; product_ids: string[] }
 export interface ApplyResult { id: string; ok: boolean; status: "applied" | "queued" | "failed"; msg: string }
@@ -126,6 +127,7 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
 
   if (it.kind === "recheck") return recheckPage(it, ids[0])
   if (it.kind === "sizes") return renameSizes(it, ids[0], google)
+  if (it.kind === "remove_sizes") return removeSizes(it, ids[0], google)
   if (it.kind === "chart") {
     const gid = `gid://shopify/Product/${ids[0]}`
     const done = await relabelChart(it.store, gid)
@@ -246,13 +248,82 @@ async function recheckPage(it: ApplyItem, pid: string): Promise<ApplyResult> {
 // read back). Nothing to do = ok.
 export async function fixDraftSizes(store: string, pid: string, title: string | null): Promise<{ ok: boolean; changed: boolean; msg: string }> {
   const gid = `gid://shopify/Product/${pid}`
-  const d = (await gql(store, `query($id: ID!) { product(id: $id) { status options { name values } } }`, { id: gid })) as { product: { status: string; options: { name: string; values: string[] }[] } | null }
+  const d = (await gql(store, `query($id: ID!) { product(id: $id) { title status options { name values } } }`, { id: gid })) as { product: { title: string; status: string; options: { name: string; values: string[] }[] } | null }
   if (!d.product) return { ok: false, changed: false, msg: "product not found in Shopify" }
   if (d.product.status !== "DRAFT") return { ok: true, changed: false, msg: `not a draft (${d.product.status.toLowerCase()}): size changes go through Product Actions` }
-  const fix = sizeFixFor(d.product.options)
-  if (!fix) return { ok: true, changed: false, msg: "Sizes already in the store's format (or not letter sizes)" }
+  let fix: { map: Record<string, string> } | null = sizeFixFor(d.product.options)
+  if (!fix) {
+    // Shoes and other numbers: the store's own country, with the proof from the link this draft was made from
+    const src = await draftSource(pid)
+    const n = await sourceSizePlan(store, [title || "", d.product.title, src?.title || ""], d.product.options, { url: src?.url, about: src?.about })
+    if (n && "unsure" in n) return { ok: false, changed: false, msg: `${n.unsure}. Name the sizes with their country in Shopify (UK 5, US 7), then put it live again` }
+    fix = n
+  }
+  if (!fix) return { ok: true, changed: false, msg: "Sizes already in the store's format" }
   const r = await renameSizes({ id: `sizes|${store}|${pid}`, store, product: title, product_ids: [pid], kind: "sizes", size_map: fix.map, rule: "One size format" } as ApplyItem, pid, false)
   return { ok: r.ok, changed: r.ok, msg: r.msg }
+}
+
+// The competitor link a draft was made from (Product Launch or the Product Importer)
+async function draftSource(pid: string): Promise<{ url: string; title: string; about: string } | null> {
+  const ids = [pid, `gid://shopify/Product/${pid}`]
+  const db = getServiceClient()
+  const { data: l } = await db.from("listing_jobs").select("source_url,before").in("shopify_product_id", ids).limit(1)
+  const b = l?.[0]?.before as { title?: string; productType?: string; tags?: string[] } | null | undefined
+  if (l?.[0]?.source_url) return { url: l[0].source_url, title: b?.title || "", about: [b?.productType, ...(b?.tags || [])].join(" ") }
+  const { data: i } = await db.from("import_jobs").select("source_url,source_snapshot").in("shopify_product_id", ids).limit(1)
+  const s = i?.[0]?.source_snapshot as { title?: string; product_type?: string } | null | undefined
+  return i?.[0]?.source_url ? { url: i[0].source_url, title: s?.title || "", about: s?.product_type || "" } : null
+}
+
+// Takes sizes the competitor doesn't sell off a live product (owner, 19 Dec 2026). Shopify can't undo it, so first the
+// removed variants are saved (sync_status "removed-sizes:<store>:<product>"), and a size that was bought in the last 60
+// days stays: the supplier does deliver it, or the order still has to ship. Read back; 1 feed change.
+async function removeSizes(it: ApplyItem, pid: string, google: boolean): Promise<ApplyResult> {
+  const fail = (msg: string): ApplyResult => ({ id: it.id, ok: false, status: "failed", msg })
+  const gid = `gid://shopify/Product/${pid}`
+  type V = { id: string; title: string; price: string; compareAtPrice: string | null; sku: string | null; selectedOptions: { name: string; value: string }[] }
+  type P = { options: { id: string; name: string; optionValues: { id: string; name: string }[] }[]; variants: { nodes: V[] } }
+  const read = async () => ((await gql(it.store, `query($id: ID!) { product(id: $id) { options { id name optionValues { id name } } variants(first: 250) { nodes { id title price compareAtPrice sku selectedOptions { name value } } } } }`, { id: gid })) as { product: P | null }).product
+  const p = await read()
+  const opt = p?.options.find((o) => SIZE_OPTION.test(o.name))
+  if (!p || !opt) return fail("The product has no size option")
+  const before = opt.optionValues.map((v) => v.name)
+  const off = new Set(it.remove || [])
+  const keep = before.filter((x) => !off.has(x))
+  const gone = p.variants.nodes.filter((v) => v.selectedOptions.some((o) => o.name === opt.name && off.has(o.value)))
+  if (!gone.length) return { id: it.id, ok: true, status: "applied", msg: `Sizes already ${before.join(", ")}` }
+  if (keep.length < 2) return fail("Fewer than 2 sizes would be left: change by hand")
+  const ids = new Map(gone.map((v) => [v.id, v.title]))
+  const bought: string[] = []
+  type O = { orders: { nodes: { name: string; cancelledAt: string | null; lineItems: { nodes: { variant: { id: string } | null }[] } }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
+  for (let after: string | null = null, page = 0; page < 40; page++) {
+    const d = (await gql(it.store, `query($q: String!, $a: String) { orders(first: 50, query: $q, after: $a) { nodes { name cancelledAt lineItems(first: 15) { nodes { variant { id } } } } pageInfo { hasNextPage endCursor } } }`, { q: `created_at:>=${new Date(Date.now() - 59 * 86400000).toISOString().slice(0, 10)}`, a: after })) as O
+    for (const o of d.orders.nodes) if (!o.cancelledAt) for (const li of o.lineItems.nodes) if (li.variant && ids.has(li.variant.id)) bought.push(`${ids.get(li.variant.id)} in ${o.name}`)
+    if (!d.orders.pageInfo.hasNextPage) break
+    if (page === 39) return fail("Too many orders to check if these sizes were bought: nothing removed")
+    after = d.orders.pageInfo.endCursor
+  }
+  if (bought.length) return fail(`Not removed, customers bought it in the last 60 days: ${bought.slice(0, 5).join(", ")}`)
+  if (google) {
+    const room = await feedRoom(it.store, pid, "title", "target")
+    if (!room.ok) return fail(room.error)
+  }
+  const { error } = await getServiceClient().from("sync_status").upsert({ key: `removed-sizes:${it.store}:${pid}`, ran_at: new Date().toISOString(), ok: true, result: { title: it.product, before, variants: gone.map(({ id: _id, ...v }) => v) } }, { onConflict: "key" })
+  if (error) return fail(`Nothing removed, the backup of these sizes couldn't be saved: ${error.message}`)
+  const r = (await gql(it.store, `mutation($pid: ID!, $v: [ID!]!) { productVariantsBulkDelete(productId: $pid, variantsIds: $v) { userErrors { message } } }`, { pid: gid, v: gone.map((v) => v.id) })) as { productVariantsBulkDelete: { userErrors: { message: string }[] } }
+  if (r.productVariantsBulkDelete.userErrors.length) return fail(`Shopify: ${r.productVariantsBulkDelete.userErrors.map((e) => e.message).join("; ")}`)
+  // A size name without variants left on the option goes too
+  let now = (await read())?.options.find((o) => o.id === opt.id)
+  const empty = (now?.optionValues || []).filter((v) => off.has(v.name))
+  if (empty.length) {
+    await gql(it.store, `mutation($pid: ID!, $o: OptionUpdateInput!, $d: [ID!]) { productOptionUpdate(productId: $pid, option: $o, optionValuesToDelete: $d) { userErrors { message } } }`, { pid: gid, o: { id: opt.id }, d: empty.map((v) => v.id) }).catch(() => null)
+    now = (await read())?.options.find((o) => o.id === opt.id)
+  }
+  const left = (now?.optionValues || []).map((v) => v.name)
+  if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "title", old_value: before.join(", "), new_value: keep.join(", "), reason: "Size labels: sizes the competitor doesn't sell removed" }, BY)
+  if (left.join("|") !== keep.join("|")) return fail(`Read-back: sizes are ${left.join(", ")}, expected ${keep.join(", ")}`)
+  return { id: it.id, ok: true, status: "applied", msg: `Removed ${before.filter((x) => off.has(x)).join(", ")}; sizes are now ${left.join(", ")}` }
 }
 
 // One size format per store (owner, 15 Dec 2026): renames the size option's values (e.g. XXL → 2XL, "8/10 (S)" → S),
@@ -268,6 +339,13 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
   const all = await read()
   const opt = all.find((o) => SIZE_OPTION.test(o.name))
   if (!opt) return fail("The product has no size option")
+  // A number rename whose new names are also old names (AU 3 → AU 5, AU 5 → AU 7): only from exactly the checked sizes,
+  // so running it twice never moves them twice
+  const moves = Object.values(map).some((v) => map[v])
+  if (moves && !opt.optionValues.every((v) => map[v.name])) {
+    const done = new Set(Object.values(map))
+    return opt.optionValues.every((v) => done.has(v.name)) ? { id: it.id, ok: true, status: "applied", msg: `Sizes already ${opt.optionValues.map((v) => v.name).join(", ")}` } : fail("The sizes changed since this was checked: change by hand")
+  }
   const names = opt.optionValues.map((v) => map[v.name] || v.name)
   if (new Set(names).size !== names.length) return fail("Two sizes would get the same name: change by hand")
   const upd = opt.optionValues.filter((v) => map[v.name] && map[v.name] !== v.name).map((v) => ({ id: v.id, name: map[v.name] }))
@@ -281,8 +359,24 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
     }
     if (upd.length) {
       const M = `mutation($pid: ID!, $o: OptionUpdateInput!, $v: [OptionValueUpdateInput!]) { productOptionUpdate(productId: $pid, option: $o, optionValuesToUpdate: $v) { userErrors { field message } } }`
-      const r = (await gql(it.store, M, { pid: gid, o: { id: opt.id }, v: upd })) as { productOptionUpdate: { userErrors: { message: string }[] } }
-      const err = r.productOptionUpdate.userErrors
+      const send = async (v: typeof upd) => ((await gql(it.store, M, { pid: gid, o: { id: opt.id }, v })) as { productOptionUpdate: { userErrors: { message: string }[] } }).productOptionUpdate.userErrors
+      let err = await send(upd)
+      if (err.length && moves) {
+        // Shopify refuses a name another size still has: one at a time, starting at the end the numbers move to
+        const at = new Map(opt.optionValues.map((v) => [v.name, v.id]))
+        const left = [...upd]
+        const moved: typeof upd = []
+        for (err = []; left.length && !err.length;) {
+          const taken = new Set(left.map((v) => v.id))
+          const k = left.findIndex((v) => !at.has(v.name) || !taken.has(at.get(v.name)!))
+          if (k < 0) { err = [{ message: "sizes swap names: change by hand" }]; break }
+          const [v] = left.splice(k, 1)
+          err = await send([v])
+          if (!err.length) moved.push(v)
+        }
+        // Stopped halfway: put the moved ones back, last one first
+        if (err.length) for (const v of moved.reverse()) await send([{ id: v.id, name: opt.optionValues.find((x) => x.id === v.id)!.name }])
+      }
       if (err.length) return fail(`Shopify: ${err.map((e) => e.message).join("; ")}`)
     }
     if (reorder) {
@@ -321,12 +415,14 @@ async function renameSizes(it: ApplyItem, pid: string, google: boolean): Promise
   if (now.join("|") !== order.join("|")) return fail(`Read-back: sizes are ${now.join(", ")}, expected ${order.join(", ")}${reorderSaid ? ` · reorder: ${reorderSaid}` : ""}`)
   let chart = ""
   try {
-    const c = await relabelChart(it.store, gid)
+    const c = await relabelChart(it.store, gid, false, map)
     chart = c.length ? `; size chart: ${c.map((x) => x.to.join(", ")).join(" / ")}` : "; size chart already in format (or none)"
   } catch (e) {
     chart = `; size chart NOT relabelled: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)
   }
   const from = opt.optionValues.map((v) => v.name)
-  if (google && (upd.length || reorder)) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "title", old_value: from.join(", "), new_value: now.join(", "), reason: "Size labels to the store's one size format" }, BY)
+  if (google && (upd.length || reorder)) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "title", old_value: from.join(", "), new_value: now.join(", "), reason: it.rule === RIGHT_NUMBER ? "Size labels: the right size numbers for this store's country" : "Size labels to the store's one size format" }, BY)
+  // A chart that still has the old numbers would point to the wrong size: never shown as done
+  if (moves && chart.includes("NOT relabelled")) return fail(`Sizes ${from.join(", ")} → ${now.join(", ")}${chart}: change the chart by hand`)
   return { id: it.id, ok: true, status: "applied", msg: (upd.length || reorder ? `Sizes ${from.join(", ")} → ${now.join(", ")}` : "Sizes already in the store's format") + chart }
 }

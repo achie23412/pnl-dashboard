@@ -18,7 +18,7 @@ const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
 import { isRecrawl } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
-import { buildAlerts, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -237,7 +237,7 @@ export function AlertsTab() {
   const summary = (items: Alert[]) => Array.from(new Set(items.map((a) => a.store))).map((st) => {
     const xs = items.filter((a) => a.store === st)
     const k = (kind: string) => xs.filter((a) => applyOf(a)!.kind === kind).length
-    return `${st}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size format`, k("chart") && `${k("chart")} size chart`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
+    return `${st}: ${xs.length} (${[k("draft") && `${k("draft")} draft`, k("price") && `${k("price")} price change`, k("variants") && `${k("variants")} variant price fix`, k("sizes") && `${k("sizes")} size name change`, k("remove_sizes") && `${k("remove_sizes")} product${k("remove_sizes") === 1 ? "" : "s"} with sizes removed (can't be undone)`, k("chart") && `${k("chart")} size chart`, k("ladder") && `${k("ladder")} ladder step`, k("duplicate") && `${k("duplicate")} bestseller duplicate`].filter(Boolean).join(", ")})`
   }).join("\n")
   // One store (its Approve and apply button) or every ticked fix in every store (the button above the stores)
   const approveAndApply = async (list: Alert[], resume = false) => {
@@ -317,7 +317,7 @@ export function AlertsTab() {
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch, d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store)))])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch, d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store)))])
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
         setWarnings((d30.errors || []).filter((e) => !e.includes("no Shopify token")))
         setError(null)

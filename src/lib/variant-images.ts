@@ -10,7 +10,7 @@ const COLOUR = /^(colou?rs?|couleur|farbe|kleur|colore|cor|färg|kolor)$/i
 
 type SrcImage = { id: number; src?: string; variant_ids?: number[] }
 type SrcVariant = { id: number; image_id?: number | null; featured_image?: { id: number } | null; option1?: string | null; option2?: string | null; option3?: string | null }
-export type SourceJson = { title?: string; body_html?: string | null; options?: { name: string }[]; images?: SrcImage[]; variants?: SrcVariant[] }
+export type SourceJson = { title?: string; body_html?: string | null; options?: { name: string; values?: string[] }[]; images?: SrcImage[]; variants?: SrcVariant[]; product_type?: string | null; tags?: string | string[] | null }
 
 const norm = (s: string | null | undefined) => (s || "").trim().toLowerCase()
 

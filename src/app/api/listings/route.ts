@@ -1,4 +1,5 @@
 import { sizeFixFor, type SizeFix } from "@/lib/size-format"
+import { sizeTodoFor, type SizeTodo } from "@/lib/size-todo"
 import { NextResponse } from "next/server"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { checkLiveProduct, type LiveIssue } from "@/lib/gmc-check"
@@ -38,6 +39,8 @@ export type LiveListing = {
   priceFix: PriceFix | null
   // Set when the size labels aren't in the store's one format (owner, 15 Dec 2026; lib/size-format.ts)
   sizeFix: SizeFix | null
+  // Checked size corrections: wrong shoe numbers, sizes the competitor doesn't sell (lib/size-todo.ts, 19 Dec 2026)
+  sizeTodo: SizeTodo | null
 }
 
 export type PriceFix = {
@@ -186,6 +189,7 @@ export async function GET() {
         alsoOn: Array.from(others),
         priceFix,
         sizeFix: sizeFixFor(p.options),
+        sizeTodo: sizeTodoFor(r.store, p.id, p.options),
       })
     }
   }

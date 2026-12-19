@@ -1,4 +1,5 @@
 import type { SizeFix } from "@/lib/size-format"
+import type { SizeTodo } from "@/lib/size-todo"
 // Product Alerts: turns Product Performance data (30 / 14 / 7 days and the 7
 // days before) into alerts that say what the issue is, why (the numbers) and
 // how to fix it (Ascend Drafting System SOP, rule numbers included).
@@ -98,12 +99,14 @@ export interface Alert {
   // Short card (owner, 18 Dec 2026: "simplify these clear and simple"): when set, the open card shows Change = this,
   // Why = why[0], Numbers = the rest of why, How = fix (price and ladder cards)
   change?: string
+  optional?: boolean // in the list, never in a batch by itself
 }
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes"
   size_map?: Record<string, string> // "sizes": old size label → new label (one size format per store)
+  remove?: string[] // "remove_sizes": the sizes to take off
   old_price?: number; new_price?: number
   rule_id?: string; rule?: string
   target_price?: number | null; all_steps?: { price: number }[]
@@ -170,6 +173,7 @@ export interface ListingInput {
   id: number; store: string; title: string; adminUrl: string; publishedAt?: string
   issues: { level: string; field: string; message: string; fix: string }[]
   sizeFix?: SizeFix | null
+  sizeTodo?: SizeTodo | null
   priceFix?: { prices: number[]; maxOff: number; target: number; targetFrom: string; compareAfter: number | null; compares?: (number | null)[]; compareTarget?: number | null } | null
 }
 
@@ -208,6 +212,38 @@ export function variantPriceAlerts(list: ListingInput[], sign: (store: string) =
 // Live products whose size labels aren't in the store's one format (owner, 15 Dec 2026: plain S, M, L, XL, 2XL… in
 // order; the size chart shows "S (UK 8/10)" / "S (US 4-6)"). Fixed through the normal batches, last of the needed
 // fixes (1 feed change each: Google sees the new size), so they spread over the next days within the 15%.
+// A wrong shoe number sends the wrong shoe, so it goes before price changes (batchTier); sizes the competitor doesn't
+// sell go with the other size fixes (owner, 19 Dec 2026; the checked list is size-todo.ts).
+export const RIGHT_NUMBER = "Right size number"
+export function sizeTodoAlerts(list: ListingInput[]): Alert[] {
+  return list.filter((l) => l.sizeTodo).map((l) => {
+    const t = l.sizeTodo!
+    const span = (v: string[]) => `${v[0]} to ${v[v.length - 1]}`
+    const base = { id: `sizes|${l.store}|${l.id}`, store: l.store, product: l.title, product_ids: [String(l.id)], action: { href: l.adminUrl, label: "Open in Shopify →" }, optional: t.optional }
+    if (t.kind === "numbers") return {
+      ...base,
+      severity: (t.optional ? "warning" : "critical") as Severity,
+      rule: RIGHT_NUMBER,
+      issue: `${t.optional ? "Show UK sizes" : "Wrong shoe sizes"}: ${span(t.from)} → ${span(t.to)}`,
+      why: [t.why],
+      fix: "Tick it and click the store's Approve and apply: only the size names change (and the size chart's rows with them), same variants and IDs. 1 feed change.",
+      caveat: "Closes by itself once the live store shows the new sizes.",
+      change: `Sizes ${t.from.join(", ")} → ${t.to.join(", ")}`,
+      apply: { kind: "sizes" as const, size_map: t.map, rule: RIGHT_NUMBER },
+    } satisfies Alert
+    return {
+      ...base,
+      severity: "info" as Severity,
+      rule: "Only sizes the competitor sells",
+      issue: `Remove ${t.remove.join(", ")}: not sold at ${t.stores} competitor store${t.stores === 1 ? "" : "s"}`,
+      why: [t.why],
+      fix: "Tick it and click the store's Approve and apply. A size that a customer bought in the last 60 days stays. 1 feed change.",
+      caveat: "Shopify can't undo this. The dashboard keeps the removed sizes' price and SKU, so they can be made again.",
+      change: `Remove ${t.remove.join(", ")}, keep ${t.to.join(", ")}`,
+      apply: { kind: "remove_sizes" as const, remove: t.remove, rule: "Only sizes the competitor sells" },
+    } satisfies Alert
+  })
+}
 export function sizeFormatAlerts(list: ListingInput[]): Alert[] {
   return list.filter((l) => l.sizeFix).map((l) => {
     const f = l.sizeFix!
@@ -585,7 +621,7 @@ const DRAFT_RULES = /\|(r1|r2|r3|r5|r12|r13)$/ // r8 (sells, ROAS under 1.9) = p
 // they stay in the list as optional and never take a place in a batch.
 export const batchNeeded = (a: Alert): boolean => {
   const k = actionOf(a)
-  if (k === "watch") return false
+  if (k === "watch" || a.optional) return false
   // Owner, 14 Dec 2026 ("fill the room"): bestseller duplicates go in too, but last (tier 8), so they only use the
   // room the needed fixes leave over
   if (k === "duplicate") return true
@@ -609,6 +645,7 @@ export const batchTier = (a: Alert): number => {
   if (k === "fix") return 0
   if (k === "republish") return 1 // a product that sells but is offline loses sales every day
   if (k === "variants") return 7
+  if (k === "sizes" && a.rule === RIGHT_NUMBER) return 2.5 // the customer gets the wrong shoe (19 Dec 2026)
   if (k === "sizes") return 7.5 // after every price fix, before bestseller duplicates (owner, 15 Dec 2026)
   if (k === "chart") return 8.5 // last of all, after bestseller duplicates (owner, 15 Dec 2026); takes no place in the 15%
   if (k === "raise" && a.rule === "Losing money on every sale") return 2
@@ -847,7 +884,7 @@ export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<stri
   const mixed = new Set(open.filter((x) => actionOf(x) === "variants").flatMap((x) => [pk(x), pkTitle(x)]))
   const exactRaiseOnMixed = (x: Alert) => actionOf(x) === "raise" && !!x.apply && (mixed.has(pk(x)) || mixed.has(pkTitle(x)))
   // A product that loses money on every sale is raised before its slow ladder step (owner, 11 Dec 2026)
-  const rank = (x: Alert) => (exactRaiseOnMixed(x) ? 1.4 : actionOf(x) === "raise" && x.rule === "Losing money on every sale" ? 1.8 : order[actionOf(x)])
+  const rank = (x: Alert) => (exactRaiseOnMixed(x) ? 1.4 : actionOf(x) === "raise" && x.rule === "Losing money on every sale" ? 1.8 : x.rule === RIGHT_NUMBER && !x.optional ? 1.6 : order[actionOf(x)])
   const best = new Map<string, Alert>()
   for (const a of open) {
     if (actionOf(a) === "duplicate") continue // a copy is a new product: it never clashes with a change to the original

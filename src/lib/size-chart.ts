@@ -6,7 +6,9 @@
 // /api/size-charts and the Product Importer.
 import Anthropic from "@anthropic-ai/sdk"
 import { fetchSourceJson, gql } from "@/lib/variant-images"
-import { auLabel, chartLabel, chartMarket, ownMarketLabels } from "@/lib/size-format"
+import { auLabel, chartLabel, chartMarket, letterSize, ownMarketLabels } from "@/lib/size-format"
+import { numberSizes, sameSize, renamedRow } from "@/lib/shoe-size"
+import { sourceCurrency } from "@/lib/product-quotes"
 import { neutralNote, dropRepeatedColumns } from "@/lib/chart-clean"
 import { pageTables, chartImages, kiwiParams, kiwiTables, scaleChartParams, scaleChartTables, tablesText, sizeSystemClear, type SourceTable } from "@/lib/chart-sources"
 
@@ -103,9 +105,21 @@ export async function chartSources(url: string): Promise<{ tables: SourceTable[]
 
 // The competitor's chart for this product, from every source above (one Claude call). null = the page opened and shows
 // no chart. Throws when the page didn't open and the photos and description show no chart either: that is not "no chart".
-export async function readChart(client: Anthropic, url: string, ours: string[], store: string): Promise<Chart | null> {
+// Numbered sizes (shoes): the chart is read with the source's own sizes and each row then gets our label of that same
+// size, so a US 7 row lands on our UK 5 and never on UK 7 (owner, 19 Dec 2026).
+export async function readChart(client: Anthropic, url: string, ours: string[], store: string, title = ""): Promise<Chart | null> {
   const [src, more] = await Promise.all([fetchSourceJson(url), chartSources(url)])
-  const chart = await extract(client, src, ours, more, chartMarket(store))
+  const opts = (src.options || []).map((o) => ({ name: o.name, values: o.values || [] }))
+  const about = [src.product_type, ...([] as string[]).concat(src.tags || [])].join(" ")
+  const n = ours.every((s) => /\d/.test(s) && !letterSize(s)) ? numberSizes(store, [title, src.title || ""], opts, { currency: await sourceCurrency(url), tables: more.tables, about }) : null
+  const ownRun = !!n && "from" in n && ours.every((o) => n.from.includes(o)) && !ours.some((o) => n.to.includes(o)) // our product still has the source's own labels
+  if (n && "unsure" in n && !ours.every((o) => opts.some((x) => x.values.includes(o)))) throw new Error(`size chart not copied, sizes ${n.unsure}`)
+  const plan = n && "from" in n && !ownRun ? n : null
+  let chart = await extract(client, src, plan ? plan.from : ours, more, chartMarket(store))
+  if (chart && plan) {
+    const rows = chart.rows.flatMap((r) => { const l = sameSize(store, plan.map[r[0]] || r[0], ours); return l ? [[l, ...r.slice(1)]] : [] })
+    chart = rows.length >= 2 ? { ...chart, rows } : null
+  }
   if (!chart && more.failed) throw new Error(`the competitor's page did not open (${more.failed})`)
   return chart
 }
@@ -249,7 +263,7 @@ export async function addSizeChart(store: string, productGid: string, sourceUrl:
     const start = Date.now() // the import has 120 s in all: no new store after 50 s
     let why = ""
     let from = ""
-    const read = (u: string) => readChart(client, u, sizeOpt.values, store).catch((e) => { why = why || (e instanceof Error ? e.message : String(e)); return null })
+    const read = (u: string) => readChart(client, u, sizeOpt.values, store, prod.title).catch((e) => { why = why || (e instanceof Error ? e.message : String(e)); return null })
     let chart = await read(sourceUrl)
     if (!chart) for (const u of (await samePhotoLinks(sourceUrl, store)).slice(0, 3)) {
       if (Date.now() - start > 50000) break
@@ -295,19 +309,21 @@ export async function writeSupplierChart(store: string, gid: string, handle: str
 
 // One size format (owner, 15 Dec 2026): rewrites the row labels of a product's existing chart(s) to the store's chart
 // format ("8/10 (S)" or "S" → "S (UK 8/10)"), measurements untouched. dry = only report. Returns what changed.
-export async function relabelChart(store: string, gid: string, dry = false): Promise<{ where: string; from: string[]; to: string[] }[]> {
+// sizeMap: a size rename on the product itself (AU 3 → AU 5): the rows follow the size they were measured for.
+export async function relabelChart(store: string, gid: string, dry = false, sizeMap?: Record<string, string>): Promise<{ where: string; from: string[]; to: string[] }[]> {
   const d = await gql(store, `query($id: ID!) { product(id: $id) { handle
       hd: metafield(namespace: "custom", key: "hd_size_chart") { value }
       sup: metafield(namespace: "${SUPPLIER_FIELD.namespace}", key: "${SUPPLIER_FIELD.key}") { value } } }`, { id: gid })
   const p = d.product
   if (!p) throw new Error("product not found")
   const out: { where: string; from: string[]; to: string[] }[] = []
+  const label = (s: string) => (sizeMap && renamedRow(s, sizeMap)) || chartLabel(store, s)
   // JSON metafields (Helen Downey's chart, supplier charts)
   for (const [key, mf] of [["hd_size_chart", p.hd], [SUPPLIER_FIELD.key, p.sup]] as [string, { value: string } | null][]) {
     if (!mf?.value) continue
     const j = JSON.parse(mf.value) as { rows?: { size: string }[] }
     const from = (j.rows || []).map((r) => r.size)
-    const to = from.map((s) => chartLabel(store, s))
+    const to = from.map(label)
     if (to.every((s, i) => s === from[i])) continue
     out.push({ where: key, from, to })
     if (dry) continue
@@ -325,7 +341,7 @@ export async function relabelChart(store: string, gid: string, dry = false): Pro
   if (rows) {
     const lines = rows.split("\n").filter((l) => l.trim())
     const from = lines.map((l) => l.split("|")[0])
-    const to = from.map((s) => chartLabel(store, s))
+    const to = from.map(label)
     if (!to.every((s, i) => s === from[i])) {
       out.push({ where: "size_chart", from, to })
       if (!dry) {

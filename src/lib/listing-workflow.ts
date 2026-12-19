@@ -10,6 +10,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { publishEverywhere } from "@/lib/product-settings"
 import { sizeFixFor, SIZE_ORDER } from "@/lib/size-format"
+import { sourceSizePlan } from "@/lib/source-sizes"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
@@ -258,7 +259,10 @@ export async function createDraftInShopify(job: {
   // One size format per store (owner, 15 Dec 2026; 17 Dec 2026: these drafts kept the competitor's XXL / "S (UK 36)" /
   // L, M, S order): plain S, M, L, XL, 2XL… in the standard order, the same rule as the Kopy import. Left as it is when
   // it can't be done safely (shoes and waist numbers, labels we can't read, two sizes that would get the same name).
-  const sz = sizeFixFor(srcOptions)
+  // Shoes and other numbers: the store's own country (owner, 19 Dec 2026: "make sure the conversion size is always
+  // right"): a US 7 is UK 5 here. Country not known = the source's sizes stay and Put live stops (fixDraftSizes).
+  const numbers = sizeFixFor(srcOptions) ? null : await sourceSizePlan(job.store, [after.title, before.title], srcOptions, { url: before.url, currency: before.currency, about: [before.productType, ...(before.tags || [])].join(" ") }).catch(() => null)
+  const sz = sizeFixFor(srcOptions) || (numbers && !("unsure" in numbers) ? numbers : null)
   const sizeVal = (name: string, v: string) => (sz && name === sz.option ? sz.map[v] || v : v)
   const options = sz ? srcOptions.map((o) => (o.name === sz.option ? { ...o, values: sz.to } : o)) : srcOptions
   const sizeAt = sz ? srcOptions.findIndex((o) => o.name === sz.option) : -1
