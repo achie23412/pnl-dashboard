@@ -39,7 +39,7 @@ export function PageGuide({ description }: { description?: string }) {
   const toggle = () => setHidden((h) => !h)
   if (hidden) {
     return (
-      <button onClick={toggle} className="text-[11.5px] mb-3 pl-10 md:pl-0 hover:underline" style={{ color: "#85b3ee" }}>
+      <button onClick={toggle} className="text-[11.5px] mb-3 hover:underline" style={{ color: "#85b3ee" }}>
         ⓘ {guide ? "How to use this page" : "More detail"}
       </button>
     )
