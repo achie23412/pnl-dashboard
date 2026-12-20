@@ -414,9 +414,9 @@ th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
 
 .sliding-tabs { position: relative; display: inline-flex; max-width: 100%; overflow-x: auto; padding: 3px; border-radius: 999px; background: rgba(118, 118, 128, 0.2); scrollbar-width: none; }
 .sliding-tabs::-webkit-scrollbar { display: none; }
-.sliding-tabs button { position: relative; display: inline-flex; gap: 6px; align-items: center; padding: 5px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; color: var(--text-muted); transition: color 0.2s ease; }
-.sliding-tabs button[aria-selected="true"] { color: #0b0b0d; }
-.sliding-pill { position: absolute; top: 3px; bottom: 3px; border-radius: 999px; background: #f5f5f7; transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1), width 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+.sliding-tabs button { position: relative; display: inline-flex; gap: 6px; align-items: center; padding: 5px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; color: var(--text-muted); }
+/* White and dark text in one step, no transition: see SlidingTabs */
+.sliding-tabs button[aria-selected="true"] { background: #f5f5f7; color: #0b0b0d; }
 
 .fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
 .fold[data-open] { grid-template-rows: 1fr; }
@@ -443,7 +443,7 @@ th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
 
 @media (prefers-reduced-motion: reduce) {
   .check-circle[data-done], .undo-toast, .todo-new { animation: none; }
-  .check-circle path, .ring-value, .sliding-pill, .sliding-tabs button, .fold, .todo-title { transition: none; }
+  .check-circle path, .ring-value, .fold, .todo-title { transition: none; }
   .todo-leave { animation-duration: 0.01s; }
 }
 .todo-details { padding-inline: var(--space-card); }
@@ -451,6 +451,6 @@ th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
 .task-add { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 40px; border-radius: 999px; background: rgba(255, 255, 255, 0.045); border: 1px solid var(--border-light); color: var(--text-dim); transition: border-color 0.2s ease, box-shadow 0.2s ease; }
 .task-add:focus-within { border-color: rgba(10, 132, 255, 0.6); box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.14); }
 .task-add input, .task-add input:focus-visible { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; font-size: 14px; color: var(--text); }
-.area-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 500; color: var(--hero-text); background: rgba(255, 255, 255, 0.5); transition: background 0.2s ease, color 0.2s ease; }
+.area-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 500; color: var(--hero-text); background: rgba(255, 255, 255, 0.5); }
 .area-chip:hover { background: rgba(255, 255, 255, 0.8); }
 .area-chip[aria-pressed="true"] { background: var(--hero-text); color: #fff; }

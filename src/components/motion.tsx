@@ -2,10 +2,8 @@
 // Small moving parts, built here from scratch (ideas from MC2 UI and the Instagram pages, owner 19 Dec 2026: "don't
 // copy direct, remake it for us"): no outside code and no extra packages. Styles are in globals.css under "Moving parts".
 // With "reduce motion" on in the computer's settings nothing moves.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-
-const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect
 
 /** Round tick box whose tick draws itself. */
 export function CheckCircle({ done, onClick, label, size = 20 }: { done: boolean; onClick: () => void; label: string; size?: number }) {
@@ -36,23 +34,12 @@ export function ProgressRing({ value, size = 92, stroke = 9, color = "#0a5fd0", 
   )
 }
 
-/** Tabs with a pill that slides to the chosen one. Arrow keys work.
- *  The pill moves with left + width, never transform: the browser runs a transform on the graphics card and the width in
- *  the page, and on a busy page the pill then hung halfway between two tabs (owner, 20 Dec 2026). */
+/** Tabs: the chosen one is a white pill with dark text. Arrow keys work.
+ *  The white belongs to the button itself and switches at once, together with its text. Before, a separate pill slid behind
+ *  the texts: on a busy page the two got out of step and a label was white on white (owner, 20 Dec 2026, twice: "fix this
+ *  button thing everywhere"). Don't bring a sliding pill or a colour fade back here. */
 export function SlidingTabs<T extends string>({ tabs, value, onChange, label }: { tabs: { value: T; label: string; count?: number; title?: string }[]; value: T; onChange: (v: T) => void; label: string }) {
   const box = useRef<HTMLDivElement>(null)
-  const [pill, setPill] = useState<{ x: number; w: number } | null>(null)
-  const measure = useCallback(() => {
-    const el = box.current?.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (el) setPill((p) => (p && p.x === el.offsetLeft && p.w === el.offsetWidth ? p : { x: el.offsetLeft, w: el.offsetWidth }))
-  }, [])
-  useIsoLayoutEffect(measure)
-  useEffect(() => {
-    if (!box.current || typeof ResizeObserver === "undefined") return
-    const o = new ResizeObserver(measure)
-    o.observe(box.current)
-    return () => o.disconnect()
-  }, [measure])
   const move = (e: React.KeyboardEvent) => {
     const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0
     if (!d) return
@@ -63,7 +50,6 @@ export function SlidingTabs<T extends string>({ tabs, value, onChange, label }: 
   }
   return (
     <div ref={box} role="tablist" aria-label={label} onKeyDown={move} className="sliding-tabs">
-      {pill && <span className="sliding-pill" aria-hidden style={{ left: pill.x, width: pill.w }} />}
       {tabs.map((t) => (
         <button key={t.value} type="button" role="tab" title={t.title} aria-selected={t.value === value} tabIndex={t.value === value ? 0 : -1} onClick={() => onChange(t.value)}>
           {t.label}

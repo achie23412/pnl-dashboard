@@ -18,7 +18,7 @@ export function StoreTabs({
           <button
             key={s}
             onClick={() => onChange(s)}
-            className="relative px-4 py-2 rounded-full text-[13px] font-medium whitespace-nowrap transition-all duration-200"
+            className="relative px-4 py-2 rounded-full text-[13px] font-medium whitespace-nowrap"
             style={{
               background: isActive ? "#f5f5f7" : "transparent",
               color: isActive ? "#0b0b0d" : "var(--text-muted)",
@@ -28,7 +28,7 @@ export function StoreTabs({
             <div className="flex items-center gap-1.5">
               {s !== "Overall" && (
                 <div
-                  className="w-1.5 h-1.5 rounded-full transition-opacity"
+                  className="w-1.5 h-1.5 rounded-full"
                   style={{
                     background: color,
                     opacity: isActive ? 1 : 0.6,

@@ -19,7 +19,7 @@ export function RangeButtons({ preset, onChange }: { preset: string; onChange: (
             type="button"
             onClick={() => onChange(q.value)}
             aria-pressed={on}
-            className="px-3 py-[5px] rounded-full text-[12.5px] font-medium tabular-nums transition-colors duration-150"
+            className="px-3 py-[5px] rounded-full text-[12.5px] font-medium tabular-nums"
             style={{ background: on ? "rgba(255,255,255,0.92)" : "transparent", color: on ? "#0b0b0d" : "var(--text-muted)" }}
           >
             {q.label}

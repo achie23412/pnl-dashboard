@@ -19,7 +19,8 @@ One look, one way of working, one voice on every page.
   - One coloured label per row at most, the one that says what to do. Type, store, age and tier are plain grey text.
     Exception: the reason labels on Product Launch are always green (good), orange (careful) or red (bad), never grey (owner,
     20 Dec 2026).
-  - Tabs = `SlidingTabs` with the count behind the name. Small choices in a row = `.chip`. Product steps = `ResearchFlow`.
+  - Tabs = `SlidingTabs` with the count behind the name. A white chosen button switches in one step (white + dark text on the
+    same button): no sliding pill, no colour fade (owner, 20 Dec 2026). Small choices in a row = `.chip`. Product steps = `ResearchFlow`.
   - Long parts that are only needed sometimes start closed: `FoldPanel`, or "More" in the row.
   - Number cards next to each other have the same height and an icon. A long value goes in the small line, not in the big number.
   - Movement (`components/motion.tsx`) is our own code, short, and off when the device asks for less movement. No code or
