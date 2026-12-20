@@ -18,7 +18,7 @@ const STORE_SHORT: Record<string, string> = {
 }
 
 // The first number in a title, and the title with that number taken out ("Fix the address on # orders")
-const WORDS = "order|invoice|product|customer|refund|dispute|ticket"
+const WORDS = "order|invoice|product|customer|refund|dispute|ticket|change"
 const numIn = (t: string) => {
   const m = t.match(/\d+/)
   return m ? { n: Number(m[0]), tpl: t.replace(/\d+/, "#").replace(new RegExp(`\\b(${WORDS})s?\\b`), "$1s") } : null

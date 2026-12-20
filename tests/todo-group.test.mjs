@@ -57,3 +57,9 @@ test("the menu counts rows: the same problem in two stores is one, and done rows
   const counts = todoPageCounts([item("issue:cogs:a", "4 products", {}), item("issue:cogs:b", "2 products", {}), item("x", "Other", { href: null }), item("y", "Old", { done: true })])
   assert.deepEqual(counts, { "/product-actions": 1, "/todos": 2 })
 })
+
+test("two stores with one price change each read as 2 price changes", () => {
+  const two = [item("issue:price:a", "Check 1 price change"), item("issue:price:b", "Check 1 price change")]
+  assert.equal(groupMustDos(two)[0].title, "Check 2 price changes")
+  assert.equal(groupMustDos([two[0]])[0].title, "Check 1 price change")
+})

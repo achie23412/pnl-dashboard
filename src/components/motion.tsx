@@ -36,7 +36,9 @@ export function ProgressRing({ value, size = 92, stroke = 9, color = "#0a5fd0", 
   )
 }
 
-/** Tabs with a pill that slides to the chosen one. Arrow keys work. */
+/** Tabs with a pill that slides to the chosen one. Arrow keys work.
+ *  The pill moves with left + width, never transform: the browser runs a transform on the graphics card and the width in
+ *  the page, and on a busy page the pill then hung halfway between two tabs (owner, 20 Dec 2026). */
 export function SlidingTabs<T extends string>({ tabs, value, onChange, label }: { tabs: { value: T; label: string; count?: number; title?: string }[]; value: T; onChange: (v: T) => void; label: string }) {
   const box = useRef<HTMLDivElement>(null)
   const [pill, setPill] = useState<{ x: number; w: number } | null>(null)
@@ -61,7 +63,7 @@ export function SlidingTabs<T extends string>({ tabs, value, onChange, label }: 
   }
   return (
     <div ref={box} role="tablist" aria-label={label} onKeyDown={move} className="sliding-tabs">
-      {pill && <span className="sliding-pill" aria-hidden style={{ transform: `translateX(${pill.x}px)`, width: pill.w }} />}
+      {pill && <span className="sliding-pill" aria-hidden style={{ left: pill.x, width: pill.w }} />}
       {tabs.map((t) => (
         <button key={t.value} type="button" role="tab" title={t.title} aria-selected={t.value === value} tabIndex={t.value === value ? 0 : -1} onClick={() => onChange(t.value)}>
           {t.label}
