@@ -14,7 +14,7 @@
 //   card is applied (that cancels them and starts a new ladder).
 import { getServiceClient } from "@/lib/supabase"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
-import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
+import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
@@ -34,12 +34,14 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
   const sb = getServiceClient()
   const [{ rows }, fx, liveMap, comp] = await Promise.all([
     loadUsadropPrices(),
-    fetchLatestEurRates(),
+    // Today's ECB rate or null (audit, 20 Dec 2026): never the hard-coded guess, which turned USD quotes into GBP/EUR/AUD
+    // COGS and rewrote targets or completed ladders on it
+    fetchLatestEurRatesStrict().catch(() => null),
     live ? Promise.resolve(live) : liveCompareAt(g.map((l) => String(l.store))).catch(() => new Map() as LiveMap),
     sb.from("competitor_price_targets").select("store, title"),
   ])
   const competitor = new Set(((comp.data || []) as { store: string; title: string }[]).map((c) => `${c.store}|${normTitle(c.title || "")}`))
-  const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
+  const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c])
   const now = new Date().toISOString()
 
   for (const l of g) {
@@ -57,7 +59,9 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
     }
     if (!hit || !(hit.price > 0)) { notes.set(l.id, { hold: "Not live in the store (draft or renamed): no step" }); continue }
     const cur = STORE_CURRENCY[store] || "EUR"
-    const cogs = Math.round(usd * (perEur(cur) / perEur("USD")) * 100) / 100
+    // A USD store needs no rate; any other store holds until the ECB rate is read
+    if (cur !== "USD" && !fx) { notes.set(l.id, { hold: "ECB rate not read: no step on a guessed rate. Tried again on the next run" }); continue }
+    const cogs = cur === "USD" ? Math.round(usd * 100) / 100 : Math.round(usd * (perEur(cur) / perEur("USD")) * 100) / 100
     const price = hit.price
     if (inCogsBand(cogs, price)) {
       await sb.from("price_ladders").update({ status: "completed", updated_at: now, completed_at: now }).eq("id", l.id).then(() => {}, () => {})

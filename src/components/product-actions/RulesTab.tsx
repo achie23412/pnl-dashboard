@@ -166,11 +166,14 @@ export function RulesTab() {
       loadWindow(day(89), day(0)).catch(() => null),
       fetch("/api/listings", { cache: "no-store" }).then((r) => r.json()).then((j) => ((j.listings || []) as { store: string; id: number; title: string; publishedAt?: string }[]).filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! }))).catch(() => undefined),
       // Price changes: a review-rule draft waits 7 days after one (same answer as Product Actions)
-      fetch("/api/product-actions/changes?days=30", { cache: "no-store" }).then((r) => r.json()).then((j) => (j.rows || []) as PriceChangeInput[]).catch(() => [] as PriceChangeInput[]),
+      // null = not read: review-rule drafts are held, never treated as "no price change" (audit, 20 Dec 2026)
+      fetch("/api/product-actions/changes?days=30", { cache: "no-store" })
+        .then(async (r) => { const j = await r.json(); return r.ok && !j.error && Array.isArray(j.rows) ? (j.rows as PriceChangeInput[]) : null })
+        .catch(() => null),
     ])
       .then(([d30, d14, d7, prev7, doneKeys, facts, priceTips, life, d60, d90, live, priceChanges]) => {
         const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90], d30.stores.map((s) => s.store))
-        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges } as unknown as Partial<AlertInput>
+        const extra = { incomplete, life: life?.products, d60: d60?.products, d90: d90?.products, live, priceChanges: priceChanges || [], priceChangesUnread: !priceChanges } as unknown as Partial<AlertInput>
         const rated = classifyProducts(d30.products, d14.products, d7.products, prev7.products, d30.stores, doneKeys, facts, priceTips, extra)
         setProducts(rated)
         setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders "))])

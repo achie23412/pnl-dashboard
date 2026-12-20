@@ -8,8 +8,9 @@ import { fetchLatestEurRates, STORE_CURRENCY } from "@/lib/currency"
 import { merchantConfigured, serviceAccountEmail, registerGcp } from "@/lib/merchant-api"
 import {
   GMC_STORES, amsterdamDay, mondayOf, getSettings, dailyLimit, hardLimit, FEED_HARD_MAX_PCT, FEED_TARGET_PCT, usageToday, syncStore, markSyncError,
-  isCounterfeit, blocksShopping, accountWideCodes, ACCOUNT_FIX, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
+  isCounterfeit, blocksShopping, accountWideCodes, ACCOUNT_FIX, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings, type ChangeRequest, type ChangeResult,
 } from "@/lib/gmc-health"
+import { gmcSuggestedPrice, cogsPctOf } from "@/lib/sale-cap"
 import { productStats30d, storeUnits30d } from "@/lib/gmc-health-stats"
 import { packIssues } from "@/lib/gmc-issues"
 import { analyseOverlay, analyseOverlayData, generateProductPhoto } from "@/lib/gmc-image-fix"
@@ -251,11 +252,30 @@ export async function POST(req: NextRequest) {
       const settings = await getSettings()
       const { rows } = await buildPriceRows(settings, req.nextUrl.origin, req.headers.get("cookie") || "")
       const allowed = items.map((it) => rows.find((r) => r.store === it.store && r.offer_id === it.offer_id)).filter((r): r is PriceRow => !!r && r.status === "ok" && !!r.product_id && !!r.variant_id)
-      const results = await requestChanges(allowed.map((r) => ({
-        store: r.store, product_id: r.product_id as string, variant_id: r.variant_id, title: r.title, kind: "price" as const,
-        new_value: r.suggested_price.toFixed(2), reason: `GMC price suggestion (COG% ${r.cog_pct_new}%)`,
-      })), "owner")
-      return NextResponse.json({ ok: true, results, skipped: items.length - allowed.length })
+      // The owner's price rules (audit, 20 Dec 2026): Google's raw price goes to the nearest …4.95/…9.95, rounded up only
+      // when COGS would go over 32% (or the store's lower max); then setPrice puts it on every variant with one aligned
+      // compare-at (max 70% off). A row that can't meet that is refused with the reason.
+      const refused: ChangeResult[] = []
+      const byProduct = new Map<string, { price: number; req: ChangeRequest }>()
+      for (const r of allowed) {
+        const label = r.title || r.product_id
+        const shopCur = STORE_CURRENCY[r.store]
+        if (shopCur && r.currency !== shopCur) { refused.push({ product_id: r.product_id as string, status: "failed", error: `${label}: Google's price is in ${r.currency}, the store sells in ${shopCur}` }); continue }
+        const max = Math.min(32, Number(settings.find((x) => x.store === r.store)?.max_cog_pct ?? 30))
+        const p = gmcSuggestedPrice(r.suggested_price, r.price, r.cogs_local, max)
+        if ("error" in p) { refused.push({ product_id: r.product_id as string, status: "failed", error: `${label}: not applied, ${p.error}` }); continue }
+        // One price per product: two sizes of the same product with a suggestion get one change, the higher price
+        const k = `${r.store}|${r.product_id}`
+        const prev = byProduct.get(k)
+        if (prev && prev.price >= p.price) continue
+        byProduct.set(k, { price: p.price, req: {
+          store: r.store, product_id: r.product_id as string, variant_id: r.variant_id, title: r.title, kind: "price" as const,
+          new_value: p.price.toFixed(2), reason: `GMC price suggestion ${r.suggested_price.toFixed(2)} → ${p.price.toFixed(2)}${r.cogs_local != null ? ` (COG% ${cogsPctOf(r.cogs_local, p.price)}%)` : ""}`,
+        } })
+      }
+      const reqs = Array.from(byProduct.values()).map((x) => x.req)
+      const results = [...refused, ...(await requestChanges(reqs, "owner"))]
+      return NextResponse.json({ ok: true, results, skipped: items.length - allowed.length + (allowed.length - refused.length - reqs.length) })
     }
     if (b.action === "draft-disapproved") {
       // Coach Kevin: disapproved in GMC + 0 sales → draft (never delete). Has sales → fix the photo.

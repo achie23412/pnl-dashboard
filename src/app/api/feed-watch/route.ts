@@ -13,6 +13,23 @@ const lastReadBack = () => getServiceClient().from("sync_status").select("ran_at
   .then((r) => (r.data?.ran_at ? String(r.data.ran_at) : null), () => null)
 export const maxDuration = 60
 
+// One Shopify product read at a time (audit, 20 Dec 2026): Product Actions' To do and its feed bar (and every other open
+// tab) each started a full read of all four stores, which doubled the Shopify reads (more 429s) and logged the same
+// "outside" change twice. The first ask claims this row; others within 3 minutes answer from the last check.
+const LOCK = "feed-watch-running"
+const LOCK_MS = 3 * 60_000
+async function claimWatch(): Promise<boolean> {
+  const db = getServiceClient()
+  const now = new Date().toISOString()
+  // Only the ask that moves an old lock on wins (two asks in the same second: Postgres lets one update through)
+  const { data, error } = await db.from("sync_status").update({ ran_at: now, ok: true }).eq("key", LOCK).lt("ran_at", new Date(Date.now() - LOCK_MS).toISOString()).select("key")
+  if (error) return true // the lock can't be read: check anyway rather than show old facts
+  if (data?.length) return true
+  const { error: e2 } = await db.from("sync_status").insert({ key: LOCK, ran_at: now, ok: true }) // first time ever
+  return !e2
+}
+const releaseWatch = () => getServiceClient().from("sync_status").update({ ran_at: new Date(0).toISOString() }).eq("key", LOCK).then(() => undefined, () => undefined)
+
 export async function GET(req: NextRequest) {
   // ?v=1 → a tiny "did anything change?" stamp (today's feed changes + last Shopify check). The feed bar asks this
   // every few seconds and only reloads the full numbers when it changes (owner, 11 Dec 2026: "always sync, direct").
@@ -40,7 +57,9 @@ export async function GET(req: NextRequest) {
       // so changes made in Shopify itself show quickly; sync=1: over 10 minutes old
       const maxAge = sync === "fast" ? 2 * 60 * 1000 : 10 * 60 * 1000
       const last = await lastWatch().catch(() => null)
-      if (!last || Date.now() - Date.parse(last) > maxAge) synced = await watchAllStores()
+      if ((!last || Date.now() - Date.parse(last) > maxAge) && await claimWatch()) {
+        try { synced = await watchAllStores() } finally { await releaseWatch() }
+      }
     }
     const [statuses, room, last, rb] = await Promise.all([productStatusMap(), feedRoomToday().catch(() => ({})), lastWatch(), lastReadBack()])
     return NextResponse.json({ statuses, room, checked_at: last, read_back_at: rb, synced })

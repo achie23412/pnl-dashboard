@@ -151,8 +151,13 @@ async function run() {
   const from30 = day(29)
   const to = day(0)
   const candidates: DraftingCandidate[] = []
+  // Half the sales = no advice (owner, 19 Dec 2026; audit, 20 Dec 2026): a store whose Shopify sales or ROAS couldn't all
+  // be read gets no draft or price advice, so a seller never shows "0 sales in 14 days → Draft now"
+  const incomplete = new Set(m.incomplete)
+  for (const s of Array.from(incomplete)) errors.push(`${s}: no draft or price advice until its sales are complete (tried again on the next load)`)
 
   for (const r of rows) {
+    if (incomplete.has(r.store)) continue
     const metrics = r.metrics
     const flags = evaluateRules(r.store, r.id, r.title, metrics)
     for (const f of flags) candidates.push(f)

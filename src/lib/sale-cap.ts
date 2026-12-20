@@ -82,6 +82,19 @@ export const isNewQuote = (r: { updated_at?: string | null; updated_by?: string 
 // (was: first quotes from 18 Dec only). So every product outside 28-32% gets its fix; the quote date no longer matters.
 export const bandFixAllowed = (_newQuote: boolean, cogs: number, price: number) => !inCogsBand(cogs, price)
 
+// Google's lower-price suggestion (GMC Health) in the owner's price format (audit, 20 Dec 2026): the nearest …4.95/…9.95
+// (near495); when that puts COGS over the limit (32%, or the store's lower max), the one above (end495: rounding up only
+// for that hard limit). Still over it, or not lower than the price now = not applied, with the reason. No COGS = no check.
+export function gmcSuggestedPrice(suggested: number, current: number, cogs: number | null, maxPct = 32): { price: number } | { error: string } {
+  if (!(suggested > 0) || !(current > 0)) return { error: "no price" }
+  const over = (p: number) => cogs != null && cogs > 0 && cogsPctOf(cogs, p) > maxPct
+  let price = near495(suggested)
+  if (over(price)) price = end495(suggested)
+  if (over(price)) return { error: `COGS would be ${cogsPctOf(cogs as number, price).toFixed(1)}% at ${price.toFixed(2)} (max ${maxPct}%)` }
+  if (price >= current - 0.005) return { error: `on …4.95/…9.95 it is ${price.toFixed(2)}, not lower than the price now (${current.toFixed(2)})` }
+  return { price }
+}
+
 // The highest price ending in 4.95/9.95 that keeps COGS at 28% or more (a raise may not take COGS under the band)
 export function bandTop(cogs: number, lo = 0.28): number {
   const raw = cogs / lo

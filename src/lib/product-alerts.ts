@@ -49,6 +49,8 @@ export interface AlertInput {
   season?: (store: string, title: string) => SeasonHint | null
   // Applied changes of the last 30 days (Product Actions → changes): the price ones hold a review-rule draft for 7 days
   priceChanges?: PriceChangeInput[]
+  // The changes list didn't load: a review-rule draft can't know its 7-day wait, so it's held (audit, 20 Dec 2026)
+  priceChangesUnread?: boolean
   now?: string // tests: the moment the 7-day wait is counted from (default: now)
   incomplete?: Set<string> // stores whose sales could not all be read: no advice for them (incompleteStores)
 }
@@ -70,6 +72,8 @@ export interface PriceChangeInput { store: string; product_id: string | null; at
 // product's last price change has had its 7 days, so the price test finishes first (Kevin's 7-day wait). SOP hard
 // rules 1-5 still draft any day (SOP: "no exceptions").
 export const PRICE_WAIT_DAYS = 7
+// The one review-rule draft that waits for it (apply-items checks the wait again before it drafts)
+export const SEASON_RULE = "Season over (Kevin)"
 
 export interface SeasonHint { category: string; status: string; growth: number } // growth: next month's searches vs this month
 
@@ -441,6 +445,16 @@ export function buildAlerts(input: AlertInput): Alert[] {
     // A review-rule draft for a product whose price changed under 7 days ago: shown, not drafted, until the wait is over
     const changedAt = priceWait(p)
     const holdDraft = (rule: string, why: string[]) => {
+      if (!changedAt) {
+        // Price changes not read: never "no change", so no draft on it (audit, 20 Dec 2026)
+        alerts.push({
+          ...base, id: id("wait"), severity: "info", rule: "Price test (7 days)", issue: `${rule}, but the price changes couldn't be read`,
+          why: [...why, "Drafts from this rule wait 7 days after a price change; the list of price changes didn't load, so it isn't drafted now"],
+          fix: "Keep it live. Checked again on the next load.",
+          caveat: lifeCaveat,
+        })
+        return
+      }
       const from = Date.parse(changedAt as string), until = from + PRICE_WAIT_DAYS * DAY
       alerts.push({
         ...base, id: id("wait"), severity: "info", rule: "Price test (7 days)", issue: `${rule}, but its price changed on ${dayLabel(from)}`,
@@ -485,9 +499,9 @@ export function buildAlerts(input: AlertInput): Alert[] {
     // its searches fall. Checked where the coach rule below would say "price / duplicate".
     const seasonWhy = seasonOver(input.season?.(p.store, p.product_name))
     const seasonDraft = (roasLine: string) => {
-      if (changedAt) { holdDraft("Season over", [roasLine, `${p.units_sold} sold in 30 days`, seasonWhy as string]); return }
+      if (changedAt || input.priceChangesUnread) { holdDraft("Season over", [roasLine, `${p.units_sold} sold in 30 days`, seasonWhy as string]); return }
       alerts.push({
-        ...base, id: id("r13"), severity: "warning", rule: "Season over (Kevin)", issue: "Sells under ROAS 1.9, but its season is over or searches are falling",
+        ...base, id: id("r13"), severity: "warning", rule: SEASON_RULE, issue: "Sells under ROAS 1.9, but its season is over or searches are falling",
         why: [roasLine, `${p.units_sold} sold in 30 days`, seasonWhy as string],
         fix: "Draft the product (Kevin: a seller that's no longer seasonal or loses searches is better drafted than repriced).",
         caveat: lifeCaveat,

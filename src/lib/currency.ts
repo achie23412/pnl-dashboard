@@ -60,6 +60,23 @@ export async function fetchLatestEurRates(): Promise<{ USD: number; GBP: number;
   }
 }
 
+// Strict (audit, 20 Dec 2026): today's ECB rates or an error, never the FALLBACK guesses above. For numbers that become
+// a price or advice (Google ladders, price suggestions, Google Ads Scaling, the Drafting facts): no rate = hold, not a
+// guessed rate (owner: never an approximate FX rate). The callers above keep the fallback (a separate owner decision).
+export async function fetchLatestEurRatesStrict(): Promise<{ USD: number; GBP: number; AUD: number }> {
+  let json: { rates?: Record<string, number> } | null = null
+  try {
+    const res = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP,AUD")
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    json = await res.json()
+  } catch (e) {
+    throw new Error(`ECB rate not read (${e instanceof Error ? e.message : String(e)})`)
+  }
+  const r = json?.rates || {}
+  if (!(r.USD > 0) || !(r.GBP > 0) || !(r.AUD > 0)) throw new Error("ECB rate not read (no USD/GBP/AUD rate in the answer)")
+  return { USD: r.USD, GBP: r.GBP, AUD: r.AUD }
+}
+
 // Rate for a date = that day's ECB rate, or the last one before it (weekends)
 function rateFor(currency: Exclude<Currency, "EUR">, date: string, rates: EurRates): number {
   const { dates, byDate } = rates

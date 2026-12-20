@@ -2,7 +2,7 @@
 // copies don't work inside each other (the product catalog is one already), so they would have saved nothing here.
 import { getServiceClient } from "@/lib/supabase"
 import { shopifyOrdersPage } from "@/lib/shopify-orders"
-import { mergeOrders, salesOf, type ApiOrder, type OrderCopy } from "@/lib/store-sales"
+import { mergeOrders, unitsOf, type ApiOrder, type OrderCopy } from "@/lib/store-sales"
 import type { Units } from "@/lib/price-ladder-check"
 import { LIFE_FROM } from "@/lib/product-alerts"
 import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
@@ -80,6 +80,7 @@ export function storeUnits(): Units {
       return token ? storeOrders(store, cfg.domain, token, deadline) : null
     })().catch(() => null))
     const copy = await copies.get(store)!
-    return copy ? salesOf(copy, from, to).get(product)?.qty || 0 : null
+    // By the product's Shopify ids, so a GMC SEO rename doesn't split its orders in two (audit, 20 Dec 2026)
+    return copy ? unitsOf(copy, product, from, to) : null
   }
 }

@@ -66,3 +66,20 @@ test("Kevin (owner, 18 Dec 2026): COGS above 32% goes up whatever the quote date
   assert.equal(bandFixAllowed(true, 11.49, 54.95), true)  // new quote: cut allowed
   assert.equal(bandFixAllowed(false, 12.8, 40), false)  // exactly 32.0%: in the band, nothing
 })
+
+// GMC Health "Apply selected" (audit, 20 Dec 2026): Google's raw suggestion (e.g. 37.42) goes to the nearest 4.95/9.95,
+// rounded up only when COGS would go over 32%; not lower than now, or still over 32% = not applied
+test("Google's lower-price suggestion lands on the nearest 4.95/9.95, never over 32% COGS", async () => {
+  const { gmcSuggestedPrice } = await import("../src/lib/sale-cap.ts")
+  assert.deepEqual(gmcSuggestedPrice(37.42, 44.95, 9), { price: 34.95 }) // 25.8% COGS
+  // Nearest (34.95) would be 33.2% COGS: rounded up to 39.95 (29.0%)
+  assert.deepEqual(gmcSuggestedPrice(37.42, 44.95, 11.6), { price: 39.95 })
+  // The store's lower max (30%) holds the same way
+  assert.deepEqual(gmcSuggestedPrice(37.42, 44.95, 10.8, 30), { price: 39.95 })
+  // Rounds back to the price it has now: nothing to apply
+  assert.ok("error" in gmcSuggestedPrice(38.2, 39.95, 9))
+  // Over 32% even rounded up
+  assert.ok("error" in gmcSuggestedPrice(30, 49.95, 13.5))
+  // No COGS: only the rounding
+  assert.deepEqual(gmcSuggestedPrice(52.1, 64.95, null), { price: 49.95 })
+})

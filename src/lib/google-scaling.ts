@@ -29,12 +29,12 @@ async function googleRows(kind: "campaign" | "product", from: string, to: string
   return windsor()
 }
 import { WINDSOR_ACCOUNT_MAP, SHOPIFY_STORES, STORE_TIMEZONE } from "./constants"
-import { fetchLatestEurRates, fetchEurRates, toEur, STORE_CURRENCY, AD_SPEND_CURRENCY } from "./currency"
+import { fetchLatestEurRatesStrict, fetchEurRates, toEur, STORE_CURRENCY, AD_SPEND_CURRENCY } from "./currency"
 import { fetchGooglePerformanceDirect } from "./google-ads-direct"
 import { getServiceClient } from "./supabase"
 import { getShopifyToken } from "./shopify-sessions"
 import { productStats30d } from "./gmc-health-stats"
-import { GMC_STORES, amsterdamDay, addDays, blocksShopping, onlyLiveProducts } from "./gmc-health"
+import { GMC_STORES, amsterdamDay, addDays, disapprovedProducts } from "./gmc-health"
 
 export const SOP = {
   targetRoas: 2.5,
@@ -145,13 +145,15 @@ export async function buildScaling(): Promise<ScalingData> {
   const from35 = addDays(today, -35)
 
   const [rates, campRows, prodRows, shopifyStats] = await Promise.all([
-    fetchLatestEurRates(),
+    // Today's ECB rate or an error (audit, 20 Dec 2026): no guessed rate for the SOP's dollar limits; the route then shows
+    // the last good build with the error (google-scaling route)
+    fetchLatestEurRatesStrict(),
     googleRows("campaign", from35, addDays(today, 1), () => fetchWindsor("google_ads", ["date", "account_name", "campaign", "campaign_type", "campaign_status", "budget_amount", "spend", "clicks", "conversions", "conversion_value"], from35, today, 900)),
     // up to Amsterdam's today: Sydney's yesterday can be Amsterdam's today; each store cuts at its own yesterday
     googleRows("product", from30, today, () => fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], from30, yesterday, 900)),
     productStats30d().catch(() => ({} as Awaited<ReturnType<typeof productStats30d>>)),
   ])
-  const usd = rates.USD || 1.08
+  const usd = rates.USD
   const fromUsd = (x: number) => x / usd
   const th = { excludeSpend: round2(fromUsd(SOP.excludeSpendUsd)), cpcMax: round2(fromUsd(SOP.cpcMaxUsd)), cpcMinSpend: round2(fromUsd(SOP.cpcMinSpendUsd)), brandSpend: Math.round(fromUsd(SOP.brandSpendUsd)) }
 
@@ -159,9 +161,11 @@ export async function buildScaling(): Promise<ScalingData> {
   // The same numbers as the Daily Report and Main Hub: Shopify revenue and Google spend per STORE day
   // (each store's own timezone), converted to EUR at each day's ECB rate. ROAS = revenue ÷ spend.
   const dashTo = addDays(today, 1)
-  const [gmcSetRes, gmcIssRes, spendRes, revRes, dayRates, perfRows] = await Promise.all([
+  const [gmcSetRes, disList, spendRes, revRes, dayRates, perfRows] = await Promise.all([
     sb.from("gmc_settings").select("store,last_sync_at,last_sync_error"),
-    sb.from("gmc_issues").select("store,product_id,contexts").eq("severity", "DISAPPROVED").is("resolved_on", null).not("issue_code", "like", "pending%"),
+    // One row per disapproved live product, every page of gmc_issues (audit, 20 Dec 2026: one unpaged read stopped at
+    // 1,000 rows, mostly Helen Downey's 9,000+, so the other stores showed about 0, and it counted issue rows)
+    disapprovedProducts().catch(() => [] as Awaited<ReturnType<typeof disapprovedProducts>>),
     sb.from("daily_spend").select("date,store,channel,spend").in("store", GMC_STORES).eq("channel", "Google").gte("date", from35).lte("date", dashTo).limit(5000),
     sb.from("daily_revenue").select("date,store,revenue,orders").in("store", GMC_STORES).gte("date", from35).lte("date", dashTo).limit(5000),
     fetchEurRates(from35, dashTo),
@@ -189,8 +193,7 @@ export async function buildScaling(): Promise<ScalingData> {
   const gmcSet: Record<string, { last_sync_at: string | null; last_sync_error: string | null }> = {}
   for (const r of (gmcSetRes.data || []) as { store: string; last_sync_at: string | null; last_sync_error: string | null }[]) gmcSet[r.store] = r
   const disapproved: Record<string, number> = {}
-  const liveIssues = await onlyLiveProducts(((gmcIssRes.data || []) as { store: string; product_id: string | null; contexts: string[] | null }[]).filter(blocksShopping))
-  for (const r of liveIssues) disapproved[r.store] = (disapproved[r.store] || 0) + 1
+  for (const r of disList) disapproved[r.store] = (disapproved[r.store] || 0) + 1
 
   const urls = await Promise.all(GMC_STORES.map((s) => publicUrl(s)))
 

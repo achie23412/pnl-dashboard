@@ -2,7 +2,7 @@
 // what reading each period from Shopify gave before.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mergeOrders, salesOf } from "../src/lib/store-sales.ts"
+import { mergeOrders, salesOf, unitsOf } from "../src/lib/store-sales.ts"
 
 const FROM = "2026-08-01"
 const order = (id, created_at, items, cancelled_at = null) => ({ id, created_at, cancelled_at, line_items: items.map(([title, product_id, quantity, price]) => ({ title, product_id, quantity, price })) })
@@ -59,4 +59,31 @@ test("a day counts in UTC, like Shopify's own filter", () => {
 test("the copy stays small enough to read for every period", () => {
   const many = Array.from({ length: 5000 }, (_, i) => order(6000000000000 + i, "2026-12-01T10:00:00Z", [[`Women's Long Wool Blend Winter Coat ${i % 300}`, 11506157125959 + (i % 300), 1, "129.95"]]))
   assert.ok(JSON.stringify(mergeOrders(null, many, { from: FROM, synced: "2026-12-02T00:00:00Z" })).length < 400_000)
+})
+
+// Price Ladder orders by the product's Shopify ids (audit, 20 Dec 2026): a GMC SEO rename doesn't split its orders
+test("a ladder counts the orders of its product before and after a rename", () => {
+  const OLD = "Men's Leather Cowboy Ankle Boots", NEW = "Men's Leather Cowboy Ankle Boots – Pointed Toe, Western Stitching"
+  const copy = mergeOrders(null, [
+    order(1, "2026-12-02T10:00:00Z", [[OLD, 7, 1, "89.95"]]),
+    order(2, "2026-12-03T10:00:00Z", [[OLD, 7, 2, "89.95"], ["Wool Coat", 8, 1, "99.95"]]),
+    order(3, "2026-12-12T10:00:00Z", [[NEW, 7, 1, "94.95"]]),
+    order(4, "2026-12-13T10:00:00Z", [[NEW, 7, 1, "94.95"]]),
+  ], { from: FROM, synced: "2026-12-14T00:00:00Z" })
+  // Ladder made under the old name: the orders after the rename count (before: 0, a 100% drop)
+  assert.equal(unitsOf(copy, OLD, "2026-12-10", "2026-12-13"), 2)
+  assert.equal(unitsOf(copy, OLD, "2026-12-01", "2026-12-09"), 3)
+  // Ladder made under the new name: the orders before the rename count too (before: 0, so "orders went up")
+  assert.equal(unitsOf(copy, NEW, "2026-12-01", "2026-12-09"), 3)
+  assert.equal(unitsOf(copy, "Wool Coat", FROM, "2026-12-13"), 1)
+  assert.equal(unitsOf(copy, "Silk Scarf", FROM, "2026-12-13"), 0)
+})
+
+test("a ladder under the new name that never sold under it takes the short name only when it is one product", () => {
+  const NEW = "Chelsea Boots – Suede, Elastic Side"
+  const one = mergeOrders(null, [order(1, "2026-12-02T10:00:00Z", [["Chelsea Boots", 5, 2, "59.95"]])], { from: FROM, synced: "2026-12-14T00:00:00Z" })
+  assert.equal(unitsOf(one, NEW, FROM, "2026-12-13"), 2)
+  // Two different products carry that short name: never a guess between them
+  const two = mergeOrders(null, [order(1, "2026-12-02T10:00:00Z", [["Chelsea Boots", 5, 2, "59.95"], ["Chelsea Boots", 6, 1, "59.95"]])], { from: FROM, synced: "2026-12-14T00:00:00Z" })
+  assert.equal(unitsOf(two, NEW, FROM, "2026-12-13"), 0)
 })

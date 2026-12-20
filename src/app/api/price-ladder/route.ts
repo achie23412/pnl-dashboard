@@ -7,7 +7,8 @@ import { AVG_COGS_PER_ORDER } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { storeUnits } from "@/lib/store-sales-server"
-import { checkLadder, stepDates, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
+import { checkLadder, clockStart, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
+import { outsidePriceChanges } from "@/lib/product-apply"
 
 export const maxDuration = 60
 
@@ -125,6 +126,8 @@ export async function GET(req: NextRequest) {
     const units = storeUnits()
     type Row = Record<string, unknown> & { id: number; store: string; product_name: string; current_step: number; created_at: string; max_drop_pct?: number | null }
     const logRows = logs as { ladder_id: number; changed_at: string }[]
+    // A price change made outside a ladder restarts its 7 days, the same as in the 07:45 run (audit, 20 Dec 2026)
+    const outside = await outsidePriceChanges(((ladders || []) as Row[]).filter((l) => l.status === "active")).catch(() => new Map<number, string>())
 
     // Live compare-at per store, for what to do with it at the next step's price
     const live = await liveCompareAt((ladders || []).filter((l: Row) => l.status === "active").map((l: Row) => l.store as string)).catch(() => new Map())
@@ -148,7 +151,7 @@ export async function GET(req: NextRequest) {
 
       const lastLog = logs.find((l: Record<string, unknown>) => l.ladder_id === ladder.id)
       const lastStepDate = (lastLog?.changed_at as string) ?? null
-      const { stepStart } = stepDates(ladder, logRows)
+      const { stepStart } = clockStart(ladder, logRows, outside.get(ladder.id) || null)
       const stepDays = daysOnStep(stepStart)
 
       // Orders check (the cron saves it each morning; never moves the price by itself). Not saved yet
@@ -165,7 +168,7 @@ export async function GET(req: NextRequest) {
           checked_at: String(ladder.checked_at),
         }
       } else if (active) {
-        check = await checkLadder(ladder, logRows, units).catch(() => null)
+        check = await checkLadder(ladder, logRows, units, Date.now(), outside.get(ladder.id) || null).catch(() => null)
         if (check) {
           await sb.from("price_ladders").update({
             check_status: check.status, check_reason: check.reason,

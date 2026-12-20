@@ -1,10 +1,10 @@
 import { unstable_cache } from "next/cache"
-import { end495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps, isNewQuote, bandFixAllowed } from "@/lib/sale-cap"
+import { end495, near495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps, isNewQuote, bandFixAllowed } from "@/lib/sale-cap"
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
 import { TRANSACTION_FEE_RATE } from "@/lib/constants"
-import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
+import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
 
@@ -433,13 +433,14 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
     // With a USAdrop price it stops at the top of 28-32% (owner, 18 Dec 2026: "the price should be in 28-32%"), so the
     // band rule doesn't take it back down a week later.
     if (isGoogle && hasRoas && roas >= 1.9 && roas <= 2.2 && spend >= spendThreshold && p.units_sold > 0) {
-      const newPrice = Math.min(Math.ceil(price * 1.10 * 100) / 100, cogs ? bandTop(cogs) : Infinity)
+      // The nearest …4.95/…9.95 to +10% (owner, 17 Dec 2026; audit, 20 Dec 2026: was +10% to the cent, e.g. 34.95 → 38.45)
+      const newPrice = Math.min(near495(price * 1.10), cogs ? bandTop(cogs) : Infinity)
       if (newPrice <= price + 0.01) continue
       suggestions.push({
         product_name: p.product_name, store: p.store, product_ids: p.product_ids?.length === 1 ? p.product_ids : [], current_price: price,
         suggested_price: newPrice, change_pct: Math.round(((newPrice - price) / price) * 1000) / 10,
         rule: "Review: raise price first", rule_id: "before_draft",
-        reason: `ROAS ${roas.toFixed(2)}x is in review (1.9-2.2, stays live): one raise of max 10% for more margin (COGS stays 28%+). Check again after 7 days.`,
+        reason: `ROAS ${roas.toFixed(2)}x is in review (1.9-2.2, stays live): one raise of about 10% (nearest …4.95/…9.95) for more margin (COGS stays 28%+). Check again after 7 days.`,
         priority: "high", metrics, cooldown_until: null,
         target_price: null, steps_info: "", all_steps: [],
       })
@@ -516,7 +517,10 @@ const cachedSuggestions = unstable_cache(
     const catalog = await catalogRes.json()
     const products: CatalogProduct[] = catalog.products || []
     const stores: StoreSummary[] = catalog.stores || []
-    const fx = await fetchLatestEurRates()
+    // Today's ECB rate or no advice (audit, 20 Dec 2026): USD COGS and the €30 spend line are converted with it in every
+    // store, so a guessed rate would put guessed prices on the list. Not saved: the next load tries again.
+    const fx = await fetchLatestEurRatesStrict().catch(() => null)
+    if (!fx) throw new Incomplete({ suggestions: [], duplicates: [], period: catalog.period })
     // Live prices of the Google stores, read once: the COGS rules work on today's live price (not the sold average)
     const live: LiveMap = await liveCompareAt(GOOGLE_STORES).catch(() => new Map())
     const noSale = await noSaleRaises(products, fx, live).catch(() => [] as PriceSuggestion[])
@@ -530,7 +534,7 @@ const cachedSuggestions = unstable_cache(
     if (skip.size) throw new Incomplete(out)
     return out
   },
-  ["price-suggestions-v20"], // v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
+  ["price-suggestions-v21"], // v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 

@@ -63,3 +63,34 @@ export function salesOf(copy: OrderCopy, from: string, to: string): SalesMap {
   }
   return sales
 }
+
+// Same name check as findProductIds (product-apply.ts): lower case, only letters and digits
+const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+// The name before a GMC SEO tail: "Men's Cowboy Boots – Pointed Toe, Western Stitching" → "men s cowboy boots"
+const shortName = (t: string) => norm(t.split(/\s[–—-]\s/)[0])
+
+/** Units of one product (a Price Ladder's product_name) from `from` to `to`, whatever title its order lines carry
+ *  (audit, 20 Dec 2026). A GMC SEO rename changes the title on new orders, so counting by title alone gave a ladder made
+ *  under the old name 0 orders after the rename (a 100% drop every morning, never stepped) and one made under the new
+ *  name 0 before it (orders "went up", so it stepped while sales fell). The product's Shopify ids come from the lines
+ *  with its exact name, else (never sold under it yet) from lines whose short name matches, only when that is exactly one
+ *  product (never a guess between two, like findProductIds); every line with one of those ids counts. A line without an
+ *  id (deleted product) counts by its exact name, as before. */
+export function unitsOf(copy: OrderCopy, product: string, from: string, to: string): number {
+  const want = norm(product)
+  const idsOf = (rows: [string, string][]) => new Set(rows.map(([, id]) => id).filter(Boolean))
+  let ids = idsOf(copy.products.filter(([title]) => norm(title) === want))
+  if (!ids.size) {
+    const near = idsOf(copy.products.filter(([title]) => shortName(title) === want || norm(title) === shortName(product)))
+    if (near.size === 1) ids = near
+  }
+  let qty = 0
+  for (const [, day, items] of copy.orders) {
+    if (day < from || day > to) continue
+    for (const [p, n] of items) {
+      const [title, id] = copy.products[p]
+      if (id ? ids.has(id) : norm(title) === want) qty += n
+    }
+  }
+  return qty
+}

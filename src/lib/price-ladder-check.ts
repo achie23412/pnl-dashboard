@@ -34,6 +34,15 @@ export function stepDates(ladder: LadderRow, logs: LogRow[]): { stepStart: strin
   return { stepStart: mine[0]?.changed_at || ladder.created_at, prevStart: mine[1]?.changed_at || null }
 }
 
+// When the current price's 7 days started: the ladder's last step, or the product's newest price change made outside the
+// ladder (GMC Health, Shopify admin, a variant fix; outsidePriceChanges in product-apply.ts) when that came on a later
+// day. Then the step before is the same number of days just before it (audit, 20 Dec 2026: the 07:45 run could step
+// 1-2 days after another price change)
+export function clockStart(ladder: LadderRow, logs: LogRow[], outsideAt: string | null = null): { stepStart: string; prevStart: string | null } {
+  const d = stepDates(ladder, logs)
+  return outsideAt && dayOf(Date.parse(outsideAt)) > dayOf(Date.parse(d.stepStart)) ? { stepStart: outsideAt, prevStart: null } : d
+}
+
 // Full days on the current step (the day of the change itself doesn't count)
 export function daysOnStep(stepStart: string, now = Date.now()): number {
   return Math.max(0, Math.floor((startOfDay(dayOf(now)) - startOfDay(stepStart)) / DAY) - 1)
@@ -43,9 +52,10 @@ export function daysOnStep(stepStart: string, now = Date.now()): number {
 export type Units = (store: string, product: string, from: string, to: string) => Promise<number | null>
 
 // The orders check for one ladder. Returns null while it's too early (under 7 days, or step 1 not taken yet).
-export async function checkLadder(ladder: LadderRow, logs: LogRow[], units: Units, now = Date.now()): Promise<LadderCheck | null> {
+// outsideAt: the product's newest price change made outside the ladder (see clockStart)
+export async function checkLadder(ladder: LadderRow, logs: LogRow[], units: Units, now = Date.now(), outsideAt: string | null = null): Promise<LadderCheck | null> {
   if ((ladder.current_step || 0) < 1) return null // nothing changed yet: no step to check
-  const { stepStart, prevStart } = stepDates(ladder, logs)
+  const { stepStart, prevStart } = clockStart(ladder, logs, outsideAt)
   const days = daysOnStep(stepStart, now)
   if (days < LADDER_MIN_DAYS) return null
 

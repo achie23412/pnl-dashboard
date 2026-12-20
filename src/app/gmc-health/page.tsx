@@ -627,10 +627,10 @@ export default function GmcHealthPage() {
                       <SelectionBar count={Object.values(selPrice).filter(Boolean).length}
                         left={Object.values(selPrice).some(Boolean) ? <Button size="sm" variant="ghost" onClick={() => setSelPrice({})}>Clear</Button> : undefined}>
                         <Button size="sm" variant="primary" disabled={!!busy || !Object.values(selPrice).some(Boolean)}
-                          title="Changes the variant's price in Shopify (today, or the next day when today's 15% feed limit is full) and saves it in Price Suggestions. Then wait 7 days before the next change."
+                          title="Changes the product's price in Shopify on every variant, Google's suggestion rounded to the nearest …4.95/…9.95 (never over 32% COGS; compare-at moves with it, max 70% off), today or the next day when today's 15% feed limit is full, and saves it in Price Suggestions. Then wait 7 days before the next change."
                           onClick={() => {
                             const items = prices.filter((p) => selPrice[`${p.store}|${p.offer_id}`]).map((p) => ({ store: p.store, offer_id: p.offer_id }))
-                            if (!confirm(`Change ${items.length} price${items.length > 1 ? "s" : ""} in Shopify to Google's suggestion?`)) return
+                            if (!confirm(`Change ${items.length} price${items.length > 1 ? "s" : ""} in Shopify to Google's suggestion, rounded to the nearest …4.95/…9.95, on every variant?`)) return
                             post("price", { action: "price", items }, summarize).then(() => setSelPrice({}))
                           }}>{busy === "price" ? "Applying…" : `Apply selected (${Object.values(selPrice).filter(Boolean).length})`}</Button>
                       </SelectionBar>

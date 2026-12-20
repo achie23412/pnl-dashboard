@@ -4,7 +4,7 @@
 import { fetchGoogleProductDaily } from "@/lib/windsor"
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
-import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
+import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 
 export const GOOGLE_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
@@ -39,30 +39,42 @@ interface SalesAccum {
   title: string
 }
 
+// Pages of 250 orders read per store (10 = 2,500 orders in 30 days); more = not complete, said so
+const MAX_PAGES = 10
+
+// incomplete = why not every order of the 30 days was read (audit, 20 Dec 2026: a Shopify 429/5xx or the old 10-page
+// cap used to stop the reading without a word, so selling products looked like "0 sales in 14 days" → "Draft now")
 async function fetchStoreSales(
   store: string,
   from30: string,
   from14: string,
   from7: string,
   to: string,
-): Promise<Map<string, SalesAccum>> {
+): Promise<{ sales: Map<string, SalesAccum>; incomplete: string | null }> {
   const cfg = SHOPIFY_STORES[store]
-  if (!cfg) return new Map()
+  if (!cfg) return { sales: new Map(), incomplete: "not set up in the dashboard" }
   const token = await getShopifyToken(cfg.domain, cfg.envKey)
-  if (!token) return new Map()
+  if (!token) return { sales: new Map(), incomplete: "no Shopify token" }
 
   const byProduct = new Map<string, SalesAccum>()
   let url: string | null =
     `https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${from30}T00:00:00Z&created_at_max=${to}T23:59:59Z&limit=250&fields=created_at,line_items,cancelled_at`
   let pages = 0
 
-  while (url && pages < 10) {
+  while (url) {
+    if (pages >= MAX_PAGES) return { sales: byProduct, incomplete: `more than ${MAX_PAGES * 250} orders in 30 days` }
     pages++
-    const res: Response = await fetch(url, {
+    let res: Response = await fetch(url, {
       headers: { "X-Shopify-Access-Token": token },
       signal: AbortSignal.timeout(15000),
     })
-    if (!res.ok) break
+    // Shopify busy: wait as long as it asks (max 4 s) and try once more
+    if (res.status === 429 || res.status >= 500) {
+      const wait = Math.min(4000, (Number(res.headers.get("retry-after")) || 2) * 1000)
+      await new Promise((r) => setTimeout(r, wait))
+      res = await fetch(url, { headers: { "X-Shopify-Access-Token": token }, signal: AbortSignal.timeout(15000) })
+    }
+    if (!res.ok) return { sales: byProduct, incomplete: `Shopify orders HTTP ${res.status}` }
     const data = await res.json()
     for (const order of (data.orders || []) as ShopifyOrder[]) {
       if (order.cancelled_at) continue
@@ -85,37 +97,47 @@ async function fetchStoreSales(
     const next = link?.match(/<([^>]+)>;\s*rel="next"/)
     url = next ? next[1] : null
   }
-  return byProduct
+  return { sales: byProduct, incomplete: null }
 }
 
 
-let cache: { at: number; rows: ProductFactsRow[]; errors: string[] } | null = null
+let cache: { at: number; ttl: number; rows: ProductFactsRow[]; errors: string[]; incomplete: string[] } | null = null
 
-export async function googleProductMetrics(): Promise<{ rows: ProductFactsRow[]; errors: string[] }> {
-  if (cache && Date.now() - cache.at < 10 * 60 * 1000) return { rows: cache.rows, errors: cache.errors }
+// incomplete = stores whose sales (or ROAS) could not all be worked out: no draft or price advice for them (the same
+// rule as product-catalog's incomplete_sales). Their reason is in errors too.
+export async function googleProductMetrics(): Promise<{ rows: ProductFactsRow[]; errors: string[]; incomplete: string[] }> {
+  if (cache && Date.now() - cache.at < cache.ttl) return { rows: cache.rows, errors: cache.errors, incomplete: cache.incomplete }
   const from30 = day(29)
   const from14 = day(13)
   const from7 = day(6)
   const to = day(0)
   const errors: string[] = []
+  const incomplete = new Set<string>()
 
   const [dailyData, fx, ...storeSales] = await Promise.all([
     fetchGoogleProductDaily(from30, to),
-    fetchLatestEurRates(),
+    // Today's ECB rate or null (audit, 20 Dec 2026): never a guessed rate in ROAS
+    fetchLatestEurRatesStrict().catch((e) => {
+      errors.push(e instanceof Error ? e.message : String(e))
+      return null
+    }),
     ...GOOGLE_STORES.map((s) =>
-      fetchStoreSales(s, from30, from14, from7, to).catch((e) => {
-        errors.push(`${s}: ${e instanceof Error ? e.message : String(e)}`)
-        return new Map<string, SalesAccum>()
-      }),
+      fetchStoreSales(s, from30, from14, from7, to).catch((e) => ({ sales: new Map<string, SalesAccum>(), incomplete: e instanceof Error ? e.message : String(e) })),
     ),
   ])
 
   const salesByStore: Record<string, Map<string, SalesAccum>> = {}
-  GOOGLE_STORES.forEach((s, i) => { salesByStore[s] = storeSales[i] as Map<string, SalesAccum> })
+  GOOGLE_STORES.forEach((s, i) => {
+    const r = storeSales[i] as { sales: Map<string, SalesAccum>; incomplete: string | null }
+    salesByStore[s] = r.sales
+    if (r.incomplete) { incomplete.add(s); errors.push(`${s}: sales not complete (${r.incomplete})`) }
+    // Revenue in GBP/USD/AUD needs the ECB rate for ROAS: without it this store's facts are left out, not guessed
+    if (!fx && (STORE_CURRENCY[s] || "EUR") !== "EUR") { incomplete.add(s); errors.push(`${s}: no ROAS, the ECB rate wasn't read`) }
+  })
   // Shopify revenue is in store currency, Google spend in EUR: convert revenue to EUR for ROAS
   const toEur = (store: string, n: number) => {
     const cur = STORE_CURRENCY[store] || "EUR"
-    return cur === "EUR" ? n : n / fx[cur]
+    return cur === "EUR" ? n : n / (fx as Record<string, number>)[cur]
   }
 
   const products = new Map<string, { store: string; id: string; title: string; days: { date: string; spend: number; clicks: number }[] }>()
@@ -129,6 +151,7 @@ export async function googleProductMetrics(): Promise<{ rows: ProductFactsRow[];
 
   const rows: ProductFactsRow[] = []
   for (const p of Array.from(products.values())) {
+    if (!fx && (STORE_CURRENCY[p.store] || "EUR") !== "EUR") continue // no ECB rate: no ROAS for this store (see above)
     const sales = salesByStore[p.store]?.get(p.id) || { sales_7d: 0, sales_14d: 0, sales_30d: 0, revenue_7d: 0, revenue_14d: 0, revenue_30d: 0, title: "" }
     const title = p.title || sales.title || `Product ${p.id}`
 
@@ -163,6 +186,7 @@ export async function googleProductMetrics(): Promise<{ rows: ProductFactsRow[];
 
     rows.push({ store: p.store, id: p.id, title, metrics })
   }
-  cache = { at: Date.now(), rows, errors }
-  return { rows, errors }
+  // An incomplete answer is kept 2 minutes only, so the next look soon tries Shopify again
+  cache = { at: Date.now(), ttl: incomplete.size ? 2 * 60 * 1000 : 10 * 60 * 1000, rows, errors, incomplete: Array.from(incomplete) }
+  return { rows, errors, incomplete: Array.from(incomplete) }
 }

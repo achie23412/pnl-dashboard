@@ -10,6 +10,7 @@ import { listProducts, listPriceInsights, shopifyIds, productTitle } from "./mer
 import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { READ_BACK } from "./backcheck-rules"
+import { near495 } from "./sale-cap"
 
 export const GMC_STORES = ["Susan & Allen", "Carter & Collins", "Walsh & Farley", "Helen Downey"]
 // A disapproval only counts when it blocks Shopping ads or free listings, the same as GMC's own
@@ -446,7 +447,7 @@ export interface ChangeRequest {
   reason: string
 }
 
-async function applyChange(c: ChangeRequest): Promise<{ old_value: string | null; new_value: string | null }> {
+async function applyChange(c: ChangeRequest): Promise<{ old_value: string | null; new_value: string | null; title?: string }> {
   if (c.kind === "draft" || c.kind === "publish") {
     const target = c.kind === "draft" ? "draft" : "active"
     const j = await shopify<{ product: { status: string } }>(c.store, `products/${c.product_id}.json?fields=id,status`)
@@ -459,10 +460,17 @@ async function applyChange(c: ChangeRequest): Promise<{ old_value: string | null
     return { old_value: old || null, new_value: target }
   }
   if (c.kind === "price") {
-    if (!c.variant_id || !c.new_value || !(Number(c.new_value) > 0)) throw new Error("Variant and new price needed")
-    const j = await shopify<{ variant: { price: string } }>(c.store, `variants/${c.variant_id}.json`)
-    await shopify(c.store, `variants/${c.variant_id}.json`, { method: "PUT", body: { variant: { id: Number(c.variant_id), price: Number(c.new_value).toFixed(2) } } })
-    return { old_value: j.variant?.price ?? null, new_value: Number(c.new_value).toFixed(2) }
+    // One price on EVERY variant with one aligned compare-at (max 70% off), read back: setPrice, like every other price
+    // change (audit, 20 Dec 2026: this changed only the flagged variant, so the other sizes kept the old price)
+    if (!c.new_value || !(Number(c.new_value) > 0)) throw new Error("New price needed")
+    // GMC Health rounds to …4.95/…9.95 before it asks; a change queued before that (Google's raw price) isn't written
+    if (Math.abs(near495(Number(c.new_value)) - Number(c.new_value)) > 0.005) throw new Error(`${Number(c.new_value).toFixed(2)} isn't a …4.95/…9.95 price: choose it again on GMC Health (Price suggestions)`)
+    const j = await shopify<{ product: { title: string; variants: { id: number; price: string }[] } }>(c.store, `products/${c.product_id}.json?fields=id,title,variants`)
+    const vs = j.product?.variants || []
+    const old = (vs.find((v) => String(v.id) === String(c.variant_id)) || vs[0])?.price ?? null
+    const newP = Number(c.new_value)
+    await import("./product-apply").then((m) => m.setPrice(c.store, c.product_id, Number(old) || newP, newP))
+    return { old_value: old, new_value: newP.toFixed(2), ...(j.product?.title ? { title: j.product.title } : {}) }
   }
   if (c.kind !== "title") throw new Error(`${c.kind} changes go through their own action`)
   if (!c.new_value) throw new Error("New title needed")
@@ -596,14 +604,21 @@ const fits = (u: Usage, s: GmcSettings, c: { product_id: string; kind: string },
   (u.products[c.product_id] === 1 || Object.keys(u.products).length < (cap === "hard" ? hardLimit(s) : dailyLimit(s))) &&
   (c.kind !== "draft" || u.drafts < s.max_drafts_per_day)
 
-async function logPriceChange(c: ChangeRequest, old: string | null, now: string | null) {
+// name = the product's Shopify title (the name Price Suggestions and the ladders use; Google's title has colour/size in it)
+async function logPriceChange(c: ChangeRequest, old: string | null, now: string | null, name?: string | null) {
   const o = Number(old), n = Number(now)
   if (!(o > 0) || !(n > 0)) return
+  const product_name = name || c.title || c.product_id
+  const db = getServiceClient()
   // Same table as Price Suggestions, so its 7-day cooldown sees this change
-  await getServiceClient().from("price_changes").insert({
-    product_name: c.title || c.product_id, store: c.store, old_price: o, new_price: n,
+  await db.from("price_changes").insert({
+    product_name, store: c.store, old_price: o, new_price: n,
     change_pct: Math.round(((n - o) / o) * 1000) / 10, rule: "gmc_price_suggestion", status: "applied", applied_at: new Date().toISOString(),
   }).then(() => undefined, () => undefined)
+  // A new price replaces a running Price Ladder for this product, as a saved Price Suggestion does: else its next
+  // automatic step would build on the old price (audit, 20 Dec 2026)
+  await db.from("price_ladders").update({ status: "cancelled", updated_at: new Date().toISOString() })
+    .eq("store", c.store).eq("product_name", product_name).in("status", ["active", "paused"]).then(() => undefined, () => undefined)
 }
 
 // ---- The 15% / 20% feed rule for every other dashboard feature that changes a Google store's feed ----
@@ -677,14 +692,17 @@ export async function requestChanges(reqs: ChangeRequest[], by: string): Promise
     try {
       const r = await applyChange(c)
       const { data: row } = await db.from("feed_changes").insert({ ...base, ...r, status: "applied", planned_for: today, applied_at: new Date().toISOString() }).select("id").single()
-      if (c.kind === "price") await logPriceChange(c, r.old_value, r.new_value)
+      if (c.kind === "price") await logPriceChange(c, r.old_value, r.new_value, r.title)
       u.products[c.product_id] = 1
       if (c.kind === "draft") u.drafts++
       const missing = await readBack((row as { id: number } | null)?.id ?? null, { store: c.store, product_id: c.product_id, title: c.title || null, kind: c.kind, new_value: r.new_value, reason: c.reason })
       out.push(missing ? { product_id: c.product_id, status: "failed", error: `Shopify doesn't show it: ${missing}` } : { product_id: c.product_id, status: "applied", planned_for: today })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      await db.from("feed_changes").insert({ ...base, new_value: c.new_value || null, status: "failed", planned_for: today, error: msg })
+      // Some variants did change (setPrice: "Only partly changed"): the feed changed, so it counts (audit, 20 Dec 2026)
+      const partly = /^Only partly changed/.test(msg)
+      await db.from("feed_changes").insert({ ...base, new_value: c.new_value || null, status: partly ? "applied" : "failed", planned_for: today, error: msg, ...(partly ? { applied_at: new Date().toISOString() } : {}) })
+      if (partly) u.products[c.product_id] = 1
       out.push({ product_id: c.product_id, status: "failed", error: msg })
     }
   }
@@ -712,13 +730,16 @@ export async function processQueue() {
     try {
       const r = await applyChange(c)
       await db.from("feed_changes").update({ ...r, status: "applied", planned_for: today, applied_at: new Date().toISOString() }).eq("id", row.id)
-      if (c.kind === "price") await logPriceChange(c, r.old_value, r.new_value)
+      if (c.kind === "price") await logPriceChange(c, r.old_value, r.new_value, r.title)
       u.products[row.product_id] = 1
       if (row.kind === "draft") u.drafts++
       if (await readBack(row.id, { store: c.store, product_id: c.product_id, title: c.title || null, kind: c.kind, new_value: r.new_value, reason: c.reason })) failed++
       else applied++
     } catch (e) {
-      await db.from("feed_changes").update({ status: "failed", planned_for: today, error: e instanceof Error ? e.message : String(e) }).eq("id", row.id)
+      const msg = e instanceof Error ? e.message : String(e)
+      const partly = /^Only partly changed/.test(msg) // some variants changed: it counts in the feed (audit, 20 Dec 2026)
+      await db.from("feed_changes").update({ status: partly ? "applied" : "failed", planned_for: today, error: msg, ...(partly ? { applied_at: new Date().toISOString() } : {}) }).eq("id", row.id)
+      if (partly) u.products[row.product_id] = 1
       failed++
     }
   }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { checkLadder } from "@/lib/price-ladder-check"
 import { storeUnits } from "@/lib/store-sales-server"
-import { applyLadderStep } from "@/lib/product-apply"
+import { applyLadderStep, outsidePriceChanges } from "@/lib/product-apply"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
 import { cronLogged } from "@/lib/cron-health"
@@ -44,6 +44,10 @@ async function run(req: NextRequest) {
     .in("ladder_id", ladders.map((l) => l.id))
 
   const units = storeUnits()
+  // A price change made outside the ladder restarts its 7 days (audit, 20 Dec 2026). Not readable = no steps today:
+  // stepping 1-2 days after another change is what this guards against
+  let outsideErr: string | null = null
+  const outside = await outsidePriceChanges(ladders).catch((e: unknown) => { outsideErr = e instanceof Error ? e.message : String(e); return null })
   const results: { product: string; store: string; status: string; reason: string }[] = []
   const stepped: { product: string; store: string; ok: boolean; msg: string }[] = []
   const notYet: string[] = []
@@ -72,7 +76,11 @@ async function run(req: NextRequest) {
       continue
     }
 
-    const check = await checkLadder(ladder, logs || [], units)
+    if (!outside && GOOGLE_STORES.includes(String(ladder.store))) {
+      results.push({ product: ladder.product_name, store: ladder.store, status: "hold", reason: `Other price changes couldn't be read (${outsideErr}): tried again tomorrow` })
+      continue
+    }
+    const check = await checkLadder(ladder, logs || [], units, Date.now(), outside?.get(ladder.id) || null)
     if (!check) {
       notYet.push(ladder.product_name)
       continue
@@ -91,10 +99,22 @@ async function run(req: NextRequest) {
     if (check.status === "ready") {
       const r = await applyLadderStep(ladder, "Price Ladder (automatic)", "target").catch((e: unknown) => ({ ok: false, msg: e instanceof Error ? e.message : String(e) }))
       stepped.push({ product: ladder.product_name, store: ladder.store, ok: r.ok, msg: r.msg })
+      // A step that didn't go through shows on the ladder, not "Ready for the next step" (audit, 20 Dec 2026)
+      if (!r.ok) await sb.from("price_ladders").update({ check_status: "wait", check_reason: `Step not done: ${r.msg}` }).eq("id", ladder.id).then(() => undefined, () => undefined)
     }
   }
 
+  // A failed step or an unsaved check makes the run count as failed: the Automations line and its to-do show it
+  // (cronLogged reads "error"), instead of a green run while the same step fails every morning (audit, 20 Dec 2026)
+  // A full feed day is the planned wait (tried again tomorrow, shown on the ladder), not a failure
+  const failed = stepped.filter((x) => !x.ok && !/feed target is used|feed changes reached the/.test(x.msg))
+  const problems = [
+    ...(failed.length ? [`${failed.length} step${failed.length === 1 ? "" : "s"} not done: ${failed.slice(0, 3).map((x) => `${x.product} (${x.store}): ${x.msg}`).join("; ")}`] : []),
+    ...(saveError ? [saveError] : []),
+    ...(outsideErr ? [`Other price changes not read: ${outsideErr}`] : []),
+  ]
   return NextResponse.json({
+    ...(problems.length ? { error: problems.join(" · ") } : {}),
     stepped,
     checked: results.length,
     ready: results.filter((r) => r.status === "ready").length,

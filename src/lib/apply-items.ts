@@ -10,12 +10,12 @@
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amsterdamDay } from "@/lib/gmc-health"
-import { findProductIds, setPrice, applyLadderStep } from "@/lib/product-apply"
+import { findProductIds, setPriceLogged, applyLadderStep } from "@/lib/product-apply"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
-import { RECHECK_CODES, RIGHT_NUMBER, type ApplyPayload } from "@/lib/product-alerts"
+import { RECHECK_CODES, RIGHT_NUMBER, SEASON_RULE, PRICE_WAIT_DAYS, type ApplyPayload } from "@/lib/product-alerts"
 import { RECRAWL_REASON } from "@/lib/backcheck-rules"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
 import { gql } from "@/lib/variant-images"
@@ -39,6 +39,18 @@ async function internal(ctx: ApplyCtx, path: string, method: string, body: unkno
   const j = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(j.error || `${path} ${res.status}`)
   return j
+}
+
+// Saving a price that is already live in Shopify (7-day wait, ladder): when the save fails (e.g. a retry after a hiccup
+// hits the 7-day wait the first try started) the price change still stands, so it's a note, not a failed item
+// (audit, 20 Dec 2026: the item showed red "failed" while the new price was live)
+async function savePrice(ctx: ApplyCtx, body: unknown): Promise<string> {
+  try {
+    await internal(ctx, "/api/price-suggestions", "POST", body)
+    return ""
+  } catch (e) {
+    return ` · price changed; log failed: ${e instanceof Error ? e.message : String(e)}`
+  }
 }
 
 export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResult> {
@@ -72,6 +84,17 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   const google = isGoogleStore(it.store)
 
   if (it.kind === "draft") {
+    if (google && it.rule === SEASON_RULE) {
+      // Kevin's season draft waits 7 days after the product's last price change. Checked again here: the page's list of
+      // price changes may not have loaded, or the price changed after the page was built (audit, 20 Dec 2026)
+      const { data: recent, error } = await getServiceClient().from("feed_changes").select("created_at,old_value,new_value")
+        .eq("store", it.store).in("product_id", ids).eq("kind", "price").eq("status", "applied")
+        .gte("created_at", new Date(Date.now() - PRICE_WAIT_DAYS * 86400000).toISOString()).order("created_at", { ascending: false })
+      if (error) return { id: it.id, ok: false, status: "failed", msg: `Not drafted: its price changes couldn't be read (${error.message}). Try again.` }
+      // Same price before and after = a variant or compare-at fix, not a new price (as on the page)
+      const moved = (recent || []).find((c) => !(c.old_value != null && c.new_value != null && Number(c.old_value) === Number(c.new_value)))
+      if (moved) return { id: it.id, ok: false, status: "failed", msg: `Not drafted: its price changed on ${new Date(moved.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}. Season drafts wait 7 days after a price change (Kevin's price test).` }
+    }
     if (google) {
       const r = await requestChanges(ids.map((pid) => ({ store: it.store, product_id: pid, title: it.product, kind: "draft" as const, reason: `Product Actions: ${it.rule || "draft"}` })), BY)
       const bad = r.find((x) => x.status === "failed")
@@ -116,9 +139,10 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
         const room = await feedRoom(it.store, pid, "price", "target")
         if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
       }
-      note = await setPrice(it.store, pid, oldP, newP)
-      await internal(ctx, "/api/price-suggestions", "POST", { product_name: it.product, store: it.store, old_price: oldP, new_price: newP, change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual" })
-      if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: `Back live: ${it.rule || it.rule_id}` }, BY)
+      const log = () => logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: `Back live: ${it.rule || it.rule_id}` }, BY)
+      note = await setPriceLogged(it.store, pid, oldP, newP, log)
+      if (google) await log() // straight after Shopify has it (audit, 20 Dec 2026)
+      note += await savePrice(ctx, { product_name: it.product, store: it.store, old_price: oldP, new_price: newP, change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual" })
     }
     if (google) {
       const r = await requestChanges([{ store: it.store, product_id: pid, title: it.product, kind: "publish" as const, reason: "Product Actions: back live (drafted while selling)" }], BY)
@@ -171,8 +195,9 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
       const room = await feedRoom(it.store, pid, "price", "hard")
       if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
     }
-    const extra = await setPrice(it.store, pid, Number(it.old_price) || target, target, it.compare_at)
-    if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: it.old_price ? Number(it.old_price).toFixed(2) : null, new_value: target.toFixed(2), reason: "One price for every variant, max 70% off" }, BY)
+    const log = () => logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: it.old_price ? Number(it.old_price).toFixed(2) : null, new_value: target.toFixed(2), reason: "One price for every variant, max 70% off" }, BY)
+    const extra = await setPriceLogged(it.store, pid, Number(it.old_price) || target, target, log, it.compare_at)
+    if (google) await log()
     return { id: it.id, ok: true, status: "applied", msg: `All variants → ${target}${extra}` }
   }
 
@@ -194,19 +219,19 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     const room = await feedRoom(it.store, pid, "price", "target")
     if (!room.ok) return { id: it.id, ok: false, status: "failed", msg: room.error }
   }
-  const extra = await setPrice(it.store, pid, oldP, newP)
-  {
-    const multi = (it.all_steps?.length || 0) > 1 && it.target_price
-    await internal(ctx, "/api/price-suggestions", "POST", {
-      product_name: it.product, store: it.store, old_price: oldP, new_price: newP,
-      change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual",
-      ...(it.urgent ? { urgent: true } : {}),
-      ...(it.no_sales ? { no_sales: true } : {}),
-      ...(multi ? { target_price: it.target_price, all_steps: it.all_steps } : {}),
-    })
-  }
-  if (google) await logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: `Price Suggestions: ${it.rule || it.rule_id}` }, BY)
-  return { id: it.id, ok: true, status: "applied", msg: `Price ${oldP} → ${newP}${extra}` }
+  const log = () => logFeedChange({ store: it.store, product_id: pid, title: it.product, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: `Price Suggestions: ${it.rule || it.rule_id}` }, BY)
+  const extra = await setPriceLogged(it.store, pid, oldP, newP, log)
+  // Feed log straight after Shopify has it, so the feed % counts it whatever happens next (audit, 20 Dec 2026)
+  if (google) await log()
+  const multi = (it.all_steps?.length || 0) > 1 && it.target_price
+  const saved = await savePrice(ctx, {
+    product_name: it.product, store: it.store, old_price: oldP, new_price: newP,
+    change_pct: Math.round(((newP - oldP) / oldP) * 1000) / 10, rule: it.rule_id || "manual",
+    ...(it.urgent ? { urgent: true } : {}),
+    ...(it.no_sales ? { no_sales: true } : {}),
+    ...(multi ? { target_price: it.target_price, all_steps: it.all_steps } : {}),
+  })
+  return { id: it.id, ok: true, status: "applied", msg: `Price ${oldP} → ${newP}${extra}${saved}` }
 }
 
 

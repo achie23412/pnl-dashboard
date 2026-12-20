@@ -284,13 +284,17 @@ export function AlertsTab() {
     const opt = (from: string) => loadWindow(from, day(0)).catch(() => null)
     // Price changes of the last 30 days: a product changed after its store data was read isn't offered a variant fix again.
     // They also give "Back live" for products the old ROAS 1.9 rules drafted while they still sell (owner, 18 Dec 2026).
-    const changes = fetch("/api/product-actions/changes?days=30", { cache: "no-store" }).then((r) => r.json()).then((j) => (j.rows || []) as DraftedChange[]).catch(() => [] as DraftedChange[])
+    // null = the list couldn't be read (never "no changes": review-rule drafts are held then, audit 20 Dec 2026)
+    const changes = fetch("/api/product-actions/changes?days=30", { cache: "no-store" })
+      .then(async (r) => { const j = await r.json(); return r.ok && !j.error && Array.isArray(j.rows) ? (j.rows as DraftedChange[]) : null })
+      .catch(() => null)
     // Season per clothing type in each store's market (Seasons page): Kevin's "season over / searches falling" draft
     const seasons = Promise.all(Object.entries(COUNTRY_STORES).map(([c, stores]) =>
       fetch(`/api/season?view=categories&country=${c}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { categories?: CategorySeason[] }) => stores.map((st) => [st, j.categories || []] as const)).catch(() => [])))
       .then((x) => new Map<string, CategorySeason[]>(x.flat()))
     return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan])
-      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, ch, sea, charts]) => {
+      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts]) => {
+        const ch = chRead || []
         const season = (store: string, title: string): SeasonHint | null => {
           const cat = categoryOf(title)
           const c = cat === "Other" ? null : (sea.get(store) || []).find((x) => x.category === cat)
@@ -322,7 +326,7 @@ export function AlertsTab() {
         }
         // Half the sales = no advice: a store Shopify didn't answer fully for waits (owner, 19 Dec 2026)
         const incomplete = incompleteStores([d30, d14, d7, prev7, life, d60, d90], d30.stores.map((s) => s.store))
-        const built = buildAlerts({ incomplete, d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch })
+        const built = buildAlerts({ incomplete, d30: d30.products, d14: d14.products, d7: d7.products, prev7: prev7.products, stores: d30.stores, life: life?.products, d60: d60?.products, d90: d90?.products, live: li.filter((l) => l.publishedAt).map((l) => ({ store: l.store, id: l.id, title: l.title, publishedAt: l.publishedAt! })), season, priceChanges: ch, priceChangesUnread: !chRead })
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))

@@ -99,7 +99,10 @@ export async function advanceLadderDb(ladder: Ladder, ordersDayBefore: number | 
   const cur = ladder.current_step || 0
   const next = cur + 1
   const done = next >= steps.length - 1
-  await sb.from("price_ladder_log").insert({ ladder_id: ladder.id, step_from: cur, step_to: next, old_price: steps[cur], new_price: steps[next], orders_day_before: ordersDayBefore })
+  // The 7-day clock reads this log: unsaved, the next morning would see the old step's 7+ days and step again (two steps
+  // in two days), so the ladder doesn't move on without it (audit, 20 Dec 2026)
+  const { error: logErr } = await sb.from("price_ladder_log").insert({ ladder_id: ladder.id, step_from: cur, step_to: next, old_price: steps[cur], new_price: steps[next], orders_day_before: ordersDayBefore })
+  if (logErr) throw new Error(`Ladder step not saved (price log: ${logErr.message})`)
   await sb.from("price_changes").insert({
     product_name: ladder.product_name, store: ladder.store, old_price: steps[cur], new_price: steps[next],
     change_pct: Math.round(((steps[next] - steps[cur]) / steps[cur]) * 1000) / 10, rule: "price_ladder", status: "applied", applied_at: new Date().toISOString(),
@@ -125,8 +128,70 @@ export async function applyLadderStep(ladder: Ladder, by: string, cap: "target" 
     const room = await feedRoom(ladder.store, ids[0], "price", cap)
     if (!room.ok) return { ok: false, msg: room.error }
   }
-  const extra = await setPrice(ladder.store, ids[0], oldP, newP)
+  const log = () => logFeedChange({ store: ladder.store, product_id: ids[0], title: ladder.product_name, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: "Price Ladder: next step" }, by)
+  const extra = await setPriceLogged(ladder.store, ids[0], oldP, newP, log)
+  // Logged as soon as Shopify has it, so the feed % counts it even when saving the ladder step fails (audit, 20 Dec 2026)
+  await log()
   const r = await advanceLadderDb(ladder)
-  await logFeedChange({ store: ladder.store, product_id: ids[0], title: ladder.product_name, kind: "price", old_value: oldP.toFixed(2), new_value: newP.toFixed(2), reason: "Price Ladder: next step" }, by)
   return { ok: true, msg: `Price ${oldP} → ${newP}${extra}${r.done ? " · target reached" : ""}` }
+}
+
+// setPrice, and when Shopify took only part of it ("Only partly changed") the feed change is logged before the error
+// goes on: some variants are at the new price, so the Google feed changed (audit, 20 Dec 2026; the read-back marks the
+// mixed prices)
+export async function setPriceLogged(store: string, pid: string, oldPrice: number, newPrice: number, log: () => Promise<unknown>, fixedCompare?: number | null): Promise<string> {
+  try {
+    return await setPrice(store, pid, oldPrice, newPrice, fixedCompare)
+  } catch (e) {
+    if (/^Only partly changed/.test(e instanceof Error ? e.message : String(e))) await log().catch(() => undefined)
+    throw e
+  }
+}
+
+// Same prices before and after (e.g. a size taken off, a compare-at fix) = not a price change. Values are one price or
+// the hourly check's sorted list of every variant's price ("59.95,59.95,64.95").
+const samePrices = (a: string | null, b: string | null) => {
+  const set = (v: string | null) => Array.from(new Set(String(v ?? "").split(",").map((x) => Number(x).toFixed(2)))).sort().join(",")
+  return a != null && b != null && set(a) === set(b)
+}
+
+// Per Google ladder: the newest price change of its product made outside the ladder in the last 30 days (GMC Health, a
+// change in Shopify admin found by the hourly check, a Product Actions variant fix), from the feed log (audit, 20 Dec
+// 2026). The product's ids come from feed rows and the feed snapshot under the ladder's name (its own steps carry it).
+// Used by the 07:45 run and the Price Ladder page (lib/price-ladder-check.ts clockStart), so both count the same 7 days.
+export async function outsidePriceChanges(ladders: { id: number; store: string; product_name: string }[]): Promise<Map<number, string>> {
+  const sb = getServiceClient()
+  const out = new Map<number, string>()
+  const g = ladders.filter((l) => isGoogleStore(String(l.store)))
+  if (!g.length) return out
+  const names = Array.from(new Set(g.map((l) => String(l.product_name))))
+  const since = new Date(Date.now() - 30 * 86400000).toISOString()
+  const [byLog, bySnap] = await Promise.all([
+    sb.from("feed_changes").select("store,product_id,title").eq("kind", "price").in("title", names).gte("created_at", since).limit(1000),
+    sb.from("feed_snapshot").select("store,product_id,title").in("title", names).limit(1000),
+  ])
+  if (byLog.error) throw new Error(byLog.error.message)
+  const ids = new Map<string, Set<string>>() // "store|name" → product ids
+  for (const r of [...(byLog.data || []), ...(bySnap.data || [])] as { store: string; product_id: string; title: string }[]) {
+    const k = `${r.store}|${r.title}`
+    if (!ids.has(k)) ids.set(k, new Set())
+    ids.get(k)!.add(String(r.product_id))
+  }
+  const all = Array.from(new Set(Array.from(ids.values()).flatMap((x) => Array.from(x))))
+  if (!all.length) return out
+  const { data: rows, error } = await sb.from("feed_changes").select("store,product_id,applied_at,created_at,reason,old_value,new_value")
+    .eq("kind", "price").eq("status", "applied").in("product_id", all).gte("created_at", since).limit(2000)
+  if (error) throw new Error(error.message)
+  for (const l of g) {
+    const mine = ids.get(`${l.store}|${l.product_name}`)
+    if (!mine) continue
+    for (const r of (rows || []) as { store: string; product_id: string; applied_at: string | null; created_at: string; reason: string | null; old_value: string | null; new_value: string | null }[]) {
+      if (r.store !== l.store || !mine.has(String(r.product_id))) continue
+      if (String(r.reason || "").startsWith("Price Ladder")) continue // its own steps: already in its log
+      if (samePrices(r.old_value, r.new_value)) continue
+      const at = r.applied_at || r.created_at
+      if (!out.has(l.id) || Date.parse(at) > Date.parse(out.get(l.id)!)) out.set(l.id, at)
+    }
+  }
+  return out
 }
