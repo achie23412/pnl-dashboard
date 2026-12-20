@@ -958,7 +958,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         title: "The columns",
         steps: [
-          "Units (30 days): units shipped through ShipGoods in the last 30 days. USAdrop orders are not counted.",
+          "Units (30 days): units in the last 30 days, ShipGoods and USAdrop orders together. Each order counts once.",
           "Sale price: in the store's own currency (\"live\" = today's price in the store). COGS (USD): the USAdrop price for Google stores, the ShipGoods average for Lumé.",
           "COGS%: green at 28–32%, orange just outside (25–28% or 32–35%), red further out.",
           "BE ROAS: the ROAS where the product makes no profit. Your ROAS must be higher.",
@@ -970,7 +970,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Orange % = being fixed: on a Price Ladder, or a raise is lined up in Product Actions. Red % = nothing lined up yet, so start there.",
       "Below 28% is not good news by itself: the price may be too high to sell. Product Actions lowers it to 28–32%.",
       "Costs are in USD. Sale prices are in the store's currency and converted before COGS% is worked out.",
-      "The table lists what ShipGoods shipped in the last 30 days. The Google stores moved to USAdrop (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all), so a Google product can be missing here. Product Actions checks every live Google product.",
+      "The table lists what sold in the last 30 days: ShipGoods orders plus the USAdrop orders of W&F (from #1133), C&C (#1064), S&A (#51037) and Helen Downey (all). A product without a sale is not here; Product Actions checks every live Google product.",
       "A Google product without a USAdrop price shows \"no USAdrop price\" and gets no COGS% (we never guess). Ask USAdrop for a quote.",
     ],
     connects: [
@@ -1526,7 +1526,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     who: "Team",
   },
   "/supplier-cases": {
-    what: "All supplier problems in one list, grouped per store: products charged above the quote, wrong addresses and stuck orders. Built from ShipGoods orders and invoices. Use it to know what to ask the supplier today.",
+    what: "All supplier problems in one list, grouped per store: products charged above the quote, wrong addresses and stuck orders. Built from ShipGoods orders and invoices, and USAdrop orders for COGS%. Use it to know what to ask the supplier today.",
     steps: [
       "Read the tiles: Open cases, High priority, Medium priority and Overcharged products.",
       "Set Priority to High first. Set it to All to see everything.",

@@ -16,6 +16,10 @@ import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/google-product-metrics"
 import { cogsHighTodos } from "@/lib/issue-todos"
+import { usadropOnlyOrders, type UsadropOrderCost } from "@/lib/usadrop-cogs"
+import { orderKey } from "@/lib/usadrop-switch"
+import { NOT_A_PRODUCT } from "@/lib/qc-trigger"
+import { addShipgoodsLine, addUsadropOrders, type ProductMap } from "@/lib/supplier-units"
 
 // 300 s: a cold read (no copy on this server yet) took over 60 s when ShipGoods rate-limited (HTTP 429), and the
 // Supplier Costs page showed Vercel's error page (dashboard check, 16 Dec 2026)
@@ -103,7 +107,7 @@ async function build() {
     const sevenAgo = new Date(now.getTime() - 7 * 86400000)
 
     const sheetStores = Object.keys(STORE_SHEET_TAB)
-    const [costItems, products, summary, quoteLists, ownRows, eur, udPrices, live] = await Promise.all([
+    const [costItems, products, summary, quoteLists, ownRows, eur, udPrices, live, usadrop] = await Promise.all([
       fetchOrderCostItems(fmt(thirtyAgo), fmt(now)),
       fetchProducts(),
       fetchSummary(),
@@ -116,6 +120,8 @@ async function build() {
       // COGS% is worked out against today's live price, the same basis Product Actions uses.
       loadUsadropPrices().catch(() => ({ map: new Map<string, number>() })),
       liveCompareAt(GOOGLE_STORES).catch(() => new Map()),
+      // The Google stores' orders since each one switched to USAdrop (the same source as Price Deductions)
+      usadropOnlyOrders(fmt(thirtyAgo), fmt(now)).catch((e) => ({ orders: [] as UsadropOrderCost[], errors: [e instanceof Error ? e.message : String(e)] })),
     ])
     // ShipGoods' sold_price is the Shopify price in the shop's own currency (C&C £59.95 = £, checked
     // 2026-11-30); costs are USD. Convert the sale price to USD before working out COGS%.
@@ -139,23 +145,8 @@ async function build() {
       quoteMap.set(key, { unit_price: p.unit_price, countries: p.countries })
     }
 
-    // Aggregate per-product stats from order cost items
-    interface ProductAgg {
-      title: string
-      variant_title: string
-      store: string
-      product_id: string
-      variant_id: string
-      total_qty: number
-      total_cogs: number
-      total_sold: number
-      unit_costs: number[]
-      orders: number
-      last_order_date: string
-      quote_price: number | null
-    }
-
-    const productMap = new Map<string, ProductAgg>()
+    // Per product and size: the ShipGoods bills below, then the USAdrop orders
+    const productMap: ProductMap = new Map()
     const invoices: Array<{
       id: number
       date: string
@@ -173,8 +164,14 @@ async function build() {
       quote_status: "over" | "under" | "ok" | "partial" | "no_quote" | "no_sheet"
     }> = []
 
+    // An order on USAdrop counts once, from USAdrop, also when ShipGoods billed it (owner, 12 Dec 2026). Its bill stays in
+    // the invoices. Same order = same last 4 digits (ShipGoods writes S&A #51037 as 1037).
+    const onUsadrop = new Set(usadrop.orders.map((o) => `${o.store}|${orderKey(o.order)}`))
+    const twice: ProductMap = new Map() // left out of the product list
+
     for (const order of costItems) {
       const store = mapStoreName(order.store_name)
+      const into = onUsadrop.has(`${store}|${orderKey(order.order_id_in_shop)}`) ? twice : productMap
       let hasDiscrepancy = false
       let hasUnder = false
       let quotedTotal = 0
@@ -183,30 +180,10 @@ async function build() {
       const lines: (OrderCostItem["items"][number] & { quoted_unit: number | null; quote_src?: string | null; quote_date?: string | null })[] = []
 
       for (const li of order.items) {
-        const pKey = `${li.title}::${li.variant_title}::${store}`
-        const existing = productMap.get(pKey) || {
-          title: li.title,
-          variant_title: li.variant_title,
-          store,
-          product_id: li.product_id,
-          variant_id: li.variant_id,
-          total_qty: 0,
-          total_cogs: 0,
-          total_sold: 0,
-          unit_costs: [],
-          orders: 0,
-          last_order_date: "",
-          quote_price: null,
-        }
-
-        existing.total_qty += li.quantity
-        existing.total_cogs += li.product_cost
-        existing.total_sold += li.sold_price * li.quantity
-        existing.unit_costs.push(li.unit_cost)
-        existing.orders += 1
-        if (order.bill_date > existing.last_order_date) {
-          existing.last_order_date = order.bill_date
-        }
+        const existing = addShipgoodsLine(into, {
+          store, title: li.title, variant: li.variant_title, product_id: String(li.product_id || ""), variant_id: String(li.variant_id || ""),
+          qty: li.quantity, date: order.bill_date, unit_cost: li.unit_cost, product_cost: li.product_cost, sold_price: li.sold_price,
+        })
 
         // Our quote (ShipGoods quotation sheet, then launch sheet COG $) first; ShipGoods' own catalog price as fallback.
         const sheetQuote = quoteFor(store, String(li.product_id), li.title)
@@ -226,8 +203,6 @@ async function build() {
           if (isOverQuote(li.unit_cost, catalog.unit_price)) hasDiscrepancy = true
         }
         lines.push({ ...li, quoted_unit: quotedUnit, quote_src: sheetQuote?.source ?? null, quote_date: sheetQuote?.date ?? null })
-
-        productMap.set(pKey, existing)
       }
 
       invoices.push({
@@ -258,20 +233,24 @@ async function build() {
       })
     }
 
+    addUsadropOrders(productMap, usadrop.orders, (t) => NOT_A_PRODUCT.test(t))
+    // Live price by name, else by Shopify id (a product renamed since it was shipped)
+    const liveById = new Map<string, number>()
+    ;(live as Awaited<ReturnType<typeof liveCompareAt>>).forEach((m, store) => m.forEach((l) => { if (l.id) liveById.set(`${store}|${l.id}`, l.price) }))
+
     // Build supplier cost analysis with alerts
     const supplierProducts = Array.from(productMap.values()).map((p) => {
-      const avgCost =
-        p.unit_costs.length > 0
-          ? p.unit_costs.reduce((a, b) => a + b, 0) / p.unit_costs.length
-          : 0
+      const mean = (xs: number[]) => (xs.length > 0 ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
+      const avgCost = mean(p.unit_costs)
       const minCost = p.unit_costs.length > 0 ? Math.min(...p.unit_costs) : 0
       const maxCost = p.unit_costs.length > 0 ? Math.max(...p.unit_costs) : 0
       const costVariance = maxCost - minCost
 
-      // Check price vs quote
+      // Check price vs quote: ShipGoods' bills against its own quote (USAdrop's costs are another supplier's)
+      const billedAvg = mean(p.shipgoods_costs)
       let priceAlert: string | null = null
-      if (p.quote_price !== null && avgCost > p.quote_price + 0.50) {
-        priceAlert = `Charged $${avgCost.toFixed(2)} avg vs $${p.quote_price.toFixed(2)} quote — ask supplier why (+$${(avgCost - p.quote_price).toFixed(2)})`
+      if (p.quote_price !== null && billedAvg > p.quote_price + 0.50) {
+        priceAlert = `Charged $${billedAvg.toFixed(2)} avg vs $${p.quote_price.toFixed(2)} quote — ask supplier why (+$${(billedAvg - p.quote_price).toFixed(2)})`
       }
 
       // Check if volume qualifies for negotiation
@@ -283,11 +262,11 @@ async function build() {
       }
 
       const saleCurrency: Currency = STORE_CURRENCY[p.store] || "USD"
-      const salePrice = p.total_qty > 0 ? p.total_sold / p.total_qty : 0 // shop currency
+      const salePrice = p.sold_qty > 0 ? p.total_sold / p.sold_qty : 0 // shop currency; 0 = not known (sold through USAdrop only)
       const google = GOOGLE_STORES.includes(p.store)
       // Google: USAdrop price (null = not quoted: no COGS%, flagged) against the live price; other stores: ShipGoods
       const cogsUnit = google ? usadropPriceOf(udPrices.map, p.store, [String(p.product_id)]) : avgCost
-      const livePrice: number | null = google ? live.get(p.store)?.get(normTitle(p.title))?.price ?? null : null
+      const livePrice: number | null = google ? live.get(p.store)?.get(normTitle(p.title))?.price ?? liveById.get(`${p.store}|${p.product_id}`) ?? null : null
       const priceNow = livePrice ?? salePrice
       const salePriceUsd = toUsd(salePrice, saleCurrency)
       const priceNowUsd = toUsd(priceNow, saleCurrency)
@@ -314,7 +293,12 @@ async function build() {
         store: p.store,
         total_qty: p.total_qty,
         total_cogs: Math.round(p.total_cogs * 100) / 100,
+        cost_qty: p.cost_qty, // units with a known cost (the rest: no USAdrop price yet)
         total_sold: Math.round(p.total_sold * 100) / 100,
+        sold_qty: p.sold_qty, // units in total_sold (ShipGoods lines)
+        shipgoods_qty: p.shipgoods_qty, // Price Deductions adds the USAdrop orders to this part itself
+        shipgoods_cogs: Math.round(p.shipgoods_cogs * 100) / 100,
+        shipgoods_avg: p.shipgoods_costs.length ? Math.round(billedAvg * 100) / 100 : null, // next to quote_price (ShipGoods' quote)
         avg_cost: Math.round(avgCost * 100) / 100,
         min_cost: Math.round(minCost * 100) / 100,
         max_cost: Math.round(maxCost * 100) / 100,
@@ -366,6 +350,7 @@ async function build() {
     return NextResponse.json({
       invoices: invoices.sort((a, b) => b.date.localeCompare(a.date)),
       products: supplierProducts,
+      usadrop_errors: usadrop.errors, // a store whose USAdrop orders couldn't be read: its products may be missing
       summary: {
         total_invoices_30d: invoices.length,
         total_invoiced_30d: Math.round(totalInvoiced30d * 100) / 100,
@@ -377,8 +362,8 @@ async function build() {
         avg_cogs_unit:
           supplierProducts.length > 0
             ? Math.round(
-                (supplierProducts.reduce((a, p) => a + p.avg_cost * p.total_qty, 0) /
-                  supplierProducts.reduce((a, p) => a + p.total_qty, 0)) *
+                (supplierProducts.reduce((a, p) => a + p.avg_cost * p.cost_qty, 0) /
+                  Math.max(1, supplierProducts.reduce((a, p) => a + p.cost_qty, 0))) *
                   100
               ) / 100
             : 0,

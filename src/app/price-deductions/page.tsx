@@ -17,7 +17,8 @@ import { PRICE_TIERS, PRICE_REPLY_HOURS, type PriceData } from "@/lib/price-dedu
 import { slackThreadUrl } from "@/lib/qc-constants"
 import { STOPPED_STORES, storeLabel } from "@/lib/constants"
 
-type SupplierProduct = { title: string; variant_title: string | null; store: string; total_qty: number; total_cogs: number; avg_cost: number; quote_price: number | null; sale_price: number; cogs_pct: number | null }
+// shipgoods_*: the part ShipGoods shipped. total_* also has the USAdrop orders, which this page adds itself (usadrop-cogs)
+type SupplierProduct = { title: string; variant_title: string | null; store: string; total_qty: number; total_cogs: number; shipgoods_qty?: number; shipgoods_cogs?: number; avg_cost: number; quote_price: number | null; sale_price: number; cogs_pct: number | null }
 type UsadropUnits = { store: string; title: string; qty: number; cogs_usd: number; quoted_qty: number }
 const TIERS = PRICE_TIERS
 const NEAR = 0.75 // within 75% of the next tier
@@ -102,9 +103,11 @@ export default function PriceDeductionsPage() {
     // Stopped stores (Blinky) are left out: no supplier to ask any more
     for (const p of products || []) {
       if (STOPPED_STORES[p.store]) continue
+      const sgQty = p.shipgoods_qty ?? p.total_qty
+      if (!(sgQty > 0)) continue // USAdrop only: added below
       const k = `${p.store}|${p.title}`
       const prev = by.get(k)
-      by.set(k, { store: p.store, title: p.title, qty: (prev?.qty || 0) + p.total_qty, cogs: (prev?.cogs || 0) + p.total_cogs, quote: prev?.quote ?? p.quote_price, sale: p.sale_price || prev?.sale || 0, usadropQty: prev?.usadropQty || 0, estQty: prev?.estQty || 0 })
+      by.set(k, { store: p.store, title: p.title, qty: (prev?.qty || 0) + sgQty, cogs: (prev?.cogs || 0) + (p.shipgoods_cogs ?? p.total_cogs), quote: prev?.quote ?? p.quote_price, sale: p.sale_price || prev?.sale || 0, usadropQty: prev?.usadropQty || 0, estQty: prev?.estQty || 0 })
     }
     for (const u of usadrop || []) {
       if (STOPPED_STORES[u.store]) continue

@@ -29,6 +29,7 @@ interface SupplierProduct {
   cogs_action: string | null
   total_qty: number
   avg_cost: number
+  shipgoods_avg?: number | null // what ShipGoods billed on average, to hold against its own quote
   sale_price: number
   quote_price: number | null
 }
@@ -210,7 +211,7 @@ export default function SupplierCasesPage() {
     <PageShell
       title="Supplier Cases"
       breadcrumb="Supply Chain → Supplier Cases"
-      description="Supplier problems in one list: COGS (what we pay the supplier) above the quote or above 32% of the sale price, wrong addresses and stuck orders. Built from ShipGoods orders and invoices."
+      description="Supplier problems in one list: COGS (what we pay the supplier) above the quote or above 32% of the sale price, wrong addresses and stuck orders. Built from ShipGoods orders and invoices, and USAdrop orders for COGS%."
       // one place: the tiles are numbers only, the priority is picked in the "Priority" filter (owner, 17 Dec 2026)
       stats={[
         { label: "Open cases", value: loading ? "—" : String(cases.length) },
@@ -315,8 +316,8 @@ export default function SupplierCasesPage() {
                       {storeLabel(p.store)}
                     </span>
                   </td>
-                  <td className={`${TD} text-right tabular-nums`} style={{ color: p.quote_price != null && p.avg_cost > p.quote_price + 0.005 ? "var(--red)" : "var(--text)" }} title={p.avg_cost > 0 ? undefined : "No price yet"}>
-                    {p.avg_cost > 0 ? `$${p.avg_cost.toFixed(2)}` : "—"}
+                  <td className={`${TD} text-right tabular-nums`} style={{ color: p.quote_price != null && (p.shipgoods_avg ?? p.avg_cost) > p.quote_price + 0.005 ? "var(--red)" : "var(--text)" }} title={p.avg_cost > 0 ? undefined : "No price yet"}>
+                    {(() => { const c = (p.quote_price != null && p.shipgoods_avg) || p.avg_cost; return c > 0 ? `$${c.toFixed(2)}` : "—" })()}
                   </td>
                   <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>
                     {p.quote_price != null ? `$${p.quote_price.toFixed(2)}` : "—"}
@@ -335,7 +336,7 @@ export default function SupplierCasesPage() {
       <More>
         <div>• Cases are made automatically from ShipGoods orders and by comparing COGS invoices.</div>
         <div>• ShipGoods has no ticket API, so cases you open by hand are not shown here yet.</div>
-        <div>• &quot;Overcharged&quot; = ShipGoods charged more than the COG $ in the launch sheet for that product, or COGS is above 32% of the sale price.</div>
+        <div>• &quot;Overcharged&quot; = ShipGoods charged more than the COG $ in the launch sheet for that product, or COGS is above 32% of the sale price (Google stores: the USAdrop price, also for orders USAdrop ships).</div>
         <div>• For overcharged cases, &quot;Affected&quot; counts units bought in the last 30 days, not orders.</div>
       </More>
     </PageShell>

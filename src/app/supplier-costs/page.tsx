@@ -30,7 +30,9 @@ interface SupplierProduct {
   store: string
   total_qty: number
   total_cogs: number
-  total_sold: number
+  cost_qty?: number // units with a known cost
+  total_sold: number // shop currency
+  sold_qty?: number // units in total_sold (USAdrop orders carry no sold price)
   avg_cost: number
   min_cost: number
   max_cost: number
@@ -77,6 +79,8 @@ function cogsBadge(pct: number | null): { label: string; tone: "green" | "red" |
   return { label: "Low", tone: "amber" }
 }
 
+const shopSign = (c?: string) => (c === "GBP" ? "£" : c === "EUR" ? "€" : c === "AUD" ? "A$" : "$")
+
 const LINK_CACHE = "pnl:supplier-costs-links"
 
 export default function SupplierCostsPage() {
@@ -85,6 +89,7 @@ export default function SupplierCostsPage() {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+  const [usadropErrors, setUsadropErrors] = useState<string[]>([]) // stores whose USAdrop orders couldn't be read
   const [filterStore, setFilterStore] = useState<FilterValue>(EMPTY_FILTER)
   const [filterAlerts, setFilterAlerts] = useState<FilterValue>(EMPTY_FILTER)
   const [sortBy, setSortBy] = useState<"qty" | "cogs" | "variance" | "cogs_pct">("qty")
@@ -106,7 +111,7 @@ export default function SupplierCostsPage() {
       const res = await fetch("/api/supplier-data")
       // A server time-out answers with a plain-text page, not JSON: say so in words
       const text = await res.text()
-      let data: { error?: string; products?: SupplierProduct[]; summary?: Summary | null; stale?: boolean; stale_error?: string; saved_at?: string } = {}
+      let data: { error?: string; products?: SupplierProduct[]; summary?: Summary | null; usadrop_errors?: string[]; stale?: boolean; stale_error?: string; saved_at?: string } = {}
       try {
         data = JSON.parse(text)
       } catch {
@@ -115,6 +120,7 @@ export default function SupplierCostsPage() {
       if (!res.ok) throw new Error(data.error || "Failed")
       setProducts(data.products || [])
       setSummary(data.summary || null)
+      setUsadropErrors(data.usadrop_errors || [])
       // Numbers from the last good read (ShipGoods failed just now): shown, with a note
       if (data.stale && !silent) setError(`Showing the last good read${data.saved_at ? ` (${new Date(data.saved_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })})` : ""}: ShipGoods didn't answer just now (${data.stale_error || "error"}).`)
     } catch (e) {
@@ -459,7 +465,9 @@ export default function SupplierCostsPage() {
 
       {error && <Notice tone="error">Couldn&apos;t load supplier costs: {error}.</Notice>}
 
-      {loading && products.length === 0 && <Loading>Loading supplier costs from ShipGoods…</Loading>}
+      {usadropErrors.length > 0 && <Notice tone="warning">USAdrop orders not read: {usadropErrors.join("; ")}. Products of those orders may be missing.</Notice>}
+
+      {loading && products.length === 0 && <Loading>Loading supplier costs…</Loading>}
 
       {/* Product cost table */}
       {!loading && filtered.length > 0 && (
@@ -502,11 +510,11 @@ export default function SupplierCostsPage() {
                         <div className="mt-2 p-2 rounded-lg text-[11.5px] space-y-1" style={{ background: "rgba(255,255,255,0.02)" }}>
                           <div className="flex gap-4" style={{ color: "var(--text-muted)" }}>
                             <span>Orders: {p.orders}</span>
-                            <span>Total COGS: {usd(p.total_cogs)}</span>
-                            <span>Total revenue: {usd(p.total_sold)}</span>
+                            <span>Total COGS: {p.cost_qty === 0 ? "—" : usd(p.total_cogs)}{p.cost_qty != null && p.cost_qty > 0 && p.cost_qty < p.total_qty ? ` (${p.cost_qty} of ${p.total_qty} units have a price)` : ""}</span>
+                            {(p.sold_qty ?? p.total_qty) === p.total_qty && <span>Total revenue: {shopSign(p.sale_currency)}{p.total_sold.toFixed(2)}</span>}
                           </div>
                           <div className="flex gap-4" style={{ color: "var(--text-dim)" }}>
-                            <span>Lowest – highest cost: {usd(p.min_cost)} – {usd(p.max_cost)}</span>
+                            <span>Lowest – highest cost: {p.cost_qty === 0 ? "—" : `${usd(p.min_cost)} – ${usd(p.max_cost)}`}</span>
                             {p.quote_price !== null && <span>Quoted price: {usd(p.quote_price)}</span>}
                             <span>Last order: {tidyDay(p.last_order_date)}</span>
                           </div>
@@ -536,7 +544,7 @@ export default function SupplierCostsPage() {
                     <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{storeLabel(p.store)}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{p.total_qty}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
-                      {(p.price_now ?? p.sale_price) > 0 ? `${p.sale_currency === "GBP" ? "£" : p.sale_currency === "EUR" ? "€" : p.sale_currency === "AUD" ? "A$" : "$"}${(p.price_now ?? p.sale_price).toFixed(2)}` : "—"}
+                      {(p.price_now ?? p.sale_price) > 0 ? `${shopSign(p.sale_currency)}${(p.price_now ?? p.sale_price).toFixed(2)}` : "—"}
                       {p.price_now_live && <div className="text-[10px]" style={{ color: "var(--text-dim)" }}>live</div>}
                     </td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>
