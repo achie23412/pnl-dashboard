@@ -24,7 +24,9 @@ export function stepError(body: unknown, own: string[] = []): string | null {
       const name = [item.store, item.url].find((x): x is string => typeof x === "string" && !!x)
       const where = name ? `${step} ${name}` : step
       const ie = "ok" in item ? null : errorOf(item)
-      if (ie) return `${where}: ${ie}`
+      // warm only stops WAITING for a slow page after 40 s; the page itself keeps running and fills its cache, so a
+      // timeout there is no failure (else warm would raise a to-do most hours)
+      if (ie && !(step === "warmed" && /timeout|timed out|aborted/i.test(ie))) return `${where}: ${ie}`
       if (step === "warmed" && typeof item.status === "number" && item.status >= 400) return `${where}: HTTP ${item.status}`
     }
   }

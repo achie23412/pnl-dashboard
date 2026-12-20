@@ -46,7 +46,9 @@ test("a step that is { error } fails the run, with the step's name", () => {
 test("a per-store or per-page list item with an error fails the run and names the store or page", () => {
   assert.equal(stepError({ watch: [{ store: "A", products: 10, changes: [] }, { store: "B", error: "Shopify 500" }] }), "watch B: Shopify 500")
   assert.equal(stepError({ warmed: [{ url: "/api/a", status: 200, seconds: 1 }, { url: "/api/listing-workflow", status: 500, seconds: 2 }] }), "warmed /api/listing-workflow: HTTP 500")
-  assert.equal(stepError({ warmed: [{ url: "/api/b", error: "The operation was aborted due to timeout" }] }), "warmed /api/b: The operation was aborted due to timeout")
+  // a warm page that only took longer than warm waits is no failure (the page keeps running and fills its cache)
+  assert.equal(stepError({ warmed: [{ url: "/api/b", error: "The operation was aborted due to timeout" }] }), null)
+  assert.equal(stepError({ warmed: [{ url: "/api/c", error: "fetch failed" }] }), "warmed /api/c: fetch failed")
 })
 
 test("normal answers of every cron stay OK", () => {
