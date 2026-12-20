@@ -117,7 +117,7 @@ export function spreadOver(picks: PlannerOpp[], dates: string[], pipeline: numbe
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10)
 const eur = (n: number) => `€${Math.round(n).toLocaleString("en-IE")}`
 
-export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { opps: PlannerOpp[]; onApply: (ids: number[], store: string) => void; initialStore?: string | null; focusCategory?: string | null }) {
+export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { opps: PlannerOpp[]; onApply: (ids: number[], store: string, picks?: PlannerOpp[]) => void; initialStore?: string | null; focusCategory?: string | null }) {
   const [open, setOpen] = useState(false)
   const [store, setStore] = useState("Walsh & Farley")
   // Deep link from Seasons: ?plan=<store> opens the planner for that store
@@ -266,7 +266,7 @@ export function UploadPlanner({ opps, onApply, initialStore, focusCategory }: { 
               {plan.picks.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="primary" onClick={async () => {
-                    onApply(plan.picks.map((p) => p.id), plan.store)
+                    onApply(plan.picks.map((p) => p.id), plan.store, plan.picks)
                     const sched = spreadOver(plan.picks, publishDates(start, days, weekdays), plan.pipeline)
                     const items = sched.days.flatMap((d) => d.items.map((o) => ({ opp_id: o.id, title: o.title, date: d.date })))
                     const r = await fetch("/api/upload-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: plan.store, items }) }).then((x) => x.json()).catch((e) => ({ error: String(e) }))
@@ -310,19 +310,27 @@ async function usableSales(store: string) {
   return ask()
 }
 
-export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: number; windowEnd?: string; amount?: number; onStep?: (t: string) => void; shared?: Map<number, string>; checked?: Set<number> }): Promise<Plan> {
-  const { opps, store, days } = a
+// listings: /api/listings already read for this run (the Full process reads it once for all stores, not once per store).
+// skip: ideas not to pick (the Full process: picked for an earlier store but not sent).
+export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: number; windowEnd?: string; amount?: number; onStep?: (t: string) => void; shared?: Map<number, string>; checked?: Set<number>; listings?: unknown; skip?: Set<number> }): Promise<Plan> {
+  const { store, days } = a
   const step = a.onStep || (() => {})
   const to = new Date().toISOString().slice(0, 10)
   // Last 30 days: the catalog's default window, kept warm by the hourly job (was 31 days, a separate ~30 s build)
-  const [catRes, liveRes, seasonRes, jobRes] = await Promise.all([
+  const [catRes, liveRes, seasonRes, jobRes, ownRes] = await Promise.all([
     usableSales(store),
-    fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
+    a.listings !== undefined ? Promise.resolve(a.listings as { listings?: LiveRow[] } | null) : fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
     fetch(`/api/season?country=${PLANNER_STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
-    a.shared?.size ? fetch(`/api/listing-workflow?brief=1`).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
+    // Always (audit, 20 Dec 2026): the first store of a Full process and every Refill were planned without the Product
+    // Importer's list, so a product already a Shopify draft there (under another idea or link) was picked again
+    fetch(`/api/listing-workflow?brief=1`).then((r) => r.json()).catch(() => null),
+    // This store's own top ideas (audit, 20 Dec 2026): the list given holds the top 1,000 of every market together
+    fetch(`/api/opportunities?store=${encodeURIComponent(store)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
   ])
-  // Without the Product Importer's list, no product is shared into this store: a draft there can't be ruled out
-  if (a.shared?.size && !Array.isArray(jobRes?.jobs)) throw new Error("The Product Importer's list didn't load, so it can't be checked which products this store already has. Nothing was picked; try again.")
+  // Without the Product Importer's list, a draft in this store can't be ruled out
+  if (!Array.isArray(jobRes?.jobs)) throw new Error("The Product Importer's list didn't load, so it can't be checked which products this store already has. Nothing was picked; try again.")
+  const have = new Set(a.opps.map((o) => o.id))
+  const opps = [...a.opps, ...(Array.isArray(ownRes?.opportunities) ? (ownRes.opportunities as PlannerOpp[]).filter((o) => !have.has(o.id) && !a.skip?.has(o.id)) : [])]
   const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], shared: a.shared, jobs: (jobRes?.jobs || []) as JobBrief[] }
   const gone = new Map<number, string>()
   const ok = new Set<number>(a.checked || [])

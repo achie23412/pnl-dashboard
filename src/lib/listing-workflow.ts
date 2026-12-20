@@ -11,6 +11,7 @@ import { STORE_CURRENCY } from "@/lib/currency"
 import { publishEverywhere } from "@/lib/product-settings"
 import { sizeFixFor, SIZE_ORDER } from "@/lib/size-format"
 import { sourceSizePlan } from "@/lib/source-sizes"
+import { onePerKind, GENDER_TAG, CATEGORY_TAG } from "@/lib/collection-pick"
 
 export const WORKFLOW_STORES = ["Walsh & Farley", "Carter & Collins", "Susan & Allen", "Helen Downey"]
 const API_VERSION = "2026-10"
@@ -43,7 +44,10 @@ export async function fetchSourceProduct(url: string): Promise<SourceProduct> {
   const i = parts.indexOf("products")
   const handle = i >= 0 ? parts[i + 1]?.replace(/\.(json|js)$/, "") : ""
   if (!handle) throw new Error("Not a Shopify product URL (it needs /products/<name> in it).")
-  const res = await fetch(`${u.origin}/products/${handle}.json`, { headers: { "User-Agent": "Mozilla/5.0 (compatible)" } })
+  // 10 s at most: a competitor that never answered held the listing past the route's 120 s, and it stayed "working"
+  // (audit, 20 Dec 2026)
+  const res = await fetch(`${u.origin}/products/${handle}.json`, { headers: { "User-Agent": "Mozilla/5.0 (compatible)" }, signal: AbortSignal.timeout(10000) })
+    .catch((e) => { throw new Error(`The store didn't answer${e instanceof Error && e.name === "TimeoutError" ? " within 10 s" : ` (${e instanceof Error ? e.message : String(e)})`}. Click Retry in a minute.`) })
   // Plain words for the usual failures (16 Dec 2026: "The store returned 402" on timothyhenry-california.com, a store
   // Shopify had closed). A closed or emptied store gets the same product from live stores under the error.
   if (res.status === 402) throw new Error(`${STORE_CLOSED}: Shopify shows "This store is currently unavailable" (402), so this product can't be read from it.`)
@@ -411,8 +415,10 @@ Return JSON only: {"pick": [1, 4]}`,
       messages: [{ role: "user", content: `Product title: ${listing.title}\nProduct type: ${listing.productType || "-"}\n\nOptions:\n${options.map((o, i) => `${i + 1}. ${o.label}`).join("\n")}` }],
     } as unknown as Anthropic.MessageCreateParamsNonStreaming)
     const out = (res.content as Anthropic.ContentBlock[]).filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("")
-    const picked = Array.from(new Set(((JSON.parse(out.match(/\{[\s\S]*\}/)?.[0] || "{}").pick || []) as unknown[]).map(Number)))
-      .map((n) => options[n - 1]).filter((o): o is (typeof options)[number] => !!o).slice(0, 4)
+    // One gender and one category (owner rule "1 gender + 1 category tag"; audit, 20 Dec 2026: a reply like [1, 5, 9]
+    // put a draft in two category collections): the first of each Claude picked, both genders only for a unisex title
+    const picked = onePerKind(Array.from(new Set(((JSON.parse(out.match(/\{[\s\S]*\}/)?.[0] || "{}").pick || []) as unknown[]).map(Number)))
+      .map((n) => options[n - 1]).filter((o): o is (typeof options)[number] => !!o), listing.title)
     if (!picked.length) return { error: "none matched, add it by hand" }
     return {
       want: Array.from(new Set(picked.map((o) => o.title))),
@@ -459,8 +465,6 @@ export async function addToCollections(store: string, productGid: string, listin
 // Launch load: is it in a gender collection (tag women / men) and in a category collection (tag women-… / men-…)?
 // "tagged" = it has the tag but Shopify hasn't sorted it yet (that takes ~2 minutes); "missing" = no tag, nothing will
 // put it there. A store without such tag collections isn't checked (never a guess).
-const GENDER_TAG = /^(women|men)$/i
-const CATEGORY_TAG = /^(women|men)-[a-z0-9-]+$/i
 type SortCols = { gender: Map<string, string[]>; category: Map<string, string[]> } // collection title -> its tags
 const sortCache = new Map<string, { at: number; v: SortCols }>()
 async function sortCollections(store: string): Promise<SortCols> {

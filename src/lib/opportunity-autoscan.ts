@@ -84,7 +84,9 @@ export interface AutoScanResult {
   error?: string
 }
 
-export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?: boolean; onPhase?: (phase: string) => Promise<void> | void } = {}): Promise<AutoScanResult> {
+// ownMs: how long our own catalogues may take after their first 1,000 products per store (default none: a 60-s call has
+// no time to spare; the daily cron's 300-s scan round gives it 30 s)
+export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?: boolean; onPhase?: (phase: string) => Promise<void> | void; ownMs?: number } = {}): Promise<AutoScanResult> {
   const started = Date.now()
   const budget = opts.budgetMs ?? 38000
   const [comps, states] = await Promise.all([
@@ -160,11 +162,15 @@ export async function runAutoScan(db: Db, opts: { budgetMs?: number; recompute?:
   const ownAge = lastOwn?.[0]?.scanned_at ? Date.now() - new Date(lastOwn[0].scanned_at).getTime() : Infinity
   if (ownAge > 20 * 3600 * 1000 && Date.now() - started < budget + 5000) {
     const scans: OwnScan[] = []
+    // Every product, not only the first 1,000 per store (audit, 20 Dec 2026: products after #1,000 never counted as
+    // "already in the store", so they came back as ideas). The first 4 pages always, as before; more while time allows.
+    const ownUntil = Date.now() + (opts.ownMs ?? 0)
     for (const store of OWN_STORES) {
       const cfg = SHOPIFY_STORES[store]
       if (!cfg) continue
       const products: OwnScan["products"] = []
-      for (let page = 1; page <= 4; page++) {
+      for (let page = 1; page <= 40; page++) {
+        if (page > 4 && Date.now() > ownUntil) break
         const r = await getJson<{ products: FeedProduct[] }>(`https://${cfg.domain}/products.json?limit=250&page=${page}`)
         if (!r.data?.products?.length) break
         products.push(...r.data.products.map((p) => ({ id: p.id, handle: p.handle, title: p.title, product_type: p.product_type || null })))

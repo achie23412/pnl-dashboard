@@ -56,7 +56,7 @@ async function run(req: NextRequest) {
   await db.from("sync_status").upsert({ key: "competitor-scan-daily", ran_at: new Date().toISOString(), ok: true, result: { round, running: true, run_started, started: new Date().toISOString(), remaining: prev?.remaining ?? null, queue_total: prev?.queue_total ?? null } }, { onConflict: "key" })
   try {
     // Scan only (no rebuild) first; rebuild in the round that finishes the queue or the last allowed round
-    const result = await runAutoScan(db, { budgetMs: SCAN_MS, recompute: false })
+    const result = await runAutoScan(db, { budgetMs: SCAN_MS, recompute: false, ownMs: 30_000 })
     const last = result.remaining === 0 || round >= MAX_ROUNDS
     // Every store this scan has to read = read since it began + still left; set once, after the first batch, so the
     // progress bar has a fixed end (it jumped between 301 and 4,203 when it was worked out on each poll)

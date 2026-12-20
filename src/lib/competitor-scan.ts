@@ -13,7 +13,7 @@ const NEWEST_LIMIT = 60
 const BESTSELLER_LIMIT = 30
 const BESTSELLER_HANDLES = ["best-sellers", "bestsellers", "best-seller", "bestseller", "best-selling"]
 const CONCURRENCY = 3
-const OWN_PAGES = 4
+const OWN_PAGES = 40 // every product of our stores (was 4 pages = the first 1,000; audit, 20 Dec 2026)
 
 interface FeedProduct {
   id: number
@@ -175,7 +175,8 @@ export async function runCompetitorScan(onProgress: (p: ScanProgress) => void, o
     const cfg = SHOPIFY_STORES[name]
     if (cfg) own.push(await scanOwnStore(name, cfg.domain))
   }
-  await post({ own: own.filter((o) => o.products.length > 0) })
+  // One store per post: whole catalogues together could pass the 4.5 MB a request may carry
+  for (const o of own.filter((x) => x.products.length > 0)) await post({ own: [o] })
   progress.done++
   onProgress({ ...progress, current: "rebuilding opportunities" })
 

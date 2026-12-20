@@ -9,7 +9,7 @@
 // Never a guess: a price cell with more than one number, or a link/country we can't match, is listed as a problem.
 import { googleToken, serviceAccountEmail } from "@/lib/merchant-api"
 import {
-  loadQuotes, saveQuotes, quoteKey, linkKey, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswers, quoteCogsForListings, type LiveAnswer,
+  loadQuotes, saveQuoteChanges, quoteBase, quoteKey, linkKey, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswers, quoteCogsForListings, type LiveAnswer,
   QUOTE_COUNTRIES, shareCountryPrices, type QuoteCountry, type CountryPrices,
 } from "@/lib/product-quotes"
 import { loadUsadropPrices } from "@/lib/usadrop-prices"
@@ -135,6 +135,9 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
   out.empty = sheet.length - answered.length
   if (!answered.length) return out
   const items = await loadQuotes()
+  // What was read: the save writes only this import's own changes, so listings added while the sheet and the stores'
+  // feeds were read stay on Ready for Quotation (audit, 20 Dec 2026)
+  const base = quoteBase(items)
   const byKey = new Map(items.map((q) => [q.id, q]))
   const ourHost = new Map(Object.entries(LIVE_STORES).map(([s, d]) => [d, s]))
   const liveByStore = new Map<string, Map<string, { id: string; title: string }>>()
@@ -272,7 +275,7 @@ export async function applyQuoteAnswers(sheet: QuoteAnswer[], by: string, dry = 
   // A listing for another store waiting for a quote gets the price USAdrop gave for its country
   const shared = shareCountryPrices(items)
   if (shared.length) { changed = true; out.quoted.push(...shared) }
-  if (changed && !dry) await saveQuotes(items)
+  if (changed && !dry) await saveQuoteChanges(base, items)
   if (!dry) await saveLiveAnswers(liveSave)
   if (!dry && (changed || out.live.length)) out.cogs = await quoteCogsForListings(changed ? items : undefined).catch(() => 0)
   return out

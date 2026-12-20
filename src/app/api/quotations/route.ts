@@ -8,7 +8,7 @@ import { getServiceClient } from "@/lib/supabase"
 import { WORKFLOW_STORES } from "@/lib/listing-workflow"
 import { revalidateTag } from "next/cache"
 import { kickPnl } from "@/lib/pnl-refresh"
-import { cleanPrices, STORE_MARKET, loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
+import { cleanPrices, STORE_MARKET, loadQuotes, saveQuoteChanges, quoteBase, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, LIVE_STORES, fetchLiveProducts, loadLiveAnswers, saveLiveAnswer, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { loadUsadropPrices, clearUsadropPrices } from "@/lib/usadrop-prices"
 import { casesNow } from "@/lib/case-run"
 import { quotationAlert, latestUrgent } from "@/lib/case-costs"
@@ -72,6 +72,9 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
   const action = String(body.action || "")
   const items = await loadQuotes()
+  // What was read, so each save below writes only this request's own changes (a sheet import or the Product Importer
+  // saving meanwhile stays; audit, 20 Dec 2026)
+  const base = quoteBase(items)
 
   if (action === "quote_live") {
     // A live product: the quote becomes its USAdrop price at once (COGS, price rules, overpay check)
@@ -111,7 +114,7 @@ export async function POST(req: NextRequest) {
     Object.assign(q, extras(body))
     q.quoted_at = new Date().toISOString()
     q.quoted_by = role === "supplier" ? "USAdrop" : "owner"
-    await saveQuotes(items)
+    await saveQuoteChanges(base, items)
     // Already a Shopify draft or live (made before the quote): the quote is its COGS from now on
     const cogs = await quoteCogsForListings(items).catch(() => 0)
     if (cogs) { clearUsadropPrices(); revalidateTag("product-catalog"); revalidateTag("price-suggestions"); await kickPnl(req) }
@@ -151,7 +154,7 @@ export async function POST(req: NextRequest) {
     const urls = (Array.isArray(body.urls) ? body.urls : String(body.urls || "").split(/\s+/)).map(String).filter((u: string) => /^https?:\/\/.+\/products\//.test(u)).slice(0, 60)
     if (!urls.length) return NextResponse.json({ error: "Paste one or more product links (…/products/…)" }, { status: 400 })
     const r = await addUrls(items, store, urls)
-    await saveQuotes(items)
+    await saveQuoteChanges(base, items)
     return NextResponse.json({ ok: true, ...r })
   }
 
@@ -166,14 +169,14 @@ export async function POST(req: NextRequest) {
       const r = await addUrls(items, store, jobs.map((j) => j.source_url), new Map(jobs.map((j) => [j.source_url, j.id])))
       added.push(...r.added); problems.push(...r.problems)
     }
-    await saveQuotes(items)
+    await saveQuoteChanges(base, items)
     return NextResponse.json({ ok: true, added, problems })
   }
 
   if (action === "remove") {
     const left = items.filter((q) => q.id !== body.id)
     if (left.length === items.length) return NextResponse.json({ error: "Product not found" }, { status: 404 })
-    await saveQuotes(left)
+    await saveQuoteChanges(base, left)
     return NextResponse.json({ ok: true })
   }
 

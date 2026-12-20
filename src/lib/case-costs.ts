@@ -13,7 +13,7 @@ import { fetchUsadropQuotes, usadropQuoteForHandle, usadropProductUnits } from "
 import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 import { cogsHighProducts, type IssueInput } from "./issue-todos"
 import { openCase, patchCase, openCases, getCase, type Supplier } from "./slack-cases"
-import { loadQuotes, saveQuotes } from "./product-quotes"
+import { loadQuotes, saveQuoteChanges, quoteBase } from "./product-quotes"
 import { slackPaused, postText } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { getServiceClient } from "./supabase"
@@ -215,6 +215,7 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Amsterdam" })
   const st = ((await db.from("sync_status").select("result").eq("key", ALERT_KV).maybeSingle()).data?.result || {}) as { date?: string; keys?: string[] }
   const items = await loadQuotes()
+  const base = quoteBase(items) // the save writes only alerted_at (audit, 20 Dec 2026: the sheet and Slack are slow)
   const waiting = items.filter((q) => q.status === "waiting")
   const fresh = waiting.filter((q) => !q.alerted_at)
   const seen = new Set(st.keys || [])
@@ -259,7 +260,7 @@ export async function quotationAlert(origin: string, urgent: Urgent[], force = f
   await postText(channel, text)
   const now = new Date().toISOString()
   for (const q of waiting) q.alerted_at = q.alerted_at || now
-  await saveQuotes(items)
+  await saveQuoteChanges(base, items)
   await db.from("sync_status").upsert({ key: ALERT_KV, ran_at: now, ok: true, result: { date: today, keys: Array.from(new Set([...(st.keys || []), ...urgent.map((u) => u.key), ...sold.map(liveKey)])).slice(-1500) } }, { onConflict: "key" })
   return { posted: true, why: `${total} products`, total, sheet: sheetOut }
 }

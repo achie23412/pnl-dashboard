@@ -46,6 +46,12 @@ const LIST_COLUMNS = "id,cluster_key,title,category,gender,image,status,priority
 // tabs, the real count per tab, and searches all ideas on the server for a keyword (?q=).
 const REVIEW_CAP = 1000
 const REVIEW = ["new", "under_review"]
+// Rejected ideas only grow (links found gone are rejected by themselves): all of them pushed the answer toward Vercel's
+// 4.5 MB limit, and then Product Ideas, the Full process and Refill didn't load (audit, 20 Dec 2026). The newest
+// REJECTED_CAP are sent; the tab count stays the real number, as for "To review".
+const REJECTED_CAP = 1000
+// The markets each Google store sells to (as the planner's PLANNER_STORES)
+const STORE_MARKETS: Record<string, string[]> = { "Walsh & Farley": ["IE"], "Carter & Collins": ["UK", "GB"], "Susan & Allen": ["US"], "Helen Downey": ["AU"] }
 const TAB_STATUSES: Record<string, string[]> = {
   review: REVIEW,
   approved: ["approved"],
@@ -93,6 +99,21 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
     }
   }
+  // ?store=<Google store> → that store's own top ideas to review: picked for it, or for no store yet and in its market.
+  // The Full process, Refill and Plan the next upload ask this per store (audit, 20 Dec 2026): the main list holds the top
+  // 1,000 of every market together, so a smaller market (IE, AU) got "Only N strong candidates" while thousands of its
+  // own ideas were left out.
+  const forStore = req.nextUrl.searchParams.get("store")
+  if (forStore) {
+    const mk = STORE_MARKETS[forStore]
+    if (!mk) return NextResponse.json({ error: `Unknown store "${forStore}"` }, { status: 400 })
+    try {
+      const rows = await topReview(db, REVIEW_CAP, (qq) => qq.or([`target_store.eq."${forStore}"`, ...mk.map((m) => `and(target_store.is.null,markets.cs.{${m}})`)].join(",")))
+      return NextResponse.json({ opportunities: rows.map(lighten) })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
+  }
   // ?build_patterns=1 → build and save the summary now (the daily competitor scan also does it after each rebuild)
   if (req.nextUrl.searchParams.get("build_patterns")) {
     try {
@@ -111,10 +132,11 @@ export async function GET(req: NextRequest) {
       // Light columns only: evidence, observations etc. load per item when a card is opened. With ~47k ideas after
       // the full scan (16 Dec 2026), reading every idea's evidence would take minutes and megabytes per page load.
       Promise.all([
-        selectAll<Record<string, unknown>>(db, "opportunities", LIST_COLUMNS, (qq) => qq.not("status", "in", `(${REVIEW.join(",")})`), "id", 1000)
-          .then((r) => r.sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || "")))),
+        selectAll<Record<string, unknown>>(db, "opportunities", LIST_COLUMNS, (qq) => qq.not("status", "in", `(${[...REVIEW, "rejected"].join(",")})`), "id", 1000),
+        db.from("opportunities").select(LIST_COLUMNS).eq("status", "rejected").order("updated_at", { ascending: false }).limit(REJECTED_CAP)
+          .then(({ data, error }) => { if (error) throw new Error(error.message); return (data || []) as unknown as Record<string, unknown>[] }),
         topReview(db, REVIEW_CAP),
-      ]).then(([others, review]) => [...others, ...review]),
+      ]).then(([others, rejected, review]) => [...[...others, ...rejected].sort((x, y) => String(y.updated_at || "").localeCompare(String(x.updated_at || ""))), ...review]),
       db.from("import_jobs").select("*").order("updated_at", { ascending: false }).limit(300),
       // The patterns summary is extra and saved by each rebuild (one row). Not saved yet: build it, but the list
       // never waits more than 8 s for it

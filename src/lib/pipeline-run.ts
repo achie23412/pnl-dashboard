@@ -87,7 +87,9 @@ async function doItem(origin: string, cookie: string, it: RunItem): Promise<Part
   const { data } = await db().from("listing_jobs").select("id,status,error,updated_at,source_url").eq("store", it.store).order("id", { ascending: false }).limit(3000)
   const prev = ((data || []) as (Job & { updated_at: string; source_url: string })[])
   const found = prev.find((p) => normLink(p.source_url) === normLink(it.url) && p.status !== "rejected")
-  if (found && found.status === "working" && Date.now() - Date.parse(found.updated_at) > 8 * 60_000) {
+  // An error (also a listing the importer marked "Writing was cut off" after 10 minutes) is retried on the same job, not
+  // written again as a second job for the same store + link (audit, 20 Dec 2026)
+  if (found && (found.status === "error" || (found.status === "working" && Date.now() - Date.parse(found.updated_at) > 8 * 60_000))) {
     const r = await call("PATCH", { id: found.id, action: "retry" }, 125_000)
     job = r.j?.id ? r.j : { ...found, status: "error", error: r.j?.error || `HTTP ${r.status}` }
   } else if (found && found.status !== "error") {

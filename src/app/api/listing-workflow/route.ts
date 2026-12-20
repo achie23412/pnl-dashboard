@@ -16,7 +16,7 @@ import { launchCompareAt, end495, near495 } from "@/lib/sale-cap"
 import { setPrice } from "@/lib/product-apply"
 import { shopifyGql } from "@/lib/gmc-health"
 import { loadSchedule } from "@/lib/upload-schedule"
-import { loadQuotes, saveQuotes, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
+import { loadQuotes, saveQuoteChanges, quoteBase, quoteKey, fetchQuoteSource, usdRates, priceFromQuote, competitorLaunch, quoteCogsForListings, type ProductQuote } from "@/lib/product-quotes"
 import { importSheetQuotes } from "@/lib/usadrop-quote-sheet"
 import { revalidateTag } from "next/cache"
 import { STORE_CURRENCY } from "@/lib/currency"
@@ -40,6 +40,8 @@ type Job = {
   shopify_admin_url: string | null
   published_at: string | null
   notes: string | null
+  created_at: string
+  updated_at: string | null
 }
 
 const gmcFor = (before: SourceProduct, after: GeneratedListing, price: number | null) =>
@@ -57,11 +59,19 @@ const amsterdamDayStart = () => {
   return new Date(`${d}T00:00:00${m ? m[1] : "+"}${m ? m[2].padStart(2, "0") : "01"}:00`).toISOString()
 }
 
+// Put live in the last 7 days (the date it went live; rows from before published_at was always set: their last change)
+const WEEK_MS = 7 * 86400000
+const liveAt = (j: Pick<Job, "published_at" | "updated_at">) => j.published_at || j.updated_at || null
+const recentlyLive = (j: Job, weekAgo: string) => j.status === "published" && (liveAt(j) || "") >= weekAgo
+
 // Sync with Shopify: a product made here as a draft can be published, archived or deleted in Shopify
-// itself. Every load of the list checks the real status of every Shopify product in it (owner: always
-// sync, straight away). The hourly warm cron also loads it, so it stays in sync when nobody has the page open.
-async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Job[]) {
-  const inShop = jobs.filter((j) => j.shopify_product_id && ["in_shopify", "published"].includes(j.status))
+// itself. Every load of the list checks the real status of every Shopify draft in it and of every product put live in
+// the last 7 days (owner: always sync, straight away). all (?sync=1: the Sync button and the hourly warm cron) also
+// checks every product put live earlier, so it stays in sync when nobody has the page open (audit, 20 Dec 2026: every
+// load re-read every product ever put live, thousands, on each live tick).
+async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Job[], all = true) {
+  const weekAgo = new Date(Date.now() - WEEK_MS).toISOString()
+  const inShop = jobs.filter((j) => j.shopify_product_id && (j.status === "in_shopify" || (j.status === "published" && (all || recentlyLive(j, weekAgo)))))
   const byStore = new Map<string, Job[]>()
   for (const j of inShop) byStore.set(j.store, [...(byStore.get(j.store) || []), j])
   const changed: { id: number; patch: Record<string, unknown> }[] = []
@@ -73,7 +83,10 @@ async function syncWithShopify(db: ReturnType<typeof getServiceClient>, jobs: Jo
       const gid = j.shopify_product_id!.startsWith("gid://") ? j.shopify_product_id! : `gid://shopify/Product/${j.shopify_product_id}`
       if (!(gid in st)) continue
       const s = st[gid]
-      if (s === "ACTIVE" && j.status === "in_shopify") changed.push({ id: j.id, patch: { status: "published", error: null, notes: "Live in Shopify: published in Shopify itself, not from here." } })
+      // published_at too (audit, 20 Dec 2026): live without it, a product wasn't counted in the day's 10, wasn't on "Put
+      // live in the last 7 days" and Check all quotes never gave it the quote price. Also when going live here half
+      // failed (published in Shopify, the dashboard's save didn't land): first seen live now.
+      if (s === "ACTIVE" && j.status === "in_shopify") changed.push({ id: j.id, patch: { status: "published", published_at: j.published_at || new Date().toISOString(), error: null, notes: "Live in Shopify: published in Shopify itself, not from here." } })
       else if (s === "DRAFT" && j.status === "published") changed.push({ id: j.id, patch: { status: "in_shopify", notes: "Back to draft in Shopify." } })
       else if (s === "ARCHIVED" && j.status !== "rejected") changed.push({ id: j.id, patch: { status: "rejected", error: "Archived in Shopify." } })
       else if (s === null && j.status !== "rejected") changed.push({ id: j.id, patch: { status: "rejected", error: "Deleted in Shopify." } })
@@ -133,16 +146,39 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json({ jobs: brief })
   }
-  // All jobs (was capped at 300), newest first
+  // All jobs (was capped at 300), newest first. Products put live more than 7 days ago are only counted on the pages
+  // (Product Launch's live total), so they come with light columns (audit, 20 Dec 2026: every listing ever made, with its
+  // source text, photos and variants, made the answer too big for the fetch cache and slow on every live tick).
+  // ?sync=1 (the Sync button, the hourly warm cron): every job in full and every Shopify product checked, as before.
+  const all = !!req.nextUrl.searchParams.get("sync")
+  const weekAgo = new Date(Date.now() - WEEK_MS).toISOString()
   const data: Job[] = []
-  for (let from = 0; ; from += 1000) {
-    const { data: page, error } = await db.from("listing_jobs").select("*").order("created_at", { ascending: false }).range(from, from + 999)
-    if (error) return NextResponse.json({ error: `listing_jobs: ${error.message}` }, { status: 500 })
-    data.push(...((page || []) as Job[]))
-    if (!page || page.length < 1000 || from >= 9000) break
+  try {
+    if (all) data.push(...await pagedJobs(db, JOB_COLUMNS, (q) => q))
+    else {
+      const [recent, old] = await Promise.all([
+        pagedJobs(db, JOB_COLUMNS, (q) => q.or(`status.neq.published,published_at.gte.${weekAgo},and(published_at.is.null,updated_at.gte.${weekAgo})`)),
+        pagedJobs(db, OLD_COLUMNS, (q) => q.eq("status", "published").or(`published_at.lt.${weekAgo},and(published_at.is.null,updated_at.lt.${weekAgo}),and(published_at.is.null,updated_at.is.null)`)),
+      ])
+      data.push(...recent, ...old.map(fromLight))
+      data.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    }
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
-  void req
-  const sync = await syncWithShopify(db, data).catch((e) => ({ changed: 0, errors: [e instanceof Error ? e.message : String(e)] }))
+  // A listing cut off while it was written (the route's 120 s ran out) stayed "working" for ever: no Retry button, the
+  // link couldn't be added again, and Product Launch counted it as being written (audit, 20 Dec 2026). After 10 minutes
+  // it is an error with Retry. Only when nothing changed it meanwhile (a Retry just started sets a new updated_at).
+  const cutOff = Date.now() - 10 * 60_000
+  for (const j of data) {
+    if (j.status !== "working" || Date.parse(j.updated_at || j.created_at) > cutOff) continue
+    const patch = { status: "error", error: "Writing was cut off: click Retry" }
+    let q = db.from("listing_jobs").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", j.id).eq("status", "working")
+    q = j.updated_at ? q.eq("updated_at", j.updated_at) : q.is("updated_at", null)
+    const { data: hit } = await q.select("id")
+    if (hit?.length) Object.assign(j, patch)
+  }
+  const sync = await syncWithShopify(db, data, all).catch((e) => ({ changed: 0, errors: [e instanceof Error ? e.message : String(e)] }))
   const since = amsterdamDayStart()
   const publishedToday: Record<string, number> = {}
   for (const s of WORKFLOW_STORES) publishedToday[s] = 0
@@ -202,7 +238,36 @@ export async function GET(req: NextRequest) {
       }
     }
   } catch { /* no ranking data: Product Launch says so */ }
-  return NextResponse.json({ jobs: data, publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr })
+  return NextResponse.json({ jobs: data.map((j) => slimJob(j, weekAgo)), publishedToday, limit: PUBLISH_PER_DAY, sync, quote_error: quoteErr })
+}
+
+// The columns the pages use (not "*": gmc is worked out on the page itself). Put live more than 7 days ago: light.
+const JOB_COLUMNS = "id,created_at,updated_at,store,source_url,status,before,after,price,error,shopify_product_id,shopify_admin_url,published_at,notes"
+const OLD_COLUMNS = "id,created_at,updated_at,store,source_url,status,price,error,shopify_product_id,shopify_admin_url,published_at,notes,title:after->>title"
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function pagedJobs(db: ReturnType<typeof getServiceClient>, cols: string, filter: (q: any) => any): Promise<Job[]> {
+  const out: Job[] = []
+  for (let from = 0; from < 10000; from += 1000) {
+    const { data, error } = await filter(db.from("listing_jobs").select(cols)).order("created_at", { ascending: false }).range(from, from + 999)
+    if (error) throw new Error(`listing_jobs: ${error.message}`)
+    out.push(...((data || []) as Job[]))
+    if (!data || data.length < 1000) break
+  }
+  return out
+}
+// A light row: only its title is shown (counts and titles), never its source text or photos
+const fromLight = (r: Job & { title?: string | null }): Job => {
+  const { title, ...j } = r
+  return { ...j, before: null, after: title ? { title, description: "", features: [], fileNames: [] } : null, gmc: null }
+}
+// The answer: the source's own HTML is never shown on a page (its text is in description), and a product put live more
+// than 7 days ago only needs its title
+function slimJob(j: Job, weekAgo: string): Job {
+  if (j.status === "published" && !recentlyLive(j, weekAgo)) return fromLight({ ...j, title: j.after?.title || j.before?.title || null })
+  if (!j.before) return j
+  const { bodyHtml: _html, ...before } = j.before
+  void _html
+  return { ...j, before: before as SourceProduct }
 }
 
 // POST { url, store, notes? } → runs fetch + generate + GMC check for one product
@@ -227,15 +292,20 @@ export async function POST(req: NextRequest) {
 
 // The competitor's price of this exact product (cheapest variant) in the store's currency, …4.95/9.95. null when the
 // source currency or the ECB rate can't be read (no price then: never a guess)
-async function launchFor(store: string, url: string, before?: SourceProduct | null) {
-  const src = await fetchQuoteSource(url)
+async function launchFor(store: string, url: string, before?: SourceProduct | null, read?: QuoteSource) {
+  const src = read ?? await fetchQuoteSource(url)
   const p = competitorLaunch(store, src.src_price ?? before?.price ?? null, src.src_compare_at, src.src_currency ?? null, await usdRates(), quoteKey(store, url))
   return p ? { ...p, src_price: src.src_price, src_compare_at: src.src_compare_at, src_currency: src.src_currency ?? null } : null
 }
 
-// Put jobs on Ready for quotation (USAdrop) if they aren't on it yet. Returns how many were added.
-async function askQuotes(jobs: Pick<Job, "id" | "store" | "source_url">[]): Promise<number> {
+type QuoteSource = Awaited<ReturnType<typeof fetchQuoteSource>>
+
+// Put jobs on Ready for quotation (USAdrop) if they aren't on it yet. Returns how many were added. read: a competitor
+// page already read for a job (not read again). Saved with saveQuoteChanges: the competitor pages are read between
+// loading and saving, and a sheet import or quote saved meanwhile stays (audit, 20 Dec 2026).
+async function askQuotes(jobs: Pick<Job, "id" | "store" | "source_url">[], read?: Map<number, QuoteSource>): Promise<number> {
   const quotes = await loadQuotes()
+  const base = quoteBase(quotes)
   const have = new Set(quotes.map((q) => q.id))
   const now = new Date().toISOString()
   let added = 0
@@ -243,12 +313,12 @@ async function askQuotes(jobs: Pick<Job, "id" | "store" | "source_url">[]): Prom
     const qk = quoteKey(j.store, j.source_url)
     if (have.has(qk)) continue
     try {
-      const src = await fetchQuoteSource(j.source_url)
+      const src = read?.get(j.id) ?? await fetchQuoteSource(j.source_url)
       quotes.push({ id: qk, store: j.store, source_url: j.source_url, ...src, listing_job_id: j.id, added_at: now, status: "waiting" })
       have.add(qk); added++
     } catch { /* the draft step asks again */ }
   }
-  if (added) await saveQuotes(quotes)
+  if (added) await saveQuoteChanges(base, quotes)
   return added
 }
 
@@ -308,15 +378,18 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
     const before = fetchBefore || !job.before ? await sourceOrSame(job) : job.before
     // Our price straight away (owner, 16 Dec 2026): the competitor's price of this product in our currency, …4.95/9.95
     // Owner, 16 Dec 2026: "directly when making the listing, when rewriting also": every write and rewrite sets it again
-    const launch = await launchFor(job.store, job.source_url, before).catch(() => null)
+    // One read of the competitor's price, currency and compare-at serves the price and the USAdrop quote (was read twice,
+    // without a time limit, and a slow competitor held the listing past the route's 120 s; audit, 20 Dec 2026)
+    const src = await fetchQuoteSource(job.source_url).catch(() => null)
+    const launch = src ? await launchFor(job.store, job.source_url, before, src).catch(() => null) : null
     if (launch) { before.currency = launch.src_currency; before.compareAt = launch.src_compare_at; before.srcPrice = launch.src_price }
     if (before !== job.before || launch) {
       // Save "before" right away so it shows even if writing the listing fails
       await db.from("listing_jobs").update({ before, price: launch?.sale ?? job.price ?? null }).eq("id", job.id)
     }
     const price = launch?.sale ?? job.price ?? null
-    // …and the USAdrop quote is asked right away (never blocks the listing)
-    await askQuotes([job]).catch(() => {})
+    // …and the USAdrop quote is asked right away (never blocks the listing; the page not read = the draft step asks)
+    if (src) await askQuotes([job], new Map([[job.id, src]])).catch(() => {})
     // Write the listing, then the second check: every problem the GMC check finds goes back to Claude to fix
     const after = await writeAndCheckListing(before, job.store, notes ?? job.notes ?? undefined, (l) => gmcFor(before, l, price))
     const gmc = gmcFor(before, after, price)
@@ -416,10 +489,15 @@ export async function PATCH(req: NextRequest) {
         await logFeedChange({ store, product_id: pid, kind: "publish", old_value: "draft", new_value: "active", reason: "Listing workflow: published" })
         const channels = [...r.on, ...(r.missing.length ? [`NOT on: ${r.missing.join(", ")}`] : []), ...(r.note ? [r.note] : [])]
         const at = new Date().toISOString()
-        await db.from("listing_jobs").update({
+        const row = {
           status: "published", published_at: at, error: null, updated_at: at,
           notes: `Published to: ${channels.join(", ")}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}`,
-        }).eq("id", j.id)
+        }
+        // Live in Shopify now: the save is tried twice (audit, 20 Dec 2026: an unchecked failed save left it a draft here,
+        // outside the day's 10). Still not saved: said so; the next load's Shopify sync marks it live (with the date).
+        let { error: se } = await db.from("listing_jobs").update(row).eq("id", j.id)
+        if (se) ({ error: se } = await db.from("listing_jobs").update(row).eq("id", j.id))
+        if (se) throw new Error(`Live in Shopify, but the dashboard couldn't save that (${se.message}). Reload the page: the Shopify sync marks it live.`)
         out.push({ id: j.id, ok: true, status: st.status, on: r.on, missing: r.missing, price: prices[gid] ?? null, expected: j.price ?? null, before_quote: beforeQuote, sizes: sizes.changed ? sizes.msg : undefined })
       } catch (x) {
         await fail(j, x instanceof Error ? x.message : String(x))
@@ -468,8 +546,11 @@ export async function PATCH(req: NextRequest) {
     type Row = { id: number; store: string; title: string; shopify: string; live: boolean; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; after_price?: number | null; after_compare?: number | null; status: string; done?: string; error?: string }
     const rows: Row[] = []
     // Put live from here while its quote was open: still waiting, or quoted after it went live
-    const liveBeforeQuote = (j: Job, q: ProductQuote | undefined) =>
-      j.status === "published" && !!j.published_at && !!q && (q.status === "waiting" || (!!q.quoted_at && q.quoted_at > j.published_at))
+    // (a product marked live by the Shopify sync before it set published_at: its last change, audit 20 Dec 2026)
+    const liveBeforeQuote = (j: Job, q: ProductQuote | undefined) => {
+      const at = liveAt(j)
+      return j.status === "published" && !!at && !!q && (q.status === "waiting" || (!!q.quoted_at && q.quoted_at > at))
+    }
     for (const j of jobs.filter((x) => x.shopify_product_id && (x.status === "in_shopify" || liveBeforeQuote(x, quotes.get(quoteKey(x.store, x.source_url)))))) {
       const pid = String(j.shopify_product_id).split("/").pop()!
       const q = quotes.get(quoteKey(j.store, j.source_url))
@@ -653,6 +734,13 @@ export async function PATCH(req: NextRequest) {
   // process smoother, I did approve all already but it doesn't show"); Put in Shopify as draft tries again.
   const makeDraft = async (j: Job) => {
     if (!j.before || !j.after) throw new Error("Listing missing")
+    // Claim the job first (audit, 20 Dec 2026): the owner's click and the hourly listing-drafts job could both make a
+    // draft of the same listing, so the store got two. Only one claim lands (status and last change unchanged since read).
+    let claim = db.from("listing_jobs").update({ updated_at: new Date().toISOString() }).eq("id", j.id).eq("status", "approved")
+    claim = j.updated_at ? claim.eq("updated_at", j.updated_at) : claim.is("updated_at", null)
+    const { data: claimed, error: ce } = await claim.select("id")
+    if (ce) throw new Error(ce.message)
+    if (!claimed?.length) throw new Error(DRAFT_BUSY)
     // Quoted by USAdrop (Ready for quotation): the quote sets the price (30% COGS) and compare-at (source's % off,
     // max 70%), and the quote becomes the product's USAdrop price. Not quoted yet (owner, 17 Dec 2026: "make me able
     // to put them in draft and still resync cog later"): the draft goes in at the competitor-based price on the card;
@@ -664,6 +752,7 @@ export async function PATCH(req: NextRequest) {
     let quote = quotes.find((x) => x.id === qk)
     if (!quote) {
       // Ask USAdrop's quote now; a closed competitor store still gets on the list from what we read earlier
+      const base = quoteBase(quotes)
       const b = j.before
       const src = await fetchQuoteSource(j.source_url).catch(() => ({
         title: b.title, image: b.images[0] || null, variants: b.variants.map((v) => v.title).filter((t) => t && t !== "Default Title"),
@@ -671,7 +760,7 @@ export async function PATCH(req: NextRequest) {
       }))
       quote = { id: qk, store: j.store, source_url: j.source_url, ...src, listing_job_id: j.id, added_at: now, status: "waiting" }
       quotes.push(quote)
-      await saveQuotes(quotes)
+      await saveQuoteChanges(base, quotes)
     }
     if (quote.status === "no_stock" || quote.in_stock === false) throw new Error("USAdrop says this product is not in stock: don't list it")
     const fromQuote = quote.status === "quoted" ? priceFromQuote(quote, await usdRates()) : null
@@ -682,6 +771,13 @@ export async function PATCH(req: NextRequest) {
       compare_at: launchCompareAt(j.price!, j.before.srcPrice ?? j.before.price, j.before.compareAt ?? null, qk), // same pick as the card
     }
     const created = await createDraftInShopify({ store: j.store, before: j.before, after: j.after, price: pricing.sale, compareAt: pricing.compare_at, onePrice: true })
+    const priceNote = `Draft made · price ${pricing.sale.toFixed(2)} ${pricing.currency} (${fromQuote ? `30% COGS from USAdrop's quote $${quote.unit_usd}` : "competitor's price; USAdrop quote pending: once quoted, the quote is its COGS and Resync USAdrop quotes sets the quote price"})${pricing.compare_at ? `, compare-at ${pricing.compare_at.toFixed(2)}` : ""}`
+    // The draft is saved here at once (audit, 20 Dec 2026): it was saved only after the size chart, collections and photo
+    // check, so a run cut off at 120 s left the job "approved" and the hourly job made a second draft. Tried twice.
+    const draftRow = { status: "in_shopify", shopify_product_id: created.id, shopify_admin_url: adminUrl(j.store, created.id), error: null, price: pricing.sale, notes: `${priceNote} · size chart, collections and photos not checked yet` }
+    await update(draftRow).catch(() => update(draftRow)).catch((x) => {
+      throw new Error(`The Shopify draft was made (${draftRow.shopify_admin_url}) but the dashboard couldn't save it (${x instanceof Error ? x.message : String(x)}). Archive that draft in Shopify before trying again.`)
+    })
     // COGS from the first order on: the quoted price becomes this product's USAdrop price (not quoted = none yet, never a guess)
     const pidNum = created.id.split("/").pop() || created.id
     if (fromQuote) await db.from("usadrop_prices").upsert({ store: j.store, product_id: pidNum, title: j.after.title, price_usd: quote.unit_usd, updated_at: now, updated_by: "listing-quote" }, { onConflict: "store,product_id" }).then(() => clearUsadropPrices(), () => {})
@@ -691,14 +787,7 @@ export async function PATCH(req: NextRequest) {
       addToCollections(j.store, created.id, { title: j.after.title, productType: j.before.productType, tags: j.before.tags }),
       checkPhotos(j.store, created.id),
     ])
-    return update({
-      status: "in_shopify",
-      shopify_product_id: created.id,
-      shopify_admin_url: adminUrl(j.store, created.id),
-      error: null,
-      price: pricing.sale,
-      notes: `Draft made · price ${pricing.sale.toFixed(2)} ${pricing.currency} (${fromQuote ? `30% COGS from USAdrop's quote $${quote.unit_usd}` : "competitor's price; USAdrop quote pending: once quoted, the quote is its COGS and Resync USAdrop quotes sets the quote price"})${pricing.compare_at ? `, compare-at ${pricing.compare_at.toFixed(2)}` : ""} · ${photos} · ${chart} · ${cols}`,
-    })
+    return update({ notes: `${priceNote} · ${photos} · ${chart} · ${cols}` })
   }
 
   try {
@@ -729,15 +818,19 @@ export async function PATCH(req: NextRequest) {
       }
       case "approve": {
         if (!j.before || !j.after) throw new Error("Nothing to approve yet")
+        if (j.status === "in_shopify" || j.status === "published") throw new Error("Already in Shopify")
         const gmc = gmcFor(j.before, j.after, j.price)
         if (!isReady(gmc)) throw new Error("Fix the critical GMC issues first")
-        const approved = (await update({ status: "approved", gmc })) as Job
+        // Already approved: its draft may be being made right now (the hourly job), so the claim in makeDraft decides
+        const approved = j.status === "approved" ? j : (await update({ status: "approved", gmc })) as Job
         // Approve = also the Shopify draft (not live). When the draft can't be made yet (USAdrop: not in stock, no
         // price, a Shopify error), it stays Approved with the reason, and Put in Shopify as draft tries again.
         try {
           return NextResponse.json(await makeDraft(approved))
         } catch (x) {
-          return NextResponse.json(await update({ error: `Approved, no Shopify draft yet: ${x instanceof Error ? x.message : String(x)}` }))
+          const m = x instanceof Error ? x.message : String(x)
+          if (m === DRAFT_BUSY) return NextResponse.json({ ...approved, error: m }) // the other run saves its own result
+          return NextResponse.json(await update({ error: `Approved, no Shopify draft yet: ${m}` }))
         }
       }
       case "reject":
@@ -780,17 +873,21 @@ export async function PATCH(req: NextRequest) {
         if (!sizes.ok) throw new Error(`Sizes couldn't be put in the store's format, so it stays a draft: ${sizes.msg}`)
         const channels = await publishInShopify(j.store, j.shopify_product_id)
         await logFeedChange({ store: j.store, product_id: pid, kind: "publish", old_value: "draft", new_value: "active", reason: "Listing workflow: published" })
-        return NextResponse.json(await update({ status: "published", published_at: now, error: null, notes: `Published to: ${channels.join(", ")}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}` }))
+        // Live in Shopify now: the save is tried twice (a failed one is put right by the next load's Shopify sync)
+        const live = { status: "published", published_at: now, error: null, notes: `Published to: ${channels.join(", ")}${beforeQuote ? " · before USAdrop's quote: Check all quotes sets the quote price once USAdrop answers" : ""}` }
+        return NextResponse.json(await update(live).catch(() => update(live)))
       }
       default:
         return NextResponse.json({ error: "Unknown action" }, { status: 400 })
     }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
-    await db.from("listing_jobs").update({ error: message, updated_at: now }).eq("id", j.id)
-    return NextResponse.json({ error: message }, { status: 400 })
+    // Another run is making this draft: its own result is saved, nothing written over it here
+    if (message !== DRAFT_BUSY) await db.from("listing_jobs").update({ error: message, updated_at: now }).eq("id", j.id)
+    return NextResponse.json({ error: message }, { status: message === DRAFT_BUSY ? 409 : 400 })
   }
 }
+const DRAFT_BUSY = "This draft is already being made: reload in a minute"
 
 // DELETE ?id=1 (one) or ?ids=1,2,3 (several, from the selection bar). Only removes the workflow rows:
 // nothing in Shopify is touched. Live products are never deleted; in bulk, Shopify drafts aren't either.

@@ -61,8 +61,9 @@ async function run(req: NextRequest) {
     "/api/google-scaling?fresh=1",
     // Find Competitors per Google market (cached 1 h): keeps the daily to-do's top-5 keywords complete
     ...["US", "UK", "IE", "AU"].flatMap((m) => [`/api/competitor-finder?market=${m}&view=notours&limit=1`, `/api/competitor-finder?market=${m}&view=coverage`]),
-    // Product Importer ↔ Shopify status sync (live, draft, archived, deleted), then Product Ideas follows it
-    "/api/listing-workflow",
+    // Product Importer ↔ Shopify status sync (live, draft, archived, deleted), then Product Ideas follows it. ?sync=1: every
+    // product ever put live too (page loads check drafts and the last 7 days only)
+    "/api/listing-workflow?sync=1",
     "/api/opportunities/to-importer",
   ]
   const label = (u: string) => u.replace(/^\/api\/order-cogs\?from=([\d-]+)&to=([\d-]+)&by=day$/, "/api/order-cogs $1 to $2").replace(/^\/api\/product-catalog\?store=all&from=([\d-]+)&to=([\d-]+)$/, "/api/product-catalog $1 to $2")

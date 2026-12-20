@@ -101,6 +101,9 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
       const shared = new Map<number, string>()
       const tried = new Set<number>() // picked for a store but not sent (gone at the competitor): not tried again
       const today = new Date().toISOString().slice(0, 10)
+      // Our stores' live products, read once for every store of the run (was read again per store: every store's whole
+      // public catalogue each time; audit, 20 Dec 2026)
+      const listings = await fetch("/api/listings").then((r) => r.json()).catch(() => null)
       for (const st of stores) {
         // Batches are NEW products on top of what's already coming (owner, 17 Dec 2026: 1 batch made nothing because
         // every store already had a day of drafts waiting); the coming ones keep the first go-live days
@@ -111,7 +114,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
           const dates = publishDates(today, Math.ceil((waiting + wanted) / PUBLISH_PER_DAY), [0, 1, 2, 3, 4, 5, 6])
           setPlanning(`${st}: picking ${wanted} new products…`)
           const opps = ideas.opportunities.filter((o) => !tried.has(o.id) || shared.has(o.id))
-          const plan = await pickChecked({ opps, store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount: wanted, shared, checked: new Set(shared.keys()), onStep: (t) => setPlanning(`${st}: ${t}`) })
+          const plan = await pickChecked({ opps, store: st, days: dates.length, windowEnd: dates[dates.length - 1], amount: wanted, shared, checked: new Set(shared.keys()), listings, skip: new Set(Array.from(tried).filter((id) => !shared.has(id))), onStep: (t) => setPlanning(`${st}: ${t}`) })
           const note = plan.notes.slice(0, 3).join(" ")
           if (!plan.picks.length) { await post({ action: "add", store: st, items: [], picked: 0, waiting, wanted, note: `No strong candidates left for this store. ${note}`.trim() }); continue }
           // Picks already sent for another store this run: same product link, no new approval (the idea stays on its

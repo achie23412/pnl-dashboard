@@ -11,6 +11,8 @@ import { QUOTE_COUNTRIES, STORE_MARKET, type QuoteCountry, type CountryPrices } 
 import { getServiceClient } from "@/lib/supabase"
 import { STORE_CURRENCY } from "@/lib/currency"
 import { launchCompareAt, cogsPrice, near495 } from "@/lib/sale-cap"
+import { quoteBase, mergeQuoteChanges } from "@/lib/quote-merge"
+export { quoteBase }
 
 const KV = "product-quotations"
 export const QUOTE_COGS_TARGET = 0.30 // owner: sale price at 28-32% COGS, aim for 30%
@@ -109,6 +111,30 @@ export async function saveQuotes(items: ProductQuote[]): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+// Every writer saves this way (audit, 20 Dec 2026): keep `base = quoteBase(items)` right after loadQuotes(), change
+// `items`, then saveQuoteChanges(base, items). The list is read again at the save and only this run's own changes go
+// onto it (quote-merge.ts), so a sheet import, a quote or new listings saved meanwhile by another writer stay. The save
+// only lands when nobody saved between that read and the write (ran_at unchanged, as scan-watchdog's claim), else it
+// reads and merges again.
+export async function saveQuoteChanges(base: Map<string, ProductQuote>, items: ProductQuote[]): Promise<void> {
+  const db = getServiceClient()
+  for (let i = 0; i < 3; i++) {
+    const { data, error: e1 } = await db.from("sync_status").select("result,ran_at").eq("key", KV).maybeSingle()
+    if (e1) throw new Error(e1.message)
+    const now = ((data?.result as { items?: ProductQuote[] } | null)?.items || []) as ProductQuote[]
+    const merged = mergeQuoteChanges(now, base, items)
+    if (!data) return saveQuotes(merged) // the very first save
+    shareCountryPrices(merged)
+    const { data: won, error } = await db.from("sync_status")
+      .update({ ran_at: new Date().toISOString(), ok: true, result: { items: merged } })
+      .eq("key", KV).eq("ran_at", data.ran_at).select("key")
+    if (error) throw new Error(error.message)
+    if (won?.length) return
+  }
+  // Still another save in between after 3 tries: this run's changes onto the newest list, saved as it is
+  await saveQuotes(mergeQuoteChanges(await loadQuotes(), base, items))
+}
+
 export async function quoteFor(store: string, url: string): Promise<ProductQuote | null> {
   const k = quoteKey(store, url)
   return (await loadQuotes()).find((q) => q.id === k) || null
@@ -121,7 +147,8 @@ export async function fetchQuoteSource(url: string): Promise<Pick<ProductQuote, 
   const i = parts.indexOf("products")
   const handle = i >= 0 ? (parts[i + 1] || "").replace(/\.(json|js)$/, "") : ""
   if (!handle) throw new Error("not a Shopify product link (needs /products/<name>)")
-  const res = await fetch(`${u.origin}/products/${handle}.json`, { headers: { "User-Agent": "Mozilla/5.0 (compatible)" } })
+  // 10 s at most: a competitor that never answers used to hold the listing past the route's limit (audit, 20 Dec 2026)
+  const res = await fetch(`${u.origin}/products/${handle}.json`, { headers: { "User-Agent": "Mozilla/5.0 (compatible)" }, signal: AbortSignal.timeout(10000) })
   if (!res.ok) throw new Error(`the store answered ${res.status}`)
   const p = (await res.json()).product
   if (!p) throw new Error("no product data at that link")

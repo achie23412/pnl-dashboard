@@ -119,8 +119,15 @@ export async function snapshotCompetitorVisits(opts: { budgetMs?: number; force?
 
   // the month before, from saved history (for MoM when the store had no number for it yet)
   const prevMonth = addMonths(month, -1)
-  const { data: prevRows } = await db.from("competitor_visits").select("domain,monthly_visits").eq("month", prevMonth)
-  const prevByDomain = new Map((prevRows || []).map((r) => [r.domain as string, Number(r.monthly_visits)]))
+  // In pages (audit, 20 Dec 2026): one read stopped at 1,000 of ~6,000 stores, so the rest showed no MoM
+  const prevRows: { domain: string; monthly_visits: number | null }[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from("competitor_visits").select("domain,monthly_visits").eq("month", prevMonth).order("domain", { ascending: true }).range(from, from + 999)
+    if (error) break // as before: a store without last month's number shows no MoM (never a guess)
+    prevRows.push(...((data || []) as typeof prevRows))
+    if (!data || data.length < 1000) break
+  }
+  const prevByDomain = new Map(prevRows.map((r) => [r.domain, Number(r.monthly_visits)]))
 
   const work = async (c: Competitor) => {
     const now = new Date().toISOString()

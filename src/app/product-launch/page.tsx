@@ -26,7 +26,7 @@
 // and its one action; products get short tags (numbers on hover); the products on the way are folded away.
 import { storeLabel } from "@/lib/constants"
 import { completeSales, missingSalesText } from "@/lib/sales-complete"
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
 import { FeedLimitBar } from "@/components/FeedLimitBar"
@@ -132,6 +132,7 @@ export default function ProductLaunchPage() {
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null)
   const [storeF, setStoreF] = useState<string>("all")
   const [feed, setFeed] = useState<Record<string, Room>>({})
+  const runningRef = useRef(false) // a Put live run is going (set below, where the run's state is)
 
   const load = useCallback(async () => {
     try {
@@ -166,7 +167,9 @@ export default function ProductLaunchPage() {
   useEffect(() => { loadRanks() }, [loadRanks])
   // The order stays put while you work; only missing sales are asked for again
   const salesMissing = !!rankData && (!rankData.catalog || rankData.missing.length > 0)
-  useLiveReload(() => { if (!busy) { load(); if (salesMissing) loadRanks() } })
+  // Not while Put live runs (audit, 20 Dec 2026: each round's change event reloaded the whole list with its Shopify
+  // check mid-run); the run reloads once at its end
+  useLiveReload(() => { if (!busy && !runningRef.current) { load(); if (salesMissing) loadRanks() } })
 
   const today = ams()
   const week = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i)), [today])
@@ -223,6 +226,7 @@ export default function ProductLaunchPage() {
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
   const [liveRun, setLiveRun] = useState<{ store: string; currency: string; items: LiveItem[]; done: boolean } | null>(null)
   const running = !!liveRun && !liveRun.done
+  runningRef.current = running
   useEffect(() => {
     if (!running) return
     const w = window as unknown as { __applyRunning?: boolean }

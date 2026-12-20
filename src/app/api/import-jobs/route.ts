@@ -22,11 +22,13 @@ import { sourceSizePlan } from "@/lib/source-sizes"
 // price after the chosen price rule, as the stand-in, ending in 4.95 / 9.95 (never a guessed COGS). Compare-at: the
 // competitor's % off rounded to 40/50/60/70%, or none when they show none.
 async function launchPrice(store: string, sourceUrl: string, src: SourceProduct, rule: PriceRule): Promise<{ launch: LaunchPrice | null; note: string; unitUsd: number | null }> {
+  const q = (await loadQuotes().catch(() => [])).find((x) => x.id === quoteKey(store, sourceUrl))
+  // Not in stock at USAdrop = not listed, the same rule as the Product Importer's draft step (audit, 20 Dec 2026)
+  if (q && (q.status === "no_stock" || q.in_stock === false)) throw new Error("USAdrop says this product is not in stock: don't list it")
   const vs = (src.variants || []).filter((v) => Number(v.price) > 0)
   const cheapest = [...vs].sort((a, b) => Number(a.price) - Number(b.price))[0]
   if (!cheapest) return { launch: null, note: "no source price", unitUsd: null }
   const srcP = Number(cheapest.price), srcC = Number(cheapest.compare_at_price) || null
-  const q = (await loadQuotes().catch(() => [])).find((x) => x.id === quoteKey(store, sourceUrl))
   if (q?.unit_usd && q.unit_usd > 0) {
     const pr = priceFromQuote({ ...q, src_price: srcP, src_compare_at: srcC }, await usdRates())
     if (pr) return { launch: { price: pr.sale, compareAt: pr.compare_at }, note: `price ${pr.sale.toFixed(2)} ${pr.currency} = 30% COGS from USAdrop's quote $${q.unit_usd}${pr.compare_at ? `, compare-at ${pr.compare_at.toFixed(2)} (${pr.off_pct}% off)` : ", no compare-at"}`, unitUsd: q.unit_usd }
@@ -45,8 +47,9 @@ async function launchPrice(store: string, sourceUrl: string, src: SourceProduct,
 }
 import { fetchSourceJson, linkVariantImages } from "@/lib/variant-images"
 import { addToCollections } from "@/lib/listing-workflow"
+import { addSizeChart } from "@/lib/size-chart"
 
-export const maxDuration = 60
+export const maxDuration = 120 // the size chart is copied too (audit, 20 Dec 2026: at 60 s a slow import was cut off after the product existed)
 
 // A job stuck in "importing" longer than this may be retried.
 const STALE_IMPORTING_MS = 3 * 60 * 1000
@@ -226,13 +229,19 @@ export async function POST(req: NextRequest) {
       if (!res.existed && lp.unitUsd) await db.from("usadrop_prices").upsert({ store: job.store, product_id: res.productId, title: body.product.title, price_usd: lp.unitUsd, updated_at: new Date().toISOString(), updated_by: "import-quote" }, { onConflict: "store,product_id" }).then(() => null, () => null)
       // Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the import.
       // The right collections at once (owner, 17 Dec 2026): gender + category, read back. Never fails the import.
+      // The competitor's size chart too, as the Product Importer's drafts get it (audit, 20 Dec 2026). Never fails the import.
       let cols = ""
+      let chart = ""
       if (!res.existed) {
         await fetchSourceJson(job.source_url)
           .then((src) => linkVariantImages(job.store, res.productId, src))
           .catch(() => null)
+        const gid = `gid://shopify/Product/${res.productId}`
         const srcTags = Array.isArray(body.product.tags) ? body.product.tags : String(body.product.tags || "").split(",").map((t: string) => t.trim()).filter(Boolean)
-        cols = await addToCollections(job.store, `gid://shopify/Product/${res.productId}`, { title: body.product.title, productType: body.product.product_type || "", tags: srcTags })
+        ;[cols, chart] = await Promise.all([
+          addToCollections(job.store, gid, { title: body.product.title, productType: body.product.product_type || "", tags: srcTags }),
+          addSizeChart(job.store, gid, job.source_url).catch((e) => `no size chart: ${e instanceof Error ? e.message : String(e)}`),
+        ])
       }
       const { data: done } = await db
         .from("import_jobs")
@@ -242,7 +251,7 @@ export async function POST(req: NextRequest) {
         .single()
       if (job.opportunity_id) {
         await db.from("opportunities").update({ status: "imported", updated_at: new Date().toISOString() }).eq("id", job.opportunity_id)
-        await addHistory(db, job.opportunity_id, "importing", "imported", res.existed ? `Product already existed in ${job.store} (same handle); linked ${res.productId}, nothing duplicated.` : `Imported as DRAFT into ${job.store}: ${res.productId} · ${lp.note}${cols ? ` · ${cols}` : ""}.`)
+        await addHistory(db, job.opportunity_id, "importing", "imported", res.existed ? `Product already existed in ${job.store} (same handle); linked ${res.productId}, nothing duplicated.` : `Imported as DRAFT into ${job.store}: ${res.productId} · ${lp.note}${cols ? ` · ${cols}` : ""}${chart ? ` · ${chart}` : ""}.`)
       }
       return NextResponse.json({ job: done, existed: res.existed })
     } catch (e: unknown) {

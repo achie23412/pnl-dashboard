@@ -593,7 +593,15 @@ export default function OpportunitiesPage() {
         opps={opps}
         initialStore={planStore}
         focusCategory={focusCat}
-        onApply={(ids, store) => {
+        onApply={(ids, store, picks) => {
+          // Picks from the store's own ideas beyond the top list this page holds (audit, 20 Dec 2026): added to the list,
+          // so the batch below shows every pick (as a keyword search adds its finds)
+          const have = new Set(opps.map((o) => o.id))
+          const add = (picks || []).filter((p) => !have.has(p.id)) as unknown as Opportunity[]
+          if (add.length) {
+            setOpps((list) => [...list, ...add.filter((o) => !list.some((x) => x.id === o.id))])
+            setHidden((h) => ({ ...h, review: Math.max(0, (h.review || 0) - add.filter((o) => ["new", "under_review"].includes(o.status)).length) }))
+          }
           setTab("review")
           setFStoreF(EMPTY_FILTER); setFMarket(EMPTY_FILTER); setFCompetitor(EMPTY_FILTER)
           setFCategory(EMPTY_FILTER); setFSeasonF(EMPTY_FILTER); setFPriority(EMPTY_FILTER)
