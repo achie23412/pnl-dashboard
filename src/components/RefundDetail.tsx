@@ -1,6 +1,7 @@
 "use client"
 // One logged refund opened: edit it (every change is kept with who did it),
 // see the history, and add photos or a PDF as evidence.
+import { PickBox, PickLine } from "@/components/motion"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { Badge, Button, SectionLabel, ROW_BORDER } from "@/components/ui"
@@ -226,7 +227,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
               <div className="text-[11.5px] mb-1" style={{ color: "var(--text-dim)" }}>Tick the product(s) this refund is for, and how many:</div>
               {picks.map((p, i) => (
                 <div key={`${p.line_item_id || p.title}-${i}`} className="flex items-center gap-3 py-1.5 text-[12.5px]" style={ROW_BORDER}>
-                  <input type="checkbox" checked={p.picked} onChange={(e) => setPick(i, { picked: e.target.checked })} />
+                  <PickBox on={p.picked} onChange={(v) => setPick(i, { picked: v })} label={`Refund ${p.title}`} />
                   <span className="flex-1 min-w-0 break-words" style={{ color: "var(--text)" }}>
                     {p.title}{p.variant && <span style={{ color: "var(--text-dim)" }}> · {p.variant}</span>}
                   </span>
@@ -269,10 +270,9 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
           </div>
           <input value={form.conversation_url} onChange={(e) => setForm({ ...form, conversation_url: e.target.value })} className={`${inputCls} md:col-span-4`} style={inputStyle} placeholder="CommsLayer conversation link" />
         </div>
-        <label className="flex items-center gap-2 mt-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-          <input type="checkbox" checked={form.threat} onChange={(e) => setForm({ ...form, threat: e.target.checked })} />
-          Customer threatens a chargeback, bank dispute or lawyer
-        </label>
+        <PickLine className="mt-2 text-[11.5px]" on={form.threat} onChange={(v) => setForm({ ...form, threat: v })}>
+          <span style={{ color: "var(--text-muted)" }}>Customer threatens a chargeback, bank dispute or lawyer</span>
+        </PickLine>
         <div className="flex flex-wrap items-center gap-2 mt-3">
           <Button variant="primary" size="sm" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
           <Button variant="danger" size="sm" onClick={onDelete}>Delete</Button>

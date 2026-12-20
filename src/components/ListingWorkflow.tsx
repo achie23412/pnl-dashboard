@@ -1,7 +1,7 @@
 "use client"
 import { storeLabel } from "@/lib/constants"
 import Link from "next/link"
-import { SlidingTabs } from "@/components/motion"
+import { SlidingTabs, PickBox } from "@/components/motion"
 import { More } from "@/components/Section"
 import type { LaunchIdea } from "@/lib/launch-rank"
 import { useLiveReload } from "@/lib/live"
@@ -395,7 +395,7 @@ export function ListingWorkflow({ onStats }: { onStats?: (s: WorkflowStats) => v
         {canSelect && visible.length > 0 && (
           <div className="rounded-lg px-3 py-2 mb-3 flex flex-wrap items-center gap-2 text-[12.5px]" style={box}>
             <label className="flex items-center gap-2 cursor-pointer font-medium" style={{ color: "var(--text)" }}>
-              <input type="checkbox" checked={allPicked} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !allPicked }} onChange={() => (allPicked ? setSelected(new Set()) : pick(() => true))} />
+              <PickBox on={allPicked} mixed={picked.length > 0 && !allPicked} onChange={() => (allPicked ? setSelected(new Set()) : pick(() => true))} label={`Select all ${visible.length}`} />
               Select all ({visible.length})
             </label>
             <span style={{ color: "var(--text-dim)" }}>or pick:</span>
@@ -597,7 +597,7 @@ function JobCard({ job, open, onToggle, onChange, onReload, checked, onCheck }: 
       <div className="flex items-center">
       {checked !== undefined && (
         <label className="pl-3 py-3 cursor-pointer flex items-center" title="Select">
-          <input type="checkbox" checked={checked} onChange={onCheck} aria-label={`Select ${job.after?.title || job.before?.title || "product"}`} />
+          <PickBox on={checked} onChange={() => onCheck?.()} label={`Select ${job.after?.title || job.before?.title || "product"}`} />
         </label>
       )}
       <button onClick={onToggle} className="flex-1 min-w-0 flex items-center gap-3 p-2.5 text-left" aria-expanded={open}>

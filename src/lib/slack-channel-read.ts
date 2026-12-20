@@ -15,7 +15,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { patchCase, openCase, openCases, applyReplyTo, parseWords, parseReply, isInternal, knowPeople, SUPPLIER_NAME, channelNameFor, type Case, type Topic } from "./slack-cases"
+import { patchCase, openCase, openCases, applyReplyTo, parseWords, parseReply, isInternal, sideOf, knowPeople, SUPPLIER_NAME, channelNameFor, NEW_SLACK_MESSAGES, type Case, type Topic } from "./slack-cases"
 import { markSupplierCancelled } from "./supplier-cancels"
 import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind } from "./slack-words"
 import { loadUsadropSwitch } from "./usadrop-switch"
@@ -29,7 +29,11 @@ type Msg = {
   team?: string; user_team?: string; user_profile?: { display_name?: string; real_name?: string; name?: string; team?: string; is_restricted?: boolean; is_ultra_restricted?: boolean }
   files?: { mimetype?: string; filetype?: string; url_private?: string; permalink?: string }[]
 }
-type State = { since: string; done: Record<string, string[]>; wrong?: string[] }
+// posts: the first post of a person (top level) about an order per chat, "<channel>|<number>" → its ts (14 days), so the
+// bot's own message for that order goes in that thread (one thread per order). pointed: posts already pointed to the
+// order's thread (each once).
+type State = { since: string; done: Record<string, string[]>; wrong?: string[]; posts?: Record<string, string>; pointed?: string[] }
+const POSTS_DAYS = 14
 
 const KV = "slack-channel-read"
 const TOPICS: Topic[] = ["order-status", "order-updates", "address-errors"] // order changes share #open-orders
@@ -62,6 +66,14 @@ function pickStore(cs: Case[], text: string): Case[] {
 async function loadState(): Promise<State | null> {
   const { data } = await db().from("sync_status").select("result").eq("key", KV).maybeSingle()
   return (data?.result as State | null) || null
+}
+
+// One thread per order (owner, 20 Dec 2026, Slack read-back: 10 orders had two threads in #usadrop-open-orders). The
+// first post of a person about this order in this chat, if any (last 14 days): the bot replies there instead of
+// starting a second thread.
+export async function personPost(channel: string, num: string): Promise<string | null> {
+  const ts = (await loadState())?.posts?.[`${channel}|${num}`]
+  return ts && Number(ts) > Date.now() / 1000 - POSTS_DAYS * 86400 ? ts : null
 }
 
 // Asked in the wrong supplier's chat (owner, 17 Dec 2026, Slack findings: orders from before the switch, W&F before #1133,
@@ -100,6 +112,28 @@ async function wrongChatReply(num: string, found: { store: string; supplier: Sup
     state.wrong = [...(state.wrong || []), key].slice(-300)
     return true
   } catch (e) { errors.push(`wrong chat #${num}: ${e instanceof Error ? e.message : String(e)}`); return false }
+}
+
+// Slack text (owner, 20 Dec 2026, exactly as shown): "Order #1234 already has a thread: <link>\nPlease reply there, so
+// everything about this order stays in one place."
+export const pointText = (num: string, link: string) => `Order #${num} already has a thread: ${link}\nPlease reply there, so everything about this order stays in one place.`
+async function pointToThread(num: string, cases: Case[], ts: string, channel: string, state: State, errors: string[]): Promise<boolean> {
+  if (!NEW_SLACK_MESSAGES) return false // waits for Keano's OK on the text (slack-cases.ts)
+  const key = `${channel}|${ts}`
+  if ((state.pointed || []).includes(key)) return false
+  const threadOf = (c: Case) => {
+    const th = c.data.thread as { channel?: string; ts?: string } | undefined
+    return c.ts && c.channel ? { channel: c.channel, ts: c.ts } : th?.channel && th.ts ? { channel: th.channel, ts: th.ts } : null
+  }
+  const open = cases.filter((c) => !c.closed_at).map(threadOf).filter((t): t is { channel: string; ts: string } => !!t && t.channel === channel && Number(t.ts) < Number(ts))
+  if (!open.length) return false
+  if (await slackPaused()) return false
+  const first = open.sort((a, b) => Number(a.ts) - Number(b.ts))[0]
+  try {
+    await slackApi("chat.postMessage", { channel, thread_ts: ts, text: pointText(num, `https://slack.com/archives/${channel}/p${first.ts.replace(".", "")}`), unfurl_links: false, unfurl_media: false }, true)
+    state.pointed = [...(state.pointed || []), key].slice(-300)
+    return true
+  } catch (e) { errors.push(`same order #${num}: ${e instanceof Error ? e.message : String(e)}`); return false }
 }
 
 // Our team's own request to the supplier (cancel, change, address) for an order without an open case: it becomes a case
@@ -156,6 +190,9 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
       }
       continue
     }
+    // A new post (not a reply) about an order that already has an open thread in this chat: the bot points to that
+    // thread once, so everything about the order stays in one place. The post itself is still read (below).
+    if (where && !rootText && (!m.thread_ts || m.thread_ts === m.ts)) await pointToThread(num, mine, m.ts, where.channel, where.state, errors)
     // Only closed cases for this order: a new request of ours is tracked again
     if (!fromSupplier && where && !mine.some((c) => !c.closed_at) && !saysCancelled(text)) {
       if (await trackRequest(num, mine[0].store, text, supplier, where.channel, m.thread_ts || m.ts, at, link).catch((e) => { errors.push(`#${num}: ${e instanceof Error ? e.message : String(e)}`); return false })) n++
@@ -237,11 +274,17 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
       const done = new Set(state.done[ch.id] || [])
       for (const { m, root } of items.sort((a, b) => Number(a.m.ts) - Number(b.m.ts))) {
         if (done.has(m.ts) || Number(m.ts) < Number(state.since)) continue
+        if (sideOf(m.user) === "unknown") continue // writer not known yet: not done, read again next run
         read++
         const link = `https://slack.com/archives/${ch.id}/p${m.ts.replace(".", "")}`
         try { applied += await applyMessage(m, ch.supplier, root, link, errors, { channel: ch.id, state }) } catch (e) { errors.push(`${link}: ${e instanceof Error ? e.message : String(e)}`) }
+        if (!root && (!m.thread_ts || m.thread_ts === m.ts)) {
+          const posts = (state.posts ||= {})
+          for (const num of orderNumbersIn(m.text || "")) if (!posts[`${ch.id}|${num}`]) posts[`${ch.id}|${num}`] = m.ts
+        }
         done.add(m.ts)
       }
+      if (state.posts) state.posts = Object.fromEntries(Object.entries(state.posts).filter(([, ts]) => Number(ts) > Date.now() / 1000 - POSTS_DAYS * 86400))
       state.done[ch.id] = Array.from(done).filter((ts) => Number(ts) > Date.now() / 1000 - (WINDOW_DAYS + 1) * 86400)
     } catch (e) { errors.push(`${ch.supplier} ${ch.id}: ${e instanceof Error ? e.message : String(e)}`) }
   }

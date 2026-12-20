@@ -2,6 +2,7 @@
 import { storeLabel } from "@/lib/constants"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
+import { FoldPanel } from "@/components/Section"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
 import { ProductLink } from "@/components/ProductLink"
@@ -181,11 +182,9 @@ export default function CogsInvoicesPage() {
       </div>
 
       {/* ShipGoods: Lumé, and Google store orders from before the USAdrop switch. Folded away: USAdrop is the supplier now. */}
-      <details open={sgOpen} onToggle={(e) => setSgOpen((e.target as HTMLDetailsElement).open)} className="glass rounded-2xl card-pad mb-4">
-        <summary className="cursor-pointer text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
-          ShipGoods invoices <span className="font-normal" style={{ color: "var(--text-dim)" }}>(Lumé, and Google store orders from before USAdrop · {loading ? "…" : `${filtered.length} invoices`} · {summary ? `${summary.discrepancies} above quote` : "…"})</span>
-        </summary>
-        <div className="mt-4">
+      <FoldPanel id="shipgoods-invoices" open={sgOpen} onToggle={setSgOpen} title="ShipGoods invoices"
+        sub={`Lumé, and Google store orders from before USAdrop · ${loading ? "…" : `${filtered.length} invoices`} · ${summary ? `${summary.discrepancies} above quote` : "…"}`}>
+        <div>
 
       <div id="invoice-table" />
 
@@ -432,7 +431,7 @@ export default function CogsInvoicesPage() {
         </EmptyState>
       )}
         </div>
-      </details>
+      </FoldPanel>
     </PageShell>
   )
 }

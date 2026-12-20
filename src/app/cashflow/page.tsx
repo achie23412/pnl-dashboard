@@ -8,7 +8,7 @@ import { useLiveReload } from "@/lib/live"
 import { fetchEurRates, toEur, FALLBACK_RATES, type EurRates } from "@/lib/currency"
 import { SimpleBalance, type BalRow } from "@/components/cashflow/SimpleBalance"
 import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoiceUpload"
-import { More } from "@/components/Section"
+import { More, FoldLine } from "@/components/Section"
 
 const eur = (n: number | null | undefined) =>
   n == null ? "—" : `${n < 0 ? "−" : ""}€${Math.abs(n).toLocaleString("en-IE", { maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0 })}`
@@ -327,8 +327,7 @@ export default function CashflowPage() {
         {/* Paid USAdrop? Drop the invoice here: its orders count as paid, leave "Open invoices" and get their exact COGS
             (the same upload as COGS Invoices; both pages update by themselves). */}
         <div className="mb-4"><UsadropInvoiceUpload /></div>
-        <details className="mb-4">
-          <summary className="cursor-pointer text-[12.5px] py-2" style={{ color: "var(--text-muted)" }}>Details: money in/out per day, per store, per processor, Whop payouts</summary>
+        <FoldLine className="mb-4" title="Details: money in/out per day, per store, per processor, Whop payouts">
         <div className="space-y-4 mt-2">
           {/* Shopify Payments per store */}
           <div id="cf-balances" />
@@ -561,7 +560,7 @@ export default function CashflowPage() {
             <More>{data.notes.map((n) => <div key={n}>• {n}</div>)}</More>
           </div>
         </div>
-        </details>
+        </FoldLine>
         </>
       )}
     </PageShell>

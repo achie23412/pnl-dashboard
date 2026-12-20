@@ -2,6 +2,7 @@
 // Customer Service → Refunds: CS logs every refund here. Pick the store and order
 // number, the order's products come from Shopify, tick what's refunded, pick the
 // reason and percentage, paste the CommsLayer conversation link, save.
+import { PickBox } from "@/components/motion"
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { useLiveReload } from "@/lib/live"
@@ -630,7 +631,7 @@ export default function RefundsPage() {
               <SectionLabel>Tick the product(s) this refund is for</SectionLabel>
               {items.map((it, i) => (
                 <div key={i} className="row-hover flex items-center gap-3 py-1.5 text-[12.5px]" style={ROW_BORDER}>
-                  <input type="checkbox" checked={it.picked} onChange={(e) => setItems((x) => x.map((y, j) => (j === i ? { ...y, picked: e.target.checked } : y)))} />
+                  <PickBox on={it.picked} onChange={(v) => setItems((x) => x.map((y, j) => (j === i ? { ...y, picked: v } : y)))} label={`Refund ${it.title}`} />
                   <span className="flex-1 min-w-0 break-words" style={{ color: "var(--text)" }}>
                     {it.title}
                     {it.variant && <span style={{ color: "var(--text-dim)" }}> · {it.variant}</span>}
@@ -722,7 +723,7 @@ export default function RefundsPage() {
             </Field>
           </div>
           <label className="flex items-start gap-2 mt-3 text-[12.5px]" style={{ color: "var(--text)" }}>
-            <input type="checkbox" className="mt-0.5" checked={threat} onChange={(e) => setThreat(e.target.checked)} />
+            <PickBox className="mt-0.5" on={threat} onChange={setThreat} label="Customer threatens a chargeback, bank dispute or lawyer" />
             <span>
               Customer threatens a chargeback, bank dispute or lawyer
               <span className="block text-[11.5px]" style={{ color: "var(--text-dim)" }}>The Owner then refunds it in full first. Only tick this for a real threat.</span>

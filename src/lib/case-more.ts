@@ -3,7 +3,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { openCase, patchCase, getCase, openCases, loadHolidays, saveHolidays, channelNameFor, SUPPLIER_NAME, isInternal, CLOSED, type Case, type Supplier, type Holiday } from "./slack-cases"
+import { openCase, patchCase, getCase, openCases, loadHolidays, saveHolidays, channelNameFor, SUPPLIER_NAME, isInternal, sideOf, knowPeople, CLOSED, type Case, type Supplier, type Holiday } from "./slack-cases"
 import { brand } from "./case-sources"
 
 const now = () => new Date().toISOString()
@@ -152,8 +152,10 @@ export async function readSupplierAnnouncements(): Promise<{ holidays: number; e
     try { channel = await channelId(channelNameFor("announcements", s)) } catch { continue } // channel not made yet
     try {
       const j = await slackApi("conversations.history", { channel, limit: 50, oldest: String(Math.floor(Date.now() / 1000 - 14 * 86400)) }, false) as { messages?: { ts: string; user?: string; bot_id?: string; subtype?: string; text?: string }[] }
+      // Look every writer up first: a holiday note from our own team is not the supplier's holiday (owner, 20 Dec 2026)
+      await knowPeople((j.messages || []) as Parameters<typeof knowPeople>[0]).catch(() => null)
       for (const m of j.messages || []) {
-        if (m.bot_id || m.subtype || !m.user || isInternal(m.user)) continue
+        if (m.bot_id || m.subtype || !m.user || sideOf(m.user) !== "supplier") continue
         // announcements share #supplier-discussions now (owner 13 Dec 2026): only a holiday / closed message counts
         if (!/holiday|closed|new year|festival|day off|days off|not working/i.test(m.text || "")) continue
         const ft = (m.text || "").match(/(?:from\s*[–-]\s*to|when)\s*:\s*(.+)/i)?.[1] || (m.text || "").match(/from\s*:?\s*(.+?)\s+(?:to|till|until|[–-])\s+(.+)/i)?.slice(1).join(" – ")

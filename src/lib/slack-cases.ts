@@ -12,7 +12,8 @@
 //   - the dashboard posts it once, then only EDITS it (fields + Status line), never a second message
 //   - news about the case = one line in its thread (outbox, so nothing is lost while posting is paused)
 //   - the supplier replies with fill-in lines ("Tracking: YT…"), read back here (Slack events + the 15-min read)
-//   - at most 2 reminders, only on real deadlines; after the last one the case goes on Keano's Overdue list
+//   - at most 1 reminder (owner, 20 Dec 2026; Not shipped keeps Day 7 until NEW_SLACK_MESSAGES), only on real deadlines;
+//     after it the case goes on Keano's To-do (Overdue)
 //   - supplier holidays (#announcements / Workflows) don't count towards deadlines
 //   - max 15 new messages per chat per day; more = one "More cases today" message with the list in its thread
 // The pause switch (sync_status "slack-paused") stops every Slack write; the next run catches up from the table.
@@ -73,9 +74,15 @@ type Reminder = { hours: number; text: string } // working hours after base_at (
 type KindMeta = { topic: Topic; label: string; reminders: Reminder[]; overdueAfterHours?: number; calendar?: boolean }
 // Order kinds are lines in the daily list: their reminder is the list's one "Still no answer today" line (slack-lists.ts),
 // so their own reminder texts are never posted; the hours still decide the Overdue list.
+// The new Slack messages of 20 Dec 2026 wait for Keano's OK on their exact texts ("not yet", 20 Dec). Off = Slack works
+// as before: no "already has a thread" reply, no weekly HIGH COST list (HIGH COST products post one by one as before),
+// the bot doesn't join a person's order thread, and Not shipped keeps its Day 7 reminder. On = all of it at once.
+export const NEW_SLACK_MESSAGES = false
+
 export const KIND: Record<CaseKind, KindMeta> = {
   // W1 (SA-SCM-01: ship within 5 days, never unfulfilled > 7 days). base_at = order date. Calendar days: the customer waits.
-  not_shipped: { topic: "order-status", label: "Not shipped", reminders: [{ hours: 120, text: "Day 5. Please ship today." }, { hours: 168, text: "Day 7. Ship now or we refund the customer." }], overdueAfterHours: 168, calendar: true },
+  // Owner, 20 Dec 2026: one "still waiting" per case, never two (the Day 7 line went too); day 7 = on Keano's To-do
+  not_shipped: { topic: "order-status", label: "Not shipped", reminders: [{ hours: 120, text: "Day 5. Please ship today." }, ...(NEW_SLACK_MESSAGES ? [] : [{ hours: 168, text: "Day 7. Ship now or we refund the customer." }])], overdueAfterHours: 168, calendar: true },
   // Owner, 14 Dec 2026: a USAdrop order still without a quote 3 days after it was placed (items without a USAdrop price,
   // no order quote, no invoice). USAdrop ships nothing until it's quoted and paid. base_at = order date.
   order_quote: { topic: "order-status", label: "No quote", reminders: [{ hours: 120, text: "Day 5. Please send the quote for this order today." }], overdueAfterHours: 168, calendar: true },
@@ -320,15 +327,31 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
     // 1) Not posted yet (open cases only; a case closed before it was ever posted stays dashboard-only)
     if (!c.ts && !c.data.overflow_of) {
       if (c.closed_at) return {}
+      // HIGH COST products go in one weekly message per supplier (cost-week.ts), never one post each (owner, 20 Dec 2026)
+      if (NEW_SLACK_MESSAGES && c.kind === "cost" && c.fields.some((f) => f.k === "Mode" && f.v === "high")) return {}
       const channel = c.channel || (await topicChannel(c))
       // Owner: every case its own thread, never bundled. Orders always post (the customer waits); product cases
       // (prices, best sellers, sizing, …) over 15 new a day in one chat wait for the next day, oldest first.
       if (!isOrderKind(c.kind) && c.kind !== "overflow" && c.kind !== "announcement" && (await postedToday(channel)) >= CAP_PER_CHAT_PER_DAY) return {}
       const text = render(c)
-      const j = await slackApi("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false }, true) as { ts?: string }
+      // One thread per order (owner, 20 Dec 2026): a person already posted about this order in this chat → the bot's
+      // message goes as a reply under that post, and the case follows that thread (like a request Angel posted herself)
+      if (NEW_SLACK_MESSAGES && isOrderKind(c.kind) && c.order_number) {
+        const { personPost } = await import("./slack-channel-read")
+        const th = await personPost(channel, String(c.order_number).replace(/\D/g, "")).catch(() => null)
+        if (th) {
+          const data = { ...c.data, dashboard_only: true, thread: { channel, ts: th }, joined: "a person's post", outbox: [text, ...(c.data.outbox || [])], rendered: text, posted_at: now() }
+          await db().from(T).update({ channel, data }).eq("id", c.id)
+          return { posted: true, lines: await flushOutbox({ ...c, channel, ts: th, data }) }
+        }
+      }
+      const { caseBlocks } = await import("./slack-buttons")
+      const bl = await caseBlocks(c, text)
+      const j = await slackApi("chat.postMessage", { channel, text, ...bl, unfurl_links: false, unfurl_media: false }, true) as { ts?: string }
       if (!j.ts) throw new Error("Slack returned no message id")
-      await db().from(T).update({ channel, ts: j.ts, data: { ...c.data, rendered: text, posted_at: now() } }).eq("id", c.id)
-      c = { ...c, channel, ts: j.ts, data: { ...c.data, rendered: text, posted_at: now() } }
+      const posted = { ...c.data, rendered: text, posted_at: now(), ...(bl.blocks ? { buttons: true } : {}) }
+      await db().from(T).update({ channel, ts: j.ts, data: posted }).eq("id", c.id)
+      c = { ...c, channel, ts: j.ts, data: posted }
       const r = await flushOutbox(c)
       return { posted: true, lines: r }
     }
@@ -348,7 +371,12 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
     const text = render(c)
     let edited = false
     if (text !== c.data.rendered) {
-      await slackApi("chat.update", { channel: c.channel, ts: c.ts, text }, true)
+      const { caseBlocks } = await import("./slack-buttons")
+      // A message that had buttons gets plain text blocks once the case no longer waits for the supplier (buttons off)
+      const bl = await caseBlocks(c, text)
+      const blocks = bl.blocks || (c.data.buttons ? [{ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } }] : undefined)
+      await slackApi("chat.update", { channel: c.channel, ts: c.ts, text, ...(blocks ? { blocks } : {}) }, true)
+      if (bl.blocks && !c.data.buttons) { c = { ...c, data: { ...c.data, buttons: true } }; await db().from(T).update({ data: c.data }).eq("id", c.id) }
       await db().from(T).update({ data: { ...c.data, rendered: text } }).eq("id", c.id)
       c = { ...c, data: { ...c.data, rendered: text } }
       edited = true
@@ -380,7 +408,7 @@ async function flushOutbox(c: Case): Promise<number> {
   return sent
 }
 
-// ---- Deadlines (improvement 4 + 5 + 6): the "Days waiting" line edits itself, max 2 reminders, then Overdue ----
+// ---- Deadlines (improvement 4 + 5 + 6): the "Days waiting" line edits itself, 1 reminder, then Overdue ----
 export async function tickDeadlines(c: Case, hol: Holiday[]): Promise<Case> {
   if (c.closed_at || c.kind === "overflow" || c.kind === "list") return c
   const meta = KIND[c.kind]
@@ -462,10 +490,16 @@ const yes = (v?: string) => /^(y|yes|ja|ok|true|done)/i.test(String(v || "").tri
 const no = (v?: string) => /^(n|no|nee|false)\b/i.test(String(v || "").trim())
 
 // Internal people (Keano, customer service) vs the supplier, for the scorecard. SLACK_INTERNAL_USERS = "U…,U…"
-const INTERNAL = new Set([...(process.env.SLACK_INTERNAL_USERS || "").split(",").map((x) => x.trim()).filter(Boolean), "U0CQCVDPWTW" /* Angel */])
+export const ANGEL = "U0CQCVDPWTW" // customer service
+const INTERNAL = new Set([...(process.env.SLACK_INTERNAL_USERS || "").split(",").map((x) => x.trim()).filter(Boolean), ANGEL])
 // Record first, then switch on once the list in sync_status "slack-people" is checked
 const PEOPLE_ON = true // checked 17 Dec 2026: Celine-USAdrop (name) and Cici (other company) = supplier
 export const isInternal = (user?: string) => !!user && (INTERNAL.has(user) || (PEOPLE_ON && PEOPLE.get(user)?.side === "team"))
+// Who wrote it, as far as we KNOW (call knowPeople on the messages first). "unknown" = Slack couldn't tell us: such a
+// message is left for the next run and never read as the supplier's answer (owner, 20 Dec 2026, Slack read-back:
+// Kevin and Becky were unknown; an unknown writer used to count as the supplier).
+export const sideOf = (user?: string): "team" | "supplier" | "unknown" =>
+  !user ? "unknown" : INTERNAL.has(user) ? "team" : PEOPLE.get(user)?.side || "unknown"
 
 // Who wrote a message in a supplier chat: our team or the supplier (owner, 17 Dec 2026: the owner's own "No dont ship
 // this one!" and "Also look for a different supplier" were read as USAdrop's answers, because only Angel was known).
@@ -725,7 +759,9 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   let changed = false
   const root = msgs.find((m) => m.ts === c.ts)
   const replies = msgs.filter((m) => m.ts !== c.ts && !m.bot_id && (!m.subtype || m.subtype === "file_share" || m.subtype === "thread_broadcast") && m.user && (!c.data.read_until || Number(m.ts) > Number(c.data.read_until)))
+  let stopAt: string | null = null // first reply whose writer Slack couldn't tell us: read again next run
   for (const m of replies) {
+    if (sideOf(m.user) === "unknown") { stopAt = m.ts; break }
     const fromSupplier = !isInternal(m.user)
     const at = new Date(Number(m.ts) * 1000).toISOString()
     // Overflow thread: the reply names its order ("Order #1145: Tracking: …")
@@ -750,7 +786,7 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
     })
     changed = true
   }
-  const last = msgs.reduce((x, m) => (Number(m.ts) > Number(x) ? m.ts : x), c.data.read_until || c.ts)
+  const last = msgs.filter((m) => !stopAt || Number(m.ts) < Number(stopAt)).reduce((x, m) => (Number(m.ts) > Number(x) ? m.ts : x), c.data.read_until || c.ts)
   // ✅ on the message = solved (by a person)
   const ticked = (root?.reactions || []).some((r) => DONE.includes(r.name))
   if (ticked && !cur.closed_at) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick" }); changed = true }

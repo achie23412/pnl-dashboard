@@ -9,8 +9,8 @@ import Link from "next/link"
 import { fetchSourceProduct, listCollectionProducts } from "@/lib/competitor-scan"
 import { ImportJobActions, type ImportJob } from "@/components/ImportJobActions"
 import { PillSelect } from "@/components/PillSelect"
-import { SelectionBar } from "@/components/Section"
-import { SlidingTabs } from "@/components/motion"
+import { SelectionBar, FoldLine } from "@/components/Section"
+import { SlidingTabs, PickBox } from "@/components/motion"
 import { Button } from "@/components/ui"
 
 // Google stores only (Kopy-style relisting from Google Shopping competitors; Lumé is a Meta store)
@@ -195,7 +195,7 @@ export function KopyImporter() {
             <div className="max-h-[360px] overflow-y-auto space-y-1">
               {rows.map((r, i) => (
                 <label key={r.url} className="flex items-center gap-2 text-[11.5px] py-1" style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
-                  <input type="checkbox" checked={r.selected} disabled={r.state === "done" || (!r.title && r.state === "error")} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, selected: e.target.checked } : x)))} />
+                  <PickBox on={r.selected} disabled={r.state === "done" || (!r.title && r.state === "error")} onChange={(v) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, selected: v } : x)))} label={`Tick ${r.title || r.url}`} />
                   {r.image ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={r.image} alt="" className="w-8 h-8 rounded object-cover" />
@@ -245,8 +245,7 @@ export function KopyImporter() {
           </div>
         )}
         {jobs.some((j) => j.status === "imported") && (
-          <details className="mt-3">
-            <summary className="text-[11.5px] cursor-pointer" style={{ color: "var(--text-dim)" }}>Recently imported ({jobs.filter((j) => j.status === "imported").length})</summary>
+          <FoldLine plain className="mt-3" title="Recently imported" count={jobs.filter((j) => j.status === "imported").length}>
             <div className="mt-1 space-y-0.5">
               {jobs.filter((j) => j.status === "imported").slice(0, 50).map((j) => (
                 <div key={j.id} className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
@@ -255,7 +254,7 @@ export function KopyImporter() {
                 </div>
               ))}
             </div>
-          </details>
+          </FoldLine>
         )}
       </div>
     </>

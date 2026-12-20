@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "rea
 import { PageShell } from "@/components/PageShell"
 import SlackThreadsPanel from "@/components/SlackThreadsPanel"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
-import { More } from "@/components/Section"
+import { More, FoldLine } from "@/components/Section"
 import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import { ISSUE_STORES, ISSUE_DOMAINS, PROBLEMS, productFixes, autoFix, chartSizes, issueVariants, isOrderOos, oosStep, oosEmail, oosTemplate, hasSimilar, OOS_TEXT, OOS_UNDO, type FixState, type ProductFix, type SupplierIssue, type IssueStatus, type PhotoKind, type IssuePhoto } from "@/lib/supplier-issues"
@@ -545,7 +545,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
       {!sent && !asked && pv && (blocked || mailErr) && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>{mailErr || blocked}</div>}
       {asked && mailErr && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>{mailErr}</div>}
       {!sent && !asked && (
-        <details className="mt-1"><summary className="cursor-pointer text-[11.5px]" style={{ color: "var(--text-dim)" }}>{pv && !pv.missing.length ? "See or edit the email" : "See the email"}</summary>
+        <FoldLine plain className="mt-1" title={pv && !pv.missing.length ? "See or edit the email" : "See the email"}>
           {pv && !pv.missing.length ? (
             <div className="mt-1 space-y-1">
               <input className="w-full rounded px-2 py-1 text-[12px]" style={{ background: "rgba(0,0,0,0.25)", color: "var(--text)" }} value={subj} onChange={(e) => setSubj(e.target.value)} />
@@ -553,7 +553,7 @@ function OosBox({ it, isOwner, canEdit, send, busy, onIssue }: { it: SupplierIss
               <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>The store&apos;s inbox adds its own sign-off. Slack note in the order&apos;s thread in #usadrop-open-orders: @Angel {pv.slack_note}</div>
             </div>
           ) : <pre className="mt-1 whitespace-pre-wrap text-[11.5px] rounded p-2" style={{ background: "rgba(0,0,0,0.25)" }}>{email}</pre>}
-        </details>
+        </FoldLine>
       )}
       {(sent || asked)?.slack.replies.length ? <div className="mt-1 text-[11.5px]">{(sent || asked)!.slack.replies.map((r) => <div key={r.at}><b>Angel in Slack</b> {oosWhen(r.at)}: {r.text}</div>)}</div> : null}
       {canEdit && (
@@ -658,10 +658,8 @@ function FixButtons({ it, f, st, patch }: { it: SupplierIssue; f: ProductFix; st
         <div className="flex flex-wrap gap-x-2.5 gap-y-1">
           {sizes.ours.map((o) => (
             <label key={o} className="inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text)" }}>{o}
-              <select value={map[o] || ""} onChange={(e) => setMap((m) => ({ ...m, [o]: e.target.value }))} className="rounded px-1 py-0.5 text-[11.5px]" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text)" }}>
-                <option value="">—</option>
-                {sizes.sup.map((x) => <option key={x} value={x}>{x}</option>)}
-              </select>
+              <PillSelect value={map[o] || ""} onChange={(v) => setMap((m) => ({ ...m, [o]: v }))}
+                options={[{ value: "", label: "—" }, ...sizes.sup.map((x) => ({ value: x, label: x }))]} />
             </label>
           ))}
         </div>

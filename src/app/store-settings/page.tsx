@@ -1,6 +1,7 @@
 "use client"
 // Store Settings: switch the media buyer fee on per store from a start date.
 // No start date = no fee. From that date the fee (% of ad spend) is taken off profit everywhere.
+import { PickBox } from "@/components/motion"
 import { useEffect, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
@@ -110,7 +111,7 @@ export default function StoreSettingsPage() {
                       <td className={`${TD} whitespace-nowrap`} style={{ color: "var(--text)" }}>{storeLabel(s)}</td>
                       <td className={TD}>
                         <label className="inline-flex items-center gap-2 cursor-pointer" style={{ color: "var(--text-muted)" }}>
-                          <input type="checkbox" checked={d.on} onChange={(e) => setDraft({ ...draft, [s]: { ...d, on: e.target.checked } })} />
+                          <PickBox on={d.on} onChange={(v) => setDraft({ ...draft, [s]: { ...d, on: v } })} label={`${storeLabel(s)} on`} />
                           {d.on ? "On" : "Off"}
                         </label>
                       </td>

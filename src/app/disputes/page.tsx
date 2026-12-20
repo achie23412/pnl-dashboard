@@ -2,6 +2,7 @@
 // Disputes / Chargebacks from Shopify Payments, handled per the CS playbook (section 1.5 and E5):
 // never refund during an open chargeback; inquiry → a full refund closes it (CS Manager decides);
 // chargeback → submit evidence before the respond-by date (thread, tracking, POD, offers made).
+import { PickLine } from "@/components/motion"
 import { storeLabel } from "@/lib/constants"
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
@@ -177,7 +178,7 @@ export default function DisputesPage() {
                           {draft.decision === "fight" && (
                             <div className="grid sm:grid-cols-2 gap-1 mb-2">
                               {EVIDENCE.map((e) => (
-                                <label key={e.key} className="flex items-center gap-1.5 text-[12.5px]"><input type="checkbox" checked={!!draft.evidence[e.key]} onChange={(x) => setDraft({ ...draft, evidence: { ...draft.evidence, [e.key]: x.target.checked } })} /> {e.label}</label>
+                                <PickLine key={e.key} className="text-[12.5px]" on={!!draft.evidence[e.key]} onChange={(v) => setDraft({ ...draft, evidence: { ...draft.evidence, [e.key]: v } })}>{e.label}</PickLine>
                               ))}
                             </div>
                           )}

@@ -18,7 +18,7 @@ import { STATUS_LABEL as SEASON_LABEL, type CategorySeason } from "@/lib/season-
 import { Panel, Badge, Button, Notice, Loading, EmptyState } from "@/components/ui"
 import { FixBanner } from "@/components/FixBanner"
 import { UploadPlanner } from "@/components/UploadPlanner"
-import { SlidingTabs } from "@/components/motion"
+import { SlidingTabs, PickBox } from "@/components/motion"
 import { tidyDay } from "@/lib/tidy-number"
 
 interface Evidence {
@@ -750,7 +750,7 @@ function OpportunityCard(props: {
   return (
     <div className="glass rounded-2xl p-3">
       <div className="flex flex-wrap sm:flex-nowrap gap-3 items-start">
-        <input type="checkbox" checked={props.selected} onChange={props.onSelect} className="mt-1" disabled={!["new", "under_review", "saved", "approved"].includes(o.status)} />
+        <PickBox on={props.selected} onChange={() => props.onSelect()} className="mt-1" label={`Select ${o.title || "product"}`} disabled={!["new", "under_review", "saved", "approved"].includes(o.status)} />
         {o.image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={o.image} alt="" className="w-14 h-14 rounded-lg object-cover flex-shrink-0" style={{ background: "rgba(255,255,255,0.04)" }} />
@@ -856,12 +856,8 @@ function OpportunityCard(props: {
           <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1">
             {ADAPT_CHECKS.map((c) => (
               <label key={c.key} className="flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text)" }}>
-                <input
-                  type="checkbox"
-                  checked={!!o.adapt_checks?.[c.key]}
-                  disabled={o.status === "ready_to_publish"}
-                  onChange={(e) => patch(o.id, { adapt_checks: { [c.key]: e.target.checked } })}
-                />
+                <PickBox on={!!o.adapt_checks?.[c.key]} disabled={o.status === "ready_to_publish"} label={c.label}
+                  onChange={(v) => patch(o.id, { adapt_checks: { [c.key]: v } })} />
                 {c.label} <span style={{ color: "var(--text-dim)" }}>({c.via})</span>
               </label>
             ))}

@@ -1,5 +1,6 @@
 "use client"
 // "All keywords" tab of Find Competitors (was the Keyword Research page, merged 10 Dec 2026)
+import { PickBox } from "@/components/motion"
 import { useEffect, useState, useMemo, useCallback } from "react"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { PageShell } from "@/components/PageShell"
@@ -264,14 +265,13 @@ export function KeywordResearchView({ switcher }: { switcher: React.ReactNode })
             <thead>
               <tr style={{ color: "var(--text-dim)" }}>
                 <th className={`${TH} w-9 text-center`}>
-                  <input
-                    type="checkbox"
-                    className="cursor-pointer"
-                    style={{ accentColor: "var(--accent)", width: 13, height: 13 }}
-                    onChange={(e) => {
+                  <PickBox label="Tick the keywords on this page (max 5)"
+                    on={pageData.length > 0 && pageData.every((d) => selected.has(d.k))}
+                    mixed={pageData.some((d) => selected.has(d.k))}
+                    onChange={(v) => {
                       setSelected((prev) => {
                         const next = new Set(prev)
-                        if (e.target.checked) {
+                        if (v) {
                           for (const d of pageData) { if (next.size >= 5) break; next.add(d.k) }
                         } else {
                           for (const d of pageData) next.delete(d.k)
@@ -304,13 +304,7 @@ export function KeywordResearchView({ switcher }: { switcher: React.ReactNode })
                       className="hover:bg-white/[0.02]"
                     >
                       <td className={`${TD} text-center`}>
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggleSelect(d.k)}
-                          className="cursor-pointer"
-                          style={{ accentColor: "var(--accent)", width: 13, height: 13 }}
-                        />
+                        <PickBox on={isSelected} onChange={() => toggleSelect(d.k)} label={`Tick ${d.k}`} />
                       </td>
                       <td className={`${TD} font-medium`} style={{ color: "var(--text)" }}>{d.k}</td>
                       <td className={TD}>

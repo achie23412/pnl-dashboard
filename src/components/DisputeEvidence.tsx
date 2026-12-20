@@ -2,6 +2,7 @@
 // Evidence pack for one chargeback: what Shopify proves (payment checks, delivery, customer history),
 // the customer's CommsLayer emails, the response in the dispute-response format (or written by Claude),
 // the files to upload, a win chance, and "Save to Shopify", which fills the evidence form without submitting.
+import { FoldLine } from "@/components/Section"
 import { useState } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { Badge, Button, Notice } from "@/components/ui"
@@ -97,8 +98,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
       </div>
 
       {pack.comms.found ? (
-        <details className="mb-2 text-[12.5px]">
-          <summary className="cursor-pointer" style={{ color: "var(--text)" }}>Customer emails in CommsLayer ({pack.comms.threads.reduce((a, t) => a + t.messages.length, 0)} messages)</summary>
+        <FoldLine plain className="mb-2 text-[12.5px]" title="Customer emails in CommsLayer" count={pack.comms.threads.reduce((a, t) => a + t.messages.length, 0)}>
           {pack.comms.threads.map((t) => (
             <div key={t.url} className="mt-1.5 pl-2" style={{ borderLeft: "2px solid rgba(255,255,255,0.08)" }}>
               <a href={safeHref(t.url)} target="_blank" rel="noreferrer" className="underline text-[11.5px]" style={{ color: "#64b5ff" }}>{t.subject || "Conversation"} · {t.createdAt.slice(0, 10)}</a>
@@ -107,7 +107,7 @@ export function DisputeEvidence({ store, disputeId }: { store: string; disputeId
               ))}
             </div>
           ))}
-        </details>
+        </FoldLine>
       ) : pack.comms.note ? <div className="text-[11.5px] mb-2" style={{ color: "var(--text-dim)" }}>Customer emails: {pack.comms.note}</div> : null}
 
       <div className="flex flex-wrap items-center gap-2 mb-2">

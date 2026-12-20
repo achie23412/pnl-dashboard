@@ -3,13 +3,15 @@ import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { slackApi } from "@/lib/coach-report"
 import { channelId, TOPICS, TEAM_CHANNELS, channelName } from "@/lib/slack-channels"
+import { knowPeople, sideOf } from "@/lib/slack-cases"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 120
 
 // Read-only (owner, 17 Dec 2026: "read our slack channels, what can we improve from there"). Every supplier chat and
 // #cs-angel the bot is in: the messages of the last ?days= (default 14, max 30) with their thread replies, who wrote
-// them (team / supplier / bot) and when. Nothing is posted, edited or marked; owner only.
+// them (team / supplier / bot) and when. Nothing is posted, edited or marked; owner only. New writers are looked up
+// (users.info) and remembered in the bot's people list.
 type Msg = {
   ts: string; user?: string; bot_id?: string; subtype?: string; text?: string; reply_count?: number; thread_ts?: string
   username?: string; bot_profile?: { name?: string }; user_profile?: { display_name?: string; real_name?: string }
@@ -29,7 +31,8 @@ export async function GET(req: NextRequest) {
   const who = (m: Msg) => {
     if (m.bot_id || m.subtype === "bot_message") return { who: m.bot_profile?.name || m.username || "bot", side: "bot" }
     const p = m.user ? people.get(m.user) : undefined
-    return { who: p?.name || m.user_profile?.display_name || m.user_profile?.real_name || m.user || "?", side: p?.side || "unknown" }
+    // team / supplier as the bot itself sees it (Angel is team; new writers are looked up first, below)
+    return { who: p?.name || m.user_profile?.display_name || m.user_profile?.real_name || m.user || "?", side: sideOf(m.user) }
   }
   const row = (m: Msg) => ({ ts: m.ts, at: at(m.ts), ...who(m), subtype: m.subtype || undefined, text: (m.text || "").slice(0, 1500), files: (m.files || []).map((f) => f.name || f.filetype || "file") })
 
@@ -45,14 +48,17 @@ export async function GET(req: NextRequest) {
         cursor = j.response_metadata?.next_cursor || ""
         if (!cursor) break
       }
+      const threads = new Map<string, Msg[]>()
+      for (const m of msgs) if ((m.reply_count || 0) > 0) {
+        const r = (await slackApi("conversations.replies", { channel: id, ts: m.ts, limit: 200 }, false).catch(() => ({ messages: [] }))) as { messages?: Msg[] }
+        threads.set(m.ts, (r.messages || []).filter((x) => x.ts !== m.ts))
+      }
+      // Who wrote it: every writer is looked up first, like the bot does (owner, 20 Dec 2026: Kevin, Becky and Angel showed
+      // as "unknown" here). This can add people to the bot's list (sync_status "slack-people"); nothing is posted.
+      await knowPeople([...msgs, ...Array.from(threads.values()).flat()]).catch(() => null)
       const out = []
       for (const m of msgs.sort((a, b) => a.ts.localeCompare(b.ts))) {
-        let replies: ReturnType<typeof row>[] = []
-        if ((m.reply_count || 0) > 0) {
-          const r = (await slackApi("conversations.replies", { channel: id, ts: m.ts, limit: 200 }, false).catch(() => ({ messages: [] }))) as { messages?: Msg[] }
-          replies = (r.messages || []).filter((x) => x.ts !== m.ts).map(row)
-        }
-        out.push({ ...row(m), reply_count: m.reply_count || 0, replies })
+        out.push({ ...row(m), reply_count: m.reply_count || 0, replies: (threads.get(m.ts) || []).map(row) })
       }
       return { name, id, count: out.length, messages: out }
     } catch (e) {

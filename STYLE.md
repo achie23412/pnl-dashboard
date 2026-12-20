@@ -23,13 +23,16 @@ One look, one way of working, one voice on every page.
     same button): no sliding pill, no colour fade (owner, 20 Dec 2026). Small choices in a row = `.chip`. Product steps = `ResearchFlow`.
   - Long parts that are only needed sometimes start closed: `FoldPanel` (its own card), `FoldLine` (a line inside a card), or
     "More" in the row. Never the browser's own `<details>` triangle.
-  - Working pages (To-do, Product Launch, Product Actions) start with one blue card, `HeroCard`: a ring that fills as the day's
-    work gets done, the number that matters most, the other numbers in tiles next to it. One blue card per page, no second
-    row of `stats` under it (20 Dec 2026).
-  - Ticks: `PickBox` (square, blue) = choose this row; `CheckCircle` (round, green) = done. Never a native checkbox.
+  - Numbers at the top of a page: a row of number boxes (PageShell `stats`). Only pages where one number leads the day's
+    work show them in the one blue card, `HeroCard`: To-do, Product Launch, Product Actions, Ready for Quotation and Daily
+    Report (PageShell `hero`; `progress` adds a ring that fills as the day's work gets done). Not on every page (owner,
+    20 Dec 2026: "i dont [like] the blue boxes on all some its not neccersary"). One blue card per page, never a second row
+    of number boxes under it. Home keeps its own approved card (KPICards).
+  - Ticks: `PickBox` (square, blue) = choose this row; `PickLine` = a tick box with its text (form options);
+    `CheckCircle` (round, green) = done. Never a native checkbox, never the browser's own `<select>` (use `PillSelect`).
   - A row in a list: photo 44 px, title, small line under it, price or euros on the right, then quiet icon buttons (`.row-icon`,
     always with a `title` and `aria-label`). The same reason on many rows is said once above the list, with the number.
-  - Number cards next to each other have the same height and an icon. A long value goes in the small line, not in the big number.
+  - A long value (a reason, a name) is shown smaller in its tile by itself; keep the first number short.
   - Movement (`components/motion.tsx`) is our own code, short, and off when the device asks for less movement. No code or
     packages copied from other sites.
 
@@ -42,7 +45,7 @@ One look, one way of working, one voice on every page.
 
 ## Page layout
 - Page title = the sidebar label exactly; breadcrumb = "Section → Title" (e.g. "Finance → COGS Invoices").
-- Every page uses `PageShell` (breadcrumb, title, one-sentence description, up to 5 stat cards, optional `actions` on the right of the title).
+- Every page uses `PageShell` (breadcrumb, title, one-sentence description, its numbers as `stats` (shown in the blue card, put the most important first), optional `actions` on the right of the title).
 - Under the stats: filters in one row (`FilterBar`), then the content in `Panel`s, top to bottom in the order you work.
 - No extra wrapper boxes, no custom page padding or `max-w-7xl`. PageShell handles spacing.
 

@@ -2,6 +2,7 @@
 // Inbox Queue: live CommsLayer conversations across the stores, with the CS playbook's urgency
 // (P1/P2/P3) and the 2-hour first-reply target. CS adds notes per ticket (order, scenario, owner,
 // product complaint) that feed Quality Checks and Risky Products.
+import { PickLine } from "@/components/motion"
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { useLiveReload } from "@/lib/live"
@@ -253,7 +254,7 @@ export default function InboxQueuePage() {
                           <input value={form.product_title || ""} onChange={(e) => setForm({ ...form, product_title: e.target.value })} placeholder="Product (as on the order)" className="px-2 py-1 rounded-md text-[12.5px]" style={field} />
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <label className="flex items-center gap-1.5 text-[12.5px]"><input type="checkbox" checked={!!form.complaint} onChange={(e) => setForm({ ...form, complaint: e.target.checked })} /> Product complaint (also shows on Risky Products and Quality Checks)</label>
+                          <PickLine className="text-[12.5px]" on={!!form.complaint} onChange={(v) => setForm({ ...form, complaint: v })}>Product complaint (also shows on Risky Products and Quality Checks)</PickLine>
                           <input value={form.note || ""} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Note" className="px-2 py-1 rounded-md text-[12.5px] flex-1 min-w-[200px]" style={field} />
                           <Button size="sm" variant="primary" disabled={saving || (!!form.complaint && (!form.product_title || !(form.store || r.store)))} onClick={() => save(r)}>{saving ? "Saving…" : "Save"}</Button>
                           <Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Close</Button>

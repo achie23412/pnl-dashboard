@@ -117,3 +117,17 @@ export function requestKind(text: string): RequestKind | null {
   if (/\bchange\b|\bswap\b|\bswitch\b|\binstead\b|\bexchange\b|\bupdate\s+(?:the\s+)?(?:size|colou?r|order)\b|\bsize\s+(?:to|from)\b|\bcolou?r\s+(?:to|from)\b/.test(t)) return "Change"
   return null
 }
+
+// Does a message ask US something? Returns the asking sentence, or null (owner, 20 Dec 2026, Slack read-back: 12 supplier
+// questions waited 3–10 days for our answer: "please confirm", "can we send out size 45", "which store is it?"). A
+// question mark counts, and so do the asks the suppliers write without one. Links are no words (a 1688 link has "?" in it).
+const ASKS = /\?|\b(?:please|pls|plz|kindly)\s+(?:confirm|advise|check|let\s+(?:us|me)\s+know|reply|answer|decide)\b|\bconfirm\s+(?:please|pls)\b|\b(?:can|could|shall|should|may)\s+(?:we|i|you)\b|\b(?:would|do|did|will)\s+you\b|\bwhich\s+(?:store|size|colou?r|one|order|address)\b|\bwhat\s+(?:should|do)\s+(?:we|i)\b/i
+export function asksUs(text: string): string | null {
+  const t = String(text || "").replace(/<[^>|]+(?:\|([^>]*))?>/g, (_, label) => label || " ").replace(/https?:\/\/\S+/g, " ").replace(/&amp;/g, "&")
+  // the sentence that asks (sentences end at . ! ? ！ ？ or a new line)
+  for (const s of t.split(/(?<=[.!?！？])\s+|\n+/)) {
+    const x = s.replace(/\s+/g, " ").trim()
+    if (x.length >= 3 && ASKS.test(x) && /[a-z]/i.test(x)) return x.slice(0, 200)
+  }
+  return null
+}

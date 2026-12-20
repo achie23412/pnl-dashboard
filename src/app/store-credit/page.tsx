@@ -1,6 +1,7 @@
 "use client"
 // Customer Service → Store Credit: a log of store credits given instead of a refund.
 // Issue the credit (gift card / code) in Shopify, then log it here.
+import { LineIcon } from "@/components/icons"
 import { useCallback, useEffect, useState } from "react"
 import { safeHref } from "@/lib/safe-href"
 import { useLiveReload } from "@/lib/live"
@@ -320,7 +321,7 @@ export default function StoreCreditPage() {
                     {r.conversation_url && (
                       <a href={safeHref(r.conversation_url)} target="_blank" rel="noreferrer" className="underline text-[11.5px] mr-2" style={{ color: "var(--accent)" }}>Conversation</a>
                     )}
-                    <Button size="sm" variant="ghost" onClick={() => remove(r.id)}>Delete</Button>
+                    <button type="button" className="row-icon align-middle" data-danger onClick={() => remove(r.id)} title="Delete this store credit line" aria-label="Delete"><LineIcon name="trash" /></button>
                   </td>
                 </tr>
               ))}

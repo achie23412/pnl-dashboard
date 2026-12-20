@@ -19,6 +19,8 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   { key: "refund-check", label: "Refund check", when: "08:00", href: "/refunds", maxGapH: 26, todo: true },
   { key: "qc-check", label: "QC check", when: "every 2 h, 08:30-20:30", href: "/quality-checks", maxGapH: 14, todo: true },
   { key: "coach-report", label: "Coach report", when: "09:00-09:54", href: "/coach-report", maxGapH: 26, todo: true },
+  // Yesterday against the same weekday of the 4 weeks before (lib/unusual-check.ts), with the coach report's last runs
+  { key: "unusual", label: "Unusual yesterday (To-do)", when: "09:42", href: "/todos", maxGapH: 26, todo: true },
   { key: "price-deductions", label: "Supplier cases + USAdrop quote sheet", when: "every 2 h, 09:45-19:45", href: "/supplier-cases", maxGapH: 16, todo: true },
   { key: "competitor-visits", label: "Competitor visits", when: "every 15 min, 05:00-10:45", href: "/competitors", maxGapH: 21, todo: true },
   // Approved listings get their Shopify draft (owner, 17 Dec 2026: "do all of it")

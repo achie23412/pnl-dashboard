@@ -76,17 +76,21 @@ export function FoldPanel({ title, sub, children, className = "mb-4", open: open
   )
 }
 
-// One line inside a card that opens what is under it (was the browser's own <details> with a tiny triangle)
-export function FoldLine({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const [seen, setSeen] = useState(false) // the rows are only made once it has been opened
+// One line inside a card that opens what is under it (was the browser's own <details> with a tiny triangle).
+// `plain` = a small quiet line inside a row (no line above it); `open` + `onToggle` = the page decides.
+export function FoldLine({ title, count, children, defaultOpen = false, open: openProp, onToggle, plain, color, className = "" }: {
+  title: React.ReactNode; count?: number; children: React.ReactNode; defaultOpen?: boolean; open?: boolean; onToggle?: (open: boolean) => void; plain?: boolean; color?: string; className?: string
+}) {
+  const [own, setOwn] = useState(defaultOpen)
+  const open = openProp ?? own
+  const [seen, setSeen] = useState(open) // the rows are only made once it has been opened
   return (
-    <div className="fold-line">
-      <button type="button" onClick={() => { setSeen(true); setOpen(!open) }} aria-expanded={open}>
-        <Chevron open={open} /><span>{title}</span>
+    <div className={`fold-line ${className}`} data-plain={plain || undefined}>
+      <button type="button" onClick={() => { setSeen(true); setOwn(!open); onToggle?.(!open) }} aria-expanded={open} style={color ? { color } : undefined}>
+        <Chevron open={open} size={plain ? 12 : 14} /><span>{title}</span>
         {count !== undefined && <span className="tabular-nums" style={{ color: "var(--text-dim)" }}>{count}</span>}
       </button>
-      <Fold open={open}>{seen && <div className="pb-3">{children}</div>}</Fold>
+      <Fold open={open}>{(seen || open) && <div className={plain ? "pb-1 pt-0.5" : "pb-3"}>{children}</div>}</Fold>
     </div>
   )
 }

@@ -5,14 +5,16 @@
 // batches go here first; USAdrop (supplier login) fills in the price per item and stock; the quote sets the sale price
 // (30% COGS) and compare-at, a listing can be a Shopify draft before that (competitor's price) and may go live before the
 // quote too (owner, 17 Dec 2026); Check all quotes on Product Launch then sets the quote price.
+import { LineIcon } from "@/components/icons"
 import { storeLabel } from "@/lib/constants"
-import { More } from "@/components/Section"
+import { More, FoldLine } from "@/components/Section"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { SlidingTabs } from "@/components/motion"
+import { SlidingTabs, PickLine } from "@/components/motion"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
-import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER, StatTile } from "@/components/ui"
+import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { HeroCard } from "@/components/HeroCard"
 import { downloadXlsx, type XlsxCell, type XlsxColumn } from "@/lib/xlsx-write"
 import { readSheetFile, type SheetRows } from "@/lib/xlsx-read"
 import { QUOTE_COUNTRIES, COUNTRY_NAME, countryColumns, type QuoteCountry } from "@/lib/quote-countries"
@@ -110,9 +112,7 @@ function QuoteCell({ title, unit0, stock0, note0, extra0 = {}, open, payload, on
         <input value={unit} onChange={(e) => setUnit(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="per item" inputMode="decimal" className="w-[78px] px-2 py-1 rounded-lg text-[13px]" style={input} title={country ? `Price per item incl. shipping to ${COUNTRY_NAME[country as QuoteCountry] || country} (USD)` : undefined} />
         {country && <span className="text-[11.5px] font-semibold">to {country}</span>}
       </div>
-      <label className="flex items-center gap-1 text-[12px] whitespace-nowrap cursor-pointer">
-        <input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} /> In stock
-      </label>
+      <PickLine className="text-[12px] whitespace-nowrap" on={stock} onChange={setStock}>In stock</PickLine>
       <Button size="sm" variant={changed ? "primary" : "secondary"} disabled={busy || !changed} onClick={save}>{busy ? "Saving…" : open ? "Save quote" : "Update"}</Button>
       <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="text-[12px] hover:underline" style={{ color: "#64b5ff" }} title={`Note, prices for other countries, size chart and photos (all optional)${filled ? `: ${filled} filled in` : ""}`}>
         {more ? "Less" : filled ? `More (${filled})` : "More"}
@@ -266,10 +266,9 @@ function ExcelImport({ setMsg, onSaved }: { setMsg: (m: { tone: "success" | "err
     setBusy("")
   }
   const List = ({ title, items, color, open }: { title: string; items: string[]; color: string; open?: boolean }) => !items.length ? null : (
-    <details open={open} className="text-[12.5px]">
-      <summary className="cursor-pointer" style={{ color }}>{title} ({items.length})</summary>
+    <FoldLine plain defaultOpen={open} color={color} title={title} count={items.length}>
       <ul className="mt-1 ml-4 space-y-0.5" style={{ color: "var(--text-muted)" }}>{items.slice(0, 300).map((t, i) => <li key={i} className="break-words">{t}</li>)}</ul>
-    </details>
+    </FoldLine>
   )
   return (
     <>
@@ -349,10 +348,9 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
     <>
       {errors.map((e) => <Notice key={e} tone="warning">{e}</Notice>)}
       {/* Numbers only (owner, 17 Dec 2026): the status filter is the second pick in the filter row below */}
-      <div className="grid gap-std mb-4 grid-cols-2 lg:grid-cols-4">
-        {(["needs_quote", "has_price", "no_stock"] as const).map((s) => <StatTile key={s} title={LIVE_STATUS[s].label} value={String(n(s))} />)}
-        <StatTile title="Live products with a price" value={`${total ? Math.round((done / total) * 100) : 0}%`} sub={`${done} of ${total}`} />
-      </div>
+      <HeroCard ring={total ? done / total : 0} done={total > 0 && done === total} title="Live products that have a USAdrop price"
+        kicker="Live products with a price" value={String(done)} label={`of ${total}`}
+        tiles={(["needs_quote", "has_price", "no_stock"] as const).map((st) => ({ label: LIVE_STATUS[st].label, value: String(n(st)) }))} />
       <FilterBar right={<Button size="sm" disabled={!list.length} title={DL_TIP} onClick={() => downloadLive(list, store)}>Download Excel ({list.length})</Button>}>
         <input value={q} onChange={(e) => { setQ(e.target.value); setShown(100) }} placeholder="Search product" className="px-3 py-1.5 rounded-full text-[13px]" style={input} />
         <PillSelect value={store} onChange={(v) => { setStore(v); setShown(100) }} options={[{ value: "All", label: "All stores" }, ...STORES.map((s) => ({ value: s, label: s }))]} />
@@ -382,7 +380,7 @@ function LiveTab({ role, setMsg, onNeeds, ver, onRows }: { role: string | null; 
                       <div className="text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{r.sales_30d ? `${r.sales_30d} sale${r.sales_30d === 1 ? "" : "s"}` : "no sales"}{!supplier && r.spend_30d ? ` · €${r.spend_30d.toFixed(0)} ads` : ""} · 30d</div>
                     </td>
                     <td className={TD + " whitespace-nowrap text-[12px]"} style={{ color: "var(--text-muted)" }} title={r.quoted_at ? `Quoted ${day(r.quoted_at)}${r.quoted_by ? ` by ${r.quoted_by}` : ""}` : "Not quoted yet"}>{r.quoted_at ? day(r.quoted_at) : "–"}</td>
-                    <td className={TD}><a href={r.url} target="_blank" rel="noreferrer" className="text-[12px] hover:underline whitespace-nowrap" style={{ color: "#64b5ff" }} title={r.url}>Open ↗</a></td>
+                    <td className={TD}><a href={r.url} target="_blank" rel="noreferrer" className="row-icon" title={`Open the product page: ${r.url}`} aria-label="Open the product page"><LineIcon name="open" /></a></td>
                     <td className={TD + " font-semibold whitespace-nowrap"}>{SHIP_TO[r.store]}<div className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</div></td>
                     <td className={TD}>
                       <div className="flex items-center gap-3 min-w-[210px]">
@@ -621,10 +619,10 @@ export default function QuotationsPage() {
                     )}
                     {owner && (
                       <td className={TD}>
-                        <button className="text-[12px] underline" style={{ color: "var(--text-muted)" }} disabled={!!busy} onClick={async () => {
+                        <button type="button" className="row-icon" data-danger title="Take it off the quotation list" aria-label="Remove" disabled={!!busy} onClick={async () => {
                           if (!window.confirm(`Take "${it.title}" off the quotation list?`)) return
                           if (await post({ action: "remove", id: it.id }, "remove")) load()
-                        }}>Remove</button>
+                        }}><LineIcon name="trash" /></button>
                       </td>
                     )}
                   </tr>

@@ -15,6 +15,7 @@ import { ChangesTab } from "@/components/product-actions/ChangesTab"
 import { TrendTab } from "@/components/product-actions/TrendTab"
 import { SlidingTabs } from "@/components/motion"
 import { FoldPanel } from "@/components/Section"
+import { OPEN_HERE_EVENT } from "@/lib/command-search"
 
 type Tab = "todo" | "changes" | "products" | "trend" | "prices" | "numbers"
 const TABS: { key: Tab; label: string; sub: string }[] = [
@@ -30,9 +31,15 @@ export default function ProductActionsPage() {
   const [tab, setTab] = useState<Tab>("todo")
   const [draftingOpen, setDraftingOpen] = useState(false)
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("tab")
-    if (q === "products" || q === "numbers" || q === "todo" || q === "prices" || q === "changes" || q === "trend") setTab(q)
-    if (q === "drafting") { setTab("todo"); setDraftingOpen(true) }
+    const read = () => {
+      const q = new URLSearchParams(window.location.search).get("tab")
+      if (q === "products" || q === "numbers" || q === "todo" || q === "prices" || q === "changes" || q === "trend") setTab(q)
+      if (q === "drafting") { setTab("todo"); setDraftingOpen(true) }
+    }
+    read()
+    // The Cmd+K search opened a product while this page was already open: same page, new ?tab=
+    window.addEventListener(OPEN_HERE_EVENT, read)
+    return () => window.removeEventListener(OPEN_HERE_EVENT, read)
   }, [])
   const pick = (t: Tab) => {
     setTab(t)

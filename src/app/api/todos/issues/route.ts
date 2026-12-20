@@ -7,6 +7,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { checkChannels } from "@/lib/slack-channels"
 import { getServiceClient } from "@/lib/supabase"
 import { buildIssueTodos, type IssueInput } from "@/lib/issue-todos"
+import { loadAsks } from "@/lib/slack-asks"
+import { WEEK_TODO_HOURS } from "@/lib/cost-week-text"
+import { loadCostWeek } from "@/lib/cost-week"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -109,6 +112,21 @@ export async function GET(req: NextRequest) {
     priceSuggestions: suggestions?.suggestions || null,
     priceLadders: ladders?.ladders || null,
     usadrop: usadrop?.missing ? usadrop : null,
+    slackAsks: await loadAsks().catch(() => null),
+    overdueCases: await db.from("slack_cases").select("id,kind,supplier,store,order_number,title,opened_at,data").is("closed_at", null).eq("overdue", true).eq("status", "waiting_supplier").limit(500)
+      .then((r) => r.error ? null : ((r.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; opened_at: string; data: { posted_at?: string; base_at?: string } | null }[])
+        .map((c) => ({ id: c.id, kind: c.kind, supplier: c.supplier === "usadrop" ? "USAdrop" : "ShipGoods", store: c.store,
+          ref: c.order_number ? `#${String(c.order_number).replace(/\D/g, "")}${c.store ? ` (${c.store === "LUMEGLASSES" ? "Lumé" : c.store})` : ""}` : c.title.replace(/\s+—.*$/, "").slice(0, 60),
+          since: c.data?.posted_at || c.data?.base_at || c.opened_at })), () => null),
+    costWeekLoose: await Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
+      const st = await loadCostWeek(s)
+      return [st.current, st.previous].flatMap((x) => x?.loose || []).filter((l) => Number(l.ts) > Date.now() / 1000 - 7 * 86400).map((l) => ({ ...l, supplier: s === "usadrop" ? "USAdrop" : "ShipGoods" }))
+    })).then((x) => x.flat(), () => null),
+    costWeekQuiet: await Promise.all((["usadrop", "shipgoods"] as const).map(async (s) => {
+      const c = (await loadCostWeek(s)).current
+      if (!c || c.answered || !c.reminded_at || Date.now() - Date.parse(c.reminded_at) < WEEK_TODO_HOURS * 3600e3) return []
+      return [{ supplier: s === "usadrop" ? "USAdrop" : "ShipGoods", week: Number(c.week.split("-W")[1]), lines: c.items.length, posted: new Date(Number(c.ts) * 1000).toISOString(), link: `https://slack.com/archives/${c.channel}/p${c.ts.replace(".", "")}` }]
+    })).then((x) => x.flat(), () => null),
     waitingOnUs: waitCases.error && waitIssues.error ? null : [
       ...((waitCases.data || []) as { id: number; kind: string; supplier: string; store: string | null; order_number: string | null; title: string; status: string; data: { status_at?: string; customer_late?: string } | null; history: { at: string; text: string }[] | null; opened_at: string }[])
         .map((c) => ({ kind: "case" as const, id: c.id, supplier: c.supplier === "usadrop" ? "USAdrop" : "ShipGoods", store: c.store, ref: c.order_number ? `#${String(c.order_number).replace(/\D/g, "")}` : c.title, status: c.status, since: c.data?.status_at || [...(c.history || [])].reverse().find((h) => h.text.startsWith("status →"))?.at || c.opened_at, customer_late: !!c.data?.customer_late })),

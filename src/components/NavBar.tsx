@@ -15,6 +15,8 @@ import type { CronState } from "@/lib/cron-health"
 import { useStoreSearch } from "@/lib/use-store-search"
 import { productsFirst } from "@/lib/search-rank"
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
+import { CommandSearch, type SearchPage } from "@/components/CommandSearch"
+import { OPEN_SEARCH_EVENT } from "@/lib/command-search"
 
 // Pages re-read their saved data every 3 minutes, the same as the fastest sync (Shopify), so nothing new is missed; a save
 // in any tab still reloads at once. Was every minute (Supabase disk IO + egress over the free plan, 15 Dec 2026).
@@ -785,11 +787,13 @@ export function NavBar() {
       })
   }, [pathname])
 
+  // "/" puts the cursor in the menu's search. Cmd+K / Ctrl+K opens the search box in the middle of the screen
+  // (CommandSearch listens to it itself, owner 20 Dec 2026).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)
-      if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey))) {
+      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         openSearch()
       }
@@ -842,6 +846,10 @@ export function NavBar() {
     section,
     items: section.items.filter((i) => allowed(i.href) && matches(section, i)).map((i) => badgeMap[i.href] ? { ...i, badge: badgeMap[i.href] } : i),
   })).filter((x) => x.items.length > 0)
+  // The Cmd+K box gets the same pages, with their section and search words (owner, 20 Dec 2026)
+  const sectionName = (s: string) => s.toLowerCase().replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase())
+  const searchPages: SearchPage[] = NAV_SECTIONS.flatMap((section) =>
+    section.items.filter((i) => allowed(i.href)).map((i) => ({ href: i.href, label: i.label, section: sectionName(section.label), words: SEARCH_WORDS[i.href], icon: i.icon })))
   // Every result in the order it shows, for the arrow keys and Enter
   const pageHits = terms.length ? visibleSections.flatMap((x) => x.items.map((i) => i.href)) : []
   const orderHits = found?.orders || []
@@ -860,6 +868,8 @@ export function NavBar() {
 
   return (
     <>
+      <CommandSearch pages={searchPages} can={{ orders: allowed("/supplier-chats"), products: role === "owner" || role === "coach" }} />
+
       {/* Mobile hamburger */}
       <button
         className="fixed top-4 left-4 z-[60] w-10 h-10 rounded-full flex items-center justify-center md:hidden"
@@ -920,7 +930,7 @@ export function NavBar() {
       <div className="mx-3 h-px" style={{ background: "rgba(255,255,255,0.06)" }} />
 
       {/* Search: the box, or only its icon when the menu is folded */}
-      <button type="button" onClick={openSearch} title="Search (⌘K)" aria-label="Search" className="nav-folded-only mx-auto w-9 h-9 items-center justify-center rounded-lg hover:bg-white/[0.05]" style={{ color: "var(--accent)" }}>
+      <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_SEARCH_EVENT))} title="Search (⌘K)" aria-label="Search" className="nav-folded-only mx-auto w-9 h-9 items-center justify-center rounded-lg hover:bg-white/[0.05]" style={{ color: "var(--accent)" }}>
         <Icon size={16} d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-4.5-4.5" />
       </button>
       <div className="px-2.5 pt-2 nav-text">
@@ -941,12 +951,12 @@ export function NavBar() {
               if (e.key === "Escape") { setQuery(""); searchRef.current?.blur() }
             }}
             placeholder="Search…"
-            title="Find a page, an order number, a customer or a product"
+            title="Find a page, an order number, a customer or a product (press /)"
             aria-label="Search pages, orders, customers and products"
             className="w-full rounded-[9px] pl-7 pr-10 py-1.5 text-[13px] outline-none"
             style={{ background: "rgba(118,118,128,0.24)", border: "1px solid transparent", color: "var(--text)" }}
           />
-          {!query && <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] px-1.5 rounded pointer-events-none" style={{ background: "rgba(255,255,255,0.07)", color: "var(--text-dim)", fontFamily: "inherit" }}>⌘K</kbd>}
+          {!query && <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] px-1.5 rounded pointer-events-none" style={{ background: "rgba(255,255,255,0.07)", color: "var(--text-dim)", fontFamily: "inherit" }}>/</kbd>}
         </div>
         {searching && !query && <div className="text-[12px] px-1 pt-2" style={{ color: "var(--text-dim)" }}>Page, order number, customer or product</div>}
       </div>

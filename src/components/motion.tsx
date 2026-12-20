@@ -18,13 +18,24 @@ export function CheckCircle({ done, onClick, label, size = 20 }: { done: boolean
 }
 
 /** Square tick box to choose a row (blue). Round and green = done (CheckCircle), square and blue = chosen. */
-export function PickBox({ on, onChange, label, title, disabled }: { on: boolean; onChange: (on: boolean) => void; label: string; title?: string; disabled?: boolean }) {
+export function PickBox({ on, onChange, label, title, disabled, mixed, className }: { on: boolean; onChange: (on: boolean) => void; label: string; title?: string; disabled?: boolean; mixed?: boolean; className?: string }) {
+  // mixed = some of the rows are ticked (the "tick all" box above a list)
   return (
-    <button type="button" role="checkbox" aria-checked={on} aria-label={label} title={title} disabled={disabled} onClick={() => onChange(!on)} className="pick-box" data-on={on || undefined}>
+    <button type="button" role="checkbox" aria-checked={mixed && !on ? "mixed" : on} aria-label={label} title={title} disabled={disabled} onClick={() => onChange(!on)} className={`pick-box ${className || ""}`} data-on={on || (mixed || undefined)}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <path d="M6 12.5l4 4 8-9" pathLength={1} />
+        <path d={mixed && !on ? "M7 12h10" : "M6 12.5l4 4 8-9"} pathLength={1} />
       </svg>
     </button>
+  )
+}
+
+/** A tick box with its text next to it: a click on the text ticks it too (form options like "In stock"). */
+export function PickLine({ on, onChange, children, disabled, title, className = "" }: { on: boolean; onChange: (on: boolean) => void; children: React.ReactNode; disabled?: boolean; title?: string; className?: string }) {
+  return (
+    <label className={`inline-flex items-center gap-2 ${disabled ? "opacity-50" : "cursor-pointer"} ${className}`} title={title}>
+      <PickBox on={on} onChange={onChange} disabled={disabled} label={typeof children === "string" ? children : "Tick"} />
+      <span>{children}</span>
+    </label>
   )
 }
 

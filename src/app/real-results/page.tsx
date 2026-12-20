@@ -2,6 +2,7 @@
 // Finance → Real Results: the Ascend "Real Result Sheet" in the dashboard. One month at a time:
 // income per store, every real bill sorted into its department, the result, the split vs the
 // target model, ROAS and the goals loop (last month's goals → did we fix it → next month's goals).
+import { PickBox } from "@/components/motion"
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { STOPPED_STORES } from "@/lib/constants"
@@ -393,7 +394,7 @@ function BillRow({ line, auto, shown, dash, onChange, onDelete, disabled }: { li
         {line.note && <div className="text-[11.5px] mt-0.5" style={{ color: "var(--text-dim)" }}>{line.note}</div>}
         {line.auto && (
           <label className="flex items-center gap-1.5 mt-1 text-[11.5px] cursor-pointer whitespace-nowrap" style={{ color: "var(--text-muted)" }} title={`From ${AUTO_LABEL[line.auto]}`}>
-            <input type="checkbox" disabled={disabled} checked={!!line.useAuto} onChange={(e) => onChange({ ...line, useAuto: e.target.checked })} />
+            <PickBox disabled={disabled} on={!!line.useAuto} onChange={(v) => onChange({ ...line, useAuto: v })} label="Use the dashboard number" />
             Use dashboard: {dash !== null ? `€${dash.toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "–"}
           </label>
         )}

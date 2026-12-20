@@ -16,6 +16,7 @@ export async function middleware(req: NextRequest) {
     cronRoute ||
     // Slack's event calls: the route checks Slack's signature (SLACK_SIGNING_SECRET) itself
     (pathname === "/api/slack/events" && req.method === "POST") ||
+    (pathname === "/api/slack/interact" && req.method === "POST") || // Slack buttons; checked with SLACK_SIGNING_SECRET
     pathname.startsWith("/api/auth") ||
     pathname === "/login" ||
     pathname.startsWith("/_next") ||

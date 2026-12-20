@@ -377,8 +377,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
               {g.where && <span className="shrink-0 text-[12px]" style={{ color: "var(--text-dim)" }}>{g.where}</span>}
             </span>
           </button>
-          {href && !g.done && (
-            <Button size="sm" variant={isOpen ? "primary" : "ghost"} href={href}>Fix →</Button>
+          {/* A group of Slack questions: each question has its own Open in Slack, so none on the group */}
+          {href && !g.done && !(many && /^https?:/.test(href)) && (
+            <Button size="sm" variant={isOpen ? "primary" : "ghost"} href={href}>{/^https?:/.test(href) ? "Open in Slack ↗" : "Fix →"}</Button>
           )}
         </div>
         <Fold open={isOpen}>
@@ -395,7 +396,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
                       <span className="flex-1 truncate" style={{ textDecoration: i.done ? "line-through" : undefined }} title={i.why || undefined}>
                         {itemTitle(i)}
                       </span>
-                      {h && !i.done && <Link href={h} className="text-[12px] font-medium shrink-0" style={{ color: "#64b5ff" }}>Fix →</Link>}
+                      {h && !i.done && (/^https?:/.test(h)
+                        ? <a href={h} target="_blank" rel="noopener noreferrer" className="text-[12px] font-medium shrink-0" style={{ color: "#64b5ff" }}>Open in Slack ↗</a>
+                        : <Link href={h} className="text-[12px] font-medium shrink-0" style={{ color: "#64b5ff" }}>Fix →</Link>)}
                     </div>
                   )
                 })}

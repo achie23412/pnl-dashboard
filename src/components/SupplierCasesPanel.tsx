@@ -2,10 +2,11 @@
 // Supplier cases (slack-workflows.md): one case = one message in the supplier's Slack chat, edited in place. Customer
 // service and Keano work here with buttons only (never a Slack format). Sections: what needs us, Overdue at supplier,
 // waiting on the supplier, scorecard, holidays, announcements, the Slack pause switch.
+import { PillSelect } from "@/components/PillSelect"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button, Badge } from "@/components/ui"
 import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
-import { SlidingTabs } from "@/components/motion"
+import { SlidingTabs, PickLine } from "@/components/motion"
 import { tidyDay } from "@/lib/tidy-number"
 
 const STORES = Object.keys(SHOPIFY_STORES).filter((s) => !STOPPED_STORES[s])
@@ -14,12 +15,12 @@ type Field = { k: string; v: string }
 type Case = {
   id: number; kind: string; key: string; supplier: "usadrop" | "shipgoods"; store: string | null; order_number: string | null; title: string
   fields: Field[]; status: string; channel: string | null; ts: string | null; opened_at: string; reminders: number; overdue: boolean; needs_look: boolean
-  closed_at: string | null; data: Record<string, unknown> & { note?: string; email?: string; phone?: string; links?: Record<string, string>; offer?: { next?: string } }
+  closed_at: string | null; data: Record<string, unknown> & { note?: string; email?: string; phone?: string; links?: Record<string, string>; offer?: { next?: string }; ai?: { meaning: string; preview: string | null; msg: string; decided?: string } }
   history: { at: string; by: string; text: string }[]
 }
 type Score = { supplier: string; kind: string; cases: number; answered: number; on_time: number; median_hours: number | null }
 type Holiday = { supplier: string; from: string; to: string; note: string }
-type Resp = { role?: string; paused: boolean; open: Case[]; closed: Case[]; scorecard: Score[]; holidays: Holiday[]; labels: Record<string, string>; error?: string }
+type Resp = { role?: string; paused: boolean; buttons?: { on: boolean; clicks: { at: string; side: string; action: string }[] } | null; open: Case[]; closed: Case[]; scorecard: Score[]; holidays: Holiday[]; labels: Record<string, string>; error?: string }
 
 const SUP: Record<string, string> = { usadrop: "USAdrop", shipgoods: "ShipGoods", all: "Both" }
 const KIND: Record<string, string> = { not_shipped: "Not shipped", stuck: "Tracking / delivery", address: "Address", change: "Change / cancel", qc: "Quality check", bad_item: "Bad item", sizing: "Sizing", price: "Price", quote: "Quotes", credits: "Credits", cost: "Price list", question: "Question", announcement: "Announcement" }
@@ -104,6 +105,13 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
         <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }} title="Order problems are lines in one daily list per chat; product questions are one message each. Use the buttons here; the supplier answers in Slack with short words (shipped + tracking, will resend, lost, done).">One case per order or product question</div>
         {r && !cs && (
           <span className="ml-auto inline-flex items-center gap-2">
+            {r.buttons && (
+              <Button size="sm" variant="ghost" disabled={!!busy}
+                title={`Buttons "Shipped", "Out of stock", "Need info" under new order messages in Slack. First turn on Interactivity in the Slack app (Request URL: ${typeof window !== "undefined" ? window.location.origin : ""}/api/slack/interact).${r.buttons.clicks.length ? ` Last clicks: ${r.buttons.clicks.map((k) => `${k.action.replace("case_", "")} by ${k.side}`).join(", ")}` : " No clicks yet."}`}
+                onClick={() => { if (!r.buttons!.on && !confirm("Turn Slack buttons on? Only after Interactivity is on in the Slack app. New order messages get Shipped / Out of stock / Need info.")) return; act({ action: "buttons", on: !r.buttons!.on }, "buttons") }}>
+                Slack buttons: {r.buttons.on ? "on" : "off"}
+              </Button>
+            )}
             <Badge tone={r.paused ? "amber" : "green"}>{r.paused ? "Slack posting paused" : "Slack posting on"}</Badge>
             <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => { if (r.paused && !confirm("Turn Slack posting on? Today's lists and waiting messages are posted.")) return; act({ action: "pause", on: !r.paused }, "pause") }}>{r.paused ? "Turn on" : "Pause"}</Button>
           </span>
@@ -137,6 +145,19 @@ export default function SupplierCasesPanel({ cs: csProp = false }: { cs?: boolea
                   {c.kind === "address" && c.data.email && <span><span style={{ color: "var(--text-dim)" }}>Email (dashboard only):</span> {String(c.data.email)}</span>}
                 </div>
                 {c.history.length > 1 && <div className="mt-1 text-[11.5px] [overflow-wrap:anywhere]" style={{ color: "var(--text-dim)" }}>Last: {c.history[c.history.length - 1].by}: {c.history[c.history.length - 1].text.slice(0, 200)}</div>}
+                {c.data.ai && !c.data.ai.decided && !c.closed_at && (
+                  // Claude's reading of an answer the word list missed (ai-read.ts): nothing changes before Right / Wrong
+                  <div className="mt-2 callout text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1.5 [overflow-wrap:anywhere]" title={`The supplier wrote: ${c.data.ai.msg}`}>
+                    <span className="min-w-0 flex-1" style={{ color: "var(--text-muted)" }}>
+                      <span style={{ color: "var(--text-dim)" }}>Claude reads:</span> <span style={{ color: "var(--text)" }}>{c.data.ai.meaning}</span>
+                      {c.data.ai.preview && <> <span style={{ color: "var(--text-dim)" }}>· Right sets</span> {c.data.ai.preview}</>}
+                    </span>
+                    <span className="flex gap-1.5 shrink-0">
+                      <Button size="sm" variant="primary" disabled={!!busy} onClick={() => act({ action: "ai_right", id: c.id }, `ai${c.id}`)}>Right</Button>
+                      <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act({ action: "ai_wrong", id: c.id }, `ai${c.id}`)}>Wrong</Button>
+                    </span>
+                  </div>
+                )}
                 <div className="mt-2 flex flex-wrap items-end gap-1.5">{buttons(c)}</div>
               </div>
             ))}
@@ -172,9 +193,9 @@ function Extras({ r, act, busy }: { r: Resp; act: (b: Record<string, unknown>, l
       <div>
         <div className="text-[13.5px] font-medium mb-2" style={{ color: "var(--text)" }}>Change or cancel an order</div>
         <div className="flex flex-wrap gap-1.5 items-center">
-          <select value={ch.store} onChange={(e) => setCh((p) => ({ ...p, store: e.target.value }))} className="rounded-full px-2.5 py-1 text-[12px]" style={FIELD}>{STORES.map((s) => <option key={s} value={s}>{s === "LUMEGLASSES" ? "Lumé" : s}</option>)}</select>
+          <PillSelect value={ch.store} onChange={(v) => setCh((p) => ({ ...p, store: v }))} options={STORES.map((s) => ({ value: s, label: s === "LUMEGLASSES" ? "Lumé" : s }))} />
           {inp("order_number", "Order #", "w-24", ch, setCh)}
-          <select value={ch.request} onChange={(e) => setCh((p) => ({ ...p, request: e.target.value }))} className="rounded-full px-2.5 py-1 text-[12px]" style={FIELD}><option>Cancel</option><option>Change</option></select>
+          <PillSelect value={ch.request} onChange={(v) => setCh((p) => ({ ...p, request: v }))} options={[{ value: "Cancel", label: "Cancel" }, { value: "Change", label: "Change" }]} />
           {inp("details", ch.request === "Change" ? "What changes (size M instead of L)" : "Reason (optional)", "w-56", ch, setCh)}
           <Button size="sm" variant="primary" disabled={!!busy} onClick={() => act({ action: "change", ...ch }, "change")}>Send to supplier</Button>
         </div>
@@ -182,10 +203,10 @@ function Extras({ r, act, busy }: { r: Resp; act: (b: Record<string, unknown>, l
       <div>
         <div className="text-[13.5px] font-medium mb-2" style={{ color: "var(--text)" }}>Announcement or holiday</div>
         <div className="flex flex-wrap gap-1.5 items-center">
-          <select value={f.supplier} onChange={(e) => setF((p) => ({ ...p, supplier: e.target.value }))} className="rounded-full px-2.5 py-1 text-[12px]" style={FIELD}><option value="all">Both</option><option value="usadrop">USAdrop</option><option value="shipgoods">ShipGoods</option></select>
+          <PillSelect value={f.supplier} onChange={(v) => setF((p) => ({ ...p, supplier: v }))} options={[{ value: "all", label: "Both" }, { value: "usadrop", label: "USAdrop" }, { value: "shipgoods", label: "ShipGoods" }]} />
           {inp("what", "What changes", "w-56")}
           {inp("from", "From (2026-02-10)", "w-32")}{inp("to", "To", "w-28")}
-          <label className="text-[12px] inline-flex items-center gap-1" style={{ color: "var(--text-muted)" }}><input type="checkbox" checked={f.holiday === "1"} onChange={(e) => setF((p) => ({ ...p, holiday: e.target.checked ? "1" : "" }))} />Holiday (pauses deadlines)</label>
+          <PickLine className="text-[12px]" on={f.holiday === "1"} onChange={(v) => setF((p) => ({ ...p, holiday: v ? "1" : "" }))}><span style={{ color: "var(--text-muted)" }}>Holiday (pauses deadlines)</span></PickLine>
           <Button size="sm" variant="primary" disabled={!!busy} onClick={() => act({ action: "announcement", ...f, holiday: f.holiday === "1" }, "announce")}>Post</Button>
         </div>
         {r.holidays.map((h, i) => (

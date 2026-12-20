@@ -11,6 +11,7 @@
 //   Then on the server (the page can be closed): every listing written, GMC-checked and approved, which makes the
 //   Shopify DRAFT (price, sizes, size chart, collections); USAdrop's quote sheet gets every product waiting for a quote.
 // Nothing goes live here: the store cards below put them live, 10 a day per store.
+import { FoldLine } from "@/components/Section"
 import { storeLabel } from "@/lib/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { pickChecked, spreadOver, publishDates, PLANNER_STORES, PUBLISH_PER_DAY, PIPELINE, type PlannerOpp } from "@/components/UploadPlanner"
@@ -250,15 +251,14 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
               })}
             </div>
           {problems.length > 0 && (
-            <details className="mt-2">
-              <summary className="cursor-pointer text-[12px]" style={{ color: "#ff9f0a" }}>{problems.length} need{problems.length === 1 ? "s" : ""} a look</summary>
+            <FoldLine plain className="mt-2" color="#ff9f0a" title={`${problems.length} need${problems.length === 1 ? "s" : ""} a look`}>
               <div className="mt-1 space-y-0.5 text-[12px]">
                 {problems.map((i) => (
                   <div key={`${i.store}|${i.opp_id}`}><span style={{ color: "var(--text-dim)" }}>{storeLabel(i.store)} · </span>{i.title.slice(0, 70)}: <span style={{ color: i.state === "error" ? "#ff453a" : "#facc15" }}>{i.note || i.state}</span>
                     {i.state === "needs_check" && <a href="/product-importer" className="ml-1" style={{ color: "#64b5ff" }}>open →</a>}</div>
                 ))}
               </div>
-            </details>
+            </FoldLine>
           )}
           </div>
         )

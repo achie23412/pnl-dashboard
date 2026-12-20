@@ -1,6 +1,7 @@
 "use client"
 // Risky Products → refund rate per product: refunded orders ÷ orders (last 30 days and all-time),
 // reasons and net refund loss (refund + COGS not recovered), sorted by net loss.
+import { PickLine } from "@/components/motion"
 import { storeLabel } from "@/lib/constants"
 import { useEffect, useState } from "react"
 import { useLiveReload } from "@/lib/live"
@@ -55,9 +56,7 @@ export function RefundRatePanel({ fStore }: { fStore: FilterValue }) {
       pad={false}
       className="mb-4"
       right={
-        <label className="inline-flex items-center gap-1.5 text-[11.5px] cursor-pointer" style={{ color: "var(--text-muted)" }}>
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show all products with refunds
-        </label>
+        <PickLine className="text-[11.5px]" on={all} onChange={setAll}><span style={{ color: "var(--text-muted)" }}>Show all products with refunds</span></PickLine>
       }
     >
       {shown.length === 0 ? (

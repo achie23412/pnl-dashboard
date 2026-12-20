@@ -2,6 +2,7 @@
 import { SafeBoundary } from "@/components/SafeBoundary"
 import { PageGuide } from "@/components/PageGuide"
 import { StatTile, DeltaPill } from "@/components/ui"
+import { HeroCard, heroTone } from "@/components/HeroCard"
 import { More } from "@/components/Section"
 import { Fragment, createContext, useContext, type CSSProperties } from "react"
 
@@ -19,8 +20,20 @@ interface StatCard {
   delta?: { pct: number; good: boolean } | null // green/red % pill vs the previous period
 }
 
-function StatRow({ stats }: { stats?: StatCard[] }) {
+// The page's numbers. Normally a row of number boxes. Only pages where one number leads the day's work show them in the one
+// blue card (`hero`, or `progress` for a ring): the first number is the big one, the rest sit in tiles next to it
+// (owner, 20 Dec 2026: "i dont [like] the blue boxes on all some its not neccersary").
+function StatRow({ stats, progress, hero }: { stats?: StatCard[]; progress?: Progress; hero?: boolean }) {
   if (!stats?.length) return null
+  if (hero || progress) {
+    const [main, ...rest] = stats
+    const pill = (s: StatCard) => s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} onHero /> : undefined
+    return (
+      <HeroCard kicker={main.label} value={main.value} note={main.sub} tone={heroTone(main.color)}
+        ring={progress?.value} done={progress?.done} title={progress?.title}
+        tiles={rest.map((s) => ({ label: s.label, value: s.value, sub: s.sub, tone: heroTone(s.color), delta: pill(s), onClick: s.onClick, active: s.active }))} />
+    )
+  }
   const tile = (s: StatCard) => <StatTile title={s.label} value={s.value} valueColor={s.color} sub={s.sub} delta={s.delta && isFinite(s.delta.pct) ? <DeltaPill pct={s.delta.pct} good={s.delta.good} /> : undefined} />
   return (
     <div className="grid gap-std mb-4 stat-grid-wide" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", "--per-row": stats.length <= 5 ? stats.length : Math.min(5, Math.ceil(stats.length / 2)) } as CSSProperties}>
@@ -32,24 +45,29 @@ function StatRow({ stats }: { stats?: StatCard[] }) {
   )
 }
 
+// A ring around the big number: how much of the day's job is done (0 to 1)
+interface Progress { value: number; title?: string; done?: boolean }
+
 interface PageShellProps {
   title: string
   breadcrumb: string
   description?: string
   stats?: StatCard[]
+  progress?: Progress
+  hero?: boolean // show the numbers in the blue card (only pages where one number leads the day's work)
   filters?: boolean // unused: pages put their own filters in a FilterBar
   actions?: React.ReactNode // buttons/pickers on the right of the title
   children?: React.ReactNode
 }
 
-export function PageShell({ title, breadcrumb, description, stats, actions, children }: PageShellProps) {
+export function PageShell({ title, breadcrumb, description, stats, progress, hero, actions, children }: PageShellProps) {
   const embedded = useContext(EmbeddedShell)
   if (embedded) {
     return (
       <div>
         {actions && <div className="flex flex-wrap items-center justify-end gap-2 mb-3">{actions}</div>}
         {description && <More label="More detail" className="mb-3">{description}</More>}
-        <StatRow stats={stats} />
+        <StatRow stats={stats} progress={progress} hero={hero} />
         <div className="page-body"><SafeBoundary label={title}>{children}</SafeBoundary></div>
       </div>
     )
@@ -72,8 +90,8 @@ export function PageShell({ title, breadcrumb, description, stats, actions, chil
       {/* Owner, 17 Dec 2026 ("to many text"): the page's explanation opens with "How to use this page", not on the page */}
       <PageGuide description={description} />
 
-      {/* Stats row — 2 cols on phone, 3 on tablet, full row on desktop */}
-      <StatRow stats={stats} />
+      {/* The page's numbers: number boxes, or the blue card on pages with `hero` */}
+      <StatRow stats={stats} progress={progress} hero={hero} />
 
       {/* Content: pages put their own Panels here; placeholder pages get one box. */}
       {children ? (

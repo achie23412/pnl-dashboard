@@ -457,7 +457,12 @@ th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
 
 /* Numbers next to the big one on the blue card (HeroCard) */
 .hero-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); flex: 1 1 420px; min-width: 0; }
+/* Wide screens: more than 5 tiles split evenly over two rows (never one alone on a row) */
+@media (min-width: 1100px) { .hero-tiles { grid-template-columns: repeat(var(--tiles, 4), minmax(0, 1fr)); } }
 .hero-tile { padding: 13px 16px; border-radius: 18px; background: rgba(255, 255, 255, 0.42); min-width: 0; }
+button.hero-tile { transition: background 0.15s; }
+button.hero-tile:hover { background: rgba(255, 255, 255, 0.6); }
+.hero-tile[data-active] { background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 2px #0a5fd0 inset; }
 @media (max-width: 767px) {
   .hero-tiles { grid-template-columns: 1fr 1fr; flex-basis: 100%; }
   .hero-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
@@ -479,6 +484,8 @@ th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
 .fold-line { border-top: 1px solid var(--border); }
 .fold-line > button { width: 100%; min-height: 42px; display: flex; align-items: center; gap: 8px; text-align: left; font-size: 13px; color: var(--text-muted); }
 .fold-line > button:hover { color: var(--text); }
+.fold-line[data-plain] { border-top: 0; }
+.fold-line[data-plain] > button { min-height: 26px; width: auto; gap: 5px; font-size: 12px; color: var(--text-dim); }
 
 /* Quiet round button with only an icon, at the end of a row */
 .row-icon { flex-shrink: 0; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: var(--text-dim); }

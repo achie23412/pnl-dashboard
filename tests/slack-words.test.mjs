@@ -103,3 +103,26 @@ test("one best-seller check per product ('Semi' and 'Semi.' were two checks)", (
   assert.ok(a.some((k) => c.includes(k)), "same Shopify product id")
   assert.ok(!productKeys("LUMEGLASSES", "Semi 2", null).some((k) => b.includes(k)))
 })
+
+test("asks us something: supplier questions that waited days for our answer (Slack read-back, 20 Dec 2026)", async () => {
+  const { asksUs } = await import("../src/lib/slack-words.ts")
+  for (const t of [
+    "This doesn't have an S size, can we send out an M size",
+    "It's out of stock. This is the closest similar style we could find—please confirm. <https://detail.1688.com/offer/123.html?spm=a|link>",
+    "out of shock pls confirm similar product",
+    "Would you like to use another color, or contact the customer to decide?",
+    "Hi <@U123>, Could you double-check the store? I couldn't find this order number under that store",
+    "Hi <@U123>, Which store is it? It might not be fulfilled by us.",
+    "Should we cancel the order?",
+    "Hello friend, the maximum size for this shoe is size 46, not size 48. Can we remove it? Please take a look, thank you",
+    "Hi, may I ask if the escalation of the orders will be send in the other chat?",
+  ]) assert.ok(asksUs(t), t)
+  for (const t of [
+    "Hello friend， will ship today and tomorrow！",
+    "shipped UL123456789CN",
+    "done",
+    "Tracking: YT2412345678901234 <https://t.17track.net/en#nums=YT2412345678901234|17track>",
+    "#51124 Susan & Allen Men's Burnished Retro Sneakers - Blue / US 10",
+    "price 19.44",
+  ]) assert.equal(asksUs(t), null, t)
+})

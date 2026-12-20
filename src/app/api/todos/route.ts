@@ -12,6 +12,7 @@ import { dropStopped } from "@/lib/constants"
 import { coachParts, readLog } from "@/lib/coach-report-send"
 import { cronHealth } from "@/lib/cron-health"
 import { launchStatus } from "@/lib/launch-reminder"
+import { unusualTodos } from "@/lib/unusual"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -134,6 +135,8 @@ export async function GET() {
   })
 
   const rows = todos.data || []
+  // Unusual yesterday (lib/unusual.ts): the lines the morning check saved, with a link to that day's Daily Report
+  auto.push(...unusualTodos(rows, today))
   const doneKeys = new Set(rows.filter((t) => t.source === "auto" && t.done).map((t) => t.auto_key))
   // "Search 5 keywords" ticks itself off once 5 searches are logged today
   if (rows.filter((t) => String(t.auto_key || "").startsWith(`finder-search:${today}:`)).length >= 5) doneKeys.add(`finder-search-5:${today}`)

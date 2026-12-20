@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
+import type { AiRead } from "@/lib/ai-read"
+import { loadButtons, saveButtons } from "@/lib/slack-buttons"
 import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
 import { slackPaused, setSlackPaused } from "@/lib/coach-report"
@@ -36,6 +38,7 @@ export async function GET() {
   return NextResponse.json({
     role,
     paused: await slackPaused(),
+    buttons: await loadButtons().then((b) => ({ on: !!b.on, clicks: (b.clicks || []).slice(-5) }), () => null),
     open: ((open.data || []) as Case[]).map(slim),
     closed: ((closed.data || []) as Case[]).map(slim),
     scorecard: role === "cs" ? [] : await scorecard(30).catch(() => []),
@@ -73,6 +76,17 @@ const money = (n: number) => `$${n.toFixed(2)}`
 
 async function act(b: Body, by: string): Promise<Record<string, unknown>> {
   switch (b.action) {
+    // ---- Claude's reading of a supplier answer (ai-read.ts): Right applies it, Wrong drops it ----
+    case "ai_right":
+    case "ai_wrong": {
+      const c = await one(b.id)
+      const ai = c.data.ai as AiRead | undefined
+      if (!ai || ai.decided) throw new Error("No open suggestion on this case")
+      const decided = { ...ai, decided: b.action === "ai_right" ? "right" as const : "wrong" as const, decided_at: new Date().toISOString() }
+      if (b.action === "ai_wrong") return { case: await patchCase(c, { data: { ai: decided }, log: `Claude's reading marked wrong: ${ai.meaning}`, by }) }
+      // The same change a normal answer makes; no change → just read (the meaning goes in the history)
+      return { case: await patchCase(c, { ...(ai.patch || {}), data: { ...(ai.patch?.data || {}), ai: decided }, needs_look: false, log: `read by Claude, confirmed by ${by}: ${ai.meaning}`, by }) }
+    }
     // ---- address errors (W3) ----
     case "emailed": {
       const c = await one(b.id)
@@ -215,6 +229,12 @@ async function act(b: Body, by: string): Promise<Record<string, unknown>> {
     // ---- the pause switch (Slack posting on/off; the table keeps everything meanwhile) ----
     case "pause": {
       await setSlackPaused(!!b.on)
+      return {}
+    }
+    // Buttons under order messages in Slack (slack-buttons.ts); needs Interactivity on in the Slack app first
+    case "buttons": {
+      const st = await loadButtons()
+      await saveButtons({ ...st, on: !!b.on })
       return {}
     }
     default: throw new Error(`Unknown action: ${b.action}`)

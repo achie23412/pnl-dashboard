@@ -37,9 +37,10 @@ const AREA: [RegExp, TodoArea][] = [
   [/^\/(product-actions|price-ladder|product-launch|gmc-health|risky-products|opportunities|product-importer|quotations)/, "products"],
 ]
 export function todoArea(m: MustDo): TodoArea {
-  if (/^(below-be|roas-drop|winners|exclusions|simo-midnight):/.test(m.key)) return "ads"
+  if (/^(below-be|roas-drop|winners|exclusions|simo-midnight|unusual):/.test(m.key)) return "ads"
   if (/^(automation|refresh-errors|refresh-stale|cvr-tokens|coach-report)/.test(m.key)) return "system"
   if (m.key.startsWith("cal:")) return "season"
+  if (/^issue:(slack-ask|cost-week-loose)/.test(m.key)) return "customers" // Slack questions: with Supplier chats
   return AREA.find(([re]) => m.href && re.test(m.href))?.[1] || "system"
 }
 
@@ -51,6 +52,8 @@ function whereOf(items: MustDo[]): string {
   const stores = Array.from(new Set(items.flatMap((i) => (i.store ? i.store.split(", ").map((s) => STORE_SHORT[s] || s) : []))))
   if (stores.length) return stores.join(" · ")
   const f = items[0]
+  // Slack lines: the chat names, not "Open in Slack" (that's already the button)
+  if (/^https?:/.test(f.href || "")) return Array.from(new Set(items.map((i) => (i.source.match(/#[\w-]+/) || [""])[0]).filter(Boolean))).reduce((t, c, i, all) => (i ? t : all.length > 1 ? `${c} +${all.length - 1}` : c), "")
   return (f.hrefLabel?.split("→")[0] || f.source.split(/[:(,]/)[0]).trim()
 }
 
@@ -130,6 +133,7 @@ export function todoPageCounts(items: MustDo[]): Record<string, number> {
 // The "Fix →" link of a must-do: its page, with the problem passed along so the page can show it. Pages filter on
 // fix_store, so a to-do for several stores sends none.
 export function todoFixHref(m: { href: string | null; title: string; why: string; fix: string; source: string; store?: string }): string | null {
+  if (m.href && /^https?:/.test(m.href)) return m.href // a Slack thread: opened as it is
   return m.href
     ? `${m.href}${m.href.includes("?") ? "&" : "?"}fix_title=${encodeURIComponent(m.title)}&fix_why=${encodeURIComponent(m.why)}&fix_action=${encodeURIComponent(m.fix)}&fix_source=${encodeURIComponent(m.source)}${m.store && !m.store.includes(", ") ? `&fix_store=${encodeURIComponent(m.store)}` : ""}`
     : null

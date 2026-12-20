@@ -29,6 +29,13 @@ export type IssueInput = {
   priceSuggestions?: { store: string; product_name: string; priority: string; cooldown_until: string | null }[] | null
   priceLadders?: { store: string; product_name: string; status: string; can_advance: boolean; is_last?: boolean }[] | null
   // Open supplier cases and USAdrop Issues that wait on us (owner, 17 Dec 2026, Slack findings 5 and 8)
+  // Supplier cases past their deadline after the one reminder (slack-cases.ts tickDeadlines, owner 20 Dec 2026)
+  overdueCases?: { id: number; kind: string; supplier: string; store: string | null; ref: string; since: string }[] | null
+  // Answers in the weekly HIGH COST thread without line numbers (cost-week.ts)
+  costWeekLoose?: { supplier: string; ts: string; text: string; link: string }[] | null
+  costWeekQuiet?: { supplier: string; week: number; lines: number; posted: string; link: string }[] | null
+  // Questions in Slack that wait for our answer (slack-asks.ts): supplier 12 h, Angel in #cs-angel 24 h
+  slackAsks?: { key: string; chat: string; at: string; link: string; from: string; text: string; forWho: string }[] | null
   waitingOnUs?: { kind: "case" | "issue"; id: number; supplier: string; store: string | null; ref: string; status: string; since: string; customer_late?: boolean }[] | null
   usadrop?: {
     sheet: string | null; missing: { store: string; handle: string; title: string; variant: string; qty: number }[]
@@ -560,6 +567,72 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       fix: `Answer each one today: ${issues.length ? `${plural(issues.length, "question")} on USAdrop Issues (Waiting on Keano)` : ""}${issues.length && issues.length < xs.length ? ", and " : ""}${issues.length < xs.length ? `${plural(xs.length - issues.length, "case")} in Supplier chats (waiting for Keano)` : ""}. One clear answer per item, in its own thread.`,
       href: issues.length ? "/supplier-issues" : "/supplier-chats",
       hrefLabel: issues.length ? "USAdrop Issues" : "Supplier chats",
+    })
+  }
+
+  // ---- The supplier didn't answer after the one reminder (owner, 20 Dec 2026): one line per case for Keano ----
+  const WHAT: Record<string, string> = {
+    not_shipped: "not-shipped order", order_quote: "order quote", stuck: "stuck parcel", address: "address problem", change: "order change",
+    qc: "best seller check", bad_item: "bad item", sizing: "sizing question", price: "price request", quote: "quote request", credits: "credit", question: "question",
+  }
+  for (const c of input.overdueCases || []) {
+    if (!WHAT[c.kind]) continue // HIGH COST lines come back in the weekly message instead
+    const days = Math.max(1, Math.floor((Date.now() - Date.parse(c.since)) / 86_400_000))
+    out.push({
+      key: `issue:overdue-${c.supplier.toLowerCase()}:${hash(`case${c.id}`)}`,
+      title: `${c.supplier} hasn't answered the ${WHAT[c.kind]} for ${c.ref} in ${plural(days, "day")}`,
+      why: `Past its deadline after the one reminder in Slack. The bot doesn't remind again.`,
+      source: "Supplier chats: overdue",
+      priority: "high",
+      fix: `Chase ${c.supplier} yourself (a message or a call), or decide without them. Ticked off here = done for this case.`,
+      href: "/supplier-chats",
+      hrefLabel: "Supplier chats",
+      group: `# ${c.supplier} cases with no answer`,
+    })
+  }
+  // ---- The weekly HIGH COST list got no answer, also not after its one "Still waiting" (cost-week.ts) ----
+  for (const q of input.costWeekQuiet || []) {
+    const days = Math.max(1, Math.floor((Date.now() - Date.parse(q.posted)) / 86_400_000))
+    out.push({
+      key: `issue:cost-week-quiet:${hash(`${q.supplier}${q.week}`)}`,
+      title: `${q.supplier} hasn't answered the HIGH COST list for week ${q.week} in ${plural(days, "day")}`,
+      why: `${plural(q.lines, "product")} on the list, one reminder sent in the thread.`,
+      source: "Slack: weekly HIGH COST",
+      priority: "high",
+      fix: `Chase ${q.supplier} yourself (a message or a call). The open lines come back on next Monday's list by themselves.`,
+      href: q.link,
+      hrefLabel: "Open in Slack",
+    })
+  }
+  // ---- An answer in the weekly HIGH COST thread without line numbers: it can't go to a product by itself ----
+  for (const l of input.costWeekLoose || []) {
+    out.push({
+      key: `issue:cost-week-loose:${hash(l.ts)}`,
+      title: `${l.supplier} answered the weekly HIGH COST list without line numbers: "${l.text.length > 60 ? `${l.text.slice(0, 58).trimEnd()}…` : l.text}"`,
+      why: "Each answer needs its line number (1., 2., …) to reach the right product.",
+      source: "Slack: weekly HIGH COST",
+      priority: "normal",
+      fix: "Read it in Slack and ask them to answer per line number, or put the price on the product on Supplier chats yourself.",
+      href: l.link,
+      hrefLabel: "Open in Slack",
+    })
+  }
+
+  // ---- A question in Slack nobody of us answered (owner, 20 Dec 2026): one line per question, gone by itself once one of
+  // us replies in that thread or puts ✅ on it. Order chats: Angel; prices, payments, discussions and Angel's own: Keano ----
+  for (const q of input.slackAsks || []) {
+    const days = Math.floor((Date.now() - Date.parse(q.at)) / 86_400_000)
+    const ago = days >= 1 ? `${plural(days, "day")} ago` : "today"
+    out.push({
+      key: `issue:slack-ask-${q.forWho.toLowerCase()}:${hash(q.key)}`,
+      title: `${q.from}: "${q.text.length > 70 ? `${q.text.slice(0, 68).trimEnd()}…` : q.text}"`, // the chat shows beside it
+      why: `Asked ${ago}, no reply from us yet. For ${q.forWho}.`,
+      source: `Slack #${q.chat}`,
+      priority: days >= 2 ? "high" : "normal",
+      fix: `${q.forWho === "Angel" ? "Angel answers" : "Answer"} in that thread, or put ✅ on the message when it's handled. It leaves this list by itself.`,
+      href: q.link,
+      hrefLabel: "Open in Slack",
+      group: `# Slack questions for ${q.forWho}`,
     })
   }
 

@@ -5,6 +5,7 @@
 //   - "30 days 2.5 while 14 days is 0": the product stopped selling → raise the price or draft it (owner decides).
 // Labels only: nothing here changes a product. Drafting stays with the Drafting SOP and Kevin's rules (To do tab).
 import { storeLabel } from "@/lib/constants"
+import { OPEN_HERE_EVENT } from "@/lib/command-search"
 import { Fragment, useEffect, useMemo, useState } from "react"
 import { PageShell } from "@/components/PageShell"
 import { FilterSelect, EMPTY_FILTER, passes, type FilterValue } from "@/components/FilterSelect"
@@ -64,6 +65,24 @@ export function TrendTab() {
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fTrend, setFTrend] = useState<FilterValue>(EMPTY_FILTER)
   const [q, setQ] = useState("")
+  // Opened from the Cmd+K search: ?q=<product name>&store=<store> fills the search box and picks the store (also when
+  // this tab was already open). Both are then taken off the address, so the other tabs don't filter on them.
+  useEffect(() => {
+    const read = () => {
+      const u = new URL(window.location.href)
+      const v = u.searchParams.get("q")
+      if (!v) return
+      setQ(v)
+      const st = u.searchParams.get("store")
+      setFStore(st ? { mode: "include", values: [st] } : EMPTY_FILTER)
+      u.searchParams.delete("q")
+      u.searchParams.delete("store")
+      window.history.replaceState(null, "", u.pathname + u.search + u.hash)
+    }
+    read()
+    window.addEventListener(OPEN_HERE_EVENT, read)
+    return () => window.removeEventListener(OPEN_HERE_EVENT, read)
+  }, [])
   const [sort, setSort] = useState<{ k: WKey | "spend"; dir: 1 | -1 }>({ k: "spend", dir: -1 })
 
   const load = () => {

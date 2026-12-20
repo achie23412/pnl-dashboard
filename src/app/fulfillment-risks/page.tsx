@@ -5,7 +5,7 @@ import { PageShell } from "@/components/PageShell"
 import { FixBanner } from "@/components/FixBanner"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { More } from "@/components/Section"
-import { Panel, StatTile, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
+import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
 
@@ -168,6 +168,11 @@ export default function FulfillmentRisksPage() {
         { label: "Medium risk products", value: loading ? "—" : String(medCount) },
         { label: "Issue rate (last 30 days)", value: loading ? "—" : `${issueRate}%` },
         { label: "ShipGoods balance", value: summary ? `$${summary.balance_usd.toFixed(2)}` : "—" },
+        // One blue card for all numbers (owner, 20 Dec 2026): the order numbers were a second row of cards
+        { label: "Address errors", value: summary && !loading ? String(summary.address_errors) : "—", sub: summary ? `of ${summary.total_orders} orders` : undefined, color: summary && summary.address_errors > 0 ? "var(--red)" : undefined },
+        { label: "Waiting to be processed", value: summary && !loading ? String(summary.waiting_process) : "—", sub: summary ? `of ${summary.total_orders} orders` : undefined, color: summary ? (summary.waiting_process > 3 ? "var(--red)" : summary.waiting_process > 0 ? "var(--orange)" : undefined) : undefined },
+        { label: "Waiting for quote", value: summary && !loading ? String(summary.quote_pending) : "—", sub: summary ? `of ${summary.total_orders} orders` : undefined, color: summary && summary.quote_pending > 0 ? "var(--orange)" : undefined },
+        { label: "Active stores", value: summary && !loading ? `${activeStores} / ${totalStores}` : "—", sub: "with orders in the last 7 / 30 days" },
       ]}
       actions={
         <Button onClick={() => fetchData(false, true)} disabled={loading}>
@@ -178,16 +183,6 @@ export default function FulfillmentRisksPage() {
       <FixBanner />
       {error && <Notice tone="error">Couldn&apos;t load risk data: {error}.</Notice>}
       {loading && <Loading>Loading fulfillment risk data…</Loading>}
-
-      {/* Risk overview cards */}
-      {summary && !loading && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-std">
-          <StatTile title="Address errors" value={String(summary.address_errors)} sub={`of ${summary.total_orders} orders`} valueColor={summary.address_errors > 0 ? "var(--red)" : undefined} />
-          <StatTile title="Waiting to be processed" value={String(summary.waiting_process)} sub={`of ${summary.total_orders} orders`} valueColor={summary.waiting_process > 3 ? "var(--red)" : summary.waiting_process > 0 ? "var(--orange)" : undefined} />
-          <StatTile title="Waiting for quote" value={String(summary.quote_pending)} sub={`of ${summary.total_orders} orders`} valueColor={summary.quote_pending > 0 ? "var(--orange)" : undefined} />
-          <StatTile title="Active stores" value={`${activeStores} / ${totalStores}`} sub="with orders in the last 7 / 30 days" />
-        </div>
-      )}
 
       {/* Store risk summary */}
       {summary && Object.keys(summary.stores).length > 0 && (

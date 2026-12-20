@@ -131,7 +131,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "The page opens on Today. Use ← and → to step a day back or forward (a range moves by its own length), or pick dates in the date picker. Today jumps back to today.",
       "Use the Store filter to show only some stores, or to leave some out. The choice is remembered in this browser.",
       "Check the store clocks. Each store shows its market and local time. Green \"Today\" means the picked day is that store's today; amber \"Still …\" means that store hasn't reached the picked day yet.",
-      "Read the tiles: Revenue, Orders, AOV, Ad spend, ROAS (with break-even) and Profit. The store table and Ad results are below them.",
+      "Read the blue card at the top (the first number is the big one): Revenue, Orders, AOV, Ad spend, ROAS (with break-even) and Profit. The store table and Ad results are below them.",
       "Read each store row from left to right. Compare ROAS with BE ROAS: the small green or red line says how far above or below break-even the store is.",
       "Check the COGS colour: green means every order has its real supplier cost, orange means some orders aren't billed yet. Hover it to see how many.",
       "Scroll to Ad results for spend, clicks, impressions, CTR and CPC per store and platform (Google, Meta, TikTok).",
@@ -170,17 +170,17 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/daily-report-1.jpg",
         caption: "Daily Report, top of the page.",
-        marks: [{ n: 1, x: 78.5, y: 11.8 }, { n: 2, x: 1.8, y: 78.7 }, { n: 4, x: 2.4, y: 25.4 }],
+        marks: [{ n: 1, x: 78.5, y: 11.8 }, { n: 2, x: 1.8, y: 71.6 }, { n: 4, x: 2.4, y: 25.4 }],
       },
       {
         src: "/guides/daily-report-2.jpg",
         caption: "Daily Report, scrolled down.",
-        marks: [{ n: 3, x: 2.4, y: 11 }, { n: 5, x: 41.7, y: 15.6 }, { n: 6, x: 69.3, y: 15.6 }, { n: 8, x: 2.4, y: 23.9 }],
+        marks: [{ n: 3, x: 2.4, y: 10.9 }, { n: 5, x: 41.7, y: 15.6 }, { n: 6, x: 69.3, y: 15.6 }, { n: 8, x: 2.4, y: 23.9 }],
       },
       {
         src: "/guides/daily-report-3.jpg",
         caption: "Daily Report, Ad results.",
-        marks: [{ n: 7, x: 13.6, y: 17.1 }],
+        marks: [{ n: 7, x: 13.6, y: 17.2 }],
       },
     ],
     when: "Every morning",
@@ -264,7 +264,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/coach-report-1.jpg",
         caption: "Coach Report, top of the page.",
-        marks: [{ n: 1, x: 11.3, y: 29 }, { n: 2, x: 3.6, y: 63.7 }, { n: 3, x: 92.2, y: 15.6 }, { n: 4, x: 78.4, y: 15.6 }],
+        marks: [{ n: 1, x: 11.1, y: 29 }, { n: 2, x: 3.6, y: 63.7 }, { n: 3, x: 92.2, y: 15.6 }, { n: 4, x: 78.4, y: 15.6 }],
       },
     ],
     when: "Only if the 09:00 post failed",
@@ -940,7 +940,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/cashflow-2.jpg",
         caption: "Cashflow & Balance, scrolled down.",
-        marks: [{ n: 5, x: 1.8, y: 6.1 }, { n: 6, x: 23.4, y: 15.1 }],
+        marks: [{ n: 5, x: 1.8, y: 6.5 }, { n: 6, x: 23.4, y: 16 }],
       },
     ],
     when: "Weekly",
@@ -1253,7 +1253,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/store-credit-1.jpg",
         caption: "Store Credit, top of the page.",
-        marks: [{ n: 2, x: 3.6, y: 44.5 }, { n: 3, x: 3.6, y: 55.9 }, { n: 4, x: 35.7, y: 56 }, { n: 5, x: 73.2, y: 56 }, { n: 6, x: 3.6, y: 75.4 }, { n: 7, x: 74.6, y: 96.4 }],
+        marks: [{ n: 2, x: 3.6, y: 44.5 }, { n: 3, x: 3.6, y: 55.9 }, { n: 4, x: 35.7, y: 56 }, { n: 5, x: 73.2, y: 56 }, { n: 6, x: 3.6, y: 75.4 }, { n: 7, x: 76.6, y: 96.6 }],
       },
     ],
     when: "After every store credit",
@@ -1609,7 +1609,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/shipments-1.jpg",
         caption: "Shipments, top of the page.",
-        marks: [{ n: 2, x: 1.8, y: 41.1 }, { n: 3, x: 37.7, y: 47.3 }, { n: 4, x: 48.5, y: 52.3 }, { n: 5, x: 2.4, y: 57.8 }, { n: 6, x: 12.5, y: 88.6 }],
+        marks: [{ n: 2, x: 1.8, y: 41.1 }, { n: 3, x: 37.7, y: 47.3 }, { n: 4, x: 48.5, y: 52.3 }, { n: 5, x: 2.4, y: 63.1 }, { n: 6, x: 12.5, y: 88.6 }],
       },
     ],
     when: "When a customer asks where their order is",
@@ -1618,7 +1618,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/fulfillment-risks": {
     what: "Things that may cause shipping problems: products with low or no stock at ShipGoods, products not updated for a long time, and stores with many order issues. Use it to act before orders get stuck.",
     steps: [
-      "Read the tiles: High risk products, Medium risk products, Issue rate (last 30 days) and ShipGoods balance.",
+      "Read the tiles: High risk products, Medium risk products, Issue rate (last 30 days), ShipGoods balance, and the orders: Address errors, Waiting to be processed, Waiting for quote and Active stores.",
       "To see only high or medium risk products, use the Risk filter above the list.",
       "For each high risk product: ask the supplier for stock, or take the product offline in the store.",
       "Scroll to \"Shipping health per store\". Click a red Issues number to see the orders behind it.",

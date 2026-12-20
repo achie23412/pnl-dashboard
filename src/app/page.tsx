@@ -693,6 +693,7 @@ export default function Dashboard() {
               prevFrom={prevFrom}
               prevTo={prevTo}
               splits={trendSplits}
+              store={store}
             />
           </div>
 

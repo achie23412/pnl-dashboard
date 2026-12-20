@@ -116,6 +116,8 @@ export function Button({
     size === "sm" ? "px-3 py-1 text-[12px]" : "px-4 py-[7px] text-[13px]"
   }`
   if (href) {
+    // Outside the dashboard (a Slack thread): a new tab, so the dashboard stays open
+    if (/^https?:/.test(href)) return <a href={href} target="_blank" rel="noopener noreferrer" className={cls} style={BTN[variant]}>{children}</a>
     return (
       <Link href={href} className={cls} style={BTN[variant]}>
         {children}

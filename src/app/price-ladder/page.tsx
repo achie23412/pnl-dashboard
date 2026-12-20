@@ -291,33 +291,14 @@ export default function PriceLadderPage() {
           {salesMissing.length > 0 && <Notice tone="warning">Shopify didn&apos;t give all sales of {salesMissing.map(storeLabel).join(", ")} just now, so {salesMissing.length === 1 ? "it isn't" : "they aren't"} in this list. Close and open this form to try again.</Notice>}
           <div className="flex flex-wrap gap-3 items-end">
             <div>
-              <label className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Store</label>
-              <select
-                value={formStore}
-                onChange={(e) => { setFormStore(e.target.value); setFormProduct("") }}
-                className="rounded-lg px-2 py-1.5 text-[12.5px] outline-none"
-                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", minWidth: 160 }}
-              >
-                <option value="">Select store…</option>
-                {Array.from(new Set(catalog.map((p) => p.store))).sort().map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
+              <div className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Store</div>
+              <PillSelect value={formStore} onChange={(v) => { setFormStore(v); setFormProduct("") }} placeholder="Select store…"
+                options={Array.from(new Set(catalog.map((p) => p.store))).sort()} />
             </div>
             <div>
-              <label className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Product</label>
-              <select
-                value={formProduct}
-                onChange={(e) => setFormProduct(e.target.value)}
-                disabled={!formStore}
-                className="rounded-lg px-2 py-1.5 text-[12.5px] outline-none"
-                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", minWidth: 240, maxWidth: 320 }}
-              >
-                <option value="">{catalogLoading ? "Loading…" : "Select product…"}</option>
-                {formProducts.map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
+              <div className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Product</div>
+              <PillSelect value={formProduct} onChange={setFormProduct} disabled={!formStore} placeholder={catalogLoading ? "Loading…" : "Select product…"}
+                options={formProducts.map((p) => ({ value: p, label: p }))} />
             </div>
             {currentFormPrice !== null && (
               <div>

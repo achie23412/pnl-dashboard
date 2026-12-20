@@ -12,7 +12,7 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import { productHref } from "@/components/ProductLink"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { SelectionBar, More } from "@/components/Section"
-import { SlidingTabs } from "@/components/motion"
+import { SlidingTabs, PickBox } from "@/components/motion"
 import { unpackIssues } from "@/lib/gmc-issues"
 
 interface Stats { spend: number; units: number; revenue_eur: number }
@@ -596,7 +596,7 @@ export default function GmcHealthPage() {
                           const k = `${c.store}|${c.product_id}`
                           return (
                             <tr key={k} className="row-hover" style={ROW_BORDER}>
-                              <td className={TD}>{owner && draftable(c) && <input type="checkbox" checked={!!selDraft[k]} onChange={(e) => setSelDraft({ ...selDraft, [k]: e.target.checked })} />}</td>
+                              <td className={TD}>{owner && draftable(c) && <PickBox on={!!selDraft[k]} onChange={(v) => setSelDraft({ ...selDraft, [k]: v })} label="Tick to draft" />}</td>
                               <td className={TD}>{short(c.store)}</td>
                               <td className={TD} style={{ color: "var(--text)" }}>{c.title || c.product_id}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{c.offers.length} feed item{c.offers.length > 1 ? "s" : ""}</div></td>
                               <td className={TD}>{dayLabel(c.first_seen)}</td>
@@ -649,7 +649,7 @@ export default function GmcHealthPage() {
                           const logged = data.change_marks.find((c) => c.kind === "price" && c.store === p.store && c.product_id === p.product_id && (c.status === "queued" || c.status === "applied"))
                           return (
                             <tr key={k} className="row-hover" style={ROW_BORDER}>
-                              <td className={TD}>{owner && p.status === "ok" && p.variant_id && !logged && <input type="checkbox" checked={!!selPrice[k]} onChange={(e) => setSelPrice({ ...selPrice, [k]: e.target.checked })} />}</td>
+                              <td className={TD}>{owner && p.status === "ok" && p.variant_id && !logged && <PickBox on={!!selPrice[k]} onChange={(v) => setSelPrice({ ...selPrice, [k]: v })} label="Tick to fix the price" />}</td>
                               <td className={TD}>{short(p.store)}</td>
                               <td className={TD} style={{ color: "var(--text)" }}>{p.title || p.offer_id}<div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{p.offer_id}</div></td>
                               <td className={`${TD} text-right tabular-nums`}>{money(p.price, p.currency)} → <b style={{ color: "var(--text)" }}>{money(p.suggested_price, p.currency)}</b><div className="text-[10.5px]" style={{ color: "var(--text-dim)" }}>{Math.round(((p.suggested_price - p.price) / p.price) * 100)}%</div></td>

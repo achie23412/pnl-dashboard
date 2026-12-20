@@ -89,6 +89,11 @@ export default function DailyReportPage() {
     setCustomFrom(f)
     setCustomTo(t)
   }
+  // A link to one day (To-do "Unusual yesterday": /daily-report?date=YYYY-MM-DD) opens on that day
+  useEffect(() => {
+    const d = new URLSearchParams(window.location.search).get("date")
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setRange(d, d)
+  }, [])
   const [revenue, setRevenue] = useState<RevenueRow[]>([])
   const [spend, setSpend] = useState<SpendRow[]>([])
   const [cogs, setCogs] = useState<CogsRow[]>([])
@@ -495,6 +500,7 @@ export default function DailyReportPage() {
 
   return (
     <PageShell
+      hero
       title="Daily Report"
       breadcrumb="Home → Daily Report"
       description={`Sales, ad spend, COGS (what we pay the supplier), refunds and profit per store for ${rangeLabel}. All amounts in EUR.${lastRefresh ? ` · Last data refresh: ${new Date(lastRefresh).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}` : ""}`}
