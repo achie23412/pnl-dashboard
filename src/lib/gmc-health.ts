@@ -469,7 +469,10 @@ async function applyChange(c: ChangeRequest): Promise<{ old_value: string | null
     const vs = j.product?.variants || []
     const old = (vs.find((v) => String(v.id) === String(c.variant_id)) || vs[0])?.price ?? null
     const newP = Number(c.new_value)
-    await import("./product-apply").then((m) => m.setPrice(c.store, c.product_id, Number(old) || newP, newP))
+    // Shopify took only some variants ("Only partly changed"): the price still changed, so it is logged and a running
+    // Price Ladder stopped before the error goes on (audit review, 20 Dec 2026), as setPriceLogged does elsewhere
+    await import("./product-apply").then((m) => m.setPriceLogged(c.store, c.product_id, Number(old) || newP, newP,
+      () => logPriceChange(c, old, newP.toFixed(2), j.product?.title || null)))
     return { old_value: old, new_value: newP.toFixed(2), ...(j.product?.title ? { title: j.product.title } : {}) }
   }
   if (c.kind !== "title") throw new Error(`${c.kind} changes go through their own action`)

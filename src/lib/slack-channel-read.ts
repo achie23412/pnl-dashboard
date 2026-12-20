@@ -239,12 +239,27 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
 // One reader per message (audit, 20 Dec 2026): a row in sync_status, the first insert wins. Kept a day (readers that can
 // overlap run minutes apart), then removed, so nothing piles up (not in todos: the To-do page loads every row of that).
 const CLAIM = "claim:chan:"
-async function claimMessage(channel: string, ts: string): Promise<boolean> {
-  const { error } = await db().from("sync_status").insert({ key: `${CLAIM}${channel}:${ts}`, ran_at: new Date().toISOString(), ok: true, result: {} })
-  if (!error) return true
-  if (error.code === "23505") return false
-  throw new Error(error.message)
+// "mine" = this run applies it, "done" = another run applied it, "busy" = another run is on it now (read again next run).
+// A claim is a lease (audit review, 20 Dec 2026): until it is marked applied, a run stopped halfway (Vercel, 300 s) left
+// it claimed for good and the supplier's message was never applied; after CLAIM_LEASE_MS another run takes it over.
+const CLAIM_LEASE_MS = 6 * 60_000
+async function claimMessage(channel: string, ts: string): Promise<"mine" | "done" | "busy"> {
+  const key = `${CLAIM}${channel}:${ts}`
+  const at = new Date().toISOString()
+  const { error } = await db().from("sync_status").insert({ key, ran_at: at, ok: true, result: { applied: false } })
+  if (!error) return "mine"
+  if (error.code !== "23505") throw new Error(error.message)
+  const { data, error: e2 } = await db().from("sync_status").select("ran_at,result").eq("key", key).maybeSingle()
+  if (e2) throw new Error(e2.message)
+  if (!data) return "busy"
+  if ((data.result as { applied?: boolean } | null)?.applied) return "done"
+  if (Date.now() - Date.parse(String(data.ran_at)) < CLAIM_LEASE_MS) return "busy"
+  const { data: won, error: e3 } = await db().from("sync_status").update({ ran_at: at, result: { applied: false } }).eq("key", key).eq("ran_at", data.ran_at).select("key")
+  if (e3) throw new Error(e3.message)
+  return won?.length ? "mine" : "busy"
 }
+const markApplied = (channel: string, ts: string) =>
+  db().from("sync_status").update({ result: { applied: true } }).eq("key", `${CLAIM}${channel}:${ts}`).then(() => undefined, () => undefined)
 
 // Read the supplier order chats (or one chat). Each message is handled once. touched: the cases it changed.
 export async function readSupplierChannels(only?: string): Promise<{ read: number; applied: number; errors: string[]; touched: number[] }> {
@@ -291,10 +306,12 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
         // A message about an order is claimed first (audit, 20 Dec 2026): a Slack event and the 15-minute run read the same
         // message at the same moment, and the shared list of handled messages was overwritten by the other's save, so a
         // message was applied twice. Messages without an order number change nothing and aren't claimed.
-        if (orderNumbersIn(m.text || "").length || (root && orderNumbersIn(root).length)) {
-          let mine: boolean
-          try { mine = await claimMessage(ch.id, m.ts) } catch { continue } // read again next run
-          if (!mine) { done.add(m.ts); continue }
+        const claimed = !!(orderNumbersIn(m.text || "").length || (root && orderNumbersIn(root).length))
+        if (claimed) {
+          let got: "mine" | "done" | "busy"
+          try { got = await claimMessage(ch.id, m.ts) } catch { continue } // read again next run
+          if (got === "done") { done.add(m.ts); continue }
+          if (got === "busy") continue // another run is applying it right now: read again next run
         }
         read++
         const link = `https://slack.com/archives/${ch.id}/p${m.ts.replace(".", "")}`
@@ -304,6 +321,7 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
           for (const num of orderNumbersIn(m.text || "")) if (!posts[`${ch.id}|${num}`]) posts[`${ch.id}|${num}`] = m.ts
         }
         done.add(m.ts)
+        if (claimed) await markApplied(ch.id, m.ts)
       }
       if (state.posts) state.posts = Object.fromEntries(Object.entries(state.posts).filter(([, ts]) => Number(ts) > Date.now() / 1000 - POSTS_DAYS * 86400))
       state.done[ch.id] = Array.from(done).filter((ts) => Number(ts) > Date.now() / 1000 - (WINDOW_DAYS + 1) * 86400)

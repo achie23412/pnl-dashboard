@@ -775,8 +775,18 @@ export async function PATCH(req: NextRequest) {
     // The draft is saved here at once (audit, 20 Dec 2026): it was saved only after the size chart, collections and photo
     // check, so a run cut off at 120 s left the job "approved" and the hourly job made a second draft. Tried twice.
     const draftRow = { status: "in_shopify", shopify_product_id: created.id, shopify_admin_url: adminUrl(j.store, created.id), error: null, price: pricing.sale, notes: `${priceNote} · size chart, collections and photos not checked yet` }
-    await update(draftRow).catch(() => update(draftRow)).catch((x) => {
-      throw new Error(`The Shopify draft was made (${draftRow.shopify_admin_url}) but the dashboard couldn't save it (${x instanceof Error ? x.message : String(x)}). Archive that draft in Shopify before trying again.`)
+    // A few tries over ~10 s (audit review, 20 Dec 2026): unsaved, the job stays "approved" and the hourly job would make
+    // a second draft. Still unsaved = the error below, which the hourly job skips (it never drafts that job again).
+    const saveDraft = async () => {
+      let last: unknown = null
+      for (const wait of [0, 1000, 3000, 6000]) {
+        if (wait) await new Promise((r) => setTimeout(r, wait))
+        try { return await update(draftRow) } catch (x) { last = x }
+      }
+      throw last
+    }
+    await saveDraft().catch((x) => {
+      throw new Error(`${DRAFT_MADE} (${draftRow.shopify_admin_url}) but the dashboard couldn't save it (${x instanceof Error ? x.message : String(x)}). Archive that draft in Shopify before trying again.`)
     })
     // COGS from the first order on: the quoted price becomes this product's USAdrop price (not quoted = none yet, never a guess)
     const pidNum = created.id.split("/").pop() || created.id
@@ -888,6 +898,8 @@ export async function PATCH(req: NextRequest) {
   }
 }
 const DRAFT_BUSY = "This draft is already being made: reload in a minute"
+// Start of the error when the Shopify draft exists but the job couldn't be saved: the hourly listing-drafts job skips it
+const DRAFT_MADE = "The Shopify draft was made"
 
 // DELETE ?id=1 (one) or ?ids=1,2,3 (several, from the selection bar). Only removes the workflow rows:
 // nothing in Shopify is touched. Live products are never deleted; in bulk, Shopify drafts aren't either.

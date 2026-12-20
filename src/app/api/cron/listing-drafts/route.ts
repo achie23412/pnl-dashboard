@@ -19,7 +19,9 @@ async function run(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const now = Date.now()
   const rows = (data || []) as { id: number; store: string; updated_at: string; error: string | null }[]
-  const due = rows.filter((j) => now - Date.parse(j.updated_at) > (j.error ? 6 * 3_600_000 : 15 * 60_000))
+  // A job whose draft was made but not saved on the job is never drafted again here (a second draft): the owner archives
+  // that draft in Shopify and clicks Put in Shopify as draft (audit review, 20 Dec 2026)
+  const due = rows.filter((j) => !String(j.error || "").startsWith("The Shopify draft was made") && now - Date.parse(j.updated_at) > (j.error ? 6 * 3_600_000 : 15 * 60_000))
   const cookie = `${SESSION_COOKIE}=${await createSession("owner")}`
   const origin = req.nextUrl.origin
   const out: { id: number; store: string; ok: boolean; error?: string }[] = []
