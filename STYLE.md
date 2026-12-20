@@ -24,10 +24,11 @@ One look, one way of working, one voice on every page.
   - Long parts that are only needed sometimes start closed: `FoldPanel` (its own card), `FoldLine` (a line inside a card), or
     "More" in the row. Never the browser's own `<details>` triangle.
   - Numbers at the top of a page: a row of number boxes (PageShell `stats`). Only pages where one number leads the day's
-    work show them in the one blue card, `HeroCard`: To-do, Product Launch, Product Actions, Ready for Quotation and Daily
-    Report (PageShell `hero`; `progress` adds a ring that fills as the day's work gets done). Not on every page (owner,
-    20 Dec 2026: "i dont [like] the blue boxes on all some its not neccersary"). One blue card per page, never a second row
-    of number boxes under it. Home keeps its own approved card (KPICards).
+    work show them in the one blue card, `HeroCard`: To-do, Product Launch, Product Actions and Ready for Quotation
+    (PageShell `hero`; `progress` adds a ring that fills as the day's work gets done). Not on every page (owner, 20 Dec
+    2026: "i dont [like] the blue boxes on all some its not neccersary"; Daily Report went back to its number boxes the
+    same night: "change it to the old one again"). One blue card per page, never a second row of number boxes under it.
+    Home keeps its own approved card (KPICards).
   - Ticks: `PickBox` (square, blue) = choose this row; `PickLine` = a tick box with its text (form options);
     `CheckCircle` (round, green) = done. Never a native checkbox, never the browser's own `<select>` (use `PillSelect`).
   - A row in a list: photo 44 px, title, small line under it, price or euros on the right, then quiet icon buttons (`.row-icon`,
