@@ -9,6 +9,7 @@ import { parseInvoice, saveInvoiceOrders, readInvoiceOrders, splitNewOrders, sav
 import { usadropOrderCosts } from "@/lib/usadrop-cogs"
 import { casesNow } from "@/lib/case-run"
 import { syncInvoicePrices, syncAgreedPrices, billedWithQuotes } from "@/lib/usadrop-invoice-prices"
+import { billedSummary } from "@/lib/finance-guards"
 
 export const dynamic = "force-dynamic"
 // 300: the follow-up (?sync_prices=1: invoice prices + supplier credit check) can take over a minute
@@ -17,9 +18,14 @@ export const maxDuration = 300
 // GET: billed orders saved so far (latest first) + USAdrop orders of the last 45 days that aren't billed yet
 // (owner, 12 Dec 2026: "leave the rest open: we haven't paid everything yet"). Their COGS = USAdrop prices only (no price = $0).
 export async function GET(req: NextRequest) {
-  // ?billed=1: billed orders with each line next to its USAdrop quote (COGS Invoices page)
+  // ?billed=1: billed orders with each line next to its USAdrop quote (COGS Invoices page). summary_30d = the page's
+  // tiles, counted over every billed order: the list stops at 400 (audit, 20 Dec 2026)
   if (req.nextUrl.searchParams.get("billed")) {
-    try { return NextResponse.json({ orders: await billedWithQuotes() }) }
+    try {
+      const all = await billedWithQuotes(Infinity)
+      const since30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
+      return NextResponse.json({ orders: all.slice(0, 400), summary_30d: billedSummary(all, since30) })
+    }
     catch (e) { return NextResponse.json({ orders: [], error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
   }
   try {

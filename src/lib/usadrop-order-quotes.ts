@@ -8,7 +8,7 @@
 import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
 import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
-import { clearUsadropPrices } from "@/lib/usadrop-prices"
+import { clearUsadropPrices, selectUsadropPrices } from "@/lib/usadrop-prices"
 import { unitLines } from "@/lib/usadrop-invoices"
 
 export type QuoteLine = { title: string; variant: string; qty: number; unit_usd: number; product_id: string | null }
@@ -137,7 +137,10 @@ export async function ordersFromUsadrop(input: UsadropApiOrder[]): Promise<{ ord
 }
 
 export async function loadOrderQuotes(): Promise<Map<string, OrderQuote>> {
-  const { data } = await getServiceClient().from("sync_status").select("result").eq("key", KV).maybeSingle()
+  const { data, error } = await getServiceClient().from("sync_status").select("result").eq("key", KV).maybeSingle()
+  // A failed read is an error, never an empty list: saving after one wrote only the new quotes and dropped every earlier
+  // quote and "paid" mark (audit, 20 Dec 2026)
+  if (error) throw new Error(`USAdrop order quotes: ${error.message}`)
   const list = ((data?.result as { orders?: OrderQuote[] } | null)?.orders || [])
   return new Map(list.map((o) => [`${o.store}|${o.order_key}`, o]))
 }
@@ -183,8 +186,9 @@ export async function saveOrderQuotes(orders: OrderQuote[]): Promise<{ orders: n
     const c = best.get(k)
     if (!c || l.unit_usd > c.usd) best.set(k, { store: o.store, id: l.product_id, title: l.title, usd: l.unit_usd })
   }
-  const { data: ex } = await db.from("usadrop_prices").select("store,product_id,price_usd")
-  const have = new Map(((ex || []) as { store: string; product_id: string; price_usd: number }[]).map((e) => [`${e.store}|${e.product_id}`, Number(e.price_usd)]))
+  // Every saved price (paged; throws when unreadable): a cut or failed read overwrote locked quotes (audit, 20 Dec 2026)
+  const ex = await selectUsadropPrices<{ store: string; product_id: string; price_usd: number }>("store,product_id,price_usd")
+  const have = new Map(ex.map((e) => [`${e.store}|${e.product_id}`, Number(e.price_usd)]))
   // Owner, 13 Dec 2026: the first price a product gets is its quote and stays the same on later orders, so a quote list
   // only fills products that have no USAdrop price yet (changing it is a manual edit on Product Actions -> Numbers)
   const rows = Array.from(best.values())

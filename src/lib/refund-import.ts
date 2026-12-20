@@ -5,13 +5,15 @@
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
-import { fetchLatestEurRates } from "@/lib/currency"
+import { fetchEurRates, toEur } from "@/lib/currency"
+import { shopDay } from "@/lib/finance-guards"
 
 const API = "2026-10"
 export const IMPORTED_BY = "Shopify (auto-import)"
 const TAG = (id: string) => `[shopify-refund:${id}]`
 
 const Q = `query($q: String!, $after: String) {
+  shop { ianaTimezone }
   orders(first: 25, query: $q, after: $after, sortKey: UPDATED_AT) {
     nodes {
       legacyResourceId name email test cancelledAt displayFulfillmentStatus
@@ -90,7 +92,8 @@ function guessReason(note: string, o: Order): string {
 export async function importShopifyRefunds(days = 45): Promise<{ imported: number; skipped: number; failed: string[] }> {
   const db = getServiceClient()
   const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)
-  const fx = await fetchLatestEurRates()
+  // Each refund in EUR at the ECB rate of its own refund date, like P&L (audit, 20 Dec 2026: was today's rate)
+  const fx = await fetchEurRates(since, new Date().toISOString().slice(0, 10))
   let imported = 0
   let skipped = 0
   const failed: string[] = []
@@ -101,12 +104,14 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
       if (!token) throw new Error("no Shopify credentials")
       const orders: Order[] = []
       let after: string | null = null
+      let tz = ""
       for (let page = 0; page < 40; page++) {
-        type Page = { orders: { nodes: Order[]; pageInfo: { hasNextPage: boolean; endCursor: string } } }
+        type Page = { shop?: { ianaTimezone?: string }; orders: { nodes: Order[]; pageInfo: { hasNextPage: boolean; endCursor: string } } }
         const data: Page = await gql<Page>(cfg.domain, token, {
           q: `updated_at:>=${since} AND (financial_status:refunded OR financial_status:partially_refunded)`,
           after,
         })
+        tz = tz || data.shop?.ianaTimezone || ""
         orders.push(...data.orders.nodes.filter((o) => !o.test && o.refunds?.length))
         if (!data.orders.pageInfo.hasNextPage) break
         after = data.orders.pageInfo.endCursor
@@ -133,14 +138,18 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
           const amount = Math.round((Number(r.totalRefundedSet.shopMoney.amount) || 0) * 100) / 100
           if (amount <= 0 || r.createdAt.slice(0, 10) < since) continue
           if (notes.includes(TAG(r.legacyResourceId))) { skipped++; continue }
-          const rate = currency === "USD" ? fx.USD : currency === "GBP" ? fx.GBP : currency === "AUD" ? fx.AUD : 1
-          const amountEur = Math.round((amount / rate) * 100) / 100
+          // The shop's own day (as the revenue and the P&L refunds count it), not the UTC day: a late-evening US refund
+          // belongs to that evening (audit, 20 Dec 2026)
+          const refundDate = tz ? shopDay(r.createdAt, tz) : r.createdAt.slice(0, 10)
+          const amountEur = currency === "USD" || currency === "GBP" || currency === "AUD"
+            ? Math.round(toEur(amount, currency, refundDate, fx) * 100) / 100
+            : Math.round(amount * 100) / 100
           // Already paid out in Shopify, so above the limit it's flagged for the Owner, not "waiting"
           const approval = "not_needed"
           const note = (r.note || "").trim()
           rows.push({
             store,
-            refund_date: r.createdAt.slice(0, 10),
+            refund_date: refundDate,
             order_number: o.name.startsWith("#") ? o.name : `#${o.name}`,
             shopify_order_id: o.legacyResourceId,
             customer_email: o.email,

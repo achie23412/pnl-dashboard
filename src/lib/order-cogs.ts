@@ -42,15 +42,22 @@ export async function orderCogsForDay(date: string): Promise<OrderCogsRow[]> {
 
 // Same for every order placed from `from` to `to` (store's local days), added up per store.
 export async function orderCogsForRange(from: string, to: string): Promise<OrderCogsRow[]> {
-  return (await collect(from, to, false)).map(({ date: _d, ...r }) => r)
+  return (await collect(from, to, false)).rows.map(({ date: _d, ...r }) => r)
 }
 
 // Same, per store per local day (Main Hub per-day breakdown).
 export async function orderCogsByDay(from: string, to: string): Promise<(OrderCogsRow & { date: string })[]> {
-  return collect(from, to, true)
+  return (await collect(from, to, true)).rows
 }
 
-async function collect(from: string, to: string, perDay: boolean): Promise<(OrderCogsRow & { date: string })[]> {
+// Same rows plus the USAdrop read errors (/api/order-cogs): a store in usadrop_failed has missing or partial USAdrop COGS
+// in these rows (audit, 20 Dec 2026: a full USAdrop failure or one store's 429 used to drop its COGS without a word)
+export async function orderCogsChecked(from: string, to: string, perDay: boolean): Promise<{ rows: (OrderCogsRow & { date: string })[]; usadrop_errors: string[]; usadrop_failed: string[] }> {
+  const r = await collect(from, to, perDay)
+  return { rows: perDay ? r.rows : r.rows.map(({ date: _d, ...x }) => x as OrderCogsRow & { date: string }), usadrop_errors: r.errors, usadrop_failed: r.failed }
+}
+
+async function collect(from: string, to: string, perDay: boolean): Promise<{ rows: (OrderCogsRow & { date: string })[]; errors: string[]; failed: string[] }> {
   const since = new Date(Date.parse(from + "T00:00:00Z") - 31 * 86400000).toISOString()
   const billingStart = since.slice(0, 10)
   const billingEnd = new Date(Date.parse(to + "T00:00:00Z") + 7 * 86400000)
@@ -59,7 +66,7 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
   const [orders, lineCosts, usadrop, sw, notOurs] = await Promise.all([
     fetchOrders(since),
     quotedLineCosts(billingStart, billingEnd),
-    usadropOrderCosts(from, to).catch(() => ({ orders: [], missing: [], errors: [] })),
+    usadropOrderCosts(from, to).catch((e) => ({ orders: [], missing: [], errors: [`USAdrop: ${e instanceof Error ? e.message : String(e)}`], failed: null as string[] | null })),
     loadUsadropSwitch(),
     loadNotOurs().catch(() => ({ rows: [], set: new Set<string>() })),
   ])
@@ -111,7 +118,7 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
     groups.set(key, cur)
   }
 
-  return Array.from(groups.values()).map((v) => {
+  const rows = Array.from(groups.values()).map((v) => {
     const pricedSum = v.priced.reduce((a, b) => a + b, 0)
     const r2 = (n: number) => Math.round(n * 100) / 100
     return {
@@ -120,4 +127,7 @@ async function collect(from: string, to: string, perDay: boolean): Promise<(Orde
       usadrop: v.usadrop || 0, usadrop_usd: r2(v.usadrop_usd || 0), paid: v.paid || 0, paid_usd: r2(v.paid_usd || 0), unpaid: v.unpaid || 0, unpaid_shipped: v.unpaid_shipped || 0, unpaid_missing_items: v.unpaid_missing_items || 0,
     }
   })
+  // Nothing read at all (failed = null): every switched store is missing
+  const failed = usadrop.failed ?? Object.keys(sw).filter((s) => sw[s].date <= to)
+  return { rows, errors: usadrop.errors, failed }
 }

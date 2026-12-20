@@ -154,24 +154,30 @@ type Page = { orders: { nodes: OrderNode[]; pageInfo: { hasNextPage: boolean; en
 
 const shiftDay = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10)
 
-let orderCache = new Map<string, { at: number; data: { orders: UsadropOrderCost[]; missing: UsadropMissing[]; errors: string[] } }>()
+// failed = stores whose Shopify orders couldn't be (fully) read: their orders here are missing or partial
+type OrderCosts = { orders: UsadropOrderCost[]; missing: UsadropMissing[]; errors: string[]; failed: string[] }
+let orderCache = new Map<string, { at: number; data: OrderCosts }>()
 
 // Every USAdrop order placed from `from` to `to` (store's local days, from each store's switch order on).
-export async function usadropOrderCosts(from: string, to: string): Promise<{ orders: UsadropOrderCost[]; missing: UsadropMissing[]; errors: string[] }> {
+export async function usadropOrderCosts(from: string, to: string): Promise<OrderCosts> {
   const sw = await loadUsadropSwitch()
   const stores = Object.keys(sw).filter((s) => sw[s].date <= to)
-  if (!stores.length) return { orders: [], missing: [], errors: [] }
+  if (!stores.length) return { orders: [], missing: [], errors: [], failed: [] }
   const first = stores.map((s) => sw[s].date).sort()[0]
   const start = from > first ? from : first
-  if (start > to) return { orders: [], missing: [], errors: [] }
+  if (start > to) return { orders: [], missing: [], errors: [], failed: [] }
+  // The saved USAdrop prices, the uploaded invoices and USAdrop's order quotes are what every order is costed at. When
+  // one can't be read there is no cost answer: an error, never every order at $0 or at its quote instead of its bill
+  // (audit, 20 Dec 2026: these reads failed silently and the wrong costs were cached and saved to the P&L)
   // The saved USAdrop prices are part of the key: a price saved a minute ago must never be hidden by an order list
   // cached before it (11 Dec 2026: C&C went back to store averages after 29 quotes were saved)
-  const ownPrices = await loadUsadropPrices().catch(() => ({ rows: [] as { updated_at: string }[], map: new Map<string, number>() }))
+  const ownPrices = await loadUsadropPrices()
+  if (ownPrices.error) throw new Error(`USAdrop prices: ${ownPrices.error}`)
   const priceSig = `${ownPrices.rows.length}:${ownPrices.rows.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), "")}`
   // Uploaded USAdrop invoices (owner, 12 Dec 2026): a billed order's real amount replaces the estimate
-  const billed = await loadInvoiceBilled().catch(() => ({ map: new Map<string, number>(), sig: "x" }))
+  const billed = await loadInvoiceBilled().catch((e) => { throw new Error(`USAdrop invoices: ${e instanceof Error ? e.message : String(e)}`) })
   // USAdrop's quotes per order (pasted order list, owner 12 Dec 2026): an unpaid order's exact quoted amount
-  const orderQuotes = await loadOrderQuotes().catch(() => new Map<string, { amount_usd: number; quoted_at?: string; paid_at?: string }>())
+  const orderQuotes = await loadOrderQuotes().catch((e) => { throw new Error(`USAdrop order quotes: ${e instanceof Error ? e.message : String(e)}`) })
   const quoteSig = `${orderQuotes.size}:${Array.from(orderQuotes.values()).reduce((m, q) => { const t = q.paid_at && q.paid_at > (q.quoted_at || "") ? q.paid_at : q.quoted_at || ""; return t > m ? t : m }, "")}`
   // Orders marked "not a USAdrop order" (paid/shipped via ShipGoods): never USAdrop COGS, never "not quoted"
   const notOurs = await loadNotOurs().catch(() => ({ rows: [], set: new Set<string>() }))
@@ -183,8 +189,10 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
   if (orderCache.size > 50) orderCache = new Map()
 
   const errors: string[] = []
+  const failed = new Set<string>()
   const quotes = await fetchUsadropQuotes().catch((e) => {
     errors.push(e instanceof Error ? e.message : String(e))
+    stores.forEach((s) => failed.add(s)) // every store's sheet quotes are missing
     return new Map<string, number>()
   })
   const own = ownPrices.map
@@ -193,7 +201,7 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
 
   await Promise.all(stores.map(async (store) => {
     const cfg = SHOPIFY_STORES[store]
-    if (!cfg) return
+    if (!cfg) { errors.push(`${store}: not a Shopify store in the dashboard`); failed.add(store); return }
     try {
       const token = await getShopifyToken(cfg.domain, cfg.envKey)
       if (!token) throw new Error("no Shopify credentials")
@@ -209,13 +217,17 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
       for (let page = 0; page < 60; page++) {
         const data: Page = await gql<Page>(cfg.domain, token, ORDERS_Q, { q, after })
         for (const o of data.orders.nodes) {
-          if (o.test || o.cancelledAt) continue // a cancelled order isn't shipped
+          if (o.test) continue
           const d = day.format(new Date(o.createdAt))
           if (d < start || d > to || !isUsadropOrder(sw, store, d, o.name)) continue
           if (notOurs.set.has(notOursKey(store, o.name))) continue
+          // Already paid to USAdrop (on an uploaded invoice, or marked paid at its quote): that money is spent, also when
+          // the customer cancelled or was refunded before it shipped, so it stays in COGS (audit, 20 Dec 2026)
+          const paidThere = billed.map.has(invoiceKey(store, o.name)) || !!orderQuotes.get(invoiceKey(store, o.name))?.paid_at
+          if (o.cancelledAt && !paidThere) continue // a cancelled order isn't shipped
           // Refunded before it shipped: USAdrop never buys or ships it, so there is no cost and nothing to quote
           const ful0 = o.displayFulfillmentStatus || ""
-          if ((o.displayFinancialStatus === "REFUNDED" || o.displayFinancialStatus === "VOIDED") && ful0 !== "FULFILLED" && ful0 !== "PARTIALLY_FULFILLED") continue
+          if ((o.displayFinancialStatus === "REFUNDED" || o.displayFinancialStatus === "VOIDED") && ful0 !== "FULFILLED" && ful0 !== "PARTIALLY_FULFILLED" && !paidThere) continue
           // Cancelled at USAdrop, and not billed, paid or shipped: USAdrop never buys it, so no cost and no quote
           const cancelledThere = cancels.set.has(cancelKey(store, o.name)) && !billed.map.has(invoiceKey(store, o.name)) &&
             !orderQuotes.get(invoiceKey(store, o.name))?.paid_at && ful0 !== "FULFILLED" && ful0 !== "PARTIALLY_FULFILLED"
@@ -266,23 +278,28 @@ export async function usadropOrderCosts(from: string, to: string): Promise<{ ord
       }
     } catch (e) {
       errors.push(`${store}: ${e instanceof Error ? e.message : String(e)}`)
+      failed.add(store)
     }
   }))
 
-  const data = { orders, missing: Array.from(missing.values()).sort((a, b) => b.qty - a.qty), errors }
-  orderCache.set(ck, { at: Date.now(), data })
+  const data = { orders, missing: Array.from(missing.values()).sort((a, b) => b.qty - a.qty), errors, failed: Array.from(failed) }
+  // Never keep an answer with a read error (audit, 20 Dec 2026): a store's 429 kept its COGS too low for 10 minutes on
+  // every page and in the saved P&L. The next call reads again.
+  if (!errors.length) orderCache.set(ck, { at: Date.now(), data })
   return data
 }
 
-// Daily COGS (USD) per store per order day, for daily_cogs.
-export async function usadropDailyCogs(from: string, to: string): Promise<{ rows: { date: string; store: string; cogs: number }[]; errors: string[] }> {
+// Daily COGS (USD) per store per order day, for daily_cogs. failed = stores whose orders couldn't be read (their rows
+// here are missing or too low: the caller keeps their saved days)
+export async function usadropDailyCogs(from: string, to: string): Promise<{ rows: { date: string; store: string; cogs: number }[]; errors: string[]; failed: string[] }> {
   // Owner, 12 Dec 2026: only USAdrop counts for USAdrop orders (no ShipGoods bill, even if ShipGoods billed one)
-  const { orders, errors } = await usadropOrderCosts(from, to)
+  const { orders, errors, failed } = await usadropOrderCosts(from, to)
   const by = new Map<string, number>()
   for (const o of orders) by.set(`${o.date}|${o.store}`, (by.get(`${o.date}|${o.store}`) || 0) + o.cogs_usd)
   return {
     rows: Array.from(by.entries()).map(([k, cogs]) => ({ date: k.split("|")[0], store: k.split("|")[1], cogs: r2(cogs) })),
     errors,
+    failed,
   }
 }
 

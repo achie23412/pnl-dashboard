@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { unstable_cache } from "next/cache"
-import { orderCogsForRange, orderCogsByDay } from "@/lib/order-cogs"
+import { orderCogsChecked } from "@/lib/order-cogs"
 
 export const dynamic = "force-dynamic"
 
@@ -9,14 +9,21 @@ export const maxDuration = 60
 // Last good rows per query: a ShipGoods error (e.g. 429 rate limit) shows these instead of nothing
 const lastGood = new Map<string, unknown[]>()
 
+// An answer with a USAdrop read error: never saved (thrown out of the cache), still sent with its errors
+class UsadropPartial extends Error {
+  constructor(public result: Awaited<ReturnType<typeof orderCogsChecked>>) { super(result.usadrop_errors.join("; ")) }
+}
+const build = async (from: string, to: string, byDay: boolean) => {
+  const r = await orderCogsChecked(from, to, byDay)
+  if (r.usadrop_errors.length) throw new UsadropPartial(r)
+  return r.rows
+}
+
 // Building these takes 10-20 s (every order since a month before the range, quotes, invoices). Saved per range for
 // 5 minutes and refreshed in the background after that; any COGS change (invoice, quote, USAdrop price, switch) clears
-// it through the "product-catalog" tag, the same moment the product catalog is cleared. Errors are never saved.
-const cachedRows = unstable_cache(
-  async (from: string, to: string, byDay: boolean) => (byDay ? await orderCogsByDay(from, to) : await orderCogsForRange(from, to)),
-  ["order-cogs-v1"],
-  { revalidate: 300, tags: ["order-cogs", "product-catalog"] },
-)
+// it through the "product-catalog" tag, the same moment the product catalog is cleared. Errors are never saved, also
+// not a USAdrop error (audit, 20 Dec 2026: one store's 429 kept every Google store's COGS at €0 for 5 minutes).
+const cachedRows = unstable_cache(build, ["order-cogs-v1"], { revalidate: 300, tags: ["order-cogs", "product-catalog"] })
 
 // GET ?date=YYYY-MM-DD, or ?from=&to= (max 31 days) → actual ShipGoods cost per store for the
 // orders placed in those days (USD)
@@ -30,14 +37,16 @@ export async function GET(req: Request) {
   const key = `${from}|${to}|${sp.get("by") === "day" ? "day" : "range"}`
   try {
     // &by=day → one row per store per day (with date)
-    const rows = sp.get("fresh") ? (sp.get("by") === "day" ? await orderCogsByDay(from, to) : await orderCogsForRange(from, to)) : await cachedRows(from, to, sp.get("by") === "day")
+    const rows = sp.get("fresh") ? await build(from, to, sp.get("by") === "day") : await cachedRows(from, to, sp.get("by") === "day")
     lastGood.set(key, rows)
     if (lastGood.size > 200) lastGood.delete(lastGood.keys().next().value as string)
     return NextResponse.json({ rows })
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e)
+    // usadrop_errors / usadrop_failed: the stores whose USAdrop COGS is missing or partial in these rows
+    const ud = e instanceof UsadropPartial ? { usadrop_errors: e.result.usadrop_errors, usadrop_failed: e.result.usadrop_failed } : {}
     const old = lastGood.get(key)
-    if (old) return NextResponse.json({ rows: old, stale: true, error }, { status: 200 })
-    return NextResponse.json({ rows: [], error }, { status: 200 })
+    if (old) return NextResponse.json({ rows: old, stale: true, error, ...ud }, { status: 200 })
+    return NextResponse.json({ rows: e instanceof UsadropPartial ? e.result.rows : [], error, ...ud }, { status: 200 })
   }
 }

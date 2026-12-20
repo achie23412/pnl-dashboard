@@ -12,7 +12,7 @@
 import { getServiceClient } from "@/lib/supabase"
 import { selectAll } from "@/lib/opportunity-db"
 import { readInvoiceOrders } from "@/lib/usadrop-invoices"
-import { clearUsadropPrices } from "@/lib/usadrop-prices"
+import { clearUsadropPrices, selectUsadropPrices } from "@/lib/usadrop-prices"
 import { loadAgreed } from "@/lib/usadrop-agreed"
 
 const key = (t: string) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "")
@@ -25,10 +25,8 @@ export async function syncInvoicePrices(): Promise<InvoicePriceSync> {
   const [{ orders }, own, existing] = await Promise.all([
     readInvoiceOrders(),
     selectAll<{ store: string; shopify_product_id: string; title: string }>(db, "own_products", "store,shopify_product_id,title", undefined, "id"),
-    db.from("usadrop_prices").select("store,product_id,price_usd,updated_by").then((r) => {
-      if (r.error) throw new Error(r.error.message)
-      return (r.data || []) as { store: string; product_id: string; price_usd: number; updated_by: string | null }[]
-    }),
+    // Every row (paged): a cut list overwrote quotes it didn't see (audit, 20 Dec 2026)
+    selectUsadropPrices<{ store: string; product_id: string; price_usd: number; updated_by: string | null }>("store,product_id,price_usd,updated_by"),
   ])
   const byStore = new Map<string, { id: string; k: string; title: string }[]>()
   for (const p of own) {
@@ -87,10 +85,8 @@ export async function syncAgreedPrices(): Promise<AgreedPriceSync> {
   const [agreed, own, existing] = await Promise.all([
     loadAgreed(),
     selectAll<{ store: string; shopify_product_id: string; title: string; handle: string | null }>(db, "own_products", "store,shopify_product_id,title,handle", undefined, "id"),
-    db.from("usadrop_prices").select("store,product_id,price_usd,updated_by").then((r) => {
-      if (r.error) throw new Error(r.error.message)
-      return (r.data || []) as { store: string; product_id: string; price_usd: number; updated_by: string | null }[]
-    }),
+    // Every row (paged): a cut list overwrote quotes it didn't see (audit, 20 Dec 2026)
+    selectUsadropPrices<{ store: string; product_id: string; price_usd: number; updated_by: string | null }>("store,product_id,price_usd,updated_by"),
   ])
   const ex = new Map(existing.map((e) => [`${e.store}|${e.product_id}`, e]))
   const up: { store: string; product_id: string; title: string; price_usd: number; updated_at: string; updated_by: string }[] = []
@@ -128,13 +124,15 @@ export type BilledOrder = { store: string; order_key: string; order_name: string
 
 export async function billedWithQuotes(limit = 400): Promise<BilledOrder[]> {
   const db = getServiceClient()
-  const [{ orders }, own, prices] = await Promise.all([
+  const [{ orders }, own, priceRows] = await Promise.all([
     readInvoiceOrders(),
     selectAll<{ store: string; shopify_product_id: string; title: string }>(db, "own_products", "store,shopify_product_id,title", undefined, "id"),
-    db.from("usadrop_prices").select("store,product_id,price_usd").then((r) => new Map(((r.data || []) as { store: string; product_id: string; price_usd: number }[]).map((p) => [`${p.store}|${p.product_id}`, Number(p.price_usd)]))),
+    // Every row (paged, one read): a cut list flagged the wrong lines as above quote (audit, 20 Dec 2026)
+    selectUsadropPrices<{ store: string; product_id: string; price_usd: number; updated_by: string | null; updated_at: string | null }>("store,product_id,price_usd,updated_by,updated_at"),
   ])
+  const prices = new Map(priceRows.map((p) => [`${p.store}|${p.product_id}`, Number(p.price_usd)]))
   // Where each quote came from: USAdrop's quote list, the agreed list, typed in by the owner, or the first billed price
-  const srcOf = await db.from("usadrop_prices").select("store,product_id,updated_by,updated_at").then((r) => new Map(((r.data || []) as { store: string; product_id: string; updated_by: string | null; updated_at: string | null }[]).map((p) => [`${p.store}|${p.product_id}`, p])))
+  const srcOf = new Map(priceRows.map((p) => [`${p.store}|${p.product_id}`, p]))
   const byStore = new Map<string, { id: string; k: string }[]>()
   for (const p of own) {
     const list = byStore.get(p.store) || []

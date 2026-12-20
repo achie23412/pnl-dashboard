@@ -14,6 +14,7 @@ import { googleAdsDirectConfigured, fetchGoogleAdsSpendDirect, googleReadsToday,
 import { merchantConfigured } from "@/lib/merchant-api"
 import { getSettings, syncStore, markSyncError } from "@/lib/gmc-health"
 import { recordRun } from "@/lib/cron-health"
+import { withRefundsLock } from "@/lib/refund-pnl"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -44,12 +45,13 @@ async function syncShopify() {
   const { error: timesErr } = await db.from("sync_status").upsert(
     { key: "order-times", ran_at: new Date().toISOString(), ok: d.failed.length === 0, result: { ...((oldTimes?.result as object) || {}), ...d.times } }, { onConflict: "key" })
   if (timesErr) notes.push(`Order times save: ${timesErr.message}`)
-  // Refunds have no unique key: replace this window's Shopify refunds for the stores that answered
+  // Refunds have no unique key: replace this window's Shopify refunds for the stores that answered. Under the refunds
+  // lock, so another writer's delete + insert can't interleave and double them (audit, 20 Dec 2026).
   let refunds = 0
   if (d.okStores.length) {
-    const { error: delErr } = await db.from("refunds").delete().eq("source", "shopify").in("store", d.okStores).gte("date", from).lte("date", to)
-    if (delErr) notes.push(`Refunds delete: ${delErr.message}`)
-    else {
+    const locked = await withRefundsLock(async () => {
+      const { error: delErr } = await db.from("refunds").delete().eq("source", "shopify").in("store", d.okStores).gte("date", from).lte("date", to)
+      if (delErr) { notes.push(`Refunds delete: ${delErr.message}`); return }
       const rows = d.refunds.filter((r) => ok.has(r.store))
       if (rows.length) {
         const { error } = await db.from("refunds").insert(
@@ -58,7 +60,8 @@ async function syncShopify() {
         if (error) notes.push(`Refunds insert: ${error.message}`)
         else refunds = rows.length
       }
-    }
+    })
+    if (!locked.ok) notes.push(`Refunds: ${locked.error}`)
   }
   // Owner, 12 Dec 2026: never estimate COGS (no launch-sheet estimate for days without a real supplier cost)
   return { ok: d.failed.length === 0, stores: d.okStores, revenue_rows: revenue.length, refunds, notes }

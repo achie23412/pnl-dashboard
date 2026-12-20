@@ -1,0 +1,32 @@
+// Small pure rules behind the money pages (audit, 20 Dec 2026). No imports, so tests/finance-guards.test.mjs can load it.
+
+export type CogsDay = { date: string; store: string; cogs: number }
+
+// Daily COGS save (P&L, Cashflow, Real Results read daily_cogs). A store whose USAdrop orders couldn't be read has
+// missing or too-low COGS in this run: its saved days stay as they are (no upsert, no cleanup) until a good run.
+// The cleanup (a saved day missing from this run is removed) covers the ShipGoods stores and every store switched to
+// USAdrop, so Helen Downey (USAdrop only) is cleaned too.
+export function cogsSavePlan(cogs: CogsDay[], failed: Set<string>, shipgoodsStores: string[], switchedStores: string[]): { save: CogsDay[]; cleanup: string[] } {
+  return {
+    save: cogs.filter((c) => !failed.has(c.store)),
+    cleanup: Array.from(new Set([...shipgoodsStores, ...switchedStores])).filter((s) => !failed.has(s)),
+  }
+}
+
+// COGS Invoices tiles: USAdrop billed orders of the last 30 days (paid date, else order date), counted over every billed
+// order. The list itself stops at 400 orders, and "above quote" was counted over all uploads ever.
+export type BilledSummary = { orders: number; billed_usd: number; above_quote: number }
+export function billedSummary(orders: { paid_date: string | null; order_date: string | null; billed_usd: number; status: string }[], since: string): BilledSummary {
+  const recent = orders.filter((o) => (o.paid_date || o.order_date || "") >= since)
+  return {
+    orders: recent.length,
+    billed_usd: Math.round(recent.reduce((s, o) => s + (Number(o.billed_usd) || 0), 0) * 100) / 100,
+    above_quote: recent.filter((o) => o.status === "over").length,
+  }
+}
+
+// The shop's own calendar day of a moment (Shopify's ianaTimezone), like the revenue in lib/shopify-direct.ts. A late
+// evening US refund belongs to that evening's day, not the next UTC day.
+export function shopDay(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso))
+}

@@ -6,6 +6,7 @@ import { Fragment, useEffect, useState } from "react"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import { useLiveReload } from "@/lib/live"
 import type { BilledOrder } from "@/lib/usadrop-invoice-prices"
+import type { BilledSummary } from "@/lib/finance-guards"
 
 const STATUS: Record<BilledOrder["status"], { label: string; tone: "red" | "amber" | "green" | "grey"; why: string }> = {
   over: { label: "Above quote", tone: "red", why: "USAdrop billed more than the quote for at least one item (over $0.50 per unit)." },
@@ -18,8 +19,9 @@ const STATUS: Record<BilledOrder["status"], { label: string; tone: "red" | "ambe
 const usd = (n: number | null) => (n == null ? "—" : `$${n.toFixed(2)}`)
 const day = (d: string | null) => (d ? new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—")
 
-// onLoaded: the page's tiles count these orders too. onlyOffOutside: the page's Show filter (above quote / not as quoted).
-export function UsadropBilledInvoices({ storeFilter, onLoaded, onlyOffOutside }: { storeFilter?: (store: string) => boolean; onLoaded?: (orders: BilledOrder[]) => void; onlyOffOutside?: boolean }) {
+// onLoaded: the page's tiles count these orders too (summary30: the API's 30-day count over every billed order, missing
+// when the read failed). onlyOffOutside: the page's Show filter (above quote / not as quoted).
+export function UsadropBilledInvoices({ storeFilter, onLoaded, onlyOffOutside }: { storeFilter?: (store: string) => boolean; onLoaded?: (orders: BilledOrder[], summary30?: BilledSummary) => void; onlyOffOutside?: boolean }) {
   const [orders, setOrders] = useState<BilledOrder[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -28,7 +30,7 @@ export function UsadropBilledInvoices({ storeFilter, onLoaded, onlyOffOutside }:
   const load = () =>
     fetch("/api/usadrop-invoices?billed=1")
       .then((r) => r.json())
-      .then((j) => { setOrders(j.orders || []); setError(j.error || null); onLoaded?.(j.orders || []) })
+      .then((j) => { setOrders(j.orders || []); setError(j.error || null); onLoaded?.(j.orders || [], j.summary_30d) })
       .catch((e) => setError(String(e)))
   useEffect(() => { load() }, [])
   useLiveReload(load)

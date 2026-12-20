@@ -9,6 +9,7 @@ import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
 import { addUsadropCogs, saveDailyCogs } from "@/lib/pnl-refresh"
 import { cronLogged } from "@/lib/cron-health"
+import { withRefundsLock } from "@/lib/refund-pnl"
 
 async function liveGoogleFresh(): Promise<boolean> {
   const { data } = await getServiceClient().from("sync_status").select("ran_at,ok,result").eq("key", "live-google").maybeSingle()
@@ -113,7 +114,8 @@ async function run(req: NextRequest) {
     const cogs = sgOk ? cogsResult.value : (errors.push(`COGS: ${cogsResult.reason}`), [])
     // ShipGoods unreadable: keep the saved COGS as they are. A Google store day can hold old ShipGoods bills too, so
     // saving the USAdrop part alone made that day too low until the next run (same rule as the costs-only run)
-    if (sgOk) await addUsadropCogs(cogs, from, today, errors) // same code as the costs-only run (lib/pnl-refresh.ts)
+    // same code as the costs-only run (lib/pnl-refresh.ts); a USAdrop store that couldn't be read keeps its saved days
+    const udFailed = sgOk ? await addUsadropCogs(cogs, from, today, errors) : new Set<string>()
 
     const spend = [...metaSpend, ...tiktokSpend, ...googleSpend]
 
@@ -130,33 +132,37 @@ async function run(req: NextRequest) {
     if (spend.length > 0) {
       await db.from("daily_spend").upsert(spend, { onConflict: "date,channel,account" })
     }
-    if (sgOk) await saveDailyCogs(cogs, true, from, today, errors)
+    if (sgOk) await saveDailyCogs(cogs, true, from, today, errors, udFailed)
 
     // Shopify refunds: replace the window's shopify-sourced rows (the refunds
     // table has no unique key, so delete + insert keeps the refresh idempotent).
-    // Manual refunds are left alone.
+    // Manual refunds are left alone. Under the refunds lock: live sync and the refund check write the same days, and
+    // two delete + inserts at once doubled every refund in the overlap (audit, 20 Dec 2026).
     let refundRows = 0
     if (shopifyRefunds) {
-      let del = db.from("refunds").delete().eq("source", "shopify").gte("date", from).lte("date", today)
-      if (revenueStores) del = del.in("store", revenueStores)
-      const { error: delErr } = await del
-      if (delErr) {
-        errors.push(`Refunds delete: ${delErr.message}`)
-      } else if (shopifyRefunds.length > 0) {
-        const { error: insErr } = await db.from("refunds").insert(
-          shopifyRefunds.map((r) => ({
-            date: r.date,
-            store: r.store,
-            order_id: r.order_id,
-            amount: r.amount,
-            reason: `Shopify refund ${r.refund_id.split("/").pop()}`,
-            source: "shopify",
-            status: r.pending ? "pending" : "refunded",
-          })),
-        )
-        if (insErr) errors.push(`Refunds insert: ${insErr.message}`)
-        else refundRows = shopifyRefunds.length
-      }
+      const locked = await withRefundsLock(async () => {
+        let del = db.from("refunds").delete().eq("source", "shopify").gte("date", from).lte("date", today)
+        if (revenueStores) del = del.in("store", revenueStores)
+        const { error: delErr } = await del
+        if (delErr) {
+          errors.push(`Refunds delete: ${delErr.message}`)
+        } else if (shopifyRefunds.length > 0) {
+          const { error: insErr } = await db.from("refunds").insert(
+            shopifyRefunds.map((r) => ({
+              date: r.date,
+              store: r.store,
+              order_id: r.order_id,
+              amount: r.amount,
+              reason: `Shopify refund ${r.refund_id.split("/").pop()}`,
+              source: "shopify",
+              status: r.pending ? "pending" : "refunded",
+            })),
+          )
+          if (insErr) errors.push(`Refunds insert: ${insErr.message}`)
+          else refundRows = shopifyRefunds.length
+        }
+      })
+      if (!locked.ok) errors.push(`Refunds: ${locked.error}`)
     }
 
     // Owner, 12 Dec 2026: never estimate COGS. The launch-sheet day estimate is gone; a day without a real supplier

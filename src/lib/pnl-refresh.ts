@@ -9,13 +9,17 @@ import { getServiceClient } from "@/lib/supabase"
 import { fetchQuotedDailyCogs } from "@/lib/quoted-cogs"
 import { usadropDailyCogs } from "@/lib/usadrop-cogs"
 import { clearUsadropPrices } from "@/lib/usadrop-prices"
+import { loadUsadropSwitch } from "@/lib/usadrop-switch"
 import { SHIPGOODS_SHOP_MAP } from "@/lib/constants"
+import { cogsSavePlan } from "@/lib/finance-guards"
 
 export type CogsRow = { date: string; store: string; cogs: number }
 
 // USAdrop (from each store's switch order, Store Settings): costs of the USAdrop orders placed that day, added to the
 // ShipGoods rows. ShipGoods bills are already cut by ORDER NUMBER in fetchQuotedDailyCogs (owner, 12 Dec 2026).
-export async function addUsadropCogs(cogs: CogsRow[], from: string, to: string, errors: string[]) {
+// Returns the USAdrop stores whose orders couldn't be read: saveDailyCogs keeps their saved days (audit, 20 Dec 2026:
+// one 429 used to save that store's COGS as €0 or too low, and the cleanup deleted its days, for up to 30 days of P&L).
+export async function addUsadropCogs(cogs: CogsRow[], from: string, to: string, errors: string[]): Promise<Set<string>> {
   try {
     const ud = await usadropDailyCogs(from, to)
     for (const e of ud.errors) errors.push(`USAdrop COGS ${e}`)
@@ -24,23 +28,31 @@ export async function addUsadropCogs(cogs: CogsRow[], from: string, to: string, 
       if (hit) hit.cogs = Math.round((hit.cogs + r.cogs) * 100) / 100
       else cogs.push(r)
     }
+    return new Set(ud.failed)
   } catch (e: unknown) {
     errors.push(`USAdrop COGS: ${e instanceof Error ? e.message : String(e)}`)
+    // Nothing read: every switched store keeps its saved days
+    const sw = await loadUsadropSwitch().catch(() => ({} as Record<string, { date: string }>))
+    return new Set(Object.keys(sw).filter((s) => sw[s].date <= to))
   }
 }
 
-// Save the window. ShipGoods stores: a saved COGS day in this window that ShipGoods no longer bills is removed, so the
-// pages estimate that day per order again. Only when the ShipGoods read worked (sgOk).
-export async function saveDailyCogs(cogs: CogsRow[], sgOk: boolean, from: string, to: string, errors: string[]) {
+// Save the window. A saved COGS day in this window that no longer has a cost is removed, so the pages estimate that day
+// per order again: ShipGoods stores and every store switched to USAdrop. Only when the ShipGoods read worked (sgOk).
+// failed = USAdrop stores whose orders couldn't be read this run: their saved days are kept as they are (no save, no cleanup).
+export async function saveDailyCogs(cogs: CogsRow[], sgOk: boolean, from: string, to: string, errors: string[], failed: Set<string> = new Set()) {
   const db = getServiceClient()
-  if (cogs.length > 0) {
-    const { error } = await db.from("daily_cogs").upsert(cogs, { onConflict: "date,store" })
+  // The cleanup list comes from the switch itself (Store Settings), so Helen Downey (not a ShipGoods shop) is cleaned too.
+  // Switch unreadable: only the ShipGoods stores, as before.
+  const sw = await loadUsadropSwitch().catch(() => ({}))
+  const plan = cogsSavePlan(cogs, failed, Object.values(SHIPGOODS_SHOP_MAP), Object.keys(sw))
+  if (plan.save.length > 0) {
+    const { error } = await db.from("daily_cogs").upsert(plan.save, { onConflict: "date,store" })
     if (error) errors.push(`COGS save: ${error.message}`)
   }
-  if (!sgOk) return
-  const sgStores = Object.values(SHIPGOODS_SHOP_MAP)
-  const fresh = new Set(cogs.map((c) => `${c.date}|${c.store}`))
-  const { data: saved, error: savedErr } = await db.from("daily_cogs").select("date,store").in("store", sgStores).gte("date", from).lte("date", to)
+  if (!sgOk || !plan.cleanup.length) return
+  const fresh = new Set(plan.save.map((c) => `${c.date}|${c.store}`))
+  const { data: saved, error: savedErr } = await db.from("daily_cogs").select("date,store").in("store", plan.cleanup).gte("date", from).lte("date", to)
   if (savedErr) errors.push(`COGS cleanup: ${savedErr.message}`)
   for (const r of saved || []) {
     const d = String(r.date).slice(0, 10)
@@ -61,8 +73,8 @@ export async function refreshDailyCogs(): Promise<{ rows: number; errors: string
   // ShipGoods unreadable: save nothing (a Google store day can hold old ShipGoods bills too, so USAdrop alone would be
   // short); the hourly refresh tries again
   if (!sgOk) return { rows: 0, errors }
-  await addUsadropCogs(cogs, from, to, errors)
-  await saveDailyCogs(cogs, sgOk, from, to, errors)
+  const failed = await addUsadropCogs(cogs, from, to, errors)
+  await saveDailyCogs(cogs, sgOk, from, to, errors, failed)
   // Open pages see this stamp change (sidebar, /api/live-sync) and reload Profit & Loss within ~15 s
   await getServiceClient().from("sync_status").upsert({ key: "live-cogs", ran_at: new Date().toISOString(), ok: errors.length === 0 }, { onConflict: "key" }).then(() => undefined, () => undefined)
   return { rows: cogs.length, errors }

@@ -10,6 +10,7 @@
 //  - the store comes from the order number (each store's USAdrop switch order) and, when two stores fit, the
 //    shipping country (UK → Carter & Collins, Ireland → Walsh & Farley, US → Susan & Allen, Australia → Helen Downey).
 import { getServiceClient } from "@/lib/supabase"
+import { selectAll } from "@/lib/opportunity-db"
 import { readXlsx, excelDate } from "@/lib/xlsx-lite"
 import { parseCsvRow } from "@/lib/launch-sheet-cogs"
 import { loadUsadropSwitch, isUsadropOrder } from "@/lib/usadrop-switch"
@@ -163,7 +164,10 @@ export type SavedInvoiceOrder = InvoiceOrder & { uploaded_at: string }
 
 export async function readInvoiceOrders(): Promise<{ orders: SavedInvoiceOrder[]; store: "table" | "kv" }> {
   const db = getServiceClient()
-  const t = await db.from("usadrop_invoice_orders").select("*")
+  // Every row, 1,000 per page in primary-key order (audit, 20 Dec 2026): a plain select stopped at 1,000 rows, so billed
+  // orders lost their invoice COGS and a re-uploaded invoice could save an order a second time
+  const t = await selectAll<SavedInvoiceOrder>(db, "usadrop_invoice_orders", "*", (q) => q.order("store").order("order_key"))
+    .then((data) => ({ data, error: null as { message: string } | null }), (e) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }))
   const fix = (o: SavedInvoiceOrder): SavedInvoiceOrder => ({ ...o, lines: o.lines ? unitLines(o.lines, Number(o.billed_usd)).map((l) => ({ ...l, unit_usd: r2(l.unit_usd) })) : o.lines })
   if (t.error && !missingTable(t.error.message)) throw new Error(t.error.message)
   const kv = await db.from("sync_status").select("result").eq("key", KV_KEY).maybeSingle()
@@ -216,14 +220,15 @@ export async function saveInvoiceOrders(orders: InvoiceOrder[]): Promise<void> {
   clearInvoiceCache()
 }
 
-// store|order digits → billed USD (cached 1 minute)
+// store|order digits → billed USD (cached 1 minute). Throws when the invoices can't be read: an empty list cached for a
+// minute made every billed order fall back to its quote, with no error (audit, 20 Dec 2026)
 let cache: { at: number; map: Map<string, number>; sig: string } | null = null
 export const clearInvoiceCache = () => { cache = null }
 export async function loadInvoiceBilled(): Promise<{ map: Map<string, number>; sig: string }> {
   if (cache && Date.now() - cache.at < 60 * 1000) return cache
   const map = new Map<string, number>()
   let last = ""
-  const { orders } = await readInvoiceOrders().catch(() => ({ orders: [] as SavedInvoiceOrder[] }))
+  const { orders } = await readInvoiceOrders()
   for (const r of orders) {
     map.set(`${r.store}|${r.order_key}`, Number(r.billed_usd))
     if (r.uploaded_at > last) last = r.uploaded_at

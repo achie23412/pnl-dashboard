@@ -33,6 +33,7 @@ export async function whopFetch<T>(path: string, params?: Record<string, string>
       "Api-Version-Date": "2026-07-18",
       Accept: "application/json",
     },
+    cache: "no-store", // disputes, reserve and balance must be live, never Next's saved copy (audit, 20 Dec 2026)
   })
   if (!res.ok) {
     const body = await res.text().catch(() => "")

@@ -13,6 +13,7 @@ import { UsadropInvoiceUpload } from "@/components/product-actions/UsadropInvoic
 import { UsadropBilledInvoices } from "@/components/UsadropBilledInvoices"
 import { CreditsBackcheck } from "@/components/CreditsBackcheck"
 import type { BilledOrder } from "@/lib/usadrop-invoice-prices"
+import type { BilledSummary } from "@/lib/finance-guards"
 import { tidyDay } from "@/lib/tidy-number"
 
 interface LineItem {
@@ -72,6 +73,7 @@ export default function CogsInvoicesPage() {
   const [onlyAbove, setOnlyAbove] = useState(false)
   // USAdrop invoice orders (Google stores), counted in the tiles next to ShipGoods
   const [udOrders, setUdOrders] = useState<BilledOrder[] | null>(null)
+  const [udSum, setUdSum] = useState<BilledSummary | null>(null)
   const [sgOpen, setSgOpen] = useState(false)
 
   // deep link: ?show=above (charged above quote) or ?show=mismatch (above or below quote)
@@ -115,11 +117,13 @@ export default function CogsInvoicesPage() {
 
 
   const usd = (n: number) => `$${n.toFixed(2)}`
-  // Tiles: USAdrop + ShipGoods together (30 days by paid date for USAdrop)
-  const since30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
-  const ud30 = (udOrders || []).filter((o) => (o.paid_date || o.order_date || "") >= since30)
-  const udCharged30 = ud30.reduce((a, o) => a + (o.billed_usd || 0), 0)
-  const udAbove = (udOrders || []).filter((o) => o.status === "over").length
+  // Tiles: USAdrop + ShipGoods together (30 days by paid date for USAdrop). The USAdrop part is counted by the API over
+  // every billed order of the last 30 days, also "above quote" (audit, 20 Dec 2026: counted from the 400-order list, and
+  // above quote over every upload ever). No count from the API (read failed) = "—".
+  const udReady = !!summary && !!udOrders && !!udSum
+  const ud30 = udSum?.orders ?? 0
+  const udCharged30 = udSum?.billed_usd ?? 0
+  const udAbove = udSum?.above_quote ?? 0
 
   return (
     <PageShell
@@ -129,18 +133,18 @@ export default function CogsInvoicesPage() {
       stats={[
         {
           label: "Invoices (30 days)",
-          value: summary && udOrders ? String(summary.total_invoices_30d + ud30.length) : "—",
-          sub: summary && udOrders ? `USAdrop ${ud30.length} · ShipGoods ${summary.total_invoices_30d}` : undefined,
+          value: udReady && summary ? String(summary.total_invoices_30d + ud30) : "—",
+          sub: udReady && summary ? `USAdrop ${ud30} · ShipGoods ${summary.total_invoices_30d}` : undefined,
         },
         {
           label: "Total charged (30 days)",
-          value: summary && udOrders ? usd(summary.total_invoiced_30d + udCharged30) : "—",
-          sub: summary && udOrders ? `USAdrop ${usd(udCharged30)} · ShipGoods ${usd(summary.total_invoiced_30d)}` : undefined,
+          value: udReady && summary ? usd(summary.total_invoiced_30d + udCharged30) : "—",
+          sub: udReady && summary ? `USAdrop ${usd(udCharged30)} · ShipGoods ${usd(summary.total_invoiced_30d)}` : undefined,
         },
         {
           label: "Charged above quote",
-          value: summary && udOrders ? String(summary.discrepancies + udAbove) : "—",
-          sub: summary && udOrders ? `USAdrop ${udAbove} · ShipGoods ${summary.discrepancies}` : undefined,
+          value: udReady && summary ? String(summary.discrepancies + udAbove) : "—",
+          sub: udReady && summary ? `USAdrop ${udAbove} · ShipGoods ${summary.discrepancies}` : undefined,
         },
         {
           label: "ShipGoods balance (USD)",
@@ -177,7 +181,7 @@ export default function CogsInvoicesPage() {
 
       <div className="space-y-4 mb-6">
         <UsadropInvoiceUpload />
-        <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} onLoaded={setUdOrders} onlyOffOutside={onlyAbove || showDiscrepancies} />
+        <UsadropBilledInvoices storeFilter={(st) => passes(filterStore, st)} onLoaded={(o, s) => { setUdOrders(o); setUdSum(s ?? null) }} onlyOffOutside={onlyAbove || showDiscrepancies} />
         <CreditsBackcheck />
       </div>
 
