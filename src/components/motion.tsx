@@ -17,6 +17,24 @@ export function CheckCircle({ done, onClick, label, size = 20 }: { done: boolean
   )
 }
 
+/** Square tick box to choose a row (blue). Round and green = done (CheckCircle), square and blue = chosen. */
+export function PickBox({ on, onChange, label, title, disabled }: { on: boolean; onChange: (on: boolean) => void; label: string; title?: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} aria-label={label} title={title} disabled={disabled} onClick={() => onChange(!on)} className="pick-box" data-on={on || undefined}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M6 12.5l4 4 8-9" pathLength={1} />
+      </svg>
+    </button>
+  )
+}
+
+/** Small arrow that turns when its row or fold is open. */
+export function Chevron({ open, size = 14 }: { open: boolean; size?: number }) {
+  return (
+    <svg className="chevron" data-open={open || undefined} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
+  )
+}
+
 /** Progress ring that fills when it appears and whenever the number changes. */
 export function ProgressRing({ value, size = 92, stroke = 9, color = "#0a5fd0", track = "rgba(11,18,32,0.12)", children }: { value: number; size?: number; stroke?: number; color?: string; track?: string; children?: React.ReactNode }) {
   const v = Math.max(0, Math.min(1, value || 0))

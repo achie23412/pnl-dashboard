@@ -14,6 +14,7 @@ import { PricesTab } from "@/components/product-actions/PricesTab"
 import { ChangesTab } from "@/components/product-actions/ChangesTab"
 import { TrendTab } from "@/components/product-actions/TrendTab"
 import { SlidingTabs } from "@/components/motion"
+import { FoldPanel } from "@/components/Section"
 
 type Tab = "todo" | "changes" | "products" | "trend" | "prices" | "numbers"
 const TABS: { key: Tab; label: string; sub: string }[] = [
@@ -54,12 +55,9 @@ export default function ProductActionsPage() {
         {tab === "todo" && (
           <>
             <AlertsTab />
-            <details open={draftingOpen} onToggle={(e) => setDraftingOpen((e.target as HTMLDetailsElement).open)} className="mt-6 glass rounded-2xl card-pad">
-              <summary className="cursor-pointer text-[13.5px] font-semibold" style={{ color: "var(--text)" }}>
-                Drafting rules and details per store <span className="font-normal" style={{ color: "var(--text-dim)" }}>(the Ascend rules, spend over 7/14/30 days, CPC)</span>
-              </summary>
-              {draftingOpen && <div className="mt-4"><DraftingTab /></div>}
-            </details>
+            <FoldPanel className="mt-4" title="Drafting rules and details per store" sub="The Ascend rules, spend over 7/14/30 days, CPC" open={draftingOpen} onToggle={setDraftingOpen}>
+              <DraftingTab />
+            </FoldPanel>
           </>
         )}
         {tab === "changes" && <ChangesTab />}

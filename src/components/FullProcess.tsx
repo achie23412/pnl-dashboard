@@ -222,7 +222,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
               <span className="flex-1 min-w-[240px]">{s.text}{run.sheet?.error ? <span style={{ color: "#ff9f0a" }}> USAdrop&apos;s sheet: {run.sheet.error}</span> : null}</span>
               {!active && !planning && <button onClick={() => { try { localStorage.setItem("fullprocess-hidden", run.id) } catch { /* private mode */ } setHidden(run.id) }} className="text-[11.5px]" style={{ color: "#64b5ff" }}>Hide result</button>}
             </div>
-            <div className="grid gap-2 md:grid-cols-4">
+            <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))" }}>
               {run.stores.map((st) => {
                 const p = run.plan[st]
                 const n = run.items.filter((i) => i.store === st).length
@@ -230,7 +230,7 @@ export function FullProcess({ onChanged, coming }: { onChanged?: () => void; com
                 const doneStore = !!p && n > 0 && d + count(st, ["needs_check", "approved", "error"]) === n
                 return (
                   <div key={st} className="rounded-lg p-3" style={box}>
-                    <div className="font-semibold">{st}</div>
+                    <div className="font-semibold">{storeLabel(st)}</div>
                     {!p ? <div style={{ color: "var(--text-dim)" }}>{planning ? "waiting to be planned" : "not planned"}</div>
                       : p.error ? <div style={{ color: "#ff453a" }}>Not done: {p.error}</div>
                       : !n ? <div style={{ color: p.wanted === 0 ? "var(--text-dim)" : "#ff9f0a" }}>{p.note || "Nothing new made."}</div>

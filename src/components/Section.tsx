@@ -4,6 +4,7 @@
 // Every explanation (how it's worked out, the rules, the steps) sits folded behind a small "How it works" link and
 // only opens on a click. Long help on a button goes in its title (hover), not on the page.
 import { useState } from "react"
+import { Chevron, Fold } from "@/components/motion"
 
 export function More({ label = "How it works", children, className = "" }: { label?: string; children: React.ReactNode; className?: string }) {
   const [open, setOpen] = useState(false)
@@ -56,20 +57,36 @@ export function SelectionBar({ left, count, children, className = "mb-3" }: { le
   )
 }
 
-// A card that starts closed: title + one line, "Open" shows the rest. For things you look up now and then, so the
-// page starts with the list you work in (owner, 19 Dec 2026: "more calm, clear").
-export function FoldPanel({ title, sub, children, className = "mb-4" }: { title: string; sub?: string; children: React.ReactNode; className?: string }) {
-  const [open, setOpen] = useState(false)
+// A card that starts closed: title + one line, a click shows the rest. For things you look up now and then, so the
+// page starts with the list you work in (owner, 19 Dec 2026: "more calm, clear"). `open` + `onToggle` = the page decides.
+export function FoldPanel({ title, sub, children, className = "mb-4", open: openProp, onToggle, id }: { title: string; sub?: string; children: React.ReactNode; className?: string; open?: boolean; onToggle?: (open: boolean) => void; id?: string }) {
+  const [own, setOwn] = useState(false)
+  const open = openProp ?? own
   return (
-    <div className={`glass rounded-2xl ${className}`} style={{ padding: "14px var(--space-card)" }}>
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center justify-between gap-3 text-left">
+    <div id={id} className={`glass rounded-2xl ${className}`} style={{ padding: "14px var(--space-card)" }}>
+      <button type="button" onClick={() => { setOwn(!open); onToggle?.(!open) }} aria-expanded={open} className="w-full flex items-center justify-between gap-3 text-left">
         <span className="min-w-0">
           <span className="block text-[14px] font-medium" style={{ color: "var(--text)" }}>{title}</span>
           {sub && <span className="block text-[12px] truncate" style={{ color: "var(--text-dim)" }} title={sub}>{sub}</span>}
         </span>
-        <span className="text-[12.5px] shrink-0" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}</span>
+        <span className="inline-flex items-center gap-1.5 text-[12.5px] shrink-0" style={{ color: "#64b5ff" }}>{open ? "Hide" : "Open"}<Chevron open={open} size={13} /></span>
       </button>
       {open && <div className="mt-3">{children}</div>}
+    </div>
+  )
+}
+
+// One line inside a card that opens what is under it (was the browser's own <details> with a tiny triangle)
+export function FoldLine({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const [seen, setSeen] = useState(false) // the rows are only made once it has been opened
+  return (
+    <div className="fold-line">
+      <button type="button" onClick={() => { setSeen(true); setOpen(!open) }} aria-expanded={open}>
+        <Chevron open={open} /><span>{title}</span>
+        {count !== undefined && <span className="tabular-nums" style={{ color: "var(--text-dim)" }}>{count}</span>}
+      </button>
+      <Fold open={open}>{seen && <div className="pb-3">{children}</div>}</Fold>
     </div>
   )
 }

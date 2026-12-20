@@ -3,6 +3,7 @@
 // there is something (or when the check couldn't run).
 import { useEffect, useState } from "react"
 import { More } from "@/components/Section"
+import { Chevron } from "@/components/motion"
 import { STORE_COLORS, storeLabel } from "@/lib/constants"
 import type { DraftedSpend } from "@/lib/drafted-spend"
 
@@ -12,6 +13,7 @@ const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB"
 
 export function DraftedSpendPanel() {
   const [res, setRes] = useState<Res | null>(null)
+  const [all, setAll] = useState(false) // starts with the 4 that cost most
   useEffect(() => {
     fetch("/api/product-actions/drafted-spend", { cache: "no-store" })
       .then((r) => r.json()).then(setRes)
@@ -33,7 +35,7 @@ export function DraftedSpendPanel() {
             A draft isn&apos;t on the Online Store. Look the product up in Merchant Center (Products). If it&apos;s still active there, Shopify&apos;s Google channel didn&apos;t take it out: exclude it in the Google Ads campaign so the spend stops, and check it again here tomorrow. Spend on the day of the draft itself isn&apos;t counted (it was live for part of that day).
           </More>
           <div className="mt-2 text-[12px]">
-            {list.map((p) => (
+            {(all ? list : list.slice(0, 4)).map((p) => (
               <div key={`${p.store}|${p.pid}`} className="flex items-center gap-2.5 py-2 border-t" style={{ borderColor: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}
                 title={`Spent on ${p.days} day${p.days === 1 ? "" : "s"} after the draft (last ${day(p.lastDay)}), ${p.conversions > 0 ? `${+p.conversions.toFixed(1)} sale${p.conversions === 1 ? "" : "s"} in Google` : "no sale"}`}>
                 <span aria-hidden className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: STORE_COLORS[p.store] || "var(--text)" }} />
@@ -43,6 +45,9 @@ export function DraftedSpendPanel() {
                 <span className="shrink-0 w-[64px] text-right tabular-nums" style={{ color: "var(--red)" }}>{eur(p.spend)}</span>
               </div>
             ))}
+            {list.length > 4 && (
+              <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="w-full min-h-[40px] text-[12.5px] inline-flex items-center justify-center gap-1.5 border-t" style={{ borderColor: "rgba(255,255,255,0.06)", color: "#64b5ff" }}>{all ? "Show only the first 4" : `Show all ${list.length}`}<Chevron open={all} size={13} /></button>
+            )}
           </div>
           {res.checked_at && <div className="text-[11px] mt-2" style={{ color: "var(--text-dim)" }}>Google read {new Date(res.checked_at).toLocaleTimeString("en-GB", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" })}</div>}
         </>

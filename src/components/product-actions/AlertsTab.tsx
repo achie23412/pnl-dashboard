@@ -6,7 +6,9 @@ import { FixBanner } from "@/components/FixBanner"
 import { BackcheckPanel } from "@/components/product-actions/BackcheckPanel"
 import { DraftedSpendPanel } from "@/components/product-actions/DraftedSpendPanel"
 import { useChangeFacts, PriorityCell, PRIORITY_HELP } from "@/components/ChangePriority"
-import { SelectionBar, More } from "@/components/Section"
+import { SelectionBar, More, FoldPanel } from "@/components/Section"
+import { HeroCard } from "@/components/HeroCard"
+import { Chevron, Fold, PickBox, spotlight } from "@/components/motion"
 import { scoreChange, factKey, type Priority } from "@/lib/change-priority"
 import { FilterBar } from "@/components/PillSelect"
 import { Badge, Button, Notice, Loading, EmptyState, SectionLabel } from "@/components/ui"
@@ -26,6 +28,7 @@ const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber
   info: { label: "Info", color: "var(--blue)", tone: "blue" },
 }
 
+const FIRST_FIXES = 12
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
 
 async function loadWindow(from: string, to: string) {
@@ -65,6 +68,7 @@ export function AlertsTab() {
   const [warnings, setWarnings] = useState<string[]>([])
   const [doneKeys, setDoneKeys] = useState<Set<string>>(new Set())
   const [showDone, setShowDone] = useState(false)
+  const [allFixes, setAllFixes] = useState(false) // the ranked list starts with the first FIRST_FIXES
   const [facts, setFacts] = useState<ProductFacts>({})
   const [room, setRoom] = useState<Record<string, Room>>({})
   const [factsError, setFactsError] = useState<string | null>(null)
@@ -395,21 +399,61 @@ export function AlertsTab() {
   const visibleDone = done.filter(matchesFilters)
   const count = (s: Severity) => open.filter((a) => a.severity === s).length
 
+  const fmtT = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }) : "")
+  const resOf = (a: Alert) => {
+    const ch = changedOf(a)
+    // Server job result first; this browser's old saved results only when they were a success (an old
+    // "Shopify busy" from the in-browser runs is stale: those products simply still need applying)
+    return (jobResult(a.id)?.ok || !ch ? jobResult(a.id) : undefined) || (applied[a.id]?.ok ? applied[a.id] : undefined) || (ch ? { ok: true, msg: `${ch.kind === "price" && ch.new_value && !ch.new_value.includes(",") ? `now ${ch.new_value} · ` : ""}${fmtT(ch.applied_at)}` } : undefined)
+  }
+  // A store's batch in clear groups (owner, 11 Dec 2026: "not clear what is applied, what not, what is fix"):
+  // 1 applied in Shopify today (green) · 2 the button can apply (tick + Approve and apply) · 3 by hand
+  const batches = batchStores.map((store) => {
+    const today = open.filter((a) => a.store === store && inBatch(a))
+    const doneA = today.filter((a) => resOf(a)?.ok)
+    const autoA = today.filter((a) => !resOf(a)?.ok && applyOf(a))
+    const handA = today.filter((a) => !resOf(a)?.ok && !applyOf(a))
+    // Changed today but no longer in the batch (its alert closed by itself): still listed as done
+    // Only products whose batch row is already green: a product with an open price fix still lists its other change (e.g. a size rename) here
+    const listed = new Set(doneA.flatMap((a) => [`${a.product_ids[0] || ""}`, (a.product || "").toLowerCase()]))
+    const seen = new Set<string>()
+    const extra = (shared.changed[store] || []).filter((c) => {
+      if (listed.has(c.product_id) || (c.title && listed.has(c.title.toLowerCase())) || seen.has(c.product_id)) return false
+      seen.add(c.product_id); return true
+    })
+    const waitingHere = waitingRows.filter((w) => w.store === store)
+    return { store, today, doneA, autoA, handA, extra, waitingHere, nDone: doneA.length + extra.length, nLeft: autoA.length + handA.length }
+  })
+  const batchDone = batches.reduce((n, b) => n + b.nDone, 0)
+  const batchLeft = batches.reduce((n, b) => n + b.nLeft, 0)
+  // Two columns without empty holes: the next store goes in the shortest one (one column, same order, on a phone)
+  const cols: { i: number; b: (typeof batches)[number] }[][] = [[], []]
+  const tall = [0, 0]
+  batches.forEach((b, i) => {
+    const c = tall[0] <= tall[1] ? 0 : 1
+    cols[c].push({ i, b })
+    tall[c] += 4 + b.today.length + (b.waitingHere.length > 8 ? 1 : b.waitingHere.length)
+  })
+  const shownFixes = allFixes ? visible : visible.slice(0, FIRST_FIXES)
+
   return (
     <PageShell
       title="Product Alerts"
       breadcrumb="Front End → Product Alerts"
       description="Each alert shows the problem, why (the numbers) and how to fix it. First products Google (GMC) rejected, then the Ascend Drafting System rules (last 30 / 14 / 7 days)."
-      stats={[
-        // Numbers only (owner, 17 Dec 2026): severity and store are filtered in the filter row, Done opens at the
-        // bottom of the list, the Numbers tab is in the tab bar
-        { label: "Fixes to do", value: loading ? "—" : String(open.length) },
-        { label: "Critical (act now)", value: loading ? "—" : String(count("critical")), color: !loading && count("critical") > 0 ? "var(--red)" : undefined },
-        { label: "Today's batch", value: loading ? "—" : String(open.filter(inBatch).length), color: "var(--green)", sub: "fit in today's 15%" },
-        { label: "Done", value: loading ? "—" : String(done.length), sub: autoDone ? `${autoDone} closed by ${autoDone === 1 ? "itself" : "themselves"}` : undefined },
-        { label: "Products with metrics", value: loading ? "—" : String(monitored), sub: liveTotal ? `of ${liveTotal.toLocaleString("en-GB")} live, last 30 days` : "sales or ad spend, 30 days" },
-      ]}
     >
+      <HeroCard ring={batchDone + batchLeft ? batchDone / (batchDone + batchLeft) : 0} done={!loading && batchLeft === 0 && batchDone > 0}
+        title="Today's batch = the fixes that fit in today's 15% feed room, all stores. The ring fills as they are applied in Shopify."
+        kicker="Today's batch · all stores" value={loading ? "…" : String(batchLeft)} label={`fix${batchLeft === 1 ? "" : "es"} left to do`}
+        note={loading ? undefined : `${batchDone} applied in Shopify today · fits in today's 15%`}
+        tiles={[
+          // Numbers only (owner, 17 Dec 2026): severity and store are filtered in the filter row, Done opens at the
+          // bottom of the list, the Numbers tab is in the tab bar
+          { label: "Fixes to do", value: loading ? "…" : String(open.length), sub: "today, tomorrow and later" },
+          { label: "Critical (act now)", value: loading ? "…" : String(count("critical")), tone: !loading && count("critical") > 0 ? "red" : undefined, sub: "rejected or losing money" },
+          { label: "Done", value: loading ? "…" : String(done.length), sub: autoDone ? `${autoDone} closed by ${autoDone === 1 ? "itself" : "themselves"}` : "marked done" },
+          { label: "Products with metrics", value: loading ? "…" : String(monitored), sub: liveTotal ? `of ${liveTotal.toLocaleString("en-GB")} live, last 30 days` : "sales or ad spend, 30 days" },
+        ]} />
       <FixBanner onApply={(ctx) => {
         if (ctx.store) setFStore(ctx.store)
         setFSev("critical")
@@ -434,26 +478,29 @@ export function AlertsTab() {
       {/* one place: the feed limit bar is shown once by the Product Actions page, above the tabs (owner, 17 Dec 2026) */}
 
       {!loading && open.length > 0 && (
-        <div className="glass rounded-2xl card-pad mb-4" id="todays-batch">
-          <div className="text-[14px] font-semibold" style={{ color: "var(--text)" }} title="Order: Google rejections, urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first), as many as each store's 15% feed room allows. The rest moves up tomorrow.">Today&apos;s batch per store</div>
-          <div className="text-[11.5px] mb-2 mt-0.5" style={{ color: "var(--text-dim)" }}>
-            Tick fixes, then Approve and apply. It runs on the server: safe to refresh or close the page.
-          </div>
+        <div className="mb-4" id="todays-batch">
           {/* The ticked fixes of every store: one selection bar (owner, 17 Dec 2026). Each store card keeps its own
               Select all and Approve and apply for that store only. */}
           {(() => {
             const ticked = open.filter((a) => picked.has(a.id) && applyOf(a) && !runFor(a.store))
             const nStores = new Set(ticked.map((a) => a.store)).size
             return (
-              <SelectionBar count={ticked.length}
-                left={running.length > 0 ? <span className="text-[11.5px]" style={{ color: "#64b5ff" }}>Applying now: {running.map((r) => `${r.store} ${r.ok + r.failed}/${r.total}`).join(" · ")}</span> : undefined}>
+              <SelectionBar count={ticked.length} className="mb-4 !px-5 !py-3 !rounded-[18px]"
+                left={(
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-medium" style={{ color: "var(--text)" }} title="Order: Google rejections, urgent drafts, Price Ladder steps, other drafts and price changes (most euros per month first), as many as each store's 15% feed room allows. The rest moves up tomorrow.">Today&apos;s batch per store</span>
+                    <span className="block text-[12px] mt-0.5" style={{ color: running.length > 0 ? "#64b5ff" : "var(--text-dim)" }}>
+                      {running.length > 0 ? `Applying now: ${running.map((r) => `${storeLabel(r.store)} ${r.ok + r.failed}/${r.total}`).join(" · ")}` : "Tick fixes, then Approve and apply. It runs on the server: safe to refresh or close the page."}
+                    </span>
+                  </span>
+                )}>
                 <Button size="sm" variant="primary" disabled={!ticked.length} onClick={() => approveAndApply(ticked)}>Approve and apply all ticked{ticked.length ? ` (${ticked.length} in ${nStores} store${nStores === 1 ? "" : "s"})` : ""}</Button>
               </SelectionBar>
             )
           })()}
-          <div className="grid gap-3 lg:grid-cols-2">
-            {batchStores.map((store) => {
-              const today = open.filter((a) => a.store === store && inBatch(a))
+          <div className="flex flex-col gap-std lg:grid lg:grid-cols-2">
+            {cols.map((col, c) => <div key={c} className="contents lg:flex lg:flex-col lg:gap-[var(--space-gap)] lg:[&>:last-child]:flex-1">{col.map(({ i: at, b }) => {
+              const { store, today, doneA, autoA, handA, extra, waitingHere, nDone } = b
               // Everything in the batch counts toward the store's 15%, duplicates included (owner, 10 Dec 2026); size charts
               // aren't feed changes and use none of it (owner, 19 Dec 2026)
               const chartsToday = today.filter((a) => actionOf(a) === "chart").length
@@ -465,11 +512,11 @@ export function AlertsTab() {
               const r = room[store]
               const eur = today.reduce((n, a) => n + (prio.get(a.id)?.eur || 0), 0)
               return (
-                <div key={store} className="rounded-2xl p-4" style={{ background: "rgba(255,255,255,0.03)" }}>
-                  <div className="flex flex-wrap items-center gap-2 mb-2">
-                    <span className="w-2 h-2 rounded-full" style={{ background: STORE_COLORS[store] || "#666" }} />
-                    <span className="text-[13px] font-semibold" style={{ color: "var(--text)" }}>{store}</span>
-                    <span className="text-[11.5px] cursor-help" style={{ color: "var(--text-dim)" }} title={(() => {
+                <section key={store} className="glass rounded-2xl spot card-pad" style={{ order: at }} {...spotlight} aria-label={`${storeLabel(store)}: today's batch`}>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-1">
+                    <div className="min-w-0 flex-1 basis-[200px]">
+                      <h3 className="text-[16px] font-medium tracking-[-0.01em] flex items-center gap-2" style={{ color: "var(--text)" }}><span aria-hidden className="w-2 h-2 rounded-full" style={{ background: STORE_COLORS[store] || "#666" }} />{storeLabel(store)}</h3>
+                      <div className="text-[12px] mt-0.5 cursor-help" style={{ color: "var(--text-dim)" }} title={(() => {
                         const feed = r?.limit && r.pct ? Math.round((r.limit * 100) / r.pct) : 0
                         const pctToday = feed ? Math.round(((r!.used + feedToday) / feed) * 1000) / 10 : null
                         return [
@@ -484,7 +531,8 @@ export function AlertsTab() {
                         ].filter(Boolean).join("\n")
                       })()}>
                       {today.length} today{chartsToday ? ` (${feedToday} feed + ${chartsToday} size chart${chartsToday === 1 ? "" : "s"})` : ""}{r?.limit ? ` · ${r.left} room left` : ""}{r?.limit && feedToday > r.left ? ` + ${feedToday - r.left} up to the 20% max` : ""}{eur > 0 ? ` · ~€${eur}/mo` : ""}
-                    </span>
+                      </div>
+                    </div>
                     {[...today, ...optional].some((a) => applyOf(a)) && (() => {
                       const todo = (a: Alert) => applyOf(a) && !changedOf(a) && !applied[a.id]?.ok && !jobResult(a.id)?.ok
                       const able = today.filter(todo)
@@ -492,15 +540,13 @@ export function AlertsTab() {
                       const tickable = [...able, ...optional.filter(todo)]
                       const n = tickable.filter((a) => picked.has(a.id)).length
                       const allOn = ids.every((id) => picked.has(id))
-                      const bad = today.filter((a) => jobResult(a.id) && !jobResult(a.id)!.ok && !changedOf(a))
                       const sr = runFor(store)
                       const mine = !!sr
                       const stopped = stoppedFor(store)
                       const left = stopped ? today.filter((a) => applyOf(a) && (stopped.queued.includes(a.id) || stopped.busy.includes(a.id) || stopped.results[a.id]?.ok === false) && !changedOf(a) && !applied[a.id]?.ok) : []
                       return (
                         <span className="ml-auto flex flex-wrap justify-end items-center gap-2">
-                          {!mine && ids.length > 0 && <button className="text-[11px] underline" style={{ color: "var(--text-muted)" }} disabled={mine} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
-                          {!mine && bad.length > 0 && <button className="text-[11px] underline" style={{ color: "var(--red)" }} onClick={() => togglePick(bad.map((a) => a.id), true)}>Tick {bad.length} failed</button>}
+                          {!mine && ids.length > 0 && <button className="text-[12px] hover:underline" style={{ color: "#64b5ff" }} disabled={mine} onClick={() => togglePick(ids, !allOn)}>{allOn ? "Clear" : `Select all ${ids.length}`}</button>}
                           {!mine && left.length > 0 && <Button size="sm" variant="primary" onClick={() => approveAndApply(left, true)} title="The job stopped before these were confirmed">Continue {left.length} not confirmed</Button>}
                           {mine && <Button size="sm" variant="ghost" onClick={() => stopJob(store)}>Stop</Button>}
                           <Button size="sm" disabled={!n || mine} onClick={() => approveAndApply(tickable)}>{sr ? `Applying… ${sr.ok + sr.failed} of ${sr.total}` : `Approve and apply${n ? ` ${n}` : ""}`}</Button>
@@ -512,7 +558,7 @@ export function AlertsTab() {
                     const stopped = stoppedFor(store)
                     if (!stopped) return null
                     return (
-                      <div className="mb-2 text-[12px] callout" style={{ color: "var(--text)" }}>
+                      <div className="my-2 text-[12px] callout" style={{ color: "var(--text)" }}>
                         <span aria-hidden className="inline-block w-2 h-2 rounded-full mr-2" style={{ background: "var(--orange)" }} />The last run stopped at <b>{stopped.ok + stopped.failed} of {stopped.total}</b>. What went through is green below; click <b>Continue … not confirmed</b> to do the rest.
                         <button className="ml-2 underline" style={{ color: "var(--text-dim)" }} onClick={() => fetch("/api/product-actions/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store, total: stopped.total, ok: stopped.ok, failed: stopped.failed, finished: true }) }).then(loadShared)}>Hide</button>
                       </div>
@@ -522,8 +568,8 @@ export function AlertsTab() {
                     const sr = runFor(store)
                     if (!sr) return null
                     return (
-                      <div className="mb-2">
-                        <div className="h-2 rounded-full overflow-hidden flex" style={{ background: "rgba(255,255,255,0.08)" }}>
+                      <div className="my-2">
+                        <div className="h-[6px] rounded-full overflow-hidden flex" style={{ background: "rgba(255,255,255,0.08)" }}>
                           <div style={{ width: `${(sr.ok / sr.total) * 100}%`, background: "var(--green)", transition: "width .4s" }} />
                           <div style={{ width: `${(sr.failed / sr.total) * 100}%`, background: "var(--red)", transition: "width .4s" }} />
                         </div>
@@ -534,53 +580,52 @@ export function AlertsTab() {
                     )
                   })()}
                   {(() => {
-                    // Three clear groups (owner, 11 Dec 2026: "not clear what is applied, what not, what is fix"):
-                    // 1 applied in Shopify today (green) · 2 the button can apply (tick + Approve and apply) · 3 by hand
-                    const fmtT = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }) : "")
-                    const resOf = (a: Alert) => {
-                      const ch = changedOf(a)
-                      // Server job result first; this browser's old saved results only when they were a success (an old
-                      // "Shopify busy" from the in-browser runs is stale: those products simply still need applying)
-                      return (jobResult(a.id)?.ok || !ch ? jobResult(a.id) : undefined) || (applied[a.id]?.ok ? applied[a.id] : undefined) || (ch ? { ok: true, msg: `${ch.kind === "price" && ch.new_value && !ch.new_value.includes(",") ? `now ${ch.new_value} · ` : ""}${fmtT(ch.applied_at)}` } : undefined)
-                    }
-                    const doneA = today.filter((a) => resOf(a)?.ok)
-                    const autoA = today.filter((a) => !resOf(a)?.ok && applyOf(a))
-                    const handA = today.filter((a) => !resOf(a)?.ok && !applyOf(a))
-                    // Changed today but no longer in the batch (its alert closed by itself): still listed as done
-                    // Only products whose batch row is already green: a product with an open price fix still lists its other change (e.g. a size rename) here
-                    const inBatch = new Set(doneA.flatMap((a) => [`${a.product_ids[0] || ""}`, (a.product || "").toLowerCase()]))
-                    const seen = new Set<string>()
-                    const extra = (shared.changed[store] || []).filter((c) => {
-                      if (inBatch.has(c.product_id) || (c.title && inBatch.has(c.title.toLowerCase())) || seen.has(c.product_id)) return false
-                      seen.add(c.product_id); return true
-                    })
-                    const nDone = doneA.length + extra.length
+                    // Why some were not applied: said once per reason, not on every row (the row keeps a red cross, hover = why)
+                    const bad = today.filter((a) => jobResult(a.id) && !jobResult(a.id)!.ok && !changedOf(a))
+                    if (!bad.length) return null
+                    const why = new Map<string, number>()
+                    for (const a of bad) { const w = shortFail(jobResult(a.id)!.msg); why.set(w, (why.get(w) || 0) + 1) }
+                    return (
+                      <div className="my-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]" style={{ color: "var(--red)" }}>
+                        <span className="min-w-0 flex-1">{bad.length} not applied: {why.size === 1 ? Array.from(why.keys())[0] : Array.from(why).map(([w, n]) => `${n}× ${w}`).join(" · ")}</span>
+                        {!runFor(store) && <button className="text-[12px] hover:underline" onClick={() => togglePick(bad.map((a) => a.id), true)}>Tick {bad.length} failed</button>}
+                      </div>
+                    )
+                  })()}
+                  {(() => {
                     const renderRow = (a: Alert, i: number) => {
                         const kind = actionOf(a)
                         const sr = runFor(a.store)
                         const res = resOf(a)
                         const link = shopifyLink(a)
+                        const isOpen = openRow.has(a.id)
+                        const idle = !res?.ok && !sr?.busy.has(a.id) && !sr?.queued.has(a.id)
                         return (
-                          <li key={a.id} className="text-[12px]">
-                          <div className="group flex items-center gap-2 rounded px-1 -mx-1 min-h-[22px]" style={{ background: sr?.busy.has(a.id) ? "rgba(255,255,255,0.05)" : undefined }}>
+                          <li key={a.id} className="todo-row">
+                          <div className="flex items-center gap-2.5 min-h-[38px] text-[13px]" style={{ background: sr?.busy.has(a.id) ? "rgba(255,255,255,0.05)" : undefined }}>
                             {res?.ok
-                              ? <span className="w-[13px] shrink-0 text-center text-[12px]" style={{ color: "var(--green)" }} title="Changed in Shopify">✓</span>
+                              ? <Mark ok title="Changed in Shopify" />
                               : applyOf(a)
-                              ? <input type="checkbox" className="shrink-0 accent-[#64b5ff]" checked={picked.has(a.id)} onChange={(e) => togglePick([a.id], e.target.checked)} title="Select to apply in Shopify" />
-                              : <span className="w-[13px] shrink-0" title="Do this one by hand" />}
-                            <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}.</span>
-                            <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: kind === "draft" ? "var(--red)" : "var(--text-muted)" }}>{a.label || ACTION_LABEL[kind]}</span>
-                            <button className="truncate text-left hover:underline" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
-                              <span className="mr-1" style={{ color: "var(--text-dim)" }}>{openRow.has(a.id) ? "▾" : "▸"}</span>{a.product || a.issue}
+                              ? <PickBox on={picked.has(a.id)} onChange={(on) => togglePick([a.id], on)} label={`Select "${a.product || a.issue}"`} title="Select to apply in Shopify" />
+                              : <span className="w-[18px] shrink-0" title="Do this one by hand" />}
+                            <span className="w-4 shrink-0 text-right tabular-nums text-[11.5px]" style={{ color: "var(--text-dim)" }} title={`Rank ${rankOf.get(a.id)} across all stores`}>{i + 1}</span>
+                            <button type="button" aria-expanded={isOpen} className="min-w-0 flex-1 text-left self-stretch max-sm:py-1.5" style={{ color: "var(--text)" }} title="Click to see what changes and why" onClick={() => toggleRow(a.id)}>
+                              <span className="block truncate">{a.product || a.issue}</span>
+                              <span className="block sm:hidden text-[11.5px]" style={{ color: kind === "draft" ? "#ff6961" : "var(--text-dim)" }}>{a.label || ACTION_LABEL[kind]}</span>
                             </button>
-                            {(prio.get(a.id)?.eur || 0) > 0 && <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>€{prio.get(a.id)!.eur}</span>}
-                            {sr?.busy.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text)" }}>applying…</span>}
-                            {sr?.queued.has(a.id) && <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
-                            {res && <span className="shrink-0 text-[10.5px] truncate max-w-[220px]" style={{ color: res.ok ? "var(--green)" : "var(--red)" }} title={res.msg}>{res.ok ? res.msg : `✗ ${shortFail(res.msg)}`}</span>}
-                            {!res?.ok && !sr?.busy.has(a.id) && !sr?.queued.has(a.id) && <button className="ml-auto shrink-0 text-[10.5px] underline opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--text-dim)" }} onClick={() => setDone(a, true)} title="Hide it: you did it yourself, or it's not needed">Mark done</button>}
+                            {res && !res.ok && <Mark title={res.msg} />}
+                            {res?.ok && <span className="shrink-0 text-[11.5px] truncate max-w-[220px]" style={{ color: "var(--green)" }} title={res.msg}>{res.msg}</span>}
+                            {sr?.busy.has(a.id) && <span className="shrink-0 text-[11.5px]" style={{ color: "var(--text)" }}>applying…</span>}
+                            {sr?.queued.has(a.id) && <span className="shrink-0 text-[11.5px]" style={{ color: "var(--text-dim)" }}>waiting</span>}
+                            <span className="swap shrink-0 text-[12px] whitespace-nowrap max-sm:!hidden">
+                              <span style={{ color: kind === "draft" ? "#ff6961" : "var(--text-muted)" }}>{a.label || ACTION_LABEL[kind]}</span>
+                              {idle && <button type="button" className="hover:underline" style={{ color: "#64b5ff" }} onClick={() => setDone(a, true)} title="Hide it: you did it yourself, or it's not needed">Mark done</button>}
+                            </span>
+                            <span className="w-[46px] shrink-0 text-right tabular-nums text-[12px]" style={{ color: "var(--text-dim)" }} title="Euros per month at stake">{(prio.get(a.id)?.eur || 0) > 0 ? `€${prio.get(a.id)!.eur}` : ""}</span>
+                            <button type="button" tabIndex={-1} aria-hidden onClick={() => toggleRow(a.id)} className="shrink-0" style={{ color: "var(--text-dim)" }}><Chevron open={isOpen} size={13} /></button>
                           </div>
                           {openRow.has(a.id) && (
-                            <div className="ml-[52px] mt-1 mb-2 p-2.5 rounded-lg text-[11.5px] leading-relaxed space-y-1" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>
+                            <div className="sm:ml-[54px] mb-3 callout text-[12px] leading-relaxed space-y-1">
                               <div><b style={{ color: "var(--text)" }}>{a.change ? "Change" : "What changes"}:</b> {changeText(a)}</div>
                               {a.change
                                 ? <>
@@ -597,6 +642,7 @@ export function AlertsTab() {
                               <div className="flex gap-3 pt-0.5">
                                 {link && <a href={link} target="_blank" rel="noreferrer" className="underline" style={{ color: "#64b5ff" }}>Open in Shopify →</a>}
                                 {a.action && <a href={a.action.href} className="underline" style={{ color: "#64b5ff" }}>{a.action.label}</a>}
+                                {idle && <button type="button" className="touch-only underline" style={{ color: "#64b5ff" }} onClick={() => setDone(a, true)}>Mark done</button>}
                               </div>
                             </div>
                           )}
@@ -606,62 +652,57 @@ export function AlertsTab() {
                     return (
                       <>
                         {nDone > 0 && (
-                          <BatchSection tone="var(--green)" title="✓ Applied in Shopify today" n={nDone} closed>
-                            <ol className="space-y-1">
-                              {doneA.map((a, i) => renderRow(a, i))}
-                              {extra.map((c, i) => (
-                                <li key={`x-${c.product_id}-${i}`} className="text-[12px] flex items-center gap-2 rounded px-1 -mx-1">
-                                  <span className="w-[13px] shrink-0 text-center" style={{ color: "var(--green)" }}>✓</span>
-                                  <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>{doneA.length + i + 1}.</span>
-                                  <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : isRecrawl(c) ? "Fix listing" : c.kind}</span>
-                                  <span className="truncate" style={{ color: "var(--text)" }}>{c.title || c.product_id}</span>
-                                  <span className="shrink-0 text-[10.5px]" style={{ color: "var(--green)" }}>{c.kind === "price" && c.new_value && !c.new_value.includes(",") ? `now ${c.new_value} · ` : ""}{fmtT(c.applied_at)}</span>
-                                </li>
-                              ))}
-                            </ol>
+                          <BatchSection tone="var(--green)" title="Applied in Shopify today" n={nDone} closed>
+                            {doneA.map((a, i) => renderRow(a, i))}
+                            {extra.map((c, i) => (
+                              <li key={`x-${c.product_id}-${i}`} className="todo-row flex items-center gap-2.5 min-h-[38px] text-[13px]">
+                                <Mark ok title="Changed in Shopify" />
+                                <span className="w-4 shrink-0 text-right tabular-nums text-[11.5px]" style={{ color: "var(--text-dim)" }}>{doneA.length + i + 1}</span>
+                                <span className="min-w-0 flex-1 truncate" style={{ color: "var(--text)" }}>{c.title || c.product_id}</span>
+                                <span className="shrink-0 text-[11.5px]" style={{ color: "var(--green)" }}>{c.kind === "price" && c.new_value && !c.new_value.includes(",") ? `now ${c.new_value} · ` : ""}{fmtT(c.applied_at)}</span>
+                                <span className="shrink-0 text-[12px]" style={{ color: "var(--text-muted)" }}>{c.kind === "price" ? "Price" : c.kind === "draft" ? "Draft" : c.kind === "publish" ? "New draft" : isRecrawl(c) ? "Fix listing" : c.kind}</span>
+                              </li>
+                            ))}
                           </BatchSection>
                         )}
                         {autoA.length > 0 && (
                           <BatchSection tone="var(--text)" title="To apply" sub="tick and click Approve and apply" n={autoA.length}>
-                            <ol className="space-y-1">{autoA.map((a, i) => renderRow(a, i))}</ol>
+                            {autoA.map((a, i) => renderRow(a, i))}
                           </BatchSection>
                         )}
                         {handA.length > 0 && (
-                          <BatchSection tone="var(--text-muted)" title="Fix by hand" sub="click a row for what to do" n={handA.length}>
-                            <ol className="space-y-1">{handA.map((a, i) => renderRow(a, i))}</ol>
+                          <BatchSection tone="var(--text)" title="Fix by hand" sub="click a row for what to do" n={handA.length}>
+                            {handA.map((a, i) => renderRow(a, i))}
                           </BatchSection>
                         )}
                         {optional.length > 0 && (
                           <BatchSection tone="var(--text-muted)" title="Optional" sub="not selected by itself: tick only what you want" n={optional.length} closed>
-                            <ol className="space-y-1">{optional.map((a, i) => renderRow(a, i))}</ol>
+                            {optional.map((a, i) => renderRow(a, i))}
                           </BatchSection>
                         )}
-                        {waitingRows.some((w) => w.store === store) && (() => {
-                          const rows = waitingRows.filter((w) => w.store === store)
-                          return (
-                            <BatchSection tone="var(--text-muted)" title="Waiting" sub="7 days after the last price change, then in To apply by itself" n={rows.length} closed={rows.length > 8}>
-                              <ol className="space-y-1">
-                                {rows.map((w, i) => (
-                                  <li key={`w-${w.product}`} className="text-[12px] flex items-center gap-2 rounded px-1 -mx-1 min-h-[22px]" title={w.why}>
-                                    <span className="w-[13px] shrink-0" />
-                                    <span className="w-6 text-right tabular-nums" style={{ color: "var(--text-dim)" }}>{i + 1}.</span>
-                                    <span className="shrink-0 text-[10.5px] px-1.5 py-[1px] rounded" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>{w.up ? "Raise price" : "Lower price"}</span>
-                                    <span className="truncate" style={{ color: "var(--text)" }}>{w.product}</span>
-                                    <span className="shrink-0 tabular-nums" style={{ color: "var(--text-dim)" }}>{w.change}</span>
-                                    <span className="ml-auto shrink-0 text-[10.5px] tabular-nums" style={{ color: "var(--text-dim)" }} title={new Date(w.ready).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}>from {new Date(w.ready).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}</span>
-                                  </li>
-                                ))}
-                              </ol>
-                            </BatchSection>
-                          )
-                        })()}
-                        {today.length === 0 && nDone === 0 && <div className="text-[11.5px]" style={{ color: "var(--text-dim)" }}>Nothing planned for this store today.</div>}
+                        {waitingHere.length > 0 && (
+                          <BatchSection tone="var(--text-muted)" title="Waiting" sub="7 days after the last price change, then in To apply by itself" n={waitingHere.length} closed={waitingHere.length > 8}>
+                            {waitingHere.map((w, i) => (
+                              <li key={`w-${w.product}`} className="todo-row flex items-center gap-2.5 min-h-[38px] text-[13px]" title={w.why}>
+                                <span className="w-[18px] shrink-0" />
+                                <span className="w-4 shrink-0 text-right tabular-nums text-[11.5px]" style={{ color: "var(--text-dim)" }}>{i + 1}</span>
+                                <span className="min-w-0 flex-1 max-sm:py-1.5" style={{ color: "var(--text)" }}>
+                                  <span className="block truncate">{w.product}</span>
+                                  <span className="block sm:hidden text-[11.5px] tabular-nums" style={{ color: "var(--text-dim)" }}>{w.up ? "Raise price" : "Lower price"} {w.change}</span>
+                                </span>
+                                <span className="shrink-0 text-[12px] tabular-nums max-sm:hidden" style={{ color: "var(--text-muted)" }}>{w.up ? "Raise price" : "Lower price"} {w.change}</span>
+                                <span className="shrink-0 text-[12px] tabular-nums" style={{ color: "var(--text-dim)" }} title={new Date(w.ready).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}>from {new Date(w.ready).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}</span>
+                              </li>
+                            ))}
+                          </BatchSection>
+                        )}
+                        {today.length === 0 && nDone === 0 && <div className="text-[12.5px] mt-2" style={{ color: "var(--text-dim)" }}>Nothing planned for this store today.</div>}
                       </>
                     )
                   })()}
-                </div>
+                </section>
               )
-            })}
+            })}</div>)}
           </div>
         </div>
       )}
@@ -669,7 +710,6 @@ export function AlertsTab() {
       <DraftedSpendPanel />
       <BackcheckPanel />
 
-      {!loading && visible.length > 0 && <SectionLabel><span title="Google rejections, urgent drafts, ladder steps, drafts, prices; most euros first in each">All fixes, ranked</span></SectionLabel>}
       {loading ? (
         <Loading>{alertsLoading ? "Checking products against the drafting rules…" : "Reading each product's status from Shopify…"}</Loading>
       ) : visible.length === 0 ? (
@@ -680,26 +720,30 @@ export function AlertsTab() {
         )
       ) : (
         <div className="glass rounded-2xl overflow-hidden">
+          <div className="flex items-baseline gap-2.5 pb-3" style={{ padding: "calc(var(--space-card) - 4px) var(--space-card) 12px" }}>
+            <h3 className="text-[16px] font-medium tracking-[-0.01em]" style={{ color: "var(--text)" }} title="Google rejections, urgent drafts, ladder steps, drafts, prices; most euros first in each">All fixes, ranked</h3>
+            <span className="text-[13px] tabular-nums" style={{ color: "var(--text-dim)" }}>{visible.length}</span>
+          </div>
           {/* One line per fix (owner, 18 Dec 2026); why and how open with a click */}
-          {visible.map((a, vi) => {
+          {shownFixes.map((a) => {
             const sev = SEV[a.severity]
             const link = shopifyLink(a)
             const rowId = `all|${a.id}`
             const isOpen = openRow.has(rowId)
             const when = !batchNeeded(a) ? "Optional" : plan.get(a.id) === "today" ? "Today's batch" : plan.get(a.id) === "tomorrow" ? "Tomorrow" : ""
             return (
-              <div key={a.id} className="px-5 py-2.5" style={vi ? { borderTop: "1px solid var(--border)" } : undefined}>
-                <div className="flex items-center gap-3 text-[12.5px]">
+              <div key={a.id} className="py-2.5" style={{ borderTop: "1px solid var(--border)", paddingInline: "var(--space-card)" }}>
+                <div className="flex items-center gap-3 text-[13px]">
                   <span className="shrink-0 hidden md:block w-[120px]" title={PRIORITY_HELP}>{rankOf.get(a.id) && prio.get(a.id) && prio.get(a.id)!.eur > 0 ? <PriorityCell rank={rankOf.get(a.id)!} p={prio.get(a.id)!} /> : null}</span>
-                  <span className="shrink-0 w-[70px]"><Badge tone={sev.tone}>{sev.label}</Badge></span>
+                  <span className="shrink-0 sm:w-[70px]"><Badge tone={sev.tone}>{sev.label}</Badge></span>
                   <button type="button" aria-expanded={isOpen} onClick={() => toggleRow(rowId)} className="min-w-0 flex-1 text-left" title="Why, and how to fix it">
-                    <span className="block truncate" style={{ color: "var(--text)" }}>{a.product || a.issue}</span>
-                    <span className="block truncate text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(a.store)}{a.product ? ` · ${a.issue}` : ""}</span>
+                    <span className="line-clamp-2 md:line-clamp-1" style={{ color: "var(--text)" }}>{a.product || a.issue}</span>
+                    <span className="block md:truncate text-[11.5px]" style={{ color: "var(--text-dim)" }}>{storeLabel(a.store)}{a.product ? ` · ${a.issue}` : ""}</span>
                   </button>
                   <span className="shrink-0 hidden sm:block text-[12px]" style={{ color: "var(--text-muted)" }}>{a.label || ACTION_LABEL[actionOf(a)]}</span>
                   <span className="shrink-0 hidden lg:block w-[92px] text-right text-[12px]" style={{ color: "var(--text-dim)" }}
                     title={when === "Optional" ? (a.apply && a.optional ? "Never goes in by itself: tick it under Optional in the store's card above" : "Not really needed now: it never takes a place in a batch. Apply it from Prices if you want it.") : when === "Tomorrow" ? "Today's 15% is used, do it tomorrow" : undefined}>{when}</span>
-                  <Button size="sm" onClick={() => setDone(a, true)} title="Done. It stays done. It also closes by itself once Shopify shows the product as draft.">Mark done</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setDone(a, true)} title="Done. It stays done. It also closes by itself once Shopify shows the product as draft.">Mark done</Button>
                 </div>
                 {isOpen && (
                   <div className="grid md:grid-cols-2 gap-std mt-2.5 mb-1 text-[12px]" style={{ color: "var(--text-muted)" }}>
@@ -722,52 +766,49 @@ export function AlertsTab() {
               </div>
             )
           })}
+          {visible.length > FIRST_FIXES && (
+            <button type="button" aria-expanded={allFixes} onClick={() => setAllFixes(!allFixes)} className="w-full min-h-[46px] text-[13px] inline-flex items-center justify-center gap-1.5 hover:bg-white/[0.03]" style={{ borderTop: "1px solid var(--border)", color: "#64b5ff" }}>
+              {allFixes ? `Show only the first ${FIRST_FIXES}` : `Show all ${visible.length}`}<Chevron open={allFixes} size={13} />
+            </button>
+          )}
+        </div>
+      )}
+      {!loading && covered.size > 0 && (
+        <div className="text-[11.5px] mt-2" style={{ color: "var(--text-dim)" }}>
+          {covered.size} extra alert{covered.size === 1 ? " is" : "s are"} hidden because the same product already has a bigger fix (for example: a product being drafted doesn&apos;t need a price raise).
         </div>
       )}
       {!loading && watching.filter(matchesFilters).length > 0 && (
-        <details className="mt-4 glass rounded-2xl px-4 py-3">
-          <summary className="cursor-pointer text-[12.5px] font-semibold" style={{ color: "var(--text)" }}>
-            Keep an eye on ({watching.filter(matchesFilters).length}) <span className="font-normal" style={{ color: "var(--text-dim)" }}>no change needed now, so not in a batch</span>
-          </summary>
-          <div className="space-y-1 mt-2">
+        <FoldPanel className="mt-4" title={`Keep an eye on (${watching.filter(matchesFilters).length})`} sub="No change needed now, so not in a batch">
+          <div className="space-y-1.5">
             {watching.filter(matchesFilters).map((a) => (
-              <div key={a.id} className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              <div key={a.id} className="text-[12px]" style={{ color: "var(--text-muted)" }}>
                 <span style={{ color: STORE_COLORS[a.store] || "#666" }}>●</span> {storeLabel(a.store)} · {a.product || ""} · <b>{a.issue}</b>: {a.fix}
               </div>
             ))}
           </div>
-        </details>
-      )}
-      {!loading && covered.size > 0 && (
-        <div className="text-[10.5px] mt-2" style={{ color: "var(--text-dim)" }}>
-          {covered.size} extra alert{covered.size === 1 ? " is" : "s are"} hidden because the same product already has a bigger fix (for example: a product being drafted doesn&apos;t need a price raise).
-        </div>
+        </FoldPanel>
       )}
       {!loading && visibleDone.length > 0 && (
-        <div className="mt-4" id="done-list">
-          <Button variant="ghost" size="sm" onClick={() => setShowDone((x) => !x)}>
-            {showDone ? "▾" : "▸"} Done ({visibleDone.length})
-          </Button>
-          {showDone && (
-            <div className="space-y-1.5 mt-2">
-              {visibleDone.map((a) => {
-                const st = states.get(a.id)
-                const drafted = st?.state === "done" && st.how === "drafted" ? st : null
-                return (
-                  <div key={a.id} className="glass rounded-2xl px-3 py-2 flex items-center gap-2">
-                    <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth={3}><polyline points="20 6 9 17 4 12" /></svg>
-                    <span className="text-[11.5px] line-through" style={{ color: "var(--text-dim)" }}>
-                      {a.issue} · {storeLabel(a.store)}{a.product ? ` · ${a.product}` : ""}
-                    </span>
-                    {drafted
-                      ? <span className="ml-auto text-[11px]" style={{ color: "var(--green)" }}>{drafted.status === "archived" ? "Archived" : "Drafted"} in Shopify{drafted.since ? ` ${fmtWhen(drafted.since)}` : ""} (checked by itself)</span>
-                      : <span className="ml-auto"><Button variant="ghost" size="sm" onClick={() => setDone(a, false)}>Undo</Button></span>}
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
+        <FoldPanel className="mt-4" id="done-list" open={showDone} onToggle={setShowDone} title={`Done (${visibleDone.length})`} sub="Marked done, or closed by themselves once Shopify shows the product as draft">
+          <div>
+            {visibleDone.map((a) => {
+              const st = states.get(a.id)
+              const drafted = st?.state === "done" && st.how === "drafted" ? st : null
+              return (
+                <div key={a.id} className="todo-row flex items-center gap-2.5 min-h-[38px] py-1 text-[12.5px]">
+                  <Mark ok title="Done" />
+                  <span className="min-w-0 flex-1" style={{ color: "var(--text-muted)" }}>
+                    {a.issue} · {storeLabel(a.store)}{a.product ? ` · ${a.product}` : ""}
+                  </span>
+                  {drafted
+                    ? <span className="shrink-0 text-[12px] max-sm:hidden" style={{ color: "var(--text-dim)" }}>{drafted.status === "archived" ? "Archived" : "Drafted"} in Shopify{drafted.since ? ` ${fmtWhen(drafted.since)}` : ""} (checked by itself)</span>
+                    : <Button variant="ghost" size="sm" onClick={() => setDone(a, false)}>Undo</Button>}
+                </div>
+              )
+            })}
+          </div>
+        </FoldPanel>
       )}
       <More className="mt-4">
         <div>An alert closes by itself once Shopify shows the product as draft or archived (checked every hour and when this page opens). A done alert stays done. Drafting alerts show if they fit in today&apos;s 15% feed-change room; changes made directly in Shopify count too.</div>
@@ -786,16 +827,25 @@ function shortFail(msg: string) {
   if (/timeout|aborted|No answer/i.test(msg)) return "no answer: check in Shopify, retry"
   return msg.length > 50 ? msg.slice(0, 50) + "…" : msg
 }
-// Collapsible (the applied group starts closed, so the card shows what still needs doing)
+// Green tick = changed in Shopify, red cross = not applied (hover = why)
+function Mark({ ok, title }: { ok?: boolean; title: string }) {
+  return (
+    <span className="w-[18px] shrink-0 inline-flex justify-center" style={{ color: ok ? "var(--green)" : "var(--red)" }} title={title} role="img" aria-label={title}>
+      <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={ok ? "M5 12.5l4.5 4.5L19 7" : "M6 6l12 12M18 6L6 18"} /></svg>
+    </span>
+  )
+}
+// Opens and closes (the applied group starts closed, so the card shows what still needs doing)
 function BatchSection({ tone, title, sub, n, children, closed = false }: { tone: string; title: string; sub?: string; n: number; children: React.ReactNode; closed?: boolean }) {
   const [open, setOpen] = useState(!closed)
   return (
-    <div className="mt-3">
-      <button className="w-full text-left text-[12px] font-semibold" style={{ color: tone }} onClick={() => setOpen((o) => !o)}>
-        <span className="inline-block w-3" style={{ color: "var(--text-dim)" }}>{open ? "▾" : "▸"}</span>{title} ({n})
-        {sub && <span className="font-normal" style={{ color: "var(--text-dim)" }}> · {sub}</span>}
+    <div className="mt-2">
+      <button type="button" aria-expanded={open} className="w-full min-h-[34px] flex items-center gap-2 text-left text-[13px] font-medium" style={{ color: tone }} onClick={() => setOpen((o) => !o)}>
+        <span className="w-[18px] shrink-0 inline-flex justify-center" style={{ color: "var(--text-dim)" }}><Chevron open={open} /></span>
+        <span className="whitespace-nowrap">{title}<span className="ml-1.5 font-normal tabular-nums" style={{ color: "var(--text-dim)" }}>{n}</span></span>
+        {sub && <span className="min-w-0 truncate text-[12px] font-normal" style={{ color: "var(--text-dim)" }} title={sub}>{sub}</span>}
       </button>
-      {open && <div className="mt-1">{children}</div>}
+      <Fold open={open}><ol>{children}</ol></Fold>
     </div>
   )
 }

@@ -454,3 +454,56 @@ th.th-soft { background: rgba(255,255,255,0.03); color: var(--text-muted); }
 .area-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 500; color: var(--hero-text); background: rgba(255, 255, 255, 0.5); }
 .area-chip:hover { background: rgba(255, 255, 255, 0.8); }
 .area-chip[aria-pressed="true"] { background: var(--hero-text); color: #fff; }
+
+/* Numbers next to the big one on the blue card (HeroCard) */
+.hero-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); flex: 1 1 420px; min-width: 0; }
+.hero-tile { padding: 13px 16px; border-radius: 18px; background: rgba(255, 255, 255, 0.42); min-width: 0; }
+@media (max-width: 767px) {
+  .hero-tiles { grid-template-columns: 1fr 1fr; flex-basis: 100%; }
+  .hero-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+/* Square box to choose a row (PickBox): blue = chosen */
+.pick-box { flex-shrink: 0; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; border: 1.5px solid rgba(235, 235, 245, 0.34); color: #fff; position: relative; }
+.pick-box::before { content: ""; position: absolute; inset: -9px; } /* easier to hit than it looks */
+.pick-box:hover:not(:disabled) { border-color: #64b5ff; }
+.pick-box:disabled { opacity: 0.4; cursor: not-allowed; }
+.pick-box svg { width: 80%; height: 80%; }
+.pick-box path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.2s ease; }
+.pick-box[data-on] { background: var(--blue); border-color: var(--blue); }
+.pick-box[data-on] path { stroke-dashoffset: 0; }
+
+.chevron { flex-shrink: 0; transition: transform 0.2s ease; }
+.chevron[data-open] { transform: rotate(90deg); }
+
+.fold-line { border-top: 1px solid var(--border); }
+.fold-line > button { width: 100%; min-height: 42px; display: flex; align-items: center; gap: 8px; text-align: left; font-size: 13px; color: var(--text-muted); }
+.fold-line > button:hover { color: var(--text); }
+
+/* Quiet round button with only an icon, at the end of a row */
+.row-icon { flex-shrink: 0; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: var(--text-dim); }
+.row-icon:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: var(--text); }
+.row-icon[data-danger]:hover:not(:disabled) { color: #ff6961; }
+.row-icon:disabled { opacity: 0.4; }
+
+/* What still has to happen in a store: two columns on a computer, one on a phone; an odd last one takes the full width */
+.fix-grid { display: grid; column-gap: 40px; }
+.fix-grid > * { display: flex; align-items: center; gap: 12px; min-height: 46px; padding-block: 6px; border-top: 1px solid var(--border); font-size: 13px; }
+.fix-count { flex-shrink: 0; min-width: 28px; height: 28px; padding-inline: 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; background: rgba(255, 255, 255, 0.06); }
+@media (min-width: 1024px) {
+  .fix-grid { grid-template-columns: 1fr 1fr; }
+  .fix-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+/* Two texts in one place: the second one shows while you point at the row (Mark done over the kind of fix) */
+.swap { display: inline-grid; justify-items: end; align-items: center; }
+.swap > * { grid-area: 1 / 1; }
+.swap > :nth-child(2) { opacity: 0; pointer-events: none; }
+/* The same button inside the opened row, where pointing at a row does not work (phone, tablet) */
+.touch-only { display: none; }
+@media (hover: none), (max-width: 639px) { .touch-only { display: inline; } }
+@media (hover: hover) {
+  .todo-row:hover .swap > :nth-child(2), .swap:focus-within > :nth-child(2) { opacity: 1; pointer-events: auto; }
+  .todo-row:hover .swap:has(> :nth-child(2)) > :first-child, .swap:focus-within:has(> :nth-child(2)) > :first-child { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .pick-box path, .chevron { transition: none; } }

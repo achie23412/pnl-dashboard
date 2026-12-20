@@ -21,7 +21,14 @@ One look, one way of working, one voice on every page.
     20 Dec 2026).
   - Tabs = `SlidingTabs` with the count behind the name. A white chosen button switches in one step (white + dark text on the
     same button): no sliding pill, no colour fade (owner, 20 Dec 2026). Small choices in a row = `.chip`. Product steps = `ResearchFlow`.
-  - Long parts that are only needed sometimes start closed: `FoldPanel`, or "More" in the row.
+  - Long parts that are only needed sometimes start closed: `FoldPanel` (its own card), `FoldLine` (a line inside a card), or
+    "More" in the row. Never the browser's own `<details>` triangle.
+  - Working pages (To-do, Product Launch, Product Actions) start with one blue card, `HeroCard`: a ring that fills as the day's
+    work gets done, the number that matters most, the other numbers in tiles next to it. One blue card per page, no second
+    row of `stats` under it (20 Dec 2026).
+  - Ticks: `PickBox` (square, blue) = choose this row; `CheckCircle` (round, green) = done. Never a native checkbox.
+  - A row in a list: photo 44 px, title, small line under it, price or euros on the right, then quiet icon buttons (`.row-icon`,
+    always with a `title` and `aria-label`). The same reason on many rows is said once above the list, with the number.
   - Number cards next to each other have the same height and an icon. A long value goes in the small line, not in the big number.
   - Movement (`components/motion.tsx`) is our own code, short, and off when the device asks for less movement. No code or
     packages copied from other sites.
@@ -53,7 +60,7 @@ One look, one way of working, one voice on every page.
 - No second copy of an action anywhere: no "Approve all" in a banner, a tab row or a tile next to the selection bar.
   Select all + the bar does it.
 - Links to the next page: the step bar only (no extra "Product Launch →" buttons or link tiles).
-- Filters live only in the filter row (`FilterBar`) above the list. Stat tiles are numbers only: no click-to-filter,
+- Filters live only in the filter row (`FilterBar`) above the list; one store or all stores can be `SlidingTabs` in that place. Stat tiles are numbers only: no click-to-filter,
   no links to other pages. A filter that a tile used to do moves into the filter row (once). A tile that only repeats a
   tab's count is left out.
 - Page-wide actions sit right of the title (PageShell `actions`). Actions on one row sit on that row, on the right.
