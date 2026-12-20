@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
-import { checkLadder, catalogUnits } from "@/lib/price-ladder-check"
+import { checkLadder } from "@/lib/price-ladder-check"
+import { storeUnits } from "@/lib/store-sales-server"
 import { applyLadderStep } from "@/lib/product-apply"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
@@ -42,7 +43,7 @@ async function run(req: NextRequest) {
     .select("ladder_id,changed_at")
     .in("ladder_id", ladders.map((l) => l.id))
 
-  const units = catalogUnits(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` })
+  const units = storeUnits()
   const results: { product: string; store: string; status: string; reason: string }[] = []
   const stepped: { product: string; store: string; ok: boolean; msg: string }[] = []
   const notYet: string[] = []

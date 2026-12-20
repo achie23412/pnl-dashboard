@@ -16,24 +16,11 @@ import { getServiceClient } from "@/lib/supabase"
 import { getRole } from "@/lib/auth-role"
 import { fetchUsadropQuotes, usadropQuoteForHandle } from "@/lib/usadrop-cogs"
 import { loadUsadropPrices, usadropPriceOf } from "@/lib/usadrop-prices"
-import { shopifyOrdersPage } from "@/lib/shopify-orders"
+import { LIFE_FROM } from "@/lib/product-alerts"
+import { mergeOrders, salesOf, type SalesMap } from "@/lib/store-sales"
+import { readShopifyOrders, storeOrders } from "@/lib/store-sales-server"
 
 export const maxDuration = 60
-
-interface ShopifyLineItem {
-  product_id?: number | null
-  title: string
-  quantity: number
-  price: string
-}
-
-interface ShopifyOrder {
-  id: number
-  created_at: string
-  line_items: ShopifyLineItem[]
-  cancelled_at: string | null
-  financial_status: string
-}
 
 function parseCsvRow(row: string): string[] {
   const fields: string[] = []
@@ -143,7 +130,6 @@ interface ShipgoodsResponse {
 }
 
 type SgCogsMap = Map<string, { avgCogs: number; totalQty: number }>
-type SalesMap = Map<string, { qty: number; revenue: number; productIds: string[] }>
 
 interface ShipgoodsData {
   // keyed by ShipGoods store_name (= the *.myshopify.com prefix, e.g. "xq9pn7-dw")
@@ -328,37 +314,12 @@ async function fetchShipgoodsData(dateFrom: string, dateTo: string): Promise<Shi
   return { cogsByStore, cogsByIdByStore, salesByStore, error: errors.length > 0 ? errors.join("; ") : null }
 }
 
-// complete = every order of the period was read
-async function fetchShopifySales(domain: string, token: string, dateFrom: string, dateTo: string, deadline: number): Promise<{ sales: SalesMap; complete: boolean }> {
-  const sales: SalesMap = new Map()
-
-  let url: string | null = `https://${domain}/admin/api/2024-10/orders.json?status=any&created_at_min=${dateFrom}T00:00:00Z&created_at_max=${dateTo}T23:59:59Z&limit=250&fields=id,created_at,line_items,cancelled_at,financial_status`
-  let pages = 0
-
-  while (url && pages < 24) {
-    pages++
-    const res: Response = await shopifyOrdersPage(url, token, deadline)
-    const data = await res.json()
-    const orders: ShopifyOrder[] = data.orders || []
-
-    for (const order of orders) {
-      if (order.cancelled_at) continue
-      for (const item of order.line_items) {
-        const title = item.title
-        const existing = sales.get(title) || { qty: 0, revenue: 0, productIds: [] }
-        existing.qty += item.quantity
-        existing.revenue += parseFloat(item.price) * item.quantity
-        if (item.product_id && existing.productIds.indexOf(String(item.product_id)) < 0) existing.productIds.push(String(item.product_id))
-        sales.set(title, existing)
-      }
-    }
-
-    const linkHeader = res.headers.get("link")
-    const nextMatch = linkHeader?.match(/<([^>]+)>;\s*rel="next"/)
-    url = nextMatch ? nextMatch[1] : null
-  }
-
-  return { sales, complete: !url }
+// Sales of the period from the store's saved order copy (store-sales.ts): every period shares one read. Days before that
+// copy starts are read from Shopify directly. Throws when Shopify doesn't give every order.
+async function fetchShopifySales(store: string, domain: string, token: string, dateFrom: string, dateTo: string, deadline: number, fresh: boolean): Promise<SalesMap> {
+  if (dateFrom >= LIFE_FROM) return salesOf(await storeOrders(store, domain, token, deadline, fresh ? { freshMs: 0 } : {}), dateFrom, dateTo)
+  const read = await readShopifyOrders(domain, token, deadline, { from: dateFrom, to: dateTo })
+  return salesOf(mergeOrders(null, read, { from: dateFrom, synced: new Date().toISOString() }), dateFrom, dateTo)
 }
 
 interface CatalogProduct {
@@ -468,7 +429,7 @@ interface StoreBuildResult {
   errors: string[]
 }
 
-async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreContext, dateFrom: string, dateTo: string, deadline: number): Promise<StoreBuildResult> {
+async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreContext, dateFrom: string, dateTo: string, deadline: number, fresh: boolean): Promise<StoreBuildResult> {
   const errors: string[] = []
   const cogsProducts = await fetchCogsProducts(store)
   const sgKey = shipgoodsStoreKey(store)
@@ -485,11 +446,9 @@ async function buildStoreProducts(store: string, sg: ShipgoodsData, ctx: StoreCo
     try {
       const token = await getShopifyToken(shopifyConfig.domain, shopifyConfig.envKey)
       if (token) {
-        const read = await fetchShopifySales(shopifyConfig.domain, token, dateFrom, dateTo, deadline)
-        sales = read.sales
-        salesComplete = read.complete
+        sales = await fetchShopifySales(store, shopifyConfig.domain, token, dateFrom, dateTo, deadline, fresh)
+        salesComplete = true
         salesSource = "shopify"
-        if (!read.complete) errors.push(`${store}: only part of the Shopify orders could be read`)
       } else {
         errors.push(`${store}: no Shopify token (${shopifyConfig.envKey} or client credentials)`)
       }
@@ -880,7 +839,7 @@ async function buildResponse(req: Request) {
   const incompleteSales: string[] = [] // stores whose Shopify sales of this period aren't complete
 
   const contexts = storeNames.map(ctxFor)
-  const results = await Promise.allSettled(storeNames.map((s, i) => buildStoreProducts(s, sg, contexts[i], dateFrom, dateTo, deadline)))
+  const results = await Promise.allSettled(storeNames.map((s, i) => buildStoreProducts(s, sg, contexts[i], dateFrom, dateTo, deadline, !!searchParams.get("fresh"))))
   results.forEach((r, i) => {
     const s = storeNames[i]
     const ctx = contexts[i]

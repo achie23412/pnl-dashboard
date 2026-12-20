@@ -6,7 +6,8 @@ import { syncGoogleLadders, type GoogleLadderNote } from "@/lib/google-ladder"
 import { AVG_COGS_PER_ORDER } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRates } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
-import { checkLadder, catalogUnits, stepDates, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
+import { storeUnits } from "@/lib/store-sales-server"
+import { checkLadder, stepDates, daysOnStep, LADDER_MIN_DAYS, type LadderCheck } from "@/lib/price-ladder-check"
 
 export const maxDuration = 60
 
@@ -63,18 +64,18 @@ interface CatalogProduct {
 async function fetchCatalog(
   origin: string,
   cookie: string,
-): Promise<{ products: CatalogProduct[]; period_days: number }> {
+): Promise<{ products: CatalogProduct[]; period_days: number; missing: string[] }> {
   try {
     const res = await fetch(`${origin}/api/product-catalog?store=all`, {
       signal: AbortSignal.timeout(50000),
       headers: { cookie },
       cache: "no-store",
     })
-    if (!res.ok) return { products: [], period_days: 30 }
+    if (!res.ok) return { products: [], period_days: 30, missing: [] }
     const data = await res.json()
-    return { products: data.products || [], period_days: data.period?.days || 30 }
+    return { products: data.products || [], period_days: data.period?.days || 30, missing: data.incomplete_sales || [] }
   } catch {
-    return { products: [], period_days: 30 }
+    return { products: [], period_days: 30, missing: [] }
   }
 }
 
@@ -121,7 +122,7 @@ export async function GET(req: NextRequest) {
     const pmap = new Map<string, CatalogProduct>()
     for (const p of catalog.products) pmap.set(`${p.product_name}::${p.store}`, p)
 
-    const units = catalogUnits(origin, { cookie: session ? `${SESSION_COOKIE}=${session}` : "" })
+    const units = storeUnits()
     type Row = Record<string, unknown> & { id: number; store: string; product_name: string; current_step: number; created_at: string; max_drop_pct?: number | null }
     const logRows = logs as { ladder_id: number; changed_at: string }[]
 
@@ -257,6 +258,9 @@ export async function POST(req: NextRequest) {
   const product = catalog.products.find((p) => p.product_name === product_name && p.store === store)
 
   let startPrice = body.start_price as number | undefined
+  // The start price is what customers paid on average: not worked out on half the sales
+  if (!startPrice && catalog.missing.includes(store))
+    return NextResponse.json({ error: `Shopify didn't give all sales of ${store} just now, so the current price isn't known. Try again in a minute.` }, { status: 503 })
   if (!startPrice && product) {
     startPrice =
       product.sales_revenue > 0 && product.units_sold > 0

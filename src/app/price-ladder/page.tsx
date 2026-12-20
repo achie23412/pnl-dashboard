@@ -1,5 +1,6 @@
 "use client"
 import { storeLabel } from "@/lib/constants"
+import { completeSales } from "@/lib/sales-complete"
 import { useState, useEffect, useCallback } from "react"
 import { PageShell } from "@/components/PageShell"
 import { useLiveReload } from "@/lib/live"
@@ -82,6 +83,7 @@ export default function PriceLadderPage() {
   // New ladder form
   const [showForm, setShowForm] = useState(false)
   const [catalog, setCatalog] = useState<CatalogProduct[]>([])
+  const [salesMissing, setSalesMissing] = useState<string[]>([])
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [formStore, setFormStore] = useState("")
   const [formProduct, setFormProduct] = useState("")
@@ -116,13 +118,17 @@ export default function PriceLadderPage() {
     try {
       const res = await fetch("/api/product-catalog?store=all")
       const data = await res.json()
-      if (res.ok) setCatalog(data.products || [])
+      if (res.ok) {
+        const c = completeSales<CatalogProduct>(data)
+        setCatalog(c.products)
+        setSalesMissing(c.missing)
+      }
     } catch { /* ignore */ }
     setCatalogLoading(false)
   }, [])
 
   const handleShowForm = () => {
-    if (!showForm && catalog.length === 0) fetchCatalog()
+    if (!showForm && (catalog.length === 0 || salesMissing.length > 0)) fetchCatalog()
     setShowForm(!showForm)
     setFormError("")
   }
@@ -282,6 +288,7 @@ export default function PriceLadderPage() {
       {/* New Ladder form */}
       {showForm && (
         <Panel title="New price ladder" sub="Pick a store and product, then type the target price. The steps are made for you, with .95 endings." className="mb-4">
+          {salesMissing.length > 0 && <Notice tone="warning">Shopify didn&apos;t give all sales of {salesMissing.map(storeLabel).join(", ")} just now, so {salesMissing.length === 1 ? "it isn't" : "they aren't"} in this list. Close and open this form to try again.</Notice>}
           <div className="flex flex-wrap gap-3 items-end">
             <div>
               <label className="block text-[10.5px] uppercase tracking-wider mb-1" style={{ color: "var(--text-dim)" }}>Store</label>

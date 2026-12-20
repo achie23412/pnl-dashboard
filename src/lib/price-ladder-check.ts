@@ -8,7 +8,7 @@
 //   step before = the full days from the step before it started until this step started; for the
 //                 first step of a ladder (no earlier change logged) the same number of days just
 //                 before this step started (the old price)
-// Orders per day come from the product catalog (Shopify units sold), same as the rest of the page.
+// Orders per day come from the store's saved Shopify orders (units sold), the same as the product catalog counts.
 export const LADDER_MIN_DAYS = 7
 
 export type LadderCheck = {
@@ -39,31 +39,8 @@ export function daysOnStep(stepStart: string, now = Date.now()): number {
   return Math.max(0, Math.floor((startOfDay(dayOf(now)) - startOfDay(stepStart)) / DAY) - 1)
 }
 
-type Units = (store: string, product: string, from: string, to: string) => Promise<number | null>
-
-// Units sold per product for one store and date range, from /api/product-catalog (memoised per call site)
-export function catalogUnits(origin: string, headers: Record<string, string>): Units {
-  const memo = new Map<string, Promise<Map<string, number> | null>>()
-  return async (store, product, from, to) => {
-    const k = `${store}|${from}|${to}`
-    if (!memo.has(k)) {
-      memo.set(k, fetch(`${origin}/api/product-catalog?store=${encodeURIComponent(store)}&from=${from}&to=${to}`, {
-        headers, cache: "no-store", signal: AbortSignal.timeout(50000),
-      }).then(async (r) => {
-        if (!r.ok) return null
-        const d = await r.json()
-        if ((d.incomplete_sales || []).includes(store)) return null // half the orders would look like a drop (or a rise)
-        const m = new Map<string, number>()
-        for (const p of (d.products || []) as { product_name: string; store: string; units_sold: number }[]) {
-          if (p.store === store) m.set(p.product_name, (m.get(p.product_name) || 0) + (Number(p.units_sold) || 0))
-        }
-        return m
-      }).catch(() => null))
-    }
-    const m = await memo.get(k)!
-    return m ? m.get(product) || 0 : null
-  }
-}
+// Units sold per product for one store and date range (storeUnits in store-sales-server.ts); null = not all orders could be read
+export type Units = (store: string, product: string, from: string, to: string) => Promise<number | null>
 
 // The orders check for one ladder. Returns null while it's too early (under 7 days, or step 1 not taken yet).
 export async function checkLadder(ladder: LadderRow, logs: LogRow[], units: Units, now = Date.now()): Promise<LadderCheck | null> {

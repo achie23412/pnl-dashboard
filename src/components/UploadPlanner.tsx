@@ -18,6 +18,7 @@ import { salesMix, GENDER_LABEL, type SalesMix, type MixGender } from "@/lib/sal
 import { SalesMixTable } from "@/components/SalesMixTable"
 import { Section } from "@/components/Section"
 import { Button, Notice } from "@/components/ui"
+import { completeSales } from "@/lib/sales-complete"
 
 export type PlannerOpp = {
   id: number
@@ -300,20 +301,29 @@ const normUrl = (u: string | null | undefined) => (u || "").trim().toLowerCase()
 // another store in this run. They may go in this store too, when this store's own plan gives their type and gender a
 // place and the store doesn't have the product yet; inside a type they go first. One USAdrop quote then covers every
 // store (the quote is per product, with a price per country). checked: links already checked live in this run.
+// The store's sales, asked twice when Shopify was too busy for all of them
+async function usableSales(store: string) {
+  const ask = () => fetch(`/api/product-catalog?store=all`).then((r) => r.json()).catch(() => null).then((d) => completeSales<CatalogRow>(d))
+  const first = await ask()
+  if (first.loaded && !first.missing.includes(store)) return first
+  await new Promise((r) => setTimeout(r, 4000))
+  return ask()
+}
+
 export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: number; windowEnd?: string; amount?: number; onStep?: (t: string) => void; shared?: Map<number, string>; checked?: Set<number> }): Promise<Plan> {
   const { opps, store, days } = a
   const step = a.onStep || (() => {})
   const to = new Date().toISOString().slice(0, 10)
   // Last 30 days: the catalog's default window, kept warm by the hourly job (was 31 days, a separate ~30 s build)
   const [catRes, liveRes, seasonRes, jobRes] = await Promise.all([
-    fetch(`/api/product-catalog?store=all`).then((r) => r.json()).catch(() => null),
+    usableSales(store),
     fetch(`/api/listings`).then((r) => r.json()).catch(() => null),
     fetch(`/api/season?country=${PLANNER_STORES[store][0]}&view=categories`).then((r) => r.json()).catch(() => null),
     a.shared?.size ? fetch(`/api/listing-workflow?brief=1`).then((r) => r.json()).catch(() => null) : Promise.resolve(null),
   ])
   // Without the Product Importer's list, no product is shared into this store: a draft there can't be ruled out
   if (a.shared?.size && !Array.isArray(jobRes?.jobs)) throw new Error("The Product Importer's list didn't load, so it can't be checked which products this store already has. Nothing was picked; try again.")
-  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes?.products || [], live: liveRes?.listings || [], seasons: seasonRes?.categories || [], shared: a.shared, jobs: (jobRes?.jobs || []) as JobBrief[] }
+  const base = { store, days, today: to, windowEnd: a.windowEnd || to, amount: a.amount, catalog: catRes.products, salesMissing: !catRes.loaded || catRes.missing.includes(store), live: liveRes?.listings || [], seasons: seasonRes?.categories || [], shared: a.shared, jobs: (jobRes?.jobs || []) as JobBrief[] }
   const gone = new Map<number, string>()
   const ok = new Set<number>(a.checked || [])
   let unclear = 0
@@ -338,7 +348,7 @@ export async function pickChecked(a: { opps: PlannerOpp[]; store: string; days: 
   return p
 }
 
-function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; live: LiveRow[]; seasons: CategorySeason[]; shared?: Map<number, string>; jobs?: JobBrief[] }): Plan {
+function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: string; windowEnd: string; amount?: number; catalog: CatalogRow[]; salesMissing?: boolean; live: LiveRow[]; seasons: CategorySeason[]; shared?: Map<number, string>; jobs?: JobBrief[] }): Plan {
   const seasonOf = new Map(a.seasons.map((x) => [x.category, x]))
   const notes0: string[] = []
   if (!a.seasons.length) notes0.push("No season data for this market (upload a Keyword Planner file on Seasons). Season timing is not used this time.")
@@ -388,7 +398,8 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     o.revenue += p.sales_revenue || 0
     own.set(c, o)
   }
-  if (!a.catalog.some((p) => p.store === store && (p.ad_spend || 0) > 0)) notes.push("No ad data per product came back for this store. So your own results are not used this time.")
+  if (a.salesMissing) notes.push(`Shopify didn't give all sales of ${store} just now, so your own results and "what sells" are not used this time. Plan again in a minute to use them.`)
+  else if (!a.catalog.some((p) => p.store === store && (p.ad_spend || 0) > 0)) notes.push("No ad data per product came back for this store. So your own results are not used this time.")
   // Live coverage per category
   const liveCount = new Map<string, number>()
   const liveStore = a.live.filter((l) => l.store === store)
@@ -406,7 +417,8 @@ function makePlan(a: { opps: PlannerOpp[]; store: string; days: number; today: s
     typeSold.set(r.category, t)
   }
   const genderOf = (o: PlannerOpp): MixGender => (o.gender === "men" || o.gender === "women" ? o.gender : "unknown")
-  if (!mix.units) notes.push(`No sales in ${store} in the last 30 days, so "what sells" is not used this time.`)
+  if (a.salesMissing) { /* said above */ }
+  else if (!mix.units) notes.push(`No sales in ${store} in the last 30 days, so "what sells" is not used this time.`)
   else {
     const top = mix.rows.filter((r) => r.units >= 3).slice(0, 3).map((r) => `${GENDER_LABEL[r.gender].toLowerCase()} ${r.category.toLowerCase()} (${Math.round(r.share * 100)}%)`)
     const g = mix.genders.filter((x) => x.gender !== "unknown").map((x) => `${GENDER_LABEL[x.gender]} ${Math.round(x.share * 100)}%`).join(" · ")

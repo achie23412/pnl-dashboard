@@ -25,6 +25,7 @@
 // to live in one row (Product Importer → Shopify draft → USAdrop's price → new sale price → ready), each with its count
 // and its one action; products get short tags (numbers on hover); the products on the way are folded away.
 import { storeLabel } from "@/lib/constants"
+import { completeSales, missingSalesText } from "@/lib/sales-complete"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { PageShell } from "@/components/PageShell"
 import { ResearchFlow } from "@/components/ResearchFlow"
@@ -137,18 +138,21 @@ export default function ProductLaunchPage() {
     setLoaded(true)
   }, [])
   useEffect(() => { load() }, [load])
-  useLiveReload(() => { if (!busy) load() })
-
-  const [rankData, setRankData] = useState<{ catalog: MixProduct[] | null; seasons: Record<string, CategorySeason[] | null> } | null>(null)
-  useEffect(() => {
+  const [rankData, setRankData] = useState<{ catalog: MixProduct[] | null; missing: string[]; seasons: Record<string, CategorySeason[] | null> } | null>(null)
+  const loadRanks = useCallback(() => {
     // Last 30 days (the catalog's own default, kept warm by the hourly job, so this answers at once instead of ~30 s)
     const json = (u: string) => fetch(u).then((r) => r.json()).catch(() => null)
     Promise.all([json(`/api/product-catalog?store=all`), ...STORES.map((st) => json(`/api/season?country=${MARKET[st]}&view=categories`))])
       .then(([cat, ...sea]) => setRankData({
-        catalog: Array.isArray(cat?.products) ? cat.products : null,
+        catalog: Array.isArray(cat?.products) ? completeSales<MixProduct>(cat).products : null,
+        missing: completeSales<MixProduct>(cat).missing.filter((s) => STORES.includes(s)),
         seasons: Object.fromEntries(STORES.map((st, i) => [st, sea[i]?.categories?.length ? sea[i].categories : null])),
       }))
   }, [])
+  useEffect(() => { loadRanks() }, [loadRanks])
+  // The order stays put while you work; only missing sales are asked for again
+  const salesMissing = !!rankData && (!rankData.catalog || rankData.missing.length > 0)
+  useLiveReload(() => { if (!busy) { load(); if (salesMissing) loadRanks() } })
 
   const today = ams()
   const week = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i)), [today])
@@ -448,6 +452,7 @@ export default function ProductLaunchPage() {
       <FullProcess onChanged={load} coming={loaded && !err ? Object.fromEntries(stores.map((s) => [s.store, supply(s).n])) : undefined} />
       {err && <Notice tone="error">Couldn&apos;t load: {err}. It retries by itself.</Notice>}
       {msg && <Notice tone={msg.error ? "error" : "success"}>{msg.text}</Notice>}
+      {salesMissing && <Notice tone="warning">{missingSalesText(rankData!.missing.map(storeLabel), "the best-first order leaves out own sales for now")}</Notice>}
       {/* Sale prices changing, one by one: before → after, both read from Shopify */}
       {priceRun && (() => {
         const set = priceRun.rows.filter((r) => r.state === "done").length
