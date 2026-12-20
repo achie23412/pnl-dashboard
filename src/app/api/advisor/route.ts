@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { STORES } from "@/lib/constants"
+import { lastRefreshRun } from "@/lib/last-refresh"
 
 export const dynamic = "force-dynamic"
 
@@ -36,7 +37,8 @@ export async function GET() {
   const since = daysAgo(30)
 
   const [log, rev, spend, cogs, sessions, csRefunds, shopRefunds, scans] = await Promise.all([
-    db.from("refresh_log").select("started_at,status,error").order("id", { ascending: false }).limit(1),
+    // The newest few runs: one still running is skipped (lib/last-refresh.ts; it showed "Last data refresh: running")
+    db.from("refresh_log").select("started_at,status,error,completed_at").order("id", { ascending: false }).limit(5),
     latestPerStore("daily_revenue", since),
     latestPerStore("daily_spend", since),
     latestPerStore("daily_cogs", since),
@@ -73,7 +75,7 @@ export async function GET() {
   })
 
   // Refresh health
-  const last = log.data?.[0] as { started_at: string; status: string; error: string | null } | undefined
+  const last = (lastRefreshRun((log.data || []) as { started_at: string; status: string; error: string | null; completed_at: string | null }[]) || undefined)
   if (!last || Date.now() - Date.parse(last.started_at) > 26 * 3600000) items.push({
     id: "refresh-stale", priority: "high", category: "automation",
     title: "The data refresh hasn't run in over a day (it should run every hour)",

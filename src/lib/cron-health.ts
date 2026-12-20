@@ -4,6 +4,7 @@
 // competitor scan kept a "last run"; a failed GMC run or Price Ladder step showed nowhere.
 import type { NextRequest } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
+import { stepError } from "@/lib/cron-step-error"
 
 // maxGapH: longest normal time between two finished runs (+ margin), so overnight pauses don't count as late.
 // mac: a scheduled task in the Claude app on the owner's Mac (not Vercel); it reports its own result (POST /api/automations).
@@ -48,7 +49,10 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
 ]
 
 const KEY = (job: string) => `cron:${job}`
-const STUCK_MS = 15 * 60_000 // started this long ago without finishing = Vercel stopped it (max run is 5 min)
+// Started this long ago without finishing = Vercel stopped it: no job runs longer than 5 min (maxDuration 300). Was 15 min;
+// pipeline, refresh, gmc-sync and competitor-visits start again within 15 min, so a stopped run never showed (audit, 20 Dec 2026)
+const STUCK_MS = 6 * 60_000
+const DIDNT_FINISH = "didn't finish: Vercel stopped it (too slow or crashed)"
 
 type Saved = { started_at?: string; ms?: number; error?: string | null; last_ok_at?: string; last_error_at?: string }
 type Row = { key: string; ran_at: string | null; ok: boolean | null; result: Saved | null }
@@ -75,7 +79,14 @@ export function cronLogged<R extends NextRequest>(job: string | ((req: R) => str
     if (!fromScheduler(req)) return handler(req)
     const name = typeof job === "function" ? job(req) : job
     const t = Date.now()
-    const prev = await read(name).catch(() => null)
+    let prev = await read(name).catch(() => null)
+    // The run before this one started and never finished (Vercel stopped it): save it as a failed run before this start
+    // overwrites its start, else a job that runs again soon (pipeline every 10 min) never shows it (audit, 20 Dec 2026)
+    const prevStart = prev?.result?.started_at ? Date.parse(prev.result.started_at) : 0
+    const prevEnd = prev?.ran_at ? Date.parse(prev.ran_at) : 0
+    if (prev && prevStart > prevEnd && t - prevStart > STUCK_MS) {
+      prev = { ...prev, ran_at: prev.result!.started_at!, ok: false, result: { ...prev.result, ms: undefined, error: DIDNT_FINISH, last_error_at: new Date(t).toISOString() } }
+    }
     await save(name, { ran_at: prev?.ran_at ?? null, ok: prev?.ok ?? null, result: { ...(prev?.result || {}), started_at: new Date(t).toISOString() } }).catch(() => {})
     const finish = async (error: string | null) => {
       const now = new Date().toISOString()
@@ -94,6 +105,8 @@ export function cronLogged<R extends NextRequest>(job: string | ((req: R) => str
         const j = (await res.clone().json().catch(() => null)) as { error?: unknown; ok?: unknown } | null
         if (j && typeof j.error === "string" && j.error) error = j.error.slice(0, 300)
         else if (j && j.ok === false && !error) error = "the run said it did not work (ok: false)"
+        // A step that failed one level down (lib/cron-step-error.ts); steps with their own line here are left to it
+        else if (j && !error) error = stepError(j, CRON_JOBS.map((c) => c.key))?.slice(0, 300) || null
       }
       await finish(error)
       return res
@@ -145,7 +158,7 @@ export async function cronHealth(): Promise<CronState[]> {
     const finished = r.ran_at ? Date.parse(r.ran_at) : 0
     if (started > finished) {
       if (now - started < STUCK_MS) return { ...base, state: "running" as const }
-      return { ...base, state: "failed" as const, error: "didn't finish: Vercel stopped it (too slow or crashed)" }
+      return { ...base, state: "failed" as const, error: DIDNT_FINISH }
     }
     if (r.ok === false) return { ...base, state: "failed" as const }
     if (finished && now - finished > j.maxGapH * 3_600_000) return { ...base, state: "late" as const }

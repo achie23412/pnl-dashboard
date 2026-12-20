@@ -1,48 +1,76 @@
 "use client"
 // Main Hub: the one must-do to do first (from the To-do list), with Fix → and Done.
 // Ticking it here ticks it on the To-do list and updates the grey dots in the menu.
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { calendarMustDos, groupMustDos, sortMustDos, type MustDo } from "@/lib/todo-group"
 import { calendarAction } from "@/lib/todo-actions"
-import { savedCalendarEvents } from "@/lib/use-calendar-events"
+import { refreshCalendarDaily, savedCalendarEvents } from "@/lib/use-calendar-events"
 import { readCache, writeCache } from "@/lib/cached-state"
-import { todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
+import { useLiveReload } from "@/lib/live"
+import { issuesUrl, ownTodoList, sendTodoCounts, todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, TODO_RELOAD_MS, type TodoPages } from "@/lib/todo-pages"
 import { Button } from "@/components/ui"
 
 type Snapshot = { today: string; auto: MustDo[]; doneKeys: string[]; issues: MustDo[] }
 const amsterdamDay = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+// The calendar's must-dos count here too: the same list and number as the To-do page
+const merge = (day: string, auto: MustDo[], issues: MustDo[], done: Set<string>) =>
+  sortMustDos([...auto, ...issues, ...calendarMustDos(savedCalendarEvents(), day, done, calendarAction)].map((t) => ({ ...t, done: t.done || done.has(t.key) })))
 
 export function NextBestAction() {
   const [today, setToday] = useState<string | null>(null)
   const [items, setItems] = useState<MustDo[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState(false)
+  // Home stays in step with the menu badge (audit, 20 Dec 2026: it loaded once, so with Home left open its "N open" and
+  // next action stayed as they were while the badge moved on). It reads the list again after a save or a tick, and
+  // after a data sync at most every 10 minutes, and sends its counts to the menu, which then doesn't read it itself.
+  const alive = useRef(true)
+  const lastLoad = useRef(0)
+  const lastTick = useRef(0) // a Done click here: a read that started before it is dropped
+  const issuesRead = useRef<number | null>(null)
+  const issuesNow = useRef<MustDo[]>([]) // the page issues in the list shown (kept when a read of them fails)
+  const issuesKnown = useRef(false) // issuesNow came from a read or the saved list (else the menu isn't sent a count)
+
+  const load = useCallback(async () => {
+    const started = (lastLoad.current = Date.now())
+    // The calendar's saved events are read again once a day (they were only refreshed by the To-do and Calendar pages)
+    const [t] = await Promise.all([
+      fetch("/api/todos", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      refreshCalendarDaily(amsterdamDay()).catch(() => {}),
+    ])
+    if (!t?.today || !alive.current || lastTick.current > started) return
+    const done = new Set<string>(t.doneKeys || [])
+    setToday(t.today)
+    setItems(merge(t.today, t.auto || [], issuesNow.current, done))
+    const i = await fetch(issuesUrl(issuesRead.current), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    if (!alive.current || lastTick.current > started) return
+    if (i) {
+      issuesRead.current = started
+      issuesNow.current = i.auto || []
+      issuesKnown.current = true
+    }
+    const list = merge(t.today, t.auto || [], issuesNow.current, done)
+    setItems(list)
+    // Without the page issues the count would be too low: the menu keeps its own then
+    if (issuesKnown.current) sendTodoCounts({ today: t.today, counts: todoPageCounts(list) })
+  }, [])
 
   useEffect(() => {
+    alive.current = true
     // The To-do list's last saved list first (instant), then today's fresh list
     const c = readCache<Snapshot>("cache:todos:v1")
-    // The calendar's must-dos count here too: the same list and number as the To-do page
-    const merge = (day: string, auto: MustDo[], issues: MustDo[], done: Set<string>) =>
-      sortMustDos([...auto, ...issues, ...calendarMustDos(savedCalendarEvents(), day, done, calendarAction)].map((t) => ({ ...t, done: t.done || done.has(t.key) })))
     if (c && c.today === amsterdamDay()) {
+      issuesNow.current = c.issues
+      issuesKnown.current = true
       setToday(c.today)
       setItems(merge(c.today, c.auto, c.issues, new Set(c.doneKeys)))
     }
-    let live = true
-    fetch("/api/todos", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then(async (t) => {
-        if (!t?.today || !live) return
-        const done = new Set<string>(t.doneKeys || [])
-        setToday(t.today)
-        setItems((old) => merge(t.today, t.auto || [], (old || []).filter((x) => x.key.startsWith("issue:")), done))
-        const i = await fetch("/api/todos/issues", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-        if (i && live) setItems(merge(t.today, t.auto || [], i.auto || [], done))
-      })
-      .catch(() => {})
-    return () => { live = false }
-  }, [])
+    load()
+    const release = ownTodoList()
+    return () => { alive.current = false; release() }
+  }, [load])
+  useLiveReload((reason) => (reason === "change" || Date.now() - lastLoad.current >= TODO_RELOAD_MS ? load() : undefined))
 
   if (!items) return null
   // The same rows as on the To-do page, urgent first
@@ -65,11 +93,13 @@ export function NextBestAction() {
     const saved = await Promise.all(group.items.map((i) => fetch("/api/todos", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ auto_key: i.key, label: i.title, done: true }),
+      body: JSON.stringify({ auto_key: i.key, label: i.title, done: true, ids: i.ids }), // ids: which items an issue tick covers
     }).then((r) => (r.ok ? i.key : null)).catch(() => null)))
     setBusy(false)
     const keys = new Set(saved.filter((k): k is string => !!k))
     if (!keys.size) return
+    lastTick.current = Date.now()
+    issuesNow.current = issuesNow.current.map((t) => (keys.has(t.key) ? { ...t, done: true } : t))
     const updated = (items || []).map((t) => (keys.has(t.key) ? { ...t, done: true } : t))
     setItems(updated)
     // Keep the menu dots and the To-do list's saved list in step

@@ -1,16 +1,13 @@
 "use client"
 import { readCache, writeCache } from "@/lib/cached-state"
-import { todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
-import { calendarMustDos, type MustDo } from "@/lib/todo-group"
-import { calendarAction } from "@/lib/todo-actions"
-import { savedCalendarEvents } from "@/lib/use-calendar-events"
+import { loadTodoCounts, noteDataChange, todoListShown, TODO_PAGES_CACHE, TODO_PAGES_EVENT, TODO_RELOAD_MS, type TodoPages } from "@/lib/todo-pages"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useState, useEffect, useRef } from "react"
 import { db } from "@/lib/db-client"
 import { CS_PAGES } from "@/lib/cs-access"
 import { SUPPLIER_PAGES } from "@/lib/supplier-access"
-import { fireLive, isUserEditing, liveListenerCount, isChangeRequest } from "@/lib/live"
+import { fireLive, isUserEditing, liveListenerCount, isChangeRequest, LIVE_EVENT } from "@/lib/live"
 import type { CronState } from "@/lib/cron-health"
 import { useStoreSearch } from "@/lib/use-store-search"
 import { productsFirst } from "@/lib/search-rank"
@@ -507,8 +504,12 @@ export function NavBar() {
   const [issueBadge, setIssueBadge] = useState(0)
   const [quoteBadge, setQuoteBadge] = useState(0)
   const [todoCounts, setTodoCounts] = useState<Record<string, number>>({})
+  const pageCountsAt = useRef(0) // when the To-do list or Home last sent its counts
   useEffect(() => {
-    const on = (e: Event) => setTodoCounts((e as CustomEvent<TodoPages>).detail.counts)
+    const on = (e: Event) => {
+      pageCountsAt.current = Date.now()
+      setTodoCounts((e as CustomEvent<TodoPages>).detail.counts)
+    }
     window.addEventListener(TODO_PAGES_EVENT, on)
     return () => window.removeEventListener(TODO_PAGES_EVENT, on)
   }, [])
@@ -702,14 +703,19 @@ export function NavBar() {
         if (broadcast) chan?.postMessage("change")
       }, wait)
     }
-    if (chan) chan.onmessage = (e) => { if (e.data === "change") changed(false) }
+    // Another tab's save may have changed what the pages flag: the next to-do read asks for fresh page data
+    if (chan) chan.onmessage = (e) => { if (e.data === "change") { noteDataChange(); changed(false) } }
     const original = window.fetch
     const watched: typeof window.fetch = async (input, init) => {
       const res = await original(input, init)
       try {
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
         const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase()
-        if (res.ok && isChangeRequest(url, method, init?.body)) changed(true)
+        if (res.ok && isChangeRequest(url, method, init?.body)) {
+          // A to-do tick changes no page's data; any other save does (lib/todo-pages.ts issuesUrl)
+          if (!new URL(url, window.location.origin).pathname.startsWith("/api/todos")) noteDataChange()
+          changed(true)
+        }
       } catch {}
       return res
     }
@@ -741,41 +747,51 @@ export function NavBar() {
           setInterval(quotesBadge, 300000)
         }
         if (r === "cs" || r === "supplier") return
-        const badge = () =>
+        let badgeAt = 0
+        const badge = () => {
+          badgeAt = Date.now()
           fetch("/api/supplier-data")
             .then((res) => res.json())
             .then((d) => {
               if (d.summary) setSupplierBadge(d.summary.cogs_list_open ?? d.summary.cogs_out_of_range ?? 0)
             })
             .catch(() => {})
+        }
         badge()
-        window.addEventListener("pnl-refreshed", badge) // after every data sync
         // Grey dots: the To-do list's open items per page. Use today's saved list; else load it once here.
         const cached = readCache<TodoPages>(TODO_PAGES_CACHE)
         const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
         if (cached && cached.today === day) setTodoCounts(cached.counts)
-        const loadTodos = () =>
-          Promise.all([
-            fetch("/api/todos", { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)),
-            fetch("/api/todos/issues", { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)),
-          ])
-            .then(([t, i]) => {
-              if (!t?.today) return
-              const done = new Set<string>(t.doneKeys || [])
-              // The calendar's must-dos count too, so the menu, Home and the To-do page say the same number
-              const items = [
-                ...((t.auto || []) as MustDo[]),
-                ...((i?.auto || []) as MustDo[]).map((x) => ({ ...x, done: x.done || done.has(x.key) })),
-                ...calendarMustDos(savedCalendarEvents(), t.today, done, calendarAction),
-              ]
-              const counts = todoPageCounts(items)
-              const v: TodoPages = { today: t.today, counts }
+        // The calendar's must-dos count too, so the menu, Home and the To-do page say the same number (lib/todo-pages.ts)
+        let todosAt = 0
+        let todosRead: number | null = null
+        const loadTodos = () => {
+          // The To-do list or Home is on screen: it sends its own counts (the same list), no second read
+          if (todoListShown()) return
+          const started = (todosAt = Date.now())
+          loadTodoCounts(todosRead)
+            .then((v) => {
+              todosRead = started
+              // The To-do list or Home sent newer counts meanwhile (a tick): those stay
+              if (!v || pageCountsAt.current > started) return
               writeCache(TODO_PAGES_CACHE, v)
-              setTodoCounts(counts)
+              setTodoCounts(v.counts)
             })
             .catch(() => {})
+        }
         if (!cached || cached.today !== day) loadTodos()
-        window.addEventListener("pnl-refreshed", loadTodos)
+        // After a data sync (every ~3 minutes: Shopify lane, cost stamps, the 10-minute sync): at most every 10 minutes.
+        // Each read redid the Slack channel check, a Shopify refund check and ShipGoods (audit, 20 Dec 2026).
+        window.addEventListener("pnl-refreshed", () => {
+          if (Date.now() - badgeAt >= TODO_RELOAD_MS) badge()
+          if (Date.now() - todosAt >= TODO_RELOAD_MS) loadTodos()
+        })
+        // After a save or a tick anywhere: soon, at most every 30 s (a burst of saves is one read at its end)
+        let soon: ReturnType<typeof setTimeout> | null = null
+        window.addEventListener(LIVE_EVENT, (e) => {
+          if ((e as CustomEvent).detail?.reason !== "change" || soon) return
+          soon = setTimeout(() => { soon = null; badge(); loadTodos() }, Math.max(0, 30_000 - (Date.now() - Math.max(todosAt, badgeAt))))
+        })
       })
       .catch(() => setRole(null))
     db.from("refresh_log")

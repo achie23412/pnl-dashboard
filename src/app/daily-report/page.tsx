@@ -8,6 +8,7 @@ import { mediaBuyerRate } from "@/lib/fee-settings"
 import { useFeeSettings } from "@/lib/use-fee-settings"
 import { STORE_CURRENCY, COGS_CURRENCY, fetchEurRates, toEur, FALLBACK_RATES } from "@/lib/currency"
 import type { EurRates } from "@/lib/currency"
+import { keepGoodRates, type GoodRates } from "@/lib/keep-rates"
 import { orderCogsDayEur, avgCogsPerOrderEur } from "@/lib/cogs-estimate"
 import { UnpaidCogsBanner } from "@/components/UnpaidCogsBanner"
 import { UnpaidOrdersModal, daysWaiting } from "@/components/UnpaidOrdersModal"
@@ -194,6 +195,10 @@ export default function DailyReportPage() {
   // silent = live reload or a reload after a refresh: the page stays on screen, old numbers stay
   // until the new ones arrive, and a failed read keeps the old numbers.
   const loadSeq = useRef(0)
+  // The last good ECB rates for the period and for the days before it: a reload whose rate download fails keeps them
+  // when they were read for the same dates (lib/keep-rates.ts, audit 20 Dec 2026)
+  const goodRates = useRef<GoodRates>(null)
+  const goodBaseRates = useRef<GoodRates>(null)
   async function load(silent: boolean) {
     const seq = ++loadSeq.current
     const stale = () => seq !== loadSeq.current // the date range changed meanwhile
@@ -207,8 +212,10 @@ export default function DailyReportPage() {
     ])
     if (stale() || (silent && res.some((r) => r.error))) return
     const [{ data: rev }, { data: sp }, { data: cg }, { data: ref }, { data: ses }] = res
-    const newRates = await fetchEurRates(from, to)
+    const kept = keepGoodRates(goodRates.current, `${from}|${to}`, await fetchEurRates(from, to))
     if (stale()) return
+    goodRates.current = kept.last
+    const newRates = kept.rates
     // Stopped stores (Blinky) only show for days before their stop date
     setRevenue(dropStopped(rev as RevenueRow[]))
     setSpend(dropStopped(sp as SpendRow[]))
@@ -228,7 +235,9 @@ export default function DailyReportPage() {
     if (nDays <= 31) {
       cogsLoad = fetch(`/api/order-cogs?from=${from}&to=${to}&by=day`) // per day, so each day converts at its own rate
         .then((r) => (r.ok ? r.json() : silent ? null : { rows: [] }))
-        .then((d) => { if (d && !stale()) setOrderCogs(dropStopped(d.rows || [])) })
+        // A reload whose supplier read failed with no saved answer ({ rows: [], error }, no `stale`) keeps the old rows:
+        // it is not "no supplier costs" (profit jumped for one tick and differed from Home; audit, 20 Dec 2026)
+        .then((d) => { if (d && !(silent && d.error && !d.stale) && !stale()) setOrderCogs(dropStopped(d.rows || [])) })
         .catch(() => { if (!silent && !stale()) setOrderCogs([]) })
     } else setOrderCogs([])
     // Ad performance (clicks, impressions, CTR, CPC), up to the last 92 days, rebuilt per hourly refresh
@@ -247,8 +256,11 @@ export default function DailyReportPage() {
       supabase.from("daily_sessions").select("store,sessions,date").gte("date", bFrom).lte("date", bTo).limit(20000),
       fetchEurRates(bFrom, bTo),
       fetch(`/api/ad-performance?from=${bFrom}&to=${bTo}&r=${encodeURIComponent(lastRefresh || "")}`).then((r) => (r.ok ? r.json() : { rows: [] })).catch(() => ({ rows: [] })),
-    ]).then(([r, s, se, rt, ad]) => {
+    ]).then(([r, s, se, freshRt, ad]) => {
       if (stale() || r.error || s.error) return
+      const keptBase = keepGoodRates(goodBaseRates.current, `${bFrom}|${bTo}`, freshRt)
+      goodBaseRates.current = keptBase.last
+      const rt = keptBase.rates
       setBase({
         rev: dropStopped((r.data || []) as RevenueRow[]),
         sp: dropStopped((s.data || []) as SpendRow[]),

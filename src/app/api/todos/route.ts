@@ -13,21 +13,49 @@ import { coachParts, readLog } from "@/lib/coach-report-send"
 import { cronHealth } from "@/lib/cron-health"
 import { launchStatus } from "@/lib/launch-reminder"
 import { unusualTodos } from "@/lib/unusual"
+import { lastRefreshRun } from "@/lib/last-refresh"
+import { issueIdsNote } from "@/lib/issue-todos"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
 
-// Every row of the todos table. Supabase returns at most 1000 rows per request and every tick adds an
-// "auto" row, so without paging the newest ticks and tasks (sorted last) would silently drop off.
-async function allTodos(db: ReturnType<typeof getServiceClient>) {
+// The rows of the todos table this list needs. Supabase returns at most 1000 rows per request, so each part is paged
+// (without paging the newest ticks and tasks, sorted last, would silently drop off).
+// Only the rows this list can use are read (audit, 20 Dec 2026): the table keeps growing with a "done" claim row for
+// every Slack post (slack:…, oos-…), and every load paged through all of it. Read: every custom task; auto rows of the
+// last 40 days (daily keys, month keys like season-refresh:<month>, calendar ticks, unusual lines, coach-report claims,
+// issue ticks); and the keys that stay valid longer (automation:<job>:<failed run>, finder-search:… for "searched on an
+// earlier day", cvr-tokens).
+type Db = ReturnType<typeof getServiceClient>
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function paged(db: Db, part: (db: Db) => any) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rows: any[] = []
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await db.from("todos").select("*").order("created_at", { ascending: true }).order("id", { ascending: true }).range(i, i + 999)
+    const { data, error } = await part(db).order("created_at", { ascending: true }).order("id", { ascending: true }).range(i, i + 999)
     if (error) return { data: null, error }
     rows.push(...(data || []))
     if (!data || data.length < 1000) return { data: rows, error: null }
   }
+}
+async function neededTodos(db: Db, today: string) {
+  const since = new Date(Date.parse(today + "T00:00:00Z") - 40 * 86400000).toISOString().slice(0, 10)
+  const parts = await Promise.all([
+    paged(db, (d) => d.from("todos").select("*").eq("source", "custom")),
+    paged(db, (d) => d.from("todos").select("*").eq("source", "auto").gte("date", since)),
+    paged(db, (d) => d.from("todos").select("*").eq("source", "auto").like("auto_key", "automation:%")),
+    paged(db, (d) => d.from("todos").select("*").like("auto_key", "finder-search:%")),
+    paged(db, (d) => d.from("todos").select("*").eq("auto_key", "cvr-tokens")),
+  ])
+  const failed = parts.find((p) => p.error)
+  if (failed) return { data: null, error: failed.error }
+  // One row once (the parts overlap), in the order the whole table was read before: created_at, then id
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const byId = new Map<number, any>()
+  for (const p of parts) for (const r of p.data || []) byId.set(r.id, r)
+  const at = (r: { created_at?: string | null }) => (r.created_at ? Date.parse(r.created_at) : 0) || 0
+  const rows = Array.from(byId.values()).sort((a, b) => at(a) - at(b) || Number(a.id) - Number(b.id))
+  return { data: rows, error: null }
 }
 
 // GET → { today, auto: AutoTodo & {done}, custom: Todo[] }
@@ -53,8 +81,9 @@ export async function GET() {
     db.from("daily_spend").select("date,channel,account,store,spend").gte("date", from),
     db.from("daily_cogs").select("date,store,cogs").gte("date", from),
     db.from("daily_sessions").select("id").limit(1),
-    db.from("refresh_log").select("status,error,completed_at").order("id", { ascending: false }).limit(1),
-    allTodos(db),
+    // The newest few runs: one still running is skipped (lib/last-refresh.ts)
+    db.from("refresh_log").select("status,error,started_at,completed_at").order("id", { ascending: false }).limit(5),
+    neededTodos(db, today),
   ])
   // Risky products (2+ complaints in 7 days) not told to the supplier yet
   const [rref, rtix, rflags] = await Promise.all([
@@ -122,7 +151,7 @@ export async function GET() {
     cogs: dropStopped(cg.data),
     rates,
     hasSessions: (ses.data || []).length > 0,
-    lastRefresh: log.data?.[0] || null,
+    lastRefresh: lastRefreshRun(log.data || []),
     seasonUpdated,
     riskyProducts: risky,
     finderTop,
@@ -177,14 +206,19 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: true })
   }
   if (body.auto_key) {
+    const key = String(body.auto_key).slice(0, 200)
+    // An issue group's tick saves which items it covered (ids), so the group stays ticked while items only go away
+    // (lib/issue-todos.ts settleIssueTicks; audit, 20 Dec 2026). Other rows' note is left as it is.
+    const ids = key.startsWith("issue:") && Array.isArray(body.ids) ? { note: done ? issueIdsNote(body.ids) : null } : {}
     const { error } = await db.from("todos").upsert(
       {
-        auto_key: String(body.auto_key).slice(0, 200),
+        auto_key: key,
         label: String(body.label || body.auto_key).slice(0, 300),
         source: "auto",
         date: amsterdamToday(),
         done,
         done_at: done ? new Date().toISOString() : null,
+        ...ids,
       },
       { onConflict: "auto_key" },
     )

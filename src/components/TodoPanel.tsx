@@ -9,7 +9,7 @@ import { calendarMustDos, groupMustDos, sortMustDos, type MustDo, type TodoArea,
 import { CheckCircle, Fold, ProgressRing, SlidingTabs, UndoToast, spotlight, type Toast } from "@/components/motion"
 import { LineIcon } from "@/components/icons"
 import { Button } from "@/components/ui"
-import { todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
+import { issuesUrl, ownTodoList, todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
 import { calendarAction } from "@/lib/todo-actions"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { PillSelect } from "@/components/PillSelect"
@@ -136,12 +136,15 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
 
   // First load: both requests together, then one update of the screen
 
+  // Fresh page data after a save elsewhere (a dispute answered, a ladder step applied): lib/todo-pages.ts issuesUrl
+  const issuesRead = useRef<number | null>(null)
   const loadIssues = useCallback(
     (silent = false) => {
       const started = Date.now()
-      return fetch("/api/todos/issues", { cache: "no-store" })
+      return fetch(issuesUrl(issuesRead.current), { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
         .then((d) => {
+          issuesRead.current = started
           if (silent && writing.current > 0) return
           setIssues(keepTicks((d.auto || []) as MustDo[], started))
           setIssuesMissing(d.missing || [])
@@ -155,6 +158,8 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   useEffect(() => {
     Promise.allSettled([load(), loadIssues()]).finally(() => setRefreshing(false))
   }, [load, loadIssues])
+  // This list sends its counts to the menu (below), so the menu doesn't read it a second time meanwhile
+  useEffect(() => ownTodoList(), [])
   // Save the latest full list for next time
   useEffect(() => {
     if (!today || refreshing) return
@@ -199,7 +204,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
     const ok = await trackWrite(fetch("/api/todos", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ auto_key: t.key, label: t.title, done: next }),
+      body: JSON.stringify({ auto_key: t.key, label: t.title, done: next, ids: t.ids }), // ids: which items an issue tick covers
     }).then((r) => r.ok).catch(() => false))
     if (!ok) setTick(t.key, !next)
     return ok

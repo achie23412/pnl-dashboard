@@ -32,6 +32,7 @@ import type {
 } from "@/lib/types"
 import { STORE_CURRENCY, COGS_CURRENCY, AD_SPEND_CURRENCY, FALLBACK_RATES, fetchEurRates, toEur } from "@/lib/currency"
 import type { EurRates } from "@/lib/currency"
+import { keepGoodRates, type GoodRates } from "@/lib/keep-rates"
 import { getCached, setCache } from "@/lib/cache"
 import { getDateRange } from "@/lib/date-range"
 
@@ -99,6 +100,13 @@ export default function Dashboard() {
   }, [])
   // Live reload: re-read the saved data (skips the 5-minute cache), no spinner; a failed read keeps the old numbers.
   useLiveReload(() => load(true))
+  // The last good ECB rates and the dates they were read for: a reload whose rate download fails keeps them
+  // (lib/keep-rates.ts, audit 20 Dec 2026)
+  const goodRates = useRef<GoodRates>(null)
+  const ratesKey = (rev: RevenueRow[], cg: CogsRow[]) => {
+    const today = new Date().toISOString().slice(0, 10)
+    return `${[rev[0]?.date, cg[0]?.date].filter(Boolean).sort()[0] || today}|${today}`
+  }
 
   async function load(silent = false) {
     const cached = silent ? null : getCached<{
@@ -114,6 +122,7 @@ export default function Dashboard() {
       setRefunds(dropStopped(cached.ref))
       setLastRefresh(cached.lr)
       setRates(cached.rt)
+      if (!cached.rt.fallback) goodRates.current = { key: ratesKey(cached.rev, cached.cg), rates: cached.rt }
       setLoading(false)
       return
     }
@@ -138,7 +147,9 @@ export default function Dashboard() {
     const lr = log?.[0]?.completed_at || null
     const firstDate = [revRows[0]?.date, cogsRows[0]?.date].filter(Boolean).sort()[0]
     const today = new Date().toISOString().slice(0, 10)
-    const rt = await fetchEurRates(firstDate || today, today)
+    const kept = keepGoodRates(goodRates.current, ratesKey(revRows, cogsRows), await fetchEurRates(firstDate || today, today))
+    goodRates.current = kept.last
+    const rt = kept.rates
 
     setCache("hub-data", { rev: revRows, sp: spRows, cg: cogsRows, ses: sesRows, ref: refRows, lr, rt })
     setSessions(sesRows)
@@ -214,11 +225,13 @@ export default function Dashboard() {
     }
   }, [dateFrom, dateTo])
   // Live reload of the supplier order costs: keep the old rows on a failed read or when the range changed meanwhile.
+  // A supplier read that failed with no saved answer comes back as { rows: [], error } (no `stale`): that is not
+  // "no supplier costs", so the old rows stay too; else profit jumped for one 3-minute tick (audit, 20 Dec 2026).
   useLiveReload(() => {
     const url = cogsUrl.current
     return fetch(url)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d?.rows && cogsUrl.current === url) setOrderCogsDay(dropStopped(d.rows)) })
+      .then((d) => { if (d?.rows && !(d.error && !d.stale) && cogsUrl.current === url) setOrderCogsDay(dropStopped(d.rows)) })
       .catch(() => {})
   })
 

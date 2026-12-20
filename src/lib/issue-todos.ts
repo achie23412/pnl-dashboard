@@ -1,7 +1,9 @@
 // Turns what the dashboard pages flag (refunds, disputes, supplier costs, order issues, stock,
 // inbox SLA, quality, price deductions) into to-dos for the Main Hub list. Each to-do opens the
 // page where you fix it. Pure: the route fetches the data, this decides what needs doing.
-// Keys contain a short hash of the item ids, so a to-do ticked off comes back when new items appear.
+// Keys contain a short hash of the item ids, so a to-do ticked off comes back when new items appear. Each item also
+// carries its ids (short hashes) so a tick can save which ones it covered: an item that only loses ids stays ticked
+// (settleIssueTicks below).
 import type { AutoTodo } from "@/lib/todo-rules"
 
 export type IssueInput = {
@@ -49,7 +51,15 @@ const hash = (s: string) => {
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
   return (h >>> 0).toString(36)
 }
-const keyOf = (type: string, store: string, ids: (string | number)[]) => `issue:${type}:${store}:${hash(ids.map(String).sort().join("|"))}`
+// The ids behind each group key (a short hash per id), attached to the items at the end of buildIssueTodos, which is
+// synchronous, so this map only ever holds the current build. "cogs-high" keys are left out: the Supplier Costs list
+// ticks those one product at a time by their exact key, and the two must agree.
+const idsByKey = new Map<string, string[]>()
+const keyOf = (type: string, store: string, ids: (string | number)[]) => {
+  const key = `issue:${type}:${store}:${hash(ids.map(String).sort().join("|"))}`
+  if (type !== "cogs-high") idsByKey.set(key, Array.from(new Set(ids.map((i) => hash(String(i))))).sort())
+  return key
+}
 const list = (xs: string[], n = 3) => xs.slice(0, n).join(", ") + (xs.length > n ? ` +${xs.length - n} more` : "")
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`
 
@@ -161,6 +171,7 @@ export function cogsHighTodos(products: SupplierProduct[]): AutoTodo[] {
 
 export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   const out: AutoTodo[] = []
+  idsByKey.clear()
 
   // ---- Refunds (Customer Service → Refunds) ----
   const refunds = input.refunds || []
@@ -637,5 +648,37 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   }
 
   const rank = { high: 0, normal: 1 }
-  return out.sort((a, b) => rank[a.priority] - rank[b.priority])
+  return out.sort((a, b) => rank[a.priority] - rank[b.priority]).map((t) => (idsByKey.has(t.key) ? { ...t, ids: idsByKey.get(t.key) } : t))
+}
+
+// The ids a tick covered, as PATCH /api/todos saves them in the done row's note (short hashes, space-separated)
+export const ISSUE_IDS_NOTE = /^[0-9a-z]+( [0-9a-z]+)*$/
+export const issueIdsNote = (ids: unknown): string | null =>
+  Array.isArray(ids) && ids.length ? ids.map(String).filter((x) => /^[0-9a-z]+$/.test(x)).slice(0, 5000).join(" ") || null : null
+
+// Which issue to-dos are ticked (audit, 20 Dec 2026). A group's key is a hash of its item ids, so it changed when an item
+// left: 3 refunds waiting, the group ticked, the hourly check resolves one, and the group came back open with 2 items
+// already handled (the sidebar count went up after work was done). Now:
+// - a done row with the item's exact key = done
+// - else a done row of the same kind and store ("issue:<type>:<store>:") whose saved ids cover every current id keeps it
+//   done, under that row's key (so unticking it unticks that row)
+// - an id the tick didn't cover = open, with the new key (as before)
+export function settleIssueTicks<T extends AutoTodo>(items: T[], doneRows: { auto_key: string; note?: string | null }[]): (T & { done: boolean })[] {
+  const prefixOf = (k: string) => k.slice(0, k.lastIndexOf(":") + 1)
+  const exact = new Set(doneRows.map((r) => r.auto_key))
+  const taken = new Set(items.map((t) => t.key))
+  const covers = new Map<string, { key: string; ids: Set<string> }[]>()
+  for (const r of doneRows) {
+    if (!r.note || !ISSUE_IDS_NOTE.test(r.note)) continue
+    const p = prefixOf(r.auto_key)
+    covers.set(p, [...(covers.get(p) || []), { key: r.auto_key, ids: new Set(r.note.split(" ")) }])
+  }
+  return items.map((t) => {
+    if (exact.has(t.key)) return { ...t, done: true }
+    const ids = t.ids || []
+    const row = ids.length ? (covers.get(prefixOf(t.key)) || []).find((c) => !taken.has(c.key) && ids.every((id) => c.ids.has(id))) : undefined
+    if (!row) return { ...t, done: false }
+    taken.add(row.key) // one row is one item
+    return { ...t, key: row.key, done: true }
+  })
 }

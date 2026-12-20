@@ -1,12 +1,13 @@
 // GET → { auto: AutoTodo & {done} } — what the dashboard pages flag, as to-dos.
 // Reuses the pages' own data routes (same rules as the pages), with the caller's login cookie.
-// The slow ones (ShipGoods, Shopify disputes, CommsLayer) are kept 10 minutes per server.
+// The slow ones (ShipGoods, Shopify disputes, CommsLayer) are kept 10 minutes per server; ?fresh=1 (sent once after a
+// save on the dashboard, lib/todo-pages.ts) reads them again, so a dispute just answered leaves the list at once.
 import { unpackIssues, type PackedIssues } from "@/lib/gmc-issues"
 import { checkRefunds } from "@/lib/refund-control"
 import { NextRequest, NextResponse } from "next/server"
 import { checkChannels } from "@/lib/slack-channels"
 import { getServiceClient } from "@/lib/supabase"
-import { buildIssueTodos, type IssueInput } from "@/lib/issue-todos"
+import { buildIssueTodos, settleIssueTicks, type IssueInput } from "@/lib/issue-todos"
 import { loadAsks } from "@/lib/slack-asks"
 import { WEEK_TODO_HOURS } from "@/lib/cost-week-text"
 import { loadCostWeek } from "@/lib/cost-week"
@@ -15,27 +16,32 @@ export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 const TTL = 10 * 60 * 1000
+// A page that fails to answer is shown from its last answer only while that is at most 30 minutes old; older = the
+// page counts as missing (before, a failed read served any old answer, however old; audit, 20 Dec 2026)
+const STALE_MAX = 30 * 60 * 1000
 const cache = new Map<string, { at: number; data: unknown }>()
 
-async function pageData<T>(origin: string, cookie: string, path: string, timeoutMs: number): Promise<T | null> {
+async function pageData<T>(origin: string, cookie: string, path: string, timeoutMs: number, fresh = false): Promise<T | null> {
   const hit = cache.get(path)
-  if (hit && Date.now() - hit.at < TTL) return hit.data as T
+  if (!fresh && hit && Date.now() - hit.at < TTL) return hit.data as T
+  const old = hit && Date.now() - hit.at < STALE_MAX ? (hit.data as T) : null
   try {
     const res = await fetch(origin + path, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) })
-    if (!res.ok) return hit ? (hit.data as T) : null
+    if (!res.ok) return old
     const data = (await res.json()) as T
     cache.set(path, { at: Date.now(), data })
     return data
   } catch {
-    return hit ? (hit.data as T) : null
+    return old
   }
 }
 
-// Every ticked issue key. Supabase returns at most 1000 rows per request, so page through them.
+// Every ticked issue key, with the item ids the tick covered (note; lib/issue-todos.ts settleIssueTicks). Supabase
+// returns at most 1000 rows per request, so page through them.
 async function doneIssueKeys(db: ReturnType<typeof getServiceClient>) {
-  const rows: { auto_key: string; done: boolean }[] = []
+  const rows: { auto_key: string; done: boolean; note: string | null }[] = []
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await db.from("todos").select("auto_key,done").eq("source", "auto").eq("done", true).like("auto_key", "issue:%").order("auto_key").range(i, i + 999)
+    const { data, error } = await db.from("todos").select("auto_key,done,note").eq("source", "auto").eq("done", true).like("auto_key", "issue:%").order("auto_key").range(i, i + 999)
     if (error) return { data: rows, error }
     rows.push(...(data || []))
     if (!data || data.length < 1000) return { data: rows, error: null }
@@ -47,6 +53,7 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString()
 
 export async function GET(req: NextRequest) {
   const origin = new URL(req.url).origin
+  const fresh = new URL(req.url).searchParams.get("fresh") === "1"
   const cookie = req.headers.get("cookie") || ""
   const db = getServiceClient()
 
@@ -71,16 +78,18 @@ export async function GET(req: NextRequest) {
     db.from("cs_product_flags").select("store,product_title").eq("kind", "price"),
     db.from("cs_product_flags").select("store,product_title,status").eq("kind", "quality"),
     doneIssueKeys(db),
-    pageData<IssueInput["supplier"]>(origin, cookie, "/api/supplier-data", 40000),
-    pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000),
-    pageData<{ disputes: IssueInput["disputes"] }>(origin, cookie, "/api/disputes", 45000),
-    pageData<{ rows?: IssueInput["inbox"] }>(origin, cookie, "/api/inbox", 20000),
-    pageData<{ issues?: PackedIssues }>(origin, cookie, "/api/gmc-health", 45000),
-    pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000),
-    pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000),
-    pageData<NonNullable<IssueInput["usadrop"]>>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000),
+    pageData<IssueInput["supplier"]>(origin, cookie, "/api/supplier-data", 40000, fresh),
+    pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000, fresh),
+    pageData<{ disputes: IssueInput["disputes"] }>(origin, cookie, "/api/disputes", 45000, fresh),
+    pageData<{ rows?: IssueInput["inbox"] }>(origin, cookie, "/api/inbox", 20000, fresh),
+    pageData<{ issues?: PackedIssues }>(origin, cookie, "/api/gmc-health", 45000, fresh),
+    pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000, fresh),
+    pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000, fresh),
+    pageData<NonNullable<IssueInput["usadrop"]>>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000, fresh),
     db.from("todos").select("auto_key").like("auto_key", "slack:address:%").limit(5000),
-    Promise.race([checkChannels(), new Promise<null>((r) => setTimeout(() => r(null), 8000))]).catch(() => null),
+    // Slack's channel list, at most once every 10 minutes per server (it used to be read on every call, with the bot
+    // token the case system posts with; audit, 20 Dec 2026)
+    Promise.race([checkChannels({ maxAgeMs: 10 * 60_000 }), new Promise<null>((r) => setTimeout(() => r(null), 8000))]).catch(() => null),
     // Waiting on us (Slack findings 5 and 8, 17 Dec 2026)
     db.from("slack_cases").select("id,kind,supplier,store,order_number,title,status,data,history,opened_at").is("closed_at", null).in("status", ["waiting_keano", "waiting_cs", "waiting_customer"]).limit(500),
     db.from("supplier_issues").select("id,store,product_name,order_number,status,updated_at").eq("status", "waiting_owner").limit(200),
@@ -135,7 +144,9 @@ export async function GET(req: NextRequest) {
     ],
   })
 
-  const doneKeys = new Set((todos.data || []).map((t) => t.auto_key))
+  // A ticked group stays ticked while its items only go away; it opens again when an item the tick didn't cover
+  // appears (lib/issue-todos.ts settleIssueTicks; audit, 20 Dec 2026)
+  const settled = settleIssueTicks(auto, todos.data || [])
   const missing = [!supplier && "Supplier Costs", !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder"].filter(Boolean)
-  return NextResponse.json({ auto: auto.map((t) => ({ ...t, done: doneKeys.has(t.key) })), missing })
+  return NextResponse.json({ auto: settled, missing })
 }

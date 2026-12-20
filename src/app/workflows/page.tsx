@@ -10,6 +10,7 @@ import { PageShell } from "@/components/PageShell"
 import { Panel, Badge, Notice, Loading, TH, TD, ROW_BORDER } from "@/components/ui"
 import { More } from "@/components/Section"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
+import { loadTodoCounts, sendTodoCounts } from "@/lib/todo-pages"
 
 type Run = { id: number; started_at: string; completed_at: string | null; status: string; revenue_rows: number | null; spend_rows: number | null; cogs_rows: number | null; error: string | null }
 type Data = {
@@ -533,7 +534,13 @@ export default function WorkflowsPage() {
 
   useEffect(() => {
     fetch("/api/workflows").then((r) => r.json()).then((d) => { if (d.error) throw new Error(d.error); setData(d) }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
-    fetch("/api/todos").then((r) => r.json()).then((d) => setTodos((d.auto || []).filter((t: { done: boolean }) => !t.done).length)).catch(() => setTodos(null))
+    // The To-do badge's number: rows of all three sources (must-dos, page issues, calendar), grouped like the To-do page.
+    // It counted only /api/todos items one by one, so it differed from the badge and the page (audit, 20 Dec 2026).
+    loadTodoCounts(null).then((v) => {
+      if (!v) return setTodos(null)
+      sendTodoCounts(v) // the menu shows the same number
+      setTodos(v.counts["/todos"] || 0)
+    }).catch(() => setTodos(null))
     fetch("/api/disputes").then((r) => r.json()).then((d) => {
       const act = (d.disputes || []).filter((x: { status: string; submitted_at: string | null }) => /needs_response/i.test(x.status) && !x.submitted_at)
       const urgent = act.filter((x: { evidence_due_by: string | null }) => x.evidence_due_by && Date.parse(x.evidence_due_by) - Date.now() < 3 * 86400000).length

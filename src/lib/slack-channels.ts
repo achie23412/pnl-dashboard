@@ -79,9 +79,12 @@ export async function channelId(name: string): Promise<string> {
   throw new Error(`The bot isn't in #${name}: add the PnL Coach Report app to #${name} (channel → Integrations → Add apps)`)
 }
 
-// Every supplier and team channel: is the bot in it?
-export async function checkChannels(): Promise<{ ok: string[]; missing: string[]; error?: string }> {
+// Every supplier and team channel: is the bot in it? Reads Slack's list fresh, unless maxAgeMs allows the last
+// answer: the To-do issues (every sidebar / To-do load) take one up to 10 minutes old (audit, 20 Dec 2026)
+let checkCache: { at: number; ok: string[]; missing: string[] } | null = null
+export async function checkChannels(opts: { maxAgeMs?: number } = {}): Promise<{ ok: string[]; missing: string[]; error?: string }> {
   if (!process.env.SLACK_BOT_TOKEN) return { ok: [], missing: [], error: "SLACK_BOT_TOKEN not set in Vercel" }
+  if (opts.maxAgeMs && checkCache && Date.now() - checkCache.at < opts.maxAgeMs) return { ok: checkCache.ok, missing: checkCache.missing }
   const names = [...TOPICS.flatMap((t) => [channelName(t, "shipgoods"), channelName(t, "usadrop")]), ...TEAM_CHANNELS]
   let members: Map<string, string>
   try {
@@ -92,5 +95,6 @@ export async function checkChannels(): Promise<{ ok: string[]; missing: string[]
   }
   const ok: string[] = [], missing: string[] = []
   for (const n of names) (members.has(n) ? ok : missing).push(n)
+  checkCache = { at: Date.now(), ok, missing }
   return { ok, missing }
 }
