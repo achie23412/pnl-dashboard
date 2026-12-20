@@ -13,7 +13,7 @@ import { loadUsadropSwitch, hasSwitched } from "./usadrop-switch"
 import { fetchUsadropQuotes, usadropQuoteForHandle } from "./usadrop-cogs"
 import { STORE_CURRENCY } from "./currency"
 import { usdRates } from "./product-quotes"
-import { QC_SALES, QC_LOOKBACK_DAYS, QC_CHECKLIST, QC_CHECKLIST_GLASSES, type QcProduct, type QcData } from "./qc-constants"
+import { QC_SALES, QC_LOOKBACK_DAYS, QC_CHECKLIST, QC_CHECKLIST_GLASSES, qcFromCase, type QcProduct, type QcData } from "./qc-constants"
 export { QC_SALES, QC_LOOKBACK_DAYS, QC_STATUSES, type QcProduct } from "./qc-constants"
 
 // Add-ons that aren't physical products (no quality check)
@@ -242,13 +242,13 @@ export async function syncQcSlack(): Promise<{ checked: number; done: number; pr
     if (!c) continue
     checked++
     if (c.overdue && c.status === "waiting_supplier") { c = await patchCase(c, { status: "unverified", note: "no answer in 72 h" }); unverified++ }
-    const status = c.status === "resolved" ? "ok" : (c.status === "waiting_keano" && !String(c.data.note || "").startsWith("all in")) || c.status === "unverified" ? "problem" : r.status
-    const photos = Number(c.data.photos || 0)
-    const next = { ...(r.data || {}), slack_channel: c.channel || undefined, slack_ts: c.ts || undefined, photos, answered: c.fields.some((f) => f.k === "Recommends for resale" && f.v !== "-"), synced_at: now(), ...(c.status === "unverified" ? { note: "No answer in 72 h: do not scale" } : {}) } as QcData
-    if (status === "ok") done++
-    if (status === "problem") problems++
-    if (status === r.status && JSON.stringify(next.slack_ts) === JSON.stringify(r.data?.slack_ts) && (r.data?.photos || 0) === photos) continue
-    await db.from("cs_product_flags").update({ status, data: next, updated_at: now() }).eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
+    const m = qcFromCase(c, r.status, SUPPLIER_NAME[c.supplier])
+    const next = { ...(r.data || {}), ...m.data, slack_channel: c.channel || undefined, slack_ts: c.ts || undefined, synced_at: now(), ...(c.status === "unverified" ? { note: "No answer in 72 h: do not scale" } : {}) } as QcData
+    if (m.status === "ok") done++
+    if (m.status === "problem") problems++
+    const same = (k: keyof QcData) => JSON.stringify(next[k] ?? null) === JSON.stringify(r.data?.[k] ?? null)
+    if (m.status === r.status && same("slack_ts") && (Object.keys(m.data) as (keyof QcData)[]).every(same)) continue
+    await db.from("cs_product_flags").update({ status: m.status, data: next, updated_at: now() }).eq("kind", "qc").eq("store", r.store).eq("product_title", r.product_title)
   }
   return { checked, done, problems, unverified }
 }

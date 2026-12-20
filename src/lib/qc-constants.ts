@@ -75,3 +75,32 @@ export type QcData = {
   replies?: number; last_reply_at?: string | null; last_reply?: string | null; synced_at?: string; done_by?: "slack" | "reply" | "page"
   photos?: number; videos?: number; answered?: boolean; reminders?: number; last_reminder_at?: string
 }
+
+// A best-seller check's case (slack-cases.ts) onto its Quality Checks row (audit, 20 Dec 2026). Before, only the photos
+// were copied: "answered" looked for a field QC cases don't have, videos/replies/reminders never came over, and an
+// answered check kept saying "No reply after 48h" while Supplier Chats said "all in". rowStatus = the row's status now;
+// supplierName = how the case history names the supplier ("USAdrop", "ShipGoods").
+export type QcCaseLike = {
+  status: string; reminders?: number | null; last_reminder_at?: string | null
+  fields: { k: string; v: string }[]; data: { photos?: unknown; videos?: unknown; note?: unknown }; history?: { at: string; by: string; text: string }[] | null
+}
+export function qcFromCase(c: QcCaseLike, rowStatus: string, supplierName: string): { status: string; data: Required<Pick<QcData, "photos" | "videos" | "answered" | "replies" | "reminders">> & Pick<QcData, "last_reply_at" | "last_reminder_at"> } {
+  const val = (k: string) => c.fields.find((f) => f.k === k)?.v || ""
+  const given = (v: string) => !!v && v !== "-"
+  // The same 3 answers the case counts as "all in": true to size (Fit for glasses), material, matches our image
+  const answered = given(given(val("True to size")) ? val("True to size") : val("Fit")) && given(val("Material")) && given(val("Matches our image"))
+  const said = (c.history || []).filter((h) => h.by === supplierName)
+  const note = String(c.data.note || "")
+  const status = c.status === "resolved" ? "ok" // Scale, or ✅ in Slack
+    : c.status === "cancelled" ? "drafted" // Drop: we stop selling it
+    : c.status === "unverified" || (c.status === "waiting_keano" && !note.startsWith("all in")) ? "problem"
+    : c.status === "waiting_keano" ? "requested" // all in: Scale / Hold / Drop on the dashboard
+    : rowStatus
+  return {
+    status,
+    data: {
+      photos: Number(c.data.photos || 0), videos: Number(c.data.videos || 0), answered, replies: said.length,
+      last_reply_at: said.length ? said[said.length - 1].at : null, reminders: Number(c.reminders || 0), last_reminder_at: c.last_reminder_at || undefined,
+    },
+  }
+}

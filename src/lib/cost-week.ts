@@ -8,7 +8,7 @@
 // days: one "Still waiting" in the thread, then (a day later) a To-do line for Keano. The pause stops it all.
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
-import { openCases, patchCase, applyReplyTo, parseWords, parseReply, knowPeople, sideOf, topicChannel, SUPPLIER_NAME, NEW_SLACK_MESSAGES, type Case, type Supplier } from "./slack-cases"
+import { openCases, patchCase, setCaseData, claim, unclaim, applyReplyTo, parseWords, parseReply, knowPeople, sideOf, topicChannel, SUPPLIER_NAME, NEW_SLACK_MESSAGES, type Case, type Supplier } from "./slack-cases"
 import { isPersonMsg } from "./slack-channel-read"
 import { weekText, numberedAnswers, isoWeek, weekReminder, WEEK_REMIND_HOURS, type WeekLine } from "./cost-week-text"
 import { COST_LIMIT_PCT } from "./case-costs"
@@ -50,19 +50,21 @@ export async function syncCostWeek(): Promise<{ posted: string[]; answers: numbe
         const cases = all.filter((c) => c.supplier === s)
           .sort((a, b) => parseFloat(field(b, "Cost share")) - parseFloat(field(a, "Cost share")))
           .slice(0, MAX_LINES)
-        if (cases.length) {
+        // Once per supplier per week, also when two runs get here at the same moment (audit, 20 Dec 2026)
+        const weekKey = `slack:cost-week:${s}:${wk.key}`
+        if (cases.length && (await claim(weekKey, `${SUPPLIER_NAME[s]} weekly HIGH COST message (${wk.key})`))) {
           const lines: WeekLine[] = cases.map((c) => ({ product: c.product || c.title.replace(/\s*\(.*$/, ""), store: brand(c.store), quotation: field(c, "We pay"), canDo: field(c, "Needs") || "a lower price" }))
           const channel = await topicChannel({ kind: "cost", supplier: s })
           const text = weekText(s === "usadrop" ? SUPPLIER_NAME[s] : null, wk.week, lines, COST_LIMIT_PCT)
-          const j = (await slackApi("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false }, true)) as { ts?: string }
-          if (!j.ts) throw new Error("Slack returned no message id")
+          const j = (await slackApi("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false }, true).catch(async (e) => { await unclaim(weekKey); throw e })) as { ts?: string }
+          if (!j.ts) { await unclaim(weekKey); throw new Error("Slack returned no message id") }
           const sent: Sent = { week: wk.key, channel, ts: j.ts, items: cases.map((c, i) => ({ n: i + 1, id: c.id })), read_until: j.ts }
           st.previous = st.current
           st.current = sent
           await save(s, st)
           for (let i = 0; i < cases.length; i++) {
             const c = cases[i]
-            await db().from("slack_cases").update({ data: { ...c.data, week: { key: wk.key, channel, ts: j.ts, n: i + 1 } } }).eq("id", c.id)
+            await setCaseData(c.id, { week: { key: wk.key, channel, ts: j.ts, n: i + 1 } })
           }
           posted.push(`${SUPPLIER_NAME[s]}: ${cases.length} lines`)
         }
@@ -102,8 +104,9 @@ export async function syncCostWeek(): Promise<{ posted: string[]; answers: numbe
       }
       // 3) No answer at all after 3 days: one "Still waiting" in the thread; a day later it goes on Keano's To-do
       const cur = st.current
-      if (cur && !cur.answered && !cur.reminded_at && Date.now() - Number(cur.ts) * 1000 > WEEK_REMIND_HOURS * 3600e3) {
-        await slackApi("chat.postMessage", { channel: cur.channel, thread_ts: cur.ts, text: weekReminder(cur.items.length), unfurl_links: false }, true)
+      const remindKey = `slack:cost-week:${s}:${cur?.week}:reminder`
+      if (cur && !cur.answered && !cur.reminded_at && Date.now() - Number(cur.ts) * 1000 > WEEK_REMIND_HOURS * 3600e3 && (await claim(remindKey, `${SUPPLIER_NAME[s]} weekly HIGH COST reminder (${cur.week})`))) {
+        await slackApi("chat.postMessage", { channel: cur.channel, thread_ts: cur.ts, text: weekReminder(cur.items.length), unfurl_links: false }, true).catch(async (e) => { await unclaim(remindKey); throw e })
         cur.reminded_at = new Date().toISOString()
         await save(s, st)
       }

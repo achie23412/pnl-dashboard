@@ -47,7 +47,9 @@ export async function POST(req: Request) {
         await patchCase(c, { status: "waiting_keano", note: "the supplier needs more info: answer in the thread", by, log: `${by}: pressed "Need info"`, ...(side !== "team" ? { supplier_replied_at: at, overdue: false } : {}) })
       }
       result = `${a.action_id} by ${side}`
-      await pushAll().catch(() => null) // edits the message (the buttons go once it no longer waits for the supplier)
+      // Edits this case's message only (the buttons go once it no longer waits for the supplier). Audit, 20 Dec 2026:
+      // pushAll over every case took longer than Slack's 3 seconds, so the button showed an error although it had worked
+      await pushAll({ ids: [c.id] }).catch(() => null)
     }
     // Log every click: the first test shows whether people from the supplier's own workspace can press at all
     const st = await loadButtons()

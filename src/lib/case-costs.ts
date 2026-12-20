@@ -17,7 +17,10 @@ import { loadQuotes, saveQuoteChanges, quoteBase } from "./product-quotes"
 import { slackPaused, postText } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { getServiceClient } from "./supabase"
-import { loadUsadropPrices } from "./usadrop-prices"
+import { loadUsadropPrices, clearUsadropPrices } from "./usadrop-prices"
+import { revalidateTag } from "next/cache"
+import { NextRequest } from "next/server"
+import { kickPnl } from "./pnl-refresh"
 import { isNewQuote } from "./sale-cap"
 import { addToQuoteSheet, importSheetQuotes, QUOTE_SHEET_URL, STORE_COUNTRY, type SheetImport } from "./usadrop-quote-sheet"
 import { liveQuoteRows, soldNeedingQuote } from "./live-quote-rows"
@@ -43,6 +46,14 @@ export async function syncCostCases(origin: string, headers: Record<string, stri
   // USAdrop quotes in their Google Sheet now (17 Dec 2026): their new answers first, so quoted products drop off the alert
   const sheetIn = await importSheetQuotes().catch((e) => { errors.push(`USAdrop's sheet: ${e instanceof Error ? e.message : String(e)}`); return null })
   if (sheetIn?.problems.length) errors.push(...sheetIn.problems.slice(0, 20).map((p) => `USAdrop's sheet ${p}`))
+  // New quotes reach COGS, price rules and Product Actions now, the same as the "Import sheet" button (quotations route).
+  // Audit, 20 Dec 2026: the 2-hourly import left them waiting for the caches to run out, and the price list read just
+  // below could still be its 60-second copy from before the import.
+  if (sheetIn && (sheetIn.cogs || sheetIn.live.length)) {
+    clearUsadropPrices()
+    try { revalidateTag("product-catalog"); revalidateTag("price-suggestions") } catch { /* outside a request */ }
+    await kickPnl(new NextRequest(origin)).catch(() => null)
+  }
   // Products with a USAdrop price already (quote, order quote, invoice or agreed) never count as "no price yet"
   const priced = await loadUsadropPrices().catch(() => null)
   const pricedMap = priced && !priced.error ? priced.map : null

@@ -16,7 +16,7 @@ import { IMPORTED_BY } from "./refund-import"
 import { findAboveAgreed, titleKey } from "./usadrop-agreed"
 import { fetchOrderCostItems, mapStoreName } from "./shipgoods"
 import { hasSwitched } from "./usadrop-switch"
-import { openCase, patchCase, getCase, openCases, SUPPLIER_NAME, CLOSED, type Case, type Field, type Supplier } from "./slack-cases"
+import { openCase, patchCase, getCase, openCases, setCaseData, SUPPLIER_NAME, CLOSED, type Case, type Field, type Supplier } from "./slack-cases"
 import { stopOrder } from "./slack-lists"
 import { addressCaseComms } from "./dispute-comms"
 import { usadropOrderCosts } from "./usadrop-cogs"
@@ -639,7 +639,7 @@ async function checkCredits(sgInvoices: SgInv[] | null): Promise<void> {
         continue
       }
     }
-    if (!prev || prev.seen !== check.seen || prev.owed !== check.owed) await db.from("slack_cases").update({ data: { ...c.data, credit_check: check } }).eq("id", c.id)
+    if (!prev || prev.seen !== check.seen || prev.owed !== check.owed) await setCaseData(c.id, { credit_check: check }) // on the row as it is now (audit, 20 Dec 2026)
   }
 }
 

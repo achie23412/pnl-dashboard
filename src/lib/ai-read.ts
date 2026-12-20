@@ -8,7 +8,7 @@
 // At most 5 messages per run; each message once (data.ai.for_at). Uses ANTHROPIC_API_KEY (Vercel).
 import Anthropic from "@anthropic-ai/sdk"
 import { getServiceClient } from "./supabase"
-import { applyReplyTo, statusText, SUPPLIER_NAME, KIND, type Case, type Patch } from "./slack-cases"
+import { applyReplyTo, setCaseData, statusText, SUPPLIER_NAME, KIND, type Case, type Patch } from "./slack-cases"
 
 const MODEL = "claude-opus-5-5"
 const PER_RUN = 5
@@ -107,7 +107,7 @@ export async function aiReadUnclear(): Promise<{ read: number; errors: string[] 
       const words = wordsFrom(j)
       const patch = Object.keys(words).length ? applyReplyTo(c, words, true, undefined) : null
       const ai: AiRead = { for_at: last!.at, msg: msg.slice(0, 500), meaning: String(j.meaning || "").slice(0, 300), words, preview: previewOf(c, patch), patch }
-      await db().from("slack_cases").update({ data: { ...c.data, ai } }).eq("id", c.id)
+      await setCaseData(c.id, { ai }) // on the row as it is now: Claude takes seconds and the case may have changed (audit, 20 Dec 2026)
       read++
     } catch (e) { errors.push(`case ${c.id}: ${e instanceof Error ? e.message : String(e)}`) }
   }

@@ -41,7 +41,9 @@ export async function POST(req: Request) {
   if (e.type === "message" && isPersonMsg(e) && e.channel && (!e.thread_ts || e.thread_ts === e.ts)) {
     if (!(await isSupplierOrderChannel(e.channel))) return NextResponse.json({ ok: true, ignored: "not a supplier order chat" })
     const r = await readSupplierChannels(e.channel).catch((err) => ({ error: String(err) }))
-    if ((r as { applied?: number }).applied) await pushAll().catch(() => null)
+    // Only the cases this message changed (audit, 20 Dec 2026): pushAll over every case took far longer than Slack's
+    // 3 seconds and could be cut off at 30 s in the middle of posting thread lines
+    await pushAll({ ids: (r as { touched?: number[] }).touched || [] }).catch(() => null)
     return NextResponse.json({ ok: true, channel_message: r })
   }
   let channel: string | undefined, threadTs: string | undefined
@@ -59,7 +61,7 @@ export async function POST(req: Request) {
   let cm: unknown = null
   if (e.type === "message" && (await isSupplierOrderChannel(channel).catch(() => false))) {
     cm = await readSupplierChannels(channel).catch((err) => ({ error: String(err) }))
-    if ((cm as { applied?: number }).applied) await pushAll().catch(() => null)
+    await pushAll({ ids: (cm as { touched?: number[] }).touched || [] }).catch(() => null) // only the cases it changed
   }
   return NextResponse.json({ ok: true, ...r, ...(cm ? { channel_message: cm } : {}) })
 }

@@ -21,6 +21,7 @@ import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { parseWords } from "./slack-words"
+import { mergeFields, nextStamp } from "./case-merge"
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
 export type Supplier = "usadrop" | "shipgoods"
@@ -249,38 +250,83 @@ export async function openCase(o: Open): Promise<{ case: Case; created: boolean 
   return { case: data as Case, created: true }
 }
 
+// Every write to a case row goes through here (audit, 20 Dec 2026). The change is worked out from the row as it is NOW and
+// only lands if nobody wrote the row in between (same updated_at); otherwise the row is read again and the change worked
+// out again. Before, a copy read minutes earlier (a long run, a Slack event at the same moment) wrote its old status,
+// fields and thread lines back: a supplier's answer vanished from the dashboard, or a reminder line was posted twice.
+// change returns the columns to write, or null for "nothing to write" (then the row as read comes back). first = the
+// caller's own copy, tried first (no extra read when nothing changed meanwhile). force: the last try writes anyway.
+export async function updateCase(id: number, change: (cur: Case) => Record<string, unknown> | null, opts: { first?: Case; force?: boolean } = {}): Promise<Case | null> {
+  const tries = 5
+  for (let i = 0; i < tries; i++) {
+    const cur = i === 0 && opts.first?.updated_at ? opts.first : await getCaseById(id)
+    if (!cur) return null
+    const upd = change(cur)
+    if (!upd) return cur
+    const cas = !(opts.force !== false && i === tries - 1)
+    let q = db().from(T).update({ ...upd, updated_at: nextStamp(cur.updated_at) }).eq("id", id)
+    if (cas) q = q.eq("updated_at", cur.updated_at)
+    const { data, error } = await q.select("*")
+    if (error) throw new Error(error.message)
+    if (data?.length) return data[0] as Case
+  }
+  return null
+}
+
+// A few keys of a case's data saved on the row as it is now (never a whole old copy of data); cols = other columns
+export async function setCaseData(id: number, patch: Record<string, unknown>, cols: Record<string, unknown> = {}): Promise<Case | null> {
+  return updateCase(id, (cur) => ({ ...cols, data: { ...cur.data, ...patch } }))
+}
+
+// A one-time mark (a done "auto" to-do with a unique auto_key, like case-more.ts / backend-slack.ts): true for the first
+// caller only, so two runs at the same moment never handle the same thing twice. Any other database error is thrown
+// (then nothing is marked and the thing is tried again next time).
+export async function claim(key: string, label: string): Promise<boolean> {
+  const t = now()
+  const { error } = await db().from("todos").insert({ auto_key: key.slice(0, 250), label: label.slice(0, 300), source: "auto", date: t.slice(0, 10), done: true, done_at: t })
+  if (!error) return true
+  if (error.code === "23505") return false
+  throw new Error(error.message)
+}
+export async function unclaim(key: string) {
+  await db().from("todos").delete().eq("auto_key", key.slice(0, 250))
+}
+
 export type Patch = { fields?: Field[]; set?: Record<string, string>; status?: Status; note?: string | null; line?: string; by?: string; log?: string; data?: Partial<CaseData>; overdue?: boolean; needs_look?: boolean; supplier_replied_at?: string; title?: string }
 // Change a case: fields (whole list, or set single values), status (+ note), a thread line, data. Closing stamps closed_at.
+// Applied to the row as it is now (updateCase): a thread line is added to the lines waiting now, a whole field list only
+// changes the fields the caller changed (mergeFields).
 export async function patchCase(c: Case, p: Patch): Promise<Case> {
-  const fields = (p.fields || c.fields).map((f) => ({ ...f }))
-  for (const [k, v] of Object.entries(p.set || {})) {
-    const f = fields.find((x) => x.k === k)
-    if (f) f.v = v
-    else fields.push({ k, v })
-  }
-  const status = p.status || c.status
-  const data: CaseData = { ...c.data, ...(p.data || {}) }
-  if (p.note !== undefined) data.note = p.note
-  // When the status last changed: the clock for "waiting for the customer / customer service" (tickDeadlines)
-  if (status !== c.status) { data.status_at = now(); delete data.customer_late }
-  if (p.line) data.outbox = [...(data.outbox || []), p.line]
-  const hist = [...(c.history || [])]
-  const logText = p.log || (p.status && p.status !== c.status ? `status → ${STATUS_LABEL[p.status].replace("{S}", SUPPLIER_NAME[c.supplier])}${p.note ? ` (${p.note})` : ""}` : p.line || "")
-  if (logText) hist.push({ at: now(), by: p.by || "bot", text: logText.slice(0, 500) })
-  const closing = CLOSED.includes(status) && !c.closed_at
-  const reopening = !CLOSED.includes(status) && !!c.closed_at
-  const upd: Record<string, unknown> = {
-    fields, status, data, history: hist.slice(-80), updated_at: now(),
-    ...(p.title ? { title: p.title } : {}),
-    ...(closing ? { closed_at: now(), overdue: false } : {}),
-    ...(reopening ? { closed_at: null } : {}),
-    ...(p.overdue !== undefined ? { overdue: p.overdue } : {}),
-    ...(p.needs_look !== undefined ? { needs_look: p.needs_look } : {}),
-    ...(p.supplier_replied_at && !c.supplier_replied_at ? { supplier_replied_at: p.supplier_replied_at } : {}),
-  }
-  const { data: row, error } = await db().from(T).update(upd).eq("id", c.id).select("*").single()
-  if (error) throw new Error(error.message)
-  return row as Case
+  const row = await updateCase(c.id, (cur) => {
+    const fields = (p.fields ? mergeFields(c.fields || [], p.fields, cur.fields || []) : cur.fields || []).map((f) => ({ ...f }))
+    for (const [k, v] of Object.entries(p.set || {})) {
+      const f = fields.find((x) => x.k === k)
+      if (f) f.v = v
+      else fields.push({ k, v })
+    }
+    const status = p.status || cur.status
+    const data: CaseData = { ...cur.data, ...(p.data || {}) }
+    if (p.note !== undefined) data.note = p.note
+    // When the status last changed: the clock for "waiting for the customer / customer service" (tickDeadlines)
+    if (status !== cur.status) { data.status_at = now(); delete data.customer_late }
+    if (p.line) data.outbox = [...(data.outbox || []), p.line]
+    const hist = [...(cur.history || [])]
+    const logText = p.log || (p.status && p.status !== cur.status ? `status → ${STATUS_LABEL[p.status].replace("{S}", SUPPLIER_NAME[cur.supplier])}${p.note ? ` (${p.note})` : ""}` : p.line || "")
+    if (logText) hist.push({ at: now(), by: p.by || "bot", text: logText.slice(0, 500) })
+    const closing = CLOSED.includes(status) && !cur.closed_at
+    const reopening = !CLOSED.includes(status) && !!cur.closed_at
+    return {
+      fields, status, data, history: hist.slice(-80),
+      ...(p.title ? { title: p.title } : {}),
+      ...(closing ? { closed_at: now(), overdue: false } : {}),
+      ...(reopening ? { closed_at: null } : {}),
+      ...(p.overdue !== undefined ? { overdue: p.overdue } : {}),
+      ...(p.needs_look !== undefined ? { needs_look: p.needs_look } : {}),
+      ...(p.supplier_replied_at && !cur.supplier_replied_at ? { supplier_replied_at: p.supplier_replied_at } : {}),
+    }
+  }, { first: c })
+  if (!row) throw new Error(`Case ${c.id} not found`)
+  return row
 }
 
 // ---- Slack: post / edit / thread lines (only here) ----
@@ -333,6 +379,12 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
       // Owner: every case its own thread, never bundled. Orders always post (the customer waits); product cases
       // (prices, best sellers, sizing, …) over 15 new a day in one chat wait for the next day, oldest first.
       if (!isOrderKind(c.kind) && c.kind !== "overflow" && c.kind !== "announcement" && (await postedToday(channel)) >= CAP_PER_CHAT_PER_DAY) return {}
+      // Only one run posts a case's first message (audit, 20 Dec 2026): the case is marked first. A run that finds it
+      // posted already, or marked by another run in the last 2 minutes, leaves it (no second thread for one case).
+      const mark = now()
+      const mine = await updateCase(c.id, (cur) => (!cur.ts && !cur.closed_at && !(cur.data.posting_at && Date.now() - Date.parse(String(cur.data.posting_at)) < 120000) ? { data: { ...cur.data, posting_at: mark } } : null), { force: false })
+      if (!mine || mine.data.posting_at !== mark) return {}
+      c = mine
       const text = render(c)
       // One thread per order (owner, 20 Dec 2026): a person already posted about this order in this chat → the bot's
       // message goes as a reply under that post, and the case follows that thread (like a request Angel posted herself)
@@ -349,9 +401,8 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
       const bl = await caseBlocks(c, text)
       const j = await slackApi("chat.postMessage", { channel, text, ...bl, unfurl_links: false, unfurl_media: false }, true) as { ts?: string }
       if (!j.ts) throw new Error("Slack returned no message id")
-      const posted = { ...c.data, rendered: text, posted_at: now(), ...(bl.blocks ? { buttons: true } : {}) }
-      await db().from(T).update({ channel, ts: j.ts, data: posted }).eq("id", c.id)
-      c = { ...c, channel, ts: j.ts, data: posted }
+      const posted = { rendered: text, posted_at: now(), posting_at: undefined, ...(bl.blocks ? { buttons: true } : {}) }
+      c = (await setCaseData(c.id, posted, { channel, ts: j.ts })) || { ...c, channel, ts: j.ts, data: { ...c.data, ...posted } }
       const r = await flushOutbox(c)
       return { posted: true, lines: r }
     }
@@ -376,9 +427,8 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
       const bl = await caseBlocks(c, text)
       const blocks = bl.blocks || (c.data.buttons ? [{ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } }] : undefined)
       await slackApi("chat.update", { channel: c.channel, ts: c.ts, text, ...(blocks ? { blocks } : {}) }, true)
-      if (bl.blocks && !c.data.buttons) { c = { ...c, data: { ...c.data, buttons: true } }; await db().from(T).update({ data: c.data }).eq("id", c.id) }
-      await db().from(T).update({ data: { ...c.data, rendered: text } }).eq("id", c.id)
-      c = { ...c, data: { ...c.data, rendered: text } }
+      const saved = { rendered: text, ...(bl.blocks && !c.data.buttons ? { buttons: true } : {}) }
+      c = (await setCaseData(c.id, saved)) || { ...c, data: { ...c.data, ...saved } }
       edited = true
     }
     const lines = await flushOutbox(c)
@@ -387,30 +437,46 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
     const m = slackErr(e)
     if (/message_not_found|cant_update_message/.test(m)) {
       // The message was deleted in Slack: post it again on the next run (open cases only)
-      await db().from(T).update({ ts: null, data: { ...c.data, rendered: null, posted_at: null } }).eq("id", c.id)
+      await setCaseData(c.id, { rendered: null, posted_at: null }, { ts: null }).catch(() => null)
     }
     return { error: `${c.title}: ${m}` }
   }
 }
 
+// Thread lines one at a time (audit, 20 Dec 2026): a line comes off the outbox (saved) before it's posted, so two runs at
+// the same moment never post the same line, and a run stopped halfway never posts it a second time. Before, every line
+// was posted first and only then taken off. A post that fails puts its line back in front.
 async function flushOutbox(c: Case): Promise<number> {
-  const lines = c.data.outbox || []
-  if (!lines.length || !c.ts || !c.channel) return 0
+  if (!(c.data.outbox || []).length || !c.ts || !c.channel) return 0
   let sent = 0
-  for (const l of lines) {
-    await slackApi("chat.postMessage", { channel: c.channel, thread_ts: c.ts, text: l, unfurl_links: false, unfurl_media: false }, true)
+  for (let i = 0; i < 50; i++) {
+    const took: { line: string | null } = { line: null }
+    const row = await updateCase(c.id, (cur) => {
+      const out = cur.data.outbox || []
+      took.line = out.length ? out[0] : null
+      return out.length ? { data: { ...cur.data, outbox: out.slice(1) } } : null
+    }, { force: false })
+    const line = took.line
+    // nothing left, or the case kept changing under us: the rest goes next run
+    if (!row || line === null) break
+    try {
+      await slackApi("chat.postMessage", { channel: c.channel, thread_ts: c.ts, text: line, unfurl_links: false, unfurl_media: false }, true)
+    } catch (e) {
+      await updateCase(c.id, (cur) => ({ data: { ...cur.data, outbox: [line, ...(cur.data.outbox || [])] } })).catch(() => null)
+      throw e
+    }
     sent++
   }
-  // Re-read: a line may have been added while posting
-  const fresh = await getCaseById(c.id)
-  const rest = (fresh?.data.outbox || []).slice(sent)
-  await db().from(T).update({ data: { ...(fresh?.data || c.data), outbox: rest } }).eq("id", c.id)
   return sent
 }
 
 // ---- Deadlines (improvement 4 + 5 + 6): the "Days waiting" line edits itself, 1 reminder, then Overdue ----
-export async function tickDeadlines(c: Case, hol: Holiday[]): Promise<Case> {
-  if (c.closed_at || c.kind === "overflow" || c.kind === "list") return c
+export async function tickDeadlines(snap: Case, hol: Holiday[]): Promise<Case> {
+  if (snap.closed_at || snap.kind === "overflow" || snap.kind === "list") return snap
+  // The row as it is now, not the run's list from minutes ago (audit, 20 Dec 2026): a supplier answer that came in through
+  // a Slack event meanwhile must stop the reminder, and its status must not be written back to "waiting"
+  const c = await getCaseById(snap.id)
+  if (!c || c.closed_at || c.kind === "overflow" || c.kind === "list") return c || snap
   const meta = KIND[c.kind]
   const base = c.data.base_at || c.opened_at
   const h = workHours(base, c.supplier, hol, !!meta.calendar)
@@ -742,7 +808,7 @@ export async function rereadStockAnswers(): Promise<number> {
       const p = applyReplyTo(cur, parseWords(t), true, undefined)
       if (p?.set?.Problem) { cur = await patchCase(cur, { ...p, log: `read again (wider out-of-stock words): ${t.slice(0, 200)}`, needs_look: false }); n++; break }
     }
-    await db().from(T).update({ data: { ...cur.data, stock_reread: READ_V } }).eq("id", cur.id)
+    await setCaseData(cur.id, { stock_reread: READ_V })
   }
   return n
 }
@@ -790,7 +856,7 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   // ✅ on the message = solved (by a person)
   const ticked = (root?.reactions || []).some((r) => DONE.includes(r.name))
   if (ticked && !cur.closed_at) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick" }); changed = true }
-  if (last !== c.data.read_until) await db().from(T).update({ data: { ...cur.data, read_until: last } }).eq("id", cur.id)
+  if (last !== c.data.read_until) await setCaseData(cur.id, { read_until: last })
   return { changed }
 }
 

@@ -73,7 +73,7 @@ export default function PriceDeductionsPage() {
   const [sending, setSending] = useState<string | null>(null)
   const syncSlack = useCallback(() => fetch("/api/price-deductions/slack").then((r) => r.json()).then((d) => {
     setSlackMsg(d.error ? `Slack: ${d.error}` : null)
-    if (d.agreed || d.replied) loadFlags()
+    if (d.agreed || d.offers) loadFlags() // syncPriceSlack returns { checked, offers, agreed }: a new offer shows now (audit, 20 Dec 2026)
   }).catch(() => {}), [loadFlags])
   useEffect(() => {
     loadProducts()

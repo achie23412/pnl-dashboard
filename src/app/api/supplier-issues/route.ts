@@ -55,8 +55,8 @@ export async function POST(req: NextRequest) {
     messages: details ? [{ by, text: details, at: now }] : [],
   }).select("*").single()
   if (error) return err(error)
-  // Dashboard → Slack right away: the new issue gets its Slack post now
-  await casesNow("issues", req.nextUrl.origin, {}).catch(() => null)
+  // Dashboard → Slack right away: the new issue gets its case now (only this issue)
+  await casesNow("issues", req.nextUrl.origin, {}, (data as { id: number }).id).catch(() => null)
   return NextResponse.json({ issue: data })
 }
 
@@ -191,7 +191,7 @@ export async function PATCH(req: NextRequest) {
   if (text && patch.status === undefined && issue.status !== "resolved") patch.status = role === "supplier" ? "waiting_owner" : "waiting_supplier"
   const { data, error } = await db.from("supplier_issues").update(patch).eq("id", id).select("*").single()
   if (error) return err(error)
-  // Dashboard → Slack right away: the message, decision or "resolved" goes into the issue's Slack thread now
-  await casesNow("issues", req.nextUrl.origin, {}).catch(() => null)
+  // Dashboard → Slack right away: the message, decision or "resolved" goes into the issue's Slack thread now (only this issue)
+  await casesNow("issues", req.nextUrl.origin, {}, id).catch(() => null)
   return NextResponse.json({ issue: data })
 }

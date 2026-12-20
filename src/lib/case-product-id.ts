@@ -5,7 +5,7 @@
 import { SHOPIFY_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { getServiceClient } from "./supabase"
-import { openCases, patchCase, withProductId, isProductId } from "./slack-cases"
+import { openCases, patchCase, setCaseData, withProductId, isProductId } from "./slack-cases"
 
 const KINDS = ["price", "qc", "cost", "sizing", "bad_item"] as const
 
@@ -35,8 +35,12 @@ async function idByTitle(store: string, title: string): Promise<string | null> {
 }
 
 // dry: only say what it would add (owner check), nothing is saved
+// A case whose ID wasn't found is tried again after a day, not every 15 minutes (audit, 20 Dec 2026: the same Shopify
+// lookups with 10 s timeouts ran for every product message without an ID on every run)
+const RETRY_MS = 86400000
 export async function addProductIds(dry = false): Promise<{ added: number; not_found: string[]; found?: string[] }> {
-  const open = (await openCases([...KINDS])).filter((c) => c.store && !c.fields.some((f) => f.k === "Product ID"))
+  const open = (await openCases([...KINDS])).filter((c) => c.store && !c.fields.some((f) => f.k === "Product ID") &&
+    (dry || !c.data.product_id_tried_at || Date.now() - Date.parse(String(c.data.product_id_tried_at)) > RETRY_MS))
   if (!open.length) return { added: 0, not_found: [] }
   const { data } = await getServiceClient().from("cs_product_flags").select("kind,store,product_title,data").in("kind", ["price", "qc"])
   const fromFlag = new Map(((data || []) as { kind: string; store: string; product_title: string; data: { product_id?: string | number } | null }[])
@@ -52,11 +56,14 @@ export async function addProductIds(dry = false): Promise<{ added: number; not_f
         id = /\/products\//.test(link) ? await idByLink(c.store!, link) : null
       }
       if (!isProductId(id) && c.product) id = await idByTitle(c.store!, c.product)
-      if (!isProductId(id)) { notFound.push(c.title.slice(0, 80)); continue }
+      if (!isProductId(id)) { notFound.push(c.title.slice(0, 80)); if (!dry) await setCaseData(c.id, { product_id_tried_at: new Date().toISOString() }); continue }
       if (dry) { found.push(`${c.title.slice(0, 60)}: ${id}`); added++; continue }
       await patchCase(c, { fields: withProductId(c.fields, id), data: { product_id: id } })
       added++
-    } catch (e) { notFound.push(`${c.title.slice(0, 60)}: ${e instanceof Error ? e.message : String(e)}`) }
+    } catch (e) {
+      notFound.push(`${c.title.slice(0, 60)}: ${e instanceof Error ? e.message : String(e)}`)
+      if (!dry) await setCaseData(c.id, { product_id_tried_at: new Date().toISOString() }).catch(() => null)
+    }
   }
   return { added, not_found: notFound, ...(dry ? { found } : {}) }
 }

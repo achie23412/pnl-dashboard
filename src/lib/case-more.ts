@@ -3,7 +3,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { openCase, patchCase, getCase, openCases, loadHolidays, saveHolidays, channelNameFor, SUPPLIER_NAME, isInternal, sideOf, knowPeople, CLOSED, type Case, type Supplier, type Holiday } from "./slack-cases"
+import { openCase, patchCase, getCase, openCases, setCaseData, claim as claimOrThrow, loadHolidays, saveHolidays, channelNameFor, SUPPLIER_NAME, isInternal, sideOf, knowPeople, CLOSED, type Case, type Supplier, type Holiday } from "./slack-cases"
 import { brand } from "./case-sources"
 
 const now = () => new Date().toISOString()
@@ -18,14 +18,21 @@ async function claim(key: string, label: string): Promise<boolean> {
 type Issue = {
   id: number; created_at: string; store: string; product_name: string; variant: string | null; order_number: string | null
   problem: string; details: string | null; alt_link: string | null; decision: string; status: string; supplier_done: boolean
-  messages: { by: string; text: string; at: string }[] | null; created_by: string | null
+  messages: { by: string; text: string; at: string }[] | null; created_by: string | null; updated_at?: string | null
 }
 const SINCE = "2026-12-13T00:00:00Z"
 
-export async function syncIssueCases(origin: string): Promise<{ opened: number; lines: number; copied: number; errors: string[] }> {
+// onlyId: one issue was just saved on the page: only that one (casesNow). ids: the cases looked at (for pushAll).
+export async function syncIssueCases(origin: string, onlyId?: number): Promise<{ opened: number; lines: number; copied: number; errors: string[]; ids: number[] }> {
   const errors: string[] = []
-  const { data, error } = await db().from("supplier_issues").select("id,created_at,store,product_name,variant,order_number,problem,details,alt_link,decision,status,supplier_done,messages,created_by").gte("updated_at", SINCE).order("created_at", { ascending: true }).limit(300)
-  if (error) return { opened: 0, lines: 0, copied: 0, errors: [/exist|schema cache/.test(error.message) ? "supplier_issues table not set up" : error.message] }
+  const ids: number[] = []
+  // Open issues and the ones closed in the last 14 days, newest first (audit, 20 Dec 2026): oldest first with a limit of
+  // 300, the newest issues would never get a case or their Slack replies once 300 had been touched since 13 Dec
+  const recent = new Date(Date.now() - 14 * 86400000).toISOString()
+  let q = db().from("supplier_issues").select("id,created_at,store,product_name,variant,order_number,problem,details,alt_link,decision,status,supplier_done,messages,created_by,updated_at").gte("updated_at", SINCE)
+  q = onlyId ? q.eq("id", onlyId) : q.or(`status.neq.resolved,updated_at.gte.${recent}`)
+  const { data, error } = await q.order("updated_at", { ascending: false }).limit(500)
+  if (error) return { opened: 0, lines: 0, copied: 0, errors: [/exist|schema cache/.test(error.message) ? "supplier_issues table not set up" : error.message], ids }
   let opened = 0, lines = 0, copied = 0
   for (const it of (data || []) as Issue[]) {
     const key = `issue:${it.id}`
@@ -37,6 +44,7 @@ export async function syncIssueCases(origin: string): Promise<{ opened: number; 
       if (fromUsadrop) {
         const prev = await getCase("question", key)
         if (prev && !prev.closed_at) await patchCase(prev, { status: "resolved", note: "answered on the dashboard (USAdrop Issues)" })
+        if (prev) ids.push(prev.id)
         continue
       }
       const r = await openCase({
@@ -52,6 +60,7 @@ export async function syncIssueCases(origin: string): Promise<{ opened: number; 
         status: it.status === "resolved" ? "resolved" : it.status === "waiting_customer" ? "waiting_customer" : fromUsadrop && it.decision === "pending" ? "waiting_keano" : "waiting_supplier",
         data: { issue_id: it.id },
       })
+      ids.push(r.case.id)
       if (r.created) {
         opened++
         // messages already on the page are part of the first post
@@ -67,21 +76,38 @@ export async function syncIssueCases(origin: string): Promise<{ opened: number; 
       const ans = it.decision === "approved" ? "Yes: go ahead" : it.decision === "rejected" ? "No: suggest something else, or we refund" : "-"
       if (c.fields.find((f) => f.k === "Answer")?.v !== ans) c = await patchCase(c, { set: { Answer: ans }, ...(ans !== "-" ? { status: "waiting_supplier", line: ans === "Yes: go ahead" ? ":+1: Yes: go ahead and ship." : ":-1: No: suggest something else, or we refund." } : {}) })
       if (it.status === "resolved" && !c.closed_at) c = await patchCase(c, { status: "resolved", note: "solved on the dashboard" })
-      // Slack → page: replies the case engine read (history "USAdrop: …" / "team: …") become issue messages, each once
+      // Slack → page: replies the case engine read (history "USAdrop: …" / "team: …") become issue messages, each once.
+      // Like a message typed on the page, it hands the issue to the other side (audit, 20 Dec 2026: USAdrop's answer in
+      // Slack left the issue on "waiting for USAdrop", so Keano's count and badge never showed it). Lines looked at in
+      // an earlier run are skipped (issue_copied_until), so old lines aren't claimed again every run.
+      const until = String(c.data.issue_copied_until || "")
+      let seen = until
       for (const h of c.history || []) {
+        if (until && h.at <= until) continue
+        if (h.at > seen) seen = h.at
         const m = h.text.match(/^(USAdrop|ShipGoods|team): ([\s\S]+)$/)
         if (!m || h.by === "bot") continue
-        if (!(await claim(`slack:issue:${it.id}:msg:${h.at}`, `USAdrop issue #${it.id}: Slack reply added to the page`))) continue
+        // (a database error stops here, so the line isn't passed over: tried again next run)
+        if (!(await claimOrThrow(`slack:issue:${it.id}:msg:${h.at}`, `USAdrop issue #${it.id}: Slack reply added to the page`))) continue
         const cur = await db().from("supplier_issues").select("messages,status").eq("id", it.id).maybeSingle()
         const msgs = [...((cur.data?.messages as Issue["messages"]) || []), { by: "Slack", text: m[2].slice(0, 2000), at: h.at }]
-        const patch: Record<string, unknown> = { messages: msgs }
-        if (c.status === "resolved" && cur.data?.status !== "resolved") { patch.supplier_done = true; patch.status = "waiting_owner" }
+        const patch: Record<string, unknown> = { messages: msgs, updated_at: now() }
+        if (cur.data?.status !== "resolved") patch.status = m[1] === "team" ? "waiting_supplier" : "waiting_owner"
         await db().from("supplier_issues").update(patch).eq("id", it.id)
         copied++
       }
+      // ✅ in Slack (the case resolved there, also without a new reply): USAdrop's part is done and the issue waits for
+      // Keano to close it. Only when the case closed after the issue's last change (an issue Keano reopened or changed
+      // later isn't pulled back), once per closing.
+      const closedAfter = !!c.closed_at && (!it.updated_at || Date.parse(c.closed_at) >= Date.parse(it.updated_at))
+      if (c.status === "resolved" && closedAfter && (await claimOrThrow(`slack:issue:${it.id}:resolved:${c.closed_at}`, `USAdrop issue #${it.id}: resolved in Slack`))) {
+        const cur = await db().from("supplier_issues").select("status").eq("id", it.id).maybeSingle()
+        if (cur.data && cur.data.status !== "resolved") await db().from("supplier_issues").update({ supplier_done: true, status: "waiting_owner", updated_at: now() }).eq("id", it.id)
+      }
+      if (seen > until) await setCaseData(c.id, { issue_copied_until: seen })
     } catch (e) { errors.push(`issue #${it.id}: ${e instanceof Error ? e.message : String(e)}`) }
   }
-  return { opened, lines, copied, errors }
+  return { opened, lines, copied, errors, ids }
 }
 
 // ======================= W9: quote request (one message per batch) =======================

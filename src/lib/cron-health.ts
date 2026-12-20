@@ -23,6 +23,12 @@ export const CRON_JOBS: { key: string; label: string; when: string; href: string
   // Yesterday against the same weekday of the 4 weeks before (lib/unusual-check.ts), with the coach report's last runs
   { key: "unusual", label: "Unusual yesterday (To-do)", when: "09:42", href: "/todos", maxGapH: 26, todo: true },
   { key: "price-deductions", label: "Supplier cases + USAdrop quote sheet", when: "every 2 h, 09:45-19:45", href: "/supplier-cases", maxGapH: 16, todo: true },
+  // The 15-minute supplier case run (Supabase scheduler job pnl-slack-cases → /api/cases/run): the supplier's answers,
+  // the one reminder, Slack edits and new case messages. A stopped or failing run showed nowhere (audit, 20 Dec 2026).
+  {
+    key: "cases-quick", label: "Supplier cases in Slack (answers, reminders, new posts)", when: "every 15 minutes", href: "/supplier-cases", maxGapH: 1, todo: true,
+    lateFix: "Supabase's scheduler (job pnl-slack-cases) stopped calling the case run. In Supabase open the SQL editor and run supabase/slack-cases.sql again (safe to run again). Until then the suppliers' answers, reminders and new case messages wait.",
+  },
   { key: "competitor-visits", label: "Competitor visits", when: "every 15 min, 05:00-10:45", href: "/competitors", maxGapH: 21, todo: true },
   // Approved listings get their Shopify draft (owner, 17 Dec 2026: "do all of it")
   { key: "listing-drafts", label: "Shopify drafts for approved listings", when: "every hour at :35", href: "/product-launch", maxGapH: 2.5, todo: true },
@@ -73,10 +79,11 @@ function fromScheduler(req: NextRequest | Request): boolean {
   return !!process.env.CRON_SECRET && h.get("authorization") === `Bearer ${process.env.CRON_SECRET}`
 }
 
-// export const GET = cronLogged("job", run): records the start, then the end (OK, or the error) of each scheduled run
-export function cronLogged<R extends NextRequest>(job: string | ((req: R) => string), handler: (req: R) => Promise<Response>) {
+// export const GET = cronLogged("job", run): records the start, then the end (OK, or the error) of each scheduled run.
+// opts.scheduler: another caller that counts as the scheduler (the Supabase scheduler's own key, /api/cases/run)
+export function cronLogged<R extends NextRequest>(job: string | ((req: R) => string), handler: (req: R) => Promise<Response>, opts: { scheduler?: (req: R) => Promise<boolean> } = {}) {
   return async (req: R): Promise<Response> => {
-    if (!fromScheduler(req)) return handler(req)
+    if (!fromScheduler(req) && !(opts.scheduler && (await opts.scheduler(req).catch(() => false)))) return handler(req)
     const name = typeof job === "function" ? job(req) : job
     const t = Date.now()
     let prev = await read(name).catch(() => null)
@@ -157,8 +164,11 @@ export async function cronHealth(): Promise<CronState[]> {
     const started = res.started_at ? Date.parse(res.started_at) : 0
     const finished = r.ran_at ? Date.parse(r.ran_at) : 0
     if (started > finished) {
-      if (now - started < STUCK_MS) return { ...base, state: "running" as const }
-      return { ...base, state: "failed" as const, error: DIDNT_FINISH }
+      // A job that starts again every 15 minutes always looks "running" when every run is stopped: once no run has
+      // finished for longer than its normal gap, that shows (audit, 20 Dec 2026)
+      const noneFinished = finished > 0 && now - finished > j.maxGapH * 3_600_000
+      if (now - started < STUCK_MS && !noneFinished) return { ...base, state: "running" as const }
+      return { ...base, state: "failed" as const, error: noneFinished && now - started < STUCK_MS ? `no run finished in the last ${j.maxGapH} h (runs start but are stopped before the end, or one is still running)` : DIDNT_FINISH }
     }
     if (r.ok === false) return { ...base, state: "failed" as const }
     if (finished && now - finished > j.maxGapH * 3_600_000) return { ...base, state: "late" as const }

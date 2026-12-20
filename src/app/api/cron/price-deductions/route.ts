@@ -7,8 +7,8 @@ export const dynamic = "force-dynamic"
 export const maxDuration = 300
 
 // Every 2 hours (08:45–18:45): new volume-price asks (W8), then the full supplier-case run (slack-workflows.md): every
-// source (Shopify, 17TRACK, ShipGoods, CS log, invoices, USAdrop Issues) → cases → Slack. Chargebacks are NOT posted in
-// Slack any more (owner, 13 Dec 2026: done on the Disputes page).
+// source (Shopify, 17TRACK, ShipGoods, CS log, invoices, USAdrop Issues) → cases; the 15-minute case run brings Slack in
+// line. Chargebacks are NOT posted in Slack any more (owner, 13 Dec 2026: done on the Disputes page).
 async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

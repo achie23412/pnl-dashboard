@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     if (oosStep(it) === "asked") return
     const now = new Date().toISOString()
     await getServiceClient().from("supplier_issues").update({ status: "waiting_customer", messages: [...(it.messages || []), { by: "Keano", text: OOS_TEXT.asked, at: now }] }).eq("id", it.id)
-    await casesNow("issues", req.nextUrl.origin, {}).catch(() => null)
+    await casesNow("issues", req.nextUrl.origin, {}, it.id).catch(() => null)
   }
   if (b.ask === "slack") {
     const a = await askAngel(it)

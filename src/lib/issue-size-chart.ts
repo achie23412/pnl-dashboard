@@ -7,7 +7,7 @@
 //      Anything else → nothing changes, the issue goes to Keano.
 //   3. The chart is written to the product (metaobject, or the product metafield where the store's size_chart type
 //      belongs to another app; see size-chart.ts) and the size mapping is posted on the issue so USAdrop ships by it.
-// A message from the dashboard starting "Size chart" marks the photos before it as done (no repeats).
+// A message from the dashboard starting "Size chart" marks the photos before it as done (no repeats), "saved" ones too.
 import Anthropic from "@anthropic-ai/sdk"
 import { getServiceClient } from "./supabase"
 import { gql } from "./variant-images"
@@ -76,11 +76,15 @@ export async function syncIssueSizeCharts(): Promise<{ checked: number; updated:
   const { data } = await db.from("supplier_issues").select("*").eq("problem", "Size").neq("status", "resolved").limit(50)
   const client = new Anthropic()
   for (const it of (data || []) as SupplierIssue[]) {
-    // Done = the chart is on the store ("updated") or nothing could change ("not changed"). "Saved" (kept in the product
-    // field while the store couldn't show it) is tried again each run until it's on the store, without a new message.
+    // Done = the chart is on the store ("updated"), saved in the product field while the store can't show it ("saved"), or
+    // nothing could change ("not changed"). Only USAdrop photos after that start a new read (audit, 20 Dec 2026: a
+    // "saved" chart was read again by Claude and written to Shopify every 15 minutes, and a slightly different reading
+    // could change the chart each time).
     const mine = (it.messages || []).filter((m) => m.by === BY && m.text.startsWith(MARK))
-    const done = mine.filter((m) => !m.text.startsWith(`${MARK} saved`)).map((m) => m.at).sort().pop() || ""
-    const savedBefore = mine.some((m) => m.text.startsWith(`${MARK} saved`) && m.at > done)
+    const done = mine.map((m) => m.at).sort().pop() || ""
+    // A "saved" message already went out since the last final one: not a second one (as before)
+    const lastFinal = mine.filter((m) => !m.text.startsWith(`${MARK} saved`)).map((m) => m.at).sort().pop() || ""
+    const savedBefore = mine.some((m) => m.text.startsWith(`${MARK} saved`) && m.at > lastFinal)
     const photos = (it.photos || []).filter((p) => p.by === "USAdrop" && p.kind !== "alternative" && p.kind !== "rejected" && p.uploaded_at > done)
     if (!photos.length || !it.product_id) continue
     out.checked++

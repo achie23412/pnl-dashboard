@@ -15,7 +15,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { patchCase, openCase, openCases, applyReplyTo, parseWords, parseReply, isInternal, sideOf, knowPeople, SUPPLIER_NAME, channelNameFor, NEW_SLACK_MESSAGES, type Case, type Topic } from "./slack-cases"
+import { patchCase as patchCaseRaw, openCase, openCases, updateCase, applyReplyTo, parseWords, parseReply, isInternal, sideOf, knowPeople, SUPPLIER_NAME, channelNameFor, NEW_SLACK_MESSAGES, type Case, type Topic, type Patch } from "./slack-cases"
 import { markSupplierCancelled } from "./supplier-cancels"
 import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind } from "./slack-words"
 import { loadUsadropSwitch } from "./usadrop-switch"
@@ -156,8 +156,10 @@ async function trackRequest(num: string, store: string | null, text: string, sup
   return res.created
 }
 
-async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null, link: string, errors: string[], where?: { channel: string; state: State }): Promise<number> {
+async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null, link: string, errors: string[], where?: { channel: string; state: State; touched?: Set<number> }): Promise<number> {
   const text = m.text || ""
+  // Every case this message changes is remembered, so a Slack event brings only those in line with Slack
+  const patchCase = async (c: Case, p: Patch) => { const r = await patchCaseRaw(c, p); where?.touched?.add(c.id); return r }
   const nums = orderNumbersIn(text).length ? orderNumbersIn(text) : rootText ? orderNumbersIn(rootText) : []
   if (!nums.length) return 0
   // Cases save the Shopify order name ("#1169"); older ones may have the bare number
@@ -234,9 +236,20 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
   return n
 }
 
-// Read the supplier order chats (or one chat). Each message is handled once.
-export async function readSupplierChannels(only?: string): Promise<{ read: number; applied: number; errors: string[] }> {
+// One reader per message (audit, 20 Dec 2026): a row in sync_status, the first insert wins. Kept a day (readers that can
+// overlap run minutes apart), then removed, so nothing piles up (not in todos: the To-do page loads every row of that).
+const CLAIM = "claim:chan:"
+async function claimMessage(channel: string, ts: string): Promise<boolean> {
+  const { error } = await db().from("sync_status").insert({ key: `${CLAIM}${channel}:${ts}`, ran_at: new Date().toISOString(), ok: true, result: {} })
+  if (!error) return true
+  if (error.code === "23505") return false
+  throw new Error(error.message)
+}
+
+// Read the supplier order chats (or one chat). Each message is handled once. touched: the cases it changed.
+export async function readSupplierChannels(only?: string): Promise<{ read: number; applied: number; errors: string[]; touched: number[] }> {
   const errors: string[] = []
+  const touched = new Set<number>()
   const prev = await loadState()
   // First run: only the last 24 hours (older messages were handled by hand before this existed)
   const state: State = prev || { since: String(Math.floor(Date.now() / 1000 - 86400)), done: {} }
@@ -275,9 +288,17 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
       for (const { m, root } of items.sort((a, b) => Number(a.m.ts) - Number(b.m.ts))) {
         if (done.has(m.ts) || Number(m.ts) < Number(state.since)) continue
         if (sideOf(m.user) === "unknown") continue // writer not known yet: not done, read again next run
+        // A message about an order is claimed first (audit, 20 Dec 2026): a Slack event and the 15-minute run read the same
+        // message at the same moment, and the shared list of handled messages was overwritten by the other's save, so a
+        // message was applied twice. Messages without an order number change nothing and aren't claimed.
+        if (orderNumbersIn(m.text || "").length || (root && orderNumbersIn(root).length)) {
+          let mine: boolean
+          try { mine = await claimMessage(ch.id, m.ts) } catch { continue } // read again next run
+          if (!mine) { done.add(m.ts); continue }
+        }
         read++
         const link = `https://slack.com/archives/${ch.id}/p${m.ts.replace(".", "")}`
-        try { applied += await applyMessage(m, ch.supplier, root, link, errors, { channel: ch.id, state }) } catch (e) { errors.push(`${link}: ${e instanceof Error ? e.message : String(e)}`) }
+        try { applied += await applyMessage(m, ch.supplier, root, link, errors, { channel: ch.id, state, touched }) } catch (e) { errors.push(`${link}: ${e instanceof Error ? e.message : String(e)}`) }
         if (!root && (!m.thread_ts || m.thread_ts === m.ts)) {
           const posts = (state.posts ||= {})
           for (const num of orderNumbersIn(m.text || "")) if (!posts[`${ch.id}|${num}`]) posts[`${ch.id}|${num}`] = m.ts
@@ -288,8 +309,25 @@ export async function readSupplierChannels(only?: string): Promise<{ read: numbe
       state.done[ch.id] = Array.from(done).filter((ts) => Number(ts) > Date.now() / 1000 - (WINDOW_DAYS + 1) * 86400)
     } catch (e) { errors.push(`${ch.supplier} ${ch.id}: ${e instanceof Error ? e.message : String(e)}`) }
   }
+  // Saved over the newest copy (audit, 20 Dec 2026): a run that read at the same time saved in between, and the last save
+  // used to wipe what the other one had handled
+  const latest = await loadState().catch(() => null)
+  if (latest) mergeState(state, latest)
   await db().from("sync_status").upsert({ key: KV, ran_at: new Date().toISOString(), ok: !errors.length, result: state }, { onConflict: "key" })
-  return { read, applied, errors: errors.slice(0, 20) }
+  await db().from("sync_status").delete().like("key", `${CLAIM}%`).lt("ran_at", new Date(Date.now() - 86400000).toISOString()).then(() => null, () => null)
+  return { read, applied, errors: errors.slice(0, 20), touched: Array.from(touched) }
+}
+
+// Another run's handled messages, pointers and first posts kept next to ours (both lists, earliest first post)
+function mergeState(state: State, other: State) {
+  const keep = (ts: string) => Number(ts) > Date.now() / 1000 - (WINDOW_DAYS + 1) * 86400
+  for (const [ch, list] of Object.entries(other.done || {})) state.done[ch] = Array.from(new Set([...(state.done[ch] || []), ...list])).filter(keep)
+  if (other.wrong?.length) state.wrong = Array.from(new Set([...(state.wrong || []), ...other.wrong])).slice(-300)
+  if (other.pointed?.length) state.pointed = Array.from(new Set([...(state.pointed || []), ...other.pointed])).slice(-300)
+  if (other.posts) {
+    const posts = (state.posts ||= {})
+    for (const [k, ts] of Object.entries(other.posts)) if (!posts[k] || Number(ts) < Number(posts[k])) posts[k] = ts
+  }
 }
 
 // Supplier lines saved before 17 Dec 2026 were cut at 300 characters, and a long product link could use all of them
@@ -331,19 +369,26 @@ export async function restoreCutLines(): Promise<{ fixed: number; checked: numbe
     } catch (e) { errors.push(`${sup} ${id}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   let fixed = 0
-  for (const c of cases) {
-    let hit = false
-    const history = (c.history || []).map((h) => {
-      const cut = cutOf(h.text)
-      const whole = cut && cut.length === OLD_CUT ? full.get(cut) : undefined
-      if (!whole) return h
-      hit = true
-      return { ...h, text: h.text.slice(0, h.text.indexOf(NOT_IN_THREAD) + NOT_IN_THREAD.length) + whole }
-    })
-    const data = { ...c.data, cut_fixed: true } as Case["data"]
-    if (hit) { delete (data as Record<string, unknown>).stock_reread; fixed++ } // read again with the whole text
-    const { error } = await db().from("slack_cases").update(hit ? { history, data } : { data }).eq("id", c.id)
-    if (error) errors.push(`case ${c.id}: ${error.message}`)
+  for (const c0 of cases) {
+    // Worked out on the row as it is now (audit, 20 Dec 2026): the chat reads above take seconds, and writing the list's
+    // old copy back could put thread lines that went out meanwhile back in the queue
+    const did = { hit: false }
+    try {
+      await updateCase(c0.id, (c) => {
+        did.hit = false
+        const history = (c.history || []).map((h) => {
+          const cut = cutOf(h.text)
+          const whole = cut && cut.length === OLD_CUT ? full.get(cut) : undefined
+          if (!whole) return h
+          did.hit = true
+          return { ...h, text: h.text.slice(0, h.text.indexOf(NOT_IN_THREAD) + NOT_IN_THREAD.length) + whole }
+        })
+        const data = { ...c.data, cut_fixed: true } as Case["data"]
+        if (did.hit) delete (data as Record<string, unknown>).stock_reread // read again with the whole text
+        return did.hit ? { history, data } : { data }
+      })
+      if (did.hit) fixed++
+    } catch (e) { errors.push(`case ${c0.id}: ${e instanceof Error ? e.message : String(e)}`) }
   }
   return { fixed, checked: cases.length, errors }
 }
