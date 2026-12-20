@@ -21,3 +21,9 @@ export function mixOrder<T>(items: T[], score: (t: T) => number, type: (t: T) =>
   }
   return out
 }
+
+// The colour of a reason label on Product Launch (owner, 20 Dec 2026: "keep this green orange or red"), from what the
+// reason does to the ranking: it lifts the product = green, takes a little off (season at peak ×0.7) = orange, halves
+// it or worse (low ROAS ×0.5, no sales or off-season ×0.4, season ending ×0.3) = red.
+export type SignalTone = "green" | "orange" | "red"
+export const signalTone = (mult: number): SignalTone => (mult >= 1 ? "green" : mult > 0.5 ? "orange" : "red")

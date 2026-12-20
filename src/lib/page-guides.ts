@@ -641,6 +641,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Under it, the to-do lines in the order of the steps. Each line links to the page that fixes it: plan a new batch (Product Ideas), write or check listings and make Shopify drafts (Product Importer), waiting for USAdrop's price (Ready for Quotation), or Quoted: update the sale price first (here).",
       "Go live today: tick the products (or Tick the top N) and click Put N live in the bar. A confirm lists the products first. Put this one live today does one product.",
       "Ready to go live means the Shopify draft has exactly USAdrop's quote price (read from Shopify on every load): each one shows a green USAdrop price tag (hover it for the quote, the sale price and the COGS %). A draft with any other price is under \"priced by USAdrop\": Resync sale price sets the quote price first.",
+      "The labels under a product say why it is high or low in the list: green = good, orange = careful, red = bad (hover for the numbers). The link behind them is the competitor the product came from.",
       "The batches per go-live day for the next 7 days are folded at the bottom.",
     ],
     when: "Daily",

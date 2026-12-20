@@ -2,7 +2,7 @@
 // Owner, 19 Dec 2026: "fix the most optimal ranking but still mix and match so not all just jackets"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mixOrder } from "../src/lib/launch-mix.ts"
+import { mixOrder, signalTone } from "../src/lib/launch-mix.ts"
 
 const p = (id, type, score) => ({ id, type, score })
 const ids = (l) => l.map((x) => x.id)
@@ -23,4 +23,11 @@ test("nothing is lost, ties keep the order they came in", () => {
   const out = run(list)
   assert.equal(out.length, 4)
   assert.deepEqual(ids(out), [1, 2, 3, 4])
+})
+
+// Owner, 20 Dec 2026: "keep this green orange or red"
+test("reason labels: what lifts a product is green, a small cut orange, half or worse red", () => {
+  for (const m of [1.9, 1.6, 1.4, 1.1]) assert.equal(signalTone(m), "green") // season starts soon, in season / good ROAS, sells
+  assert.equal(signalTone(0.7), "orange") // season at peak
+  for (const m of [0.5, 0.4, 0.3]) assert.equal(signalTone(m), "red") // low ROAS, no sales / off-season, season ending
 })

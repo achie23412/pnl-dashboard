@@ -17,6 +17,8 @@ One look, one way of working, one voice on every page.
   - No coloured boxes, borders or row tints around normal text. A quiet box = `.callout`; a message = `Notice`, where only the
     icon has a colour; a list of warnings = plain lines with a coloured dot.
   - One coloured label per row at most, the one that says what to do. Type, store, age and tier are plain grey text.
+    Exception: the reason labels on Product Launch are always green (good), orange (careful) or red (bad), never grey (owner,
+    20 Dec 2026).
   - Tabs = `SlidingTabs` with the count behind the name. Small choices in a row = `.chip`. Product steps = `ResearchFlow`.
   - Long parts that are only needed sometimes start closed: `FoldPanel`, or "More" in the row.
   - Number cards next to each other have the same height and an icon. A long value goes in the small line, not in the big number.
