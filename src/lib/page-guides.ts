@@ -135,7 +135,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Read each store row from left to right. Compare ROAS with BE ROAS: the small green or red line says how far above or below break-even the store is.",
       "Check the COGS colour: green means every order has its real supplier cost, orange means some orders aren't billed yet. Hover it to see how many.",
       "Scroll to Ad results for spend, clicks, impressions, CTR and CPC per store and platform (Google, Meta, TikTok).",
-      "A store below break-even? Open Google Ads Scaling or Product Performance to find the cause.",
+      "A store below break-even? Read the box \"Why each store did this\", then open Google Ads Scaling or Product Actions to fix the cause.",
     ],
     parts: [
       {
@@ -170,12 +170,17 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/daily-report-1.jpg",
         caption: "Daily Report, top of the page.",
-        marks: [{ n: 1, x: 82.6, y: 9.8 }, { n: 2, x: 1.8, y: 57.5 }, { n: 3, x: 1.7, y: 62.6 }, { n: 4, x: 2.4, y: 36.2 }, { n: 5, x: 48.6, y: 68.4 }, { n: 6, x: 65.4, y: 68.4 }, { n: 8, x: 20.6, y: 54.3 }],
+        marks: [{ n: 1, x: 78.5, y: 11.8 }, { n: 2, x: 1.8, y: 78.7 }, { n: 4, x: 2.4, y: 25.4 }],
       },
       {
         src: "/guides/daily-report-2.jpg",
         caption: "Daily Report, scrolled down.",
-        marks: [{ n: 7, x: 4.7, y: 32.9 }],
+        marks: [{ n: 3, x: 2.4, y: 11 }, { n: 5, x: 41.7, y: 15.6 }, { n: 6, x: 69.3, y: 15.6 }, { n: 8, x: 2.4, y: 23.9 }],
+      },
+      {
+        src: "/guides/daily-report-3.jpg",
+        caption: "Daily Report, Ad results.",
+        marks: [{ n: 7, x: 13.6, y: 17.1 }],
       },
     ],
     when: "Every morning",
@@ -223,12 +228,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/real-results-1.jpg",
         caption: "Real Results, top of the page.",
-        marks: [{ n: 1, x: 1.7, y: 27.8 }, { n: 2, x: 4.7, y: 60.3 }, { n: 6, x: 4.7, y: 41.7 }, { n: 7, x: 57.3, y: 83.9 }, { n: 9, x: 92.6, y: 9.7 }],
+        marks: [{ n: 1, x: 1.8, y: 44.5 }, { n: 2, x: 20.4, y: 61.7 }, { n: 6, x: 2.4, y: 25.4 }, { n: 7, x: 63.6, y: 53 }, { n: 9, x: 89.2, y: 11.5 }],
       },
       {
         src: "/guides/real-results-2.jpg",
         caption: "Real Results, scrolled down.",
-        marks: [{ n: 3, x: 3.2, y: 79 }, { n: 4, x: 2.4, y: 61.5 }, { n: 5, x: 79.8, y: 68.6 }],
+        marks: [{ n: 3, x: 3.6, y: 80.6 }, { n: 4, x: 93.6, y: 8.7 }, { n: 5, x: 83.6, y: 34.3 }],
       },
     ],
     when: "Once a month, in the first week of the next month",
@@ -259,7 +264,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/coach-report-1.jpg",
         caption: "Coach Report, top of the page.",
-        marks: [{ n: 1, x: 2.4, y: 41.6 }, { n: 2, x: 4.8, y: 50.8 }, { n: 3, x: 89.0, y: 9.7 }, { n: 4, x: 75.3, y: 9.7 }],
+        marks: [{ n: 1, x: 11.3, y: 29 }, { n: 2, x: 3.6, y: 63.7 }, { n: 3, x: 92.2, y: 15.6 }, { n: 4, x: 78.4, y: 15.6 }],
       },
     ],
     when: "Only if the 09:00 post failed",
@@ -312,12 +317,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     steps: [
       "Check the TrendTrack sync line at the top. Green: most stores have last month's numbers. Orange: TrendTrack is still updating, and the page checks again by itself.",
       "To see only Scaling or Watching stores, use the Status filter. For Fast growers (30K+ visits a month, up from under 10K or doubled), set Show to Fast growers.",
-      "Click the Visits / month pills to see only stores of one size. You can pick more than one.",
-      "Search, or filter by Status, Country, Visits, Niche or CSS. Sort with Sort, or click a column header (click again to flip high → low / low → high).",
+      "Use the Visits filter to see only stores of one size. You can pick more than one.",
+      "Search, or filter by Status, Country, Niche or CSS. Sort with Sort, or click a column header (click again to flip high → low / low → high).",
       "Read a row from left to right: visits last month and the month before, MoM % (green is growing), Ads, Products, Keywords, TP (stars · reviews) and Revenue.",
       "Click the Coverage button (for example 3/10) to open the store's best-sellers.",
       "Click Find matches in my products. Check each match, then click Check when it's right. Click the pill to switch Not covered → Partly → Covered.",
-      "Set the store's status on the right: new, watching, scaling or dead.",
+      "Scroll the table to the right and set the store's status: new, watching, scaling or dead.",
       "Found a new store? Click Add competitor, type the domain and the niche, and click Add.",
     ],
     parts: [
@@ -360,7 +365,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/competitors-1.jpg",
         caption: "Competitors, top of the page.",
-        marks: [{ n: 1, x: 1.7, y: 56.3 }, { n: 2, x: 21.9, y: 39.7 }, { n: 3, x: 0.9, y: 60.8 }, { n: 4, x: 1.6, y: 65.1 }, { n: 5, x: 2.0, y: 74.5 }, { n: 6, x: 84.5, y: 88.3 }, { n: 8, x: 89.6, y: 75.5 }, { n: 9, x: 89.7, y: 9.7 }],
+        marks: [{ n: 1, x: 1.6, y: 50.4 }, { n: 2, x: 20.7, y: 59.3 }, { n: 3, x: 46.1, y: 59.3 }, { n: 4, x: 1.8, y: 56.2 }, { n: 5, x: 3, y: 72 }, { n: 6, x: 93, y: 70 }, { n: 9, x: 93.4, y: 57.6 }],
+      },
+      {
+        src: "/guides/competitors-2.jpg",
+        caption: "Competitors, the Coverage button clicked, table scrolled to the right.",
+        marks: [{ n: 7, x: 82, y: 23.4 }, { n: 8, x: 87.8, y: 16.3 }],
       },
     ],
     when: "Weekly",
@@ -416,12 +426,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/keyword-maker-1.jpg",
         caption: "Find Competitors, top of the page.",
-        marks: [{ n: 1, x: 87.7, y: 10.1 }, { n: 2, x: 16.3, y: 28.4 }, { n: 3, x: 30.2, y: 28.4 }, { n: 4, x: 2.6, y: 57.8 }, { n: 5, x: 79.8, y: 70 }],
+        marks: [{ n: 1, x: 91.8, y: 7 }, { n: 2, x: 44.3, y: 74.6 }, { n: 3, x: 28.7, y: 74.6 }, { n: 4, x: 3, y: 77.7 }, { n: 5, x: 75.5, y: 91.8 }],
       },
       {
         src: "/guides/keyword-maker-2.jpg",
         caption: "Find Competitors, scrolled down.",
-        marks: [{ n: 6, x: 3.2, y: 79 }],
+        marks: [{ n: 6, x: 24.3, y: 66.7 }],
       },
     ],
     when: "A few keywords every day (from the to-do)",
@@ -454,7 +464,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "Step 3 of 7 in product research: when to list. Which clothing types to add this month, how many per store, and when to spend more or less. Product Ideas uses the same season rule to put in-season products first.",
     steps: [
       "Pick the Country at the top right: US (Susan & Allen), UK (Carter & Collins), IE (Walsh & Farley) or AU (Helen Downey).",
-      "Check the orange Peak starting box if it shows: a clothing type is starting its season at our competitors. Click a line to see what to push.",
+      "Check the Peak starting box if it shows: a clothing type is starting its season at our competitors. Click a line to see what to push.",
       "Look at the year strip. NOW marks this month. Click another month to plan ahead; the whole page then shows that month.",
       "Start with What to add this month. Each row is a clothing type whose searches are going up, with how many products each store should add (+15, +20, +10 or stop). Click a row to see why.",
       "Click Plan the next upload or Product Importer in that row to add the products.",
@@ -495,12 +505,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/season-board-1.jpg",
         caption: "Seasons, top of the page.",
-        marks: [{ n: 1, x: 67.5, y: 9.7 }, { n: 3, x: 89.3, y: 62.5 }, { n: 7, x: 2.5, y: 30.6 }],
+        marks: [{ n: 1, x: 67.7, y: 8.4 }, { n: 2, x: 13, y: 53.9 }, { n: 3, x: 87.8, y: 82.7 }],
       },
       {
         src: "/guides/season-board-2.jpg",
         caption: "Seasons, scrolled down.",
-        marks: [{ n: 4, x: 2.5, y: 10.2 }, { n: 6, x: 71.9, y: 61.2 }],
+        marks: [{ n: 4, x: 26.6, y: 7.8 }, { n: 6, x: 24.9, y: 61.3 }, { n: 7, x: 1.8, y: 93.4 }],
       },
     ],
     when: "Every month",
@@ -509,7 +519,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/opportunities": {
     what: "Step 4 of 7 in product research: exactly what to list. Products our competitors sell that we don't have yet, with the season of each clothing type from Seasons. Plan the next upload picks the best mix for a store; you review, import as a draft, fix the listing and do a final check. Nothing goes live from this page.",
     steps: [
-      "Check the line under the title: when the last scan ran and how many products it read. It scans by itself every morning at 06:30. Click Scan competitors only if you need it now.",
+      "Check the line under the title: when the last scan ran and how many products it read. It scans by itself every morning at 06:30. Click Scan all competitors now only if you need it sooner.",
       "Open Plan the next upload. Pick a Store and Plan for (next 1, 3, 7 or 14 days) and click Build batch. In-season clothing types get more products, off-season ones fewer (see the Season column). Before the batch shows, every picked product's page is checked at the competitor: a product no competitor sells any more is left out, set to Rejected with the reason, and the next best one takes its place. Then click Select these ... for the store. Only that batch shows below: untick any you don't want and click Approve all and open Product Importer (it approves them and opens the Product Importer with them in the box). From Seasons, the Pick ... button opens this with the store and type filled in.",
       "On To review, read each card: category, competitors, Evidence and Potential (out of 100), and the green season badge per market (for example US: List now). Click the title for the sources, what we saw and the risks.",
       "Choose the store top right on the card (Choose store…). Then click Approve, Later or Reject. Tick several cards to do this in one go in the bar.",
@@ -552,12 +562,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/opportunities-1.jpg",
         caption: "Product Ideas, top of the page.",
-        marks: [{ n: 1, x: 0.9, y: 24.1 }, { n: 2, x: 2.0, y: 53.8 }, { n: 3, x: 2.1, y: 62.6 }, { n: 5, x: 9.5, y: 62.6 }, { n: 6, x: 21.8, y: 62.6 }, { n: 8, x: 27.6, y: 62.6 }],
+        marks: [{ n: 1, x: 83.2, y: 11.5 }, { n: 2, x: 2.7, y: 56.2 }, { n: 3, x: 2, y: 64.9 }, { n: 5, x: 14.5, y: 61.6 }, { n: 6, x: 21.8, y: 61.6 }, { n: 8, x: 35.2, y: 61.6 }],
       },
       {
         src: "/guides/opportunities-2.jpg",
         caption: "Product Ideas, scrolled down.",
-        marks: [{ n: 4, x: 89.3, y: 6.9 }],
+        marks: [{ n: 4, x: 87.3, y: 9.3 }],
       },
     ],
     when: "A few times a week",
@@ -566,8 +576,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/product-importer": {
     what: "Step 5, the last step after Product Ideas: bring new products into a Google store with a listing that follows the Google (GMC) rules. The ideas you sent from Product Ideas wait here; the AI writes the listing, you check it, it goes into Shopify as a draft and you publish (max 10 a day).",
     steps: [
-      "Check Google feed changes today at the top. Each store may change at most 15% of its feed per day. When a store is Full, wait until tomorrow.",
-      "Open New listings. Ideas you sent from Product Ideas show in the green box: click \"N for <store>\" to put them in the box (one store at a time). Or paste Shopify product links yourself (one per line) and pick the Store. Add notes if you know facts (for example the real fabric) and click Write listings. Keep the page open while it writes.",
+      "Check Google feed changes today at the top. The target is 15% of a store's feed per day, never over 20%. \"25 left\" = room for 25 more changes, \"target met\" = only urgent ones, \"20% max reached\" = wait until tomorrow.",
+      "Open New listings. Ideas you sent from Product Ideas show on the line From Product Ideas: click \"N for <store>\" to put them in the box (one store at a time). Or paste Shopify product links yourself (one per line) and pick the Store. Add notes if you know facts (for example the real fabric) and click Write listings. Keep the page open while it writes.",
       "Open the Check tab. Click a product to compare before and after: title (70 to 100 characters), description, key features, photos and the GMC check.",
       "Fix the red GMC items and set Your price. Click Save edits, or type what to change and click Rewrite.",
       "Tick the products (or Select all) and click Approve in the bar above the list. Only products that pass the GMC check and have a price are approved. Approve also puts each one in Shopify as a draft (not live), so it shows on Product Launch straight away.",
@@ -607,7 +617,17 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/product-importer-1.jpg",
         caption: "Product Importer, top of the page.",
-        marks: [{ n: 1, x: 2.0, y: 45.4 }, { n: 2, x: 10.8, y: 58.3 }, { n: 3, x: 2.8, y: 96.4 }, { n: 6, x: 7.8, y: 96.4 }, { n: 7, x: 14.0, y: 96.4 }],
+        marks: [{ n: 1, x: 24.7, y: 29.7 }, { n: 2, x: 18.8, y: 62.4 }],
+      },
+      {
+        src: "/guides/product-importer-2.jpg",
+        caption: "Product Importer, scrolled down.",
+        marks: [{ n: 3, x: 3.3, y: 7 }, { n: 5, x: 4, y: 13.5 }, { n: 6, x: 13.8, y: 3.7 }],
+      },
+      {
+        src: "/guides/product-importer-3.jpg",
+        caption: "Product Importer, one product open.",
+        marks: [{ n: 4, x: 4, y: 93.7 }],
       },
     ],
     when: "When adding products",
@@ -667,8 +687,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/gmc-health": {
     what: "Google Merchant Center health for the Google stores: products Google disapproved, products flagged as counterfeit, Google's lower-price suggestions and the daily feed change limit. Open it to fix or draft products that can't be shown on Google Shopping.",
     steps: [
-      "Check the feed limit cards at the top. Each store shows the feed changes used today (15% target (never over 20%) of its products) and drafts used. \"Limit reached\" means new changes wait until tomorrow.",
-      "Pick a store in the store menu on the right, or keep All Google stores.",
+      "Check Google feed changes today at the top: the changes and drafts each store used today. The target is 15% of its products, never over 20%. \"25 left\" = room for 25 more, \"target met\" = only urgent ones, \"20% max reached\" = new changes wait until tomorrow.",
+      "Pick a store with the buttons under the tabs, or keep All stores.",
       "Start on the Disapproved tab. Products are grouped by Google's reason, with the number of items and the spend. Read How to fix under each group.",
       "Look at the rule line on top: \"to draft\" (0 sales in 30 days) and \"to fix\" (has sales). Click Draft all … with 0 sales to draft them all at once. You confirm first.",
       "For a product with sales, read How to fix this one. For a photo problem click Fix automatically, Generate photo or Upload clean photo. You always see a preview before Apply: swap photo in Shopify.",
@@ -706,8 +726,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     shots: [
       {
         src: "/guides/gmc-health-1.jpg",
-        caption: "GMC Health, top of the page. Account IDs and the access e-mail are blurred.",
-        marks: [{ n: 1, x: 1.7, y: 39.2 }, { n: 2, x: 89.8, y: 51.3 }, { n: 3, x: 1.7, y: 51.3 }, { n: 4, x: 0.9, y: 58.3 }, { n: 5, x: 78.0, y: 79 }, { n: 6, x: 85.0, y: 92.1 }, { n: 7, x: 18.0, y: 51.3 }, { n: 8, x: 24.6, y: 51.3 }, { n: 9, x: 35.9, y: 51.3 }],
+        caption: "GMC Health, top of the page.",
+        marks: [{ n: 1, x: 24.7, y: 23.9 }, { n: 2, x: 1.8, y: 45.6 }, { n: 3, x: 2, y: 39.6 }, { n: 4, x: 85.5, y: 60.8 }, { n: 5, x: 75.3, y: 76.6 }, { n: 6, x: 94.5, y: 95.6 }, { n: 7, x: 15.3, y: 36.4 }, { n: 8, x: 24.4, y: 36.4 }, { n: 9, x: 34.1, y: 36.4 }],
       },
     ],
     when: "Every day",
@@ -757,12 +777,22 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/google-scaling-1.jpg",
         caption: "Google Ads Scaling, top of the page.",
-        marks: [{ n: 1, x: 60.1, y: 10.1 }, { n: 2, x: 2.4, y: 30.7 }, { n: 3, x: 2.4, y: 52.8 }, { n: 4, x: 2.4, y: 96.5 }],
+        marks: [{ n: 1, x: 1.8, y: 44.5 }, { n: 2, x: 2.4, y: 25.4 }, { n: 3, x: 15.4, y: 53 }],
       },
       {
         src: "/guides/google-scaling-2.jpg",
         caption: "Google Ads Scaling, scrolled down.",
-        marks: [{ n: 6, x: 88.5, y: 39.3 }],
+        marks: [{ n: 4, x: 22.3, y: 7.9 }, { n: 5, x: 24.3, y: 50 }],
+      },
+      {
+        src: "/guides/google-scaling-3.jpg",
+        caption: "Google Ads Scaling, products to exclude.",
+        marks: [{ n: 6, x: 86.6, y: 9.4 }, { n: 7, x: 27.7, y: 51.2 }],
+      },
+      {
+        src: "/guides/google-scaling-4.jpg",
+        caption: "Google Ads Scaling, winners and brand search.",
+        marks: [{ n: 8, x: 14.6, y: 39 }, { n: 9, x: 89.2, y: 78.1 }],
       },
     ],
     when: "Every day",
@@ -784,7 +814,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Watch Orders/day: if a product stops selling after a step, Pause the ladder (coach Kevin: wait and see what momentum does, not too fast).",
       "Orders/day is counted over the days on this step, compared with the step before (for information).",
       "The morning run goes before anything else that day, so ladder steps take their feed room first. Automatic steps stay within the 15% target, never up to the 20% maximum.",
-      "Steps end in .95 and are about 3 apart in the store's own currency (USD, GBP or EUR).",
+      "At most 4 steps between the start and the target, in the store's own currency. Steps end in .95; the last price always ends in 4.95 or 9.95.",
       "Each price step of a Google store counts toward the 15% feed limit of that day. Product Actions shows per store how many ready ladder steps go first in the morning run.",
       "Kevin: a product with 70%+ COGS skips the ladder and goes straight to 32% COGS in one change (Prices tab). Applying a new price cancels a running ladder for that product.",
     ],
@@ -798,7 +828,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/price-ladder-1.jpg",
         caption: "Price Ladder, top of the page.",
-        marks: [{ n: 1, x: 2.4, y: 28.4 }, { n: 2, x: 85.8, y: 9.7 }, { n: 3, x: 33.8, y: 82.4 }, { n: 4, x: 82.6, y: 82.4 }, { n: 5, x: 2.1, y: 87.9 }, { n: 6, x: 2.4, y: 74 }, { n: 7, x: 7.2, y: 87.9 }],
+        marks: [{ n: 1, x: 14.2, y: 54.2 }, { n: 2, x: 84.6, y: 57.3 }, { n: 3, x: 29.7, y: 68.3 }, { n: 4, x: 84.3, y: 66 }, { n: 5, x: 2.9, y: 82.3 }, { n: 6, x: 89, y: 82.4 }, { n: 7, x: 2.4, y: 75.2 }],
       },
     ],
     when: "When the to-do list says a step is ready",
@@ -810,12 +840,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "What is left of the money after every cost: cost of goods, ad spend, fees and refunds. Same columns and fees as the Ascend profit sheet, all in EUR. Open it to see if a store really makes money, not just sells.",
     steps: [
       "Pick the stores with Stores. It starts on the Google stores (the profit sheet). Clear it to see every store with data.",
-      "Pick the period: Yesterday (the default), Today, Last 7 days, Last 30 days, Month (then pick the month) or Pick dates.",
+      "Pick the period: Today, 7d, 30d, 90d or 1Y, or pick dates in the date picker. The page starts on yesterday.",
       "Read the big Profit number at the top. Green is profit, red is a loss. Under it: the change and the margin on revenue.",
       "Read Where each euro of revenue went: the bar shows how much went to COGS, Ad spend, Fees, Refunds and what stayed as Profit.",
       "Check the row of tiles: Orders, Revenue, COGS, Ad spend, Refunds, Fees and ROAS. Each % compares with the period just before (shown top right, for example \"% = vs 1 – 8 Nov\").",
       "Read the store table from left to right until Profit and Margin. Month to date shows under the Total when your period starts after the 1st.",
-      "Open By store: all sheet columns for every column of the profit sheet, and Day by day to find the day that went wrong.",
+      "Scroll to By store: all sheet columns for every column of the profit sheet, and Day by day to find the day that went wrong.",
       "Scroll to Year overview (Sep 2026 – Aug 2027) to compare months. Profit by store shows which store did best each month.",
     ],
     parts: [
@@ -850,12 +880,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/profit-loss-1.jpg",
         caption: "Profit & Loss, top of the page.",
-        marks: [{ n: 1, x: 1.6, y: 39.4 }, { n: 2, x: 12.3, y: 39.4 }, { n: 3, x: 4.7, y: 56.3 }, { n: 4, x: 31.7, y: 56.3 }, { n: 5, x: 4.2, y: 78.6 }, { n: 6, x: 3.9, y: 92.6 }],
+        marks: [{ n: 1, x: 1.8, y: 8.4 }, { n: 2, x: 20.1, y: 5.1 }, { n: 3, x: 11.8, y: 38.7 }, { n: 4, x: 53.2, y: 38.7 }, { n: 5, x: 11.6, y: 65.4 }, { n: 6, x: 4.8, y: 82.1 }],
       },
       {
         src: "/guides/profit-loss-2.jpg",
         caption: "Profit & Loss, scrolled down.",
-        marks: [{ n: 7, x: 2.4, y: 10.6 }, { n: 8, x: 2.4, y: 45.9 }],
+        marks: [{ n: 7, x: 23, y: 9.1 }, { n: 8, x: 29.2, y: 56.5 }],
       },
     ],
     when: "Weekly and at month end",
@@ -864,14 +894,14 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/cashflow": {
     what: "How much cash we have right now, where it sits (bank, Shopify Payments, Whop, PayPal), and what came in and went out per day. All in EUR. Open it before a big spend, so you know what you can really use.",
     steps: [
-      "Read the top line: Total balance (all funds − open invoices), Total funds, Liquid and Open invoices. \"missing: …\" under Total balance lists balances that are not in it yet.",
+      "Read the top line: Liquid funds + Non-liquid funds − Open invoices = Total balance. \"missing: …\" under Total balance lists balances that are not in it yet.",
       "Liquid funds: bank and ad accounts (typed in), Shopify Payments balance and Whop withdrawable (live).",
       "Non-liquid funds: PayPal (live, or the balance you typed: click the amount), Whop pending + reserve.",
       "Open invoices: USAdrop orders not paid yet (live) plus bills you type in, this week or delayed.",
-      "Open Details for the rest:",
+      "Click \"Details: money in/out per day, per store, per processor, Whop payouts\" for the rest:",
       "Check Shopify Payments per store: Pending, On the way to bank, Paid out (30 days), Fees (30 days) and Last payout.",
       "Under Bank accounts, type the name and the amount in EUR and click Add. Click an amount to update it.",
-      "For PayPal, Whale Checkout or Other without a live link, click \"No live link: type in the balance\" and type it in.",
+      "Whale Checkout or Other without a live link: click \"No live link: type in the balance\" and type it in. PayPal without a live link: type it on its line under Non-liquid funds.",
       "Look at Daily cash flow: money in against ad spend, COGS, refunds and fees per day. Click \"Show … more days\" for the full 30 days.",
     ],
     parts: [
@@ -901,25 +931,25 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/cashflow-1.jpg",
         caption: "Cashflow & Balance, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 28.4 }, { n: 2, x: 2.4, y: 39.5 }, { n: 3, x: 2.4, y: 48.9 }, { n: 4, x: 2.4, y: 63.6 }, { n: 5, x: 4.5, y: 77.2 }, { n: 7, x: 58.9, y: 55 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 2, x: 10.8, y: 34.3 }, { n: 3, x: 24.6, y: 34.3 }, { n: 4, x: 72.4, y: 51.8 }, { n: 7, x: 3.6, y: 65.4 }],
       },
       {
         src: "/guides/cashflow-2.jpg",
         caption: "Cashflow & Balance, scrolled down.",
-        marks: [{ n: 6, x: 2.4, y: 20.4 }, { n: 8, x: 4.5, y: 32.8 }],
+        marks: [{ n: 5, x: 1.8, y: 6.1 }, { n: 6, x: 23.4, y: 15.1 }],
       },
     ],
     when: "Weekly",
     who: "Owner",
   },
   "/supplier-costs": {
-    what: "What we pay the supplier per product (COGS), from ShipGoods, against the sale price. Goal: COGS is 28–32% of the sale price. Open it to find products that cost too much and fix them with our own price (no supplier price request for COGS since 13 Dec 2026).",
+    what: "What we pay the supplier per product (COGS) against the sale price. Google stores use the USAdrop price, Lumé the ShipGoods average. Goal: COGS is 28–32% of the sale price. Open it to see which products cost too much and whether they are being fixed.",
     steps: [
       "Read the tiles: Products, Avg COGS per unit (USD), COGS% on target, COGS% alerts and Break-even ROAS (avg). To see only COGS% on target, set Show in the filter row; the Alerts filter shows the other groups.",
-      "Open the box \"… products with COGS above 32%\". Each line shows Why (the variants and their COGS%). Nothing to do by hand. COGS above 32%: Product Actions shows the first step up to the 28-32% price by itself, the next steps go by themselves every 7 days if orders held (Kevin), and USAdrop is asked for a lower price in the daily PRICES list. COGS under 28%: lowered only for first quotes from 18 Dec on.",
-      "Click Show to read the message for the supplier, or Copy message. Send it, then click Mark as sent.",
-      "When the supplier answers about a product, tick its line. It leaves the message and is also ticked on the To-do list.",
-      "Click Show in table next to a line to see that store's products with a COGS% alert.",
+      "Read the box \"… products with COGS above 32%\": one line per product with its COGS%, its store and what happens to it. Hover a line for the variants and prices. Nothing to do by hand: Product Actions raises each price to 28–32% COGS in steps (Kevin), and USAdrop is asked for a lower price in the daily PRICES list. Prices with COGS under 28% are lowered there too.",
+      "The end of a line says where the fix is: \"Ladder: now …, next …\" or the old → the new price (\"ready now\" or the day). Click it to open that page. \"No raise at today's price\" or \"no USAdrop price\" means nothing is lined up yet.",
+      "Handled a product yourself? Tick its line. It is also ticked on the To-do list.",
+      "Click Show at the end of a line to see that store's products with a COGS% alert in the table.",
       "The box \"… products need action\" counts them. To see only those (above 32% / below 28%, prices not matching the quote, volume discount), use the Alerts filter below.",
       "Filter with Store and Alerts, and Sort by Quantity, Total COGS, COGS% or Cost changes most.",
       "Click a row to see its orders, total COGS, lowest and highest cost, quoted price, last order and the next step.",
@@ -928,8 +958,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         title: "The columns",
         steps: [
-          "Units (30 days): units shipped through ShipGoods in the last 30 days.",
-          "Sale price: the average price in the store's own currency. Avg cost (USD): what ShipGoods charged per unit.",
+          "Units (30 days): units shipped through ShipGoods in the last 30 days. USAdrop orders are not counted.",
+          "Sale price: in the store's own currency (\"live\" = today's price in the store). COGS (USD): the USAdrop price for Google stores, the ShipGoods average for Lumé.",
           "COGS%: green at 28–32%, orange just outside (25–28% or 32–35%), red further out.",
           "BE ROAS: the ROAS where the product makes no profit. Your ROAS must be higher.",
           "Status: OK, High (above 32%) or Low (below 28%). Action: COGS, Price (above the quote) or Discount (volume).",
@@ -937,11 +967,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       },
     ],
     watch: [
-      "A red \"above 40%\" line is urgent. First ask the supplier. If they can't get close, ask a second supplier for a quote. Only then raise the price or draft the product.",
-      "Below 28% is not good news by itself. The supplier price may be wrong. Check it.",
+      "Orange % = being fixed: on a Price Ladder, or a raise is lined up in Product Actions. Red % = nothing lined up yet, so start there.",
+      "Below 28% is not good news by itself: the price may be too high to sell. Product Actions lowers it to 28–32%.",
       "Costs are in USD. Sale prices are in the store's currency and converted before COGS% is worked out.",
-      "This page only has ShipGoods data. Orders of the stores that moved to USAdrop (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all) are not in it.",
-      "The target price in the message is the cost that gives 30% COGS at today's sale price.",
+      "The table lists what ShipGoods shipped in the last 30 days. The Google stores moved to USAdrop (W&F from #1133, C&C from #1064, S&A from #51037, Helen Downey all), so a Google product can be missing here. Product Actions checks every live Google product.",
+      "A Google product without a USAdrop price shows \"no USAdrop price\" and gets no COGS% (we never guess). Ask USAdrop for a quote.",
     ],
     connects: [
       { label: "COGS Invoices", href: "/cogs-invoices", why: "each charge against the quote, order by order" },
@@ -953,12 +983,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/supplier-costs-1.jpg",
         caption: "Supplier Costs, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 36.2 }, { n: 2, x: 4.5, y: 60.1 }, { n: 3, x: 78.8, y: 67.5 }, { n: 4, x: 3.8, y: 74.6 }, { n: 5, x: 89.9, y: 74.4 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 2, x: 27.1, y: 49.6 }, { n: 3, x: 85.2, y: 63 }, { n: 4, x: 3.6, y: 70.5 }, { n: 5, x: 97.2, y: 70.5 }],
       },
       {
         src: "/guides/supplier-costs-2.jpg",
         caption: "Supplier Costs, scrolled down.",
-        marks: [{ n: 6, x: 2.4, y: 14.9 }, { n: 7, x: 1.6, y: 21.9 }, { n: 8, x: 2.0, y: 32.9 }],
+        marks: [{ n: 6, x: 21.5, y: 9.2 }, { n: 7, x: 1.8, y: 31.2 }, { n: 8, x: 2.4, y: 45.3 }],
       },
     ],
     when: "Weekly",
@@ -1002,7 +1032,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/cogs-invoices-1.jpg",
         caption: "COGS Invoices, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 38.4 }, { n: 2, x: 52.9, y: 38.4 }, { n: 3, x: 4.5, y: 57 }, { n: 4, x: 86.0, y: 64.3 }, { n: 5, x: 1.6, y: 81.8 }, { n: 6, x: 2.0, y: 91.5 }, { n: 7, x: 86.4, y: 91.5 }],
+        marks: [{ n: 1, x: 17.9, y: 53 }, { n: 2, x: 2.4, y: 25.4 }, { n: 4, x: 15.9, y: 41.4 }, { n: 6, x: 4.6, y: 81.4 }],
+      },
+      {
+        src: "/guides/cogs-invoices-2.jpg",
+        caption: "COGS Invoices, scrolled down.",
+        marks: [{ n: 3, x: 26.6, y: 9.2 }, { n: 5, x: 86.6, y: 45.2 }, { n: 7, x: 3.6, y: 95.8 }],
       },
     ],
     when: "When the orange price banner shows",
@@ -1035,12 +1070,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/refund-report-1.jpg",
         caption: "Refund Report, top of the page.",
-        marks: [{ n: 1, x: 90.0, y: 10.2 }, { n: 2, x: 4.5, y: 28.4 }, { n: 3, x: 4.5, y: 50.5 }, { n: 4, x: 4.5, y: 88.6 }, { n: 5, x: 52.9, y: 88.6 }],
+        marks: [{ n: 1, x: 1.8, y: 31.4 }, { n: 2, x: 2.4, y: 10.1 }, { n: 3, x: 19.9, y: 39.9 }, { n: 4, x: 24.3, y: 85.6 }, { n: 5, x: 69.8, y: 85.6 }],
       },
       {
         src: "/guides/refund-report-2.jpg",
         caption: "Refund Report, scrolled down.",
-        marks: [{ n: 6, x: 0.9, y: 77.3 }],
+        marks: [{ n: 6, x: 92.9, y: 53.5 }],
       },
     ],
     when: "Weekly",
@@ -1090,8 +1125,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     shots: [
       {
         src: "/guides/inbox-queue-1.jpg",
-        caption: "Inbox Queue, top of the page. Customer names and subjects are blurred.",
-        marks: [{ n: 1, x: 21.9, y: 28.4 }, { n: 2, x: 4.5, y: 28.4 }, { n: 3, x: 1.6, y: 46.3 }, { n: 4, x: 2.0, y: 56.5 }, { n: 5, x: 64.1, y: 62.5 }, { n: 8, x: 92.9, y: 9.7 }],
+        caption: "Inbox Queue, top of the page.",
+        marks: [{ n: 1, x: 25.6, y: 49.1 }, { n: 2, x: 35.1, y: 49.1 }, { n: 3, x: 1.8, y: 52.3 }, { n: 4, x: 2.4, y: 64.7 }, { n: 5, x: 42.7, y: 71.1 }, { n: 8, x: 91, y: 11.5 }],
       },
     ],
     when: "Start of shift, then every 2 hours",
@@ -1163,13 +1198,13 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     shots: [
       {
         src: "/guides/refunds-1.jpg",
-        caption: "Refunds, top of the page.",
-        marks: [{ n: 3, x: 11.0, y: 48.2 }, { n: 7, x: 4.5, y: 28.4 }],
+        caption: "Refunds, the form.",
+        marks: [{ n: 2, x: 3, y: 5.4 }, { n: 4, x: 3, y: 27.3 }, { n: 5, x: 3, y: 61.9 }, { n: 6, x: 3.6, y: 96.9 }],
       },
       {
         src: "/guides/refunds-2.jpg",
-        caption: "Refunds, scrolled down.",
-        marks: [{ n: 2, x: 4.1, y: 10.6 }, { n: 4, x: 4.1, y: 29 }, { n: 5, x: 4.1, y: 57.9 }, { n: 6, x: 2.4, y: 79.2 }, { n: 8, x: 37.2, y: 96.9 }],
+        caption: "Refunds, the list.",
+        marks: [{ n: 7, x: 40.3, y: 6.5 }, { n: 8, x: 50.5, y: 6.5 }],
       },
     ],
     when: "After every refund; check the red count once a day",
@@ -1214,7 +1249,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/store-credit-1.jpg",
         caption: "Store Credit, top of the page.",
-        marks: [{ n: 2, x: 2.4, y: 50.9 }, { n: 3, x: 2.4, y: 60.5 }, { n: 4, x: 26.0, y: 60.5 }, { n: 5, x: 73.0, y: 60.5 }, { n: 6, x: 3.4, y: 79.7 }, { n: 7, x: 8.6, y: 87.5 }],
+        marks: [{ n: 2, x: 3.6, y: 44.5 }, { n: 3, x: 3.6, y: 55.9 }, { n: 4, x: 35.7, y: 56 }, { n: 5, x: 73.2, y: 56 }, { n: 6, x: 3.6, y: 75.4 }, { n: 7, x: 74.6, y: 96.4 }],
       },
     ],
     when: "After every store credit",
@@ -1225,9 +1260,9 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     steps: [
       "Pick the Period (7, 30 or 90 days) and, if you want, one or more stores in the filter row.",
       "Read the tiles: Cases, Kept the sale, Most common reason and Store credit used.",
-      "Orange box about refunds with no reason? Those refunds were made in Shopify but never logged. Log them on the Refund Report with \"Log it\".",
+      "A line about refunds with no reason? Those refunds were made in Shopify but never logged. Log them on the Refund Report with \"Log it\".",
       "The Cases per week chart is further down. Green = sale kept, red = full refund, grey = no reason logged yet.",
-      "Click Kept the sale or Most common reason to jump to the tables: By reason and By store.",
+      "Scroll to the tables By reason and By store to see what is behind the numbers.",
       "Below them: By product type (from the products ticked on each refund) and By team member (from the \"Logged by\" name).",
     ],
     parts: [
@@ -1259,12 +1294,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/cs-reports-1.jpg",
         caption: "Reports, top of the page.",
-        marks: [{ n: 1, x: 90.0, y: 10.2 }, { n: 2, x: 4.5, y: 28.4 }, { n: 4, x: 4.5, y: 50.5 }, { n: 5, x: 26.7, y: 28.4 }],
+        marks: [{ n: 1, x: 15.4, y: 41.4 }, { n: 2, x: 2.4, y: 25.4 }, { n: 3, x: 65, y: 51.1 }, { n: 4, x: 16.9, y: 61.2 }],
       },
       {
         src: "/guides/cs-reports-2.jpg",
         caption: "Reports, scrolled down.",
-        marks: [{ n: 6, x: 4.5, y: 10.6 }],
+        marks: [{ n: 5, x: 13.6, y: 9.1 }, { n: 6, x: 17, y: 79.6 }],
       },
     ],
     when: "Weekly",
@@ -1310,12 +1345,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/quality-checks-1.jpg",
         caption: "Quality Checks, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 37.5 }, { n: 2, x: 2.4, y: 66.5 }, { n: 3, x: 67.0, y: 77.2 }, { n: 4, x: 34.4, y: 72.1 }, { n: 5, x: 80.8, y: 77.2 }],
-      },
-      {
-        src: "/guides/quality-checks-2.jpg",
-        caption: "Quality Checks, scrolled down.",
-        marks: [{ n: 6, x: 1.6, y: 77.6 }],
+        marks: [{ n: 1, x: 2.4, y: 11.1 }, { n: 2, x: 3.3, y: 41.8 }, { n: 3, x: 78.4, y: 54 }, { n: 4, x: 42.8, y: 47.9 }, { n: 6, x: 16.8, y: 72.6 }, { n: 7, x: 2.4, y: 88.1 }],
       },
     ],
     when: "Weekly",
@@ -1361,7 +1391,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/risky-products-1.jpg",
         caption: "Risky Products, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 28.4 }, { n: 2, x: 28.8, y: 28.4 }, { n: 3, x: 4.5, y: 51.7 }, { n: 4, x: 38.4, y: 87.1 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 2, x: 16, y: 41.4 }, { n: 3, x: 26.1, y: 53 }],
+      },
+      {
+        src: "/guides/risky-products-2.jpg",
+        caption: "Risky Products, scrolled down.",
+        marks: [{ n: 4, x: 60, y: 88 }, { n: 5, x: 75.9, y: 91.5 }, { n: 6, x: 87, y: 91.5 }, { n: 7, x: 94.3, y: 91.5 }],
       },
     ],
     when: "Every day",
@@ -1394,7 +1429,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/price-deductions-1.jpg",
         caption: "Price Deductions, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 36.2 }, { n: 2, x: 1.6, y: 54.1 }, { n: 3, x: 32.9, y: 64.3 }, { n: 4, x: 2.0, y: 63.5 }, { n: 6, x: 77.0, y: 64.3 }, { n: 7, x: 70.3, y: 70.3 }],
+        marks: [{ n: 1, x: 2.4, y: 11.1 }, { n: 2, x: 1.8, y: 32.4 }, { n: 3, x: 36.7, y: 38.6 }, { n: 4, x: 2.4, y: 51.9 }, { n: 6, x: 84.3, y: 87.8 }, { n: 7, x: 84.4, y: 59 }],
       },
     ],
     when: "Weekly",
@@ -1410,10 +1445,10 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "For a chargeback, click Build evidence pack. Read it, click Write response with Claude, fill in every [CS: …] line, then click Save to Shopify (does not submit).",
       "Open the order in Shopify, upload the files from the list, check the text and click Submit response there.",
       "Back here, tick the evidence you sent, add a note and click Evidence sent.",
-      "Check Dispute rate per store at the top: disputes ÷ orders in the last 90 days.",
+      "Check Dispute rate per store at the top: disputes ÷ orders in the last 90 days. Right under it, Whop reserve risk shows the same for the Whop accounts.",
     ],
     watch: [
-      "Whop reserve risk (top panel, Whop stores): since 1 Dec 2026 Whop's risk engine sets the reserve every 6 hours from chargebacks, dispute alerts and fraud warnings vs orders. Dispute alerts count toward the reserve even though they are not in the dispute rate. Keep the 90-day dispute rate under 0.7%, refund before a complaint turns into a dispute, and upload tracking on every order (coach Kevin: be extra sharp on the Whop dispute rate now).",
+      "Whop reserve risk (second panel, Whop stores): since 1 Dec 2026 Whop's risk engine sets the reserve every 6 hours from chargebacks, dispute alerts and fraud warnings vs orders. Dispute alerts count toward the reserve even though they are not in the dispute rate. Keep the 90-day dispute rate under 0.7%, refund before a complaint turns into a dispute, and upload tracking on every order (coach Kevin: be extra sharp on the Whop dispute rate now).",
       "Chargeback: never refund. Shopify would pay the money out twice. Send evidence instead.",
       "Inquiry: a full refund closes it. A partial refund can still become a full chargeback. The CS Manager decides.",
       "A dispute rate of 0.65% or more turns red. Card companies start watching a store at about 0.65–1%.",
@@ -1431,12 +1466,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/disputes-1.jpg",
         caption: "Disputes / Chargebacks, top of the page.",
-        marks: [{ n: 1, x: 2.4, y: 28.4 }, { n: 2, x: 59.5, y: 90.7 }, { n: 8, x: 4.5, y: 47.1 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 8, x: 20.2, y: 47.5 }],
       },
       {
         src: "/guides/disputes-2.jpg",
         caption: "Disputes / Chargebacks, scrolled down.",
-        marks: [{ n: 3, x: 14.8, y: 10.5 }, { n: 4, x: 2.0, y: 15.7 }],
+        marks: [{ n: 2, x: 54, y: 17.4 }, { n: 3, x: 14.5, y: 17.4 }, { n: 4, x: 2.4, y: 30.7 }],
       },
     ],
     when: "Every day",
@@ -1447,7 +1482,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/order-issues": {
     what: "ShipGoods orders from the last 30 days that have a problem: a wrong address or stuck in processing. Fix them before the customer asks where the order is.",
     steps: [
-      "Read the blue line at the top: which Google stores USAdrop ships now. Their newer orders are not on this page.",
+      "Looking for a Google store order? USAdrop ships those now, so their newer orders are not on this page. Look on Supplier Chats.",
       "Read the tiles: Open issues, Address errors, Stuck (over 48h) and Waiting for quote.",
       "Address errors: use the Status filter. Stuck (over 48h) or Waiting for quote: use Show. Set Show to All to see everything.",
       "Filter by Store or Status if you want.",
@@ -1484,12 +1519,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/order-issues-1.jpg",
         caption: "Order Issues, top of the page.",
-        marks: [{ n: 1, x: 1.7, y: 26 }, { n: 2, x: 4.5, y: 36.2 }, { n: 3, x: 28.8, y: 36.2 }, { n: 4, x: 1.6, y: 52.3 }, { n: 6, x: 51.0, y: 36.2 }],
-      },
-      {
-        src: "/guides/order-issues-2.jpg",
-        caption: "Order Issues, scrolled down.",
-        marks: [{ n: 5, x: 42.3, y: 16.6 }],
+        marks: [{ n: 2, x: 2.4, y: 11.1 }, { n: 3, x: 21.6, y: 23.6 }, { n: 4, x: 1.8, y: 26.8 }, { n: 5, x: 48.9, y: 38.2 }, { n: 6, x: 51, y: 49.3 }, { n: 7, x: 16.4, y: 86.7 }],
       },
     ],
     when: "Every day",
@@ -1527,7 +1557,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       },
     ],
     watch: [
-      "This page only has ShipGoods data. Google store orders shipped by USAdrop are not here (see the blue line at the top).",
+      "This page only has ShipGoods data. Google store orders shipped by USAdrop are not here.",
       "For Overcharged cases, \"Orders affected\" is really the number of units, not orders.",
       "ShipGoods has no ticket system we can read. Cases you open by hand with the supplier are not shown here.",
       "A case disappears by itself once the problem is gone from ShipGoods. There is nothing to tick off.",
@@ -1542,7 +1572,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/supplier-cases-1.jpg",
         caption: "Supplier Cases, top of the page.",
-        marks: [{ n: 1, x: 2.4, y: 36.2 }, { n: 2, x: 28.8, y: 36.2 }, { n: 3, x: 1.6, y: 52.3 }, { n: 4, x: 26.6, y: 57.5 }, { n: 5, x: 73.0, y: 61.9 }, { n: 6, x: 77.2, y: 36.2 }, { n: 7, x: 92.9, y: 9.7 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 2, x: 22, y: 37.9 }, { n: 3, x: 1.8, y: 41.1 }, { n: 4, x: 27.6, y: 47.3 }, { n: 5, x: 72, y: 47.3 }, { n: 7, x: 91, y: 11.5 }],
       },
     ],
     when: "Every day",
@@ -1551,7 +1581,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/shipments": {
     what: "Orders ShipGoods has shipped in the last 30 days, with their tracking numbers. Open it when a customer asks where their order is.",
     steps: [
-      "Read the blue line at the top: Google store orders shipped by USAdrop are not on this page.",
+      "First check who shipped it: Google store orders shipped by USAdrop are not on this page. Find that tracking number in the Shopify order.",
       "Pick the Store with the Store filter. Pick a Carrier if you want.",
       "Find the order number in the list. It is sorted with the newest update first.",
       "Click the tracking number to open the carrier's tracking page. Send that link to the customer.",
@@ -1574,8 +1604,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     shots: [
       {
         src: "/guides/shipments-1.jpg",
-        caption: "Shipments, top of the page. Tracking numbers are blurred.",
-        marks: [{ n: 1, x: 1.7, y: 26 }, { n: 2, x: 1.6, y: 52.3 }, { n: 3, x: 33.6, y: 57.5 }, { n: 4, x: 43.4, y: 61.9 }, { n: 5, x: 2.0, y: 66.5 }, { n: 6, x: 75.3, y: 36.2 }],
+        caption: "Shipments, top of the page.",
+        marks: [{ n: 2, x: 1.8, y: 41.1 }, { n: 3, x: 37.7, y: 47.3 }, { n: 4, x: 48.5, y: 52.3 }, { n: 5, x: 2.4, y: 57.8 }, { n: 6, x: 12.5, y: 88.6 }],
       },
     ],
     when: "When a customer asks where their order is",
@@ -1587,7 +1617,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "Read the tiles: High risk products, Medium risk products, Issue rate (last 30 days) and ShipGoods balance.",
       "To see only high or medium risk products, use the Risk filter above the list.",
       "For each high risk product: ask the supplier for stock, or take the product offline in the store.",
-      "Click Issue rate to jump to \"Shipping health per store\". Click a red Issues number to see the orders behind it.",
+      "Scroll to \"Shipping health per store\". Click a red Issues number to see the orders behind it.",
       "Fix those orders on Order Issues: addresses in the ShipGoods dashboard, stuck orders with ShipGoods support.",
       "Check the balance. If a warning shows the balance is below -500 USD, top it up so orders are not delayed.",
     ],
@@ -1603,7 +1633,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       },
     ],
     watch: [
-      "This page only has ShipGoods data. Google store orders shipped by USAdrop are not here (see the blue line at the top).",
+      "This page only has ShipGoods data. Google store orders shipped by USAdrop are not here.",
       "\"Stuck orders\" on this page counts every order waiting to be processed, also new ones. On Order Issues, stuck means waiting over 48 hours.",
       "The product list is ShipGoods' whole catalogue, not one store. It shows at most 50 products.",
       "\"Active stores ... of 5\" is a fixed number, not the real count of stores we have.",
@@ -1617,12 +1647,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/fulfillment-risks-1.jpg",
         caption: "Fulfillment Risks, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 36.2 }, { n: 4, x: 52.9, y: 36.2 }, { n: 5, x: 54.2, y: 73.7 }, { n: 6, x: 77.2, y: 36.2 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 4, x: 48.1, y: 82.5 }, { n: 6, x: 74.7, y: 25.4 }],
       },
       {
         src: "/guides/fulfillment-risks-2.jpg",
         caption: "Fulfillment Risks, scrolled down.",
-        marks: [{ n: 2, x: 3.6, y: 10.6 }, { n: 3, x: 2.2, y: 28.6 }],
+        marks: [{ n: 2, x: 1.8, y: 39.4 }, { n: 3, x: 5.3, y: 54 }],
       },
     ],
     when: "Every day",
@@ -1633,7 +1663,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     steps: [
       "USAdrop: click + New issue (top right) for every product problem.",
       "Pick the store, then search the product (the list comes from the live store) and fill in the variant, e.g. Grey / L.",
-      "Fill in the order number(s) (e.g. #1133, #1147), pick the problem and write in one sentence what is wrong.",
+      "Fill in the order number(s) (e.g. #1234, #1235), pick the problem and write in one sentence what is wrong.",
       "Add photos. Problem photos = what came from the factory. Alternative photos (plus the 1688 link) = what you suggest instead. Click +, paste (Cmd+V) or drag photos in.",
       "Click Add issue. It shows in the table as Waiting on Keano.",
       "The tiles show where every issue is: Waiting on Keano (Keano must decide or answer), Waiting on USAdrop (USAdrop must act), Waiting on the customer (out of stock), Resolved. To see only one, use Show in the filter row.",
@@ -1651,18 +1681,18 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     shots: [
       {
         src: "/guides/supplier-issues-1.jpg",
-        caption: "USAdrop Issues: the tiles and the table.",
-        marks: [{ n: 1, x: 90.6, y: 9.7 }, { n: 6, x: 2.4, y: 28.4 }, { n: 7, x: 16.4, y: 54.5 }],
+        caption: "USAdrop Issues, top of the page.",
+        marks: [{ n: 1, x: 89.1, y: 11.5 }, { n: 6, x: 2.4, y: 25.4 }],
       },
       {
         src: "/guides/supplier-issues-2.jpg",
-        caption: "+ New issue: the form.",
-        marks: [{ n: 2, x: 2.6, y: 19.5 }, { n: 3, x: 49.6, y: 26.5 }, { n: 4, x: 2.6, y: 55.5 }, { n: 5, x: 2.0, y: 74.4 }],
+        caption: "USAdrop Issues, the form.",
+        marks: [{ n: 2, x: 3.6, y: 21.3 }, { n: 3, x: 49.7, y: 29 }, { n: 4, x: 13.5, y: 59.6 }, { n: 5, x: 3.6, y: 82.1 }],
       },
       {
         src: "/guides/supplier-issues-3.jpg",
-        caption: "A row opened: photos, messages and the decision.",
-        marks: [{ n: 8, x: 49.0, y: 37.2 }, { n: 9, x: 49.6, y: 50.6 }, { n: 10, x: 81.6, y: 27.2 }],
+        caption: "USAdrop Issues, one issue open.",
+        marks: [{ n: 7, x: 2.4, y: 18.5 }, { n: 8, x: 50, y: 64.1 }, { n: 9, x: 55.7, y: 74.5 }, { n: 10, x: 81.4, y: 7.8 }],
       },
     ],
     when: "Every day",
@@ -1673,8 +1703,8 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   "/advisor": {
     what: "The dashboard checks its own data, refreshes and setup. Each card is something missing or broken right now, with what to do and why it matters.",
     steps: [
-      "Read the tiles: High, Medium and Low priority. To see only one, use the Priority filter above the cards.",
-      "Or use the Priority filter. The count on the right shows how many problems are listed.",
+      "Read the tiles: High, Medium and Low priority.",
+      "To see only one, use the Priority filter above the cards. The count on the right shows how many problems are listed.",
       "Start with the red High cards. Each card has a priority, a type (Data, Automation, Dashboard, Tracking or Security), the problem and Why it matters.",
       "Do what the blue What to do box says.",
       "Click Hide on a card you have handled or can't fix now.",
@@ -1697,7 +1727,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/advisor-1.jpg",
         caption: "Advisor, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 28.4 }, { n: 2, x: 1.6, y: 44.4 }, { n: 3, x: 2.4, y: 51.4 }, { n: 4, x: 3.2, y: 60.8 }, { n: 5, x: 93.0, y: 51.7 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 2, x: 1.8, y: 41.1 }, { n: 3, x: 3.2, y: 49.4 }, { n: 4, x: 3.9, y: 60.7 }, { n: 5, x: 91.3, y: 49.8 }],
       },
     ],
     when: "Weekly",
@@ -1740,7 +1770,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/team-hub-1.jpg",
         caption: "Team Hub, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 26.1 }, { n: 2, x: 1.6, y: 45.5 }, { n: 3, x: 23.6, y: 55.9 }, { n: 4, x: 8.1, y: 42.5 }, { n: 5, x: 4.5, y: 84.9 }, { n: 6, x: 82.6, y: 86 }, { n: 7, x: 92.9, y: 9.7 }],
+        marks: [{ n: 1, x: 2.4, y: 25.4 }, { n: 2, x: 74.7, y: 25.4 }, { n: 3, x: 1.8, y: 51 }, { n: 4, x: 2.4, y: 63.4 }, { n: 5, x: 12.4, y: 41.7 }, { n: 8, x: 91, y: 11.5 }],
+      },
+      {
+        src: "/guides/team-hub-2.jpg",
+        caption: "Team Hub, scrolled down.",
+        marks: [{ n: 6, x: 22.2, y: 9.2 }, { n: 7, x: 83.3, y: 7.3 }],
       },
     ],
     when: "Daily",
@@ -1787,12 +1822,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/workflows-1.jpg",
         caption: "Workflows, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 47.1 }, { n: 5, x: 2.4, y: 28.4 }, { n: 6, x: 28.8, y: 28.4 }],
+        marks: [{ n: 1, x: 35.1, y: 47.5 }],
       },
       {
         src: "/guides/workflows-2.jpg",
         caption: "Workflows, scrolled down.",
-        marks: [{ n: 2, x: 4.5, y: 12.2 }, { n: 3, x: 2.4, y: 18.6 }],
+        marks: [{ n: 2, x: 25.7, y: 9.2 }, { n: 3, x: 21, y: 21.8 }],
       },
     ],
     when: "New team members: read it first",
@@ -1826,12 +1861,12 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       {
         src: "/guides/store-settings-1.jpg",
         caption: "Store Settings, top of the page.",
-        marks: [{ n: 1, x: 4.5, y: 28.1 }, { n: 2, x: 18.0, y: 35.3 }, { n: 4, x: 4.5, y: 74 }],
+        marks: [{ n: 1, x: 50.9, y: 40.2 }, { n: 2, x: 18.5, y: 34.6 }, { n: 4, x: 3.6, y: 91.2 }],
       },
       {
         src: "/guides/store-settings-2.jpg",
         caption: "Store Settings, scrolled down.",
-        marks: [{ n: 5, x: 4.5, y: 56.3 }, { n: 6, x: 55.4, y: 63.5 }],
+        marks: [{ n: 5, x: 17, y: 45.5 }, { n: 6, x: 56.1, y: 54.2 }],
       },
     ],
     when: "Only when something changes",

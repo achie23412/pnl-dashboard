@@ -330,7 +330,7 @@ function NewIssue({ onDone }: { onDone: (it: SupplierIssue) => void }) {
           </label>
         )}
         <label className={label} style={{ color: "var(--text-dim)" }}>Order(s) affected
-          <input value={order} onChange={(e) => setOrder(e.target.value)} placeholder="e.g. #1133, #1147" className="mt-1 w-full px-3 py-2 rounded-lg text-[13px]" style={input} />
+          <input value={order} onChange={(e) => setOrder(e.target.value)} placeholder="e.g. #1234, #1235" className="mt-1 w-full px-3 py-2 rounded-lg text-[13px]" style={input} />
         </label>
         <label className={label} style={{ color: "var(--text-dim)" }}>Problem
           <div className="mt-1"><PillSelect fullWidth value={problem} onChange={setProblem} options={[...PROBLEMS]} /></div>
