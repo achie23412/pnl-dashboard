@@ -5,6 +5,7 @@
 // and what to list next per category. Dates come from the same calendar as the Calendar
 // page and the to-do list (src/lib/calendar-hardcoded.ts + season schedule).
 import { storeLabel } from "@/lib/constants"
+import { completeSales, missingSalesText, type UsableSales } from "@/lib/sales-complete"
 import { More } from "@/components/Section"
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PageShell } from "@/components/PageShell"
@@ -89,7 +90,7 @@ export default function SeasonBoardPage() {
   const [country, setCountry] = useState("US")
   const [month, setMonth] = useState(nowMonth)
   const [data, setData] = useState<SeasonData | null>(null)
-  const [catalog, setCatalog] = useState<{ products: CatalogProduct[] } | null>(null)
+  const [catalog, setCatalog] = useState<UsableSales<CatalogProduct> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const visits = useSeasonVisits()
   const [msg, setMsg] = useState<string | null>(null)
@@ -131,8 +132,8 @@ export default function SeasonBoardPage() {
   const loadCatalog = useCallback((silent = false) =>
     fetch("/api/product-catalog?store=all").then((r) => r.json()).then((d) => {
       if (silent && d.error) return // keep the old numbers
-      setCatalog({ products: d.products || [] })
-    }).catch(() => { if (!silent) setCatalog({ products: [] }) }), [])
+      setCatalog(completeSales<CatalogProduct>(d))
+    }).catch(() => { if (!silent) setCatalog(completeSales<CatalogProduct>(null)) }), [])
   useEffect(() => { loadCatalog() }, [loadCatalog])
   useLiveReload(() => Promise.all([load(true), loadCatalog(true)]))
 
@@ -174,7 +175,7 @@ export default function SeasonBoardPage() {
     const active = rows.filter((r) => r.status === "list_now" || r.status === "indexing" || r.status === "push_budget")
     const byCat = new Map<string, Row[]>()
     for (const r of active) byCat.set(r.category, [...(byCat.get(r.category) || []), r])
-    const out: { category: string; keywords: Row[]; now: number; next: number; growth: number; peakM: number; peakV: number; status: Status; score: number; perStore: { store: string; live: number; tested: number; winners: number; add: number; why: string }[] }[] = []
+    const out: { category: string; keywords: Row[]; now: number; next: number; growth: number; peakM: number; peakV: number; status: Status; score: number; perStore: { store: string; live: number; tested: number; winners: number; add: number; why: string; wait: boolean }[] }[] = []
     byCat.forEach((list, category) => {
       if (category === "Other") return
       const sum = (m: number) => list.reduce((a, r) => a + r.months[m], 0)
@@ -193,13 +194,16 @@ export default function SeasonBoardPage() {
         // Test and learn (guide): small batch first, then the hit rate decides
         let add = 15
         let why = "test batch: fewer than 5 tested"
-        if (tested >= 5) {
+        // No advice on half the sales: winners would look like losers
+        const wait = !catalog?.loaded || catalog.missing.includes(s)
+        if (wait) { add = 0; why = "waiting for all Shopify sales" }
+        else if (tested >= 5) {
           const hit = winners / tested
           if (hit >= 0.2) { add = 20; why = `scale: ${winners}/${tested} winners` }
           else if (hit >= 0.1) { add = 10; why = `mixed: ${winners}/${tested} winners, try other styles` }
           else { add = 0; why = `stop: ${winners}/${tested} winners, find better products` }
         }
-        return { store: s, live, tested, winners, add, why }
+        return { store: s, live, tested, winners, add, why, wait }
       })
       const growth = now > 0 ? (next - now) / now : 1
       out.push({ category, keywords: list, now, next, growth: now > 0 ? growth : 0, peakM, peakV: sum(peakM), status, score: next * (1 + Math.max(-0.5, Math.min(1, growth))), perStore })
@@ -289,6 +293,7 @@ export default function SeasonBoardPage() {
       <PeakAlerts data={visits.data} market={country} />
       {msg && <Notice tone="success">{msg}</Notice>}
       {error && <Notice tone="error">Could not load Seasons: {error}.</Notice>}
+      {catalog && (!catalog.loaded || stores.some((s) => catalog.missing.includes(s))) && <Notice tone="warning">{missingSalesText(catalog.missing.filter((s) => stores.includes(s)).map(storeLabel), "how many products to add is not shown for now")}</Notice>}
 
       {fromTrends && (
         <More label="The search numbers are estimates: how they're worked out" className="mb-4">
@@ -368,11 +373,11 @@ export default function SeasonBoardPage() {
                           <td className={`${TD} tabular-nums`}><span className="inline-block h-1.5 rounded-full mr-2 align-middle" style={{ width: `${Math.max(4, c.priority * 0.6)}px`, background: "#64b5ff" }} />{c.priority}</td>
                           <td className={`${TD} text-right tabular-nums`}>{k(c.now)} → <b>{k(c.next)}</b><div className="text-[10.5px]" style={{ color: c.growth >= 0 ? "var(--green)" : "#ff453a" }}>{c.growth >= 0 ? "+" : ""}{Math.round(c.growth * 100)}%</div></td>
                           <td className={`${TD} text-right tabular-nums`}>{MONTHS[c.peakM]} · {k(c.peakV)}</td>
-                          <td className={TD}><span className="flex flex-wrap gap-1">{c.perStore.map((p) => <Badge key={p.store} tone={p.add === 0 ? "grey" : p.add >= 20 ? "green" : "amber"} title={`${p.why} · ${p.live} live`}>{storeLabel(p.store)}: {p.add ? `+${p.add}` : "stop"}</Badge>)}</span></td>
+                          <td className={TD}><span className="flex flex-wrap gap-1">{c.perStore.map((p) => <Badge key={p.store} tone={p.add === 0 ? "grey" : p.add >= 20 ? "green" : "amber"} title={`${p.why} · ${p.live} live`}>{storeLabel(p.store)}: {p.wait ? "…" : p.add ? `+${p.add}` : "stop"}</Badge>)}</span></td>
                         </tr>
                         {openCat === c.category && (
                           <tr><td colSpan={5} className="px-3 pb-3 text-[11.5px] whitespace-normal" style={{ color: "var(--text-muted)" }}>
-                            {c.perStore.map((p) => <div key={p.store}>{storeLabel(p.store)}: {p.live} live · {p.tested} tested (€10+ spend, last 30 days) · {p.winners} winners → {p.why}</div>)}
+                            {c.perStore.map((p) => <div key={p.store}>{storeLabel(p.store)}: {p.live} live{p.wait ? "" : ` · ${p.tested} tested (€10+ spend, last 30 days) · ${p.winners} winners`} → {p.why}</div>)}
                             <div className="mt-1">Keywords: {c.keywords.slice(0, 12).map((r) => r.keyword).join(", ")}{c.keywords.length > 12 ? "…" : ""}</div>
                             <div className="mt-2 flex flex-wrap gap-2">{c.perStore.filter((p) => p.add > 0).map((p) => <Button key={p.store} size="sm" variant="primary" href={`/opportunities?plan=${encodeURIComponent(p.store)}&category=${encodeURIComponent(c.category)}`}>Pick {c.category.toLowerCase()} for {p.store} on Product Ideas</Button>)}{/* one place: Product Importer is in the step bar (owner, 17 Dec 2026) */}</div>
                           </td></tr>

@@ -11,6 +11,7 @@ import {
   isCounterfeit, blocksShopping, accountWideCodes, ACCOUNT_FIX, onlyLiveProducts, disapprovedProducts, replaceVariantImage, variantImage, productStatuses, accessScopes, requestChanges, howToFix, feedRoom, logFeedChange, type GmcSettings,
 } from "@/lib/gmc-health"
 import { productStats30d, storeUnits30d } from "@/lib/gmc-health-stats"
+import { packIssues } from "@/lib/gmc-issues"
 import { analyseOverlay, analyseOverlayData, generateProductPhoto } from "@/lib/gmc-image-fix"
 
 export const dynamic = "force-dynamic"
@@ -46,20 +47,6 @@ async function selectAll(table: string, build: (q: any) => any, max = 10000, col
 
 // Only the columns GMC Health uses (contexts for the Shopping filter only, not sent to the page)
 const ISSUE_COLUMNS = "store,offer_id,issue_code,product_id,variant_id,title,description,detail,resolution,attribute,countries,documentation,first_seen,contexts"
-const NOTE_FIELDS = ["fix", "resolution", "documentation", "detail"] as const
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function slimIssues(rows: any[]) {
-  const issue_notes: Record<string, Record<string, unknown>> = {}
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const issues = rows.map(({ contexts, ...r }) => {
-    const k = `${r.store}|${r.issue_code}`
-    const note = (issue_notes[k] ||= Object.fromEntries(NOTE_FIELDS.map((f) => [f, r[f] ?? null])))
-    for (const f of NOTE_FIELDS) if ((r[f] ?? null) === note[f]) delete r[f] // a different text stays on the row itself
-    return r
-  })
-  return { issues, issue_notes }
-}
-
 interface PriceRow {
   store: string; offer_id: string; product_id: string | null; variant_id: string | null; title: string | null
   price: number; suggested_price: number; currency: string; clicks: number | null; conversions: number | null
@@ -118,6 +105,13 @@ export async function GET(req: NextRequest) {
       const usage = await Promise.all(settings.map(async (s) => ({ store: s.store, limit: dailyLimit(s), hard_limit: hardLimit(s), max_drafts: s.max_drafts_per_day, ...(await usageToday(s.store)) })))
       return NextResponse.json({ today, stores: usage })
     }
+    // Google's price suggestions and the change log come on their own, after the page is there (2.9 MB of the 6.8 MB)
+    const part = req.nextUrl.searchParams.get("part")
+    if (part === "price") {
+      const price = await buildPriceRows(settings, req.nextUrl.origin, req.headers.get("cookie") || "")
+      return NextResponse.json({ price_rows: price.rows, price_error: price.error })
+    }
+    if (part === "log") return NextResponse.json({ changes: await selectAll("feed_changes", (q) => q.gte("planned_for", daysAgo(14)).order("created_at", { ascending: false }), 2000) })
     const [issues, changes, queued] = await Promise.all([
       // Kept 2 minutes in memory (the page reloads every few minutes; 9,000+ full rows each time was most of the Supabase egress, 15 Dec 2026)
       memo("gmc-health-issues", 120_000, () => selectAll("gmc_issues", (q) => q.is("resolved_on", null).eq("severity", "DISAPPROVED").not("issue_code", "like", "pending%").order("first_seen"), 10000, ISSUE_COLUMNS)).then((r) => onlyLiveProducts(r.filter(blocksShopping))),
@@ -174,10 +168,6 @@ export async function GET(req: NextRequest) {
       return { ...c, shopify_status: statuses[`${c.store}|${c.product_id}`] || null, draft: log ? { status: log.status, planned_for: log.planned_for } : null, stats: stats[`${c.store}|${c.product_id}`] || null }
     })
 
-    const origin = req.nextUrl.origin
-    const price = await buildPriceRows(settings, origin, req.headers.get("cookie") || "")
-      .catch((e) => ({ rows: [] as PriceRow[], error: e instanceof Error ? e.message : String(e) }))
-
     const scopes = await cachedScopes().catch(() => ({} as Record<string, boolean>))
 
     return NextResponse.json({
@@ -185,13 +175,13 @@ export async function GET(req: NextRequest) {
       service_account: serviceAccountEmail(),
       today, monday: mondayOf(today),
       stores: stores.map((s) => ({ ...s, write_products: scopes[s.store] ?? null, first_sync: firstSync[s.store] || null })),
-      // Google's texts and our fix are the same for every row of one store + issue: sent once in issue_notes (the page puts
-      // them back on each row). Helen Downey's account rejection alone is 9,000+ rows: ~11 MB per load before, 15 Dec 2026.
-      ...slimIssues(issues.map((i) => ({ ...i, account: acct.has(`${i.store}|${i.issue_code}`), fix: acct.has(`${i.store}|${i.issue_code}`) ? ACCOUNT_FIX : howToFix(i.issue_code, i.description), counterfeit: isCounterfeit(i), stats: i.product_id ? stats[`${i.store}|${i.product_id}`] || null : null }))),
+      issues: packIssues(issues.map((i) => ({ ...i, account: acct.has(`${i.store}|${i.issue_code}`), fix: acct.has(`${i.store}|${i.issue_code}`) ? ACCOUNT_FIX : howToFix(i.issue_code, i.description), counterfeit: isCounterfeit(i), stats: i.product_id ? stats[`${i.store}|${i.product_id}`] || null : null }))),
       stats_error: statsError,
       counterfeit, status_error: statusError,
-      price_rows: price.rows, price_error: price.error,
-      changes,
+      // Of the change log only what the lists need: how many, and which products already have a draft, photo or price change
+      change_counts: Object.fromEntries(GMC_STORES.map((s) => [s, changes.filter((c) => c.store === s).length])),
+      change_marks: changes.filter((c) => ["draft", "image", "price"].includes(c.kind) && (c.status === "queued" || c.status === "applied"))
+        .map((c) => ({ store: c.store, product_id: c.product_id, kind: c.kind, status: c.status, planned_for: c.planned_for, applied_at: c.applied_at, new_value: c.kind === "image" ? c.new_value : null })),
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

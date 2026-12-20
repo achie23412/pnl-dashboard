@@ -13,6 +13,7 @@ import { productHref } from "@/components/ProductLink"
 import { FilterBar, PillSelect } from "@/components/PillSelect"
 import { SelectionBar, More } from "@/components/Section"
 import { SlidingTabs } from "@/components/motion"
+import { unpackIssues } from "@/lib/gmc-issues"
 
 interface Stats { spend: number; units: number; revenue_eur: number }
 interface StoreRow {
@@ -44,8 +45,10 @@ interface Change {
 interface Data {
   configured: boolean; service_account: string | null; today: string; monday: string
   stores: StoreRow[]; issues: Issue[]; stats_error: string | null; counterfeit: Counterfeit[]; status_error: string | null
-  price_rows: PriceRow[]; price_error: string | null; changes: Change[]
+  change_counts: Record<string, number>; change_marks: Pick<Change, "store" | "product_id" | "kind" | "status" | "planned_for" | "applied_at" | "new_value">[]
 }
+// These two come after the page itself: prices right behind it (their tab shows a count), the log when its tab opens
+interface Prices { price_rows: PriceRow[]; price_error: string | null }
 
 const box = { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)" }
 const SYM: Record<string, string> = { EUR: "€", GBP: "£", USD: "$", AUD: "A$" }
@@ -105,24 +108,37 @@ export default function GmcHealthPage() {
   const [selPrice, setSelPrice] = useState<Record<string, boolean>>({})
   const [priceFilter, setPriceFilter] = useState<"all" | "ok" | "blocked" | "no_cogs">("all")
 
+  const [priceData, setPriceData] = useState<Prices | null>(null)
+  const [log, setLog] = useState<Change[] | null>(null)
+  const [partErr, setPartErr] = useState<Partial<Record<"price" | "log", string>>>({})
+  const part = useCallback(async <T,>(name: "price" | "log", put: (j: T) => void) => {
+    try {
+      const r = await fetch(`/api/gmc-health?part=${name}`, { cache: "no-store" })
+      const j = await r.json()
+      if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
+      put(j)
+      setPartErr((m) => ({ ...m, [name]: undefined }))
+    } catch (e) { setPartErr((m) => ({ ...m, [name]: e instanceof Error ? e.message : String(e) })) }
+  }, [])
+  const loadPrices = useCallback(() => part<Prices>("price", setPriceData), [part])
+  const loadLog = useCallback(() => part<{ changes: Change[] }>("log", (j) => setLog(j.changes)), [part])
+
   const load = useCallback(async (silent = false) => {
     if (!silent) setErr(null)
     try {
       const r = await fetch("/api/gmc-health", { cache: "no-store" })
       const j = await r.json()
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
-      // Shared texts per store + issue come once (issue_notes); a row's own value wins
-      const notes = (j.issue_notes || {}) as Record<string, Partial<Issue>>
-      if (Array.isArray(j.issues)) j.issues = (j.issues as Issue[]).map((i) => ({ ...notes[`${i.store}|${i.issue_code}`], ...i }))
-      setData(j)
+      setData({ ...j, issues: unpackIssues<Issue>(j.issues) })
       if (silent) setErr(null)
       const seeded = Object.fromEntries((j.stores as StoreRow[]).map((s) => [s.store, s.merchant_id || ""]))
       // Live reload: keep merchant IDs the user may be typing; only add stores that are new.
       setIds((prev) => (silent ? { ...seeded, ...prev } : seeded))
     } catch (e) { if (!silent) setErr(e instanceof Error ? e.message : String(e)) }
   }, [])
-  useEffect(() => { load(); fetch("/api/auth/me").then((r) => r.json()).then((j) => setRole(j.role)).catch(() => {}) }, [load])
-  useLiveReload(() => load(true))
+  useEffect(() => { load().then(loadPrices); fetch("/api/auth/me").then((r) => r.json()).then((j) => setRole(j.role)).catch(() => {}) }, [load, loadPrices])
+  useEffect(() => { if (tab === "log") loadLog() }, [tab, loadLog])
+  useLiveReload(() => Promise.all([load(true), tab === "price" ? loadPrices() : null, tab === "log" ? loadLog() : null]))
   const owner = role === "owner"
 
   const post = async (key: string, body: unknown, done?: (j: Record<string, unknown>) => string) => {
@@ -132,7 +148,7 @@ export default function GmcHealthPage() {
       const j = await r.json().catch(() => ({}))
       if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`)
       if (done) setMsg({ tone: "success", text: done(j) })
-      await load()
+      await Promise.all([load(), tab === "price" ? loadPrices() : null, tab === "log" ? loadLog() : null])
       window.dispatchEvent(new Event("pnl-refreshed")) // sidebar "All stores" card reloads too
     } catch (e) { setMsg({ tone: "error", text: e instanceof Error ? e.message : String(e) }) }
     setBusy(null)
@@ -250,7 +266,7 @@ export default function GmcHealthPage() {
   // Coach Kevin: disapproved + 0 sales (30 days) → draft, never delete. Has sales → fix the photo.
   // The server re-reads all Shopify orders before drafting; unknown sales never count as 0.
   const zeroSales = (r: Issue) => !r.account && !!data && !data.stats_error && (r.stats?.units ?? 0) === 0
-  const draftLog = (r: Issue) => (data?.changes || []).find((c) => c.kind === "draft" && c.store === r.store && c.product_id === r.product_id && (c.status === "queued" || c.status === "applied"))
+  const draftLog = (r: Issue) => (data?.change_marks || []).find((c) => c.kind === "draft" && c.store === r.store && c.product_id === r.product_id && (c.status === "queued" || c.status === "applied"))
   const draftZero = (rows: Issue[]) => {
     const seen: Record<string, 1> = {}
     const items = rows.filter((r) => r.product_id && zeroSales(r) && !draftLog(r)).filter((r) => {
@@ -265,7 +281,7 @@ export default function GmcHealthPage() {
   }
 
   // Photo already replaced from here: wait for Google instead of uploading again
-  const photoDone = (r: Issue) => (r.variant_id ? (data?.changes || []).find((c) => c.kind === "image" && c.status === "applied" && c.store === r.store && (c.new_value || "").split(/[^\d]+/).indexOf(r.variant_id as string) > 1) : undefined)
+  const photoDone = (r: Issue) => (r.variant_id ? (data?.change_marks || []).find((c) => c.kind === "image" && c.status === "applied" && c.store === r.store && (c.new_value || "").split(/[^\d]+/).indexOf(r.variant_id as string) > 1) : undefined)
 
   // Deep link from other pages: /gmc-health?product=<Shopify product id>
   const [productFilter, setProductFilter] = useState<string | null>(null)
@@ -286,8 +302,8 @@ export default function GmcHealthPage() {
   // Same unit as the sidebar card: one product = one Shopify product, however many variants are hit
   const disapprovedProducts = new Set(issues.map((i) => `${i.store}|${i.product_id || i.offer_id}`)).size
   const counterfeit = inStore(data?.counterfeit || [])
-  const prices = inStore(data?.price_rows || []).filter((p) => priceFilter === "all" || p.status === priceFilter)
-  const changes = inStore(data?.changes || [])
+  const prices = inStore(priceData?.price_rows || []).filter((p) => priceFilter === "all" || p.status === priceFilter)
+  const changes = inStore(log || [])
   const draftable = (c: Counterfeit) => c.shopify_status === "active" && !c.draft
 
   const stores = data?.stores || []
@@ -361,8 +377,8 @@ export default function GmcHealthPage() {
             <SlidingTabs label="GMC Health" value={tab} onChange={setTab} tabs={[
               { value: "disapproved", label: "Disapproved", count: disapprovedProducts, title: `${disapprovedProducts} products, ${issues.length.toLocaleString("en-GB")} variants` },
               { value: "draft", label: "Draft now", count: counterfeit.filter(draftable).length },
-              { value: "price", label: "Price suggestions", count: inStore(data.price_rows).filter((p) => p.status === "ok").length, title: "Prices that are OK to apply" },
-              { value: "log", label: "Change log", count: changes.length },
+              { value: "price", label: "Price suggestions", count: priceData ? inStore(priceData.price_rows).filter((p) => p.status === "ok").length : undefined, title: "Prices that are OK to apply" },
+              { value: "log", label: "Change log", count: Object.entries(data.change_counts).reduce((a, [s, n]) => a + (storeFilter === "all" || storeFilter === s ? n : 0), 0) },
             ]} />
           </div>
           {/* Filter row (owner, 17 Dec 2026: filters in one row above the list). Per store (owner, 11 Dec 2026: "able
@@ -602,8 +618,8 @@ export default function GmcHealthPage() {
 
           {tab === "price" && (
             <Panel title="Google's lower-price suggestions" sub={`Only OK to apply when COG% (supplier cost as % of price) stays at or below the store's max with the new price (${stores.map((s) => `${short(s.store)} ${s.max_cog_pct}%`).join(", ")}). COGS come from the 90-day product catalog, converted to the price's currency at today's ECB rate. Prices include VAT, like the other pages.`} pad={false}>
-              {data.price_error && <div className="px-4 pb-2"><Notice tone="warning">{data.price_error}</Notice></div>}
-              {prices.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>No lower-price suggestions{priceFilter !== "all" ? " in this filter" : ""}. Google only gives them for products with enough clicks.</div> : (
+              {(priceData?.price_error || partErr.price) && <div className="px-4 pb-2"><Notice tone="warning">{priceData?.price_error || `The price suggestions couldn't be loaded: ${partErr.price}`}</Notice></div>}
+              {!priceData ? (partErr.price ? null : <div className="px-4 pb-4 text-[12.5px] loading-pulse" style={{ color: "var(--text-muted)" }}>Loading price suggestions…</div>) : prices.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>No lower-price suggestions{priceFilter !== "all" ? " in this filter" : ""}. Google only gives them for products with enough clicks.</div> : (
                 <>
                   {/* One selection bar above the list (owner, 17 Dec 2026: every button in the same place) */}
                   {owner && (
@@ -630,7 +646,7 @@ export default function GmcHealthPage() {
                       <tbody>
                         {prices.slice(0, shown("prices")).map((p) => {
                           const k = `${p.store}|${p.offer_id}`
-                          const logged = data.changes.find((c) => c.kind === "price" && c.store === p.store && c.product_id === p.product_id && (c.status === "queued" || c.status === "applied"))
+                          const logged = data.change_marks.find((c) => c.kind === "price" && c.store === p.store && c.product_id === p.product_id && (c.status === "queued" || c.status === "applied"))
                           return (
                             <tr key={k} className="row-hover" style={ROW_BORDER}>
                               <td className={TD}>{owner && p.status === "ok" && p.variant_id && !logged && <input type="checkbox" checked={!!selPrice[k]} onChange={(e) => setSelPrice({ ...selPrice, [k]: e.target.checked })} />}</td>
@@ -660,7 +676,8 @@ export default function GmcHealthPage() {
 
           {tab === "log" && (
             <Panel title="Feed change log (last 14 days)" sub="Every price, title, draft and publish change made from the dashboard. Queued = over the daily limit. It runs the next morning." pad={false}>
-              {changes.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>No changes yet.</div> : (
+              {partErr.log && <div className="px-4 pb-2"><Notice tone="warning">The change log couldn&apos;t be loaded: {partErr.log}</Notice></div>}
+              {!log ? (partErr.log ? null : <div className="px-4 pb-4 text-[12.5px] loading-pulse" style={{ color: "var(--text-muted)" }}>Loading the change log…</div>) : changes.length === 0 ? <div className="px-4 pb-4 text-[12.5px]" style={{ color: "var(--text-muted)" }}>No changes yet.</div> : (
                 <div className="overflow-x-auto">
                   <table className="w-full table-tight">
                     <thead><tr style={{ color: "var(--text-dim)" }}>

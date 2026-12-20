@@ -1,6 +1,7 @@
 // GET → { auto: AutoTodo & {done} } — what the dashboard pages flag, as to-dos.
 // Reuses the pages' own data routes (same rules as the pages), with the caller's login cookie.
 // The slow ones (ShipGoods, Shopify disputes, CommsLayer) are kept 10 minutes per server.
+import { unpackIssues, type PackedIssues } from "@/lib/gmc-issues"
 import { checkRefunds } from "@/lib/refund-control"
 import { NextRequest, NextResponse } from "next/server"
 import { checkChannels } from "@/lib/slack-channels"
@@ -71,7 +72,7 @@ export async function GET(req: NextRequest) {
     pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000),
     pageData<{ disputes: IssueInput["disputes"] }>(origin, cookie, "/api/disputes", 45000),
     pageData<{ rows?: IssueInput["inbox"] }>(origin, cookie, "/api/inbox", 20000),
-    pageData<{ issues?: IssueInput["gmcIssues"] }>(origin, cookie, "/api/gmc-health", 45000),
+    pageData<{ issues?: PackedIssues }>(origin, cookie, "/api/gmc-health", 45000),
     pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000),
     pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000),
     pageData<NonNullable<IssueInput["usadrop"]>>(origin, cookie, `/api/usadrop-cogs?from=${daysAgo(14)}`, 40000),
@@ -104,7 +105,7 @@ export async function GET(req: NextRequest) {
     disputes: disputes?.disputes || null,
     inbox: inbox?.rows || null,
     qualityFlags: qualityFlags.data || [],
-    gmcIssues: gmc?.issues || null,
+    gmcIssues: gmc?.issues ? unpackIssues<NonNullable<IssueInput["gmcIssues"]>[number]>(gmc.issues) : null,
     priceSuggestions: suggestions?.suggestions || null,
     priceLadders: ladders?.ladders || null,
     usadrop: usadrop?.missing ? usadrop : null,
