@@ -86,3 +86,16 @@ export async function checkLadder(ladder: LadderRow, logs: LogRow[], units: Unit
   if (-change < maxDrop) return { ...out, change_pct: change, status: "ready", reason: `Orders dropped ${-change}% (less than ${maxDrop}%): ${txt}. Ready for the next step.` }
   return { ...out, change_pct: change, status: "wait", reason: `Orders dropped ${-change}% (${maxDrop}% or more): ${txt}. Hold this price.` }
 }
+
+// The USAdrop price a ladder steps on: by the live product's id, else by its title (norm = compare-at's normTitle)
+type Quote = { store: string; product_id: string; title: string | null; price_usd: number }
+export function ladderQuote<Q extends Quote>(rows: Q[], store: string, productId: string | null | undefined, name: string, norm: (t: string) => string): Q | undefined {
+  return (productId ? rows.find((r) => r.store === store && r.product_id === productId && r.price_usd > 0) : undefined)
+    ?? rows.find((r) => r.store === store && r.price_usd > 0 && norm(r.title || "") === norm(name))
+}
+// A Google ladder that can't step until USAdrop quotes the product: no USAdrop price, and no competitor price to go to.
+// Its product gets the …4.95/…9.95 price-ending fix in the meantime (owner, 21 Dec 2026: "Add these 4").
+export function waitsForQuote(l: { store: string; product_name: string }, productId: string, rows: Quote[], competitor: { store: string; title: string | null }[], norm: (t: string) => string): boolean {
+  return !!productId && !ladderQuote(rows, l.store, productId, l.product_name, norm) &&
+    !competitor.some((c) => c.store === l.store && norm(c.title || "") === norm(l.product_name))
+}

@@ -8,6 +8,7 @@ import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
 import { loadUsadropPrices, type UsadropPrice } from "@/lib/usadrop-prices"
 import { loadSlackCosts, type SlackCost } from "@/lib/slack-costs"
+import { waitsForQuote } from "@/lib/price-ladder-check"
 
 export const maxDuration = 60
 
@@ -626,11 +627,17 @@ export async function GET(req: NextRequest) {
     // which ends the ladder).
     const { data: activeLadders } = await sb.from("price_ladders").select("product_name, store").eq("status", "active")
     if (activeLadders?.length) {
+      // A ladder waiting for a USAdrop price doesn't step, so its product does get the price-ending fix (owner, 21 Dec
+      // 2026: "Add these 4"); applying it ends that ladder, and the 28-32% rule takes over once USAdrop quotes it.
+      // Prices or competitor prices not read = no exception: a ladder that does step is never crossed.
+      const [quotes, comp] = await Promise.all([loadUsadropPrices(), sb.from("competitor_price_targets").select("store, title")])
+      const waits = (l: { product_name: string; store: string }, s: PriceSuggestion) => !quotes.error && !comp.error &&
+        waitsForQuote(l, String(s.product_ids?.[0] || ""), quotes.rows, (comp.data || []) as { store: string; title: string | null }[], normTitle)
       const climbing = new Set(activeLadders.map((l) => `${l.product_name}::${l.store}`))
       for (let i = suggestions.length - 1; i >= 0; i--) {
         if ((suggestions[i].rule_id === "under_market" || suggestions[i].rule_id === "cogs_target") && climbing.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
         // Price ending: its next ladder step ends on 4.95/9.95 (the live title can be the GMC SEO name of the ladder's)
-        else if (suggestions[i].rule_id === "price_ending" && activeLadders.some((l) => l.store === suggestions[i].store && (normTitle(l.product_name) === normTitle(suggestions[i].product_name) || shortName(l.product_name) === shortName(suggestions[i].product_name)))) suggestions.splice(i, 1)
+        else if (suggestions[i].rule_id === "price_ending" && activeLadders.some((l) => l.store === suggestions[i].store && (normTitle(l.product_name) === normTitle(suggestions[i].product_name) || shortName(l.product_name) === shortName(suggestions[i].product_name)) && !waits(l, suggestions[i]))) suggestions.splice(i, 1)
       }
     }
 

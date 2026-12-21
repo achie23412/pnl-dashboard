@@ -18,6 +18,7 @@ import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
+import { ladderQuote } from "@/lib/price-ladder-check"
 import { cogsPrice, cogsPctOf, evenSteps, gridPrice, inCogsBand, onGrid } from "@/lib/sale-cap"
 
 type LadderRow = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string; target_price?: number | null }
@@ -49,8 +50,7 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
     const storeLive = liveMap.get(store)
     if (!storeLive || !storeLive.size) { notes.set(l.id, { hold: "Live prices could not be read from Shopify: tried again on the next run" }); continue }
     const hit = storeLive.get(normTitle(l.product_name))
-    const row = (hit?.id ? rows.find((r) => r.store === store && r.product_id === hit.id && r.price_usd > 0) : undefined)
-      ?? rows.find((r) => r.store === store && r.price_usd > 0 && normTitle(r.title || "") === normTitle(l.product_name))
+    const row = ladderQuote(rows, store, hit?.id, l.product_name, normTitle)
     const usd = row?.price_usd
     if (!(usd && usd > 0)) {
       if (competitor.has(`${store}|${normTitle(l.product_name)}`)) {
