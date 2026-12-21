@@ -16,7 +16,9 @@ async function run(req: NextRequest) {
   try {
     const price = await runPriceSlack()
     const cases = await runCasesFull(req.nextUrl.origin, { authorization: `Bearer ${process.env.CRON_SECRET}` })
-    return NextResponse.json({ price, cases })
+    // The address checks' own line one level down, so a failed check shows on Automations (cron-step-error.ts)
+    const address = cases.address as { check?: { error?: string }; error?: string } | undefined
+    return NextResponse.json({ price, cases, address_check: address?.check || (address?.error ? { error: address.error } : null) })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }

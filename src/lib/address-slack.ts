@@ -140,9 +140,15 @@ const ADDR_Q = `query($q: String!, $after: String) {
 type AddrNode = { name: string; createdAt: string; test: boolean; cancelledAt: string | null; displayFulfillmentStatus: string | null; shippingAddress: { validationResultSummary: string | null } | null }
 type AddrPage = { orders: { nodes: AddrNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }
 
-export async function shopifyAddressErrors(sw: UsadropSwitch): Promise<{ orders: SCOrder[]; errors: string[] }> {
+// What Shopify's address check said about each store's USAdrop orders of the last 14 days (owner, 21 Dec 2026: no ADDRESS
+// PROBLEM for the Google stores since ShipGoods stopped importing their orders, and no way to see whether this check
+// worked). summary = Shopify's validationResultSummary; "none" = Shopify didn't check that address. open = not shipped yet.
+export type AddressCheckStore = { orders: number; open: number; error: number; warning: number; no_issues: number; none: number; error_open: string[]; warning_open: string[] }
+
+export async function shopifyAddressErrors(sw: UsadropSwitch): Promise<{ orders: SCOrder[]; errors: string[]; stats: Record<string, AddressCheckStore> }> {
   const orders: SCOrder[] = []
   const errors: string[] = []
+  const stats: Record<string, AddressCheckStore> = {}
   const since = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10)
   for (const store of Object.keys(sw)) {
     const cfg = SHOPIFY_STORES[store]
@@ -154,9 +160,19 @@ export async function shopifyAddressErrors(sw: UsadropSwitch): Promise<{ orders:
       for (let page = 0; page < 20; page++) {
         const j: AddrPage = await gql<AddrPage>(cfg.domain, token, ADDR_Q, { q: `created_at:>=${since}`, after })
         for (const o of j.orders.nodes) {
-          if (o.test || o.cancelledAt || o.shippingAddress?.validationResultSummary !== "ERROR") continue
-          if (!/UNFULFILLED|ON_HOLD|SCHEDULED|IN_PROGRESS|OPEN/i.test(String(o.displayFulfillmentStatus))) continue
-          if (!isUsadropOrderNo(sw, store, o.name)) continue
+          if (o.test || o.cancelledAt || !isUsadropOrderNo(sw, store, o.name)) continue
+          const st = (stats[store] ||= { orders: 0, open: 0, error: 0, warning: 0, no_issues: 0, none: 0, error_open: [], warning_open: [] })
+          const summary = o.shippingAddress?.validationResultSummary || null
+          const open = /UNFULFILLED|ON_HOLD|SCHEDULED|IN_PROGRESS|OPEN/i.test(String(o.displayFulfillmentStatus))
+          st.orders++
+          if (open) st.open++
+          if (summary === "ERROR") st.error++
+          else if (summary === "WARNING") st.warning++
+          else if (summary === "NO_ISSUES") st.no_issues++
+          else st.none++
+          if (open && summary === "WARNING" && st.warning_open.length < 20) st.warning_open.push(o.name)
+          if (summary !== "ERROR" || !open) continue
+          if (st.error_open.length < 20) st.error_open.push(o.name)
           orders.push({ order_number: o.name.replace(/^#/, ""), store, status: "address_error", problem: "Shopify's address check: the address is very likely invalid", age_hours: (Date.now() - Date.parse(o.createdAt)) / 3600000, created_at: o.createdAt })
         }
         if (!j.orders.pageInfo.hasNextPage) break
@@ -166,7 +182,7 @@ export async function shopifyAddressErrors(sw: UsadropSwitch): Promise<{ orders:
       errors.push(`${store}: ${e instanceof Error ? e.message : String(e)}`)
     }
   }
-  return { orders, errors }
+  return { orders, errors, stats }
 }
 
 export async function runShopifyAddressSlack(): Promise<{ posted: number; orders: number; found: number; errors: string[] }> {

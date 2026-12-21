@@ -10,7 +10,7 @@ import { SHOPIFY_STORES, STOPPED_STORES, SG_QUOTE_SHEET_ID, SG_QUOTE_SHEET_GID }
 import { QUOTE_SHEET_ID } from "./usadrop-quote-sheet"
 import { loadUsadropSwitch, isUsadropOrderNo, type UsadropSwitch } from "./usadrop-switch"
 import { openOrderIssues, type OpenOrder } from "./tracking-slack"
-import { shopifyAddressErrors } from "./address-slack"
+import { shopifyAddressErrors, type AddressCheckStore } from "./address-slack"
 import { reasonLabel } from "./cs-log"
 import { IMPORTED_BY } from "./refund-import"
 import { findAboveAgreed, titleKey } from "./usadrop-agreed"
@@ -179,19 +179,21 @@ async function closeIfGone(c: Case): Promise<number> {
 // ======================= W3: address errors =======================
 type SCOrder = { order_number: string; store: string; status: string; problem?: string | null; created_at?: string }
 
-export async function syncAddressCases(origin: string, headers: Record<string, string>): Promise<{ opened: number; closed: number; errors: string[] }> {
+export async function syncAddressCases(origin: string, headers: Record<string, string>): Promise<{ opened: number; closed: number; errors: string[]; check: AddressCheck }> {
   const errors: string[] = []
   const sw = await loadUsadropSwitch()
   const found: SCOrder[] = []
+  let feedError: string | null = null
   // ShipGoods' feed (status address_error)
   try {
     const res = await fetch(`${origin}/api/supply-chain`, { headers, cache: "no-store" })
     const j = await res.json().catch(() => null)
     if (!res.ok || !j) throw new Error(j?.error || `supply-chain HTTP ${res.status}`)
     found.push(...((j.orders || []) as SCOrder[]).filter((o) => o.status === "address_error" && o.order_number))
-  } catch (e) { errors.push(`ShipGoods feed: ${e instanceof Error ? e.message : String(e)}`) }
+  } catch (e) { feedError = `ShipGoods feed: ${e instanceof Error ? e.message : String(e)}`; errors.push(feedError) }
+  const feedFound = found.length
   // Shopify's own address check (USAdrop orders; USAdrop has no feed)
-  const sa = await shopifyAddressErrors(sw).catch((e) => ({ orders: [] as SCOrder[], errors: [String(e)] }))
+  const sa = await shopifyAddressErrors(sw).catch((e) => ({ orders: [] as SCOrder[], errors: [String(e)], stats: {} as Record<string, AddressCheckStore> }))
   found.push(...sa.orders)
   errors.push(...sa.errors)
 
@@ -253,8 +255,15 @@ export async function syncAddressCases(origin: string, headers: Record<string, s
       if (!gotAddress && days >= 5 && c.status !== "waiting_cs") await patchCase(c, { status: "waiting_cs", note: "day 5: no answer from the customer, refund and cancel" })
     } catch (e) { errors.push(`${c.title}: ${e instanceof Error ? e.message : String(e)}`) }
   }
-  return { opened, closed, errors }
+  // What both address checks saw this run (owner, 21 Dec 2026): saved for Supplier Cases, and a failed check is an error
+  // on Automations (the 2-hourly price-deductions run lifts check.error to its top level)
+  const fails = [feedError, ...sa.errors.map((e) => `Shopify's address check: ${e}`)].filter(Boolean) as string[]
+  const check: AddressCheck = { at: new Date().toISOString(), shipgoods_feed: feedFound, shopify: sa.stats, opened, ...(fails.length ? { error: fails.join("; ").slice(0, 400) } : {}) }
+  await getServiceClient().from("sync_status").upsert({ key: ADDRESS_CHECK_KEY, ran_at: check.at, ok: !check.error, result: check }, { onConflict: "key" }).then(() => undefined, () => undefined)
+  return { opened, closed, errors, check }
 }
+export const ADDRESS_CHECK_KEY = "address-check"
+export type AddressCheck = { at: string; shipgoods_feed: number; shopify: Record<string, AddressCheckStore>; opened: number; error?: string }
 
 // ======================= CS log: W4 (out of stock), W6, W7, shipping problems =======================
 const SINCE = "2026-12-13T00:00:00Z" // rows logged before this are not posted

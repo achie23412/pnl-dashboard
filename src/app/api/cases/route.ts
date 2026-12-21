@@ -7,7 +7,7 @@ import { slackPaused, setSlackPaused } from "@/lib/coach-report"
 import { getCaseById, patchCase, openCase, loadHolidays, saveHolidays, scorecard, isOrderKind, SUPPLIER_NAME, CLOSED, STATUS_LABEL, type Case, type Supplier } from "@/lib/slack-cases"
 import { stopOrder } from "@/lib/slack-lists"
 import { saveAgreed, handleFromLink } from "@/lib/usadrop-agreed"
-import { shopOrder, adminUrl, brand } from "@/lib/case-sources"
+import { shopOrder, adminUrl, brand, ADDRESS_CHECK_KEY } from "@/lib/case-sources"
 import { announce, addHoliday } from "@/lib/case-more"
 import { pushAll } from "@/lib/case-run"
 import { loadUsadropSwitch, isUsadropOrderNo } from "@/lib/usadrop-switch"
@@ -44,6 +44,8 @@ export async function GET() {
     scorecard: role === "cs" ? [] : await scorecard(30).catch(() => []),
     holidays: await loadHolidays(),
     labels: STATUS_LABEL,
+    // What the address checks saw on the last 2-hourly run (owner, 21 Dec 2026)
+    address_check: (await db.from("sync_status").select("result").eq("key", ADDRESS_CHECK_KEY).maybeSingle()).data?.result ?? null,
   })
 }
 
