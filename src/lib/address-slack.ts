@@ -10,7 +10,8 @@
 //  - ShipGoods' supply-chain feed (status address_error) → by order number, mostly #address-errors
 //  - Shopify's own address check (Order.shippingAddress.validationResultSummary = ERROR, "very likely to contain
 //    invalid information") for USAdrop orders (switched stores, order number from the switch on) that haven't shipped
-//    → #usadrop-address-errors. USAdrop has no address-error feed. WARNING ("might contain") is not posted.
+//    → #usadrop-address-errors. USAdrop has no address-error feed. WARNING ("might contain") too, since 21 Dec 2026
+//    (owner: "Yes, post warnings"), with its own Problem line so the chat can tell the two apart.
 // Same claim key for both, so an order is posted once whichever source sees it first.
 import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
@@ -170,10 +171,11 @@ export async function shopifyAddressErrors(sw: UsadropSwitch): Promise<{ orders:
           else if (summary === "WARNING") st.warning++
           else if (summary === "NO_ISSUES") st.no_issues++
           else st.none++
-          if (open && summary === "WARNING" && st.warning_open.length < 20) st.warning_open.push(o.name)
-          if (summary !== "ERROR" || !open) continue
-          if (st.error_open.length < 20) st.error_open.push(o.name)
-          orders.push({ order_number: o.name.replace(/^#/, ""), store, status: "address_error", problem: "Shopify's address check: the address is very likely invalid", age_hours: (Date.now() - Date.parse(o.createdAt)) / 3600000, created_at: o.createdAt })
+          if (!open || (summary !== "ERROR" && summary !== "WARNING")) continue
+          const list = summary === "ERROR" ? st.error_open : st.warning_open
+          if (list.length < 20) list.push(o.name)
+          const problem = summary === "ERROR" ? "Shopify's address check: the address is very likely invalid" : "Shopify's address check: the address might be wrong (warning)"
+          orders.push({ order_number: o.name.replace(/^#/, ""), store, status: "address_error", problem, age_hours: (Date.now() - Date.parse(o.createdAt)) / 3600000, created_at: o.createdAt })
         }
         if (!j.orders.pageInfo.hasNextPage) break
         after = j.orders.pageInfo.endCursor
