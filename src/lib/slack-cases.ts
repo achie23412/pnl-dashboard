@@ -20,7 +20,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { parseWords } from "./slack-words"
+import { parseWords, supplierCost } from "./slack-words"
 import { mergeFields, nextStamp } from "./case-merge"
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
@@ -725,7 +725,9 @@ function applyReply(c: Case, r: Record<string, string>, fromSupplier: boolean, f
       const raw = String((r as Record<string, unknown>).raw || "")
       // only a plain price ("23.50", "quote: $23.50"), so an order number or a tracking code is never read as a quote
       const m = raw.trim().match(/^(?:(?:order\s+)?quote\s*:?\s*)?\$?\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:usd|\$)?$/i)
-      const n = m ? m[1].replace(",", ".") : ""
+      // or in a sentence: "The COG for this product is $52.90" (#51124, 21 Dec 2026)
+      const cost = supplierCost(raw)
+      const n = m ? m[1].replace(",", ".") : cost ? cost.toFixed(2) : ""
       if (!n) return null
       return { set: { Quote: `$${n}` }, status: "checking", note: "quote sent: it counts once it's in your order list or on the invoice", by }
     }

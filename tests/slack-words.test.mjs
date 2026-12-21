@@ -3,7 +3,7 @@
 // bot once misread is a case here, with where it came from. When a new wording is missed: add it to slack-words.ts AND here.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { parseWords, orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, productKeys } from "../src/lib/slack-words.ts"
+import { parseWords, orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, productKeys, supplierCost } from "../src/lib/slack-words.ts"
 
 const stock = (t) => parseWords(t).problem === "out of stock"
 const sizeGone = (t) => parseWords(t).size_missing === "1"
@@ -132,4 +132,13 @@ test("a colour that must come down = out of stock (#51080, USAdrop, 21 Dec 2026)
     assert.ok(stock(t), t)
   }
   for (const t of ["the parcel was taken to the post office", "we found this color", "Ok should we put this product offline?"]) assert.ok(!stock(t), t)
+})
+
+test("the supplier's own cost, never our selling price (#51124, USAdrop, 18 Dec 2026)", () => {
+  assert.equal(supplierCost("Hi <@U0CFZ55KYC8> ,The COG for this product is $52.90, and the selling price is $59. Should we cancel the order?"), 52.9)
+  assert.equal(supplierCost("COGS: 31.5"), 31.5)
+  assert.equal(supplierCost("the cost price is 18,40 usd"), 18.4)
+  assert.equal(supplierCost("product cost $27"), 27)
+  assert.equal(supplierCost("The cost of this product is $44.10"), 44.1)
+  for (const t of ["the selling price is $59", "resend cost 8.50", "your price is 59.95", "price 19.44", "please adjust the price in time", ""]) assert.equal(supplierCost(t), null, t)
 })

@@ -6,7 +6,8 @@ import { SESSION_COOKIE } from "@/lib/session"
 import { TRANSACTION_FEE_RATE } from "@/lib/constants"
 import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 import { liveCompareAt, compareAtPlan, normTitle } from "@/lib/compare-at"
-import { loadUsadropPrices } from "@/lib/usadrop-prices"
+import { loadUsadropPrices, type UsadropPrice } from "@/lib/usadrop-prices"
+import { loadSlackCosts, type SlackCost } from "@/lib/slack-costs"
 
 export const maxDuration = 60
 
@@ -259,9 +260,9 @@ function bestsellerDuplicates(products: CatalogProduct[], fx: { USD: number; GBP
 // ad spend under the Drafting System threshold (EUR 30+ spend and 0 sales = draft it, not a raise).
 const NO_SALE_COGS_PCT = 30
 type LiveMap = Awaited<ReturnType<typeof liveCompareAt>>
-async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }, live: LiveMap): Promise<PriceSuggestion[]> {
+async function noSaleRaises(products: CatalogProduct[], fx: { USD: number; GBP: number; AUD: number }, live: LiveMap, extra: UsadropPrice[] = []): Promise<PriceSuggestion[]> {
   const { rows } = await loadUsadropPrices()
-  const quoted = rows.filter((r) => GOOGLE_STORES.includes(r.store) && r.price_usd > 0 && r.title)
+  const quoted = [...rows, ...extra].filter((r) => GOOGLE_STORES.includes(r.store) && r.price_usd > 0 && r.title)
   if (!quoted.length) return []
   const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
   const out: PriceSuggestion[] = []
@@ -515,7 +516,7 @@ const cachedSuggestions = unstable_cache(
     })
     if (!catalogRes.ok) throw new Error("Failed to fetch product catalog")
     const catalog = await catalogRes.json()
-    const products: CatalogProduct[] = catalog.products || []
+    let products: CatalogProduct[] = catalog.products || []
     const stores: StoreSummary[] = catalog.stores || []
     // Today's ECB rate or no advice (audit, 20 Dec 2026): USD COGS and the €30 spend line are converted with it in every
     // store, so a guessed rate would put guessed prices on the list. Not saved: the next load tries again.
@@ -523,18 +524,32 @@ const cachedSuggestions = unstable_cache(
     if (!fx) throw new Incomplete({ suggestions: [], duplicates: [], period: catalog.period })
     // Live prices of the Google stores, read once: the COGS rules work on today's live price (not the sold average)
     const live: LiveMap = await liveCompareAt(GOOGLE_STORES).catch(() => new Map())
-    const noSale = await noSaleRaises(products, fx, live).catch(() => [] as PriceSuggestion[])
     // Products whose first USAdrop price came in from 18 Dec 2026 on (since "cut them too" the fix no longer depends on it)
     const { rows: quotedRows } = await loadUsadropPrices()
+    // The supplier's cost said in Slack, for a Google product with no USAdrop price yet (owner, 21 Dec 2026: USAdrop "The
+    // COG for this product is $52.90, and the selling price is $59" on #51124 → raise the price). Price rules only.
+    const hasQuote = new Set(quotedRows.map((r) => `${r.store}|${r.product_id}`))
+    const slack = (await loadSlackCosts().then((r) => r.items).catch(() => [] as SlackCost[])).filter((c) => !hasQuote.has(`${c.store}|${c.product_id}`))
+    const slackOf = (store: string, ids: string[], name: string) => slack.find((c) => c.store === store && (ids.includes(c.product_id) || normTitle(c.title) === normTitle(name)))
+    products = products.map((p) => {
+      if (!GOOGLE_STORES.includes(p.store) || p.cogs_source === "usadrop") return p
+      const c = slackOf(p.store, (p.product_ids || []).map(String), p.product_name)
+      return c ? { ...p, cogs_usd: c.usd, cogs_source: "usadrop" } : p
+    })
+    const noSale = await noSaleRaises(products, fx, live, slack.map((c) => ({ store: c.store, product_id: c.product_id, title: c.title, price_usd: c.usd, updated_at: c.at, updated_by: "slack" }))).catch(() => [] as PriceSuggestion[])
     const newQuoted = new Set(quotedRows.filter((r) => isNewQuote(r)).flatMap((r) => [`${r.store}|${r.product_id}`, `${r.store}|${normTitle(r.title || "")}`]))
     const comp = await competitorRaises(products).catch(() => [] as PriceSuggestion[])
     const skip = new Set<string>(catalog.incomplete_sales || [])
     const all = (x: { store: string }) => !skip.has(x.store)
-    const out = { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp]).filter(all), duplicates: bestsellerDuplicates(products, fx).filter(all), period: catalog.period }
+    const said = (x: PriceSuggestion) => {
+      const c = slackOf(x.store, (x.product_ids || []).map(String), x.product_name)
+      return c ? { ...x, reason: `${x.reason} Cost from ${c.supplier === "usadrop" ? "USAdrop" : "the supplier"} in Slack: $${c.usd.toFixed(2)} (#${c.order}, ${new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}); not in their order list yet.` } : x
+    }
+    const out = { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp]).filter(all).map(said), duplicates: bestsellerDuplicates(products, fx).filter(all), period: catalog.period }
     if (skip.size) throw new Incomplete(out)
     return out
   },
-  ["price-suggestions-v21"], // v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
+  ["price-suggestions-v22"], // v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 

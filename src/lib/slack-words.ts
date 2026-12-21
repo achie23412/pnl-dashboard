@@ -133,3 +133,14 @@ export function asksUs(text: string): string | null {
   }
   return null
 }
+
+// The supplier's own cost for a product ("The COG for this product is $52.90, and the selling price is $59", USAdrop on
+// #51124, 18 Dec 2026). Only a cost word counts (COG/COGS, cost price, product/purchase/unit cost, "the cost of this
+// product"), never "selling price", "your price" or a resend cost. null = no cost said.
+export function supplierCost(text: string): number | null {
+  const low = String(text || "").toLowerCase().replace(/<[@!#][^>]*>/g, " ").replace(/\s+/g, " ")
+  const m = low.match(/\b(?:cogs?|cost\s*price|(?:product|purchase|item|unit)\s*(?:cost|price)|(?:the\s*)?cost\s*(?:of|for)\s*(?:this|the)\s*(?:product|item))\b(?:\s*(?:for|of)\s*(?:this|the)\s*(?:product|item|order))?\s*(?:is|=|:|was|will\s*be)?\s*(?:us\s*)?\$?\s*(\d{1,4}(?:[.,]\d{1,2})?)\b/)
+  if (!m) return null
+  const n = Number(m[1].replace(",", "."))
+  return n > 0 && n < 1000 ? n : null
+}

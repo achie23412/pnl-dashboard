@@ -17,7 +17,10 @@ import { slackApi } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { patchCase as patchCaseRaw, openCase, openCases, updateCase, applyReplyTo, parseWords, parseReply, isInternal, sideOf, knowPeople, SUPPLIER_NAME, channelNameFor, NEW_SLACK_MESSAGES, type Case, type Topic, type Patch } from "./slack-cases"
 import { markSupplierCancelled } from "./supplier-cancels"
-import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind } from "./slack-words"
+import { orderNumbersIn, saysCancelled, supplierByNumber, wrongChat, requestKind, supplierCost } from "./slack-words"
+import { shopOrder } from "./case-sources"
+import { lineFor } from "./supplier-stock-words"
+import { saveSlackCosts, loadSlackCosts, type SlackCost } from "./slack-costs"
 import { loadUsadropSwitch } from "./usadrop-switch"
 import { findOrder } from "./refund-link"
 import { slackPaused } from "./coach-report"
@@ -156,6 +159,84 @@ async function trackRequest(num: string, store: string | null, text: string, sup
   return res.created
 }
 
+// The supplier's own cost for the product of ONE order ("#51124 … The COG for this product is $52.90", USAdrop 18 Dec
+// 2026; owner 21 Dec: raise the price of this product). The store comes from the order number (and the store named in
+// the message), the product from the order: its only item, or the item whose title is in the message. Anything less
+// exact is left out (slack-costs.ts).
+async function costsFrom(text: string, rootText: string | null, supplier: Supplier, at: string, link: string): Promise<SlackCost[]> {
+  const usd = supplierCost(text)
+  if (!usd) return []
+  const nums = orderNumbersIn(text).length ? orderNumbersIn(text) : rootText ? orderNumbersIn(rootText) : []
+  if (nums.length !== 1) return []
+  const both = `${text} ${rootText || ""}`
+  const found = (await whoShips(nums[0], both)).filter((f) => f.supplier === supplier)
+  if (found.length !== 1) return []
+  const o = await shopOrder(found[0].store, nums[0])
+  const line = lineFor((o?.line_items || []).filter((l) => l.product_id), both)
+  if (!line) return []
+  return [{ store: found[0].store, product_id: String(line.product_id), title: line.title, usd, order: nums[0], at, supplier, link }]
+}
+
+// Once: the last 30 days of the supplier order chats, for costs said before this was read (USAdrop's #51124 post of 18
+// Dec came before its quote case existed, so it was skipped). Reading only; an open "No quote" case for that order gets
+// the cost as its quote, so the bot stops asking for it.
+export async function backfillSlackCosts(days = 30): Promise<{ learned: number; quotes: number; errors: string[] } | { skipped: string }> {
+  if ((await loadSlackCosts()).backfilled_at) return { skipped: "done before" }
+  const errors: string[] = []
+  const oldest = String(Math.floor(Date.now() / 1000 - days * 86400))
+  const found: SlackCost[] = []
+  const said = new Map<string, string>()
+  for (const s of ["usadrop", "shipgoods"] as Supplier[]) {
+    const ids: string[] = []
+    for (const t of TOPICS) { try { const id = await channelId(channelNameFor(t, s)); if (!ids.includes(id)) ids.push(id) } catch { /* not a channel the bot is in */ } }
+    for (const ch of ids) {
+      try {
+        const hist: Msg[] = []
+        let cursor: string | undefined
+        for (let page = 0; page < 10; page++) {
+          const r = await slackApi("conversations.history", { channel: ch, oldest, limit: 200, ...(cursor ? { cursor } : {}) }, false)
+          hist.push(...((r.messages || []) as Msg[]))
+          cursor = (r.response_metadata as { next_cursor?: string } | undefined)?.next_cursor || undefined
+          if (!cursor) break
+        }
+        const items: { m: Msg; root: string | null }[] = hist.filter(isPersonMsg).map((m) => ({ m, root: null }))
+        // Replies only in threads about an order (at most 25 threads per chat, newest first: Slack allows about 50 reads a minute)
+        let threads = 0
+        for (const m of hist) {
+          if (!isPersonMsg(m) || !(m.reply_count || 0) || !orderNumbersIn(m.text || "").length || threads >= 25) continue
+          threads++
+          const rep = ((await slackApi("conversations.replies", { channel: ch, ts: m.ts, oldest, limit: 200 }, false)).messages || []) as Msg[]
+          for (const r of rep) if (r.ts !== m.ts && isPersonMsg(r)) items.push({ m: r, root: m.text || "" })
+        }
+        const costly = items.filter((x) => supplierCost(x.m.text || ""))
+        if (!costly.length) continue
+        await knowPeople(costly.map((x) => x.m)).catch(() => null)
+        for (const { m, root } of costly) {
+          if (sideOf(m.user) !== "supplier") continue
+          const at = new Date(Number(m.ts) * 1000).toISOString()
+          try {
+            for (const c of await costsFrom(m.text || "", root, s, at, `https://slack.com/archives/${ch}/p${m.ts.replace(".", "")}`)) {
+              found.push(c)
+              said.set(`${c.store}|${c.order}`, (m.text || "").replace(/\s+/g, " ").slice(0, 300))
+            }
+          } catch (e) { errors.push(`${ch} ${m.ts}: ${e instanceof Error ? e.message : String(e)}`) }
+        }
+      } catch (e) { errors.push(`${s} ${ch}: ${e instanceof Error ? e.message : String(e)}`) }
+    }
+  }
+  const learned = await saveSlackCosts(found, true) // once, also after a read error (those are in the run result)
+  let quotes = 0
+  const open = await openCases(["order_quote"])
+  for (const c of found) {
+    const q = open.find((x) => x.store === c.store && String(x.order_number || "").replace(/\D/g, "") === c.order && !x.fields.some((f) => f.k === "Quote"))
+    if (!q) continue
+    const S = SUPPLIER_NAME[q.supplier]
+    await patchCaseRaw(q, { set: { Quote: `$${c.usd.toFixed(2)}` }, status: "checking", note: "quote sent: it counts once it's in your order list or on the invoice", by: S, log: `${S}${NOT_IN_THREAD}${said.get(`${c.store}|${c.order}`) || ""}`, supplier_replied_at: c.at, overdue: false })
+    quotes++
+  }
+  return { learned, quotes, errors }
+}
+
 async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null, link: string, errors: string[], where?: { channel: string; state: State; touched?: Set<number> }): Promise<number> {
   const text = m.text || ""
   // Every case this message changes is remembered, so a Slack event brings only those in line with Slack
@@ -170,6 +251,10 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
   const at = new Date(Number(m.ts) * 1000).toISOString()
   const day = dayOf(at)
   const both = `${text} ${rootText || ""}`
+  // The supplier's cost for this order's product → the price rules (owner, 21 Dec 2026)
+  if (fromSupplier && supplierCost(text)) {
+    try { await saveSlackCosts(await costsFrom(text, rootText, supplier, at, link)) } catch (e) { errors.push(`cost in Slack: ${e instanceof Error ? e.message : String(e)}`) }
+  }
   // Whole message (up to 1000): a long product link used to eat the 300 and cut the words off (#51097, 17 Dec 2026)
   const log = `${fromSupplier ? S : "team"}${NOT_IN_THREAD}${text.replace(/\s+/g, " ").slice(0, 1000)}`
   let n = 0

@@ -15,7 +15,7 @@ import { syncUsadropOrders } from "./usadrop-api"
 import { syncPriceSlack } from "./price-slack"
 import { syncQcSlack } from "./qc-trigger"
 import { readListThread } from "./slack-lists"
-import { readSupplierChannels, restoreCutLines } from "./slack-channel-read"
+import { readSupplierChannels, restoreCutLines, backfillSlackCosts } from "./slack-channel-read"
 import { findAsks } from "./slack-asks"
 import { syncCostWeek, isWeeklyCost } from "./cost-week"
 import { aiReadUnclear } from "./ai-read"
@@ -104,13 +104,15 @@ async function quickRun(origin: string, newPosts: boolean, startedAt: number): P
   const announcements = paused ? { skipped: "paused" } : left() ? await readSupplierAnnouncements().catch(err) : skip
   // Messages about an order outside its case thread (owner, 17 Dec 2026: "read slack back"): reading only, never posts
   const channelMessages = left() ? await readSupplierChannels().catch(err) : skip
+  // Once: supplier costs said in the last 30 days of Slack → price rules (owner, 21 Dec 2026). Reading only.
+  const slackCosts = left() ? await backfillSlackCosts().catch(err) : skip
   const asks = left() ? await findAsks().catch(err) : skip // questions in Slack that wait for our answer → To-do (reading only)
   const costWeek = left() ? await syncCostWeek().catch(err) : skip // the weekly HIGH COST message (Monday) and its numbered answers
   const aiRead = left() ? await aiReadUnclear().catch(err) : skip // Claude reads answers the word list couldn't: a suggestion, nothing changes
   const cutLines = left() ? await restoreCutLines().catch(err) : skip // once per case: lines cut at 300 characters get their whole text back
   // What the optional steps changed goes out now: edits and thread lines (new messages wait for the next run, 2 per chat)
   const slackAfter = left() ? await pushAll({ until }) : skip
-  return { paused, read, ticked, sizeCharts, issues, announcements, channelMessages, asks, costWeek, aiRead, cutLines, stockReread, price, qc, productIds, slack, slackAfter, errors }
+  return { paused, read, ticked, sizeCharts, issues, announcements, channelMessages, slackCosts, asks, costWeek, aiRead, cutLines, stockReread, price, qc, productIds, slack, slackAfter, errors }
 }
 
 // Every case whose Slack message differs from the table, has thread lines waiting, or isn't posted yet
