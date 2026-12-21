@@ -83,16 +83,19 @@ async function fromCases(since: string, errors: string[]): Promise<Said[]> {
     const words = linesOf(c).map((l) => l.text).join(" ")
     await fromOrder(c.store, digits(c.order_number), `${field(c, "Product")} ${field(c, "Items without a quote")}`, words || field(c, "Problem"), c.opened_at)
   }
-  // 2. A supplier post that names more orders ("#51080 #1086 … this color is out of stock", USAdrop 17 Dec 2026): every
-  // order it names, in the one store that has that order with this supplier (more than one store = left out). The order
-  // line must be the only one, or its title must be in the supplier's own text.
+  // 2. A supplier post that names more orders ("#51080 #1086 + product + link", USAdrop 17 Dec 2026, with "this color is
+  // out of stock" / "This color needs to be taken down" as replies in its thread): the supplier's words on the case count
+  // for every order the post names, in the one store that has that order with this supplier (more than one store = left
+  // out). The order line must be the only one, or its title must be in the supplier's own text.
   for (const c of all) {
-    for (const l of linesOf(c)) {
-      if (parseWords(l.text).problem !== "out of stock") continue
+    const lines = linesOf(c)
+    const words = lines.map((l) => l.text).join(" ")
+    if (!/stock|size not available/i.test(field(c, "Problem")) && !lines.some((l) => parseWords(l.text).problem === "out of stock")) continue
+    for (const l of lines) {
       for (const n of orderNumbersIn(l.text)) {
         if (n === digits(c.order_number)) continue
         const stores = Array.from(new Set(all.filter((x) => x.supplier === c.supplier && digits(x.order_number) === n).map((x) => x.store).filter((x): x is string => !!x)))
-        if (stores.length === 1) await fromOrder(stores[0], n, l.text, l.text, l.at)
+        if (stores.length === 1) await fromOrder(stores[0], n, l.text, words, l.at)
       }
     }
   }
@@ -183,7 +186,10 @@ export async function supplierStock(fresh = false): Promise<{ items: StockItem[]
   // Newest answer first wins for the same colour of the same product
   const items = new Map<string, StockItem>()
   for (const it of found.flat()) if (it && !items.has(`${it.store}|${it.product_id}|${it.value}`)) items.set(`${it.store}|${it.product_id}|${it.value}`, it)
-  const body = { items: Array.from(items.values()), errors }
+  // One item per product: a whole colour (or the whole product) covers a single variant of it
+  const list = Array.from(items.values())
+  const covered = (it: StockItem) => it.scope === "variant" && list.some((o) => o !== it && o.store === it.store && o.product_id === it.product_id && o.scope === "colour" && it.variants.every((v) => o.variants.includes(v)))
+  const body = { items: list.filter((it) => !covered(it)), errors }
   cache = { at: Date.now(), body }
   return body
 }
