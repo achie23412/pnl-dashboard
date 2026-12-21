@@ -165,6 +165,38 @@ export async function fetchGoogleProductSpend(dateFrom: string, dateTo: string):
   return Array.from(byKey.values())
 }
 
+// Google Shopping numbers per variant (size / colour) for the Insights page (owner, 21 Dec 2026: "make an own version of
+// Adgain"). The offer id is shopify_<country>_<product id>_<variant id>. Spend and conversion value are the ad account's
+// money (Windsor gives spend in EUR, as fetchGoogleProductSpend); conversions are Google's own count.
+export interface GoogleVariantRow {
+  store: string
+  productId: string
+  variantId: string
+  title: string // Google's product title, " / variant" suffix included
+  spend: number
+  clicks: number
+  conversions: number
+  conversionValue: number
+}
+export async function fetchGoogleVariantRows(dateFrom: string, dateTo: string): Promise<GoogleVariantRow[]> {
+  const rows = await fetchWindsor("google_ads", ["date", "account_name", "product_item_id", "product_title", "spend", "clicks", "conversions", "conversion_value"], dateFrom, dateTo, 3600)
+  const byKey = new Map<string, GoogleVariantRow>()
+  for (const r of rows) {
+    const mapping = WINDSOR_ACCOUNT_MAP[r.account_name]
+    if (mapping?.channel !== "Google") continue
+    const m = String(r.product_item_id || "").match(/^shopify_[a-z]+_(\d+)_(\d+)/i)
+    if (!m) continue
+    const key = `${mapping.store}|${m[2]}`
+    const e = byKey.get(key) || { store: mapping.store, productId: m[1], variantId: m[2], title: String(r.product_title || "").trim(), spend: 0, clicks: 0, conversions: 0, conversionValue: 0 }
+    e.spend += Number(r.spend) || 0
+    e.clicks += Number(r.clicks) || 0
+    e.conversions += Number(r.conversions) || 0
+    e.conversionValue += Number(r.conversion_value) || 0
+    byKey.set(key, e)
+  }
+  return Array.from(byKey.values())
+}
+
 // Shopify order id -> order total actually paid (shop currency), order rows only.
 export async function fetchShopifyOrderTotals(dateFrom: string, dateTo: string): Promise<Map<string, number>> {
   const rows = await fetchWindsor("shopify", ["date", "account_name", "order_id", "order_total_price", "order_refund_id"], dateFrom, dateTo, 3600)

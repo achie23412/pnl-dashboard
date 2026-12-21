@@ -7,7 +7,7 @@ export interface ApiOrder {
   id: number
   created_at: string
   cancelled_at: string | null
-  line_items: { product_id?: number | null; title: string; quantity: number; price: string }[]
+  line_items: { product_id?: number | null; variant_id?: number | null; variant_title?: string | null; title: string; quantity: number; price: string }[]
 }
 
 // Kept small: every product once in `products`, the orders point to it. Cancelled orders are not in it.
@@ -17,7 +17,12 @@ export interface OrderCopy {
   synced: string // everything Shopify changed before this moment is in here
   full: string // last time every order was read again
   products: [title: string, id: string][]
-  orders: [id: number, day: string, items: [product: number, qty: number, price: number][]][] // newest first
+  orders: [id: number, day: string, items: [product: number, qty: number, price: number, variant?: number][]][] // newest first
+  // Size / colour of each order line (Insights page, owner 21 Dec 2026: "make an own version of Adgain"): an index into
+  // `variants`, -1 = the line has none (deleted variant). detail = every order in the copy carries it; a copy made before
+  // it doesn't, until its next full read (syncStoreOrders does that first).
+  variants?: [title: string, id: string][]
+  detail?: boolean
 }
 
 export type SalesMap = Map<string, { qty: number; revenue: number; productIds: string[] }>
@@ -28,6 +33,9 @@ const utcDay = (iso: string) => new Date(iso).toISOString().slice(0, 10)
 export function mergeOrders(old: OrderCopy | null, read: ApiOrder[], meta: { from: string; synced: string }): OrderCopy {
   const products = old ? [...old.products] : []
   const place = new Map(products.map(([title, id], i) => [`${id}|${title}`, i]))
+  const variants = old?.variants ? [...old.variants] : []
+  const vPlace = new Map(variants.map(([, id], i) => [id, i]))
+  const newest = new Map<string, string>() // variant id → day of the newest order line read now that names it
   const orders = new Map((old?.orders || []).map((o) => [o[0], o]))
   for (const o of read) {
     orders.delete(o.id)
@@ -41,10 +49,20 @@ export function mergeOrders(old: OrderCopy | null, read: ApiOrder[], meta: { fro
         p = products.push([it.title, id]) - 1
         place.set(key, p)
       }
-      return [p, it.quantity, parseFloat(it.price)]
+      const vid = it.variant_id ? String(it.variant_id) : ""
+      let v = vid ? vPlace.get(vid) : -1
+      if (v === undefined) {
+        v = variants.push([it.variant_title || "", vid]) - 1
+        vPlace.set(vid, v)
+      } else if (v >= 0 && it.variant_title && variants[v][0] !== it.variant_title && day >= (newest.get(vid) || "")) variants[v] = [it.variant_title, vid] // the newest name wins
+      if (vid && day > (newest.get(vid) || "")) newest.set(vid, day)
+      return [p, it.quantity, parseFloat(it.price), v]
     })])
   }
-  return { v: 1, from: meta.from, synced: meta.synced, full: old?.full || meta.synced, products, orders: Array.from(orders.values()).sort((a, b) => b[0] - a[0]) }
+  return {
+    v: 1, from: meta.from, synced: meta.synced, full: old?.full || meta.synced, products, orders: Array.from(orders.values()).sort((a, b) => b[0] - a[0]),
+    variants, detail: old ? old.detail === true : true,
+  }
 }
 
 /** Units and revenue per product title, from `from` to `to` (both days included, UTC like Shopify's own filter). */
@@ -62,6 +80,27 @@ export function salesOf(copy: OrderCopy, from: string, to: string): SalesMap {
     }
   }
   return sales
+}
+
+/** Units and revenue per variant (size / colour), from `from` to `to`. null = the copy doesn't have every order's variant
+ *  yet (made before 21 Dec 2026 and not read in full since): half the sizes is never an answer. */
+export type VariantSales = Map<string, { qty: number; revenue: number; productId: string; title: string; variant: string }>
+export function variantSalesOf(copy: OrderCopy, from: string, to: string): VariantSales | null {
+  if (!copy.detail || !copy.variants) return null
+  const out: VariantSales = new Map()
+  for (const [, day, items] of copy.orders) {
+    if (day < from || day > to) continue
+    for (const [p, qty, price, v] of items) {
+      if (v === undefined || v < 0) continue
+      const [vTitle, vid] = copy.variants[v]
+      const [title, id] = copy.products[p]
+      const s = out.get(vid) || { qty: 0, revenue: 0, productId: id, title, variant: vTitle }
+      s.qty += qty
+      s.revenue += price * qty
+      out.set(vid, s)
+    }
+  }
+  return out
 }
 
 // Same name check as findProductIds (product-apply.ts): lower case, only letters and digits

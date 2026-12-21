@@ -166,11 +166,13 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
     const st = it.stock
     if (!st) return { id: it.id, ok: false, status: "failed", msg: "No colour or variant given" }
     const same = (a: string, b: string) => a.toLowerCase().replace(/\s+/g, " ").trim() === b.toLowerCase().replace(/\s+/g, " ").trim()
-    const pick = st.scope === "colour" && st.option
+    const only = st.variant_ids?.length ? new Set(st.variant_ids) : null
+    const pick = only ? (v: OfflineVariant) => only.has(v.id.split("/").pop() || "")
+      : st.scope === "colour" && st.option
       ? (v: OfflineVariant) => v.selectedOptions.some((o) => o.name === st.option && o.value === st.value)
       : st.scope === "colour" ? () => true // no colour option: one colour only, so the whole product
       : (v: OfflineVariant) => same(v.title, st.value)
-    const r = await takeOffline(it.store, ids[0], pick, `Supplier out of stock: ${st.value}`, BY)
+    const r = await takeOffline(it.store, ids[0], pick, st.reason || `Supplier out of stock: ${st.value}`, BY)
     return r.ok ? { id: it.id, ok: true, status: "applied", msg: r.what } : { id: it.id, ok: false, status: "failed", msg: r.error }
   }
   if (it.kind === "chart") {

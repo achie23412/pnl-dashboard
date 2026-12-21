@@ -319,6 +319,7 @@ const SEARCH_WORDS: Record<string, string> = {
   "/price-ladder": "price ladder steps increase slow gradual",
   "/season-board": "season seasonal calendar trends",
   "/gmc-health": "gmc merchant center disapproved disapproval counterfeit feed limit price suggestion google health",
+  "/insights": "insights adgain roas per product size colour variant spend clicks google conversions refunds break even take size offline",
   "/google-scaling": "google ads scaling scale budget pmax test campaign exclude exclusions winners winner campaign brand search roas cpc oak ascend sop",
 }
 
@@ -352,6 +353,8 @@ const NAV_SECTIONS: NavSection[] = [
       // GMC Health first (daily priority: rejected products and the feed counter), then the ranked fixes
       { href: "/gmc-health", label: "GMC Health", icon: <ShieldIcon /> },
       { href: "/product-actions", label: "Product Actions", icon: <AlertIcon /> },
+      // Our own Adgain Insights: per product and per size / colour (owner, 21 Dec 2026)
+      { href: "/insights", label: "Insights", icon: <PerfIcon /> },
       { href: "/price-ladder", label: "Price Ladder", icon: <LadderIcon /> },
       { href: "/google-scaling", label: "Google Ads Scaling", icon: <TrendIcon /> },
     ],

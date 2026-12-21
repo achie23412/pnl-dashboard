@@ -1,3 +1,4 @@
+import type { SizeOutInput } from "./insights"
 import type { SizeFix } from "@/lib/size-format"
 import type { SizeTodo } from "@/lib/size-todo"
 // Product Alerts: turns Product Performance data (30 / 14 / 7 days and the 7
@@ -123,7 +124,8 @@ export interface ApplyPayload {
   kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes" | "stock_offline"
   // "stock_offline": what the supplier says is out of stock (supplier-stock.ts): a colour in every size, or one variant.
   // all = nothing else is on sale, so the product goes to draft
-  stock?: { scope: "colour" | "variant"; option: string | null; value: string; all: boolean }
+  stock?: { scope: "colour" | "variant"; option: string | null; value: string; all: boolean; variant_ids?: string[]; reason?: string }
+  // variant_ids: exactly these variants (the Insights size check, owner 21 Dec 2026); reason: the change log's words
   size_map?: Record<string, string> // "sizes": old size label → new label (one size format per store)
   remove?: string[] // "remove_sizes": the sizes to take off
   old_price?: number; new_price?: number
@@ -688,6 +690,7 @@ export const batchTier = (a: Alert): number => {
   if (k === "fix") return 0
   if (k === "republish") return 1 // a product that sells but is offline loses sales every day
   if (k === "stock") return 1.5 // the supplier can't ship it, so every new order of it ends in a refund (21 Dec 2026)
+  if (k === "size_out") return 5.5 // after drafts and price ladders, before plain price changes: it only stops ad spend (21 Dec 2026)
   if (k === "variants") return 7
   if (k === "sizes" && a.rule === RIGHT_NUMBER) return 2.5 // the customer gets the wrong shoe (19 Dec 2026)
   if (k === "sizes") return 7.5 // after every price fix, before bestseller duplicates (owner, 15 Dec 2026)
@@ -702,9 +705,10 @@ export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "size_out" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
   a.id.startsWith("stock|") ? "stock"
+  : a.id.startsWith("size-out|") ? "size_out"
   : a.id.startsWith("back-live|") || a.id.startsWith("dup-live|") ? "republish"
   : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
@@ -715,7 +719,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Take offline", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Take offline", size_out: "Take size offline", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -929,7 +933,7 @@ export function backLiveAlerts(
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
-  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, sizes: 4, chart: 4.5, duplicate: 6, watch: 5 }
+  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, size_out: 3.5, sizes: 4, chart: 4.5, duplicate: 6, watch: 5 }
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
   // An exact price raise sets EVERY variant to the same new price, compare-at moving with it (max 70% off: lib/product-apply
@@ -1073,6 +1077,36 @@ export function stockAlerts(list: StockInput[]): Alert[] {
       caveat: s.all ? "Nothing else of this product is on sale, so the whole product goes to draft." : "To sell it again: in Shopify, turn off Track quantity on these variants.",
       change: s.all ? `Draft the product: ${what} was all that was on sale` : `${what} shows sold out (${s.variants.length} variant${s.variants.length === 1 ? "" : "s"}), the rest stays on sale`,
       apply: { kind: "stock_offline" as const, rule: "Supplier: out of stock", stock: { scope: s.scope, option: s.option, value: s.value, all: s.all } },
+    } satisfies Alert
+  })
+}
+
+// Sizes / colours the Drafting SOP takes out on their own (Insights page, /api/insights?view=sizes; owner, 21 Dec 2026:
+// "also make a own version of [Adgain]"): €30+ ad spend since live and ROAS since live under 0.7, still on sale.
+// Approve and apply shows them sold out (takeOffline), the rest of the product stays live.
+export function sizeOutAlerts(list: SizeOutInput[]): Alert[] {
+  return list.map((s) => {
+    const SIZE_OUT_SPEND_EUR = s.spend_min_eur, SIZE_OUT_ROAS = s.roas_under // the SOP's numbers, as the server checked them
+    const names = s.variants.map((v) => v.title)
+    const spend = Math.round(s.variants.reduce((n, v) => n + v.spend_eur, 0))
+    return {
+      id: `size-out|${s.store}|${s.product_id}|${s.variants.map((v) => v.id).sort().join(",")}`,
+      severity: "warning" as Severity,
+      store: s.store,
+      product: s.title,
+      product_ids: [s.product_id],
+      rule: "Drafting SOP: size or colour",
+      label: s.all ? "Draft: no size sells" : `Take ${names.length === 1 ? names[0] : `${names.length} sizes`} offline`,
+      issue: `${names.join(", ")}: €30+ ad spend since live, ROAS under ${SIZE_OUT_ROAS}`,
+      why: [
+        `Drafting SOP: a size or colour with €${SIZE_OUT_SPEND_EUR}+ ad spend and ROAS under ${SIZE_OUT_ROAS} since live goes offline on its own`,
+        ...s.variants.map((v) => `${v.title}: €${Math.round(v.spend_eur)} ad spend, ROAS ${v.roas.toFixed(2)} (since ${s.from})`),
+      ],
+      fix: "Tick it and click the store's Approve and apply. Read back from Shopify. 1 feed change.",
+      caveat: s.all ? "These are all the sizes still on sale, so the whole product goes to draft." : "To sell it again: in Shopify, turn off Track quantity on these variants.",
+      change: s.all ? "Draft the product: no size on sale earns its ad spend back" : `${names.join(", ")} show${names.length === 1 ? "s" : ""} sold out, the rest stays on sale`,
+      numbers: { spend30: spend, revenue30: 0, units30: 0, beRoas: null },
+      apply: { kind: "stock_offline" as const, rule: "Drafting SOP: size or colour", stock: { scope: "variant" as const, option: null, value: names.join(", "), all: s.all, variant_ids: s.variants.map((v) => v.id), reason: `Drafting SOP size check: ${names.join(", ")} (€${SIZE_OUT_SPEND_EUR}+ spend, ROAS under ${SIZE_OUT_ROAS} since live)` } },
     } satisfies Alert
   })
 }
