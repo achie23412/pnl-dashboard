@@ -2,21 +2,17 @@ import { end495 } from "@/lib/sale-cap"
 
 // Price Ladder step generator, shared by the API (creates the ladder) and the page (form preview),
 // so the preview always shows the same steps the ladder gets.
-// Generate .95-ending ladder steps between start and target (start and target included, at most
-// 4 steps in between, so max 6 prices). Prices are in the store's own currency.
-// E.g. 79.95 → 89.95 produces [79.95, 82.95, 84.95, 86.95, 89.95].
+// Ladder steps between start and target, start and target included, at most 4 steps in between (max 6 prices).
+// Prices are in the store's own currency. Every step ends in …4.95 or …9.95 (owner, 21 Dec 2026: "all products should
+// end on it 4.95/…9.95"; was any .95, e.g. 82.95), the end price too (owner, 12 Dec 2026).
+// E.g. 79.95 → 99.95 produces [79.95, 84.95, 89.95, 94.95, 99.95].
 export function generateSteps(start: number, target: number): number[] {
-  if (target <= start + 2) return [start, target]
+  const end = end495(target)
+  if (end <= start + 2) return [start, end]
 
   const steps = [start]
-  const floorStart = Math.ceil(start)
-  const floorTarget = Math.floor(target)
-
   const candidates: number[] = []
-  for (let n = floorStart; n <= floorTarget; n++) {
-    const p = n + 0.95
-    if (p > start + 1 && p < target - 1) candidates.push(p)
-  }
+  for (let p = end495(start + 1.01); p < end - 1; p = Math.round((p + 5) * 100) / 100) candidates.push(p)
 
   if (candidates.length <= 4) {
     for (const c of candidates) steps.push(c)
@@ -27,7 +23,7 @@ export function generateSteps(start: number, target: number): number[] {
     }
   }
 
-  steps.push(end495(target)) // the end price always ends in 4.95 / 9.95 (owner, 12 Dec 2026)
+  steps.push(end)
   return Array.from(new Set(steps)).sort((a, b) => a - b)
 }
 

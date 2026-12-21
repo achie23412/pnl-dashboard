@@ -103,18 +103,43 @@ export function bandTop(cogs: number, lo = 0.28): number {
 }
 
 // Price Ladder steps from one price to another, up or down (owner, 18 Dec 2026: products that sold go to the 28-32%
-// price "in the steps"): as few steps as fit in at most maxPct each, spread evenly (no tiny last step), cents rounded;
-// the last step is the end price exactly. Same price = no steps.
+// price "in the steps"): as many steps as max-10% steps would need, spread evenly; the last step is the end price.
+// Every step ends in …4.95/…9.95 too (owner, 21 Dec 2026: "all products should end on it 4.95/…9.95"; a ladder left
+// on its €61.11 middle step was the reason): each even step goes to the nearest one, and a step that rounds back onto
+// the price before is left out. So a step is about 10%; under about 50 a step of 5 is the smallest there is (more than
+// 10%). Same price = no steps.
 export function evenSteps(from: number, to: number, maxPct = 10): number[] {
   if (!(from > 0) || !(to > 0) || Math.abs(to - from) < 0.005) return []
   const up = to > from
+  const end = Math.round(to * 100) / 100
   const per = up ? Math.log(1 + maxPct / 100) : -Math.log(1 - maxPct / 100)
   const n = Math.max(1, Math.ceil(Math.abs(Math.log(to / from)) / per - 1e-9))
   const r = Math.pow(to / from, 1 / n)
   const out: number[] = []
-  for (let i = 1; i < n; i++) out.push(Math.round(from * Math.pow(r, i) * 100) / 100)
-  out.push(Math.round(to * 100) / 100)
+  let prev = from
+  for (let i = 1; i < n; i++) {
+    const s = near495(from * Math.pow(r, i))
+    if (up ? s <= prev + 0.005 : s >= prev - 0.005) continue // rounded back onto the price before
+    if (up ? s >= end - 0.005 : s <= end + 0.005) break // rounded onto (or past) the end price
+    out.push(s)
+    prev = s
+  }
+  out.push(end)
   return out
+}
+
+// Ends in …4.95 or …9.95 (owner: every price of every product)
+export const onGrid = (price: number) => price > 0 && Math.round(price * 100) % 500 === 495
+// The …4.95/…9.95 price for a live price that doesn't end that way (owner, 21 Dec 2026): the nearest one (halfway goes
+// up). With a USAdrop COGS: the nearest that keeps COGS in 28-32%; when neither is in it, the nearest that keeps COGS at
+// 32% or under (else the one above), so a rounding never takes COGS over the band.
+export function gridPrice(price: number, cogs: number | null = null, lo = 28, hi = 32): number {
+  if (!(price > 0) || onGrid(price)) return price
+  const up = end495(price)
+  const down = Math.round((up - 5) * 100) / 100
+  const order = (down > 0 && price - down < up - price ? [down, up] : [up, down]).filter((p) => p > 0)
+  if (!(cogs && cogs > 0)) return order[0]
+  return order.find((p) => inCogsBand(cogs, p, lo, hi)) ?? order.find((p) => cogsPctOf(cogs, p) <= hi) ?? up
 }
 
 // One compare-at for every variant (owner, 13 Dec 2026: "the same it had in the beginning but then upscaled so it's

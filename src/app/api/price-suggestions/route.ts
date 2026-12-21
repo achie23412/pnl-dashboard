@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache"
-import { end495, near495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps, isNewQuote, bandFixAllowed } from "@/lib/sale-cap"
+import { end495, near495, cogsPrice, cogsPctOf, inCogsBand, bandTop, evenSteps, isNewQuote, bandFixAllowed, gridPrice, onGrid } from "@/lib/sale-cap"
 import { NextRequest, NextResponse } from "next/server"
 import { getServiceClient } from "@/lib/supabase"
 import { SESSION_COOKIE } from "@/lib/session"
@@ -121,31 +121,18 @@ function resolvePrice(p: CatalogProduct): number {
   return parseMoney(p.retail_price)
 }
 
-// --- Ladder stepping: cap price increases to small steps (like Price Ladder) ---
-const MAX_STEP_PCT = 10
-const MIN_STEP_PCT = 3
-
+// --- Ladder stepping: price increases in small steps (like Price Ladder) ---
+// The steps come from evenSteps (about 10% each, every step on …4.95/…9.95: owner, 21 Dec 2026; was +10% to the cent,
+// e.g. 42.30 / 47.52 middle steps that stayed live for weeks)
 function ladderStep(
   currentPrice: number,
   targetPrice: number,
 ): { price: number; pct: number; stepsInfo: string; targetFull: number } | null {
   if (targetPrice <= currentPrice) return null
-
-  const totalPct = ((targetPrice - currentPrice) / currentPrice) * 100
-
-  if (totalPct <= MAX_STEP_PCT) {
-    return { price: Math.ceil(targetPrice * 100) / 100, pct: Math.round(totalPct * 10) / 10, stepsInfo: "", targetFull: targetPrice }
-  }
-
-  const stepPrice = Math.min(
-    Math.ceil(currentPrice * (1 + MAX_STEP_PCT / 100) * 100) / 100,
-    Math.ceil(targetPrice * 100) / 100,
-  )
-  const stepPct = Math.round(((stepPrice - currentPrice) / currentPrice) * 1000) / 10
-  if (stepPct < MIN_STEP_PCT) return null
-
-  const totalSteps = Math.ceil(totalPct / MAX_STEP_PCT)
-  return { price: stepPrice, pct: stepPct, stepsInfo: `Step 1 of ~${totalSteps}`, targetFull: targetPrice }
+  const steps = evenSteps(currentPrice, targetPrice)
+  if (!steps.length) return null
+  const price = steps[0]
+  return { price, pct: Math.round(((price - currentPrice) / currentPrice) * 1000) / 10, stepsInfo: steps.length > 1 ? `Step 1 of ${steps.length}` : "", targetFull: targetPrice }
 }
 
 function generateAllSteps(
@@ -154,32 +141,18 @@ function generateAllSteps(
   cogsUsd: number | null,
 ): LadderStepDetail[] {
   if (targetPrice <= currentPrice) return []
-  const steps: LadderStepDetail[] = []
-  let price = currentPrice
-  let stepNum = 1
   const now = new Date()
-
-  while (price < targetPrice - 0.01) {
-    const nextPrice = Math.min(
-      Math.ceil(price * (1 + MAX_STEP_PCT / 100) * 100) / 100,
-      Math.ceil(targetPrice * 100) / 100,
-    )
-    const pct = Math.round(((nextPrice - price) / price) * 1000) / 10
-    if (pct < MIN_STEP_PCT && nextPrice < targetPrice - 0.01) break
-
-    const date = new Date(now.getTime() + (stepNum - 1) * 7 * 86400000)
-    steps.push({
-      step: stepNum,
-      price: nextPrice,
-      change_pct: pct,
-      cogs_pct: cogsUsd && nextPrice > 0 ? Math.round((cogsUsd / nextPrice) * 1000) / 10 : null,
-      estimated_date: date.toISOString().split("T")[0],
-    })
-
-    price = nextPrice
-    stepNum++
-  }
-  return steps
+  const steps = evenSteps(currentPrice, targetPrice)
+  return steps.map((price, i) => {
+    const before = i ? steps[i - 1] : currentPrice
+    return {
+      step: i + 1,
+      price,
+      change_pct: Math.round(((price - before) / before) * 1000) / 10,
+      cogs_pct: cogsUsd && price > 0 ? Math.round((cogsUsd / price) * 1000) / 10 : null,
+      estimated_date: new Date(now.getTime() + i * 7 * 86400000).toISOString().split("T")[0],
+    }
+  })
 }
 
 // The 28-32% band rule for Google products with a real USAdrop price (owner, 18 Dec 2026: "fix so all products get
@@ -342,6 +315,57 @@ async function competitorRaises(products: CatalogProduct[]): Promise<PriceSugges
   return out
 }
 
+// Owner, 21 Dec 2026: "all products should end on it 4.95/…9.95". Every live Google product whose price ends another way
+// (90 that day: middle steps of older ladders, hand-set prices, ladders marked done too early) gets one change to the
+// nearest …4.95/…9.95 (gridPrice: with a USAdrop price, the nearest that keeps COGS in 28-32%). Only products that no
+// other price rule changes (those changes end on 4.95/9.95 already). A product on an active Price Ladder drops off in
+// GET (its next step does it). The 7-day wait after a price change holds for products that sold, like every change.
+const shortName = (t: string) => normTitle(t.split(/\s[–—-]\s/)[0])
+function priceEndings(products: CatalogProduct[], live: LiveMap, taken: PriceSuggestion[], fx: { USD: number; GBP: number; AUD: number }): PriceSuggestion[] {
+  const perEur = (c: string) => (c === "EUR" ? 1 : (fx as Record<string, number>)[c] || 1)
+  const has = new Set<string>()
+  for (const t of taken) {
+    has.add(`${t.store}::${normTitle(t.product_name)}`)
+    has.add(`${t.store}::${shortName(t.product_name)}`)
+    for (const id of t.product_ids || []) has.add(`${t.store}#${id}`)
+  }
+  const out: PriceSuggestion[] = []
+  for (const store of GOOGLE_STORES) {
+    const m = live.get(store)
+    if (!m) continue
+    const seen = new Set<string>()
+    for (const l of Array.from(m.values())) {
+      const id = l.id || ""
+      const title = l.title || ""
+      if (!id || !title || seen.has(id)) continue
+      seen.add(id)
+      if (!(l.price > 0) || onGrid(l.price)) continue
+      if (has.has(`${store}#${id}`) || has.has(`${store}::${normTitle(title)}`) || has.has(`${store}::${shortName(title)}`)) continue
+      const mine = products.filter((p) => p.store === store && ((p.product_ids || []).map(String).includes(id) || normTitle(p.product_name) === normTitle(title) || shortName(p.product_name) === shortName(title)))
+      const cost = mine.map(costForRules).find((c) => c != null && c > 0) ?? null
+      const cur = STORE_CURRENCY[store] || "EUR"
+      const cogs = cost != null ? Math.round(cost * (perEur(cur) / perEur("USD")) * 100) / 100 : null
+      const target = gridPrice(l.price, cogs)
+      if (Math.abs(target - l.price) < 0.005) continue
+      const units = mine.reduce((a, p) => a + (p.units_sold || 0), 0)
+      const spend = mine.reduce((a, p) => a + (p.ad_spend || 0), 0)
+      const revenue = mine.reduce((a, p) => a + (p.ad_spend || 0) * (p.roas || 0), 0)
+      out.push({
+        product_name: title, store, product_ids: [id], current_price: l.price, suggested_price: target,
+        change_pct: Math.round(((target - l.price) / l.price) * 1000) / 10,
+        rule: "Price ending …4.95/…9.95", rule_id: "price_ending",
+        reason: endingReason(l.price, target, cogs),
+        priority: "normal",
+        metrics: { roas: spend > 0 ? revenue / spend : 0, be_roas: null, units_sold: units, ad_spend: spend, cogs_usd: cost, cogs_local: cogs, margin_pct: null },
+        cooldown_until: null, target_price: null, steps_info: "", all_steps: [],
+      })
+    }
+  }
+  return out
+}
+const endingReason = (price: number, target: number, cogs: number | null) =>
+  `Live price ${price.toFixed(2)} doesn't end in …4.95/…9.95: the nearest is ${target.toFixed(2)}.${cogs ? ` COGS ${cogsPctOf(cogs, target).toFixed(1)}% at that price${inCogsBand(cogs, target) ? " (inside 28-32%)" : ""}.` : " No USAdrop price yet."}`
+
 // One price suggestion per product: when two raise rules hit the same product, the higher price wins (both reasons shown)
 function onePerProduct(list: PriceSuggestion[]): PriceSuggestion[] {
   const best = new Map<string, PriceSuggestion>()
@@ -482,7 +506,8 @@ function generateSuggestions(products: CatalogProduct[], stores: StoreSummary[],
       // that keeps it live (Google 1.9, Kevin) or under the market band (other stores).
       const roasFloor = band.high
       const keepLive = Math.ceil(price * (roasFloor / roas) * 100) / 100
-      const newPrice = Math.max(Math.ceil(floor * 100) / 100, Math.ceil(price * (1 - MAX_LOWER_PCT / 100) * 100) / 100, keepLive)
+      // On …4.95/…9.95, rounded up so the floors above still hold (owner, 21 Dec 2026: every price ends that way)
+      const newPrice = end495(Math.max(Math.ceil(floor * 100) / 100, Math.ceil(price * (1 - MAX_LOWER_PCT / 100) * 100) / 100, keepLive))
       const pct = Math.round(((newPrice - price) / price) * 1000) / 10
       if (pct <= -3) {
         suggestions.push({
@@ -545,11 +570,12 @@ const cachedSuggestions = unstable_cache(
       const c = slackOf(x.store, (x.product_ids || []).map(String), x.product_name)
       return c ? { ...x, reason: `${x.reason} Cost from ${c.supplier === "usadrop" ? "USAdrop" : "the supplier"} in Slack: $${c.usd.toFixed(2)} (#${c.order}, ${new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" })}); not in their order list yet.` } : x
     }
-    const out = { suggestions: onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp]).filter(all).map(said), duplicates: bestsellerDuplicates(products, fx).filter(all), period: catalog.period }
+    const ruled = onePerProduct([...generateSuggestions(products, stores, fx, newQuoted, live), ...noSale, ...comp])
+    const out = { suggestions: [...ruled, ...priceEndings(products, live, ruled, fx)].filter(all).map(said), duplicates: bestsellerDuplicates(products, fx).filter(all), period: catalog.period }
     if (skip.size) throw new Incomplete(out)
     return out
   },
-  ["price-suggestions-v22"], // v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
+  ["price-suggestions-v23"], // v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 
@@ -584,6 +610,8 @@ export async function GET(req: NextRequest) {
       const climbing = new Set(activeLadders.map((l) => `${l.product_name}::${l.store}`))
       for (let i = suggestions.length - 1; i >= 0; i--) {
         if ((suggestions[i].rule_id === "under_market" || suggestions[i].rule_id === "cogs_target") && climbing.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
+        // Price ending: its next ladder step ends on 4.95/9.95 (the live title can be the GMC SEO name of the ladder's)
+        else if (suggestions[i].rule_id === "price_ending" && activeLadders.some((l) => l.store === suggestions[i].store && (normTitle(l.product_name) === normTitle(suggestions[i].product_name) || shortName(l.product_name) === shortName(suggestions[i].product_name)))) suggestions.splice(i, 1)
       }
     }
 
@@ -618,9 +646,17 @@ export async function GET(req: NextRequest) {
         const prev = changeMap.get(key)
         if (!prev || new Date(c.created_at).getTime() > new Date(prev).getTime()) changeMap.set(key, c.created_at) // latest change sets the cooldown
       }
+      // A price ending's name is the live (GMC SEO) title; a ladder step may be logged under the shorter older name
+      const byShort = new Map<string, string>()
+      for (const [k, at] of Array.from(changeMap.entries())) {
+        const [name, store] = k.split("::")
+        const sk = `${shortName(name)}::${store}`
+        const prev = byShort.get(sk)
+        if (!prev || new Date(at).getTime() > new Date(prev).getTime()) byShort.set(sk, at)
+      }
       for (const s of suggestions) {
         const key = `${s.product_name}::${s.store}`
-        const lastChange = changeMap.get(key)
+        const lastChange = changeMap.get(key) ?? (s.rule_id === "price_ending" ? byShort.get(`${shortName(s.product_name)}::${s.store}`) : undefined)
         // No sales in the last 30 days: no orders to protect, so no 7-day wait (owner, 15 Dec 2026: "skip for
         // no-sales"). Products with sales keep the wait and the small steps.
         if (lastChange && !((s.metrics?.units_sold || 0) > 0)) continue
@@ -641,6 +677,16 @@ export async function GET(req: NextRequest) {
       const s = suggestions[i]
       const livePrice = live.get(s.store)?.get(normTitle(s.product_name))?.price
       if (!livePrice) continue
+      // Price ending: worked out again on the live price; on 4.95/9.95 by now = done
+      if (s.rule_id === "price_ending") {
+        const t = gridPrice(livePrice, s.metrics?.cogs_local ?? null)
+        if (onGrid(livePrice) || Math.abs(t - livePrice) < 0.005) { suggestions.splice(i, 1); continue }
+        if (Math.abs(livePrice - s.current_price) > 0.005 || Math.abs(t - s.suggested_price) > 0.005) Object.assign(s, {
+          current_price: livePrice, suggested_price: t, change_pct: Math.round(((t - livePrice) / livePrice) * 1000) / 10,
+          reason: endingReason(livePrice, t, s.metrics?.cogs_local ?? null),
+        })
+        continue
+      }
       // The 28-32% band rule is worked out again on the LIVE price (the sold price lags behind it; owner rule: real
       // numbers only): in the band at the live price = nothing to do; otherwise the steps start from the live price.
       if ((s.rule_id === "cogs_target" || s.rule_id === "no_sales") && s.metrics?.cogs_local) {

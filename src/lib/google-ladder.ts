@@ -18,7 +18,7 @@ import { STORE_CURRENCY, fetchLatestEurRatesStrict } from "@/lib/currency"
 import { liveCompareAt, normTitle } from "@/lib/compare-at"
 import { GOOGLE_STORES } from "@/lib/todo-rules"
 import { ladderStepsRounded } from "@/lib/price-ladder-steps"
-import { cogsPrice, cogsPctOf, evenSteps, inCogsBand } from "@/lib/sale-cap"
+import { cogsPrice, cogsPctOf, evenSteps, gridPrice, inCogsBand, onGrid } from "@/lib/sale-cap"
 
 type LadderRow = { id: number; store: string; product_name: string; steps: number[]; current_step: number; status: string; target_price?: number | null }
 type LiveMap = Map<string, Map<string, { price: number; compareAt: number | null; id?: string }>>
@@ -53,7 +53,21 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
       ?? rows.find((r) => r.store === store && r.price_usd > 0 && normTitle(r.title || "") === normTitle(l.product_name))
     const usd = row?.price_usd
     if (!(usd && usd > 0)) {
-      if (competitor.has(`${store}|${normTitle(l.product_name)}`)) continue // unquoted: its competitor-price ladder goes on as made
+      if (competitor.has(`${store}|${normTitle(l.product_name)}`)) {
+        // Unquoted: its competitor-price ladder goes on to the same end price, the steps still to come on …4.95/…9.95
+        // from the live price (owner, 21 Dec 2026: "all products should end on it"; they were +10% to the cent)
+        const old = ladderStepsRounded(l.steps)
+        const end = old[old.length - 1]
+        const at = Math.min(l.current_step || 0, Math.max(old.length - 1, 0))
+        if (hit && hit.price > 0 && end > hit.price + 0.005 && at < old.length - 1) {
+          const steps = [...old.slice(0, at), hit.price, ...evenSteps(hit.price, end)]
+          if (!same(steps, old)) {
+            const { error } = await sb.from("price_ladders").update({ steps, updated_at: now }).eq("id", l.id)
+            if (!error) l.steps = steps
+          }
+        }
+        continue
+      }
       notes.set(l.id, { hold: "No USAdrop price yet: no steps on an estimate. It steps to 28-32% COGS once USAdrop quotes it" })
       continue
     }
@@ -63,13 +77,16 @@ export async function syncGoogleLadders(ladders: LadderRow[], live?: LiveMap): P
     if (cur !== "USD" && !fx) { notes.set(l.id, { hold: "ECB rate not read: no step on a guessed rate. Tried again on the next run" }); continue }
     const cogs = cur === "USD" ? Math.round(usd * 100) / 100 : Math.round(usd * (perEur(cur) / perEur("USD")) * 100) / 100
     const price = hit.price
-    if (inCogsBand(cogs, price)) {
+    // Done only on a price inside 28-32% that ends in …4.95/…9.95 (owner, 21 Dec 2026: "all products should end on it";
+    // W&F sweater and C&C trainers were marked done on their €61.11 / £42.38 middle steps on 19 Dec)
+    if (inCogsBand(cogs, price) && onGrid(price)) {
       await sb.from("price_ladders").update({ status: "completed", updated_at: now, completed_at: now }).eq("id", l.id).then(() => {}, () => {})
       l.status = "completed"
       notes.set(l.id, { done: `Done: COGS ${cogsPctOf(cogs, price).toFixed(1)}% at the live price, inside 28-32%`, cogs_pct: cogsPctOf(cogs, price) })
       continue
     }
-    const target = cogsPrice(cogs, 0.30)
+    // Inside 28-32% on another ending: one last step to the nearest …4.95/…9.95 that stays inside
+    const target = inCogsBand(cogs, price) ? gridPrice(price, cogs) : cogsPrice(cogs, 0.30)
     const old = ladderStepsRounded(l.steps)
     const at = Math.min(l.current_step || 0, Math.max(old.length - 1, 0))
     const steps = [...old.slice(0, at), price, ...evenSteps(price, target)]

@@ -9,7 +9,7 @@ import { shopify } from "@/lib/gmc-health"
 
 export const normTitle = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
-type Live = { price: number; compareAt: number | null; id?: string }
+type Live = { price: number; compareAt: number | null; id?: string; title?: string }
 
 const liveOf = (v: { price: string; compare_at_price: string | null }[]): Live => {
   const prices = v.map((x) => Number(x.price)).filter((n) => n > 0)
@@ -46,7 +46,7 @@ async function adminProducts(store: string): Promise<Map<string, Live>> {
       store, `products.json?limit=250&status=active&since_id=${since}&fields=id,title,variants`)
     const list = j.products || []
     for (const p of list) {
-      const live = { ...liveOf(p.variants || []), id: String(p.id) }
+      const live = { ...liveOf(p.variants || []), id: String(p.id), title: p.title }
       out.set(normTitle(p.title), live)
       all.push({ title: p.title, live })
     }
@@ -71,7 +71,7 @@ async function storeProducts(domain: string): Promise<Map<string, Live>> {
       if (!res.ok) break
       const batch: { id: number; title: string; variants?: { price: string; compare_at_price: string | null }[] }[] = (await res.json()).products || []
       for (const p of batch) {
-        const live = { ...liveOf(p.variants || []), id: String(p.id) }
+        const live = { ...liveOf(p.variants || []), id: String(p.id), title: p.title }
         out.set(normTitle(p.title), live)
         all.push({ title: p.title, live })
       }

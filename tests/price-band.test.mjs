@@ -3,24 +3,45 @@
 // held), no sales = straight there; the price is the 4.95/9.95 one nearest 30% COGS that stays inside 28-32%.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { evenSteps, cogsPrice, inCogsBand, bandTop, cogsPctOf } from "../src/lib/sale-cap.ts"
+import { evenSteps, cogsPrice, inCogsBand, bandTop, cogsPctOf, gridPrice, onGrid } from "../src/lib/sale-cap.ts"
 
 const maxStep = (from, steps) => Math.max(...steps.map((p, i) => Math.abs(p / (i ? steps[i - 1] : from) - 1)))
 
-test("steps up end on the band price exactly, each at most 10%, evenly spread", () => {
+// Owner, 21 Dec 2026: "all products should end on it 4.95/…9.95": every ladder step, not only the last
+test("steps up end on the band price exactly, every step on 4.95/9.95", () => {
   const s = evenSteps(38.45, 59.95)
-  assert.equal(s.at(-1), 59.95)
-  assert.equal(s.length, 5)
-  assert.ok(maxStep(38.45, s) <= 0.1001)
-  assert.ok(Math.min(...s.map((p, i) => p / (i ? s[i - 1] : 38.45) - 1)) > 0.08) // no tiny last step
+  assert.deepEqual(s, [39.95, 44.95, 49.95, 54.95, 59.95])
+  assert.ok(s.every(onGrid))
 })
 
 test("steps down (COGS under 28%) work the same way", () => {
   const s = evenSteps(88.95, 64.95)
-  assert.deepEqual(s.at(-1), 64.95)
-  assert.equal(s.length, 3)
+  assert.deepEqual(s, [79.95, 69.95, 64.95])
   assert.ok(s.every((p, i) => p < (i ? s[i - 1] : 88.95)))
-  assert.ok(maxStep(88.95, s) <= 0.1001)
+})
+
+test("higher prices keep about 10% a step; cheap ones never repeat a price", () => {
+  const s = evenSteps(100, 159.95)
+  assert.equal(s.length, 5)
+  assert.ok(s.every(onGrid))
+  assert.ok(maxStep(100, s) <= 0.13)
+  assert.deepEqual(evenSteps(29.95, 39.95), [34.95, 39.95])
+  // the two ladders left on a middle step on 19 Dec go there in one step
+  assert.deepEqual(evenSteps(61.11, 64.95), [64.95])
+  assert.deepEqual(evenSteps(42.38, 39.95), [39.95])
+})
+
+test("gridPrice: nearest 4.95/9.95; with COGS the nearest inside 28-32%", () => {
+  assert.equal(gridPrice(61.11), 59.95)
+  assert.equal(gridPrice(42.38), 39.95)
+  assert.equal(gridPrice(49.7), 49.95)
+  assert.equal(gridPrice(200.95), 199.95)
+  assert.equal(gridPrice(64.95), 64.95)
+  assert.equal(gridPrice(61.11, 19.19), 59.95) // 32.0% inside
+  assert.equal(gridPrice(61.11, 19.5), 64.95) // 59.95 would be 32.5%
+  assert.ok([4.95, 9.95].includes(Math.round((gridPrice(47.52) % 10) * 100) / 100))
+  assert.equal(onGrid(76.95), false)
+  assert.equal(onGrid(74.95), true)
 })
 
 test("within 10% is one step; same price is none; no-sales (no cap) is one change", () => {
