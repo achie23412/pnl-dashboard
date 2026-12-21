@@ -126,3 +126,10 @@ test("asks us something: supplier questions that waited days for our answer (Sla
     "price 19.44",
   ]) assert.equal(asksUs(t), null, t)
 })
+
+test("a colour that must come down = out of stock (#51080, USAdrop, 21 Dec 2026)", () => {
+  for (const t of ["This color needs to be taken down.", "this colour has to be taken offline", "We've looked, but we couldn't find this color available on the market right now"]) {
+    assert.ok(stock(t), t)
+  }
+  for (const t of ["the parcel was taken to the post office", "we found this color", "Ok should we put this product offline?"]) assert.ok(!stock(t), t)
+})

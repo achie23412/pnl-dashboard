@@ -120,7 +120,10 @@ export interface Alert {
 
 // What /api/product-actions/apply needs to make a change in Shopify
 export interface ApplyPayload {
-  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes"
+  kind: "draft" | "price" | "ladder" | "duplicate" | "variants" | "republish" | "recheck" | "sizes" | "chart" | "remove_sizes" | "stock_offline"
+  // "stock_offline": what the supplier says is out of stock (supplier-stock.ts): a colour in every size, or one variant.
+  // all = nothing else is on sale, so the product goes to draft
+  stock?: { scope: "colour" | "variant"; option: string | null; value: string; all: boolean }
   size_map?: Record<string, string> // "sizes": old size label → new label (one size format per store)
   remove?: string[] // "remove_sizes": the sizes to take off
   old_price?: number; new_price?: number
@@ -684,6 +687,7 @@ export const batchTier = (a: Alert): number => {
   const k = actionOf(a)
   if (k === "fix") return 0
   if (k === "republish") return 1 // a product that sells but is offline loses sales every day
+  if (k === "stock") return 1.5 // the supplier can't ship it, so every new order of it ends in a refund (21 Dec 2026)
   if (k === "variants") return 7
   if (k === "sizes" && a.rule === RIGHT_NUMBER) return 2.5 // the customer gets the wrong shoe (19 Dec 2026)
   if (k === "sizes") return 7.5 // after every price fix, before bestseller duplicates (owner, 15 Dec 2026)
@@ -698,9 +702,10 @@ export const needsFeedChange = (a: Alert) => actionOf(a) !== "watch" && actionOf
 
 // What each alert asks you to do. Draft, fix (Google rejected it) and raise price all change the Google feed,
 // so they share each store's daily 15% room; drafts are also capped by the drafts-per-day limit. Watch = no change.
-export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "watch"
+export type ActionKind = "draft" | "fix" | "ladder" | "raise" | "lower" | "variants" | "sizes" | "chart" | "duplicate" | "republish" | "stock" | "watch"
 export const actionOf = (a: Alert): ActionKind =>
-  a.id.startsWith("back-live|") || a.id.startsWith("dup-live|") ? "republish"
+  a.id.startsWith("stock|") ? "stock"
+  : a.id.startsWith("back-live|") || a.id.startsWith("dup-live|") ? "republish"
   : a.id.startsWith("gmc-disapproved") || a.id.startsWith("listing|") ? "fix"
   : a.id.startsWith("ladder|") ? "ladder"
   : a.id.startsWith("dup|") ? "duplicate"
@@ -710,7 +715,7 @@ export const actionOf = (a: Alert): ActionKind =>
   : a.id.startsWith("price-up|") ? "raise"
   : a.id.startsWith("price-down|") ? "lower"
   : DRAFT_RULES.test(a.id) ? "draft" : /\|r9$/.test(a.id) ? "raise" : "watch"
-export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", watch: "Watch" }
+export const ACTION_LABEL: Record<ActionKind, string> = { draft: "Draft", fix: "Fix listing", ladder: "Price ladder step", raise: "Raise price", lower: "Lower price", variants: "Fix variant prices", sizes: "Size format", chart: "Size chart labels", duplicate: "Duplicate", republish: "Back live", stock: "Take offline", watch: "Watch" }
 
 // Price Suggestions (Prices tab) as fixes in the same ranked list. Waiting ones (changed < 7 days ago) are left out.
 export interface PriceSuggestionInput {
@@ -924,7 +929,7 @@ export function backLiveAlerts(
 export function onePerProduct(open: Alert[]): { keep: Alert[]; covered: Map<string, string> } {
   // A live product with mixed variant prices (or over 70% off) is fixed first: the live store check says the last
   // change didn't fully land, so a "raise" or "lower" for it waits (owner, 11 Dec 2026: half-changed products hid as done)
-  const order: Record<ActionKind, number> = { draft: 0, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, sizes: 4, chart: 4.5, duplicate: 6, watch: 5 }
+  const order: Record<ActionKind, number> = { draft: 0, stock: 0.25, republish: 0.5, fix: 1, variants: 1.5, ladder: 2, raise: 3, lower: 3, sizes: 4, chart: 4.5, duplicate: 6, watch: 5 }
   const pk = (a: Alert) => (a.product ? `${a.store}|${(a.product_ids[0] || a.product).toLowerCase()}` : a.id)
   const pkTitle = (a: Alert) => (a.product ? `${a.store}|${a.product.toLowerCase()}` : a.id)
   // An exact price raise sets EVERY variant to the same new price, compare-at moving with it (max 70% off: lib/product-apply
@@ -993,7 +998,8 @@ export function planToday(open: Alert[], room: Record<string, Room | undefined>,
     // the room up to the 20% maximum
     // Owner, 16 Dec 2026 ("put them in Product Actions for today ... do this direct"): a bestseller duplicate that is
     // still a draft goes into TODAY's batch, using the room up to the 20% maximum when the 15% is full
-    else if ((kind === "variants" || (kind === "raise" && a.apply?.rule_id === "competitor_price") || a.id.startsWith("dup-live|")) && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
+    // A colour the supplier can't ship goes today too, up to the 20% maximum (21 Dec 2026)
+    else if ((kind === "variants" || kind === "stock" || (kind === "raise" && a.apply?.rule_id === "competitor_price") || a.id.startsWith("dup-live|")) && extra[a.store] > 0) { out.set(a.id, "today"); extra[a.store]-- }
     else out.set(a.id, "tomorrow")
   }
   return out
@@ -1042,4 +1048,31 @@ export function productStatuses(input: AlertInput, alerts: Alert[]): Map<string,
     else out.set(k, { verdict: "live", rule: "Active product", alert: null })
   }
   return out
+}
+
+// The supplier says a colour (or one variant) is out of stock and Shopify still sells it (/api/supplier-stock,
+// supplier-stock.ts). Owner, 21 Dec 2026: "this color blue should then be drafted and be put in product actions".
+export interface StockInput {
+  store: string; product_id: string; title: string; scope: "colour" | "variant"; option: string | null; value: string
+  variants: string[]; all: boolean; said: string; source: string; at: string; other_store?: string
+}
+export function stockAlerts(list: StockInput[]): Alert[] {
+  return list.map((s) => {
+    const what = s.value === "whole product" ? "it (one colour only)" : s.scope === "colour" ? `${s.value} (every size)` : s.value
+    return {
+      id: `stock|${s.store}|${s.product_id}|${s.value}`,
+      severity: "critical" as Severity,
+      store: s.store,
+      product: s.title,
+      product_ids: [s.product_id],
+      rule: "Supplier: out of stock",
+      label: s.all ? "Draft: supplier out of stock" : `Take ${s.value} offline`,
+      issue: `Supplier can't ship ${what}: still on sale here`,
+      why: [`Supplier: "${s.said}" (${s.source}${s.other_store ? `, about the ${s.other_store} order: same product here` : ""})`, `Still on sale: ${s.variants.join(", ")}`],
+      fix: "Tick it and click the store's Approve and apply. Read back from Shopify. 1 feed change.",
+      caveat: s.all ? "Nothing else of this product is on sale, so the whole product goes to draft." : "To sell it again: in Shopify, turn off Track quantity on these variants.",
+      change: s.all ? `Draft the product: ${what} was all that was on sale` : `${what} shows sold out (${s.variants.length} variant${s.variants.length === 1 ? "" : "s"}), the rest stays on sale`,
+      apply: { kind: "stock_offline" as const, rule: "Supplier: out of stock", stock: { scope: s.scope, option: s.option, value: s.value, all: s.all } },
+    } satisfies Alert
+  })
 }

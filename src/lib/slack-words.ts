@@ -10,7 +10,9 @@ const TRACK = /\b(?=[A-Z0-9]*\d{6})[A-Z]{0,4}\d[A-Z0-9]{8,30}\b/i
 // kept waiting for USAdrop). STOCK = the item; SIZE_GONE = the customer's size isn't made / not available.
 // A similar item offered instead = ours isn't available (17 Dec 2026: "this is the closest similar style we could find, please
 // confirm" on #51097 and "can we ship this similar style" on #51071 were missed, so both kept waiting for USAdrop)
-export const STOCK = /out\s*of\s*(?:stock|stok|stocks|shock)|sold\s*out|no\s*(?:more\s*)?stock|not\s*in\s*stock|\bstock\s*(?:is\s*)?(?:out|empty|finished)\b|\bno\s*inventory\b|\bdiscontinued\b|\bclosest\s*similar\b|\bsimilar\s*(?:style|product|item|model|one)\b/
+// 21 Dec 2026 (#51080): "This color needs to be taken down" and "we couldn't find this color available on the market" were
+// not read as out of stock
+export const STOCK = /out\s*of\s*(?:stock|stok|stocks|shock)|sold\s*out|no\s*(?:more\s*)?stock|not\s*in\s*stock|\bstock\s*(?:is\s*)?(?:out|empty|finished)\b|\bno\s*inventory\b|\bdiscontinued\b|\bclosest\s*similar\b|\bsimilar\s*(?:style|product|item|model|one)\b|\b(?:needs?|has|have)\s*to\s*be\s*taken\s*(?:down|offline)\b|\bcould\s*(?:n'?t|not)\s*find\s*(?:this|that|the)\s*colou?r\b/
 export const SIZE_GONE = new RegExp([
   String.raw`\b(?:does|do|did)\s*(?:n'?t|not)\s*have\s*(?:an?\s+|the\s+|this\s+|that\s+)?(?:[2-5]?x{0,3}[sml]|xxs|xs|(?:eu|uk|us)?\s*\d{1,2}(?:\.\d)?)\s*size\b`, // doesn't have an S size
   String.raw`\b(?:does|do|did)\s*(?:n'?t|not)\s*have\s*(?:an?\s+|the\s+)?size\s+(?:[2-5]?x{0,3}[sml]|xxs|xs|(?:eu|uk|us)?\s*\d{1,2})\b`, // doesn't have size S

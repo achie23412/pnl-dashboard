@@ -10,6 +10,7 @@
 //  - duplicate: a bestseller copied into a new DRAFT product at ~30% COGS (lib/product-duplicate.ts, Kevin)
 // Owner only. Google rejections and listing fixes are not in here: those need a person.
 import { shopify, requestChanges, feedRoom, logFeedChange, isGoogleStore, amsterdamDay } from "@/lib/gmc-health"
+import { takeOffline, type V as OfflineVariant } from "@/lib/issue-fix-apply"
 import { findProductIds, setPriceLogged, applyLadderStep } from "@/lib/product-apply"
 import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
@@ -159,6 +160,19 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   if (it.kind === "recheck") return recheckPage(it, ids[0])
   if (it.kind === "sizes") return renameSizes(it, ids[0], google)
   if (it.kind === "remove_sizes") return removeSizes(it, ids[0], google)
+  // Supplier out of stock (owner, 21 Dec 2026): the colour in every size, or the one variant, shows sold out; nothing
+  // else on sale = the product goes to draft. Read back from Shopify (issue-fix-apply.ts takeOffline).
+  if (it.kind === "stock_offline") {
+    const st = it.stock
+    if (!st) return { id: it.id, ok: false, status: "failed", msg: "No colour or variant given" }
+    const same = (a: string, b: string) => a.toLowerCase().replace(/\s+/g, " ").trim() === b.toLowerCase().replace(/\s+/g, " ").trim()
+    const pick = st.scope === "colour" && st.option
+      ? (v: OfflineVariant) => v.selectedOptions.some((o) => o.name === st.option && o.value === st.value)
+      : st.scope === "colour" ? () => true // no colour option: one colour only, so the whole product
+      : (v: OfflineVariant) => same(v.title, st.value)
+    const r = await takeOffline(it.store, ids[0], pick, `Supplier out of stock: ${st.value}`, BY)
+    return r.ok ? { id: it.id, ok: true, status: "applied", msg: r.what } : { id: it.id, ok: false, status: "failed", msg: r.error }
+  }
   if (it.kind === "chart") {
     const gid = `gid://shopify/Product/${ids[0]}`
     const done = await relabelChart(it.store, gid)

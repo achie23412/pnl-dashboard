@@ -20,7 +20,7 @@ const signOf = (store: string) => SIGN[STORE_CURRENCY[store] || "EUR"] || ""
 import { useLiveReload } from "@/lib/live"
 import { isRecrawl } from "@/lib/backcheck-rules"
 import { categoryOf, COUNTRY_STORES, type CategorySeason } from "@/lib/season-keywords"
-import { buildAlerts, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
+import { buildAlerts, stockAlerts, type StockInput, incompleteStores, incompleteText, backLiveAlerts, LIFE_FROM, batchNeeded, batchTier, disapprovedAlerts, alertDoneKey, alertState, planToday, batchOverrideToday, BATCH_OVERRIDE, actionOf, onePerProduct, ACTION_LABEL, priceAlerts, waitingPrices, type WaitingPrice, ladderAlerts, listingAlerts, duplicateLiveAlerts, duplicateAlerts, variantPriceAlerts, sizeFormatAlerts, sizeTodoAlerts, chartLabelAlerts, type ChartInput, type DraftedChange, type DuplicateInput, type ListingInput, type PriceSuggestionInput, type LadderInput, type ActionKind, type ProductFacts, type Room, type Alert, type ApplyPayload, type DisapprovedInput, type SeasonHint, type Severity, type StoreWindow, type WindowProduct } from "@/lib/product-alerts"
 
 const SEV: Record<Severity, { label: string; color: string; tone: "red" | "amber" | "blue" }> = {
   critical: { label: "Critical", color: "var(--red)", tone: "red" },
@@ -137,7 +137,9 @@ export function AlertsTab() {
   const publishedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && c.kind === "publish")
   // A size fix is only done by a size change: a price or title change on the same product today showed it as applied (19 Dec 2026)
   const sizesChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && /^Size labels/.test(c.reason || ""))
-  const changedOf = (a: Alert) => actionOf(a) === "variants" ? undefined : a.apply?.kind === "sizes" || a.apply?.kind === "remove_sizes" ? sizesChangedToday(a) : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (a.product ? changedToday.get(`${a.store}|${a.product.toLowerCase()}`) : undefined)
+  // A colour taken offline is done by that colour's change only: another colour of the same product stays open (21 Dec 2026)
+  const stockChangedToday = (a: Alert) => (shared.changed[a.store] || []).find((c) => c.product_id === (a.product_ids[0] || "") && c.reason === `Supplier out of stock: ${a.apply?.stock?.value}`)
+  const changedOf = (a: Alert) => actionOf(a) === "variants" ? undefined : a.apply?.kind === "stock_offline" ? stockChangedToday(a) : a.apply?.kind === "sizes" || a.apply?.kind === "remove_sizes" ? sizesChangedToday(a) : a.id.startsWith("back-live|") ? publishedToday(a) : a.id.startsWith("dup-live|") ? (() => { const c = changedToday.get(`${a.store}|${a.product_ids[0] || ""}`); return c && /put live/i.test(c.reason || "") ? c : undefined })() : a.apply?.kind === "price" || a.apply?.kind === "ladder" ? priceChangedToday(a) : changedToday.get(`${a.store}|${a.product_ids[0] || ""}`) || (a.product ? changedToday.get(`${a.store}|${a.product.toLowerCase()}`) : undefined)
   const appliedOk = (store: string) => Object.values(applied).filter((x) => x.ok && x.store === store).length
   // Price Ladder steps that are ready (7+ days, orders held): they go to Shopify by themselves in the next morning run, first
   const [ladderDaily, setLadderDaily] = useState<Record<string, number>>({})
@@ -292,8 +294,11 @@ export function AlertsTab() {
     const seasons = Promise.all(Object.entries(COUNTRY_STORES).map(([c, stores]) =>
       fetch(`/api/season?view=categories&country=${c}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((j: { categories?: CategorySeason[] }) => stores.map((st) => [st, j.categories || []] as const)).catch(() => [])))
       .then((x) => new Map<string, CategorySeason[]>(x.flat()))
-    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan])
-      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts]) => {
+    // What the supplier says is out of stock and Shopify still sells (owner, 21 Dec 2026)
+    const stockRead = fetch("/api/supplier-stock", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [], errors: r.status === 403 ? [] : [`HTTP ${r.status}`] }))
+      .then((j: { items?: StockInput[]; errors?: string[] }) => ({ items: j.items || [], errors: j.errors || [] })).catch((e: unknown) => ({ items: [] as StockInput[], errors: [String(e)] }))
+    return Promise.all([loadWindow(day(29), day(0)), loadWindow(day(13), day(0)), loadWindow(day(6), day(0)), loadWindow(day(13), day(7)), gmc, prices, ladders, listings, opt(LIFE_FROM), opt(day(59)), opt(day(89)), changes, seasons, chartScan, stockRead])
+      .then(([d30, d14, d7, prev7, dis, pr, ld, li, life, d60, d90, chRead, sea, charts, stock]) => {
         const ch = chRead || []
         const season = (store: string, title: string): SeasonHint | null => {
           const cat = categoryOf(title)
@@ -330,12 +335,12 @@ export function AlertsTab() {
         // Products today's rules would draft: never offered "Back live"
         const draftNow = new Set(built.filter((a) => actionOf(a) === "draft").flatMap((a) => a.product_ids.map((id) => `${a.store}|${id}`)))
         const notWaiting = (a: Alert) => !(["raise", "lower"].includes(actionOf(a)) && !a.apply && a.product && waiting.has(waitKey(a.store, a.product)))
-        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store)))])
+        setAlerts([...ladderAlerts(ld, signOf), ...disapprovedAlerts(dis), ...listingAlerts(li), ...built.filter(notWaiting), ...backLiveAlerts(ch.filter((c) => !incomplete.has(c.store)), d30.products, pr.suggestions || [], signOf, { season, draftNow }), ...priceAlerts(pr.suggestions || [], signOf), ...variantPriceAlerts(li.filter((l) => !fixedSince(l)), signOf), ...sizeFormatAlerts(li.filter((l) => !sizedSince(l))), ...sizeTodoAlerts(li.filter((l) => !sizedSince(l) && !l.sizeFix)), ...chartLabelAlerts(charts), ...duplicateAlerts(pr.duplicates || [], signOf), ...duplicateLiveAlerts(ch, new Set(li.map((l) => `${l.store}|${l.id}`)), new Set(li.map((l) => l.store))), ...stockAlerts(stock.items)])
         // Only products that are live (a drafted one isn't waiting for anything)
         const liveNow = new Set(li.map((l) => waitKey(l.store, l.title)))
         setWaitingRows(waitingPrices(pr.suggestions || [], signOf).filter((w) => liveNow.has(waitKey(w.store, w.product)) || !li.some((l) => l.store === w.store)))
         setMonitored(d30.products.filter((p) => p.ad_spend != null || p.units_sold > 0).length)
-        setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders "))])
+        setWarnings([...(incomplete.size ? [incompleteText(Array.from(incomplete).map(storeLabel))] : []), ...(d30.errors || []).filter((e) => !e.includes("no Shopify token") && !e.includes(": Shopify orders ")), ...stock.errors.slice(0, 2).map((e) => `Supplier out-of-stock list: ${e}`)])
         setError(null)
       })
       .catch((e: unknown) => {
@@ -369,7 +374,8 @@ export function AlertsTab() {
       // Variant fixes rank by the product's real 30-day sales, then ad spend: the most-bought and most-clicked products
       // show the wrong price to the most shoppers (owner, 15 Dec 2026: "best ranking based on data")
       // Size format fixes the same way: best sellers first (owner, 15 Dec 2026)
-      : kind === "variants" || kind === "sizes" || kind === "chart" ? (() => {
+      // A colour the supplier can't ship ranks the same way: the more it sells, the more refunds it makes (21 Dec 2026)
+      : kind === "variants" || kind === "sizes" || kind === "chart" || kind === "stock" ? (() => {
           const rev = f ? f.revenue_30d : a.numbers?.revenue30 ?? 0, spend = f ? f.spend_30d : a.numbers?.spend30 ?? 0
           const at = Math.round(rev || spend)
           return { eur: at, score: at, reasons: [a.why[0] || "variant prices differ", rev ? `€${Math.round(rev)} sales in 30 days on this product` : spend ? `€${Math.round(spend)} ad spend in 30 days, no sales yet` : "no sales or ad spend in 30 days"], trend: null }

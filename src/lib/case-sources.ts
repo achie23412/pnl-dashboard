@@ -46,7 +46,7 @@ export type ShopOrder = {
   customer?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null
   shipping_address?: { name?: string | null; first_name?: string | null; address1?: string | null; address2?: string | null; city?: string | null; zip?: string | null; province?: string | null; country?: string | null; phone?: string | null } | null
   fulfillments?: { status?: string; tracking_company?: string | null; tracking_numbers?: string[] }[]
-  line_items?: { title: string; variant_title?: string | null; quantity: number }[]
+  line_items?: { title: string; variant_title?: string | null; quantity: number; product_id?: number | null }[]
 }
 const FIELDS = "id,name,email,created_at,cancelled_at,financial_status,customer,shipping_address,fulfillments,line_items"
 export async function shopOrder(store: string, number: string): Promise<ShopOrder | null> {

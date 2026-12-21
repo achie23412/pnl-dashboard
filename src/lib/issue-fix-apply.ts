@@ -17,7 +17,7 @@ import { SIZE, validate, writeSupplierChart, useMetafield } from "./size-chart"
 import { readChart, addMessage, type Read } from "./issue-size-chart"
 import { issueVariants, type FixState, type SupplierIssue } from "./supplier-issues"
 
-type V = { id: string; title: string; availableForSale: boolean; inventoryPolicy: string; inventoryItem: { tracked: boolean }; selectedOptions: { name: string; value: string }[] }
+export type V = { id: string; title: string; availableForSale: boolean; inventoryPolicy: string; inventoryItem: { tracked: boolean }; selectedOptions: { name: string; value: string }[] }
 type P = { id: string; title: string; handle: string; status: string; options: { name: string; values: string[] }[]; variants: { nodes: V[] } }
 type Result = { applied?: FixState["applied"]; error?: string }
 
@@ -98,6 +98,42 @@ export async function applyFix(it: SupplierIssue, key: string, st: FixState): Pr
     return { applied: { at: nowIso(), what: `Sold out in Shopify (read back): ${todo.map((v) => v.title).join(", ")}`, undo: { variants: undo } } }
   } catch (e) {
     return { error: msgOf(e) }
+  }
+}
+
+// Take variants offline (sold out) or, when nothing else of the product would be on sale, the product to draft; read
+// back. Product Actions "Take offline" (supplier out of stock, owner 21 Dec 2026), the same way as the fixes above.
+export async function takeOffline(store: string, productId: string, pick: (v: V) => boolean, reason: string, by: string): Promise<{ ok: true; what: string } | { ok: false; error: string }> {
+  const gid = `gid://shopify/Product/${productId}`
+  try {
+    const p = await readProduct(store, gid)
+    if (p.status !== "ACTIVE") return { ok: true, what: `Not live in Shopify (${p.status.toLowerCase()}): nothing to take offline` }
+    const list = p.variants.nodes.filter(pick)
+    if (!list.length) return { ok: false, error: "those variants aren't on the product in Shopify any more" }
+    const todo = list.filter((v) => v.availableForSale)
+    if (!todo.length) return { ok: true, what: `Already sold out in Shopify: ${list.map((v) => v.title).join(", ")}` }
+    const room = await feedRoom(store, productId, "draft", "hard")
+    if (!room.ok) return { ok: false, error: room.error }
+    // Nothing else on sale: the whole product goes to draft
+    if (p.variants.nodes.filter((v) => v.availableForSale).every((v) => todo.some((t) => t.id === v.id))) {
+      await setStatus(store, gid, "DRAFT")
+      const back = await readProduct(store, gid)
+      if (back.status !== "DRAFT") return { ok: false, error: `Shopify still says ${back.status.toLowerCase()} after the change` }
+      await logFeedChange({ store, product_id: productId, title: p.title, kind: "draft", old_value: p.status, new_value: "DRAFT", reason }, by)
+      return { ok: true, what: "Product set to draft in Shopify (nothing else was on sale; read back)" }
+    }
+    const undo = todo.map((v) => ({ id: v.id, policy: v.inventoryPolicy, tracked: v.inventoryItem.tracked }))
+    await setVariants(store, gid, todo.map((v) => ({ id: v.id, policy: "DENY", tracked: true })))
+    const back = await readProduct(store, gid)
+    const still = back.variants.nodes.filter((v) => todo.some((t) => t.id === v.id) && v.availableForSale)
+    if (still.length) {
+      await setVariants(store, gid, undo).catch(() => null)
+      return { ok: false, error: `Shopify still sells ${still.map((v) => v.title).join(", ")} after the change (stock at a location?), so it was put back as it was` }
+    }
+    await logFeedChange({ store, product_id: productId, title: p.title, kind: "draft", old_value: "on sale", new_value: `sold out: ${todo.map((v) => v.title).join(", ")}`, reason }, by)
+    return { ok: true, what: `Sold out in Shopify (read back): ${todo.map((v) => v.title).join(", ")}` }
+  } catch (e) {
+    return { ok: false, error: msgOf(e) }
   }
 }
 
