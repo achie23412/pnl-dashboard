@@ -363,6 +363,21 @@ function priceEndings(products: CatalogProduct[], live: LiveMap, taken: PriceSug
   }
   return out
 }
+// A Google price fix that turns out done (or not needed) at the live price, while that live price doesn't end in
+// …4.95/…9.95, becomes the price-ending fix instead of dropping off (21 Dec 2026: W&F Three-Piece Suit live €76.95
+// got neither, its raise was already done). Off the 4.95/9.95 list = false.
+function asEnding(s: PriceSuggestion, livePrice: number): boolean {
+  if (!GOOGLE_STORES.includes(s.store) || !(livePrice > 0) || onGrid(livePrice)) return false
+  const cogs = s.metrics?.cogs_local ?? null
+  const t = gridPrice(livePrice, cogs)
+  if (Math.abs(t - livePrice) < 0.005) return false
+  Object.assign(s, {
+    current_price: livePrice, suggested_price: t, change_pct: Math.round(((t - livePrice) / livePrice) * 1000) / 10,
+    rule: "Price ending …4.95/…9.95", rule_id: "price_ending", reason: endingReason(livePrice, t, cogs), priority: "normal",
+    target_price: null, steps_info: "", all_steps: [],
+  })
+  return true
+}
 const endingReason = (price: number, target: number, cogs: number | null) =>
   `Live price ${price.toFixed(2)} doesn't end in …4.95/…9.95: the nearest is ${target.toFixed(2)}.${cogs ? ` COGS ${cogsPctOf(cogs, target).toFixed(1)}% at that price${inCogsBand(cogs, target) ? " (inside 28-32%)" : ""}.` : " No USAdrop price yet."}`
 
@@ -597,7 +612,11 @@ export async function GET(req: NextRequest) {
     if (olderRaises?.length) {
       const raised = new Set(olderRaises.map((c) => `${c.product_name}::${c.store}`))
       for (let i = suggestions.length - 1; i >= 0; i--) {
-        if (suggestions[i].rule_id === "before_draft" && raised.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) suggestions.splice(i, 1)
+        if (suggestions[i].rule_id === "before_draft" && raised.has(`${suggestions[i].product_name}::${suggestions[i].store}`)) {
+          // Its one raise is done; a live price off …4.95/…9.95 still gets the price-ending fix (the live check below)
+          if (GOOGLE_STORES.includes(suggestions[i].store)) Object.assign(suggestions[i], { rule_id: "price_ending", rule: "Price ending …4.95/…9.95", change_pct: 0 })
+          else suggestions.splice(i, 1)
+        }
       }
     }
 
@@ -676,15 +695,11 @@ export async function GET(req: NextRequest) {
     for (let i = suggestions.length - 1; i >= 0; i--) {
       const s = suggestions[i]
       const livePrice = live.get(s.store)?.get(normTitle(s.product_name))?.price
-      if (!livePrice) continue
+      // Price ending: only on a live price read now (never changed blind)
+      if (!livePrice) { if (s.rule_id === "price_ending") suggestions.splice(i, 1); continue }
       // Price ending: worked out again on the live price; on 4.95/9.95 by now = done
       if (s.rule_id === "price_ending") {
-        const t = gridPrice(livePrice, s.metrics?.cogs_local ?? null)
-        if (onGrid(livePrice) || Math.abs(t - livePrice) < 0.005) { suggestions.splice(i, 1); continue }
-        if (Math.abs(livePrice - s.current_price) > 0.005 || Math.abs(t - s.suggested_price) > 0.005) Object.assign(s, {
-          current_price: livePrice, suggested_price: t, change_pct: Math.round(((t - livePrice) / livePrice) * 1000) / 10,
-          reason: endingReason(livePrice, t, s.metrics?.cogs_local ?? null),
-        })
+        if (!asEnding(s, livePrice)) suggestions.splice(i, 1)
         continue
       }
       // The 28-32% band rule is worked out again on the LIVE price (the sold price lags behind it; owner rule: real
@@ -692,6 +707,7 @@ export async function GET(req: NextRequest) {
       if ((s.rule_id === "cogs_target" || s.rule_id === "no_sales") && s.metrics?.cogs_local) {
         const fix = bandFix(s.metrics.cogs_local, livePrice, s.rule_id === "cogs_target")
         // The live price turned a raise into a cut (or back): dropped, the next read works it out again with the quote date
+        if (!fix && asEnding(s, livePrice)) continue // inside 28-32% at the live price, but not on 4.95/9.95
         if (!fix || (fix.change_pct > 0) !== (s.change_pct > 0)) { suggestions.splice(i, 1); continue }
         Object.assign(s, fix, { current_price: livePrice })
         continue
@@ -699,7 +715,7 @@ export async function GET(req: NextRequest) {
       const up = s.change_pct > 0
       // Ladder rules are done only when the live price reached the ladder's goal, not just this step
       const ladderGoal = s.rule_id === "under_market" || s.rule_id === "competitor_price" ? (s.target_price ?? s.suggested_price) : s.suggested_price
-      if (up ? livePrice >= ladderGoal - 0.01 : livePrice <= s.suggested_price + 0.01) { suggestions.splice(i, 1); continue }
+      if (up ? livePrice >= ladderGoal - 0.01 : livePrice <= s.suggested_price + 0.01) { if (!asEnding(s, livePrice)) suggestions.splice(i, 1); continue }
       if (Math.abs(livePrice - s.current_price) > 0.01) {
         s.current_price = livePrice
         // A ladder rule's step is +10% of the LIVE price (12 Dec 2026: S&A Waffle Knit Pants live $29.95 got a
