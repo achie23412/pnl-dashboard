@@ -5,6 +5,7 @@
 // known exactly (the order's only item, or its title in the message). Used only by the price rules, and only for a
 // product with no USAdrop price yet: the P&L COGS still come from USAdrop's order list, invoices and quote sheet.
 // Saved in sync_status "slack-costs"; the newest answer per product wins.
+import { revalidateTag } from "next/cache"
 import { getServiceClient } from "./supabase"
 
 export type SlackCost = { store: string; product_id: string; title: string; usd: number; order: string; at: string; supplier: string; link?: string }
@@ -33,5 +34,7 @@ export async function saveSlackCosts(add: SlackCost[], backfilled = false): Prom
   const result: Saved = { items: Array.from(m.values()), backfilled_at: backfilled ? new Date().toISOString() : prev.backfilled_at }
   const { error } = await getServiceClient().from("sync_status").upsert({ key: SLACK_COSTS_KEY, ran_at: new Date().toISOString(), ok: true, result }, { onConflict: "key" })
   if (error) throw new Error(`Slack costs: ${error.message}`)
+  // A new cost shows in Product Actions at once, not after the price list's 30-minute cache
+  if (n) { try { revalidateTag("price-suggestions") } catch { /* outside a request: the cache runs out by itself */ } }
   return n
 }

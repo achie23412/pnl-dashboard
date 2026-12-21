@@ -8,6 +8,7 @@ import { getServiceClient } from "./supabase"
 import { STOPPED_STORES } from "./constants"
 import { postText } from "./coach-report"
 import { slackPost, info, EMOJI, storeName } from "./slack-format"
+import { tagSupplier } from "./slack-cases"
 
 export const OVERCHARGE_CHANNEL_SHIPGOODS = "C0CRE96BAGY" // SHIPGOODS → #supplier-payments
 export const OVERCHARGE_CHANNEL_USADROP = "C0CQYL8BX17" // USADROP → #usadrop-supplier-payments (after the switch)
@@ -35,7 +36,7 @@ function message(store: string, list: Inv[]): { root: string; list: string } {
   })
   const n = list.length === 1 ? "1 order" : `${list.length} orders`
   return {
-    root: slackPost({ emoji: EMOJI["supplier-payments"], what: `You charged us ${usd(total)} too much on ${n} (${storeName(store)}). The list is in the thread.`, todo: "ShipGoods: take it off the next invoice.", done: "credited" }),
+    root: slackPost({ emoji: EMOJI["supplier-payments"], what: `You charged us ${usd(total)} too much on ${n} (${storeName(store)}). The list is in the thread.`, todo: `${tagSupplier("shipgoods")} ShipGoods: take it off the next invoice.`.trim(), done: "credited" }), // Cici tagged (owner, 21 Dec 2026)
     list: info(rows.join("\n")),
   }
 }

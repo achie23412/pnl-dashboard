@@ -144,3 +144,13 @@ export function supplierCost(text: string): number | null {
   const n = Number(m[1].replace(",", "."))
   return n > 0 && n < 1000 ? n : null
 }
+
+// The supplier's people tagged in a case message as Slack gets it (owner, 21 Dec 2026: "start tagging them in the
+// messages, ShipGoods it's Cici, USAdrop Celine and Becky"): in front of the answer line while we wait for them, or on
+// a last line of its own for an open announcement. slackText (slack-cases.ts) passes the tags and the case's state.
+export const ANSWER_LINE = "_Answer in this thread._"
+export function withTags(text: string, tag: string, openNotice: boolean): string {
+  if (!tag) return text
+  if (text.endsWith(ANSWER_LINE)) return `${text.slice(0, -ANSWER_LINE.length)}${tag} ${ANSWER_LINE}`
+  return openNotice ? `${text}\n${tag}` : text
+}

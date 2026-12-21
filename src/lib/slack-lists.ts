@@ -20,7 +20,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { openCase, patchCase, getCase, getCaseById, applyReplyTo, parseWords, isInternal, KIND, SUPPLIER_NAME, CLOSED, channelNameFor, type Case, type Kind, type Supplier, type Topic, type Patch } from "./slack-cases"
+import { openCase, patchCase, getCase, getCaseById, applyReplyTo, parseWords, isInternal, KIND, SUPPLIER_NAME, CLOSED, channelNameFor, tagSupplier, type Case, type Kind, type Supplier, type Topic, type Patch } from "./slack-cases"
 
 const T = "slack_cases"
 const db = () => getServiceClient()
@@ -286,18 +286,21 @@ async function pushList(list: Case, ms?: Case[]): Promise<{ posted: number; edit
   const r = { posted: 0, edited: 0, lines: 0 }
   const all = ms || (await members(list))
   const text = await renderList(list, all)
+  // the supplier's people tagged in what Slack gets, not in the saved text (owner, 21 Dec 2026; slackText)
+  const tag = list.data.closed_note ? "" : tagSupplier(list.supplier)
+  const sent = tag ? `${text}\n${tag}` : text
   let cur = list
   try {
     if (!cur.ts) {
       const channel = cur.channel || (await channelId(channelNameFor(cur.data.topic as Topic, cur.supplier)))
-      const j = await slackApi("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false }, true) as { ts?: string }
+      const j = await slackApi("chat.postMessage", { channel, text: sent, unfurl_links: false, unfurl_media: false }, true) as { ts?: string }
       if (!j.ts) throw new Error("Slack returned no message id")
       await db().from(T).update({ channel, ts: j.ts, data: { ...cur.data, rendered: text, posted_at: now() } }).eq("id", cur.id)
       cur = { ...cur, channel, ts: j.ts, data: { ...cur.data, rendered: text, posted_at: now() } }
       r.posted++
       await sleep(700)
     } else if (text !== cur.data.rendered) {
-      await slackApi("chat.update", { channel: cur.channel, ts: cur.ts, text }, true)
+      await slackApi("chat.update", { channel: cur.channel, ts: cur.ts, text: sent }, true)
       await db().from(T).update({ data: { ...cur.data, rendered: text } }).eq("id", cur.id)
       cur = { ...cur, data: { ...cur.data, rendered: text } }
       r.edited++

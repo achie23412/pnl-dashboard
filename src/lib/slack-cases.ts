@@ -20,7 +20,7 @@
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
-import { parseWords, supplierCost } from "./slack-words"
+import { parseWords, supplierCost, withTags, ANSWER_LINE } from "./slack-words"
 import { mergeFields, nextStamp } from "./case-merge"
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
@@ -51,7 +51,8 @@ const T = "slack_cases"
 const db = () => getServiceClient()
 const now = () => new Date().toISOString()
 export const SUPPLIER_NAME: Record<Supplier, string> = { usadrop: "USAdrop", shipgoods: "ShipGoods" }
-// The supplier's people, tagged in every reminder line (owner, 17 Dec 2026, Slack findings: the suppliers didn't answer bot
+// The supplier's people, tagged in every reminder line and in the message while we wait for them (owner, 17 and 21 Dec
+// 2026; Slack findings 17 Dec: the suppliers didn't answer bot
 // posts, 0 replies on 21 best-seller checks and 7 price requests, while they did answer when a person tagged them).
 // Override with SLACK_CONTACTS_USADROP / SLACK_CONTACTS_SHIPGOODS = "U…,U…".
 const envIds = (v?: string) => (v || "").split(",").map((x) => x.trim()).filter((x) => /^U[A-Z0-9]{6,}$/.test(x))
@@ -141,9 +142,18 @@ export function render(c: Pick<Case, "kind" | "title" | "fields" | "status" | "s
   const HIDE = new Set(["Mode"])
   const lines = [head, ...c.fields.filter((f) => f.v !== "" && f.v !== "-" && !HIDE.has(f.k)).map((f) => `${SHOW[f.k] || f.k}: ${f.v}`)]
   if (c.kind !== "announcement") lines.push(`Status: ${statusText(c)}`)
-  if (c.status === "waiting_supplier" && c.kind !== "announcement" && c.kind !== "overflow" && !c.closed_at) lines.push("_Answer in this thread._")
+  if (c.status === "waiting_supplier" && c.kind !== "announcement" && c.kind !== "overflow" && !c.closed_at) lines.push(ANSWER)
   // Slack shows "#120684" (6 digits = a hex colour) with a colour swatch: order numbers go without "#" in Slack
   return lines.join("\n").replace(/(^|[\s(·])#(\d{3,8})\b/g, "$1$2")
+}
+
+const ANSWER = ANSWER_LINE
+// The supplier's people tagged in the message as Slack gets it, while we wait for them (owner, 21 Dec 2026: "start
+// tagging them in the messages, ShipGoods it's Cici, USAdrop Celine and Becky"). Only in what is sent: the saved text
+// (data.rendered) stays without the tags, so this change edits no open message by itself. A new post pings them; an
+// edit keeps the tags visible without a second ping, and drops them once the case no longer waits for them.
+export function slackText(c: Pick<Case, "kind" | "status" | "supplier"> & Partial<Pick<Case, "closed_at">>, text: string): string {
+  return withTags(text, tagSupplier(c.supplier), (c.kind === "announcement" || c.kind === "overflow") && !c.closed_at && !CLOSED.includes(c.status))
 }
 
 // ---- Supplier holidays (W13): days in a holiday don't count towards that supplier's deadlines ----
@@ -388,20 +398,21 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
       if (!mine || mine.data.posting_at !== mark) return {}
       c = mine
       const text = render(c)
+      const sent = slackText(c, text)
       // One thread per order (owner, 20 Dec 2026): a person already posted about this order in this chat → the bot's
       // message goes as a reply under that post, and the case follows that thread (like a request Angel posted herself)
       if (NEW_SLACK_MESSAGES && isOrderKind(c.kind) && c.order_number) {
         const { personPost } = await import("./slack-channel-read")
         const th = await personPost(channel, String(c.order_number).replace(/\D/g, "")).catch(() => null)
         if (th) {
-          const data = { ...c.data, dashboard_only: true, thread: { channel, ts: th }, joined: "a person's post", outbox: [text, ...(c.data.outbox || [])], rendered: text, posted_at: now() }
+          const data = { ...c.data, dashboard_only: true, thread: { channel, ts: th }, joined: "a person's post", outbox: [sent, ...(c.data.outbox || [])], rendered: text, posted_at: now() }
           await db().from(T).update({ channel, data }).eq("id", c.id)
           return { posted: true, lines: await flushOutbox({ ...c, channel, ts: th, data }) }
         }
       }
       const { caseBlocks } = await import("./slack-buttons")
-      const bl = await caseBlocks(c, text)
-      const j = await slackApi("chat.postMessage", { channel, text, ...bl, unfurl_links: false, unfurl_media: false }, true) as { ts?: string }
+      const bl = await caseBlocks(c, sent)
+      const j = await slackApi("chat.postMessage", { channel, text: sent, ...bl, unfurl_links: false, unfurl_media: false }, true) as { ts?: string }
       if (!j.ts) throw new Error("Slack returned no message id")
       const posted = { rendered: text, posted_at: now(), posting_at: undefined, ...(bl.blocks ? { buttons: true } : {}) }
       c = (await setCaseData(c.id, posted, { channel, ts: j.ts })) || { ...c, channel, ts: j.ts, data: { ...c.data, ...posted } }
@@ -426,9 +437,10 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
     if (text !== c.data.rendered) {
       const { caseBlocks } = await import("./slack-buttons")
       // A message that had buttons gets plain text blocks once the case no longer waits for the supplier (buttons off)
-      const bl = await caseBlocks(c, text)
-      const blocks = bl.blocks || (c.data.buttons ? [{ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2900) } }] : undefined)
-      await slackApi("chat.update", { channel: c.channel, ts: c.ts, text, ...(blocks ? { blocks } : {}) }, true)
+      const sent = slackText(c, text)
+      const bl = await caseBlocks(c, sent)
+      const blocks = bl.blocks || (c.data.buttons ? [{ type: "section", text: { type: "mrkdwn", text: sent.slice(0, 2900) } }] : undefined)
+      await slackApi("chat.update", { channel: c.channel, ts: c.ts, text: sent, ...(blocks ? { blocks } : {}) }, true)
       const saved = { rendered: text, ...(bl.blocks && !c.data.buttons ? { buttons: true } : {}) }
       c = (await setCaseData(c.id, saved)) || { ...c, data: { ...c.data, ...saved } }
       edited = true

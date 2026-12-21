@@ -13,6 +13,7 @@ import { getServiceClient } from "./supabase"
 import { postText } from "./coach-report"
 import { channelId, channelName } from "./slack-channels"
 import { slackPost, info, EMOJI, storeName } from "./slack-format"
+import { tagSupplier } from "./slack-cases"
 import { readInvoiceOrders } from "./usadrop-invoices"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { loadOrderQuotes } from "./usadrop-order-quotes"
@@ -125,7 +126,8 @@ function message(list: AgreedFinding[]): { root: string; list: string } {
     ? `You charged us ${usd(r2(owed))} too much on ${paid === 1 ? "1 order" : `${paid} orders`} (${stores}).${quoted.length ? ` ${quoted.length} quote${quoted.length === 1 ? " is" : "s are"} too high too.` : ""} The list is in the thread.`
     : `${quoted.length === 1 ? "Your quote is" : `${quoted.length} quotes are`} higher than the price we agreed (${stores}). The list is in the thread.`
   const todo = paid ? `USAdrop: take it off the next invoice${quoted.length ? " and fix the quotes" : ""}.` : "USAdrop: change the quote to the agreed price."
-  return { root: slackPost({ emoji: EMOJI["supplier-payments"], what, todo, done: paid ? "credited" : "fixed" }), list: info(lines.join("\n")) }
+  // Celine and Becky tagged (owner, 21 Dec 2026)
+  return { root: slackPost({ emoji: EMOJI["supplier-payments"], what, todo: `${tagSupplier("usadrop")} ${todo}`.trim(), done: paid ? "credited" : "fixed" }), list: info(lines.join("\n")) }
 }
 
 export async function runAgreedSlack(): Promise<{ posted: number; findings: number; errors: string[] }> {

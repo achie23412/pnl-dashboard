@@ -8,7 +8,7 @@
 // days: one "Still waiting" in the thread, then (a day later) a To-do line for Keano. The pause stops it all.
 import { getServiceClient } from "./supabase"
 import { slackApi, slackPaused } from "./coach-report"
-import { openCases, patchCase, setCaseData, claim, unclaim, applyReplyTo, parseWords, parseReply, knowPeople, sideOf, topicChannel, SUPPLIER_NAME, NEW_SLACK_MESSAGES, type Case, type Supplier } from "./slack-cases"
+import { openCases, patchCase, setCaseData, claim, unclaim, applyReplyTo, parseWords, parseReply, knowPeople, sideOf, topicChannel, SUPPLIER_NAME, NEW_SLACK_MESSAGES, tagSupplier, type Case, type Supplier } from "./slack-cases"
 import { isPersonMsg } from "./slack-channel-read"
 import { weekText, numberedAnswers, isoWeek, weekReminder, WEEK_REMIND_HOURS, type WeekLine } from "./cost-week-text"
 import { COST_LIMIT_PCT } from "./case-costs"
@@ -56,7 +56,7 @@ export async function syncCostWeek(): Promise<{ posted: string[]; answers: numbe
           const lines: WeekLine[] = cases.map((c) => ({ product: c.product || c.title.replace(/\s*\(.*$/, ""), store: brand(c.store), quotation: field(c, "We pay"), canDo: field(c, "Needs") || "a lower price" }))
           const channel = await topicChannel({ kind: "cost", supplier: s })
           const text = weekText(s === "usadrop" ? SUPPLIER_NAME[s] : null, wk.week, lines, COST_LIMIT_PCT)
-          const j = (await slackApi("chat.postMessage", { channel, text, unfurl_links: false, unfurl_media: false }, true).catch(async (e) => { await unclaim(weekKey); throw e })) as { ts?: string }
+          const j = (await slackApi("chat.postMessage", { channel, text: `${text}\n${tagSupplier(s)}`.trim(), unfurl_links: false, unfurl_media: false }, true).catch(async (e) => { await unclaim(weekKey); throw e })) as { ts?: string }
           if (!j.ts) { await unclaim(weekKey); throw new Error("Slack returned no message id") }
           const sent: Sent = { week: wk.key, channel, ts: j.ts, items: cases.map((c, i) => ({ n: i + 1, id: c.id })), read_until: j.ts }
           st.previous = st.current
