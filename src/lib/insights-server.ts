@@ -42,6 +42,20 @@ export async function storeInsights(store: string, from: string, to: string, goo
   return { store, from, to, currency: STORE_CURRENCY[store] || "EUR", sizes: !!shop, variants, errors }
 }
 
+// Google's titles carry the size only (every colour of a coat showed as "L"), so the page names each size / colour
+// from Shopify when a product is opened: one read per click (owner, 21 Dec 2026, first live check)
+const Q_NAMES = `query($id: ID!) { product(id: $id) { variants(first: 250) { nodes { legacyResourceId title } } } }`
+
+/** Shopify's own name of every variant of one product ("L / Navy"); {} when the product no longer exists. */
+export async function variantNames(store: string, productId: string): Promise<Record<string, string>> {
+  const cfg = SHOPIFY_STORES[store]
+  if (!cfg || !INSIGHT_STORES.includes(store)) throw new Error(`${store} is not a Google store`)
+  const token = await getShopifyToken(cfg.domain, cfg.envKey)
+  if (!token) throw new Error(`${store}: no Shopify token`)
+  const j = await gql<{ product: { variants: { nodes: { legacyResourceId: string; title: string }[] } } | null }>(cfg.domain, token, Q_NAMES, { id: `gid://shopify/Product/${productId}` })
+  return Object.fromEntries((j.product?.variants.nodes || []).map((v) => [v.legacyResourceId, v.title]))
+}
+
 const Q_LIVE = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status variants(first: 250) { nodes { id title availableForSale } } } } }`
 type LiveNode = { id: string; title: string; status: string; variants: { nodes: { id: string; title: string; availableForSale: boolean }[] } } | null
 

@@ -55,12 +55,14 @@ export default function InsightsPage() {
   const [incomplete, setIncomplete] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  // Shopify's names of the opened product's sizes and colours, per product id (Google's titles carry the size only)
+  const [names, setNames] = useState<Record<string, Record<string, string> | "loading" | "error">>({})
   const [q, setQ] = useState("")
   const [sort, setSort] = useState<"spend" | "roas" | "sales">("spend")
 
   const load = () => {
     const from = PERIODS.find((p) => p.value === period)!.from(), to = day(0)
-    setProducts(null); setIns(null); setError(null); setOpen(null)
+    setProducts(null); setIns(null); setError(null); setOpen(null); setNames({})
     const cat = fetch(`/api/product-catalog?store=all&from=${from}&to=${to}`).then(async (r) => {
       const j = await r.json()
       if (!r.ok) throw new Error(j.error || `Product numbers: HTTP ${r.status}`)
@@ -110,6 +112,19 @@ export default function InsightsPage() {
   const flagged = sinceLive && ins?.sizes ? rows.reduce((n, r) => n + r.variants.filter(sizeOut).length, 0) : 0
   const ready = !!products && !!ins
   const cell = (n: number | null, d = 2) => (n == null ? <span style={{ color: "var(--text-dim)" }}>—</span> : n.toFixed(d))
+  const openRow = (k: string, r: Row) => {
+    if (open === k) { setOpen(null); return }
+    setOpen(k)
+    for (const pid of Array.from(new Set(r.variants.map((v) => v.product_id)))) {
+      if (names[pid] && names[pid] !== "error") continue
+      setNames((n) => ({ ...n, [pid]: "loading" }))
+      fetch(`/api/insights?view=names&store=${encodeURIComponent(store)}&product=${pid}`)
+        .then(async (res) => { const j = await res.json(); if (!res.ok) throw new Error(j.error); return j.names as Record<string, string> })
+        .then((m) => setNames((n) => ({ ...n, [pid]: m })))
+        .catch(() => setNames((n) => ({ ...n, [pid]: "error" })))
+    }
+  }
+  const nameOf = (v: InsightVariant) => { const m = names[v.product_id]; return (typeof m === "object" && m[v.variant_id]) || v.variant }
   const roasColor = (r: number | null, be: number | null) => (r == null ? undefined : be != null && r >= be ? "var(--green)" : r >= 1 ? "var(--orange)" : "var(--red)")
 
   return (
@@ -161,7 +176,7 @@ export default function InsightsPage() {
                   const isOpen = open === k
                   return (
                     <Fragment key={k}>
-                      <tr style={{ ...ROW_BORDER, cursor: "pointer" }} onClick={() => setOpen(isOpen ? null : k)} title="Click for sizes and colours">
+                      <tr style={{ ...ROW_BORDER, cursor: "pointer" }} onClick={() => openRow(k, r)} title="Click for sizes and colours">
                         <td className={TD}><span className="inline-flex items-center gap-1.5"><span style={{ color: "var(--text-dim)" }}>{isOpen ? "▾" : "▸"}</span><ProductLink store={store} name={r.name} productId={r.id} maxWidth={300} /></span></td>
                         <td className={`${TD} text-right`}>{r.spend ? `${sign}${r.spend.toFixed(2)}` : "—"}</td>
                         <td className={`${TD} text-right`}>{r.clicks || "—"}</td>
@@ -176,9 +191,13 @@ export default function InsightsPage() {
                       {isOpen && (
                         <tr style={ROW_BORDER}>
                           <td colSpan={10} className="px-3 py-2" style={{ background: "rgba(255,255,255,0.03)" }}>
-                            {!r.variants.length ? (
+                            {r.variants.some((v) => names[v.product_id] === "loading") ? (
+                              <div className="text-[12px]" style={{ color: "var(--text-muted)" }}>Reading the sizes and colours from Shopify…</div>
+                            ) : !r.variants.length ? (
                               <div className="text-[12px]" style={{ color: "var(--text-muted)" }}>No size or colour with Google ad spend{ins?.sizes ? " or sales" : ""} in this period.</div>
                             ) : (
+                              <>
+                              {r.variants.some((v) => names[v.product_id] === "error") && <div className="text-[12px] mb-1" style={{ color: "var(--orange)" }}>Shopify didn&apos;t give the size names just now, so these are Google&apos;s (colour may be missing). Close and open again to retry.</div>}
                               <table className="w-full text-[12px]">
                                 <thead>
                                   <tr>
@@ -195,7 +214,7 @@ export default function InsightsPage() {
                                 <tbody>
                                   {r.variants.map((v) => (
                                     <tr key={v.variant_id}>
-                                      <td className={TD}>{v.variant}</td>
+                                      <td className={TD}>{nameOf(v)}</td>
                                       <td className={`${TD} text-right`}>{v.spend ? `${sign}${v.spend.toFixed(2)}` : "—"}</td>
                                       <td className={`${TD} text-right`}>{v.clicks || "—"}</td>
                                       <td className={`${TD} text-right`}>{v.conversions || "—"}</td>
@@ -207,6 +226,7 @@ export default function InsightsPage() {
                                   ))}
                                 </tbody>
                               </table>
+                              </>
                             )}
                           </td>
                         </tr>
