@@ -76,7 +76,7 @@ type KindMeta = { topic: Topic; label: string; reminders: Reminder[]; overdueAft
 // Order kinds are lines in the daily list: their reminder is the list's one "Still no answer today" line (slack-lists.ts),
 // so their own reminder texts are never posted; the hours still decide the Overdue list.
 // The new Slack messages of 20 Dec 2026 wait for Keano's OK on their exact texts ("not yet", 20 Dec). Off = Slack works
-// as before: no "already has a thread" reply, no weekly HIGH COST list (HIGH COST products post one by one as before),
+// as before: no "already has a thread" reply, no weekly HIGH COST list (and since 21 Dec no HIGH COST posts one by one),
 // the bot doesn't join a person's order thread, and Not shipped keeps its Day 7 reminder. On = all of it at once.
 export const NEW_SLACK_MESSAGES = false
 
@@ -374,7 +374,9 @@ export async function syncToSlack(c: Case): Promise<{ posted?: boolean; edited?:
     if (!c.ts && !c.data.overflow_of) {
       if (c.closed_at) return {}
       // HIGH COST products go in one weekly message per supplier (cost-week.ts), never one post each (owner, 20 Dec 2026)
-      if (NEW_SLACK_MESSAGES && c.kind === "cost" && c.fields.some((f) => f.k === "Mode" && f.v === "high")) return {}
+      // Owner, 21 Dec 2026 ("STOP SENDING SO MANY OF THESE": 15 a day on 19 and 20 Dec): no HIGH COST post one by one, also
+      // with the flag off. They stay open on Supplier Cases until the weekly list (flag on) or Keano decides otherwise.
+      if (c.kind === "cost" && c.fields.some((f) => f.k === "Mode" && f.v === "high")) return {}
       const channel = c.channel || (await topicChannel(c))
       // Owner: every case its own thread, never bundled. Orders always post (the customer waits); product cases
       // (prices, best sellers, sizing, …) over 15 new a day in one chat wait for the next day, oldest first.

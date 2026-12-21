@@ -6,7 +6,7 @@
 // Slack events (/api/slack/events) read one thread the moment someone replies.
 import { getServiceClient } from "./supabase"
 import { slackPaused } from "./coach-report"
-import { openCases, readThread, rereadStockAnswers, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, NEW_SLACK_MESSAGES, type Case } from "./slack-cases"
+import { openCases, readThread, rereadStockAnswers, tickDeadlines, syncToSlack, loadHolidays, render, getCaseById, setCaseData, isListKind, KIND, type Case } from "./slack-cases"
 import { syncOrderCases, syncOrderQuoteCases, syncAddressCases, syncCsLogCases, syncCreditCases } from "./case-sources"
 import { syncIssueCases, readSupplierAnnouncements } from "./case-more"
 import { syncIssueSizeCharts } from "./issue-size-chart"
@@ -143,8 +143,8 @@ export async function pushAll(opts: { newPosts?: boolean; ids?: number[]; until?
     if (!c.ts && !c.data.overflow_of && !c.data.dashboard_only) {
       if (!opts.newPosts) continue
       // A HIGH COST product goes in the weekly message and is never posted on its own (syncToSlack skips it), so it doesn't
-      // take one of the chat's new-message places (audit, 20 Dec 2026; only with NEW_SLACK_MESSAGES on)
-      if (NEW_SLACK_MESSAGES && isWeeklyCost(c)) continue
+      // take one of the chat's new-message places (audit, 20 Dec 2026; since 21 Dec also with NEW_SLACK_MESSAGES off)
+      if (isWeeklyCost(c)) continue
       const chat = `${c.supplier}|${(KIND as Record<string, { topic?: string }>)[c.kind]?.topic || c.kind}`
       if ((newIn[chat] || 0) >= NEW_PER_CHAT_PER_RUN) continue
       newIn[chat] = (newIn[chat] || 0) + 1
