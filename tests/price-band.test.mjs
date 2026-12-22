@@ -3,7 +3,7 @@
 // held), no sales = straight there; the price is the 4.95/9.95 one nearest 30% COGS that stays inside 28-32%.
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { evenSteps, cogsPrice, inCogsBand, bandTop, cogsPctOf, gridPrice, onGrid } from "../src/lib/sale-cap.ts"
+import { evenSteps, cogsPrice, inCogsBand, bandTop, cogsPctOf, gridPrice, onGrid, stepAllowed } from "../src/lib/sale-cap.ts"
 
 const maxStep = (from, steps) => Math.max(...steps.map((p, i) => Math.abs(p / (i ? steps[i - 1] : from) - 1)))
 
@@ -15,20 +15,33 @@ test("steps up end on the band price exactly, every step on 4.95/9.95", () => {
 })
 
 test("steps down (COGS under 28%) work the same way", () => {
-  const s = evenSteps(88.95, 64.95)
-  assert.deepEqual(s, [79.95, 69.95, 64.95])
-  assert.ok(s.every((p, i) => p < (i ? s[i - 1] : 88.95)))
+  assert.deepEqual(evenSteps(88.95, 64.95), [79.95, 74.95, 69.95, 64.95])
 })
 
-test("higher prices keep about 10% a step; cheap ones never repeat a price", () => {
-  const s = evenSteps(100, 159.95)
-  assert.equal(s.length, 5)
-  assert.ok(s.every(onGrid))
-  assert.ok(maxStep(100, s) <= 0.13)
+test("higher prices stay within 10% a step; cheap ones take one 5.00 step", () => {
+  assert.deepEqual(evenSteps(100, 159.95), [109.95, 119.95, 129.95, 139.95, 149.95, 159.95])
   assert.deepEqual(evenSteps(29.95, 39.95), [34.95, 39.95])
   // the two ladders left on a middle step on 19 Dec go there in one step
   assert.deepEqual(evenSteps(61.11, 64.95), [64.95])
   assert.deepEqual(evenSteps(42.38, 39.95), [39.95])
+})
+
+// 21 Dec 2026: rounding an even 10% step to the nearest 4.95/9.95 gave steps up to 18% on 50-100 products, and Approve
+// and apply refused every step over 10.5%. Every pair of prices: each step can be applied, ends on 4.95/9.95, moves on.
+test("every step from any price to any 4.95/9.95 price can be applied", () => {
+  for (const start of [14.95, 19.95, 33.33, 38.45, 42.38, 49.95, 50.74, 54.95, 61.11, 71.03, 88.95, 99.95, 129.95, 200.95])
+    for (let to = 9.95; to < 300; to = Math.round((to + 5) * 100) / 100) {
+      const s = evenSteps(start, to)
+      s.forEach((p, i) => {
+        const before = i ? s[i - 1] : start
+        assert.ok(onGrid(p) && stepAllowed(before, p), `${start} -> ${to}: ${before} -> ${p}`)
+        assert.ok(to > start ? p > before : p < before, `${start} -> ${to} moves on`)
+        if (before >= 50) assert.ok(Math.abs(p / before - 1) <= 0.1051, `${before} -> ${p} is over 10%`)
+      })
+      if (Math.abs(to - start) > 0.004) assert.equal(s.at(-1), to)
+    }
+  assert.equal(stepAllowed(54.95, 149.95), false) // an old one-change raise is still refused
+  assert.equal(stepAllowed(39.95, 44.95), true)
 })
 
 test("gridPrice: nearest 4.95/9.95; with COGS the nearest inside 28-32%", () => {

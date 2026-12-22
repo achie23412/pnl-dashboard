@@ -103,24 +103,24 @@ export function bandTop(cogs: number, lo = 0.28): number {
 }
 
 // Price Ladder steps from one price to another, up or down (owner, 18 Dec 2026: products that sold go to the 28-32%
-// price "in the steps"): as many steps as max-10% steps would need, spread evenly; the last step is the end price.
-// Every step ends in …4.95/…9.95 too (owner, 21 Dec 2026: "all products should end on it 4.95/…9.95"; a ladder left
-// on its €61.11 middle step was the reason): each even step goes to the nearest one, and a step that rounds back onto
-// the price before is left out. So a step is about 10%; under about 50 a step of 5 is the smallest there is (more than
-// 10%). Same price = no steps.
+// price "in the steps"); the last step is the end price. Every step ends in …4.95/…9.95 too (owner, 21 Dec 2026: "all
+// products should end on it 4.95/…9.95"; a ladder left on its €61.11 middle step was the reason). Each step is the
+// furthest …4.95/…9.95 within max 10% (stepAllowed: 10.5%, so 49.95 → 54.95 = 10.01% counts); when there is none (under
+// about 50) it's the next one, at most 5.00 away. Same price = no steps.
+export const STEP_SLACK_PCT = 0.5
+export const stepAllowed = (from: number, to: number, maxPct = 10) =>
+  Math.abs(to / from - 1) * 100 <= maxPct + STEP_SLACK_PCT + 1e-9 || Math.abs(to - from) <= 5.005
 export function evenSteps(from: number, to: number, maxPct = 10): number[] {
   if (!(from > 0) || !(to > 0) || Math.abs(to - from) < 0.005) return []
   const up = to > from
   const end = Math.round(to * 100) / 100
-  const per = up ? Math.log(1 + maxPct / 100) : -Math.log(1 - maxPct / 100)
-  const n = Math.max(1, Math.ceil(Math.abs(Math.log(to / from)) / per - 1e-9))
-  const r = Math.pow(to / from, 1 / n)
+  const cents = (n: number) => Math.round(n * 100) / 100
   const out: number[] = []
   let prev = from
-  for (let i = 1; i < n; i++) {
-    const s = near495(from * Math.pow(r, i))
-    if (up ? s <= prev + 0.005 : s >= prev - 0.005) continue // rounded back onto the price before
-    if (up ? s >= end - 0.005 : s <= end + 0.005) break // rounded onto (or past) the end price
+  while (!stepAllowed(prev, end, maxPct)) {
+    // The next …4.95/…9.95 in this direction, then on by 5.00 while that stays within the maximum
+    let s = up ? end495(prev + 0.01) : cents(end495(prev) - 5)
+    for (let n = cents(s + (up ? 5 : -5)); (up ? n < end : n > end) && stepAllowed(prev, n, maxPct); n = cents(n + (up ? 5 : -5))) s = n
     out.push(s)
     prev = s
   }

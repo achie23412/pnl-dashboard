@@ -123,7 +123,7 @@ function resolvePrice(p: CatalogProduct): number {
 }
 
 // --- Ladder stepping: price increases in small steps (like Price Ladder) ---
-// The steps come from evenSteps (about 10% each, every step on …4.95/…9.95: owner, 21 Dec 2026; was +10% to the cent,
+// The steps come from evenSteps (max 10%, or one 5.00 step on a cheap product; every step on …4.95/…9.95: owner, 21 Dec 2026; was +10% to the cent,
 // e.g. 42.30 / 47.52 middle steps that stayed live for weeks)
 function ladderStep(
   currentPrice: number,
@@ -181,7 +181,7 @@ function bandFix(cogs: number, price: number, sold: boolean) {
     // Short on purpose (owner, 18 Dec 2026: "simplify these clear and simple"): the steps and the compare-at are on the
     // card's Change line, so the why only says why.
     reason: `COGS is ${now.toFixed(1)}% (USAdrop ${cogs.toFixed(2)} of ${price.toFixed(2)}). 28-32% COGS = ${target.toFixed(2)} (${end.toFixed(1)}%). ${
-      !sold ? "No sales in 30 days, so one change." : many ? `It sold, so in ${steps.length} steps of max 10%.` : "Within 10%, so one change."}`,
+      !sold ? "No sales in 30 days, so one change." : many ? `It sold, so in ${steps.length} steps of max 10% (at least one 5.00 step).` : "One small step, so one change."}`,
     target_price: many ? target : null,
     steps_info: many ? `Step 1 of ${steps.length}` : "",
     all_steps: many ? steps.map((x, i) => ({
@@ -307,7 +307,7 @@ async function competitorRaises(products: CatalogProduct[]): Promise<PriceSugges
       product_name: r.title, store: r.store, product_ids: r.product_id ? [String(r.product_id)] : [], current_price: price, suggested_price: next,
       change_pct: Math.round(((next - price) / price) * 1000) / 10,
       rule: "Match competitor price", rule_id: "competitor_price",
-      reason: `Same item (same photo) sells for ${Number(r.competitor_median).toFixed(2)} ${cur} (median of ${m.length === 1 ? "1 store" : `${m.length} stores`}: ${m.slice(0, 3).map((x) => `${x.domain} ${x.currency} ${Number(x.price).toFixed(2)}`).join(", ")}${m.length > 3 ? ` +${m.length - 3} more` : ""}; checked ${String(r.checked_at).slice(0, 10)}). ${stepped ? "It sold, so in steps of max 10%." : units > 0 ? "It sold; within 10%, so one change." : "No sales yet, so one change."} No USAdrop price yet: the 28-32% rule takes over once they quote it.`,
+      reason: `Same item (same photo) sells for ${Number(r.competitor_median).toFixed(2)} ${cur} (median of ${m.length === 1 ? "1 store" : `${m.length} stores`}: ${m.slice(0, 3).map((x) => `${x.domain} ${x.currency} ${Number(x.price).toFixed(2)}`).join(", ")}${m.length > 3 ? ` +${m.length - 3} more` : ""}; checked ${String(r.checked_at).slice(0, 10)}). ${stepped ? "It sold, so in steps of max 10% (at least one 5.00 step)." : units > 0 ? "It sold; one small step, so one change." : "No sales yet, so one change."} No USAdrop price yet: the 28-32% rule takes over once they quote it.`,
       priority: "normal",
       metrics: { roas, be_roas: null, units_sold: units, ad_spend: spend, cogs_usd: null, cogs_local: null, margin_pct: null },
       cooldown_until: null, target_price: stepped ? target : null, steps_info: step?.stepsInfo || "", all_steps: stepped ? generateAllSteps(price, target, null) : [],
@@ -591,7 +591,7 @@ const cachedSuggestions = unstable_cache(
     if (skip.size) throw new Incomplete(out)
     return out
   },
-  ["price-suggestions-v23"], // v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
+  ["price-suggestions-v24"], // v24: ladder steps max 10% wherever a 5.00 step allows it (21 Dec 2026); v23: price ending …4.95/…9.95 for every live product, ladder steps on 4.95/9.95 (21 Dec 2026); v22: supplier cost said in Slack for unquoted products; v21: review raise on 4.95/9.95, strict ECB rate; v20: complete sales only; v19: COGS rules on the live price; v18: cuts under 28% for every quote date (18 Dec 2026)
   { revalidate: 1800, tags: ["price-suggestions"] },
 )
 

@@ -16,6 +16,7 @@ import { createBestsellerDuplicate } from "@/lib/product-duplicate"
 import { publishInShopify, liveState } from "@/lib/listing-workflow"
 import { publishEverywhere } from "@/lib/product-settings"
 import { getServiceClient } from "@/lib/supabase"
+import { stepAllowed } from "@/lib/sale-cap"
 import { RECHECK_CODES, RIGHT_NUMBER, SEASON_RULE, PRICE_WAIT_DAYS, type ApplyPayload } from "@/lib/product-alerts"
 import { RECRAWL_REASON } from "@/lib/backcheck-rules"
 import { ISSUE_DOMAINS } from "@/lib/supplier-issues"
@@ -225,7 +226,8 @@ export async function applyOne(ctx: ApplyCtx, it: ApplyItem): Promise<ApplyResul
   if (google && it.rule_id === "cogs_target") {
     const { data: onLadder } = await getServiceClient().from("price_ladders").select("id").eq("store", it.store).eq("product_name", it.product || "").eq("status", "active").limit(1)
     if (onLadder?.length) return { id: it.id, ok: false, status: "failed", msg: "Not changed: it's on a Price Ladder, its next step goes to Shopify by itself (07:45, after 7 days if orders held). Reload Product Actions." }
-    if (Math.abs(newP / oldP - 1) > 0.105) return { id: it.id, ok: false, status: "failed", msg: "Not changed: this is an old one-change raise. It sold, so it now goes in steps of max 10%. Reload Product Actions for step 1." }
+    // One step to the next …4.95/…9.95 (at most 5.00) can be over 10% on a cheap product: allowed (21 Dec 2026)
+    if (!stepAllowed(oldP, newP)) return { id: it.id, ok: false, status: "failed", msg: "Not changed: this is an old one-change raise. It sold, so it now goes in steps of max 10%. Reload Product Actions for step 1." }
   }
   // Owner, 18 Dec 2026 late ("Yes, cut them too"): the 28-32% fix goes both ways whatever the quote date, so a cut on a
   // product quoted before 18 Dec is no longer refused here
