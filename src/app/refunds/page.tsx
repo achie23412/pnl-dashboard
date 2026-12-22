@@ -15,8 +15,8 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, SectionLabel, TH, TD
 import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { db } from "@/lib/db-client"
-import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, reasonShort, money, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
-import { RefundDetail } from "@/components/RefundDetail"
+import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, reasonShort, money, isGuessed, cleanNote, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
+import { RefundDetail, DISPUTE_QUESTION } from "@/components/RefundDetail"
 import { RefundSop } from "@/components/RefundSop"
 import { RefundStoreTable } from "@/components/RefundStoreTable"
 import { RiskyBadge } from "@/components/RiskyBadge"
@@ -32,8 +32,6 @@ const typeLabel = (t: string) => (t === "full_after_return" ? "Full after return
 // for the Owner. done = refunded in Shopify; todo = still has to be refunded; check = not known yet.
 // "I refunded it" (refund_confirmed_by/at) is the proof when Shopify can't be checked; when Shopify
 // says something else, the row turns orange so someone looks again.
-// The CS note without the import tags ([shopify-refund:…], [refund-sheet:…])
-const cleanNote = (n: string | null | undefined) => String(n || "").replace(/\[(shopify-refund|refund-sheet):[^\]]*\]/g, "").trim()
 const EXACT_HINT_TEXT = "Write what exactly went wrong (product, which part, how)."
 
 type Stage = "done" | "pending" | "manual" | "mismatch" | "partial" | "todo" | "check" | "unknown" | "rejected"
@@ -95,11 +93,12 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 type Picked = OrderItem & { picked: boolean; refundQty: number }
 
 // Kevin (Ascend): every refund needs the EXACT reason, so the Refund Report can tie reasons to products.
-// "Other", the old "Goodwill" / "Sizing (old)" codes, or no written problem = still needs an exact reason.
+// "Other", the old "Goodwill" / "Sizing (old)" codes, no written problem, or a reason the Shopify import guessed (audit,
+// 22 Dec 2026) = still needs an exact reason.
 // Only refunds logged from REASON_REQUIRED_FROM on (the user, 9 Dec 2026: old ones don't need a reason).
 const VAGUE_REASONS = ["other", "goodwill", "size_fit"]
 const REASON_REQUIRED_FROM = "2026-12-09T11:43:00Z"
-const needsReason = (r: CsRefund) => r.created_at >= REASON_REQUIRED_FROM && (VAGUE_REASONS.includes(r.reason) || cleanNote(r.reason_note).length < 30)
+const needsReason = (r: CsRefund) => r.created_at >= REASON_REQUIRED_FROM && (VAGUE_REASONS.includes(r.reason) || isGuessed(r) || cleanNote(r.reason_note).length < 30)
 
 function Step({ n, title, sub, children }: { n: number; title: string; sub?: string; children: React.ReactNode }) {
   return (
@@ -413,6 +412,11 @@ export default function RefundsPage() {
           flags.no_shopify_order = true
           continue
         }
+        if (j.code === "dispute_unknown" && !flags.dispute_checked) {
+          if (!confirm(DISPUTE_QUESTION)) throw new Error("Not logged: look at Disputes first, or try again in a minute.")
+          flags.dispute_checked = true
+          continue
+        }
         break
       }
       if (!r.ok || !j.row) throw new Error(j.error || `HTTP ${r.status}`)
@@ -589,11 +593,12 @@ export default function RefundsPage() {
       {loadError && <Notice tone="error">Couldn&apos;t load the refund log: {loadError}</Notice>}
 
       {(() => {
-        const missing = rows.filter((r) => r.shopify_status === "not_refunded" && !r.refund_confirmed_by)
+        // Partly refunded counts too, like the "Still to refund" filter and the to-do (audit, 22 Dec 2026)
+        const missing = rows.filter((r) => (r.shopify_status === "not_refunded" || (r.shopify_status === "partial" && r.approval_status !== "rejected")) && !r.refund_confirmed_by)
         return missing.length > 0 ? (
           <Notice tone="error">
-            {missing.length} logged refund{missing.length !== 1 ? "s are" : " is"} not refunded in Shopify yet: {missing.slice(0, 4).map((r) => `${r.order_number} (${storeLabel(r.store)})${r.approval_status === "flagged" ? " THREAT" : ""}`).join(", ")}
-            {missing.length > 4 ? "…" : ""}. Owner: refund {missing.length !== 1 ? "them" : "it"} in Shopify, or fix the log.
+            {missing.length} logged refund{missing.length !== 1 ? "s are" : " is"} not (fully) refunded in Shopify yet: {missing.slice(0, 4).map((r) => `${r.order_number} (${storeLabel(r.store)})${r.approval_status === "flagged" ? " THREAT" : ""}`).join(", ")}
+            {missing.length > 4 ? "…" : ""}. Owner: refund {missing.length !== 1 ? "them" : "it"} (or the rest) in Shopify, or fix the log.
           </Notice>
         ) : null
       })()}
@@ -659,7 +664,11 @@ export default function RefundsPage() {
               </Field>
             </div>
           )}
-          {order && order.open_disputes?.length > 0 && (
+          {order && !order.open_disputes && (
+            <div className="mt-2"><Notice tone="warning">Could not check for a bank dispute. Click Find again, or look at Disputes first.</Notice></div>
+          )}
+          {order?.whop_store && <div className="text-[11.5px] mt-2" style={{ color: "#ff9f0a" }}>Whop disputes are not checked here: look at Disputes first.</div>}
+          {!!order?.open_disputes?.length && (
             <div className="mt-2">
               <Notice tone="error">
                 This order has an open bank dispute ({order.open_disputes.map((d) => d.status.toLowerCase().replace(/_/g, " ")).join(", ")}). Never refund it, or the customer gets paid twice. Handle it on the Disputes / Chargebacks page.

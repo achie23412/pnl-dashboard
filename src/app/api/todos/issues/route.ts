@@ -11,17 +11,26 @@ import { buildIssueTodos, settleIssueTicks, type IssueInput } from "@/lib/issue-
 import { loadAsks } from "@/lib/slack-asks"
 import { WEEK_TODO_HOURS } from "@/lib/cost-week-text"
 import { loadCostWeek } from "@/lib/cost-week"
+import { notChecked } from "@/lib/dispute-rules"
+import { STOPPED_STORES } from "@/lib/constants"
+import { withoutReason } from "@/lib/refund-rows"
+
+type DisputesPage = { disputes: IssueInput["disputes"]; stores?: { store: string; error: string | null }[]; whop?: { account: string; needs_answer: string[]; error: string | null }[] }
+type InboxPage = { rows?: NonNullable<IssueInput["inbox"]>; pending?: number; errors?: string[] }
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
 const TTL = 10 * 60 * 1000
+const stopped = Object.keys(STOPPED_STORES)
 // A page that fails to answer is shown from its last answer only while that is at most 30 minutes old; older = the
 // page counts as missing (before, a failed read served any old answer, however old; audit, 20 Dec 2026)
 const STALE_MAX = 30 * 60 * 1000
 const cache = new Map<string, { at: number; data: unknown }>()
 
-async function pageData<T>(origin: string, cookie: string, path: string, timeoutMs: number, fresh = false): Promise<T | null> {
+// complete: an answer that misses a part (a store that didn't answer, tickets not read yet) is kept 1 minute instead of
+// 10, so the next load reads the rest (audit, 22 Dec 2026)
+async function pageData<T>(origin: string, cookie: string, path: string, timeoutMs: number, fresh = false, complete?: (d: T) => boolean): Promise<T | null> {
   const hit = cache.get(path)
   if (!fresh && hit && Date.now() - hit.at < TTL) return hit.data as T
   const old = hit && Date.now() - hit.at < STALE_MAX ? (hit.data as T) : null
@@ -29,7 +38,7 @@ async function pageData<T>(origin: string, cookie: string, path: string, timeout
     const res = await fetch(origin + path, { headers: { cookie }, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) })
     if (!res.ok) return old
     const data = (await res.json()) as T
-    cache.set(path, { at: Date.now(), data })
+    cache.set(path, { at: complete && !complete(data) ? Date.now() - TTL + 60_000 : Date.now(), data })
     return data
   } catch {
     return old
@@ -48,7 +57,6 @@ async function doneIssueKeys(db: ReturnType<typeof getServiceClient>) {
   }
 }
 
-const digits = (s: string | null | undefined) => String(s || "").replace(/\D/g, "")
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10)
 
 export async function GET(req: NextRequest) {
@@ -73,15 +81,15 @@ export async function GET(req: NextRequest) {
     // on a credits message that is in Slack (has ts). The old 09:45 job (todos "slack:overcharge:") no longer runs.
     db.from("slack_cases").select("ts,data").eq("kind", "credits").eq("supplier", "shipgoods").limit(500),
     db.from("cs_refunds").select("id,store,order_number,amount,currency,amount_eur,approval_status,shopify_status,threat,refund_confirmed_by,refund_confirmed_at").gte("refund_date", daysAgo(45)),
-    db.from("refunds").select("store,order_id,amount,date").eq("source", "shopify").gte("date", daysAgo(14)),
-    db.from("cs_refunds").select("shopify_order_id").gte("refund_date", daysAgo(30)),
+    db.from("refunds").select("store,order_id,amount,date,reason").eq("source", "shopify").gte("date", daysAgo(14)),
+    db.from("cs_refunds").select("shopify_order_id,logged_by,reason_note").gte("refund_date", daysAgo(30)),
     db.from("cs_product_flags").select("store,product_title").eq("kind", "price"),
     db.from("cs_product_flags").select("store,product_title,status").eq("kind", "quality"),
     doneIssueKeys(db),
     pageData<IssueInput["supplier"]>(origin, cookie, "/api/supplier-data", 40000, fresh),
     pageData<IssueInput["supplyChain"]>(origin, cookie, "/api/supply-chain", 30000, fresh),
-    pageData<{ disputes: IssueInput["disputes"] }>(origin, cookie, "/api/disputes", 45000, fresh),
-    pageData<{ rows?: IssueInput["inbox"] }>(origin, cookie, "/api/inbox", 20000, fresh),
+    pageData<DisputesPage>(origin, cookie, "/api/disputes", 45000, fresh, (d) => !notChecked({ disputes: d, reads: [], stopped }).length),
+    pageData<InboxPage>(origin, cookie, "/api/inbox", 20000, fresh, (d) => !notChecked({ inbox: d, reads: [] }).length),
     pageData<{ issues?: PackedIssues }>(origin, cookie, "/api/gmc-health", 45000, fresh),
     pageData<{ suggestions?: IssueInput["priceSuggestions"] }>(origin, cookie, "/api/price-suggestions", 30000, fresh),
     pageData<{ ladders?: IssueInput["priceLadders"] }>(origin, cookie, "/api/price-ladder", 20000, fresh),
@@ -95,8 +103,11 @@ export async function GET(req: NextRequest) {
     db.from("supplier_issues").select("id,store,product_name,order_number,status,updated_at").eq("status", "waiting_owner").limit(200),
   ])
 
-  const loggedIds = new Set((logged.data || []).map((r) => digits(r.shopify_order_id)).filter(Boolean))
-  const unlogged = (shopRefunds.data || []).filter((r) => digits(r.order_id) && !loggedIds.has(digits(r.order_id)))
+  // The ticks not read = everything you ticked would open again: an error, so the page keeps its last list (audit, 22 Dec 2026)
+  if (todos.error) return NextResponse.json({ error: `the ticked to-dos could not be read (${todos.error.message})` }, { status: 503 })
+
+  // Shopify refunds without a reason from a person. One of the two reads failed = no list (it would name every refund)
+  const unlogged = logged.error || shopRefunds.error ? [] : withoutReason(shopRefunds.data || [], logged.data || []).map((x) => x.refund)
 
   // Address cases the case job posted in Slack (ts) or that are closed (shipped, refunded): those orders are handled
   const addressCases = await db.from("slack_cases").select("store,order_number,ts,closed_at").eq("kind", "address").not("store", "is", null).not("order_number", "is", null).limit(5000)
@@ -112,9 +123,10 @@ export async function GET(req: NextRequest) {
     overchargePosted: overchargePosted.error ? null : ((overchargePosted.data || []) as { ts: string | null; data: { items?: { key: string }[] } | null }[])
       .filter((r) => r.ts).flatMap((r) => (r.data?.items || []).map((i) => i.key)).filter((k) => k.startsWith("over:")).map((k) => k.slice(5)),
     creditsSync: await db.from("sync_status").select("ran_at,result").eq("key", "credits-sync").maybeSingle().then((r) => r.data as { ran_at: string; result: { errors?: string[]; shipgoods_over?: string[] } } | null, () => null),
-    priceFlags: priceFlags.data || [],
+    priceFlags: priceFlags.error ? null : priceFlags.data || [],
     supplyChain,
     disputes: disputes?.disputes || null,
+    whopDisputes: disputes?.whop || null,
     inbox: inbox?.rows || null,
     qualityFlags: qualityFlags.data || [],
     gmcIssues: gmc?.issues ? unpackIssues<NonNullable<IssueInput["gmcIssues"]>[number]>(gmc.issues) : null,
@@ -146,7 +158,11 @@ export async function GET(req: NextRequest) {
 
   // A ticked group stays ticked while its items only go away; it opens again when an item the tick didn't cover
   // appears (lib/issue-todos.ts settleIssueTicks; audit, 20 Dec 2026)
-  const settled = settleIssueTicks(auto, todos.data || [])
-  const missing = [!supplier && "Supplier Costs", !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder"].filter(Boolean)
+  const settled = settleIssueTicks(auto, todos.data)
+  const missing = [!supplier && "Supplier Costs", !supplyChain && "Supply Chain", !disputes && "Disputes", !inbox?.rows && "Inbox Queue", !gmc?.issues && "GMC Health", !suggestions?.suggestions && "Price Suggestions", !ladders?.ladders && "Price Ladder",
+    ...notChecked({ disputes, inbox, stopped, reads: [
+      { name: "Refunds", result: refunds }, { name: "Refunds", result: shopRefunds }, { name: "Refunds", result: logged },
+      { name: "Price Deductions", result: priceFlags }, { name: "Quality Checks", result: qualityFlags },
+    ] })].filter(Boolean)
   return NextResponse.json({ auto: settled, missing })
 }

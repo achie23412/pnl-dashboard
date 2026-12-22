@@ -2,6 +2,7 @@
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
+import { openOnes, openOnesFor } from "@/lib/dispute-rules"
 
 // Status for a new or edited refund. No approval step (9 Dec 2026): CS logs, the Owner does every refund
 // in Shopify himself. Only a threat is flagged, so the Owner refunds that one in full first.
@@ -20,23 +21,45 @@ async function tokenFor(store: string) {
   return token ? { domain: cfg.domain, token } : null
 }
 
-// Open bank disputes on an order (Shopify GraphQL). Open = still to be decided.
-export async function openDisputes(store: string, orderId: string): Promise<{ status: string; type: string }[]> {
-  const t = await tokenFor(store)
-  if (!t || !orderId) return []
+// One Shopify GraphQL question; null = no (complete) answer
+async function ask(store: string, query: string, variables: Record<string, unknown>) {
+  const t = await tokenFor(store).catch(() => null)
+  if (!t) return null
   const res = await fetch(`https://${t.domain}/admin/api/${API}/graphql.json`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": t.token },
-    body: JSON.stringify({ query: `query($id: ID!) { order(id: $id) { disputes { status initiatedAs } } }`, variables: { id: `gid://shopify/Order/${orderId}` } }),
+    body: JSON.stringify({ query, variables }),
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
   }).catch(() => null)
-  if (!res?.ok) return []
+  if (!res?.ok) return null
   const j = await res.json().catch(() => null)
-  const list = (j?.data?.order?.disputes || []) as { status: string; initiatedAs: string }[]
-  return list
-    .filter((d) => ["NEEDS_RESPONSE", "UNDER_REVIEW", "OPEN"].includes(String(d.status).toUpperCase()))
-    .map((d) => ({ status: d.status, type: d.initiatedAs }))
+  return j?.data && !j.errors?.length ? j.data : null
+}
+
+// Open bank disputes on an order. Open = still to be decided. null = could not check (no login, no answer, an error):
+// that used to be an empty list, so a refund on a disputed order went through (audit, 22 Dec 2026).
+export async function openDisputes(store: string, orderId: string): Promise<{ status: string; type: string }[] | null> {
+  const d = await ask(store, `query($id: ID!) { order(id: $id) { disputes { status initiatedAs } } }`, { id: `gid://shopify/Order/${orderId}` })
+  return Array.isArray(d?.order?.disputes) ? openOnes(d.order.disputes) : null
+}
+
+// The same for an order Shopify doesn't give us (older than 60 days): looked up by its number in the store's Shopify
+// Payments disputes. A store without Shopify Payments has none there.
+export async function openDisputesByNumber(store: string, orderDigits: string): Promise<{ status: string; type: string }[] | null> {
+  const nodes: Parameters<typeof openOnesFor>[0] = []
+  let after: string | null = null
+  for (let page = 0; page < 10; page++) {
+    const d: { shopifyPaymentsAccount?: { disputes?: { nodes: typeof nodes; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } | null } | null =
+      await ask(store, `query($after: String) { shopifyPaymentsAccount { disputes(first: 100, after: $after) { nodes { status type order { name } } pageInfo { hasNextPage endCursor } } } }`, { after })
+    if (d?.shopifyPaymentsAccount === null) return []
+    const list = d?.shopifyPaymentsAccount?.disputes
+    if (!list) return null
+    nodes.push(...list.nodes)
+    if (!list.pageInfo.hasNextPage) return openOnesFor(nodes, orderDigits)
+    after = list.pageInfo.endCursor
+  }
+  return null
 }
 
 // What Shopify refunded on an order: the order's total refunded (the same number the Shopify admin and
@@ -117,9 +140,11 @@ export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThan
     .neq("shopify_status", "refunded")
   if (opts.ids) q = q.in("id", opts.ids)
   if (opts.olderThanMin) q = q.or(`shopify_checked_at.is.null,shopify_checked_at.lt.${new Date(Date.now() - opts.olderThanMin * 60000).toISOString()}`)
-  const { data } = await q
+  const { data, error: readError } = await q
     .order("shopify_checked_at", { ascending: true, nullsFirst: true }) // least recently checked first
     .limit(limit)
+  // A failed read is an error for the caller, not "nothing to check" saved as a good run (audit, 22 Dec 2026)
+  if (readError) throw new Error(`refund log: ${readError.message}`)
   const rows = (data || []) as RefundRow[]
   let notRefunded = 0
   let refunded = 0
@@ -141,8 +166,10 @@ export async function checkRefunds(limit = 40, opts: { ids?: number[]; olderThan
       const s = await refundedInShopify(store, orderId)
       if (!s) return
       // everything logged on this order except rejected refunds
-      const { data: all } = await db.from("cs_refunds").select("amount,approval_status").eq("store", store).eq("shopify_order_id", orderId)
-      const logged = (all || [])
+      const { data: all, error } = await db.from("cs_refunds").select("amount,approval_status").eq("store", store).eq("shopify_order_id", orderId)
+      // Not read = 0 logged, so any small payment marked the refund as paid for good. Checked again next run (audit, 22 Dec 2026)
+      if (error || !all?.length) return
+      const logged = all
         .filter((x: { approval_status: string }) => x.approval_status !== "rejected")
         .reduce((a: number, x: { amount: number }) => a + (Number(x.amount) || 0), 0)
       // Never expect more back than the order was worth (e.g. the same refund logged twice).

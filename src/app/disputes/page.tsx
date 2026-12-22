@@ -15,7 +15,8 @@ import { Panel, Badge, Button, Notice, Loading, EmptyState, TH, TD, ROW_BORDER }
 import type { Dispute } from "@/app/api/disputes/route"
 import { DisputeEvidence } from "@/components/DisputeEvidence"
 import { OrderRefundBadge } from "@/components/OrderRefundBadge"
-import type { WhopRisk } from "@/lib/whop-risk"
+import type { WhopRisk, WhopOpenDisputes } from "@/lib/whop-risk"
+import { NOT_ACTIVE, unreadDisputeStores } from "@/lib/dispute-rules"
 import { tidyDay } from "@/lib/tidy-number"
 
 type StoreInfo = { store: string; source: string | null; orders90d: number | null; disputes90d: number; error: string | null }
@@ -35,6 +36,7 @@ const money = (n: number | null, c: string | null) => (n == null ? "—" : `${c 
 export default function DisputesPage() {
   const [disputes, setDisputes] = useState<Dispute[] | null>(null)
   const [stores, setStores] = useState<StoreInfo[]>([])
+  const [whop, setWhop] = useState<WhopOpenDisputes[]>([]) // open disputes at Whop, which Shopify doesn't have (audit, 22 Dec 2026)
   const [error, setError] = useState<string | null>(null)
   const [fStore, setFStore] = useState<FilterValue>(EMPTY_FILTER)
   const [fState, setFState] = useState<FilterValue>(EMPTY_FILTER)
@@ -57,6 +59,7 @@ export default function DisputesPage() {
       if (d.error) throw new Error(d.error)
       setDisputes(d.disputes || [])
       setStores(d.stores || [])
+      setWhop(d.whop || [])
       setError(null)
     }).catch((e) => {
       if (!silent) setError(e instanceof Error ? e.message : String(e))
@@ -83,6 +86,7 @@ export default function DisputesPage() {
     await fetch("/api/disputes", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: d.store, dispute_id: d.id, order_number: d.order_name, decision: draft.decision, evidence: draft.evidence, note: draft.note, submitted }) })
     load()
   }
+  const whopToAct = whop.reduce((a, w) => a + w.needs_answer.length, 0)
   const needsScope = stores.some((s) => /access|scope|permission|denied/i.test(s.error || ""))
 
   return (
@@ -91,7 +95,7 @@ export default function DisputesPage() {
       breadcrumb="Disputes → Disputes & Chargebacks"
       description="Bank disputes from Shopify Payments for every store, with the deadline to respond. Chargeback: do not refund. Send evidence before the deadline. Inquiry: a full refund closes it. The CS Manager decides (CS playbook E5)."
       stats={[
-        { label: "Action needed", value: disputes ? String(toAct.length) : "—", color: toAct.length ? "var(--red)" : undefined, sub: urgent.length ? `${urgent.length} due within 3 days` : "need an answer from us" },
+        { label: "Action needed", value: disputes ? String(toAct.length + whopToAct) : "—", color: toAct.length + whopToAct ? "var(--red)" : undefined, sub: [urgent.length ? `${urgent.length} due within 3 days` : "need an answer from us", whopToAct ? `${whopToAct} in Whop` : ""].filter(Boolean).join(" · ") },
         { label: "Waiting", value: disputes ? String(list.filter(TILE.waiting).length) : "—", sub: "evidence sent / under review" },
         { label: "Won (90 days)", value: disputes ? String(list.filter(TILE.won90).length) : "—", color: "var(--green)" },
         { label: "Lost (90 days)", value: disputes ? String(list.filter(TILE.lost90).length) : "—" },
@@ -101,20 +105,30 @@ export default function DisputesPage() {
       {error && <Notice tone="error">Couldn&apos;t load disputes: {error}.</Notice>}
       {needsScope && <Notice tone="warning">Reason, amount and deadline are missing. The store&apos;s Shopify app needs the read_shopify_payments_disputes permission, approved in the store. Until then, this list uses the dispute status on each order (last 90 days).</Notice>}
 
+      {whop.filter((w) => w.open || w.error).map((w) => (
+        <Notice key={w.account} tone={w.needs_answer.length ? "error" : "warning"}>
+          {w.error
+            ? `Whop disputes of ${storeLabel(w.account)} could not be read: ${w.error}.`
+            : `${storeLabel(w.account)} has ${w.open} open dispute${w.open === 1 ? "" : "s"} in Whop: ${w.needs_answer.length ? `${w.needs_answer.length} need${w.needs_answer.length === 1 ? "s" : ""} an answer from us, in Whop` : "under review, nothing to answer now"}.`}
+        </Notice>
+      ))}
+
       {stores.length > 0 && (
         <Panel title="Dispute rate per store" sub="Disputes in the last 90 days ÷ orders in the last 90 days. Card companies start watching a store at about 0.65–1%." className="mb-4" pad={false}>
           <table className="w-full whitespace-nowrap">
             <thead><tr style={{ color: "var(--text-dim)" }}><th className={`${TH} text-left`}>Store</th><th className={`${TH} text-right`}>Disputes (90 days)</th><th className={`${TH} text-right`}>Orders (90 days)</th><th className={`${TH} text-right`}>Rate</th><th className={`${TH} text-left`}>Source</th></tr></thead>
             <tbody>
               {stores.map((s) => {
-                const rate = s.orders90d ? s.disputes90d / s.orders90d : null
+                // Not on Shopify Payments, or not read now: "—", never 0 and 0.00% (audit, 22 Dec 2026)
+                const known = s.error !== NOT_ACTIVE && !unreadDisputeStores([s]).length
+                const rate = known && s.orders90d ? s.disputes90d / s.orders90d : null
                 return (
                   <tr key={s.store} className="row-hover" style={ROW_BORDER}>
                     <td className={`${TD} whitespace-nowrap`}>{storeLabel(s.store)}</td>
-                    <td className={`${TD} text-right tabular-nums`}>{s.disputes90d}</td>
+                    <td className={`${TD} text-right tabular-nums`}>{known ? s.disputes90d : "—"}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text-muted)" }}>{s.orders90d ?? "—"}</td>
                     <td className={`${TD} text-right tabular-nums`} style={{ color: rate != null && rate >= 0.0065 ? "var(--red)" : "var(--text)" }}>{rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}</td>
-                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{s.source === "payments" ? "Shopify Payments" : s.source === "orders" ? "order status" : "—"}{s.error ? ` · ${s.error}` : ""}</td>
+                    <td className={`${TD} text-[11.5px]`} style={{ color: "var(--text-dim)" }}>{s.source === "payments" ? "Shopify Payments" : s.source === "orders" ? "order status" : "—"}{s.error ? ` · ${s.error}` : ""}{s.error === NOT_ACTIVE && whop.some((w) => w.account === s.store) ? " · see Whop below" : ""}</td>
                   </tr>
                 )
               })}
@@ -200,7 +214,7 @@ export default function DisputesPage() {
         </Panel>
       )}
       <More label="Where this data comes from">
-        Data from Shopify Payments (every store with a Shopify app). Lumé&apos;s Whop payments and PayPal disputes are not in this list. After a customer threatens a chargeback, watch for a dispute for 120 days (playbook E4).
+        Data from Shopify Payments (every store with a Shopify app). Whop disputes are not in this list: the ones of {whop.length ? whop.map((w) => storeLabel(w.account)).join(" and ") : "the connected Whop accounts"} are counted at the top and in the Whop table; answer them in Whop. {whop.some((w) => w.account === "LUMEGLASSES") ? "" : "Lumé's Whop payments and "}PayPal disputes are not on this page. After a customer threatens a chargeback, watch for a dispute for 120 days (playbook E4).
       </More>
     </PageShell>
   )
@@ -246,7 +260,7 @@ function WhopRiskPanel() {
                 <td className={`${TD} text-right tabular-nums`}>{a.w90.alerts ?? "—"} + {a.w90.fraud ?? "—"}</td>
                 <td className={`${TD} text-right tabular-nums`} style={{ color: tone(a.w30.signal_rate, 1, 0.7) }}>{pct(a.w30.signal_rate)} / {pct(a.w90.signal_rate)}</td>
                 <td className={`${TD} text-right tabular-nums`}>{pct(a.w30.refund_rate)}</td>
-                <td className={`${TD} text-right tabular-nums`} style={{ color: a.open_disputes ? "var(--red)" : undefined }}>{a.open_disputes ?? "—"}</td>
+                <td className={`${TD} text-right tabular-nums`} style={{ color: a.open_disputes ? "var(--red)" : undefined }}>{a.open_disputes ?? "—"}{a.needs_response ? ` (${a.needs_response} to answer)` : ""}</td>
                 <td className={`${TD} text-right tabular-nums`}>{a.reserve.length ? a.reserve.map((r) => `${cur(r.currency)}${r.amount.toFixed(2)}`).join(" · ") : "none"}</td>
                 <td className={`${TD} text-right tabular-nums`}>{a.payouts_30d ?? "—"}</td>
               </tr>

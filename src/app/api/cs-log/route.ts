@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server"
 import { casesNow } from "@/lib/case-run"
 import { getServiceClient } from "@/lib/supabase"
-import { SHOPIFY_STORES } from "@/lib/constants"
+import { SHOPIFY_STORES, STOPPED_STORES } from "@/lib/constants"
 import { REFUND_REASONS } from "@/lib/cs-log"
 import { fetchEurRates, toEur } from "@/lib/currency"
-import { approvalFor, openDisputes } from "@/lib/refund-control"
+import { approvalFor, openDisputes, openDisputesByNumber } from "@/lib/refund-control"
 import { findOrder } from "@/lib/refund-link"
+import { duplicateText, editedNote, isExtra, tooMuch, withExtra, withoutExtra } from "@/lib/refund-rows"
+import { whopAccounts } from "@/lib/whop"
+import { selectAll } from "@/lib/opportunity-db"
 import { getRole } from "@/lib/auth-role"
 import { safeHref } from "@/lib/safe-href"
 
@@ -93,9 +96,50 @@ export async function GET(req: Request) {
     return NextResponse.json({ history: data || [] })
   }
   const dateCol = kind === "refund" ? "refund_date" : "issue_date"
-  const { data, error } = await getServiceClient().from(TABLE[kind]).select("*").order(dateCol, { ascending: false }).order("id", { ascending: false }).limit(1000)
-  if (error) return NextResponse.json({ error: setupHint(error.message) }, { status: 500 })
-  return NextResponse.json({ rows: data || [] })
+  try {
+    // Every row: the list stopped at the newest 1,000 without saying so (audit, 22 Dec 2026)
+    const rows = await selectAll<Record<string, unknown> & { id: number }>(getServiceClient(), TABLE[kind], "*", undefined, "id")
+    rows.sort((a, b) => String(b[dateCol]).localeCompare(String(a[dateCol])) || b.id - a.id)
+    return NextResponse.json({ rows })
+  } catch (e) {
+    return NextResponse.json({ error: setupHint(e instanceof Error ? e.message : String(e)) }, { status: 500 })
+  }
+}
+
+// The checks for a new refund and for an edit that raises the amount or changes the order (an edit used to skip them;
+// audit, 22 Dec 2026). null = fine. A "code" is a question: the page asks it and sends the request again with the flag.
+async function refundProblem(
+  r: { id?: number; store: string; order_number: string; shopify_order_id: string | null; amount: number; currency: string; total: number | null },
+  need: { duplicate: boolean; amount: boolean; dispute: boolean },
+  flags: { extra_refund?: unknown; dispute_checked?: unknown },
+): Promise<NextResponse | null> {
+  if (need.duplicate || need.amount) {
+    // Same order logged before? Only log again for a second, extra refund
+    let q = getServiceClient().from("cs_refunds").select("id,refund_date,amount,currency,reason,logged_by,approval_status").eq("store", r.store).neq("approval_status", "rejected")
+    if (r.id) q = q.neq("id", r.id)
+    const { data, error } = r.shopify_order_id
+      ? await q.or(`shopify_order_id.eq.${r.shopify_order_id},order_number.eq.${r.order_number}`)
+      : await q.eq("order_number", r.order_number)
+    if (error) return NextResponse.json({ error: `Could not check what is already logged on this order (${setupHint(error.message)}). Nothing is saved: try again.` }, { status: 500 })
+    const prev = (data || []) as { id: number; refund_date: string; amount: number; currency: string; reason: string; logged_by: string | null }[]
+    if (need.duplicate && prev.length && flags.extra_refund !== true) {
+      return NextResponse.json({ code: "duplicate", existing: prev, error: duplicateText(r.order_number, prev) }, { status: 409 })
+    }
+    const over = need.amount ? tooMuch(r.amount, prev, r.total, r.currency) : null
+    if (over) return NextResponse.json({ error: over }, { status: 400 })
+  }
+  if (need.dispute) {
+    // Never refund an order with an open bank dispute: the customer would be paid twice. An order Shopify doesn't give us
+    // is looked up by its number. Not checked = a question, never a silent yes (audit, 22 Dec 2026)
+    const open = await (r.shopify_order_id ? openDisputes(r.store, r.shopify_order_id) : openDisputesByNumber(r.store, r.order_number.replace(/\D/g, ""))).catch(() => null)
+    if (open?.length) {
+      return NextResponse.json({ error: `This order has an open bank dispute (${open.map((d) => d.status.toLowerCase().replace(/_/g, " ")).join(", ")}). Never refund it: handle it on Disputes / Chargebacks.` }, { status: 409 })
+    }
+    if (!open && flags.dispute_checked !== true) {
+      return NextResponse.json({ code: "dispute_unknown", error: "Could not check for a bank dispute." }, { status: 409 })
+    }
+  }
+  return null
 }
 
 export async function POST(req: Request) {
@@ -110,47 +154,39 @@ export async function POST(req: Request) {
     // The form answers each "code" with a question and sends the request again with the matching flag.
     const digits = String(row.order_number).replace(/\D/g, "")
     // 1. Every refund is tied to the real Shopify order, also when CS didn't click Find
-    const o = await findOrder(String(row.store), digits).catch(() => null)
-    if (o) {
-      if (row.shopify_order_id && String(row.shopify_order_id) !== o.id) return NextResponse.json({ error: `Order ${row.order_number} in Shopify is not the order you found. Click Find again.` }, { status: 400 })
-      row.shopify_order_id = o.id
-      if (!(row.items as unknown[]).length) row.items = o.items
-      if (row.order_total == null) row.order_total = o.total
-      if (!row.customer_email) row.customer_email = o.email
-      if (String(row.currency) !== o.currency) row.currency = o.currency // always the shop currency, like Shopify
+    const store = String(row.store)
+    const o = await findOrder(store, digits).catch((e) => (e instanceof Error ? e : new Error(String(e))))
+    // No answer from Shopify is not "this order isn't in Shopify": nothing is saved without the check (audit, 22 Dec
+    // 2026). Only a stopped store, whose app can be gone for good, still gets the "log it anyway" question.
+    if (o instanceof Error && !STOPPED_STORES[store]) {
+      return NextResponse.json({ error: `Could not check order ${row.order_number}: ${o.message}. Nothing is saved: try again in a minute.` }, { status: 503 })
+    }
+    const found = o instanceof Error ? null : o
+    if (found) {
+      if (row.shopify_order_id && String(row.shopify_order_id) !== found.id) return NextResponse.json({ error: `Order ${row.order_number} in Shopify is not the order you found. Click Find again.` }, { status: 400 })
+      row.shopify_order_id = found.id
+      if (!(row.items as unknown[]).length) row.items = found.items
+      if (row.order_total == null) row.order_total = found.total
+      if (!row.customer_email) row.customer_email = found.email
+      if (String(row.currency) !== found.currency) row.currency = found.currency // always the shop currency, like Shopify
     } else if (body.no_shopify_order !== true) {
-      return NextResponse.json({ code: "order_not_found", error: `Order ${row.order_number} isn't in ${row.store} in Shopify (or it's older than 60 days, which Shopify doesn't show us). Check the store and the order number.` }, { status: 400 })
+      const whop = whopAccounts().some((a) => a.label === store) ? " Whop disputes are not checked here: look at Disputes first." : ""
+      return NextResponse.json({ code: "order_not_found", error: o instanceof Error
+        ? `Order ${row.order_number} can't be checked: ${o.message}.${whop}`
+        : `Order ${row.order_number} isn't in ${row.store} in Shopify (or it's older than 60 days, which Shopify doesn't show us). Check the store and the order number.${whop}` }, { status: 400 })
     }
     // 2. "Cancelled" only before dispatch: an order that shipped needs the real reason
-    if (o && row.reason === "cancel_before_dispatch" && o.fulfilled && !o.cancelled) {
+    if (found && row.reason === "cancel_before_dispatch" && found.fulfilled && !found.cancelled) {
       return NextResponse.json({ code: "shipped", error: `Order ${row.order_number} has already shipped (fulfilled in Shopify), so it can't be cancelled before dispatch. Pick the real reason (e.g. Changed mind, or a return), or cancel the shipment first.` }, { status: 400 })
     }
-    // 3. Same order logged before? Only log again for a second, extra refund
-    const prevQ = db.from("cs_refunds").select("id,refund_date,amount,currency,reason,logged_by,approval_status").eq("store", String(row.store)).neq("approval_status", "rejected")
-    const { data: prevRows } = row.shopify_order_id
-      ? await prevQ.or(`shopify_order_id.eq.${row.shopify_order_id},order_number.eq.${row.order_number}`)
-      : await prevQ.eq("order_number", String(row.order_number))
-    const prev = (prevRows || []) as { id: number; refund_date: string; amount: number; currency: string; reason: string; logged_by: string | null }[]
-    if (prev.length && body.extra_refund !== true) {
-      return NextResponse.json({
-        code: "duplicate",
-        existing: prev,
-        error: `Order ${row.order_number} already has ${prev.length === 1 ? "a refund" : `${prev.length} refunds`} logged: ${prev.map((p) => `${p.refund_date} ${p.currency} ${Number(p.amount).toFixed(2)} (${p.logged_by || "?"})`).join(", ")}.`,
-      }, { status: 409 })
-    }
-    // 4. Never more than the order was worth, all logged refunds together
-    const total = o?.total ?? (row.order_total as number | null)
-    const before = prev.reduce((a, p) => a + (Number(p.amount) || 0), 0)
-    if (total && before + Number(row.amount) > total + 0.01) {
-      return NextResponse.json({ error: `Too much: the order total is ${row.currency} ${total.toFixed(2)}${before > 0 ? ` and ${row.currency} ${before.toFixed(2)} is already logged` : ""}. You can log at most ${row.currency} ${Math.max(0, total - before).toFixed(2)}.` }, { status: 400 })
-    }
-    // Never refund an order with an open bank dispute: the customer would be paid twice.
-    if (row.shopify_order_id) {
-      const open = await openDisputes(String(row.store), String(row.shopify_order_id))
-      if (open.length) {
-        return NextResponse.json({ error: `This order has an open bank dispute (${open.map((d) => d.status.toLowerCase().replace(/_/g, " ")).join(", ")}). Never refund it: handle it on Disputes / Chargebacks.` }, { status: 409 })
-      }
-    }
+    // 3. Not logged twice, never more than the order was worth, never during a bank dispute
+    const problem = await refundProblem(
+      { store, order_number: String(row.order_number), shopify_order_id: row.shopify_order_id ? String(row.shopify_order_id) : null, amount: Number(row.amount), currency: String(row.currency), total: found?.total ?? (row.order_total as number | null) },
+      { duplicate: true, amount: true, dispute: true }, body,
+    )
+    if (problem) return problem
+    // CS said "second, extra refund": kept with the row, so the merge never turns it into the first one (audit, 22 Dec 2026)
+    if (body.extra_refund === true) row.reason_note = withExtra(row.reason_note as string)
     if (row.threat) row.refund_type = row.refund_type === "full_after_return" ? "full_after_return" : "full" // threat = refund in full at once
     row.amount_eur = await toEurOn(Number(row.amount), String(row.currency), String(row.refund_date))
     row.approval_status = approvalFor(row.amount_eur as number, !!row.threat)
@@ -209,7 +245,7 @@ export async function PATCH(req: Request) {
   }
 
   if (b.action === "edit") {
-    const EDITABLE = ["refund_date", "refund_type", "reason", "reason_note", "percentage", "amount", "conversation_url", "threat", "shopify_order_id"] as const
+    const EDITABLE = ["refund_date", "refund_type", "reason", "percentage", "amount", "conversation_url", "threat", "shopify_order_id"] as const
     const upd: Record<string, unknown> = {}
     const diff: Record<string, { from: unknown; to: unknown }> = {}
     // The order and the products the refund is for (owner, 17 Dec 2026: "select the actual order and what product").
@@ -217,7 +253,8 @@ export async function PATCH(req: Request) {
     if (typeof b.order_number === "string" && b.order_number.trim()) {
       const want = b.order_number.trim().startsWith("#") ? b.order_number.trim() : `#${b.order_number.trim()}`
       if (want.replace(/\D/g, "") !== String(cur.data.order_number || "").replace(/\D/g, "")) {
-        const o = await findOrder(String(cur.data.store), want.replace(/\D/g, "")).catch(() => null)
+        const o = await findOrder(String(cur.data.store), want.replace(/\D/g, "")).catch((e) => (e instanceof Error ? e : new Error(String(e))))
+        if (o instanceof Error) return NextResponse.json({ error: `Could not check order ${want}: ${o.message}. Nothing is changed: try again in a minute.` }, { status: 503 })
         if (!o) return NextResponse.json({ error: `Order ${want} isn't in ${cur.data.store} in Shopify. Check the number.` }, { status: 400 })
         for (const [k, v] of [["order_number", o.name], ["shopify_order_id", o.id], ["order_total", o.total], ["customer_email", o.email]] as const) {
           if (String(cur.data[k] ?? "") !== String(v ?? "")) { upd[k] = v; diff[k] = { from: cur.data[k], to: v } }
@@ -250,6 +287,26 @@ export async function PATCH(req: Request) {
         diff[k] = { from: before, to: v }
       }
     }
+    // A higher amount or another order gets the same checks as a new refund. The order link of the same order number
+    // ("Link order to Shopify") on a row that is already marked as an extra refund doesn't ask that again.
+    const otherOrder = "shopify_order_id" in upd || "order_number" in upd
+    const ownExtra = isExtra(cur.data) && !("order_number" in upd)
+    if (otherOrder || Number(upd.amount) > Number(cur.data.amount)) {
+      const problem = await refundProblem(
+        {
+          id, store: String(cur.data.store), order_number: String(upd.order_number ?? cur.data.order_number), shopify_order_id: str(upd.shopify_order_id ?? cur.data.shopify_order_id),
+          amount: Number(upd.amount ?? cur.data.amount), currency: String(cur.data.currency), total: num(upd.order_total ?? cur.data.order_total),
+        },
+        { duplicate: otherOrder && !ownExtra, amount: true, dispute: otherOrder }, b,
+      )
+      if (problem) return problem
+    }
+    // The note keeps its marks (the import finds its own rows by them), and loses "reason guessed" once a person changed
+    // the reason or the note. Another order: an extra refund there or not, as just answered (refund-rows.ts)
+    let note = editedNote(cur.data.reason_note, "reason_note" in b ? str(b.reason_note) : undefined, "reason" in upd)
+    if ("order_number" in upd) note = withoutExtra(note)
+    if (otherOrder && b.extra_refund === true) note = withExtra(note)
+    if ((note ?? "") !== (cur.data.reason_note ?? "")) { upd.reason_note = note; diff.reason_note = { from: cur.data.reason_note, to: note } }
     if (!Object.keys(upd).length) return NextResponse.json({ row: cur.data })
     // The amount itself is never changed here: only its EUR value, at the ECB rate of the (new) refund date
     if ("amount" in upd || "refund_date" in upd) upd.amount_eur = await toEurOn(Number(upd.amount ?? cur.data.amount), String(cur.data.currency), String(upd.refund_date ?? cur.data.refund_date))

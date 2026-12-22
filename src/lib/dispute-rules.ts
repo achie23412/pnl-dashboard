@@ -1,0 +1,62 @@
+// Small rules about bank disputes that several places share (audit, 22 Dec 2026). No imports, so
+// tests/dispute-rules.test.mjs can load it.
+
+// One id per dispute. The order lists it as ".../OrderDisputeSummary/1", Shopify Payments as ".../ShopifyPaymentsDispute/1".
+// Saved decisions, notes and "Evidence sent" are stored under the id, so both ways of reading must give the same one.
+export const disputeId = (id: string): string => id.replace("/OrderDisputeSummary/", "/ShopifyPaymentsDispute/")
+
+// The disputes that are still to be decided, for the "never refund during a dispute" check
+type Node = { status?: string | null; type?: string | null; initiatedAs?: string | null; order?: { name?: string | null } | null }
+const isOpen = (d: Node) => ["NEEDS_RESPONSE", "UNDER_REVIEW", "OPEN"].includes(String(d.status).toUpperCase())
+export const openOnes = (list: Node[]): { status: string; type: string }[] => list.filter(isOpen).map((d) => ({ status: String(d.status), type: String(d.type || d.initiatedAs || "") }))
+
+// Open disputes on one order number, from the store's whole dispute list. null = can't say: an open dispute whose order
+// Shopify doesn't show could be this one.
+export function openOnesFor(list: Node[], orderDigits: string): { status: string; type: string }[] | null {
+  const digits = (s: string | null | undefined) => String(s || "").replace(/\D/g, "")
+  const mine = openOnes(list.filter((d) => digits(d.order?.name) === orderDigits))
+  if (mine.length) return mine
+  return list.some((d) => isOpen(d) && !digits(d.order?.name)) ? null : []
+}
+
+// Whop: only these wait for an answer from us (under_review = Whop / the bank is deciding)
+const WHOP_ANSWER = ["needs_response", "warning_needs_response"]
+const WHOP_OPEN = [...WHOP_ANSWER, "under_review", "warning_under_review"]
+export function whopOpenOf(list: { id?: unknown; status?: unknown }[]): { needs_answer: string[]; open: number } {
+  return {
+    needs_answer: list.filter((d) => WHOP_ANSWER.includes(String(d.status))).map((d) => String(d.id)),
+    open: list.filter((d) => WHOP_OPEN.includes(String(d.status))).length,
+  }
+}
+
+// Stores whose disputes could not be (fully) read now, for the "Could not check" line of the to-do list. Not the stores
+// that never have any (no Shopify Payments), and not the ones whose app lacks the permission for the details: their
+// disputes ARE in the list, and that note would stay there for good. The same for a stopped store whose app is gone.
+export const NOT_ACTIVE = "Shopify Payments not active (other payment provider)"
+export function unreadDisputeStores(stores: { store: string; error: string | null }[] | null | undefined, stopped: string[] = []): string[] {
+  return (stores || [])
+    .filter((s) => !(stopped.includes(s.store) && /^no Shopify token|^HTTP 40[1-4]/.test(s.error || "")))
+    .filter((s) => s.error && !/not active/i.test(s.error) && !(/^dispute details unavailable/i.test(s.error) && /access|scope|permission|denied/i.test(s.error)))
+    .map((s) => s.store)
+}
+
+// Shopify was busy or silent (it answers again later), not a permission the app doesn't have
+export const isBusyError = (e: string | null | undefined): boolean => /^HTTP (429|5\d\d)|didn't answer|throttled/i.test(e || "")
+
+// What the to-do list could not (fully) check, by name, for its "Could not check" line (audit, 22 Dec 2026: only a page
+// that failed as a whole was named, so a half answer or a failed database read looked like a complete list)
+type Err = { error: unknown }
+export function notChecked(x: {
+  disputes?: { stores?: { store: string; error: string | null }[]; whop?: { account: string; error: string | null }[] } | null
+  inbox?: { rows?: unknown[]; pending?: number; errors?: string[] } | null
+  reads: { name: string; result: Err }[]
+  stopped?: string[]
+}): string[] {
+  const out = x.reads.filter((r) => r.result.error).map((r) => r.name)
+  for (const s of unreadDisputeStores(x.disputes?.stores, x.stopped)) out.push(`Disputes (${s})`)
+  for (const w of x.disputes?.whop || []) if (w.error) out.push(`Whop disputes (${w.account})`)
+  const n = x.inbox?.rows ? x.inbox.pending || 0 : 0
+  if (n) out.push(`Inbox Queue (${n} ticket${n === 1 ? "" : "s"} not read yet)`)
+  if (x.inbox?.rows && x.inbox.errors?.length) out.push("Inbox Queue (a part could not be read)")
+  return Array.from(new Set(out))
+}

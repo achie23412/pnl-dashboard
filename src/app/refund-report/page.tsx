@@ -11,7 +11,8 @@ import { FixBanner } from "@/components/FixBanner"
 import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
-import { reasonShort, money, type CsRefund } from "@/lib/cs-log"
+import { reasonShort, money, isGuessed, cleanNote, type CsRefund } from "@/lib/cs-log"
+import { withoutReason } from "@/lib/refund-rows"
 import { dropStopped, isHiddenRow, STORE_COLORS, storeLabel } from "@/lib/constants"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
@@ -24,11 +25,12 @@ const cur = (s: string): Currency => STORE_CURRENCY[s] || "EUR"
 const digits = (id: string | null | undefined) => (id ? (String(id).match(/(\d+)\D*$/)?.[1] ?? "") : "")
 
 type Rev = { date: string; store: string; revenue: number; orders: number }
-type Ref = { date: string; store: string; amount: number; order_id: string | null; source: string | null }
+type Ref = { date: string; store: string; amount: number; order_id: string | null; source: string | null; reason: string | null }
 
-// What CS wrote about a refund, without the import tags; vague = under 30 characters (same rule as the refund log)
-const noteOf = (r: CsRefund) => String(r.reason_note || "").replace(/\[(shopify-refund|refund-sheet):[^\]]*\]/g, "").trim()
-const isVague = (r: CsRefund) => noteOf(r).length < 30
+// What CS wrote about a refund, without the import tags; vague = under 30 characters (same rule as the refund log), or
+// a reason the Shopify import guessed that nobody checked yet (audit, 22 Dec 2026)
+const noteOf = (r: CsRefund) => cleanNote(r.reason_note)
+const isVague = (r: CsRefund) => isGuessed(r) || noteOf(r).length < 30
 
 export default function RefundReportPage() {
   const [days, setDays] = useState("30")
@@ -51,7 +53,7 @@ export default function RefundReportPage() {
     const errs: string[] = []
     return Promise.all([
       supabase.from("daily_revenue").select("date,store,revenue,orders").gte("date", from).limit(5000),
-      supabase.from("refunds").select("date,store,amount,order_id,source").gte("date", from).limit(5000),
+      supabase.from("refunds").select("date,store,amount,order_id,source,reason").gte("date", from).limit(5000),
       fetch("/api/cs-log?kind=refund").then((r) => r.json()),
       fetchEurRates(from, to),
     ])
@@ -98,7 +100,7 @@ export default function RefundReportPage() {
       row(r.store).refunded += Number(r.amount) || 0
       row(r.store).refundsN += 1
     }
-    for (const r of log) row(r.store).logged += 1
+    for (const r of log) if (!isGuessed(r)) row(r.store).logged += 1
     return Array.from(m.values()).sort((a, b) => b.revenue - a.revenue)
   }, [rev, refunds, log])
 
@@ -138,15 +140,16 @@ export default function RefundReportPage() {
     return Array.from(m.values()).sort((a, b) => b.refunds - a.refunds).slice(0, 25)
   }, [log])
 
-  // Shopify refunds that CS hasn't logged yet (matched on the Shopify order id).
+  // Shopify refunds without a reason from a person: not in the log, or only with the import's guess (audit, 22 Dec 2026:
+  // the 07:00 import made this list empty although nobody had filled in a reason). `row` = the row to open.
   const shopifyRefunds = refunds.filter((r) => r.source === "shopify")
   const unlogged = useMemo(() => {
-    const logged = new Set(log.map((r) => digits(r.shopify_order_id)).filter(Boolean))
-    return shopifyRefunds.filter((r) => digits(r.order_id) && !logged.has(digits(r.order_id))).sort((a, b) => b.date.localeCompare(a.date))
+    return withoutReason(shopifyRefunds, log).sort((a, b) => b.refund.date.localeCompare(a.refund.date))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refunds, log])
 
   const loggedTotal = log.length
+  const withReason = log.filter((r) => !isGuessed(r)).length
   // Tiles are numbers only (owner, 17 Dec 2026): no click-to-scroll; the tables are right below
   const rateTone = totals.rate == null ? undefined : totals.rate > TARGET ? "var(--red)" : "var(--green)"
 
@@ -158,7 +161,7 @@ export default function RefundReportPage() {
       stats={[
         { label: `Refund rate (${days} days)`, value: loading ? "—" : pct(totals.rate), color: rateTone, sub: `goal: under ${TARGET}% of revenue` },
         { label: `Refunded (${days} days)`, value: loading ? "—" : `€${Math.round(totals.refunded).toLocaleString("en-IE")}`, sub: `${refunds.length} refunds in Shopify` },
-        { label: "Logged by CS", value: loading ? "—" : `${loggedTotal} / ${shopifyRefunds.length}`, sub: `refunds with a reason filled in · ${unlogged.length} without a reason` },
+        { label: "Logged by CS", value: loading ? "—" : `${withReason} / ${shopifyRefunds.length}`, sub: `refunds with a reason filled in · ${unlogged.length} without a reason` },
         { label: "Top reason", value: loading ? "—" : byReason[0] ? reasonShort(byReason[0][0]) : "—", sub: byReason[0] ? `${byReason[0][1].n} of ${loggedTotal} logged` : undefined },
       ]}
     >
@@ -282,7 +285,7 @@ export default function RefundReportPage() {
           <div id="rr-every" />
           <Panel
             title="Every refund: what it was"
-            sub="Each logged refund with what CS wrote about it. Vague = shorter than 30 characters or only a category: open it on the Refunds page and write exactly which product, what was wrong and what was agreed."
+            sub="Each logged refund with what CS wrote about it. Vague = shorter than 30 characters, only a category, or a reason the Shopify import guessed: open it on the Refunds page and write exactly which product, what was wrong and what was agreed."
             right={<Badge tone={vague.length ? "amber" : "green"}>{vague.length ? `${vague.length} too vague` : "all specific"}</Badge>}
             pad={false}
             className="mb-4"
@@ -341,14 +344,15 @@ export default function RefundReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {unlogged.slice(0, 50).map((r, i) => (
+                  {unlogged.slice(0, 50).map(({ refund: r, row }, i) => (
                     <tr key={i} className="row-hover" style={ROW_BORDER}>
                       <td className={TD} style={{ color: "var(--text)" }}>{fmtDay(r.date)}</td>
                       <td className={`${TD} text-[11.5px] whitespace-nowrap`} style={{ color: "var(--text-muted)" }}>{storeLabel(r.store)}</td>
                       <td className={`${TD} text-[11.5px] tabular-nums`} style={{ color: "var(--text-muted)" }}>{digits(r.order_id)}</td>
                       <td className={`${TD} text-right tabular-nums`} style={{ color: "var(--text)" }}>{money(Number(r.amount), cur(r.store))}</td>
                       <td className={`${TD} text-right`}>
-                        <Link href={`/refunds?store=${encodeURIComponent(r.store)}&order_id=${digits(r.order_id)}`} className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Log it</Link>
+                        {/* Already in the log with a guessed reason: open that row, a new form would log the refund twice */}
+                        <Link href={row ? `/refunds?store=${encodeURIComponent(row.store)}&order=${encodeURIComponent(row.order_number)}` : `/refunds?store=${encodeURIComponent(r.store)}&order_id=${digits(r.order_id)}`} className="text-[11.5px] underline" style={{ color: "var(--accent)" }}>Log it</Link>
                       </td>
                     </tr>
                   ))}

@@ -1,4 +1,6 @@
 // Shared types and lists for the CS refund / store-credit log.
+// isGuessed = an imported refund whose reason nobody checked yet; cleanNote = the note without the import's marks
+export { isGuessed, cleanNote } from "@/lib/refund-rows"
 
 // Refund reasons: Ascend's exact list (coach Kevin, 9 Dec 2026), so every refund says EXACTLY what went
 // wrong and the Refund Report can tie reasons to products. Old codes keep working: the ones that match a
@@ -71,7 +73,8 @@ export interface OrderLookup {
   financial_status: string
   items: OrderItem[]
   admin_url: string
-  open_disputes: { status: string; type: string }[]
+  open_disputes: { status: string; type: string }[] | null // null = could not check
+  whop_store?: boolean // the store also takes payments through Whop, whose disputes aren't in open_disputes
   // What the customer paid in (Shopify's refund screen shows this currency) and whether it shipped
   customer_currency?: string
   customer_total?: number

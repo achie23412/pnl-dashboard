@@ -45,16 +45,19 @@ export function mergeMustDos(today: string, auto: MustDo[], issues: MustDo[], do
   ]
 }
 
-// Reads the whole list and works out the counts per page (null when /api/todos didn't answer). The calendar's saved
-// events are read again once a day first.
+// Reads the whole list and works out the counts per page. null when /api/todos or the page check didn't answer: half a
+// list gave a lower number in the menu, as if the work was done, so the menu keeps its last one (audit, 22 Dec 2026).
+// The calendar's saved events are read again once a day first.
 export async function loadTodoCounts(lastRead: number | null): Promise<TodoPages | null> {
+  const before = issuesReadAt
   const [t, i] = await Promise.all([
     fetch("/api/todos", { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null),
     fetch(issuesUrl(lastRead), { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null),
   ])
-  if (!t?.today) return null
+  if (!i) issuesReadAt = before // not read, so the next read still asks for fresh page data after a save
+  if (!t?.today || !i) return null
   await refreshCalendarDaily(t.today).catch(() => {})
-  return { today: t.today, counts: todoPageCounts(mergeMustDos(t.today, t.auto || [], i?.auto || [], new Set<string>(t.doneKeys || []))) }
+  return { today: t.today, counts: todoPageCounts(mergeMustDos(t.today, t.auto || [], i.auto || [], new Set<string>(t.doneKeys || []))) }
 }
 
 // Saves the counts and tells the menu

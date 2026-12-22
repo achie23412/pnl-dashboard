@@ -7,22 +7,25 @@
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
+import { selectAll } from "@/lib/opportunity-db"
+import { mergePair } from "@/lib/refund-rows"
 
-const IMPORTED_BY = "Shopify (auto-import)" // same as refund-import.ts (no import cycle)
 const digits = (s: string | null) => String(s || "").replace(/\D/g, "")
 
 type Item = { title: string; variant: string | null; qty: number; price: number; product_id: string | null }
 export type FoundOrder = { id: string; name: string; created_at: string; total: number; currency: string; email: string | null; items: Item[]; fulfilled: boolean; cancelled: boolean }
 
+// null = Shopify answered and doesn't have this order. No answer (or no login for the store) THROWS: it used to be null
+// too, so a slow Shopify looked like "this order isn't in Shopify" (audit, 22 Dec 2026).
 export async function findOrder(store: string, orderDigits: string): Promise<FoundOrder | null> {
   const cfg = SHOPIFY_STORES[store]
   if (!cfg || !orderDigits) return null
   const token = await getShopifyToken(cfg.domain, cfg.envKey).catch(() => null)
-  if (!token) return null
+  if (!token) throw new Error(`no Shopify login for ${store}`)
   const res = await fetch(`https://${cfg.domain}/admin/api/2024-10/orders.json?status=any&name=${encodeURIComponent("#" + orderDigits)}&fields=id,name,created_at,total_price,currency,email,line_items,fulfillment_status,cancelled_at`, {
     headers: { "X-Shopify-Access-Token": token }, cache: "no-store", signal: AbortSignal.timeout(10000),
   }).catch(() => null)
-  if (!res?.ok) return null
+  if (!res?.ok) throw new Error(`Shopify didn't answer for ${store}${res ? ` (${res.status})` : ""}`)
   type L = { title: string; variant_title: string | null; quantity: number; price: string; product_id: number | null }
   const o = ((await res.json()).orders || []).find((x: { name: string }) => digits(x.name) === orderDigits)
   if (!o) return null
@@ -34,7 +37,7 @@ export async function findOrder(store: string, orderDigits: string): Promise<Fou
 }
 
 type Row = {
-  id: number; store: string; order_number: string; shopify_order_id: string | null; logged_by: string | null
+  id: number; created_at: string; store: string; order_number: string; shopify_order_id: string | null; logged_by: string | null
   reason_note: string | null; amount: number; percentage: number | null; refund_type: string; refund_date: string
   items: Item[] | null; customer_email: string | null; order_total: number | null; amount_eur: number | null
   shopify_status: string; shopify_refunded: number | null; shopify_refunded_at: string | null; shopify_checked_at: string | null
@@ -46,10 +49,16 @@ export async function linkAndMergeRefunds(limit = 25): Promise<{ linked: number;
   let linked = 0, merged = 0, notFound = 0
 
   // 1) Link rows that have no Shopify order (least recently tried first)
-  const { data: loose } = await db.from("cs_refunds").select("*").is("shopify_order_id", null)
+  const { data: loose, error: looseError } = await db.from("cs_refunds").select("*").is("shopify_order_id", null)
     .order("shopify_checked_at", { ascending: true, nullsFirst: true }).limit(limit)
+  if (looseError) throw new Error(`refund log: ${looseError.message}`)
   for (const r of (loose || []) as Row[]) {
-    const o = await findOrder(r.store, digits(r.order_number))
+    const o = await findOrder(r.store, digits(r.order_number)).catch(() => undefined)
+    if (o === undefined) {
+      // No answer isn't "not in Shopify": keep the status, only let the next rows have their turn (audit, 22 Dec 2026)
+      await db.from("cs_refunds").update({ shopify_checked_at: now }).eq("id", r.id)
+      continue
+    }
     if (!o) {
       notFound++
       await db.from("cs_refunds").update({ shopify_status: "no_order", shopify_checked_at: now }).eq("id", r.id)
@@ -64,20 +73,20 @@ export async function linkAndMergeRefunds(limit = 25): Promise<{ linked: number;
     if (!res.error) linked++
   }
 
-  // 2) Merge a CS row and the import's copy of the same refund (one of each on an order)
+  // 2) Merge a CS row and the import's copy of the same refund (one of each on an order, and not a second refund:
+  // mergePair, refund-rows.ts). All rows, page by page: Supabase gives at most 1,000 at once and a failed read stops
+  // here (audit, 22 Dec 2026)
   const since = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10)
-  const { data: recent } = await db.from("cs_refunds").select("*").gte("refund_date", since).not("shopify_order_id", "is", null).limit(2000)
+  const recent = await selectAll<Row>(db, "cs_refunds", "*", (q) => q.gte("refund_date", since).not("shopify_order_id", "is", null), "id")
   const groups = new Map<string, Row[]>()
-  for (const r of (recent || []) as Row[]) {
+  for (const r of recent) {
     const k = `${r.store}|${r.shopify_order_id}`
     groups.set(k, [...(groups.get(k) || []), r])
   }
   for (const list of Array.from(groups.values())) {
-    const imported = list.filter((r) => r.logged_by === IMPORTED_BY)
-    const byHand = list.filter((r) => r.logged_by !== IMPORTED_BY)
-    if (imported.length !== 1 || byHand.length !== 1) continue
-    const [imp] = imported
-    const [cs] = byHand
+    const pair = mergePair(list)
+    if (!pair) continue
+    const { imp, cs } = pair
     const tag = (imp.reason_note || "").match(/\[shopify-refund:[^\]]+\]/)?.[0] || ""
     const differs = Math.abs((Number(cs.amount) || 0) - (Number(imp.amount) || 0)) > 0.01
     const extra = differs ? ` (CS logged ${Number(cs.amount).toFixed(2)}, Shopify refunded ${Number(imp.amount).toFixed(2)})` : ""

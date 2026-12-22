@@ -5,7 +5,7 @@ import { PickBox, PickLine } from "@/components/motion"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { PillSelect } from "@/components/PillSelect"
 import { Badge, Button, SectionLabel, ROW_BORDER } from "@/components/ui"
-import { REFUND_REASONS, PICK_REASONS, REFUND_TYPES, reasonLabel, money, type CsRefund, type RefundHistory, type OrderLookup, type OrderItem } from "@/lib/cs-log"
+import { REFUND_REASONS, PICK_REASONS, REFUND_TYPES, reasonLabel, money, cleanNote, type CsRefund, type RefundHistory, type OrderLookup, type OrderItem } from "@/lib/cs-log"
 import { SHOPIFY_STORES, storeLabel } from "@/lib/constants"
 
 const inputCls = "w-full rounded-lg px-3 py-1.5 text-[12.5px] outline-none"
@@ -28,7 +28,7 @@ const FIELD_LABEL: Record<string, string> = {
   items: "products",
 }
 const itemsText = (v: unknown) => (Array.isArray(v) ? (v as OrderItem[]).map((i) => `${i.qty}× ${i.title}${i.variant ? ` (${i.variant})` : ""}`).join(", ") : "")
-const show = (k: string, v: unknown) => (v == null || v === "" ? "—" : k === "reason" ? reasonLabel(String(v)) : k === "items" ? itemsText(v) || "—" : String(v))
+const show = (k: string, v: unknown) => (v == null || v === "" ? "—" : k === "reason" ? reasonLabel(String(v)) : k === "items" ? itemsText(v) || "—" : k === "reason_note" ? cleanNote(String(v)) || "—" : String(v))
 const round2 = (n: number) => Math.round(n * 100) / 100
 type Picked = OrderItem & { picked: boolean; refundQty: number }
 // A product typed by hand ("… - 1 pc", "2x …", no size) still finds its order line: same title once the count is taken
@@ -53,12 +53,36 @@ function GrowText({ value, onChange, placeholder }: { value: string; onChange: (
   )
 }
 
+export const DISPUTE_QUESTION = "Could not check for a bank dispute. Did you check it yourself?\n\nOK = yes, there is no open dispute on this order. Cancel = don't save."
+
+// Saves an edit. The server checks a higher amount or another order like a new refund (audit, 22 Dec 2026): it answers
+// some checks with a question, asked here and sent again with the answer.
+async function patchRefund(id: number, body: Record<string, unknown>): Promise<CsRefund> {
+  const flags: Record<string, boolean> = {}
+  for (;;) {
+    const r = await fetch(`/api/cs-log?kind=refund&id=${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, ...flags }) })
+    const j = (await r.json()) as { row?: CsRefund; error?: string; code?: string }
+    if (j.code === "duplicate" && !flags.extra_refund) {
+      if (!confirm(`${j.error}\n\nIs this a SECOND, extra refund on top of that? OK = save it as an extra refund. Cancel = don't save.`)) throw new Error("Not saved: that order already has a refund.")
+      flags.extra_refund = true
+      continue
+    }
+    if (j.code === "dispute_unknown" && !flags.dispute_checked) {
+      if (!confirm(DISPUTE_QUESTION)) throw new Error("Not saved: look at Disputes first, or try again in a minute.")
+      flags.dispute_checked = true
+      continue
+    }
+    if (!r.ok || !j.row) throw new Error(j.error || "Could not save.")
+    return j.row
+  }
+}
+
 export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; by: string; onChange: (r: CsRefund) => void; onDelete: () => void }) {
   const [form, setForm] = useState({
     refund_date: row.refund_date,
     refund_type: row.refund_type,
     reason: row.reason,
-    reason_note: row.reason_note || "",
+    reason_note: cleanNote(row.reason_note), // without the import's marks; the server keeps those (audit, 22 Dec 2026)
     percentage: row.percentage != null ? String(row.percentage) : "",
     amount: String(row.amount),
     conversation_url: row.conversation_url || "",
@@ -132,10 +156,8 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
   const save = async () => {
     setBusy(true)
     setMsg(null)
-    const r = await fetch(`/api/cs-log?kind=refund&id=${row.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    try {
+      const saved = await patchRefund(row.id, {
         action: "edit", by, ...form,
         percentage: base > 0 && order ? pctFor(parseFloat(form.amount) || 0) : form.percentage,
         // Only when the order was read from Shopify: the order number and the ticked lines (with their Shopify line ids)
@@ -144,14 +166,16 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
           // Nothing ticked = the products stay as they were logged (other edits still save)
           ...(picked.length ? { items: picked.map((p) => ({ title: p.title, variant: p.variant, qty: p.refundQty, price: p.price, product_id: p.product_id, line_item_id: p.line_item_id || null })) } : {}),
         } : {}),
-      }),
-    })
-    const j = await r.json()
-    setBusy(false)
-    if (!r.ok) return setMsg({ ok: false, text: j.error || "Could not save." })
-    onChange(j.row)
-    setMsg({ ok: true, text: "Saved." })
-    loadHistory()
+      })
+      onChange(saved)
+      setForm((f) => ({ ...f, reason_note: cleanNote(saved.reason_note) })) // "reason guessed" is gone once it's checked
+      setMsg({ ok: true, text: "Saved." })
+      loadHistory()
+    } catch (e: unknown) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(false)
+    }
   }
 
   const linkOrder = async () => {
@@ -163,14 +187,7 @@ export function RefundDetail({ row, by, onChange, onDelete }: { row: CsRefund; b
       const j = await r.json()
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`)
       const sid = j.shopify_order_id as string
-      const p = await fetch(`/api/cs-log?kind=refund&id=${row.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "edit", by, shopify_order_id: sid }),
-      })
-      const pj = await p.json()
-      if (!p.ok) throw new Error(pj.error || "Could not save.")
-      onChange(pj.row)
+      onChange(await patchRefund(row.id, { action: "edit", by, shopify_order_id: sid }))
       setMsg({ ok: true, text: "Order linked. The next Shopify check will confirm the refund." })
       loadHistory()
     } catch (e: unknown) {

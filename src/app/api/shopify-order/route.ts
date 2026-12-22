@@ -3,6 +3,7 @@ import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import type { OrderLookup, OrderItem } from "@/lib/cs-log"
 import { openDisputes } from "@/lib/refund-control"
+import { whopAccounts } from "@/lib/whop"
 
 export const dynamic = "force-dynamic"
 
@@ -66,7 +67,8 @@ export async function GET(req: Request) {
       financial_status: o.financial_status,
       items,
       admin_url: `https://admin.shopify.com/store/${cfg.domain.replace(".myshopify.com", "")}/orders/${o.id}`,
-      open_disputes: await openDisputes(store, String(o.id)).catch(() => []),
+      open_disputes: await openDisputes(store, String(o.id)).catch(() => null), // null = could not check, not "none" (audit, 22 Dec 2026)
+      whop_store: whopAccounts().some((a) => a.label === store),
       customer_currency: o.presentment_currency || o.currency,
       customer_total: parseFloat(o.total_price_set?.presentment_money?.amount) || undefined,
       pending_refund: Math.round(pendingRefund * 100) / 100,

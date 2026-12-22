@@ -5,6 +5,7 @@
 // sales swings. Whop's guide uses a dispute rate under 0.7% (90 days) as the clean-history line.
 // Read only: counts come straight from the Whop API (payments, disputes, dispute_alerts).
 import { whopAccounts, whopFetch, fetchWhopBalance, type WhopAccount } from "@/lib/whop"
+import { whopOpenOf } from "@/lib/dispute-rules"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type J = Record<string, any>
@@ -24,6 +25,7 @@ export type WhopRisk = {
   account: string
   reserve: { currency: string; amount: number }[]
   open_disputes: number | null
+  needs_response: number | null // of those: the ones that wait for our answer (the rest is under review)
   payouts_30d: number | null
   w30: WhopWindow
   w90: WhopWindow
@@ -82,12 +84,27 @@ export async function whopRiskFor(a: WhopAccount): Promise<WhopRisk> {
   return {
     account: a.label,
     reserve: (bal?.balances || []).filter((b) => b.reserve).map((b) => ({ currency: b.currency, amount: Math.round(b.reserve * 100) / 100 })),
-    open_disputes: disputes ? disputes.filter((x) => ["needs_response", "warning_needs_response", "under_review", "warning_under_review"].includes(String(x.status))).length : null,
+    open_disputes: disputes ? whopOpenOf(disputes).open : null,
+    needs_response: disputes ? whopOpenOf(disputes).needs_answer.length : null,
     payouts_30d: bal ? bal.recent_payouts.filter((p) => p.date >= cut30).length : null,
     w30: win(30, paid30, ref30),
     w90: win(90, paid90, ref90),
     errors,
   }
+}
+
+// Only the open disputes per Whop account, for the Disputes page and the to-do list (audit, 22 Dec 2026: a Whop chargeback
+// gave no to-do). One small read per account, not the 90 days of payments above. error = not read, never "none".
+export type WhopOpenDisputes = { account: string; needs_answer: string[]; open: number | null; error: string | null }
+export async function whopOpenDisputes(): Promise<WhopOpenDisputes[]> {
+  return Promise.all(whopAccounts().filter((a) => a.accountId).map(async (a) => {
+    try {
+      const late = new Promise<never>((_, no) => setTimeout(() => no(new Error("Whop didn't answer in 15 seconds")), 15_000))
+      return { account: a.label, ...whopOpenOf(await Promise.race([all(a, "/disputes", { created_after: since(90) }), late])), error: null }
+    } catch (e) {
+      return { account: a.label, needs_answer: [], open: null, error: e instanceof Error ? e.message.slice(0, 160) : String(e) }
+    }
+  }))
 }
 
 export async function whopRiskAll(): Promise<WhopRisk[]> {

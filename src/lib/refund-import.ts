@@ -1,16 +1,17 @@
 // Copies Shopify refunds that CS didn't log by hand into the CS refund log (cs_refunds), so
 // CS Reports, Risky Products and refund approvals have data even when nobody logs.
 // An imported row says where it came from, guesses the reason from the refund note, and can be
-// corrected on the Refunds page. Orders that CS already logged are left alone.
+// corrected on the Refunds page. Orders that CS already logged are left alone, except for a later refund on top of
+// what they logged (refundsToImport, refund-rows.ts; audit, 22 Dec 2026).
 import { SHOPIFY_STORES } from "@/lib/constants"
 import { getShopifyToken } from "@/lib/shopify-sessions"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchEurRates, toEur } from "@/lib/currency"
 import { shopDay } from "@/lib/finance-guards"
+import { EXTRA_MARK, GUESS_TEXT, IMPORTED_BY, refundTag, refundsToImport } from "@/lib/refund-rows"
 
 const API = "2026-10"
-export const IMPORTED_BY = "Shopify (auto-import)"
-const TAG = (id: string) => `[shopify-refund:${id}]`
+export { IMPORTED_BY }
 
 const Q = `query($q: String!, $after: String) {
   shop { ianaTimezone }
@@ -120,24 +121,22 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
 
       // What's already in the log for these orders
       const ids = orders.map((o) => o.legacyResourceId)
-      const { data: logged, error } = await db.from("cs_refunds").select("shopify_order_id,logged_by,reason_note").eq("store", store).in("shopify_order_id", ids)
+      const { data: logged, error } = await db.from("cs_refunds").select("shopify_order_id,logged_by,reason_note,approval_status,shopify_status,shopify_refunded_at").eq("store", store).in("shopify_order_id", ids)
       if (error) throw new Error(error.message)
-      const byHand = new Set((logged || []).filter((r) => r.logged_by !== IMPORTED_BY).map((r) => String(r.shopify_order_id)))
       // CS rows logged without "Find" have no order id yet: match those on the order number
-      const { data: loose } = await db.from("cs_refunds").select("order_number").eq("store", store).is("shopify_order_id", null).neq("logged_by", IMPORTED_BY)
+      const { data: loose, error: looseError } = await db.from("cs_refunds").select("order_number").eq("store", store).is("shopify_order_id", null).neq("logged_by", IMPORTED_BY)
+      if (looseError) throw new Error(looseError.message)
       const looseNums = new Set((loose || []).map((r) => String(r.order_number || "").replace(/\D/g, "")))
-      for (const o of orders) if (looseNums.has(o.name.replace(/\D/g, ""))) byHand.add(o.legacyResourceId)
-      const notes = (logged || []).map((r) => String(r.reason_note || "")).join(" ")
 
       const rows: Record<string, unknown>[] = []
       for (const o of orders) {
-        if (byHand.has(o.legacyResourceId)) { skipped += o.refunds.length; continue }
+        const todo = refundsToImport(o.refunds, (logged || []).filter((r) => String(r.shopify_order_id) === o.legacyResourceId), looseNums.has(o.name.replace(/\D/g, "")))
+        skipped += o.refunds.length - todo.refunds.length
         const total = Number(o.totalPriceSet.shopMoney.amount) || 0
         const currency = o.totalPriceSet.shopMoney.currencyCode
-        for (const r of o.refunds) {
+        for (const r of todo.refunds) {
           const amount = Math.round((Number(r.totalRefundedSet.shopMoney.amount) || 0) * 100) / 100
           if (amount <= 0 || r.createdAt.slice(0, 10) < since) continue
-          if (notes.includes(TAG(r.legacyResourceId))) { skipped++; continue }
           // The shop's own day (as the revenue and the P&L refunds count it), not the UTC day: a late-evening US refund
           // belongs to that evening (audit, 20 Dec 2026)
           const refundDate = tz ? shopDay(r.createdAt, tz) : r.createdAt.slice(0, 10)
@@ -155,7 +154,7 @@ export async function importShopifyRefunds(days = 45): Promise<{ imported: numbe
             customer_email: o.email,
             refund_type: total > 0 && amount >= total - 0.01 ? "full" : "partial",
             reason: guessReason(note, o),
-            reason_note: `${note ? `Shopify note: ${note}. ` : ""}Imported from Shopify, reason guessed: check it. ${TAG(r.legacyResourceId)}`,
+            reason_note: `${note ? `Shopify note: ${note}. ` : ""}${GUESS_TEXT} ${refundTag(r.legacyResourceId)}${todo.extra ? ` ${EXTRA_MARK}` : ""}`,
             percentage: total > 0 ? Math.round((amount / total) * 1000) / 10 : null,
             amount,
             currency,

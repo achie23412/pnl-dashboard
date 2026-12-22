@@ -19,11 +19,12 @@ export type IssueInput = {
   slackCheckError?: string | null // the channel check itself failed (e.g. missing scope)
   addressSent?: string[] | null // "<store>:<order>" already posted in #address-errors / #usadrop-address-errors (todos "slack:address:…") // invoice ids already posted in #supplier-payments (todos "slack:overcharge:<id>")
   addressCases?: { store: string; order: string }[] | null // every address case (slack_cases kind "address"), posted by the case job
-  priceFlags?: { store: string; product_title: string }[] // price-deduction flags already logged
+  priceFlags?: { store: string; product_title: string }[] | null // price-deduction flags already logged; null = not read
   supplyChain?: {
     orders: { order_number: string; store: string; status: string; age_hours: number }[]
     products_at_risk: { name: string; variant: string; stock: number; risk: string; reasons: string[] }[]
   } | null
+  whopDisputes?: { account: string; needs_answer: string[] }[] | null // chargebacks on Whop that wait for our answer (whop-risk.ts)
   disputes?: { key: string; store: string; id: string; status: string; order_name: string | null; amount: number | null; currency: string | null; evidence_due_by: string | null; submitted_at: string | null }[] | null
   inbox?: { store: string; display_id: string | number; subject: string | null; sla_breached: boolean; waiting_on_us: boolean; priority: string | null; status: string }[] | null
   qualityFlags?: { store: string; product_title: string; status: string }[]
@@ -176,7 +177,8 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   // ---- Refunds (Customer Service → Refunds) ----
   const refunds = input.refunds || []
   // No approval step any more (the Owner does every refund himself): only threats that aren't refunded yet
-  const waiting = refunds.filter((r) => r.approval_status === "flagged" && r.shopify_status !== "refunded" && !r.refund_confirmed_by)
+  // (pending = the full amount is on its way in Shopify: refunding again would pay twice; audit, 22 Dec 2026)
+  const waiting = refunds.filter((r) => r.approval_status === "flagged" && !["refunded", "pending"].includes(r.shopify_status) && !r.refund_confirmed_by)
   if (waiting.length) {
     out.push({
       key: keyOf("refund-threat", "all", waiting.map((r) => r.id)),
@@ -189,7 +191,11 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       hrefLabel: "Refunds",
     })
   }
-  const notRefunded = ours(refunds).filter((r) => r.shopify_status === "not_refunded" && r.approval_status !== "rejected" && r.approval_status !== "flagged" && !r.refund_confirmed_by)
+  // Partly refunded = the rest still has to go out. An order Shopify doesn't have can't be checked there, so it gets its
+  // own to-do (audit, 22 Dec 2026: both never showed up on the list)
+  const stillOpen = ours(refunds).filter((r) => r.approval_status !== "rejected" && r.approval_status !== "flagged" && !r.refund_confirmed_by)
+  const notRefunded = stillOpen.filter((r) => ["not_refunded", "partial"].includes(r.shopify_status))
+  const byHand = stillOpen.filter((r) => r.shopify_status === "no_order")
   // "I refunded it" but Shopify still shows no refund (done or pending) after 3 days: not verified
   const unverified = ours(refunds).filter((r) => r.refund_confirmed_by && r.refund_confirmed_at && ["not_refunded", "partial", "checking"].includes(r.shopify_status) && Date.now() - Date.parse(r.refund_confirmed_at) > 3 * 86400000)
   for (const [store, xs] of Array.from(byStore(unverified))) {
@@ -208,13 +214,26 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
   for (const [store, xs] of Array.from(byStore(notRefunded))) {
     out.push({
       key: keyOf("refund-not-done", store, xs.map((r) => r.id)),
-      title: `${plural(xs.length, "logged refund")} not refunded in Shopify`,
-      why: `Logged in the CS log but Shopify shows no refund: ${list(xs.map((r) => r.order_number || "?"))}.`,
+      title: `${plural(xs.length, "logged refund")} not (fully) refunded in Shopify`,
+      why: `Logged in the CS log but Shopify shows no refund or only a part: ${list(xs.map((r) => `${r.order_number || "?"}${r.shopify_status === "partial" ? " (partly)" : ""}`))}.`,
       source: "Refunds: Shopify check",
       priority: "high",
       store,
-      fix: "Refund these orders in Shopify (or fix the logged amount). Then press 'Check Shopify now' on Refunds.",
+      fix: "Refund these orders (or the rest) in Shopify, or fix the logged amount. Then press 'Check Shopify now' on Refunds.",
       href: "/refunds?open=1",
+      hrefLabel: "Refunds",
+    })
+  }
+  for (const [store, xs] of Array.from(byStore(byHand))) {
+    out.push({
+      key: keyOf("refund-no-order", store, xs.map((r) => r.id)),
+      title: `Check ${plural(xs.length, "refund")} by hand: order not in Shopify`,
+      why: `Shopify doesn't show ${xs.length === 1 ? "this order" : "these orders"}, so the dashboard can't see if the money went out: ${list(xs.map((r) => r.order_number || "?"))}.`,
+      source: "Refunds: order not in Shopify",
+      priority: "high",
+      store,
+      fix: "Refund it, then click '✓ I refunded it' on Refunds (filter Refunded? = Can't check).",
+      href: xs.length === 1 && xs[0].order_number ? `/refunds?store=${encodeURIComponent(store)}&order=${encodeURIComponent(xs[0].order_number)}` : "/refunds",
       hrefLabel: "Refunds",
     })
   }
@@ -222,11 +241,11 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     out.push({
       key: keyOf("refund-unlogged", store, xs.map((r) => r.order_id)),
       title: `Log the reason for ${plural(xs.length, "Shopify refund")}`,
-      why: `Refunded in Shopify without a CS log entry: orders ${list(xs.map((r) => r.order_id))}.`,
+      why: `Refunded in Shopify, but nobody filled in the reason (or it's only a guess): orders ${list(xs.map((r) => r.order_id))}.`,
       source: "Refund Report: unlogged Shopify refunds",
       priority: "normal",
       store,
-      fix: "On Refund Report, press 'Log it' next to each order and fill in the reason.",
+      fix: "On Refund Report, press 'Log it' next to each order and fill in what really went wrong.",
       href: "/refund-report",
       hrefLabel: "Refund Report",
     })
@@ -241,11 +260,28 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
     out.push({
       key: `issue:dispute:${d.key}`,
       title: `Answer dispute ${d.order_name || d.id}${daysLeft != null ? ` (${daysLeft <= 0 ? "due today" : `${daysLeft}d left`})` : ""}`,
+      group: "Answer # disputes", // else the list added up the order numbers: "Answer disputes 2092#" (audit, 22 Dec 2026)
       why: `${d.store}: open bank dispute${d.amount != null ? ` of ${d.currency || ""} ${Number(d.amount).toFixed(2)}` : ""}${d.evidence_due_by ? `, evidence due ${d.evidence_due_by.slice(0, 10)}` : ""}.`,
       source: "Disputes / Chargebacks",
       priority: "high",
       store: d.store,
       fix: "On Disputes, choose fight / accept, add the evidence, submit it in Shopify and mark it submitted.",
+      href: "/disputes",
+      hrefLabel: "Disputes",
+    })
+  }
+
+  // Chargebacks on Whop: Shopify doesn't know these (audit, 22 Dec 2026)
+  for (const w of input.whopDisputes || []) {
+    if (!w.needs_answer.length) continue
+    out.push({
+      key: keyOf("whop-dispute", w.account, w.needs_answer),
+      title: `Answer ${plural(w.needs_answer.length, "Whop dispute")}`,
+      why: `${w.account}: ${plural(w.needs_answer.length, "customer")} opened a dispute at Whop that waits for our answer. Whop raises the reserve on this.`,
+      source: "Disputes / Chargebacks: Whop",
+      priority: "high",
+      store: w.account,
+      fix: "Answer it in Whop, with proof, before the deadline.",
       href: "/disputes",
       hrefLabel: "Disputes",
     })
@@ -318,7 +354,8 @@ export function buildIssueTodos(input: IssueInput): AutoTodo[] {
       cur.qty += p.total_qty
       qty.set(k, cur)
     }
-    const toAsk = Array.from(qty.entries()).filter(([k, v]) => v.qty >= 20 && !asked.has(k)).map(([, v]) => v)
+    // Flags not read: everything would look like "nothing asked yet" (audit, 22 Dec 2026)
+    const toAsk = input.priceFlags === null ? [] : Array.from(qty.entries()).filter(([k, v]) => v.qty >= 20 && !asked.has(k)).map(([, v]) => v)
     for (const [store, xs] of Array.from(byStore(toAsk))) {
       out.push({
         key: keyOf("price-deduction", store, xs.map((p) => p.title)),
