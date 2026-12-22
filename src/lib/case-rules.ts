@@ -5,6 +5,15 @@ import type { Field, Kind, Status } from "./slack-cases"
 // Everything was given back. "partially_refunded" is a live order the customer still waits for (case-sources.ts)
 export const fullyRefunded = (financialStatus: string | null | undefined) => /^(refunded|voided)$/i.test(String(financialStatus || ""))
 
+// Partly refunded, but every product on it: only shipping or an extra was kept, so nothing has to be sent any more
+type RefundedOrder = { line_items?: { id?: number; title: string; quantity: number }[]; refunds?: { refund_line_items?: { line_item_id: number; quantity: number }[] }[] }
+export function allItemsRefunded(o: RefundedOrder): boolean {
+  const back = new Map<number, number>()
+  for (const l of (o.refunds || []).flatMap((r) => r.refund_line_items || [])) back.set(l.line_item_id, (back.get(l.line_item_id) || 0) + (Number(l.quantity) || 0))
+  const products = (o.line_items || []).filter((l) => !/insurance|protection|shipping|\btip\b/i.test(l.title))
+  return products.length > 0 && products.every((l) => l.id != null && (back.get(l.id) || 0) >= l.quantity)
+}
+
 // A stuck parcel moves again only when the carrier was really read for it this run: no answer from 17TRACK isn't good
 // news (case-sources.ts syncOrderCases)
 export const movingAgain = (o: { issue: string | null; tracking: string | null; judged?: boolean } | undefined, status: Status) =>
@@ -41,6 +50,9 @@ export function tickStep(ticks: number | null, used: number, closed: boolean): {
   if (ticks === null) return { close: false, used }
   return { close: ticks > used && !closed, used: ticks }
 }
+// How many were counted before. A case closed by a ✅ before this was kept: the ticks on it now are those old ones
+export const ticksUsed = (saved: unknown, ticks: number | null, history: { by: string }[] | null | undefined): number =>
+  saved === undefined && (history || []).some((h) => h.by === "Slack tick") ? ticks ?? 0 : Number(saved || 0)
 
 // "price 23.50" is a resend fee for the customer only when a resend is what we talk about. On an order without a quote it
 // is the quote itself, and a not-shipped case of that same order gets the same message (slack-cases.ts applyReplyTo)

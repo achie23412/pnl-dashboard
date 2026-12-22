@@ -16,6 +16,7 @@ import { SHOPIFY_STORES, STORE_COLORS, storeLabel } from "@/lib/constants"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency } from "@/lib/currency"
 import { db } from "@/lib/db-client"
 import { REFUND_REASONS, PICK_REASONS, FULL_REMEDY_REASONS, REFUND_TYPES, GOODWILL_LADDER, reasonLabel, reasonShort, money, isGuessed, cleanNote, type CsRefund, type OrderLookup, type OrderItem } from "@/lib/cs-log"
+import { REASON_REQUIRED_FROM } from "@/lib/refund-rows"
 import { RefundDetail, DISPUTE_QUESTION } from "@/components/RefundDetail"
 import { RefundSop } from "@/components/RefundSop"
 import { RefundStoreTable } from "@/components/RefundStoreTable"
@@ -97,7 +98,6 @@ type Picked = OrderItem & { picked: boolean; refundQty: number }
 // 22 Dec 2026) = still needs an exact reason.
 // Only refunds logged from REASON_REQUIRED_FROM on (the user, 9 Dec 2026: old ones don't need a reason).
 const VAGUE_REASONS = ["other", "goodwill", "size_fit"]
-const REASON_REQUIRED_FROM = "2026-12-09T11:43:00Z"
 const needsReason = (r: CsRefund) => r.created_at >= REASON_REQUIRED_FROM && (VAGUE_REASONS.includes(r.reason) || isGuessed(r) || cleanNote(r.reason_note).length < 30)
 
 function Step({ n, title, sub, children }: { n: number; title: string; sub?: string; children: React.ReactNode }) {

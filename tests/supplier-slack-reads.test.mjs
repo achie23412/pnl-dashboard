@@ -17,7 +17,7 @@ fake("@/lib/coach-report", {
 fake("@/lib/slack-channels", { channelId: async () => "C1", channelName: () => "c", supplierForOrder: () => "usadrop" })
 fake("@/lib/slack-cases", {
   openCase: async (c) => { slack.opened.push(c); return { created: true, case: c } }, patchCase: async (c, p) => { slack.patched.push(p); return c }, getCase: none, openCases: async () => [], setCaseData: none,
-  getCaseById: async (id) => ({ id, key: `${WF}|Wool Coat`, kind: "price", store: WF, data: { offer: { next: "15" } }, fields: [] }),
+  getCaseById: async (id) => ({ id, key: `${WF}|Wool Coat`, kind: "price", store: WF, data: { offer: { next: "15" } }, fields: [], closed_at: agreed.closed_at }),
   applyReplyTo: (_c, words, fromSupplier) => { slack.said.push({ words, fromSupplier }); return null }, isInternal: (u) => u === "TEAM",
   KIND: {}, SUPPLIER_NAME: NAME, CLOSED: ["resolved"], channelNameFor: () => "", tagSupplier: () => "", loadHolidays: async () => [], saveHolidays: none, scorecard: async () => [], isOrderKind: () => false, STATUS_LABEL: {},
 })
@@ -27,7 +27,7 @@ for (const [name, names] of Object.entries({
   "case-more": ["announce", "addHoliday"], "case-run": ["pushAll"], "qc-trigger": ["syncQcSlack"], "pnl-refresh": ["kickPnl"], "shipgoods-old-quotes": ["oldQuoteFor", "oldTotalUsd", "oldQuoteText"],
 })) fake(`@/lib/${name}`, Object.fromEntries(names.map((n) => [n, none])))
 fake("@/lib/auth-role", { getRole: async () => "owner" })
-const agreed = { answer: {} }
+const agreed = { answer: {}, closed_at: null }
 fake("@/lib/price-slack", { syncPriceSlack: async () => agreed.answer })
 fake("@/lib/product-quotes", { LIVE_STORES: {}, fetchLiveProducts: none, usdRates: none, loadQuotes: async () => [{ id: "1", store: WF, status: "waiting", source_url: null }], saveQuoteChanges: none, quoteBase: (x) => x })
 fake("@/lib/usadrop-quote-sheet", { QUOTE_SHEET_ID: "x", QUOTE_SHEET_URL: "x", STORE_COUNTRY: {}, addToQuoteSheet: none, importSheetQuotes: none })
@@ -129,6 +129,11 @@ test("accepting a price says so when the agreed price isn't saved (COGS-3)", asy
   assert.deepEqual(await click(), [400, "Wool Coat: the agreed price $15.00 isn't saved"])
   agreed.answer = { checked: 1, offers: 0, agreed: 1 }
   assert.deepEqual(await click(), [200, undefined])
+  // This one is saved and closed; another product's price isn't: no error on this click
+  agreed.closed_at = "2026-12-22T10:00:00Z"
+  agreed.answer = { checked: 2, offers: 0, agreed: 1, error: "Silk Scarf: the agreed price $4.00 isn't saved" }
+  assert.deepEqual(await click(), [200, undefined])
+  agreed.closed_at = null
 })
 
 test("our own question in an old list thread is not the supplier's answer (SUPPLIER-9)", async () => {

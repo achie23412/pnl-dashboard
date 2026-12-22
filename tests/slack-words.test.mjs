@@ -164,6 +164,12 @@ test("a size or a number after 'ship' is not a ship date", () => {
   assert.equal(parseWords("will ship tomorrow").ship_date, "tomorrow")
 })
 
+test("a promise to ship within some days, before a date or on 'the 23rd' is still a promise", () => {
+  const cases = { "will ship within 3 days": "within 3 days", "ship within 2 working days": "within 2 working days", "We will ship before 25 Dec": "before 25 dec", "ship around Dec 25": "around dec 25", "we ship on the 23rd": "the 23rd" }
+  for (const [t, want] of Object.entries(cases)) assert.equal(parseWords(t).ship_date, want, t)
+  for (const t of ["ship 2 pieces", "ship within the box", "please ship the 2 coats", "ship before we pay"]) assert.equal(parseWords(t).ship_date, undefined, t)
+})
+
 test("'not out of stock' is not out of stock", () => {
   const r = parseWords("not out of stock, will ship tomorrow")
   assert.equal(r.problem, undefined)

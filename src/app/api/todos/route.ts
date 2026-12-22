@@ -146,6 +146,9 @@ export async function GET() {
   }
 
   const rates = await ratesP
+  // A failed read gave no lines and no word about it (audit, 22 Dec 2026)
+  const reads = { sales: rev, "ad spend": sp, "supplier costs": cg, "the last data refresh": log, refunds: rref, "product complaints": rtix.error ? rtix : rflags }
+  for (const [name, r] of Object.entries(reads)) if (r.error) missing.push(name)
   const auto = buildAutoTodos({
     today,
     // Stopped stores (Blinky) drop out from their stop date

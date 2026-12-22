@@ -1,7 +1,7 @@
 // Dispute checks (audit, 22 Dec 2026). Run: npm test
 import test from "node:test"
 import assert from "node:assert/strict"
-import { disputeId, isBusyError, NOT_ACTIVE, notChecked, openOnes, openOnesFor, unreadDisputeStores, whopOpenOf } from "../src/lib/dispute-rules.ts"
+import { couldNotCheck, disputeId, isBusyError, NOT_ACTIVE, notChecked, openOnes, openOnesFor, unreadDisputeStores, whopOpenOf } from "../src/lib/dispute-rules.ts"
 
 test("one id per dispute, whichever way Shopify gave it", () => {
   assert.equal(disputeId("gid://shopify/OrderDisputeSummary/5"), "gid://shopify/ShopifyPaymentsDispute/5")
@@ -50,4 +50,11 @@ test("the to-do list names every half answer and failed database read", () => {
     reads: [{ name: "Refunds", result: bad }, { name: "Refunds", result: bad }, { name: "Price Deductions", result: ok }],
   }), ["Refunds", "Disputes (Test Store)", "Whop disputes (Test Store)", "Inbox Queue (12 tickets not read yet)", "Inbox Queue (a part could not be read)"])
   assert.deepEqual(notChecked({ inbox: { rows: [], pending: 1 }, reads: [] }), ["Inbox Queue (1 ticket not read yet)"])
+})
+
+test("the 'Could not check' line: the page's own list and the other pages, also when those didn't answer", () => {
+  assert.equal(couldNotCheck(false, []), null)
+  assert.equal(couldNotCheck(false, ["sales", "Disputes"]), "Could not check (did not load): sales, Disputes.")
+  assert.equal(couldNotCheck(true, []), "Could not check the other pages right now. Try again later.")
+  assert.equal(couldNotCheck(true, ["sales"]), "Could not check the other pages right now. Try again later. Could not check (did not load): sales.")
 })

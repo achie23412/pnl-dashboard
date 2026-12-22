@@ -25,6 +25,10 @@ export const cleanNote = (note: Note): string => String(note || "").replace(/\s*
 // An imported refund whose reason is still the import's guess: nobody checked it yet
 export const isGuessed = (r: LogRow): boolean => r.logged_by === IMPORTED_BY && /reason guessed/i.test(r.reason_note || "")
 
+// Owner, 9 Dec 2026: refunds from before this moment don't need a reason, so an old guess is not on any list to check
+export const REASON_REQUIRED_FROM = "2026-12-09T11:43:00Z"
+export const guessToCheck = (r: LogRow & { created_at?: string | null }): boolean => isGuessed(r) && !(ms(r.created_at) < ms(REASON_REQUIRED_FROM))
+
 export const isExtra = (r: LogRow): boolean => (r.reason_note || "").includes(EXTRA_MARK)
 export const withExtra = (note: Note): string => (isExtra({ reason_note: note }) ? String(note) : `${note || ""} ${EXTRA_MARK}`.trim())
 export const withoutExtra = (note: Note): string | null => String(note || "").replace(/\s*\[extra\]/g, "").trim() || null
@@ -68,10 +72,10 @@ export function refundsToImport<T extends { legacyResourceId: string; createdAt:
 }
 
 // Shopify refunds nobody gave a reason yet: not in the log, or in it with only the import's guess. `row` = the row that
-// is already there, to open instead of logging the refund a second time.
+// is already there, to open instead of logging the refund a second time. An old row (REASON_REQUIRED_FROM) counts as checked.
 // shop.reason is "Shopify refund <id>" (the P&L refunds), so a refund finds its own row by its mark.
 const digits = (s: string | null | undefined) => String(s || "").match(/(\d+)\D*$/)?.[1] || ""
-export function withoutReason<S extends { order_id: string | null; reason?: string | null }, L extends LogRow & { shopify_order_id: string | null }>(shop: S[], log: L[]): { refund: S; row: L | null }[] {
+export function withoutReason<S extends { order_id: string | null; reason?: string | null }, L extends LogRow & { shopify_order_id: string | null; created_at?: string | null }>(shop: S[], log: L[]): { refund: S; row: L | null }[] {
   const byOrder = new Map<string, L[]>()
   for (const l of log) {
     const k = digits(l.shopify_order_id)
@@ -84,12 +88,12 @@ export function withoutReason<S extends { order_id: string | null; reason?: stri
     const id = String(refund.reason || "").match(/^Shopify refund (\d+)$/)?.[1]
     const own = id ? rows.find((l) => (l.reason_note || "").includes(refundTag(id))) : undefined
     if (own) {
-      if (isGuessed(own)) out.push({ refund, row: own })
+      if (guessToCheck(own)) out.push({ refund, row: own })
       continue
     }
     // Not tied to one row: any checked row on the order counts, except a row that is another Shopify refund
-    if (rows.some((l) => !isGuessed(l) && !(id && hasRefundTag(l.reason_note)))) continue
-    out.push({ refund, row: id ? null : rows.find(isGuessed) || null })
+    if (rows.some((l) => !guessToCheck(l) && !(id && hasRefundTag(l.reason_note)))) continue
+    out.push({ refund, row: id ? null : rows.find(guessToCheck) || null })
   }
   return out
 }

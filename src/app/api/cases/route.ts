@@ -160,9 +160,10 @@ async function act(b: Body, by: string): Promise<Record<string, unknown>> {
       const { error } = await db.from("cs_product_flags").update({ status: "agreed", data: { ...((f?.data as object) || {}), agreed_price: p, valid_from: offer?.valid_from || null, agreed_at: now(), done_by: "dashboard" }, updated_at: now() })
         .eq("kind", "price").eq("store", c.store || "").eq("product_title", c.key.split("|").slice(1).join("|"))
       if (error) throw new Error(error.message)
-      // The agreed price isn't saved = the case is still open: say so on the click (audit, 22 Dec 2026)
+      // The agreed price isn't saved = the case is still open: say so on the click. Not when it's another product that
+      // couldn't be saved: that error comes back on every click (audit, 22 Dec 2026)
       const price = await syncPriceSlack()
-      if (price.error) throw new Error(price.error)
+      if (price.error && !(await one(b.id)).closed_at) throw new Error(price.error)
       return { price }
     }
     case "counter_price": {

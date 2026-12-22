@@ -26,7 +26,7 @@ import { loadOrderQuotes } from "./usadrop-order-quotes"
 import { loadUsadropPrices } from "./usadrop-prices"
 import { carrierTracks, type CarrierTrack } from "./seventeen-track"
 import { selectAll } from "./opportunity-db"
-import { fullyRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState } from "./case-rules"
+import { fullyRefunded, allItemsRefunded, movingAgain, trackingNumbers, allDelivered, noAnswerDay5, lateReply, creditState } from "./case-rules"
 
 const BRAND: Record<string, string> = { LUMEGLASSES: "Lumé" }
 export const brand = (s: string) => BRAND[s] || s
@@ -49,9 +49,10 @@ export type ShopOrder = {
   customer?: { first_name?: string | null; last_name?: string | null; email?: string | null } | null
   shipping_address?: { name?: string | null; first_name?: string | null; address1?: string | null; address2?: string | null; city?: string | null; zip?: string | null; province?: string | null; country?: string | null; phone?: string | null } | null
   fulfillments?: { status?: string; tracking_company?: string | null; tracking_numbers?: string[] }[]
-  line_items?: { title: string; variant_title?: string | null; quantity: number; product_id?: number | null }[]
+  line_items?: { id?: number; title: string; variant_title?: string | null; quantity: number; product_id?: number | null }[]
+  refunds?: { refund_line_items?: { line_item_id: number; quantity: number }[] }[]
 }
-const FIELDS = "id,name,email,created_at,cancelled_at,financial_status,customer,shipping_address,fulfillments,line_items"
+const FIELDS = "id,name,email,created_at,cancelled_at,financial_status,customer,shipping_address,fulfillments,line_items,refunds"
 export async function shopOrder(store: string, number: string): Promise<ShopOrder | null> {
   const d = digits(number)
   for (const n of [d, `1${d}`]) {
@@ -63,7 +64,7 @@ export async function shopOrder(store: string, number: string): Promise<ShopOrde
 }
 const trackingOf = (o: ShopOrder) => (o.fulfillments || []).filter((f) => f.status !== "cancelled").flatMap((f) => (f.tracking_numbers || []).map((n) => `${f.tracking_company ? `${f.tracking_company} ` : ""}${n}`)).join(", ")
 const itemsOf = (o: ShopOrder) => (o.line_items || []).filter((l) => !/insurance|protection|shipping|tip\b/i.test(l.title)).map((l) => `${l.title}${l.variant_title ? ` (${l.variant_title})` : ""} ×${l.quantity}`).join("; ") || "-"
-const refundedOrCancelled = (o: ShopOrder) => !!o.cancelled_at || fullyRefunded(o.financial_status)
+const refundedOrCancelled = (o: ShopOrder) => !!o.cancelled_at || fullyRefunded(o.financial_status) || allItemsRefunded(o)
 
 // ======================= W1 + W2: not shipped / tracking stuck =======================
 const SHIP_AFTER_H = 72 // SA-SCM-01: no tracking 3 days after the order
@@ -631,7 +632,8 @@ function orderOfKey(key: string): string | null {
 export type CreditCheck = { owed: number; seen: number; files: string[]; checked_upload?: string | null; at: string }
 async function checkCredits(sgInvoices: SgInv[] | null): Promise<void> {
   const db = getServiceClient()
-  const { data } = await db.from("slack_cases").select("*").eq("kind", "credits").order("opened_at", { ascending: true }).limit(200)
+  const { data, error } = await db.from("slack_cases").select("*").eq("kind", "credits").order("opened_at", { ascending: true }).limit(200)
+  if (error) throw new Error(error.message) // not "no credits to check" (audit, 22 Dec 2026)
   const cases = (data || []) as Case[]
   if (!cases.length) return
   const [credits, inv] = await Promise.all([readInvoiceCredits(), readInvoiceOrders().catch(() => ({ orders: [] as { uploaded_at: string; file: string }[] }))])

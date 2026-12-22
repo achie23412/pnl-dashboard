@@ -11,6 +11,7 @@ import { LineIcon } from "@/components/icons"
 import { Button } from "@/components/ui"
 import { issuesUrl, ownTodoList, todoFixHref, todoPageCounts, TODO_PAGES_CACHE, TODO_PAGES_EVENT, type TodoPages } from "@/lib/todo-pages"
 import { calendarAction } from "@/lib/todo-actions"
+import { couldNotCheck } from "@/lib/dispute-rules"
 import { SingleDatePicker } from "@/components/SingleDatePicker"
 import { PillSelect } from "@/components/PillSelect"
 import { readCache, writeCache } from "@/lib/cached-state"
@@ -80,6 +81,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   const [issues, setIssues] = useState<MustDo[]>([])
   const [issuesState, setIssuesState] = useState<"loading" | "done" | "error">("loading")
   const [issuesMissing, setIssuesMissing] = useState<string[]>([])
+  const [listMissing, setListMissing] = useState<string[]>([]) // the same for this page's own list (/api/todos)
+  // The page check failed and there is no saved list: not saved, and not counted in the menu, as an empty one (audit, 22 Dec 2026)
+  const halfList = issuesState !== "done" && issues.length === 0
 
   // Show the last known list straight away; the fresh one replaces it when it arrives
   const [refreshing, setRefreshing] = useState(true)
@@ -126,6 +130,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
       setAuto(keepTicks(data.auto as MustDo[], started))
       setCustom(data.custom)
       setDoneKeys(keys)
+      setListMissing(data.missing || [])
       setError(null)
       onCustomChange?.((data.custom as CustomTodo[]).filter((c) => c.id !== pendingDelete.current?.id))
     } catch (e) {
@@ -162,9 +167,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   useEffect(() => ownTodoList(), [])
   // Save the latest full list for next time
   useEffect(() => {
-    if (!today || refreshing) return
+    if (!today || refreshing || halfList) return
     writeCache(CACHE_KEY, { today, auto, custom: custom.filter((c) => !hidden.has(c.id)), doneKeys: Array.from(doneKeys), issues, issuesMissing } satisfies Snapshot)
-  }, [today, auto, custom, hidden, doneKeys, issues, issuesMissing, refreshing])
+  }, [today, auto, custom, hidden, doneKeys, issues, issuesMissing, refreshing, halfList])
   useLiveReload(() => Promise.all([load(true), loadIssues(true)]))
   const trackWrite = async <T,>(p: Promise<T>): Promise<T> => {
     writing.current++
@@ -177,8 +182,6 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
 
   // Tell the menu which pages still have open to-dos (grey dots)
   const pageCounts = JSON.stringify(todoPageCounts(mustDos))
-  // The page check failed and there is no saved list: the count would be too low, so the menu keeps its own (audit, 22 Dec 2026)
-  const halfList = issuesState !== "done" && issues.length === 0
   useEffect(() => {
     if (!today || refreshing || halfList) return
     const v: TodoPages = { today, counts: JSON.parse(pageCounts) }
@@ -362,6 +365,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
   const mustRows = withLeaving(rows[tab], tab, (x) => x.group)
   const taskRows = taskTab === "open" ? withLeaving(openTasks, "open", (x) => x.task) : doneTasks.map((row) => ({ row, ghost: false }))
   const firstOpen = tab === "done" ? undefined : mustRows.find((r) => !r.ghost)?.row.id
+  const notRead = couldNotCheck(issuesState === "error", [...listMissing, ...(issuesState === "error" ? [] : issuesMissing)])
   const state = issuesState === "loading" ? "Checking the other pages…" : refreshing ? "Updating…" : null
 
   const mustRow = ({ row: g, ghost }: { row: TodoGroup; ghost: boolean }, at: number) => {
@@ -484,7 +488,7 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
                     {left ? (
                       <><span className="num-big text-[clamp(34px,3vw,46px)]">{left}</span><span className="text-[17px] tracking-[-0.01em]">must-{left === 1 ? "do" : "dos"} left</span></>
                     ) : (
-                      <span className="text-[24px] font-semibold tracking-[-0.02em]">{issuesState === "loading" ? "Nothing yet" : "All must-dos done"}</span>
+                      <span className="text-[24px] font-semibold tracking-[-0.02em]">{halfList ? "Nothing yet" : "All must-dos done"}</span>
                     )}
                   </div>
                 </div>
@@ -511,9 +515,9 @@ export function TodoPanel({ events: eventsProp, onCustomChange, progress = false
                 <SlidingTabs<MustTab> label="Must-dos" value={tab} onChange={(v) => { setMustTab(v); setOpenWhy(undefined) }}
                   tabs={[{ value: "urgent", label: "Urgent", count: rows.urgent.length }, { value: "rest", label: "Also today", count: rows.rest.length }, { value: "done", label: "Done", count: rows.done.length }]} />
               </div>
-              {(issuesState === "error" || issuesMissing.length > 0) && (
+              {notRead && (
                 <div className="text-[12px] pb-2" style={{ paddingInline: "var(--space-card)", color: "var(--orange)" }}>
-                  {issuesState === "error" ? "Could not check the other pages right now. Try again later." : `Could not check (did not load): ${issuesMissing.join(", ")}.`}
+                  {notRead}
                 </div>
               )}
               <div className="pb-2">

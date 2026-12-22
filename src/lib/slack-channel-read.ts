@@ -67,7 +67,9 @@ function pickStore(cs: Case[], text: string): Case[] {
 }
 
 async function loadState(): Promise<State | null> {
-  const { data } = await db().from("sync_status").select("result").eq("key", KV).maybeSingle()
+  const { data, error } = await db().from("sync_status").select("result").eq("key", KV).maybeSingle()
+  // Not read is not "the first run": that starts again at 24 hours ago and skips older unread messages (audit, 22 Dec 2026)
+  if (error) throw new Error(`the list of handled messages couldn't be read: ${error.message}`)
   return (data?.result as State | null) || null
 }
 
@@ -237,8 +239,9 @@ export async function backfillSlackCosts(days = 30): Promise<{ learned: number; 
   return { learned, quotes, errors }
 }
 
-// The supplier's cancel couldn't be saved: the message isn't handled yet, so the next run reads it again. Its cases were
-// closed all the same, and the order kept its COGS with no to-do (audit, 22 Dec 2026)
+// The supplier's cancel couldn't be saved, or the order's cases couldn't be read: the message isn't handled yet, so the
+// next run reads it again. Its cases were closed all the same and the order kept its COGS with no to-do, or the answer
+// was lost as "no case for this order" (audit, 22 Dec 2026)
 class NotSaved extends Error {}
 
 async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null, link: string, errors: string[], where?: { channel: string; state: State; touched?: Set<number> }): Promise<number> {
@@ -248,7 +251,8 @@ async function applyMessage(m: Msg, supplier: Supplier, rootText: string | null,
   const nums = orderNumbersIn(text).length ? orderNumbersIn(text) : rootText ? orderNumbersIn(rootText) : []
   if (!nums.length) return 0
   // Cases save the Shopify order name ("#1169"); older ones may have the bare number
-  const { data } = await db().from("slack_cases").select("*").eq("supplier", supplier).in("order_number", [...nums, ...nums.map((n) => `#${n}`)]).limit(50)
+  const { data, error } = await db().from("slack_cases").select("*").eq("supplier", supplier).in("order_number", [...nums, ...nums.map((n) => `#${n}`)]).limit(50)
+  if (error) throw new NotSaved(`#${nums.join(", #")}: cases not read, read again next run (${error.message})`)
   const all = ((data || []) as Case[]).filter((c) => ORDER_KINDS.includes(c.kind))
   const fromSupplier = !isInternal(m.user)
   const S = SUPPLIER_NAME[supplier]

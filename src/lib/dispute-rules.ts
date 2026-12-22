@@ -62,3 +62,9 @@ export function notChecked(x: {
   if (x.inbox?.rows && x.inbox.errors?.length) out.push("Inbox Queue (a part could not be read)")
   return Array.from(new Set(out))
 }
+
+// That line's text. failed = the check of the other pages didn't answer at all; null = everything was read
+export function couldNotCheck(failed: boolean, missing: string[]): string | null {
+  const parts = [failed && "Could not check the other pages right now. Try again later.", missing.length > 0 && `Could not check (did not load): ${missing.join(", ")}.`]
+  return parts.filter(Boolean).join(" ") || null
+}

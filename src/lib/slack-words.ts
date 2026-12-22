@@ -27,9 +27,10 @@ export const SIZE_GONE = new RegExp([
 // "couldn't find this order" about old orders that ShipGoods ships)
 export const NOT_OURS = /not\s*ours|not\s*(?:shipped|fulfill?ed|sent|handled|processed)\s*by\s*us|other\s*supplier|(?:might|may)\s*not\s*(?:be\s*)?(?:fulfill?ed|shipped|sent)\s*by\s*us|not\s*(?:within|in)\s*our\s*scope|(?:can'?t|cannot|couldn'?t|could\s*not|unable\s*to)\s*find\s*(?:this|the|that|your)\s*order|no\s*(?:such|this)\s*order|not\s*(?:in|on)\s*our\s*(?:system|list|dashboard|order\s*list)/
 // "ship 16 Dec", "ship Dec 16th", "ship tomorrow". Only month names: "ship size 45" and "ship these 2" were read as a
-// promise to ship, and the reminders stopped (audit, 22 Dec 2026)
+// promise to ship, and the reminders stopped. "ship within 3 days", "before 25 Dec" and "the 23rd" stay a promise
+// (audit, 22 Dec 2026)
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-const SHIP_DATE = new RegExp(String.raw`\bship(?:s|ping)?\s*(?:on|out)?\s*(\d{1,2}(?:st|nd|rd|th)?\s*${MONTH}|${MONTH}\s*\d{1,2}(?:st|nd|rd|th)?|today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b`)
+const SHIP_DATE = new RegExp(String.raw`\bship(?:s|ping)?\s*(?:on|out)?\s*((?:(?:before|around|about|after|from|this|the)\s+)?(?:\d{1,2}(?:st|nd|rd|th)?\s*${MONTH}|${MONTH}\s*\d{1,2}(?:st|nd|rd|th)?)|the\s+\d{1,2}(?:st|nd|rd|th)|(?:within|around|about|next)\s*\d{1,2}\s*(?:(?:working|business)\s*)?(?:hours?|days?|weeks?)|today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b`)
 export function parseWords(text: string): Record<string, string> {
   const t = text.replace(/[*_`]/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim()
   // Links are not words: a 1688 product link's number was read as a tracking code (#51037/#51066/#51071/#51097,

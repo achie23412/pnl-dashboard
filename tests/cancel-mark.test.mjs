@@ -33,3 +33,22 @@ test("a cancel that couldn't be saved is read again: the case stays open until t
   await readSupplierChannels() // handled: not a third time
   assert.equal(slack.marked.length, 1)
 })
+
+test("a supplier's answer isn't lost when the order's cases, or the list of handled messages, can't be read", async () => {
+  const kase = { id: 6, kind: "order_quote", supplier: "usadrop", store: "Walsh & Farley", order_number: "#1170", title: "x", status: "waiting_supplier", closed_at: null, fields: [], data: {}, history: [] }
+  const db = fakeDb({ sync_status: [], slack_cases: [kase] })
+  slack.patched = []; slack.down = false
+  slack.messages = [{ ts: `${Math.floor(Date.now() / 1000) - 60}.000200`, user: "U9", text: "#1170 we cancelled it as requested" }]
+  db.fail = (t, a) => (t === "slack_cases" && a === "select" ? "timeout" : null)
+  const bad = await readSupplierChannels()
+  assert.match(bad.errors.join(), /#1170: cases not read, read again next run \(timeout\)/)
+  assert.equal(db.tables.sync_status.find((r) => r.key.startsWith("claim:")).result.applied, false)
+  db.fail = () => null
+  await readSupplierChannels()
+  assert.deepEqual(slack.patched, [[6, "cancelled"]])
+  // Not readable is not the first run: nothing is read or saved
+  const before = structuredClone(db.tables.sync_status)
+  db.fail = (t, a) => (t === "sync_status" && a === "select" ? "timeout" : null)
+  await assert.rejects(readSupplierChannels(), /handled messages couldn't be read: timeout/)
+  assert.deepEqual(db.tables.sync_status, before)
+})

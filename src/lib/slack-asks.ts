@@ -59,14 +59,18 @@ export async function loadAsks(): Promise<Ask[] | null> {
 
 export async function findAsks(): Promise<{ asks: number; read: number; errors: string[] }> {
   const errors: string[] = []
-  const prev = ((await db().from("sync_status").select("result").eq("key", KV).maybeSingle()).data?.result as State | null) || { threads: {}, asks: [] }
+  const last = await db().from("sync_status").select("result").eq("key", KV).maybeSingle()
+  const prev = (last.data?.result as State | null) || { threads: {}, asks: [] }
   const threads: State["threads"] = {}
   const asks: Ask[] = []
   const oldest = String(Math.floor(Date.now() / 1000 - THREAD_DAYS * 86400))
   const recent = Date.now() / 1000 - DAYS * 86400
   let reads = 0
   // Threads of open cases that already wait on us have their own To-do
-  const { data: waiting } = await db().from("slack_cases").select("channel,ts,data").is("closed_at", null).in("status", ["waiting_keano", "waiting_cs", "waiting_customer"]).limit(1000)
+  const { data: waiting, error: waitError } = await db().from("slack_cases").select("channel,ts,data").is("closed_at", null).in("status", ["waiting_keano", "waiting_cs", "waiting_customer"]).limit(1000)
+  // One of the two not read: nothing is saved over the last list, or open questions dropped off the To-do (audit, 22 Dec 2026)
+  const notRead = last.error || waitError
+  if (notRead) return { asks: prev.asks.length, read: 0, errors: [`not checked: ${notRead.message}`] }
   const skip = new Set((waiting || []).flatMap((c) => {
     const th = (c.data as { thread?: { channel?: string; ts?: string } } | null)?.thread
     return [`${c.channel}:${c.ts}`, ...(th?.channel && th.ts ? [`${th.channel}:${th.ts}`] : [])]

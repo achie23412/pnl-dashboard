@@ -12,7 +12,7 @@ import { PillSelect, FilterBar } from "@/components/PillSelect"
 import { Panel, Badge, Notice, Loading, EmptyState, TH, TD, ROW_BORDER } from "@/components/ui"
 import { STORE_CURRENCY, fetchEurRates, toEur, type Currency, type EurRates } from "@/lib/currency"
 import { reasonShort, money, isGuessed, cleanNote, type CsRefund } from "@/lib/cs-log"
-import { withoutReason } from "@/lib/refund-rows"
+import { withoutReason, guessToCheck } from "@/lib/refund-rows"
 import { dropStopped, isHiddenRow, STORE_COLORS, storeLabel } from "@/lib/constants"
 
 // Database reads go through our logged-in server (/api/db), not the public Supabase key
@@ -30,7 +30,7 @@ type Ref = { date: string; store: string; amount: number; order_id: string | nul
 // What CS wrote about a refund, without the import tags; vague = under 30 characters (same rule as the refund log), or
 // a reason the Shopify import guessed that nobody checked yet (audit, 22 Dec 2026)
 const noteOf = (r: CsRefund) => cleanNote(r.reason_note)
-const isVague = (r: CsRefund) => isGuessed(r) || noteOf(r).length < 30
+const isVague = (r: CsRefund) => guessToCheck(r) || noteOf(r).length < 30
 
 export default function RefundReportPage() {
   const [days, setDays] = useState("30")

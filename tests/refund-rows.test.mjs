@@ -1,7 +1,7 @@
 // Refund log rules (audit, 22 Dec 2026): import, edit, second refund and merge on the same rows. Run: npm test
 import test from "node:test"
 import assert from "node:assert/strict"
-import { cleanNote, duplicateText, editedNote, EXTRA_MARK, GUESS_TEXT, IMPORTED_BY, isExtra, isGuessed, mergePair, refundTag, refundsToImport, tooMuch, withExtra, withoutExtra, withoutReason } from "../src/lib/refund-rows.ts"
+import { cleanNote, duplicateText, editedNote, EXTRA_MARK, GUESS_TEXT, guessToCheck, IMPORTED_BY, isExtra, isGuessed, mergePair, refundTag, refundsToImport, tooMuch, withExtra, withoutExtra, withoutReason } from "../src/lib/refund-rows.ts"
 
 const NOTE = "Black blazer size M, seam ripped, photo in the ticket, agreed 20%"
 
@@ -153,4 +153,14 @@ test("too much: all refunds of the order together against the order total; unkno
   assert.equal(tooMuch(14.9, [{ amount: 40 }], 54.9, "GBP"), null)
   assert.equal(tooMuch(549, [], null, "EUR"), null)
   assert.equal(duplicateText("#1042", [{ refund_date: "2026-12-10", currency: "EUR", amount: 10, logged_by: null }]), "Order #1042 already has a refund logged: 2026-12-10 EUR 10.00 (?).")
+})
+
+test("a guess from before 9 Dec 2026 needs no reason any more (owner's start date)", () => {
+  const row = (created_at) => ({ shopify_order_id: "11", logged_by: IMPORTED_BY, reason_note: `${GUESS_TEXT} ${refundTag("901")}`, created_at })
+  const old = row("2026-12-01T07:00:00+00:00"), fresh = row("2026-12-10T07:00:00+00:00")
+  assert.deepEqual([guessToCheck(old), guessToCheck(fresh), guessToCheck(row(undefined))], [false, true, true])
+  for (const reason of ["Shopify refund 901", null]) {
+    assert.deepEqual(withoutReason([{ order_id: "11", reason }], [old]), [])
+    assert.equal(withoutReason([{ order_id: "11", reason }], [fresh])[0].row, fresh)
+  }
 })

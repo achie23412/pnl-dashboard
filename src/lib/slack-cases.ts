@@ -22,7 +22,7 @@ import { slackApi, slackPaused } from "./coach-report"
 import { channelId } from "./slack-channels"
 import { parseWords, replyWords, plainQuote, supplierCost, withTags, ANSWER_LINE } from "./slack-words"
 import { mergeFields, nextStamp } from "./case-merge"
-import { latest, priceIsResendFee, tickStep } from "./case-rules"
+import { latest, priceIsResendFee, tickStep, ticksUsed } from "./case-rules"
 export { parseWords, STOCK, SIZE_GONE, NOT_OURS } from "./slack-words"
 
 export type Supplier = "usadrop" | "shipgoods"
@@ -876,10 +876,11 @@ export async function readThread(c: Case): Promise<{ changed: boolean; error?: s
   const last = msgs.filter((m) => !stopAt || Number(m.ts) < Number(stopAt)).reduce((x, m) => (Number(m.ts) > Number(x) ? m.ts : x), c.data.read_until || c.ts)
   // ✅ on the message = solved (by a person). Each tick counts once (audit, 22 Dec 2026): last week's tick closed a credits
   // message again right after new orders were added to it
-  const used = Number(cur.data.tick_used || 0)
-  const tick = tickStep(root ? (root.reactions || []).filter((r) => DONE.includes(r.name)).reduce((n, r) => n + (r.count ?? 1), 0) : null, used, !!cur.closed_at)
+  const ticks = root ? (root.reactions || []).filter((r) => DONE.includes(r.name)).reduce((n, r) => n + (r.count ?? 1), 0) : null
+  const used = ticksUsed(cur.data.tick_used, ticks, cur.history)
+  const tick = tickStep(ticks, used, !!cur.closed_at)
   if (tick.close) { cur = await patchCase(cur, { status: "resolved", note: cur.data.note || "ticked in Slack", by: "Slack tick", data: { tick_used: tick.used } }); changed = true }
-  else if (tick.used !== used) await setCaseData(cur.id, { tick_used: tick.used })
+  else if (ticks !== null && tick.used !== Number(cur.data.tick_used || 0)) await setCaseData(cur.id, { tick_used: tick.used })
   if (last !== c.data.read_until) await setCaseData(cur.id, { read_until: last })
   return { changed }
 }
