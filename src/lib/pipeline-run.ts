@@ -54,8 +54,10 @@ export async function saveRun(r: PipelineRun) {
 // A round runs 3 listings at once: every read-change-save of the run goes through this lock, so one lane never saves
 // over another lane's change
 let chain: Promise<unknown> = Promise.resolve()
+// One failed read of the run is tried once more: it stopped the whole round (audit, 22 Dec 2026)
+const readAgain = () => loadRun().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(loadRun))
 function withRun<T>(fn: (r: PipelineRun | null) => Promise<T> | T): Promise<T> {
-  const next = chain.then(async () => fn(await loadRun()))
+  const next = chain.then(async () => fn(await readAgain()))
   chain = next.catch(() => null)
   return next
 }
@@ -72,8 +74,10 @@ function patchItem(oppId: number, store: string, p: Partial<RunItem>) {
 }
 
 export const isActive = (r: PipelineRun | null) => !!r && (r.phase === "planning" || r.phase === "working")
+// Also when every listing is done but the round was cut off before it could finish the run (audit, 22 Dec 2026): it said
+// "working" for ever and no new run could start
 export const isStalled = (r: PipelineRun | null) =>
-  !!r && r.phase === "working" && Date.now() - Date.parse(r.heartbeat || r.started_at) > STALE_MS && r.items.some((i) => !DONE.includes(i.state))
+  !!r && r.phase === "working" && Date.now() - Date.parse(r.heartbeat || r.started_at) > STALE_MS
 // The page was closed while it was still planning: what was planned (approved and sent to the importer) is worked on
 export const isAbandonedPlan = (r: PipelineRun | null) =>
   !!r && r.phase === "planning" && Date.now() - Date.parse(r.heartbeat || r.started_at) > 15 * 60_000
@@ -153,7 +157,7 @@ export async function workRound(origin: string, auth: string): Promise<{ done: n
   }
   await Promise.all(Array.from({ length: PARALLEL }, lane))
   await chain
-  r = await loadRun()
+  r = await readAgain()
   if (!r) return { done, left: 0, phase: "none" }
   if (r.active_round !== token) return { done, left: -1, phase: "taken over" }
   r.active_round = null

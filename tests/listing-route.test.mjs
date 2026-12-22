@@ -179,3 +179,49 @@ test("COGS-14: quotes in but their cost not saved is said, once", async () => {
   app.usdRates = async () => { throw new Error("HTTP 503") }
   assert.match((await patch({ action: "quote_resync" })).error, /exchange rates couldn't be read: HTTP 503/)
 })
+
+test("10 a day: today's products not counted = nothing goes live, with the reason; counted = the day's room is used", async () => {
+  const today = (n) => Array.from({ length: n }, (_, i) => job(100 + i, { status: "published", published_at: new Date().toISOString() }))
+  const busy = (q) => (q.op === "select" && q.table === "listing_jobs" && q.cols === "id" && !q.one ? "busy" : null)
+  db = fakeDb({ listing_jobs: [job(1), job(2), ...today(10)] }, busy)
+  for (const n of [1, 2]) shop.set(gid(n), product())
+  assert.match((await patch({ action: "publish_batch", ids: [1, 2] })).error, /couldn't be counted \(busy\), so nothing went live/)
+  assert.match((await patch({ id: 1, action: "publish" })).error, /couldn't be counted \(busy\), so nothing went live/)
+  assert.deepEqual([1, 2].map((n) => [shop.get(gid(n)).status, row(n).status]), [["DRAFT", "in_shopify"], ["DRAFT", "in_shopify"]])
+  db.fail = null
+  db.tables.listing_jobs = [job(1), job(2), ...today(9)]
+  assert.deepEqual((await patch({ action: "publish_batch", ids: [1, 2] })).results.map((x) => [x.id, x.ok]).sort(), [[1, true], [2, false]])
+  assert.match((await patch({ id: 2, action: "publish" })).error, /Already 10 published today/)
+})
+
+test("Check all quotes: new products that couldn't be put on Ready for Quotation are said", async () => {
+  db = fakeDb({ listing_jobs: [job(1)], usadrop_prices: [] })
+  shop.set(gid(1), product())
+  const good = await patch({ action: "quote_resync", sheet: true })
+  assert.deepEqual([good.asked, "asked_error" in good], [1, false])
+  app.saveQuoteChanges = async () => { throw new Error("quotes not saved: busy") }
+  const r = await patch({ action: "quote_resync", sheet: true })
+  assert.deepEqual([r.ok, r.asked, r.asked_error, r.rows.length], [true, 0, "quotes not saved: busy", 1])
+})
+
+test("LAUNCH-10: Shopify too busy or saying no = not made, so the next try goes straight away; a Shopify fault still waits", async () => {
+  const good = globalThis.fetch
+  const answer = (res) => { globalThis.fetch = async (url, init) => (init?.body?.includes("productSet") ? res() : good(url, init)) }
+  const refusals = [() => Response.json({ errors: [{ message: "Throttled", extensions: { code: "THROTTLED" } }] }), () => Response.json({ errors: "Exceeded 2 calls per second" }, { status: 429 })]
+  for (const refused of refusals) {
+    db = fakeDb({ listing_jobs: [job(1, { status: "approved", shopify_product_id: null, notes: "Use UK words" })], usadrop_prices: [] })
+    shop.clear()
+    answer(refused)
+    assert.match((await patch({ id: 1, action: "draft" })).error, /Shopify (200|429)/)
+    assert.equal(row(1).notes, "Use UK words")
+    globalThis.fetch = good
+    assert.equal((await patch({ id: 1, action: "draft" })).status, "in_shopify")
+    assert.equal(shop.size, 1)
+  }
+  db = fakeDb({ listing_jobs: [job(1, { status: "approved", shopify_product_id: null })], usadrop_prices: [] })
+  shop.clear()
+  answer(() => new Response("{}", { status: 502 }))
+  assert.match((await patch({ id: 1, action: "draft" })).error, /Shopify 502/)
+  globalThis.fetch = good
+  assert.match((await patch({ id: 1, action: "draft" })).error, /try again in 3 minutes/)
+})

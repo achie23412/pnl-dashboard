@@ -509,7 +509,7 @@ const STORE_CUR: Record<string, string> = { "Walsh & Farley": "EUR", "Carter & C
 type ResyncRow = { id: number; store: string; title: string; now_price: number | null; now_compare: number | null; new_price: number | null; new_compare: number | null; status: string; done?: string; error?: string }
 export function useQuoteResync(onDone: () => void) {
   const [busy, setBusy] = useState<"check" | "apply" | null>(null)
-  const [res, setRes] = useState<{ asked: number; cogs?: number; cogs_error?: string; approved: number; rows: ResyncRow[] } | null>(null)
+  const [res, setRes] = useState<{ asked: number; cogs?: number; cogs_error?: string; asked_error?: string; approved: number; rows: ResyncRow[] } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const call = async (apply?: number[]) => {
     setBusy(apply ? "apply" : "check"); setErr(null)
@@ -534,7 +534,7 @@ export function useQuoteResync(onDone: () => void) {
       {res && (
         <div className="text-[12px] rounded-lg p-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
           <div style={{ color: "var(--text-dim)" }}>
-            Approved: {res.approved} checked{res.asked ? `, ${res.asked} newly put on Ready for quotation` : ""} (their price follows the quote). Drafts in Shopify: {res.rows.length} checked, {changes.length} need the quote price.{res.cogs ? ` ${res.cogs} product${res.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS.` : ""}{res.cogs_error && <span style={{ color: "#ff9f0a" }}> Cost not updated: {res.cogs_error.slice(0, 200)}.</span>}
+            Approved: {res.approved} checked{res.asked ? `, ${res.asked} newly put on Ready for quotation` : ""} (their price follows the quote). Drafts in Shopify: {res.rows.length} checked, {changes.length} need the quote price.{res.cogs ? ` ${res.cogs} product${res.cogs === 1 ? "" : "s"} in Shopify got the quote as COGS.` : ""}{res.cogs_error && <span style={{ color: "#ff9f0a" }}> Cost not updated: {res.cogs_error.slice(0, 200)}.</span>}{res.asked_error && <span style={{ color: "#ff9f0a" }}> New products not put on Ready for Quotation: {res.asked_error.slice(0, 200)}.</span>}
           </div>
           {res.rows.filter((r) => r.status !== "matches the quote").map((r) => (
             <div key={r.id} className="py-1 border-t mt-1" style={{ borderColor: "rgba(255,255,255,0.06)" }}>

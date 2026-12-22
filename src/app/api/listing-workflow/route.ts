@@ -448,6 +448,11 @@ async function runGeneration(job: Job, fetchBefore: boolean, notes?: string) {
 // The quotes or the rates couldn't be read: the reason, not a bare HTTP 500 (audit, 22 Dec 2026)
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const readError = (e: unknown) => NextResponse.json({ error: errText(e) }, { status: 500 })
+// How many went live today. Not counted = nothing goes live: it counted as 0, so more than 10 a day could (audit, 22 Dec 2026)
+const liveToday = (r: { count: number | null; error: { message: string } | null }): number => {
+  if (r.error || r.count == null) throw new Error(`Today's live products couldn't be counted (${r.error?.message || "no answer"}), so nothing went live. Try again in a minute.`)
+  return r.count
+}
 
 // PATCH { id, action, ... }  ·  { action: "ask_quotes", ids: [...] } puts listings on Ready for quotation
 export async function PATCH(req: NextRequest) {
@@ -488,7 +493,8 @@ export async function PATCH(req: NextRequest) {
     ])
     if (quotes instanceof Error) return readError(quotes) // before anything goes live
     const qmap = new Map(quotes.map((q) => [q.id, q]))
-    let left = PUBLISH_PER_DAY - (counted.count || 0)
+    let left: number
+    try { left = PUBLISH_PER_DAY - liveToday(counted) } catch (x) { return readError(x) }
     let feedLeft = isGoogleStore(store) ? rooms?.[store]?.hardLeft ?? null : Infinity
     const go: { j: Job; pid: string; gid: string; beforeQuote: boolean }[] = []
     for (const j of list) {
@@ -582,7 +588,8 @@ export async function PATCH(req: NextRequest) {
         return onlyIds ? s.in("id", onlyIds.length ? onlyIds : [-1]) : s
       }, "id")
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }) }
-    const asked = onlyIds ? 0 : await askQuotes(jobs.filter((j) => j.status !== "published")).catch(() => 0)
+    let askedError: string | undefined // not saved on Ready for Quotation: said on the page (audit, 22 Dec 2026)
+    const asked = onlyIds ? 0 : await askQuotes(jobs.filter((j) => j.status !== "published")).catch((e) => { askedError = errText(e); return 0 })
     const quoteList = await loadQuotes().catch((e) => new Error(errText(e)))
     if (quoteList instanceof Error) return readError(quoteList)
     // Drafts and live products made before USAdrop quoted them: a quote that's in now becomes their COGS
@@ -658,7 +665,7 @@ export async function PATCH(req: NextRequest) {
         }
       } catch (x) { row.error = x instanceof Error ? x.message : String(x) }
     }
-    return NextResponse.json({ ok: true, asked, cogs, sheet, approved: jobs.filter((j) => j.status === "approved").length, rows, rate_date: rates.date, ...(cogsErrors.length ? { cogs_error: Array.from(new Set(cogsErrors)).join("; ") } : {}) })
+    return NextResponse.json({ ok: true, asked, cogs, sheet, approved: jobs.filter((j) => j.status === "approved").length, rows, rate_date: rates.date, ...(cogsErrors.length ? { cogs_error: Array.from(new Set(cogsErrors)).join("; ") } : {}), ...(askedError ? { asked_error: askedError } : {}) })
   }
   // { action: "set_price", id, price } (owner, 19 Dec 2026: "make me be able to change pricing" on Product Launch's ready
   // list): a Shopify draft that USAdrop hasn't quoted yet gets the owner's price, at the nearest 4.95/9.95 (owner, 17 Dec),
@@ -940,12 +947,12 @@ export async function PATCH(req: NextRequest) {
           }
         }
         const since = amsterdamDayStart()
-        const { count } = await db
+        const count = liveToday(await db
           .from("listing_jobs")
           .select("id", { count: "exact", head: true })
           .eq("store", j.store)
-          .gte("published_at", since)
-        if ((count || 0) >= PUBLISH_PER_DAY) throw new Error(`Already ${count} published today for ${j.store}. Drafting SOP: publish 10 a day; the rest stays as draft until tomorrow.`)
+          .gte("published_at", since))
+        if (count >= PUBLISH_PER_DAY) throw new Error(`Already ${count} published today for ${j.store}. Drafting SOP: publish 10 a day; the rest stays as draft until tomorrow.`)
         // Google stores: never change more than 15% of the feed per day (GMC Health counter)
         const pid = String(j.shopify_product_id).split("/").pop() || String(j.shopify_product_id)
         const room = await feedRoom(j.store, pid, "publish")

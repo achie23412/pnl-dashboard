@@ -381,14 +381,14 @@ export default function ProductLaunchPage() {
   // Check all quotes: USAdrop's sheet read now, then every draft (and every product put live before its quote) compared
   // with its quote. Nothing changes until "Set … prices".
   type CheckRow = { id: number; store: string; title: string; live: boolean; now_price: number | null; new_price: number | null; status: string; error?: string }
-  const [check, setCheck] = useState<{ rows: CheckRow[]; sheet: { quoted: number; no_stock: number; problems: string[] } | { error: string } | null; cogsError: string | null } | null>(null)
+  const [check, setCheck] = useState<{ rows: CheckRow[]; sheet: { quoted: number; no_stock: number; problems: string[] } | { error: string } | null; cogsError: string | null; askedError: string | null } | null>(null)
   const checkQuotes = async () => {
     setBusy("check")
     setMsg(null)
     const r = await fetch("/api/listing-workflow", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quote_resync", sheet: true }) })
       .then((x) => x.json()).catch((e) => ({ error: String(e) }))
     if (r?.error) setMsg({ text: `Couldn't check the quotes: ${r.error}`, error: true })
-    else setCheck({ rows: (r.rows || []) as CheckRow[], sheet: r.sheet ?? null, cogsError: r.cogs_error || null })
+    else setCheck({ rows: (r.rows || []) as CheckRow[], sheet: r.sheet ?? null, cogsError: r.cogs_error || null, askedError: r.asked_error || null })
     setBusy(null)
     load()
   }
@@ -567,6 +567,7 @@ export default function ProductLaunchPage() {
               </div>
             )}
             {check.cogsError && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>Cost not updated: {check.cogsError.slice(0, 300)}. Check all quotes tries again.</div>}
+            {check.askedError && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>New products not put on Ready for Quotation: {check.askedError.slice(0, 300)}. Check all quotes tries again.</div>}
             {sh && !("error" in sh) && sh.problems.length > 0 && <div className="mt-1 text-[11.5px]" style={{ color: "#ff9f0a" }}>In USAdrop&apos;s sheet: {sh.problems.join(" · ").slice(0, 400)}</div>}
           </div>
         )
@@ -690,7 +691,7 @@ export default function ProductLaunchPage() {
                 const head = (
                   <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                     <span className="text-[14.5px] font-medium" style={{ color: "var(--text)" }}>{s.ready.length} ready to go live</span>
-                    <span className="text-[12px]" style={{ color: "var(--text-dim)" }} title={"Best first: Product Ideas score × this store's own results for the type, men and women apart (ROAS, what sells) × searches for this kind of product. Hover a label for the numbers.\nHeld (red label, at the bottom): out of season, season over, or a price over 2x the most paid here in 30 days. Never ticked by itself; you can still tick it.\nMixed: each next product of a type that's already higher up counts ×0.6 per earlier one, so the day's 10 spread over types."}>
+                    <span className="text-[12px]" style={{ color: "var(--text-dim)" }} title={"Best first: Product Ideas score × this store's own results for the type, men and women apart (ROAS, what sells) × searches for this kind of product. Hover a label for the numbers.\nHeld (red label, at the bottom): out of season, season over, or a price over 2x the highest price sold here in 30 days, before discount. Never ticked by itself; you can still tick it.\nMixed: each next product of a type that's already higher up counts ×0.6 per earlier one, so the day's 10 spread over types."}>
                       {!s.left ? (s.feedCapped ? `The feed's ${s.room?.hardPct}% max is reached today. The next ones can go tomorrow.` : `Today's ${limit} are live. The next ones can go tomorrow.`) : `best first · max ${s.left} today${s.feedCapped ? " (feed max)" : ""}`}{held > 0 ? ` · ${held} held (red label)` : ""}
                     </span>
                     {s.left > 0 && top > 0 && picks[s.store] && <button onClick={() => resetPicks(s.store)} disabled={!!busy} className="text-[12px] disabled:opacity-40" style={link}>Tick the top {top}</button>}

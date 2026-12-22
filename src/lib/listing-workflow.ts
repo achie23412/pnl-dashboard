@@ -250,6 +250,9 @@ export const listingHtml = (after: Pick<GeneratedListing, "description" | "featu
 
 // Shopify answered that it did not make the product, so there is no lost draft to look for
 export class DraftRefused extends Error {}
+// Too busy, or a request it turned down (4xx): not made either, so the next try doesn't have to wait 3 minutes
+// (audit, 22 Dec 2026). No answer or a Shopify fault (5xx) stays unsure.
+const refusedOr = (e: unknown) => (e instanceof Error && /^Shopify 4(?!08)\d\d:|"code":"THROTTLED"/.test(e.message) ? new DraftRefused(e.message) : e)
 
 // Give each colour its own photo, like the source (the theme's photo swatches need it). Never fails the draft.
 export async function linkSourcePhotos(store: string, productGid: string, url: string) {
@@ -351,7 +354,7 @@ export async function createDraftInShopify(job: {
       variants,
       files: withFilenames ? files : files.map(({ originalSource, contentType, alt }) => ({ originalSource, contentType, alt })),
     },
-  })
+  }).catch((e) => { throw refusedOr(e) })
   let data
   try {
     data = await run(true)
