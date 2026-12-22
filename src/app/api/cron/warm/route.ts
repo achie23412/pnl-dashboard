@@ -11,7 +11,9 @@ import { cronLogged } from "@/lib/cron-health"
 import { checkClaudeKey } from "@/lib/claude-key"
 import { syncStoreOrders } from "@/lib/store-sales-server"
 
-export const maxDuration = 60
+// The first step and then the pages (up to 40 s each, side by side) don't fit in 60 seconds when ShipGoods or Shopify is slow
+// (audit, 22 Dec 2026)
+export const maxDuration = 300
 export const dynamic = "force-dynamic"
 
 // Runs after each data refresh: saves the last 7 days of ShipGoods costs, then builds the product catalogs the pages ask for (30 days: Product

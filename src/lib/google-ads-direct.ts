@@ -32,10 +32,6 @@ const env = (k: string) => (process.env[k] || "").trim()
 // Not secrets: the Google Ads customer ids, as listed under the Keano manager account
 const DEFAULT_LOGIN_CUSTOMER_ID = "4164788797"
 const DEFAULT_ACCOUNTS = "4500572056=Carter & Collins,8598830443=Walsh & Farley,7876383349=Susan & Allen,5145197445=Helen Downey"
-// Accounts still being set up (not linked under the manager account, or no billing yet): an API error
-// for these is logged and skipped, so it can't stop the spend of the other stores. Remove an id once
-// it reads fine.
-const NEW_ACCOUNTS = new Set(["5145197445"])
 export const GOOGLE_ADS_SCOPE = "https://www.googleapis.com/auth/adwords"
 export const REFRESH_TOKEN_KEY = "google_ads_refresh_token"
 
@@ -144,7 +140,43 @@ async function countReadNow(spend: boolean) {
 }
 const quotaError = () => new Error(`Google Ads API: Google's daily limit is used up, it answers again at ${amsTime(quotaUntil)} (Amsterdam). Google spend comes in through Windsor until then`)
 
-type Result = { customer?: { timeZone?: string }; segments?: { date?: string; hour?: number }; metrics?: { costMicros?: string; clicks?: string; impressions?: string } }
+// One account Google refuses (no access, billing, a server error) must not stop the other stores, and must not be silent
+// (audit, 22 Dec 2026: Helen Downey's errors were skipped, so her ad spend stayed at €0 or old and nothing said so).
+// Give a reader a `failed` list: a refused account is added to it and the others are still read. Without that list, or
+// when every account is refused, the read throws. Google's daily limit, a timeout or a sign-in error always throws: it
+// isn't about one account.
+export type GoogleAccountFail = { account: string; store: string; error: string; notEur?: boolean }
+export const googleFailText = (f: GoogleAccountFail) => `Google Ads ${f.account}: ${f.error}`
+class AccountError extends Error {
+  notEur = false
+}
+// Every amount from Google is counted as euros (checked for the first three accounts on 25 Nov 2026, not for one added
+// later). An account in another currency is an error, never a wrong amount (audit, 22 Dec 2026).
+function mustBeEur(currency: unknown) {
+  if (!currency || currency === "EUR") return
+  const e = new AccountError(`this ad account runs in ${String(currency)}, not in euros, so its ad spend isn't read`)
+  e.notEur = true
+  throw e
+}
+async function eachAccount<T>(failed: GoogleAccountFail[] | undefined, read: (acc: Account, store: string) => Promise<T[]>): Promise<T[]> {
+  const out: T[] = []
+  const accounts = googleAccounts()
+  const bad: GoogleAccountFail[] = []
+  for (const acc of accounts) {
+    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+    try {
+      for (const r of await read(acc, store)) out.push(r)
+    } catch (e) {
+      if (!failed || !(e instanceof AccountError)) throw e
+      bad.push({ account: acc.name, store, error: e.message, ...(e.notEur ? { notEur: true } : {}) })
+      if (bad.length === accounts.length) throw e
+    }
+  }
+  failed?.push(...bad)
+  return out
+}
+
+type Result = { customer?: { timeZone?: string; currencyCode?: string }; segments?: { date?: string; hour?: number }; metrics?: { costMicros?: string; clicks?: string; impressions?: string } }
 
 // One read-only GAQL query for one ad account (searchStream returns every row in one answer)
 async function search(customerId: string, query: string, spend = false): Promise<Result[]> {
@@ -173,13 +205,10 @@ async function search(customerId: string, query: string, spend = false): Promise
         quotaUntil = Date.now() + Number(retry[1]) * 1000
         throw quotaError()
       }
-      if (NEW_ACCOUNTS.has(customerId)) {
-        console.warn(`Google Ads ${customerId} (still being set up) skipped: ${res.status} ${e?.message || ""}`)
-        return []
-      }
       // The top message is often only "Request contains an invalid argument"; Google's own reason sits in details
       const why = (e?.details || []).flatMap((d: { errors?: { message?: string; location?: { fieldPathElements?: { fieldName?: string }[] } }[] }) => d?.errors || []).map((x: { message?: string; location?: { fieldPathElements?: { fieldName?: string }[] } }) => `${x.message || ""}${x.location?.fieldPathElements?.length ? ` (${x.location.fieldPathElements.map((f) => f.fieldName).join(".")})` : ""}`).filter(Boolean).join("; ")
-      throw new Error(`Google Ads API ${res.status}: ${e?.message || "no response"}${why ? ` ${why}` : ""}`)
+      const text = `Google Ads API ${res.status}: ${e?.message || "no response"}${why ? ` ${why}` : ""}`
+      throw res.status === 429 ? new Error(text) : new AccountError(text) // 429 = too many reads, for all accounts
     }
     workingVersion = v
     return (Array.isArray(json) ? json : [json]).flatMap((b: { results?: Result[] }) => b?.results || [])
@@ -188,17 +217,17 @@ async function search(customerId: string, query: string, spend = false): Promise
 }
 
 // Ad spend per STORE day, same shape and logic as Windsor's fetchGoogleAdsSpend: spend per hour in the
-// ad account's timezone, booked on the store's own calendar day. Amounts in the ad account's currency.
-export async function fetchGoogleAdsSpendDirect(dateFrom: string, dateTo: string): Promise<SpendOut[]> {
-  const sums = new Map<string, SpendOut>()
-  for (const acc of googleAccounts()) {
-    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+// ad account's timezone, booked on the store's own calendar day. Amounts in EUR (another currency is refused).
+export async function fetchGoogleAdsSpendDirect(dateFrom: string, dateTo: string, failed?: GoogleAccountFail[]): Promise<SpendOut[]> {
+  return eachAccount(failed, async (acc, store) => {
+    const sums = new Map<string, SpendOut>()
     const rows = await search(
       acc.id,
-      `SELECT customer.time_zone, segments.date, segments.hour, metrics.cost_micros FROM customer WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
+      `SELECT customer.time_zone, customer.currency_code, segments.date, segments.hour, metrics.cost_micros FROM customer WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
       true, // spend: first claim on the day's reads
     )
     for (const r of rows) {
+      mustBeEur(r.customer?.currencyCode)
       const spend = (Number(r.metrics?.costMicros) || 0) / 1e6
       if (!spend || !r.segments?.date) continue
       const adTz = r.customer?.timeZone || "Europe/Amsterdam"
@@ -210,23 +239,22 @@ export async function fetchGoogleAdsSpendDirect(dateFrom: string, dateTo: string
       cur.spend += spend
       sums.set(k, cur)
     }
-  }
-  return Array.from(sums.values()).map((x) => ({ ...x, spend: Math.round(x.spend * 100) / 100 }))
+    return Array.from(sums.values()).map((x) => ({ ...x, spend: Math.round(x.spend * 100) / 100 }))
+  })
 }
 
 // Spend, clicks and impressions per STORE day (Daily Report's ad table), in Windsor's row shape.
 // Hourly data is shifted from the ad-account timezone to the store's timezone, same as daily_spend.
-export async function fetchGooglePerformanceDirect(dateFrom: string, dateTo: string): Promise<GooglePerfRow[]> {
-  const out: GooglePerfRow[] = []
-  for (const acc of googleAccounts()) {
-    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+export async function fetchGooglePerformanceDirect(dateFrom: string, dateTo: string, failed?: GoogleAccountFail[]): Promise<GooglePerfRow[]> {
+  return eachAccount(failed, async (acc, store) => {
     const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
     const rows = await search(
       acc.id,
-      `SELECT customer.time_zone, segments.date, segments.hour, metrics.cost_micros, metrics.clicks, metrics.impressions FROM customer WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
+      `SELECT customer.time_zone, customer.currency_code, segments.date, segments.hour, metrics.cost_micros, metrics.clicks, metrics.impressions FROM customer WHERE segments.date BETWEEN '${shiftDay(dateFrom, -1)}' AND '${shiftDay(dateTo, 1)}'`,
     )
     const byDay = new Map<string, GooglePerfRow>()
     for (const r of rows) {
+      mustBeEur(r.customer?.currencyCode)
       if (!r.segments?.date) continue
       const adTz = String(r.customer?.timeZone || "Europe/Amsterdam")
       const day = dayIn(storeTz, zonedToUtc(String(r.segments.date), Number(r.segments.hour) || 0, adTz))
@@ -237,9 +265,8 @@ export async function fetchGooglePerformanceDirect(dateFrom: string, dateTo: str
       cur.impressions += Number(r.metrics?.impressions) || 0
       byDay.set(day, cur)
     }
-    out.push(...Array.from(byDay.values()))
-  }
-  return out
+    return Array.from(byDay.values())
+  })
 }
 
 // ---- Google Ads Scaling: campaign and product rows, in Windsor's google_ads row shape ----
@@ -294,12 +321,13 @@ function budgetOnDay(changes: BudgetChange[], current: number | null, day: strin
 }
 
 // An ad account's time zone, asked once per account (it was one extra API call per account on every campaign and
-// product read, against Google's daily limit)
+// product read, against Google's daily limit). The same read checks that the account runs in euros.
 const tzCache = new Map<string, string>()
 async function accountTz(customerId: string): Promise<string> {
   const known = tzCache.get(customerId)
   if (known !== undefined) return known
-  const tzRow = (await search(customerId, "SELECT customer.time_zone FROM customer LIMIT 1")) as unknown as AnyResult[]
+  const tzRow = (await search(customerId, "SELECT customer.time_zone, customer.currency_code FROM customer LIMIT 1")) as unknown as AnyResult[]
+  mustBeEur(tzRow[0]?.customer?.currencyCode)
   const tz = String(tzRow[0]?.customer?.timeZone || "")
   if (tz) tzCache.set(customerId, tz)
   return tz
@@ -308,10 +336,9 @@ async function accountTz(customerId: string): Promise<string> {
 // Per campaign per STORE day (the store's own timezone, same days as daily_spend and the Daily Report):
 // name, type, status, daily budget, spend, clicks, conversions, value. Hourly rows are moved from the
 // ad account's timezone (Europe/Amsterdam) to the store's day.
-export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
-  const out: Record<string, unknown>[] = []
-  for (const acc of googleAccounts()) {
-    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: string, failed?: GoogleAccountFail[]): Promise<Record<string, unknown>[]> {
+  return eachAccount(failed, async (acc, store) => {
+    const out: Record<string, unknown>[] = []
     const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
     const adTz = (await accountTz(acc.id)) || "Europe/Amsterdam"
     const [rows, changes] = await Promise.all([
@@ -371,17 +398,16 @@ export async function fetchGoogleCampaignRowsDirect(dateFrom: string, dateTo: st
         conversion_value: e.value,
       })
     }
-  }
-  return out
+    return out
+  })
 }
 
 // Per Shopping product (offer id) per day. Google has no hourly split for Shopping products ("Cannot select or filter
 // on segments.hour … SHOPPING_PERFORMANCE_VIEW", 18 Dec 2026: this query failed every time, so Google Ads Scaling
 // used Windsor), so these are the ad account's own days; ad_tz says the account's time zone when it isn't the store's.
-export async function fetchGoogleProductRowsDirect(dateFrom: string, dateTo: string): Promise<Record<string, unknown>[]> {
-  const out: Record<string, unknown>[] = []
-  for (const acc of googleAccounts()) {
-    const store = WINDSOR_ACCOUNT_MAP[acc.name].store
+export async function fetchGoogleProductRowsDirect(dateFrom: string, dateTo: string, failed?: GoogleAccountFail[]): Promise<Record<string, unknown>[]> {
+  return eachAccount(failed, async (acc, store) => {
+    const out: Record<string, unknown>[] = []
     const storeTz = STORE_TIMEZONE[store] || "Europe/Amsterdam"
     const adTz = await accountTz(acc.id)
     const rows = (await search(
@@ -402,6 +428,6 @@ export async function fetchGoogleProductRowsDirect(dateFrom: string, dateTo: str
         conversion_value: n(r.metrics?.conversionsValue),
       })
     }
-  }
-  return out
+    return out
+  })
 }

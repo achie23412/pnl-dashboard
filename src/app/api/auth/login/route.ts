@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import crypto from "crypto"
-import { SESSION_COOKIE, SESSION_DAYS, createSession } from "@/lib/session"
+import { SESSION_COOKIE, SESSION_DAYS, createSession, rolePassword } from "@/lib/session"
 import { ROLE_COOKIE } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 
@@ -42,19 +42,19 @@ export async function POST(req: NextRequest) {
 
   // No built-in fallback logins: without DASHBOARD_USER/DASHBOARD_PASS in Vercel nobody can log in
   const ownerUser = process.env.DASHBOARD_USER
-  const ownerPass = process.env.DASHBOARD_PASS
+  const ownerPass = rolePassword("owner") // the session is signed with the same password (lib/session.ts)
   const coachUser = process.env.COACH_USER || (process.env.coach ? "coach" : undefined)
-  const coachPass = process.env.COACH_PASS || process.env.coach || undefined
+  const coachPass = rolePassword("coach")
 
   // Customer service: only the CS pages (src/lib/cs-access.ts). No login until both are set in Vercel.
   const csUser = process.env.CS_USER
-  const csPass = process.env.CS_PASS
+  const csPass = rolePassword("cs")
 
   const isOwner = same(username, ownerUser) && same(password, ownerPass)
   const isCoach = !isOwner && same(username, coachUser) && same(password, coachPass)
   const isCs = !isOwner && !isCoach && same(username, csUser) && same(password, csPass)
   // Supplier (USAdrop): only the USAdrop Issues page (src/lib/supplier-access.ts). No login until both are set.
-  const isSupplier = !isOwner && !isCoach && !isCs && same(username, process.env.SUPPLIER_USER) && same(password, process.env.SUPPLIER_PASS)
+  const isSupplier = !isOwner && !isCoach && !isCs && same(username, process.env.SUPPLIER_USER) && same(password, rolePassword("supplier"))
 
   if (!isOwner && !isCoach && !isCs && !isSupplier) {
     // Count the failure and slow down password guessing

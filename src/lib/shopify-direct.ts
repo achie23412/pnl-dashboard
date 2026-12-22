@@ -1,9 +1,10 @@
 // Revenue, orders and refunds straight from each store's Shopify Admin API (GraphQL), so the
 // P&L doesn't depend on Windsor for sales. Dates are the store's own calendar day (its Shopify
 // timezone), like Shopify admin. Amounts are in the store's currency (shopMoney).
-import { SHOPIFY_STORES } from "./constants"
+import { SHOPIFY_STORES, STOPPED_STORES } from "./constants"
 import { getShopifyToken } from "./shopify-sessions"
 import { paidForOrder } from "./finance-guards"
+import { withTimeLimit } from "./time-limit"
 
 const API = "2026-10"
 
@@ -76,50 +77,63 @@ async function storeData(store: string, domain: string, envKey: string, dateFrom
   const refunds: RefundRow[] = []
   const times: OrderTimes = { tz: shop.ianaTimezone || "UTC", at: new Date().toISOString(), orders: [] }
   const keepFrom = Date.now() - 60 * 3600_000 // today, yesterday and the 24 hours before the last 24
+  // By order id, the last copy wins: the list is sorted by update time, so an order that changes while it is being read
+  // comes back on a later page and used to count twice, its refund too (audit, 22 Dec 2026)
+  const orders = new Map<string, OrderNode>()
   let after: string | null = null
-  for (let page = 0; page < 120; page++) {
+  for (let page = 0; ; page++) {
+    // Never half of a store as if it were everything (audit, 22 Dec 2026)
+    if (page >= 120) throw new Error("more orders than one read can take (4,800)")
     const data: Page<OrderNode> = await gql<Page<OrderNode>>(domain, token, ORDERS_Q, { q, after })
-    for (const o of data.orders.nodes) {
-      if (o.test) continue
-      const created = dayOf(o.createdAt)
-      // A cancelled order that was never paid isn't a sale; a paid one counts and its refund is
-      // subtracted below, like Shopify's own sales report
-      const unpaidCancel = !!o.cancelledAt && /VOIDED|EXPIRED|PENDING|AUTHORIZED/.test(o.displayFinancialStatus || "")
-      const paid = paidForOrder(Number(o.totalPriceSet.shopMoney.amount) || 0, Number(o.totalReceivedSet?.shopMoney.amount) || 0)
-      if (!unpaidCancel && Date.parse(o.createdAt) >= keepFrom) times.orders.push([Math.floor(Date.parse(o.createdAt) / 60000), round(paid)])
-      if (inRange(created) && !unpaidCancel) {
-        const e = byDate.get(created) || { revenue: 0, orders: 0 }
-        e.revenue += paid
-        e.orders += 1
-        byDate.set(created, e)
-      }
-      for (const r of o.refunds || []) {
-        const d = dayOf(r.createdAt)
-        const done = Number(r.totalRefundedSet.shopMoney.amount) || 0
-        // "Refund pending" in Shopify (e.g. a Whop refund still processing): Shopify's refunded total is
-        // still 0, but the refund is made, so the P&L counts it on the day it was made
-        const pending = done > 0 ? 0 : (r.transactions?.nodes || [])
-          .filter((t) => t.kind === "REFUND" && t.status === "PENDING")
-          .reduce((a, t) => a + (Number(t.amountSet.shopMoney.amount) || 0), 0)
-        const amount = done || pending
-        if (inRange(d) && amount > 0) refunds.push({ date: d, store, order_id: o.legacyResourceId, refund_id: r.legacyResourceId, amount: round(amount), ...(pending > 0 ? { pending: true } : {}) })
-      }
-    }
+    for (const o of data.orders.nodes) orders.set(o.legacyResourceId, o)
     if (!data.orders.pageInfo.hasNextPage) break
     after = data.orders.pageInfo.endCursor
   }
+  for (const o of Array.from(orders.values())) {
+    if (o.test) continue
+    const created = dayOf(o.createdAt)
+    // A cancelled order that was never paid isn't a sale; a paid one counts and its refund is
+    // subtracted below, like Shopify's own sales report
+    const unpaidCancel = !!o.cancelledAt && /VOIDED|EXPIRED|PENDING|AUTHORIZED/.test(o.displayFinancialStatus || "")
+    const paid = paidForOrder(Number(o.totalPriceSet.shopMoney.amount) || 0, Number(o.totalReceivedSet?.shopMoney.amount) || 0)
+    if (!unpaidCancel && Date.parse(o.createdAt) >= keepFrom) times.orders.push([Math.floor(Date.parse(o.createdAt) / 60000), round(paid)])
+    if (inRange(created) && !unpaidCancel) {
+      const e = byDate.get(created) || { revenue: 0, orders: 0 }
+      e.revenue += paid
+      e.orders += 1
+      byDate.set(created, e)
+    }
+    for (const r of o.refunds || []) {
+      const d = dayOf(r.createdAt)
+      const done = Number(r.totalRefundedSet.shopMoney.amount) || 0
+      // "Refund pending" in Shopify (e.g. a Whop refund still processing): Shopify's refunded total is
+      // still 0, but the refund is made, so the P&L counts it on the day it was made
+      const pending = done > 0 ? 0 : (r.transactions?.nodes || [])
+        .filter((t) => t.kind === "REFUND" && t.status === "PENDING")
+        .reduce((a, t) => a + (Number(t.amountSet.shopMoney.amount) || 0), 0)
+      const amount = done || pending
+      if (inRange(d) && amount > 0) refunds.push({ date: d, store, order_id: o.legacyResourceId, refund_id: r.legacyResourceId, amount: round(amount), ...(pending > 0 ? { pending: true } : {}) })
+    }
+  }
   const revenue: RevenueRow[] = Array.from(byDate.entries()).map(([date, v]) => ({ date, store, revenue: round(v.revenue), orders: v.orders }))
-  return { revenue, refunds, times }
+  return { revenue, refunds, times, empty: orders.size === 0 }
 }
 
 // All stores in parallel. A store that fails is listed in `failed` and left out, so the caller can
 // keep that store's existing rows (or use another source) instead of overwriting them.
-export async function fetchShopifyDirect(dateFrom: string, dateTo: string): Promise<{
-  revenue: RevenueRow[]; refunds: RefundRow[]; times: Record<string, OrderTimes>; okStores: string[]; failed: { store: string; error: string }[]
+// A stopped store (Blinky) is left out once its last day is before the window, so losing access to it can't mark every
+// run as failed (audit, 22 Dec 2026). limitMs: a store that takes longer counts as failed, the others still come back.
+// readStores: the stores that answered with at least one order. Only their saved days may be cleaned up: an order that was
+// made or refunded in the window is always in the answer, so an answer without any order never clears saved days.
+export async function fetchShopifyDirect(dateFrom: string, dateTo: string, limitMs?: number): Promise<{
+  revenue: RevenueRow[]; refunds: RefundRow[]; times: Record<string, OrderTimes>; okStores: string[]; readStores: string[]; failed: { store: string; error: string }[]
 }> {
-  const results = await Promise.all(Object.entries(SHOPIFY_STORES).map(async ([store, cfg]) => {
-    try { return { store, ...(await storeData(store, cfg.domain, cfg.envKey, dateFrom, dateTo)), error: null as string | null } }
-    catch (e) { return { store, revenue: [] as RevenueRow[], refunds: [] as RefundRow[], times: null as OrderTimes | null, error: e instanceof Error ? e.message : String(e) } }
+  const stores = Object.entries(SHOPIFY_STORES).filter(([store]) => !(STOPPED_STORES[store] && STOPPED_STORES[store] <= dateFrom))
+  const results = await Promise.all(stores.map(async ([store, cfg]) => {
+    try {
+      const read = storeData(store, cfg.domain, cfg.envKey, dateFrom, dateTo)
+      return { store, ...(await (limitMs ? withTimeLimit(read, limitMs) : read)), error: null as string | null }
+    } catch (e) { return { store, revenue: [] as RevenueRow[], refunds: [] as RefundRow[], times: null as OrderTimes | null, empty: true, error: e instanceof Error ? e.message : String(e) } }
   }))
   const ok = results.filter((r) => !r.error)
   return {
@@ -127,6 +141,7 @@ export async function fetchShopifyDirect(dateFrom: string, dateTo: string): Prom
     refunds: ok.flatMap((r) => r.refunds),
     times: Object.fromEntries(ok.filter((r) => r.times).map((r) => [r.store, r.times as OrderTimes])),
     okStores: ok.map((r) => r.store),
+    readStores: ok.filter((r) => !r.empty).map((r) => r.store),
     failed: results.filter((r) => r.error).map((r) => ({ store: r.store, error: String(r.error) })),
   }
 }

@@ -10,11 +10,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { getRole } from "@/lib/auth-role"
 import { getServiceClient } from "@/lib/supabase"
 import { fetchShopifyDirect } from "@/lib/shopify-direct"
-import { googleAdsDirectConfigured, fetchGoogleAdsSpendDirect, googleReadsToday, GOOGLE_DAILY_READS } from "@/lib/google-ads-direct"
+import { googleAdsDirectConfigured, fetchGoogleAdsSpendDirect, googleReadsToday, googleFailText, GOOGLE_DAILY_READS, type GoogleAccountFail } from "@/lib/google-ads-direct"
 import { merchantConfigured } from "@/lib/merchant-api"
 import { getSettings, syncStore, markSyncError } from "@/lib/gmc-health"
 import { recordRun } from "@/lib/cron-health"
-import { withRefundsLock } from "@/lib/refund-pnl"
+import { replaceShopifyRefunds } from "@/lib/refund-pnl"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -45,26 +45,12 @@ async function syncShopify() {
   const { error: timesErr } = await db.from("sync_status").upsert(
     { key: "order-times", ran_at: new Date().toISOString(), ok: d.failed.length === 0, result: { ...((oldTimes?.result as object) || {}), ...d.times } }, { onConflict: "key" })
   if (timesErr) notes.push(`Order times save: ${timesErr.message}`)
-  // Refunds have no unique key: replace this window's Shopify refunds for the stores that answered. Under the refunds
-  // lock, so another writer's delete + insert can't interleave and double them (audit, 20 Dec 2026).
-  let refunds = 0
-  if (d.okStores.length) {
-    const locked = await withRefundsLock(async () => {
-      const { error: delErr } = await db.from("refunds").delete().eq("source", "shopify").in("store", d.okStores).gte("date", from).lte("date", to)
-      if (delErr) { notes.push(`Refunds delete: ${delErr.message}`); return }
-      const rows = d.refunds.filter((r) => ok.has(r.store))
-      if (rows.length) {
-        const { error } = await db.from("refunds").insert(
-          rows.map((r) => ({ date: r.date, store: r.store, order_id: r.order_id, amount: r.amount, reason: `Shopify refund ${r.refund_id.split("/").pop()}`, source: "shopify", status: r.pending ? "pending" : "refunded" })),
-        )
-        if (error) notes.push(`Refunds insert: ${error.message}`)
-        else refunds = rows.length
-      }
-    })
-    if (!locked.ok) notes.push(`Refunds: ${locked.error}`)
-  }
+  // This window's Shopify refunds of the stores that answered: new rows first, then the old ones go (lib/refund-pnl.ts)
+  const refunds = await replaceShopifyRefunds(d.refunds, d.readStores, from, to)
+  if (refunds.error) notes.push(refunds.error)
   // Owner, 12 Dec 2026: never estimate COGS (no launch-sheet estimate for days without a real supplier cost)
-  return { ok: d.failed.length === 0, stores: d.okStores, revenue_rows: revenue.length, refunds, notes }
+  // Every note is a store that failed or a save that failed: the run is not saved as OK then (audit, 22 Dec 2026)
+  return { ok: notes.length === 0, stores: d.okStores, revenue_rows: revenue.length, refunds: refunds.rows, notes }
 }
 
 async function syncGoogle() {
@@ -72,12 +58,16 @@ async function syncGoogle() {
   if (!(await googleAdsDirectConfigured().catch(() => false))) return { ok: false, notes: ["Google Ads API not connected (Store Settings)"] }
   // 30 days, like the data refresh (still 4 reads, one per account): the refresh no longer reads Google while this works,
   // so this catches late changes, and it moved Susan & Allen's December to the shop's own days (22 Dec 2026)
-  const spend = await fetchGoogleAdsSpendDirect(day(30), day(0))
+  // An account Google refuses is named in the notes and the run is not OK; the other stores' spend is still saved
+  // (audit, 22 Dec 2026: Helen Downey's errors were hidden, so her ad spend could stay at €0 without a word)
+  const failed: GoogleAccountFail[] = []
+  const spend = await fetchGoogleAdsSpendDirect(day(30), day(0), failed)
+  const notes = failed.map(googleFailText)
   if (spend.length) {
     const { error } = await getServiceClient().from("daily_spend").upsert(spend, { onConflict: "date,channel,account" })
-    if (error) return { ok: false, notes: [`Spend save: ${error.message}`] }
+    if (error) return { ok: false, notes: [...notes, `Spend save: ${error.message}`] }
   }
-  return { ok: true, spend_rows: spend.length, notes: [] as string[] }
+  return { ok: notes.length === 0, spend_rows: spend.length, notes }
 }
 
 async function syncGmc() {

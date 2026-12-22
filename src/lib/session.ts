@@ -1,6 +1,8 @@
 // Signed login session: "<role>.<expires ms>.<HMAC-SHA256 of role.expires>" in the httpOnly
 // pnl_session cookie. Only the server knows the secret, so a made-up or edited cookie fails the
 // check in middleware. Uses Web Crypto so the same code runs in middleware (Edge) and API routes.
+// The role's own password is part of the signing key: a new password in Vercel (+ redeploy) ends every login made with
+// the old one (audit, 22 Dec 2026: a browser stayed logged in for up to 30 days after the password was changed).
 // owner = DASHBOARD_USER, coach = COACH_USER, cs = CS_USER (customer service: only the pages in
 // src/lib/cs-access.ts), supplier = SUPPLIER_USER (USAdrop: only src/lib/supplier-access.ts)
 export type Role = "owner" | "coach" | "cs" | "supplier"
@@ -12,6 +14,21 @@ export const SESSION_DAYS = 30
 // nobody gets locked out before it is set. With neither, every session is rejected.
 function secret(): string | null {
   return process.env.ROLE_SECRET || process.env.DASHBOARD_PASS || null
+}
+
+// The password each role logs in with (the login route uses this too, so the two can't differ). Written out one by one:
+// middleware only gets the environment variables that are named in the code.
+export function rolePassword(role: Role): string | undefined {
+  if (role === "owner") return process.env.DASHBOARD_PASS
+  if (role === "coach") return process.env.COACH_PASS || process.env.coach || undefined
+  if (role === "cs") return process.env.CS_PASS
+  return process.env.SUPPLIER_PASS
+}
+
+// No password set for a role = nobody can log in with it, but the background jobs still make their own owner session
+function signingKey(role: Role): string | null {
+  const s = secret()
+  return s ? JSON.stringify([s, role, rolePassword(role) || ""]) : null
 }
 
 const enc = new TextEncoder()
@@ -30,7 +47,7 @@ function sameString(a: string, b: string): boolean {
 }
 
 export async function createSession(role: Role): Promise<string> {
-  const key = secret()
+  const key = signingKey(role)
   if (!key) throw new Error("ROLE_SECRET or DASHBOARD_PASS must be set")
   const expires = Date.now() + SESSION_DAYS * 86400000
   return `${role}.${expires}.${await hmac(`${role}.${expires}`, key)}`
@@ -38,12 +55,13 @@ export async function createSession(role: Role): Promise<string> {
 
 // The role of a valid, unexpired session; null for anything else
 export async function verifySession(value: string | undefined | null): Promise<Role | null> {
-  const key = secret()
-  if (!key || !value) return null
+  if (!value) return null
   const parts = value.split(".")
   if (parts.length !== 3) return null
   const [role, expires, sig] = parts
   if (!ROLES.includes(role)) return null
   if (!/^\d+$/.test(expires) || Number(expires) < Date.now()) return null
+  const key = signingKey(role as Role)
+  if (!key) return null
   return sameString(sig, await hmac(`${role}.${expires}`, key)) ? (role as Role) : null
 }

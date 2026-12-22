@@ -1,4 +1,6 @@
 import { SHOPIFY_ACCOUNT_MAP, WINDSOR_ACCOUNT_MAP, STORE_TIMEZONE } from "./constants"
+import type { GoogleAccountFail } from "./google-ads-direct"
+import { withTimeLimit } from "./time-limit"
 
 const BASE = "https://connectors.windsor.ai/all"
 
@@ -12,11 +14,12 @@ export interface WindsorRow {
 // used by read-only dashboard routes; the refresh skips Next's cache (Windsor's own cache: see freshDateTo).
 // Windsor answers a query it has seen before from its own cached copy, and on our plan that copy
 // can stay hours old (today's Google spend stuck at the morning's number). A query that reaches
-// yesterday or today therefore gets an end date 1–24 days in the future that changes every hour
+// yesterday or today therefore gets an end date 1–72 days in the future that changes every hour
 // (Amsterdam): future days have no rows, but the new query makes Windsor read fresh data. Rows
 // after the real end date are dropped, so callers get exactly what they asked for.
-function freshDateTo(dateTo: string): string {
-  const now = new Date()
+// The day counts too (24 days more, 3 days in turn): with only the hour, 10:00 today and 09:00 tomorrow asked the same
+// question for a window with a fixed start. Now the same one comes back after 69 hours (audit, 22 Dec 2026).
+export function freshDateTo(dateTo: string, now = new Date()): string {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" })
       .formatToParts(now).map((x) => [x.type, x.value]),
@@ -25,7 +28,8 @@ function freshDateTo(dateTo: string): string {
   const yesterday = new Date(Date.parse(today + "T00:00:00Z") - 86400000).toISOString().slice(0, 10)
   if (dateTo < yesterday) return dateTo
   const end = dateTo > today ? dateTo : today
-  return new Date(Date.parse(end + "T00:00:00Z") + (1 + (Number(p.hour) || 0)) * 86400000).toISOString().slice(0, 10)
+  const dayNumber = Date.parse(today + "T00:00:00Z") / 86400000
+  return new Date(Date.parse(end + "T00:00:00Z") + (1 + (Number(p.hour) || 0) + 24 * (dayNumber % 3)) * 86400000).toISOString().slice(0, 10)
 }
 
 export async function fetchWindsor(connector: string, fields: string[], dateFrom: string, dateTo: string, revalidateSec?: number): Promise<WindsorRow[]> {
@@ -375,16 +379,29 @@ export async function fetchTikTokSpend(dateFrom: string, dateTo: string) {
   return fetchHourlySpend("tiktok", "TikTok", "hour", null, hourFromDateTime, dateFrom, dateTo)
 }
 
-export async function fetchGoogleAdsSpend(dateFrom: string, dateTo: string) {
+// notes: gets a line for each account Google refused, also when Windsor filled it (the refresh shows it as an error)
+export async function fetchGoogleAdsSpend(dateFrom: string, dateTo: string, notes: string[] = []) {
   // Straight from the Google Ads API (read-only) when it's set up: live, no Windsor cache delay.
   // Any API error falls back to Windsor, so the refresh never loses Google spend.
+  const windsor = () => fetchHourlySpend("google_ads", "Google", "hour", "account_time_zone", hourFromNumber, dateFrom, dateTo)
   const direct = await import("./google-ads-direct")
   if (await direct.googleAdsDirectConfigured().catch(() => false)) {
+    const failed: GoogleAccountFail[] = []
+    let rows: SpendOut[] | null = null
     try {
-      return await direct.fetchGoogleAdsSpendDirect(dateFrom, dateTo)
+      rows = await direct.fetchGoogleAdsSpendDirect(dateFrom, dateTo, failed)
     } catch (e) {
       console.error("Google Ads API failed, Windsor used:", e instanceof Error ? e.message : String(e))
     }
+    if (rows) {
+      notes.push(...failed.map(direct.googleFailText))
+      // Only the refused accounts come from Windsor (audit, 22 Dec 2026). Not one in another currency: Windsor gives the
+      // same amounts, and they would be saved as euros.
+      const fill = new Set(failed.filter((f) => !f.notEur).map((f) => f.account))
+      if (!fill.size) return rows
+      const w = await withTimeLimit(windsor(), 10_000).catch((e) => { notes.push(`Windsor for ${Array.from(fill).join(", ")}: ${e instanceof Error ? e.message : String(e)}`); return [] as SpendOut[] })
+      return [...rows, ...w.filter((r) => fill.has(r.account))]
+    }
   }
-  return fetchHourlySpend("google_ads", "Google", "hour", "account_time_zone", hourFromNumber, dateFrom, dateTo)
+  return windsor()
 }

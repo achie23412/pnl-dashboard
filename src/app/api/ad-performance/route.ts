@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { unstable_cache } from "next/cache"
 import { fetchWindsor } from "@/lib/windsor"
 import { metaDirectConfigured, fetchMetaPerformanceDirect } from "@/lib/meta-direct"
-import { googleAdsDirectConfigured, fetchGooglePerformanceDirect, fetchGoogleProductRowsDirect } from "@/lib/google-ads-direct"
+import { googleAdsDirectConfigured, fetchGooglePerformanceDirect, fetchGoogleProductRowsDirect, googleFailText, type GoogleAccountFail } from "@/lib/google-ads-direct"
 import { tiktokDirectConfigured, fetchTikTokPerformanceDirect } from "@/lib/tiktok-direct"
 import { WINDSOR_ACCOUNT_MAP, STORE_TIMEZONE } from "@/lib/constants"
 import { getServiceClient } from "@/lib/supabase"
@@ -18,29 +18,51 @@ interface AdPerfRow {
   cpc: number
 }
 
+type Rows = Awaited<ReturnType<typeof fetchWindsor>>
+interface ChannelRead { rows: Rows; errors: string[] } // errors = what couldn't be read, in words for the page
+const windsor = (source: string, from: string, to: string) => fetchWindsor(source, ["date", "account_name", "spend", "clicks", "impressions"], from, to)
+
+// Google Ads API, Windsor when that fails. An account Google refuses is filled from Windsor; not there either (or the
+// account isn't in euros) = named in errors, and the other stores' rows are kept.
+async function readGoogle(from: string, to: string): Promise<ChannelRead> {
+  if (!(await googleAdsDirectConfigured().catch(() => false))) return { rows: await windsor("google_ads", from, to), errors: [] }
+  const failed: GoogleAccountFail[] = []
+  let rows: Rows
+  try { rows = (await fetchGooglePerformanceDirect(from, to, failed)) as unknown as Rows }
+  catch { return { rows: await windsor("google_ads", from, to), errors: [] } }
+  const ask = failed.filter((f) => !f.notEur).map((f) => f.account)
+  const fill = ask.length ? (await windsor("google_ads", from, to).catch(() => [] as Rows)).filter((r) => ask.includes(r.account_name)) : []
+  return { rows: [...rows, ...fill], errors: failed.filter((f) => !fill.some((r) => r.account_name === f.account)).map((f) => `Google (${f.store})`) }
+}
+// Meta from the Marketing API when configured (Windsor if that fails)
+const readMeta = async (from: string, to: string): Promise<ChannelRead> => ({
+  rows: metaDirectConfigured() ? await fetchMetaPerformanceDirect(from, to).then((r) => r as unknown as Rows).catch(() => windsor("facebook", from, to)) : await windsor("facebook", from, to),
+  errors: [],
+})
+const readTikTok = async (from: string, to: string): Promise<ChannelRead> => ({
+  rows: (await tiktokDirectConfigured().catch(() => false)) ? await fetchTikTokPerformanceDirect(from, to).then((r) => r as unknown as Rows).catch(() => windsor("tiktok", from, to)) : await windsor("tiktok", from, to),
+  errors: [],
+})
+
+// A good read is kept for an hour (with the names of the stores Google refused, if any). A channel that couldn't be read at all is an error, not "no ads" (audit, 22 Dec 2026: the
+// empty list was kept for up to an hour and nothing said so). It throws in the inner cache, so it is never stored there;
+// the outer one remembers it for 5 minutes, so open tabs don't use up Google's daily reads by asking again and again.
+const readChannel = (channel: string, key: string, read: () => Promise<ChannelRead>) =>
+  unstable_cache(async (): Promise<ChannelRead> => {
+    try { return await unstable_cache(read, [`ad-perf-read-v1-${channel}-${key}`], { revalidate: 3600 })() }
+    catch (e) {
+      console.error(`Ad results ${channel}:`, e instanceof Error ? e.message : String(e))
+      return { rows: [], errors: [channel] }
+    }
+  }, [`ad-perf-try-v1-${channel}-${key}-${Math.floor(Date.now() / 300_000)}`], { revalidate: 300 })()
+
 // Google's rows once an hour (18 Dec 2026: Google's daily limit on reads); Meta and TikTok with every refresh as before
 // (review, 18 Dec 2026: the hourly key had frozen their numbers for up to an hour too)
-const googlePerf = (from: string, to: string) =>
-  unstable_cache(
-    async () =>
-      (await googleAdsDirectConfigured().catch(() => false))
-        ? fetchGooglePerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("google_ads", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []))
-        : fetchWindsor("google_ads", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []),
-    [`ad-perf-google-v1-${from}-${to}-${Math.floor(Date.now() / 3_600_000)}`],
-    { revalidate: 3600 },
-  )()
-
-async function buildAdPerformance(from: string, to: string = from): Promise<AdPerfRow[]> {
+async function buildAdPerformance(from: string, to: string, refresh: string): Promise<{ rows: AdPerfRow[]; errors: string[] }> {
   const [google, meta, tiktok] = await Promise.all([
-    googlePerf(from, to),
-    // Meta from the Marketing API when configured (Windsor if that fails)
-    (metaDirectConfigured()
-      ? fetchMetaPerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("facebook", ["date", "account_name", "spend", "clicks", "impressions"], from, to))
-      : fetchWindsor("facebook", ["date", "account_name", "spend", "clicks", "impressions"], from, to)
-    ).catch(() => []),
-    (await tiktokDirectConfigured().catch(() => false))
-      ? fetchTikTokPerformanceDirect(from, to).then((rows) => rows as unknown as Awaited<ReturnType<typeof fetchWindsor>>).catch(() => fetchWindsor("tiktok", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []))
-      : fetchWindsor("tiktok", ["date", "account_name", "spend", "clicks", "impressions"], from, to).catch(() => []),
+    readChannel("Google", `${from}-${to}-${Math.floor(Date.now() / 3_600_000)}`, () => readGoogle(from, to)),
+    readChannel("Meta", `${from}-${to}-${refresh}`, () => readMeta(from, to)),
+    readChannel("TikTok", `${from}-${to}-${refresh}`, () => readTikTok(from, to)),
   ])
 
   const byKey = new Map<string, { spend: number; clicks: number; impressions: number; store: string; channel: string }>()
@@ -48,9 +70,9 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
   // Windsor's /all endpoint can return every connector's accounts on each call, so keep
   // only the accounts of the channel that call was for (else each store is counted 3×).
   const tagged = [
-    ...google.map((r) => ({ r, channel: "Google" })),
-    ...meta.map((r) => ({ r, channel: "Meta" })),
-    ...tiktok.map((r) => ({ r, channel: "TikTok" })),
+    ...google.rows.map((r) => ({ r, channel: "Google" })),
+    ...meta.rows.map((r) => ({ r, channel: "Meta" })),
+    ...tiktok.rows.map((r) => ({ r, channel: "TikTok" })),
   ]
   const seen = new Set<string>()
   for (const { r, channel } of tagged) {
@@ -67,11 +89,12 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
     byKey.set(key, e)
   }
 
-  return Array.from(byKey.values()).map((r) => ({
+  const rows = Array.from(byKey.values()).map((r) => ({
     ...r,
     ctr: r.impressions > 0 ? (r.clicks / r.impressions) * 100 : 0,
     cpc: r.clicks > 0 ? r.spend / r.clicks : 0,
   }))
+  return { rows, errors: [...google.errors, ...meta.errors, ...tiktok.errors] }
 }
 
 // Daily Report "Why each store did this": where each store's Google Shopping spend went on these days, per product
@@ -79,10 +102,11 @@ async function buildAdPerformance(from: string, to: string = from): Promise<AdPe
 interface ProductSpend { store: string; adTz: string | null; spend: number; count: number; zeroSpend: number; zeroCount: number; top: { pid: string; title: string; spend: number; clicks: number; conversions: number }[] }
 // Google spend per product on these days, plus our own product changes in these days and the baseDays before, with
 // how the changed products did (Google rows from BEFORE_DAYS before the earliest change; change-effects.ts)
-async function buildProductView(from: string, to: string, baseDays: number, withGoogle = true): Promise<{ products: ProductSpend[]; changes: StoreChanges[] }> {
+async function buildProductView(from: string, to: string, baseDays: number, withGoogle = true): Promise<{ products: ProductSpend[]; changes: StoreChanges[]; google_error?: string }> {
   const wideFrom = shiftDay(from, -(baseDays + BEFORE_DAYS))
+  const failed: GoogleAccountFail[] = [] // accounts Google refused: named in google_error, the other stores still show
   const [allRows, changes] = await Promise.all([
-    (async () => (withGoogle && (await googleAdsDirectConfigured().catch(() => false)) ? fetchGoogleProductRowsDirect(wideFrom, to) : []))(),
+    (async () => (withGoogle && (await googleAdsDirectConfigured().catch(() => false)) ? fetchGoogleProductRowsDirect(wideFrom, to, failed) : []))(),
     readChanges(shiftDay(wideFrom, -1)),
   ])
   const dayRows: ProductDayRow[] = []
@@ -94,6 +118,7 @@ async function buildProductView(from: string, to: string, baseDays: number, with
   return {
     products: productSpend(allRows.filter((r) => String(r.date) >= from && String(r.date) <= to)),
     changes: summarizeChanges({ from, to, baseDays, changes, rows: dayRows, tz: STORE_TIMEZONE }),
+    ...(failed.length ? { google_error: failed.map(googleFailText).join("; ") } : {}),
   }
 }
 
@@ -155,7 +180,7 @@ export async function GET(req: Request) {
     if (searchParams.get("view") === "products") {
       const baseDays = Math.min(62, Math.max(7, Number(searchParams.get("base")) || 7))
       try {
-        const view = await unstable_cache(() => buildProductView(from, to, baseDays), [`ad-products-v6-${from}-${to}-${baseDays}-${refreshKey}`], { revalidate: 3600 })()
+        const view = await unstable_cache(() => buildProductView(from, to, baseDays), [`ad-products-v7-${from}-${to}-${baseDays}-${refreshKey}`], { revalidate: 3600 })()
         return NextResponse.json({ from, to, ...view })
       } catch (e) {
         // Google refused the per-product numbers (e.g. its daily limit, 18 Dec 2026): our own changes still show (owner:
@@ -165,10 +190,9 @@ export async function GET(req: Request) {
         return NextResponse.json({ from, to, ...view, google_error: e instanceof Error ? e.message : String(e) })
       }
     }
-    // The ad table follows the page's refreshes again (?r=, its Google rows stay hourly through googlePerf)
-    const cached = unstable_cache(() => buildAdPerformance(from, to), [`ad-perf-v5-${from}-${to}-${searchParams.get("r") || refreshKey}`], { revalidate: 3600 })
-    const rows = await cached()
-    return NextResponse.json({ date, rows })
+    // The ad table follows the page's refreshes again (?r=, its Google rows stay hourly)
+    // errors = the channels (or one Google store) that couldn't be read: the rows are not everything then
+    return NextResponse.json({ date, ...(await buildAdPerformance(from, to, searchParams.get("r") || refreshKey)) })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
